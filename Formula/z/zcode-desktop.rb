@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,9 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r4"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c661159583c54ede71ac969860bd9da9bdc64ba1587aac065a49cb15187b482f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "685524f221bfd544a81bbb18b4033c5d292080b21994654fe6bf4c17efbc0bf9"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -40,6 +39,8 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/app/config.json
     Resources/zcode-desktop/app/lifecycle.cjs
     Resources/zcode-desktop/app/main.cjs
+    Resources/zcode-desktop/personalize/prepare.cjs
+    Resources/zcode-desktop/scripts/zcode-serve
     Resources/zcode-desktop/app/package.json
     Resources/zcode-desktop/app/server-auth.cjs
     Resources/zcode-desktop/app/tray.cjs
@@ -231,7 +232,8 @@ class ZcodeDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => version_code,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "variants"       => {
         "default"     => "acl",
         "definitions" => {
@@ -241,6 +243,11 @@ class ZcodeDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/zcode-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
+    cp tap_root/"Resources/zcode-desktop/scripts/zcode-serve", libexec/"zcode-serve"
+    chmod 0755, libexec/"zcode-serve"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
