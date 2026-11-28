@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -40,6 +40,8 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/app/config.json
     Resources/zcode-desktop/app/lifecycle.cjs
     Resources/zcode-desktop/app/main.cjs
+    Resources/zcode-desktop/personalize/prepare.cjs
+    Resources/zcode-desktop/scripts/zcode-serve
     Resources/zcode-desktop/app/package.json
     Resources/zcode-desktop/app/server-auth.cjs
     Resources/zcode-desktop/app/tray.cjs
@@ -231,7 +233,8 @@ class ZcodeDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => version_code,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "variants"       => {
         "default"     => "acl",
         "definitions" => {
@@ -241,6 +244,11 @@ class ZcodeDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/zcode-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
+    cp tap_root/"Resources/zcode-desktop/scripts/zcode-serve", libexec/"zcode-serve"
+    chmod 0755, libexec/"zcode-serve"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
