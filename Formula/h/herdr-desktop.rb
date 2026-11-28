@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 8
+  revision 9
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -106,6 +106,9 @@ class HerdrDesktop < Formula
     Resources/herdr-desktop/hap/hvigorfile.ts
     Resources/herdr-desktop/hap/oh-package-lock.json5
     Resources/herdr-desktop/hap/oh-package.json5
+    Resources/herdr-desktop/personalize/prepare.cjs
+    Resources/herdr-desktop/scripts/herdr-bridge
+    Resources/herdr-desktop/scripts/herdr-bridge.py
   ].freeze
 
   # zig and ohpm fetch packages over the network; retry on transient 5xx.
@@ -193,6 +196,13 @@ class HerdrDesktop < Formula
 
     libexec.install hap/"entry/build/default/outputs/default/entry-default-unsigned.hap" =>
                     "herdr-desktop-unsigned.hap"
+    cp res/"scripts/herdr-bridge.py", libexec/"herdr-bridge.py"
+    cp res/"scripts/herdr-bridge", libexec/"herdr-bridge"
+    chmod 0755, [libexec/"herdr-bridge.py", libexec/"herdr-bridge"]
+    (bin/"herdr-bridge").write_env_script libexec/"herdr-bridge",
+      HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
+      HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
+      HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
 
     # The HAP is delivered through app.json; deployment is an explicit
     # `ohos-app install herdr-desktop`. The upstream CLI stays independent.
@@ -200,10 +210,14 @@ class HerdrDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"herdr-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    # The base module is also the overlay: `ohos-app` needs a module overlay to
+    # merge the personalized rawfile/bridge.conf into the HAP.
+    module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    (pkgshare/"module-basic.json").write JSON.generate(module_json)
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/herdr-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/herdr-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/herdr-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -213,13 +227,26 @@ class HerdrDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "basic",
-        "definitions" => { "basic" => {} },
+        "definitions" => {
+          "basic" => { "module_overlay" => "module-basic.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-basic.json").hexdigest },
+        },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp res/"personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+  end
+
+  def caveats
+    <<~EOS
+      The host bridge is started during install. After a reboot run
+      `herdr-bridge start` before opening Herdr (or reinstall this formula).
+    EOS
   end
 
   test do
@@ -234,7 +261,12 @@ class HerdrDesktop < Formula
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
     assert_equal "basic", descriptor.dig("variants", "default")
-    assert_equal({}, descriptor.dig("variants", "definitions", "basic"))
+    assert_equal Digest::SHA256.file(pkgshare/"module-basic.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "basic", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    assert_path_exists bin/"herdr-bridge"
+    assert_path_exists libexec/"herdr-bridge.py"
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")

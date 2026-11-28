@@ -1,0 +1,80 @@
+#!/bin/sh
+# Start, stop or inspect the host bridge behind herdr-desktop.
+set -eu
+CONF="${HERDR_BRIDGE_CONFIG:-$HOME/.config/herdr-app/bridge.conf}"
+PIDFILE="$HOME/.config/herdr-app/bridge.pid"
+PYTHON="${HERDR_BRIDGE_PYTHON:?missing HERDR_BRIDGE_PYTHON}"
+SCRIPT="${HERDR_BRIDGE_SCRIPT:?missing HERDR_BRIDGE_SCRIPT}"
+HC="${HERDR_BRIDGE_HC:?missing HERDR_BRIDGE_HC}"
+
+check() {
+  HC_BIN="$HC" "$PYTHON" "$SCRIPT" --check --config "$CONF" 2>/dev/null
+}
+
+pid() {
+  [ -f "$PIDFILE" ] || return 0
+  local value
+  value="$(cat "$PIDFILE" 2>/dev/null || true)"
+  case "$value" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  kill -0 "$value" 2>/dev/null && printf '%s\n' "$value"
+}
+
+start() {
+  [ -f "$CONF" ] || {
+    echo "herdr-bridge: missing $CONF; reinstall herdr-desktop" >&2
+    exit 1
+  }
+  if check; then
+    echo "herdr-bridge: already running"
+    return 0
+  fi
+  nohup env HC_BIN="$HC" "$PYTHON" "$SCRIPT" --config "$CONF" \
+    >>"$HOME/.config/herdr-app/bridge.log" 2>&1 </dev/null &
+  echo $! > "$PIDFILE"
+  local i
+  for i in $(seq 1 50); do
+    check && { echo "herdr-bridge: started"; return 0; }
+    sleep 0.1
+  done
+  echo "herdr-bridge: failed to start; see $HOME/.config/herdr-app/bridge.log" >&2
+  exit 1
+}
+
+stop() {
+  local value
+  value="$(pid)"
+  if [ -z "$value" ]; then
+    echo "herdr-bridge: not running"
+    rm -f "$PIDFILE"
+    return 0
+  fi
+  kill "$value" 2>/dev/null || true
+  rm -f "$PIDFILE"
+  echo "herdr-bridge: stopped"
+}
+
+status() {
+  local value
+  value="$(pid)"
+  if check; then
+    if [ -n "$value" ]; then
+      echo "herdr-bridge: running (pid $value)"
+    else
+      echo "herdr-bridge: running (externally managed)"
+    fi
+    return 0
+  fi
+  echo "herdr-bridge: stopped"
+  return 1
+}
+
+case "${1:-status}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) status ;;
+  check) check ;;
+  *) echo "usage: herdr-bridge start|stop|restart|status|check" >&2; exit 2 ;;
+esac

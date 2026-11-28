@@ -33,7 +33,7 @@ index 0000000..c85c1a3
 +/// What the setup page says when the bridge cannot be reached. There is no installing a core from
 +/// inside a HAP, so this is always a "start the bridge, then Retry" page, never "Install it for me".
 +pub(crate) fn unreachable_message(error: &anyhow::Error) -> String {
-+    format!("Herdr reaches herdr-core through herdr-bridge on the host ({}). Run `herdr-app bridge start` there, then press Retry.\n\n{error:#}", endpoint())
++    format!("Herdr reaches herdr-core through herdr-bridge on the host ({}). Run `herdr-bridge start` there, then press Retry.\n\n{error:#}", endpoint())
 +}
 +
 +fn core(fresh: bool) -> Result<Arc<Core>, String> {
