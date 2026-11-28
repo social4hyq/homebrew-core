@@ -173,6 +173,36 @@ test("install: uses version metadata from the HAP manifest", () => {
   });
 });
 
+test("install: strips ZIP directory entries from a basic HAP before signing", () => {
+  const appWithDirs = makeApp("basic-dirs-desktop");
+  const fixture = path.join(tmp, "basic-dirs-fixture");
+  fs.mkdirSync(path.join(fixture, "libs", "arm64-v8a"), { recursive: true });
+  fs.writeFileSync(path.join(fixture, "module.json"), JSON.stringify({
+    app: { bundleName: "com.example.app", versionName: "1.0", versionCode: 1 },
+    module: { name: "entry", requestPermissions: [] },
+  }));
+  fs.writeFileSync(path.join(fixture, "libs", "arm64-v8a", "libdemo.so"), "native payload");
+  const hap = path.join(appWithDirs.dir, "../../../libexec/unsigned.hap");
+  fs.mkdirSync(path.dirname(hap), { recursive: true });
+  const archive = spawnSync("zip", ["-q", "-r", hap, "."], { cwd: fixture });
+  assert.equal(archive.status, 0, archive.stderr?.toString());
+  appWithDirs.doc.artifact.path = "../../../libexec/unsigned.hap";
+  appWithDirs.doc.artifact.sha256 = sha(fs.readFileSync(hap));
+  fs.writeFileSync(path.join(appWithDirs.dir, "app.json"), JSON.stringify(appWithDirs.doc));
+
+  const signedInput = path.join(tmp, "basic-normalized.hap");
+  const res = run(["install", "basic-dirs-desktop", "--variant", "basic", "--method", "hdc"], {
+    ...env, FAKE_SIGN_INPUT_COPY: signedInput,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const entries = spawnSync("unzip", ["-Z1", signedInput], { encoding: "utf8" });
+  assert.equal(entries.status, 0, entries.stderr);
+  assert.equal(entries.stdout.split("\n").filter((entry) => entry.endsWith("/")).length, 0);
+  const payload = spawnSync("unzip", ["-p", signedInput, "libs/arm64-v8a/libdemo.so"], { encoding: "utf8" });
+  assert.equal(payload.status, 0, payload.stderr);
+  assert.equal(payload.stdout, "native payload");
+});
+
 test("install: applies a typed module overlay without an app assembler", () => {
   const fixture = path.join(tmp, "module-overlay-fixture");
   fs.mkdirSync(fixture, { recursive: true });

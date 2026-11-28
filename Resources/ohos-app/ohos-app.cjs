@@ -114,6 +114,33 @@ function hapIdentity(hapPath, expectedBundleId) {
   return { bundle_id: app.bundleName, version_name: app.versionName, version_code: app.versionCode };
 }
 
+function stripHapDirectoryEntries(hapPath, stage) {
+  const listing = spawnSync("unzip", ["-Z1", hapPath], {
+    encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+  });
+  if (listing.error || listing.status !== 0) {
+    fail("ERR_INVALID_REQUEST", `cannot list HAP entries (${listing.status})`);
+  }
+  if (!(listing.stdout || "").split("\n").some((entry) => entry.endsWith("/"))) return hapPath;
+
+  const normalized = path.join(stage, "signable.hap");
+  fs.copyFileSync(hapPath, normalized, fs.constants.COPYFILE_EXCL);
+  const stripped = spawnSync("zip", ["-q", "-d", normalized, "*/"], {
+    encoding: "utf8", timeout: 300000,
+  });
+  if (stripped.error || stripped.status !== 0) {
+    fail("ERR_INVALID_REQUEST", `cannot remove HAP directory entries (${stripped.status})`);
+  }
+  const verified = spawnSync("unzip", ["-Z1", normalized], {
+    encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+  });
+  if (verified.error || verified.status !== 0 ||
+      (verified.stdout || "").split("\n").some((entry) => entry.endsWith("/"))) {
+    fail("ERR_INVALID_REQUEST", "HAP still contains ZIP directory entries after normalization");
+  }
+  return normalized;
+}
+
 function runPlugin(dir, relativePath, requestPath, role) {
   const plugin = resolvePath(dir, relativePath);
   if (!fs.existsSync(plugin) || !fs.statSync(plugin).isFile()) {
@@ -292,6 +319,7 @@ function cmdInstall(o) {
     toSign = req.out_hap;
     if (!fs.existsSync(toSign)) fail("ERR_INVALID_REQUEST", "assembler produced no output");
   }
+  toSign = stripHapDirectoryEntries(toSign, stage);
 
   // L3 sign: build SigningRequest, call ohos-hap.
   const signedOut = path.join(dir, `.ohos-app-signed-${process.pid}.hap`);
