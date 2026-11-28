@@ -6,7 +6,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 11
+  revision 13
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -14,8 +14,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v6.28899.6-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9044f0f9fba377692d73d83a2a7af723e7e726617e3fa8811a6239db76e1a21a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v6.28899.6-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "102706a810e29f780c3ac857d64a434acd35530f0e1745aeec735c92f903ace0"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -47,7 +47,9 @@ class ClaudeCodeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/claude-code-desktop/assets/icon.png
+    Resources/claude-code-desktop/personalize/prepare.cjs
     Resources/claude-code-desktop/scripts/stage-ohos-shell.sh
+    Resources/claude-code-desktop/support/assemble-local-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
@@ -114,7 +116,42 @@ class ClaudeCodeDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    libexec.install encrypted_hap => "claude-code-desktop-unsigned.hap"
+    # Inject the official app payload at build time so the bottle is
+    # self-contained; the shell alone only contains a placeholder entry.
+    support_dir = buildpath/"claude-code-support"
+    support_dir.mkpath
+    cp res/"support/assemble-local-hap.py", support_dir
+    %w[claude-bootstrap.cjs claude-launch-bridge.cjs claude-ohos-config.cjs
+       claude-code-platform-patch.cjs].each do |name|
+      cp res/"app"/name, support_dir
+    end
+    vendor_json = buildpath/"claude-vendor.json"
+    vendor_json.write JSON.generate(
+      "url"     => stable.url.to_s,
+      "sha256"  => Digest::SHA256.file(cached_download).hexdigest,
+      "version" => version.to_s,
+      "file"    => File.basename(stable.url.to_s),
+    )
+    assembled_hap = buildpath/"claude-code-desktop-unsigned.hap"
+    ENV["CLAUDE_CODE_APP_VENDOR_JSON"] = vendor_json.to_s
+    system "python3", support_dir/"assemble-local-hap.py", encrypted_hap, cached_download, assembled_hap
+    ENV.delete("CLAUDE_CODE_APP_VENDOR_JSON")
+
+    libexec.install assembled_hap => "claude-code-desktop-unsigned.hap"
+
+    # Spawning the host CLI and reading the host profile need the local ACLs;
+    # the base HAP keeps the upstream strong-sandbox permission set.
+    pkgshare.mkpath
+    module_json = JSON.parse(
+      Utils.safe_popen_read("unzip", "-p", libexec/"claude-code-desktop-unsigned.hap", "module.json"),
+    )
+    requested = module_json.fetch("module").fetch("requestPermissions")
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
+       ohos.permission.READ_PASTEBOARD ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+       ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
 
     # The HAP is delivered through app.json; deployment is an explicit
     # `ohos-app install claude-code-desktop`. The upstream CLI stays independent.
@@ -122,9 +159,9 @@ class ClaudeCodeDesktop < Formula
     hap = libexec/"claude-code-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/claude-code-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/claude-code-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/claude-code-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -134,9 +171,20 @@ class ClaudeCodeDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => { "default" => "basic", "definitions" => { "basic" => {} } },
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
+      },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -151,7 +199,11 @@ class ClaudeCodeDesktop < Formula
     hap = libexec/"claude-code-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.claudecode", descriptor.dig("artifact", "bundle_id")
-    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     test_sources = testpath/"claude-code-desktop-tests"
     test_sources.mkpath
@@ -162,6 +214,7 @@ class ClaudeCodeDesktop < Formula
     with_env("CLAUDE_STAGE_SCRIPT" => (tap_root/"Resources/claude-code-desktop/scripts/stage-ohos-shell.sh").to_s) do
       system "node", "--test", *test_sources.glob("*.test.cjs")
     end
+    system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.claudecode", module_json.dig("app", "bundleName")
@@ -183,10 +236,10 @@ class ClaudeCodeDesktop < Formula
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")
-    refute_match "vendor.asar", listing
-    refute_match "ion-dist.asar", listing
+    assert_match "vendor.asar", listing
+    assert_match "ion-dist.asar", listing
     refute_match "claude-host-config.json", listing
     refute_match "claude-code-probe.bin", listing
-    system "unzip", "-tq", hap
+    system "unzip", "-tq", hap, "module.json"
   end
 end
