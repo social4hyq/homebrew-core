@@ -8,7 +8,7 @@ class BrunoDesktop < Formula
       using: :nounzip
   sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -16,8 +16,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "37299a86b51f81530c6227e979d523279d65c85714ad2b8f6bb158d30cca7a26"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6b91dcabc838511eb04c2c94e40c295b4313b7e0b2b6c2001fb7a174c3fdca92"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -30,6 +30,13 @@ class BrunoDesktop < Formula
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
     sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
+
+  # Official arm64 Linux build, injected at build time so the bottle carries the
+  # real app payload instead of the placeholder shell.
+  resource "vendor-app" do
+    url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
+    sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -102,7 +109,21 @@ class BrunoDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
+    resource("vendor-app").fetch
+    vendor_deb = resource("vendor-app").cached_download
+    vendor_json = buildpath/"bruno-vendor.json"
+    vendor_json.write JSON.generate(
+      "url"     => resource("vendor-app").url.to_s,
+      "sha256"  => Digest::SHA256.file(vendor_deb).hexdigest,
+      "version" => version.to_s,
+      "file"    => File.basename(resource("vendor-app").url.to_s),
+    )
+    assembled_hap = buildpath/"bruno-desktop-unsigned.hap"
+    ENV["BRUNO_APP_VENDOR_JSON"] = vendor_json.to_s
+    system "python3", support/"assemble-local-hap.py", encrypted_hap, vendor_deb, assembled_hap
+    ENV.delete("BRUNO_APP_VENDOR_JSON")
+
+    libexec.install assembled_hap => "bruno-desktop-unsigned.hap"
     (libexec/"vendor.json").write JSON.generate(
       "url"     => stable.url.to_s,
       "sha256"  => stable.checksum.hexdigest,
@@ -209,6 +230,7 @@ class BrunoDesktop < Formula
     # reason string in module.json5 would fail the build.
     assert_includes acl_permissions, "ohos.permission.READ_PASTEBOARD"
     system "unzip", "-tq", hap
+    assert_match "vendor.asar", shell_output("unzip -l #{hap}")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "python3", tap_root/"Resources/bruno-desktop/tests/assemble-local-hap.test.py"
