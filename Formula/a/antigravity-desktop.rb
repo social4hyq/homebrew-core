@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       "2.34.0-5887025308631040/linux-arm/Antigravity.tar.gz"
   sha256 "91f31ce50c795e0571e7922511119ff3e7afc2ee4f640a97d69dbad2063c1866"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 15
+  revision 16
 
   livecheck do
     url :homepage
@@ -42,6 +42,7 @@ class AntigravityDesktop < Formula
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/assets/icon.png
+    Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/scripts/stage-ohos-shell.sh
     Resources/antigravity-desktop/support/assemble-local-hap.py
   ].freeze
@@ -96,6 +97,20 @@ class AntigravityDesktop < Formula
 
     hap = libexec/"antigravity-desktop-unsigned.hap"
     libexec.install encrypted_hap => "antigravity-desktop-unsigned.hap"
+
+    # Host-side language server in a stable keg path (opt/ survives upgrades).
+    engine_dir = libexec/"engine"
+    engine_dir.mkpath
+    unpack = buildpath/"antigravity-engine"
+    unpack.mkpath
+    system "tar", "-xzf", cached_download, "-C", unpack,
+           "Antigravity-arm64/resources/bin/language_server"
+    engine = engine_dir/"language-server.bin"
+    cp unpack/"Antigravity-arm64/resources/bin/language_server", engine
+    system "patchelf", "--set-interpreter",
+           "#{formula_opt_prefix("glibc")}/lib/ld-linux-aarch64.so.1", engine.to_s
+    system "selfsign", engine.to_s
+    chmod 0755, engine
     (libexec/"vendor.json").write JSON.generate(
       "url"     => stable.url.to_s,
       "sha256"  => stable.checksum.hexdigest,
@@ -136,9 +151,9 @@ class AntigravityDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/antigravity-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/antigravity-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/antigravity-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -148,8 +163,9 @@ class AntigravityDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -158,6 +174,9 @@ class AntigravityDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/antigravity-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
