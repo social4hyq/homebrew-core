@@ -7,6 +7,7 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "0197591a69264f82f0757fa6ff08754d2911dffb295f709dbedaa50a5d290b3d"
   license "MIT"
+  revision 1
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r2"
