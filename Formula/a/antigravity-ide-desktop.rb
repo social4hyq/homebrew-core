@@ -5,7 +5,7 @@ class AntigravityIdeDesktop < Formula
       "2.8.0-6733682917113856/linux-arm/Antigravity%20IDE.tar.gz"
   sha256 "d8f85ce40306587a80a7478af4de85cb10b83cf26dd9179b902afa9933fcf9f2"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 15
+  revision 16
 
   livecheck do
     url :homepage
@@ -19,6 +19,7 @@ class AntigravityIdeDesktop < Formula
 
   depends_on "ohos-hap-clt" => :build
   depends_on "node"
+  depends_on "ohos-sdk-native"
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
   depends_on "unzip"
@@ -35,13 +36,29 @@ class AntigravityIdeDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  # OHOS-native replacements for the vendor's glibc addons.
+  resource "ohos-sqlite3" do
+    url "https://registry.npmjs.org/@ohos-ports/sqlite3/-/sqlite3-5.1.7-beta.0.tgz"
+    sha256 "a689384f0106b49b9bb1ee32499f756bd4c22e1d89290a61fd38c24ea33aef3e"
+  end
+  resource "ohos-native-watchdog" do
+    url "https://registry.npmjs.org/@ohos-ports/native-watchdog/-/native-watchdog-1.4.2-beta.3.tgz"
+    sha256 "2e10d3065834c23c81bab57cdbfeb333168c17bbe671689964b2f576b7c4458c"
+  end
+  resource "ohos-parcel-watcher" do
+    url "https://registry.npmjs.org/@ohos-ports/parcel-watcher/-/parcel-watcher-2.6.0-beta.1.tgz"
+    sha256 "55f6aa03957d0616c4fe40f3c1b56eb3831a8e47359feee18f71e8a64a78c60d"
+  end
+
   # The HAP shell is built from the electron-ohos template and tap-authored
-  # resources; the proprietary IDE engine is not distributed in the bottle.
+  # resources; the official IDE tree is injected into the HAP at build time.
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/antigravity-ide-desktop/app/antigravity-ide-app-bootstrap.cjs
     Resources/antigravity-ide-desktop/assets/icon.png
     Resources/antigravity-ide-desktop/scripts/stage-ohos-shell.sh
+    Resources/antigravity-ide-desktop/support/assemble-local-hap.py
+    Resources/antigravity-ide-desktop/support/ohos_compat.py
   ].freeze
 
   def patch
@@ -53,6 +70,7 @@ class AntigravityIdeDesktop < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = tap_root/"Resources/antigravity-ide-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
     shell = buildpath/"libelectron/ohos_hap"
@@ -91,7 +109,29 @@ class AntigravityIdeDesktop < Formula
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py",
            shell_hap, encrypted_hap
 
-    libexec.install encrypted_hap => "antigravity-ide-desktop-unsigned.hap"
+    # Inject the official app tree and the OHOS-native addons at build time so
+    # the bottle is self-contained; the shell alone has no vendor entry point.
+    support = buildpath/"antigravity-ide-support"
+    support.mkpath
+    %w[assemble-local-hap.py ohos_compat.py].each { |name| cp res/"support"/name, support/name }
+    native_dir = buildpath/"ohos-ports"
+    { "sqlite3" => "ohos-sqlite3", "native-watchdog" => "ohos-native-watchdog",
+      "parcel-watcher" => "ohos-parcel-watcher" }.each do |name, resource_name|
+      resource(resource_name).stage(native_dir/name)
+    end
+    vendor_json = buildpath/"antigravity-ide-vendor.json"
+    vendor_json.write JSON.generate(
+      "url"     => stable.url.to_s,
+      "sha256"  => stable.checksum.hexdigest,
+      "version" => version.to_s,
+      "file"    => "Antigravity IDE.tar.gz",
+    )
+    assembled_hap = buildpath/"antigravity-ide-desktop-unsigned.hap"
+    libcxx = formula_opt_prefix("ohos-sdk-native")/"llvm/lib/aarch64-linux-ohos/c++/libc++_shared.so"
+    system "python3", support/"assemble-local-hap.py", encrypted_hap, cached_download, vendor_json,
+           assembled_hap, "--native-dir", native_dir, "--libcxx", libcxx
+
+    libexec.install assembled_hap => "antigravity-ide-desktop-unsigned.hap"
 
     pkgshare.mkpath
     module_json = JSON.parse(
@@ -154,12 +194,18 @@ class AntigravityIdeDesktop < Formula
 
     listing = shell_output("unzip -l #{hap}")
     assert_match "resources/resfile/resources/app/antigravity-ide-app-bootstrap.cjs", listing
+    assert_match "resources/resfile/resources/app/vendor/out/main.js", listing
+    assert_match "libs/arm64-v8a/sqlite3.node", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal version.to_s, package["version"]
     assert_includes listing, "resources/resfile/resources/app/#{package.fetch("main")}"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    # The assembler writes the local ACL permissions into the HAP itself.
+    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.READ_WRITE_USER_FILE
+                    ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+                    ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }.sort
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
