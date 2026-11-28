@@ -54,6 +54,15 @@ if (!Array.isArray(permissions) || permissions.some((item) => !item || typeof it
 const names = permissions.map((item) => item.name);
 if (new Set(names).size !== names.length) fail("overlay contains duplicate permissions");
 
+// The weak-sandbox capability is a pair: CUSTOM_SANDBOX without file access
+// (or the reverse) is a half-granted variant that installs cleanly and then
+// fails at runtime. Reject it here instead of shipping it.
+const WEAK_SANDBOX = ["ohos.permission.CUSTOM_SANDBOX", "ohos.permission.READ_WRITE_USER_FILE"];
+const missing = WEAK_SANDBOX.filter((name) => !names.includes(name));
+if (missing.length === 1) {
+  fail(`weak-sandbox permissions must be requested together; missing ${missing[0]}`);
+}
+
 fs.copyFileSync(overlayPath, modulePath);
 fs.rmSync(request.out_hap, { force: true });
 // HarmonyOS rejects HAPs with ZIP directory entries during signature

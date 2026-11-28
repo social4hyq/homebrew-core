@@ -220,6 +220,7 @@ test("install: applies a typed module overlay without an app assembler", () => {
     module: { name: "entry", requestPermissions: [
       { name: "ohos.permission.INTERNET" },
       { name: "ohos.permission.CUSTOM_SANDBOX" },
+      { name: "ohos.permission.READ_WRITE_USER_FILE" },
     ] },
   };
   const appWithOverlay = makeApp("overlay-desktop", {
@@ -245,10 +246,47 @@ test("install: applies a typed module overlay without an app assembler", () => {
   const assembled = JSON.parse(inspected.stdout);
   assert.deepEqual(assembled.module.requestPermissions.map((item) => item.name), [
     "ohos.permission.INTERNET", "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.READ_WRITE_USER_FILE",
   ]);
   const entries = spawnSync("unzip", ["-Z1", signedInput], { encoding: "utf8" });
   assert.equal(entries.status, 0, entries.stderr);
   assert.equal(entries.stdout.split("\n").filter((entry) => entry.endsWith("/")).length, 0);
+});
+
+test("install: rejects an overlay with only half the weak-sandbox pair", () => {
+  const fixture = path.join(tmp, "half-sandbox-fixture");
+  fs.mkdirSync(fixture, { recursive: true });
+  fs.writeFileSync(path.join(fixture, "module.json"), JSON.stringify({
+    app: { bundleName: "com.example.app", versionName: "1.0", versionCode: 1 },
+    module: { name: "entry", requestPermissions: [{ name: "ohos.permission.INTERNET" }] },
+  }));
+  const unsignedHap = path.join(fixture, "unsigned.hap");
+  const archive = spawnSync("zip", ["-q", "-r", unsignedHap, "module.json"], { cwd: fixture });
+  assert.equal(archive.status, 0, archive.stderr?.toString());
+
+  const appWithHalf = makeApp("half-sandbox-desktop", {
+    artifact: { ...app.doc.artifact, path: "../../../libexec/half-unsigned.hap", sha256: "" },
+    variants: { default: "acl", definitions: { basic: {}, acl: { module_overlay: "module-acl.json", sha256: "" } } },
+  });
+  const packagedHap = path.join(prefix, "opt", "half-sandbox-desktop", "libexec", "half-unsigned.hap");
+  fs.mkdirSync(path.dirname(packagedHap), { recursive: true });
+  fs.copyFileSync(unsignedHap, packagedHap);
+  appWithHalf.doc.artifact.sha256 = sha(fs.readFileSync(packagedHap));
+  const overlayPath = path.join(appWithHalf.dir, "module-acl.json");
+  fs.writeFileSync(overlayPath, JSON.stringify({
+    app: { bundleName: "com.example.app" },
+    module: { name: "entry", requestPermissions: [
+      { name: "ohos.permission.INTERNET" },
+      { name: "ohos.permission.CUSTOM_SANDBOX" },
+    ] },
+  }));
+  appWithHalf.doc.variants.definitions.acl.sha256 = sha(fs.readFileSync(overlayPath));
+  fs.writeFileSync(path.join(appWithHalf.dir, "app.json"), JSON.stringify(appWithHalf.doc));
+
+  const res = run(["install", "half-sandbox-desktop", "--variant", "acl", "--method", "hdc"], { ...env });
+  assert.notEqual(res.status, 0, res.stdout);
+  assert.match(res.stderr + res.stdout, /weak-sandbox permissions must be requested together/);
+  assert.match(res.stderr + res.stdout, /READ_WRITE_USER_FILE/);
 });
 
 test("install: personalizes and assembles the selected variant before signing", () => {
