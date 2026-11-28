@@ -4,7 +4,7 @@ class MagpieDesktop < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.4828.tar.gz"
   sha256 "6db17effe70b15e25991c0524f81b1233361ffa287b50b982e3977d7d215cd30"
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -41,6 +41,7 @@ class MagpieDesktop < Formula
     Resources/magpie-desktop/app/main.cjs
     Resources/magpie-desktop/app/package.json
     Resources/magpie-desktop/app/shared-web.cjs
+    Resources/magpie-desktop/personalize/prepare.cjs
     Resources/magpie-desktop/tests/close-handler.test.cjs
     Resources/magpie-desktop/tests/fake-magpie.cjs
     Resources/magpie-desktop/tests/shared-web.test.cjs
@@ -175,9 +176,9 @@ class MagpieDesktop < Formula
     hap = libexec/"magpie-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/magpie-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/magpie-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/magpie-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -187,8 +188,9 @@ class MagpieDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -197,6 +199,9 @@ class MagpieDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/magpie-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
