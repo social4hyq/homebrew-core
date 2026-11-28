@@ -8,7 +8,7 @@ class BrunoDesktop < Formula
       using: :nounzip
   sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
   license "MIT"
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -16,8 +16,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b2fdb3e99ec45e69e8232ea3b1e5d8bcc444f91d8b46d362594aa51d2d44383"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "37299a86b51f81530c6227e979d523279d65c85714ad2b8f6bb158d30cca7a26"
   end
 
   depends_on "ohos-hap-clt" => :build
