@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ChatDock</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef2ef; color: #192921; font: 15px/1.65 system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 40px; }
+    h1 { font-size: 34px; letter-spacing: -.035em; margin: 0 0 18px; }
+    h2 { font-size: 18px; margin: 0; }
+    p { margin: 5px 0 13px; }
+    section { background: #fff; border: 1px solid #d5e0d7; border-radius: 14px; margin: 12px 0; padding: 17px 21px; }
+    button { border: 1px solid #afc3b4; background: #fff; color: #1d402d; border-radius: 8px; cursor: pointer; font: inherit; padding: 7px 12px; margin-right: 6px; }
+    #choose { background: #1d5b3b; color: #fff; border-color: #1d5b3b; }
+    button:disabled { opacity: .6; cursor: wait; }
+    output { display: block; margin-top: 9px; overflow-wrap: anywhere; }
+    output[data-error] { color: #8b2729; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ChatDock</h1>
+    <section>
+      <h2>导入桌面组件</h2>
+      <p>从 OpenAI 获取 Linux ARM64 安装包 <strong>26.1120.50957</strong>，下载后选择 <code>.deb</code> 文件。</p>
+      <button id="choose">选择安装包</button>
+      <button id="download">打开官方下载</button>
+      <button id="launch" hidden>退出应用</button>
+      <output id="package-status" aria-live="polite">正在检查已导入组件…</output>
+    </section>
+    <section>
+      <h2>检查宿主 Codex</h2>
+      <p>直接启动本机已安装的 Codex，在独立目录检查 app-server 握手。此检查无需登录。</p>
+      <button id="probe">检查运行时</button>
+      <output id="probe-status" aria-live="polite"></output>
+    </section>
+  </main>
+  <script src="renderer.js" defer></script>
+</body>
+</html>
