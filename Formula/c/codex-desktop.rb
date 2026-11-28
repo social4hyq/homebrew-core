@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   version "26.1120.50957"
   sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
   license :cannot_represent # OpenAI service and software terms
-  revision 5
+  revision 6
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -37,6 +37,13 @@ class CodexDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  # OHOS node-pty build; the Electron shim runs it in a host Node helper (the
+  # official linux/glibc addon cannot load here).
+  resource "node-pty" do
+    url "https://registry.npmjs.org/@ohos-ports/node-pty/-/node-pty-1.1.0-beta.4.tgz"
+    sha256 "c032f4d4e3a95b99eef4c586928ccff62f35da6d1d716ea5ede00357563c9883"
+  end
+
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/codex-desktop/assets/icon.png
@@ -51,6 +58,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/app/owl-tray.cjs
     Resources/codex-desktop/app/owl-utility-entry.cjs
     Resources/codex-desktop/app/tray-icon.png
+    Resources/codex-desktop/personalize/prepare.cjs
     Resources/codex-desktop/scripts/stage-ohos-shell.sh
     Resources/codex-desktop/support/assemble-local-hap.py
     Resources/codex-desktop/tests/assemble-local-hap.test.py
@@ -131,6 +139,11 @@ class CodexDesktop < Formula
     ENV.delete("CHATGPT_APP_VENDOR_JSON")
 
     libexec.install assembled_hap => "codex-desktop-unsigned.hap"
+
+    # The in-app terminal runs node-pty in a host Node helper.
+    resource("node-pty").stage(libexec/"node_modules/node-pty")
+    rm_r Dir[libexec/"node_modules/node-pty/prebuilds/{darwin,win32}-*"]
+
     pkgshare.mkpath
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"codex-desktop-unsigned.hap", "module.json"),
@@ -149,9 +162,9 @@ class CodexDesktop < Formula
     hap = libexec/"codex-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/codex-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/codex-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -161,8 +174,9 @@ class CodexDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -171,6 +185,9 @@ class CodexDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/codex-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -189,8 +206,13 @@ class CodexDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    assert_path_exists libexec/"node_modules/node-pty/prebuilds/openharmony-arm64/pty.node"
+    refute_path_exists libexec/"node_modules/node-pty/prebuilds/darwin-arm64"
 
     system "node", "--check", tap_root/"Resources/codex-desktop/app/chatgpt-bootstrap.cjs"
+    system "node", "--check", tap_root/"Resources/codex-desktop/personalize/prepare.cjs"
     owl_shims = %w[owl-codex-bridge owl-compat owl-host-shim owl-pty-host owl-pty-shim owl-share owl-sqlite-shim
                    owl-tray owl-utility-entry]
     owl_shims.each do |name|
