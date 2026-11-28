@@ -213,8 +213,13 @@ test("install: applies a typed module overlay without an app assembler", () => {
     module: { name: "entry", requestPermissions: [{ name: "ohos.permission.INTERNET" }] },
   };
   fs.writeFileSync(path.join(fixture, "module.json"), JSON.stringify(baseModule));
+  const media = path.join(fixture, "resources", "base", "media");
+  fs.mkdirSync(media, { recursive: true });
+  fs.writeFileSync(path.join(media, "app_icon.png"), "brand-icon-bytes");
+  fs.writeFileSync(path.join(media, "icon.png"), "generic-electron-icon");
+  fs.writeFileSync(path.join(fixture, "resources.index"), "compiled-resource-table");
   const unsignedHap = path.join(fixture, "unsigned.hap");
-  const archive = spawnSync("zip", ["-q", "-r", unsignedHap, "module.json"], { cwd: fixture });
+  const archive = spawnSync("zip", ["-q", "-r", unsignedHap, "."], { cwd: fixture });
   assert.equal(archive.status, 0, archive.stderr?.toString());
 
   const overlay = {
@@ -253,6 +258,15 @@ test("install: applies a typed module overlay without an app assembler", () => {
   const entries = spawnSync("unzip", ["-Z1", signedInput], { encoding: "utf8" });
   assert.equal(entries.status, 0, entries.stderr);
   assert.equal(entries.stdout.split("\n").filter((entry) => entry.endsWith("/")).length, 0);
+  const appIcon = spawnSync("unzip", ["-p", signedInput, "resources/base/media/app_icon.png"], { encoding: "utf8" });
+  const shellIcon = spawnSync("unzip", ["-p", signedInput, "resources/base/media/icon.png"], { encoding: "utf8" });
+  assert.equal(appIcon.stdout, "brand-icon-bytes");
+  assert.equal(shellIcon.stdout, "brand-icon-bytes");
+  // Rewriting the whole archive recompresses resources.index, which makes the
+  // system fall back to the generic icon and the bundle name.
+  const index = spawnSync("unzip", ["-p", signedInput, "resources.index"], { encoding: "utf8" });
+  assert.equal(index.status, 0, index.stderr);
+  assert.equal(index.stdout, "compiled-resource-table");
 });
 
 test("install: rejects an overlay with only half the weak-sandbox pair", () => {
