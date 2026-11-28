@@ -305,6 +305,40 @@ test("install: rejects an overlay with only half the weak-sandbox pair", () => {
   assert.match(res.stderr + res.stdout, /READ_WRITE_USER_FILE/);
 });
 
+test("install: merges personalized files through the module overlay assembler", () => {
+  const app = makeApp("overlay-personalize-desktop", {
+    personalization: { protocol: 1, plugin: "personalizer.cjs" },
+    variants: { default: "acl", definitions: { basic: {}, acl: { module_overlay: "module-acl.json", sha256: "" } } },
+  });
+  const overlay = path.join(app.dir, "module-acl.json");
+  fs.writeFileSync(overlay, JSON.stringify({
+    app: { bundleName: "com.example.app" },
+    module: { name: "entry", requestPermissions: [
+      { name: "ohos.permission.CUSTOM_SANDBOX" },
+      { name: "ohos.permission.READ_WRITE_USER_FILE" },
+    ] },
+  }));
+  app.doc.variants.definitions.acl.sha256 = sha(fs.readFileSync(overlay));
+  fs.writeFileSync(path.join(app.dir, "app.json"), JSON.stringify(app.doc));
+  fs.writeFileSync(path.join(app.dir, "personalizer.cjs"), `
+    const fs=require("node:fs"),path=require("node:path");
+    const r=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
+    const dir=path.join(r.output_tree,"resources/resfile/resources/app");
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,"host-config.json"),JSON.stringify({home:r.host.home,prefix:r.host.prefix}));
+  `);
+
+  const signedInput = path.join(tmp, "overlay-personalized.hap");
+  const res = run(["install", "overlay-personalize-desktop", "--variant", "acl", "--method", "hdc"], {
+    ...env, FAKE_SIGN_INPUT_COPY: signedInput, HOME: "/test/home",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host-config.json"],
+    { encoding: "utf8" }).stdout);
+  assert.equal(host.home, "/test/home");
+  assert.equal(typeof host.prefix, "string");
+});
+
 test("install: personalizes and assembles the selected variant before signing", () => {
   const personalizedLog = path.join(tmp, "personalizer.json");
   const assemblyLog = path.join(tmp, "assembler.json");
