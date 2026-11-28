@@ -5,7 +5,7 @@ class AntigravityIdeDesktop < Formula
       "2.8.0-6733682917113856/linux-arm/Antigravity%20IDE.tar.gz"
   sha256 "d8f85ce40306587a80a7478af4de85cb10b83cf26dd9179b902afa9933fcf9f2"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 13
+  revision 14
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityIdeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-ide-desktop-v2.8.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a67fe6421f15cc9ee135d477d082a98e3a2ae64287a133100b13c1e44a5614be"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-ide-desktop-v2.8.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "374c020c6f0fe6b92c791fd93dc57a884ff1692038cedb39d1ef8728bbbfa03e"
   end
 
   depends_on "ohos-hap-clt" => :build
