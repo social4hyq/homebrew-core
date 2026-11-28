@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   version "26.1120.50957"
   sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
   license :cannot_represent # OpenAI service and software terms
-  revision 4
+  revision 5
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -116,7 +116,21 @@ class CodexDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    libexec.install encrypted_hap => "codex-desktop-unsigned.hap"
+    # Inject the official app payload and the tap's owl runtime at build time;
+    # the shell alone only carries a placeholder entry.
+    vendor_json = buildpath/"codex-vendor.json"
+    vendor_json.write JSON.generate(
+      "url"     => stable.url.to_s,
+      "sha256"  => Digest::SHA256.file(cached_download).hexdigest,
+      "version" => version.to_s,
+      "file"    => File.basename(stable.url.to_s),
+    )
+    assembled_hap = buildpath/"codex-desktop-unsigned.hap"
+    ENV["CHATGPT_APP_VENDOR_JSON"] = vendor_json.to_s
+    system "python3", support/"assemble-local-hap.py", encrypted_hap, cached_download, assembled_hap
+    ENV.delete("CHATGPT_APP_VENDOR_JSON")
+
+    libexec.install assembled_hap => "codex-desktop-unsigned.hap"
     pkgshare.mkpath
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"codex-desktop-unsigned.hap", "module.json"),
@@ -203,11 +217,10 @@ class CodexDesktop < Formula
        ohos.permission.READ_PASTEBOARD ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each { |name| assert_includes acl_permissions, name }
     listing = shell_output("unzip -Z1 #{hap}")
-    refute_match "vendor.asar", listing
-    refute_match "resources/resfile/resources/codex", listing
-    refute_match "vendor.asar.unpacked", listing
+    assert_match "vendor.asar", listing
+    assert_match "resources/resfile/resources/app/chatgpt-bootstrap.cjs", listing
     owl_shims.each do |name|
-      refute_match "resources/resfile/resources/app/#{name}.cjs", listing
+      assert_match "resources/resfile/resources/app/#{name}.cjs", listing
     end
     icon = testpath/"shell-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
