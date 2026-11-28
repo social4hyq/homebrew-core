@@ -4,7 +4,7 @@ class DeepseekHarnessDesktop < Formula
   url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.2.3-alpha.2.tar.gz"
   sha256 "e3ae29a992f19f85294806e95b1bc0fef750ca23ce06b2d88944b4bc2a2b3064"
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -44,6 +44,7 @@ class DeepseekHarnessDesktop < Formula
     Resources/_shared/waiting-page/waiting.html.in
     Resources/deepseek-harness-desktop/app/config.json
     Resources/deepseek-harness-desktop/app/main.cjs
+    Resources/deepseek-harness-desktop/personalize/prepare.cjs
     Resources/deepseek-harness-desktop/app/package.json
     Resources/deepseek-harness-desktop/app/proxy-preload.cjs
     Resources/deepseek-harness-desktop/app/proxy.cjs
@@ -189,9 +190,9 @@ class DeepseekHarnessDesktop < Formula
     hap = libexec/"deepseek-harness-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/deepseek-harness-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/deepseek-harness-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/deepseek-harness-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -201,8 +202,9 @@ class DeepseekHarnessDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -211,6 +213,9 @@ class DeepseekHarnessDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/deepseek-harness-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
