@@ -1,10 +1,9 @@
 class HarborDesktop < Formula
   desc "Systemd-like service manager for HarmonyOS PC, as a tiny pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/harbor-app"
-  url "https://github.com/social4hyq/harbor-app/archive/refs/tags/v0.4.1.tar.gz"
-  sha256 "74b6d19cc0af97b1b88972248eb67d6a0cbed8b989ff82bf1d15170761b2b7ee"
+  url "https://github.com/social4hyq/harbor-app/archive/refs/tags/v0.5.0.tar.gz"
+  sha256 "771c56e10e72df90af2943624af128e460153c4cd253be29f23c1fa363438067"
   license "MIT"
-  revision 3
 
   livecheck do
     url :stable
@@ -75,13 +74,6 @@ class HarborDesktop < Formula
     libexec.install hap => "harbor-desktop-unsigned.hap"
     bin.install "harbor"
 
-    (pkgshare/"apps.json.default").write <<~JSON
-      {
-        "autoHideOnLaunch": true,
-        "apps": []
-      }
-    JSON
-
     # Assert the HAP declares the ACL permissions Harbor needs.
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"harbor-desktop-unsigned.hap", "module.json"),
@@ -127,7 +119,6 @@ class HarborDesktop < Formula
     assert_match "discover", help
     refute_path_exists bin/"harbor-app"
     assert_path_exists libexec/"harbor-desktop-unsigned.hap"
-    assert_path_exists pkgshare/"apps.json.default"
 
     # Descriptor schema, id, digest and variants must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
