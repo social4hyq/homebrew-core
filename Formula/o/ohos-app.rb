@@ -7,11 +7,11 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 5
+  revision 6
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d3fb983166bd7f1c667ee9e7c54c57957094a4577aa1d3498f9cb170be13ce38"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a9232985d9a79955e76589792a2315bf0efffa3320c5b3aa945597adcaa1970c"
   end
 
   depends_on "node"
