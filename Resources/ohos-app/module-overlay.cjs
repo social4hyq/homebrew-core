@@ -64,7 +64,33 @@ if (missing.length === 1) {
 }
 
 fs.copyFileSync(overlayPath, modulePath);
+
+// The shared Electron shell ships a generic Electron `icon.png` next to the
+// per-app `app_icon.png`. Some surfaces resolve the former, which is why apps
+// showed the generic logo. Keep both in sync with the app's own icon.
+const mediaDir = path.join(extracted, "resources", "base", "media");
+const appIcon = path.join(mediaDir, "app_icon.png");
+const shellIcon = path.join(mediaDir, "icon.png");
+let iconSynced = false;
+if (fs.existsSync(appIcon) && fs.existsSync(shellIcon) &&
+    !fs.readFileSync(appIcon).equals(fs.readFileSync(shellIcon))) {
+  fs.copyFileSync(appIcon, shellIcon);
+  iconSynced = true;
+}
+
+// Rebuilding the archive recompresses resources.index, and the system then
+// fails to resolve $media/$string: apps fall back to the generic shell icon and
+// the bundle name. Start from the original archive and replace only the entries
+// that changed, so every other entry keeps its original bytes.
 fs.rmSync(request.out_hap, { force: true });
+fs.copyFileSync(request.unsigned_hap, request.out_hap);
+const updated = ["module.json"];
+if (iconSynced) updated.push("resources/base/media/icon.png");
+run("zip", ["-q", "-X", request.out_hap, ...updated], { cwd: extracted });
+
 // HarmonyOS rejects HAPs with ZIP directory entries during signature
-// verification. Keep file payloads intact and omit those entries.
-run("zip", ["-q", "-r", "-D", request.out_hap, "."], { cwd: extracted });
+// verification. Remove them without touching file entries.
+const listing = spawnSync("unzip", ["-Z1", request.out_hap], { encoding: "utf8" });
+if (listing.status === 0 && (listing.stdout || "").split("\n").some((entry) => entry.endsWith("/"))) {
+  run("zip", ["-q", "-d", request.out_hap, "*/"], { cwd: extracted });
+}
