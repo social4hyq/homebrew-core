@@ -196,7 +196,11 @@ function cmdLifecycle(o, cmd) {
     emit({ protocol_version: 1, command: "stop", bundle_id: o.bundle_id, ok: true });
   } else if (cmd === "status") {
     const r = hdc(["-t", dev, "shell", "ps", "-ef"]);
-    const running = r.stdout.includes(o.bundle_id);
+    // `ps -ef` echoes the checking command itself and other processes' arguments,
+    // so a substring match reports unrelated bundles as running. Only an exact
+    // process-name field counts.
+    const running = (r.stdout || "").split("\n")
+      .some((line) => line.trim().split(/\s+/).includes(o.bundle_id));
     emit({ protocol_version: 1, command: "status", bundle_id: o.bundle_id, running });
   } else if (cmd === "permissions") {
     const r = hdc(["-t", dev, "shell", "bm", "dump", "-n", o.bundle_id]);

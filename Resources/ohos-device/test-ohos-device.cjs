@@ -35,7 +35,7 @@ case "$1 $2" in
     esac
     exit 0 ;;
   "shell aa") echo "aa ok"; exit 0 ;;
-  "shell ps") echo "u 1 1 com.example.app"; exit 0 ;;
+  "shell ps") printf '%s\n' "\${FAKE_PS:-u 1 1 com.example.app}"; exit 0 ;;
   "shell hilog") echo "log line"; exit 0 ;;
 esac
 exit 0
@@ -48,9 +48,9 @@ function makeSignedHap() {
   fs.writeFileSync(p, Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.alloc(200, 7)]));
   return p;
 }
-function run(args, hdc) {
+function run(args, hdc, extraEnv = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
-    encoding: "utf8", env: { ...process.env, HDC: hdc, FAKE_HDC_LOG: path.join(tmp, "hdc.log") },
+    encoding: "utf8", env: { ...process.env, HDC: hdc, FAKE_HDC_LOG: path.join(tmp, "hdc.log"), ...extraEnv },
   });
 }
 function events(res) {
@@ -140,6 +140,20 @@ test("start/stop/status: only device lifecycle, no sign or download", () => {
   const log = fs.readFileSync(path.join(tmp, "hdc.log"), "utf8");
   assert.match(log, /aa start/);
   assert.doesNotMatch(log, /sign|download|keystore/i);
+});
+
+test("status: only an exact process-name field counts as running", () => {
+  const decoy = "u 1 1 vim /data/app/el2/100/base/com.example.app/files/edit.log";
+  let res = run(["status", "--bundle-id", "com.example.app"], hdc, { FAKE_PS: decoy });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(events(res)[0].running, false);
+
+  res = run(["status", "--bundle-id", "com.example.app"], hdc, { FAKE_PS: "u 1 1 com.example.app:NetworkService" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(events(res)[0].running, false);
+
+  res = run(["status", "--bundle-id", "com.example.app"], hdc, { FAKE_PS: "u 1 1 com.example.app" });
+  assert.equal(events(res)[0].running, true);
 });
 
 test("wrong protocol_version fails closed", () => {
