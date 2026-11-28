@@ -18,5 +18,17 @@ if [ ! -s "$token_file" ]; then
   node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))' > "$token_file"
   chmod 600 "$token_file"
 fi
-exec "$(dirname "$0")/../../../bin/zcode" --web --host 127.0.0.1 --port "$port" \
-  --workspace "$workspace" --no-open --token "$(cat "$token_file")"
+# The server derives its remote credential store key from this file; without
+# the override it refuses to start ("Remote credential storage unavailable").
+secret_file="${HOME}/.zcode/v2/credential-secret"
+if [ ! -s "$secret_file" ] || [ "$(wc -c < "$secret_file")" -lt 32 ]; then
+  mkdir -p "$(dirname "$secret_file")"
+  (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$secret_file")
+  chmod 600 "$secret_file"
+fi
+token="$(cat "$token_file")"
+zcode_bin="${ZCODE_DESKTOP_ZCODE:-$(command -v zcode || true)}"
+[ -n "$zcode_bin" ] || { echo "zcode-serve: zcode not found in PATH" >&2; exit 1; }
+ZCODE_CREDENTIAL_SECRET_FILE="$secret_file" ZCODE_SERVER_AUTH_TOKEN="$token" \
+  exec "$zcode_bin" --web --host 127.0.0.1 --port "$port" \
+    --workspace "$workspace" --no-open --token "$token"
