@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -39,6 +39,7 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/app/waiting.html
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
+    Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
     Resources/orca-desktop/tests/cli-env.test.cjs
     Resources/orca-desktop/tests/close-handler.test.cjs
@@ -202,9 +203,9 @@ class OrcaDesktop < Formula
     hap = libexec/"orca-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/orca-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/orca-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/orca-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -214,8 +215,9 @@ class OrcaDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -224,10 +226,14 @@ class OrcaDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/orca-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"orca-app"
 
@@ -241,6 +247,10 @@ class OrcaDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+
+    system "node", "--check", tap_root/"Resources/orca-desktop/personalize/prepare.cjs"
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
