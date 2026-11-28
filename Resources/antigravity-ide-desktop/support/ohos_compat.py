@@ -124,7 +124,27 @@ def patch_vendor(app_root: Path, native_dir: Path | None = None) -> None:
         if target.is_file():
             target.write_text(content, encoding="utf-8")
 
-    # 3. native-keymap stub (its .node cannot load; VS Code needs these methods)
+    # 3. @vscode/deviceid: its index and storage modules reject any platform
+    # other than win32/darwin/linux and abort the main process at startup.
+    deviceid = app_root / "node_modules/@vscode/deviceid/dist"
+    index = deviceid / "index.js"
+    if index.is_file():
+        text = index.read_text(encoding="utf-8")
+        text = text.replace(
+            'process.platform !== "linux") {',
+            'process.platform !== "linux" &&\n    process.platform !== "openharmony") {',
+        )
+        index.write_text(text, encoding="utf-8")
+    storage = deviceid / "storage.js"
+    if storage.is_file():
+        text = storage.read_text(encoding="utf-8")
+        text = text.replace(
+            'else if (process.platform === "linux") {',
+            'else if (process.platform === "linux" || process.platform === "openharmony") {',
+        )
+        storage.write_text(text, encoding="utf-8")
+
+    # 4. native-keymap stub (its .node cannot load; VS Code needs these methods)
     km = app_root / "node_modules/native-keymap/index.js"
     if km.is_file():
         km.write_text(KEYMAP_STUB, encoding="utf-8")
