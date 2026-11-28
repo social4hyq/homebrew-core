@@ -6,7 +6,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 13
+  revision 14
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -50,6 +50,7 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/personalize/prepare.cjs
     Resources/claude-code-desktop/scripts/stage-ohos-shell.sh
     Resources/claude-code-desktop/support/assemble-local-hap.py
+    Resources/claude-code-desktop/support/patch-code-runtime-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
@@ -125,6 +126,7 @@ class ClaudeCodeDesktop < Formula
        claude-code-platform-patch.cjs].each do |name|
       cp res/"app"/name, support_dir
     end
+    cp res/"support/patch-code-runtime-hap.py", support_dir
     vendor_json = buildpath/"claude-vendor.json"
     vendor_json.write JSON.generate(
       "url"     => stable.url.to_s,

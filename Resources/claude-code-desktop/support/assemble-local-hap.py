@@ -2,6 +2,7 @@
 """Assemble an unsigned Claude Desktop HAP locally from a verified vendor .deb."""
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -31,6 +32,15 @@ def vendor_pin():
 def checked_sha(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def patch_vendor_asar(archive: bytes) -> bytes:
+    """Apply the OHOS platform patch to the vendor ASAR before it is packed."""
+    spec = importlib.util.spec_from_file_location(
+        'claude_runtime_patch', WORK / 'patch-code-runtime-hap.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.patch_asar(archive)
 
 
 class DebMemberReader(io.RawIOBase):
@@ -203,8 +213,13 @@ def assemble(shell, deb, output):
                     info.create_system = 3
                     info.external_attr = (0o100000 | mode) << 16
                     info.compress_type = zipfile.ZIP_DEFLATED
-                    with file.open('rb') as inp, dst.open(info, 'w') as out:
-                        shutil.copyfileobj(inp, out)
+                    if name == 'app.asar':
+                        # The vendor platform check must accept openharmony or
+                        # the app aborts at startup with exit(2).
+                        dst.writestr(info, patch_vendor_asar(file.read_bytes()))
+                    else:
+                        with file.open('rb') as inp, dst.open(info, 'w') as out:
+                            shutil.copyfileobj(inp, out)
 
 
 if __name__ == '__main__':

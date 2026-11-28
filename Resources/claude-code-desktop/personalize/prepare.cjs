@@ -36,7 +36,10 @@ for (const [key, value] of [
   ["data", request.host.xdg_data],
   ["state", request.host.xdg_state],
 ]) {
-  if (typeof value === "string" && path.isAbsolute(value)) xdg[key] = value;
+  // /data paths belong to another HAP's private sandbox, not this installation.
+  if (typeof value === "string" && path.isAbsolute(value) && !value.startsWith("/data/")) {
+    xdg[key] = value;
+  }
 }
 
 const config = {

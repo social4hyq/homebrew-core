@@ -34,6 +34,7 @@ function runLaunch(api = 'spawn', {
   const configCalls = [];
   const app = new EventEmitter();
   app.getPath = key => key === 'userData' ? userData : path.join(userData, 'tmp');
+  app.setPath = () => {};
   app.setAppPath = () => {};
   app.whenReady = () => Promise.resolve();
 
