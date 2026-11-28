@@ -82,9 +82,11 @@ if(cmd==="install"){
   console.log(JSON.stringify({protocol_version:1,type:"install_result",operation_id:"op",backend:req.method||"auto",state:"installed",bundle:{bundle_id:req.expected.bundle_id},verification:{bundle_matched:true,version_matched:true},error:null}));
   process.exit(0);
 }
+if(cmd==="status"){ console.log(JSON.stringify({protocol_version:1,command:"status",bundle_id:"com.example.app",running:process.env.FAKE_STATUS_RUNNING!=="0"})); process.exit(0); }
 if(cmd==="uninstall"||cmd==="start"||cmd==="stop"||cmd==="status"||cmd==="logs") process.exit(0);
 `);
-const env = { OHOS_APP_HAP_BIN: fakeHap, OHOS_APP_DEVICE_BIN: fakeDev, FAKE_DEV_LOG: path.join(tmp, "dev.log") };
+const env = { OHOS_APP_HAP_BIN: fakeHap, OHOS_APP_DEVICE_BIN: fakeDev, FAKE_DEV_LOG: path.join(tmp, "dev.log"),
+  OHOS_APP_START_TIMEOUT_MS: "400", OHOS_APP_START_RETRY_DELAY_MS: "100" };
 const app = makeApp("demo-desktop");
 
 test("list: enumerates descriptors from opt tree (no central registry)", () => {
@@ -351,6 +353,19 @@ test("install: --start triggers device start only after success", () => {
   const res = run(["install", "demo-desktop", "--method", "hdc", "--start"], env);
   assert.equal(res.status, 0, res.stderr);
   assert.match(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /start/);
+});
+
+test("start: verifies the process and fails closed when it does not stay up", () => {
+  const ok = run(["start", "demo-desktop"], env);
+  assert.equal(ok.status, 0, ok.stderr + ok.stdout);
+  assert.equal(JSON.parse(ok.stdout.trim().split("\n").pop()).ok, true);
+
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const failed = run(["start", "demo-desktop"], { ...env, FAKE_STATUS_RUNNING: "0" });
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout + failed.stderr, /did not leave the app running/);
+  const attempts = fs.readFileSync(env.FAKE_DEV_LOG, "utf8").split("\n").filter((l) => l.startsWith("start ")).length;
+  assert.equal(attempts, 2);
 });
 
 test("install: no pending state after run", () => {

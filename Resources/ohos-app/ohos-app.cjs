@@ -166,6 +166,45 @@ function runModuleOverlayAssembler(requestPath) {
   }
 }
 
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function deviceProcessRunning(devBin, bundle, device) {
+  const args = ["status", "--bundle-id", bundle];
+  if (device) args.push("--device", device);
+  const r = spawnSync(devBin, args, { encoding: "utf8", timeout: 30000 });
+  if (r.status !== 0) return null;
+  const event = (r.stdout || "").trim().split("\n").filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter((item) => item && item.command === "status").pop();
+  return event ? event.running === true : null;
+}
+
+// `aa start` reports success even when the app aborts while starting (for
+// example under transient memory pressure). Confirm the main process exists and
+// retry once before telling the caller the app is up.
+function startApp(devBin, doc, device) {
+  const bundle = doc.artifact.bundle_id;
+  const args = ["start", "--bundle-id", bundle,
+    "--module", doc.launch.module, "--ability", doc.launch.ability];
+  if (device) args.push("--device", device);
+  const timeoutMs = Number(process.env.OHOS_APP_START_TIMEOUT_MS || 15000);
+  const retryDelayMs = Number(process.env.OHOS_APP_START_RETRY_DELAY_MS || 2000);
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const started = spawnSync(devBin, args, { stdio: "inherit", timeout: 120000 });
+    if (started.status === 0) {
+      const deadline = Date.now() + timeoutMs;
+      do {
+        if (deviceProcessRunning(devBin, bundle, device) === true) return true;
+        sleep(500);
+      } while (Date.now() < deadline);
+    }
+    if (attempt === 1) sleep(retryDelayMs);
+  }
+  return false;
+}
+
 function hostContext() {
   return {
     home: process.env.HOME || "",
@@ -358,10 +397,8 @@ function cmdInstall(o) {
   if (!terminal || terminal.state !== "installed") fail("ERR_INSTALL_FAILED", "no successful install_result from device");
 
   // optional --start: device aa start only, after success
-  if (o.start) {
-    const st = spawnSync(devBin, ["start", "--bundle-id", doc.artifact.bundle_id,
-      "--module", doc.launch.module, "--ability", doc.launch.ability], { stdio: "inherit" });
-    if (st.status !== 0) fail("ERR_INSTALL_FAILED", "device start failed (install succeeded)");
+  if (o.start && !startApp(devBin, doc, selectedDevice)) {
+    fail("ERR_INSTALL_FAILED", "device start did not leave the app running (install succeeded)");
   }
   // cleanup temp artifacts (no persistent state)
   for (const f of [signReqFile, signResFile, instReqFile]) { try { fs.unlinkSync(f); } catch {} }
@@ -384,9 +421,15 @@ function cmdLifecycle(o, cmd) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", `${cmd} needs <id>`);
   const { doc } = loadDescriptor(shortToId(id));
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
+  if (cmd === "start") {
+    if (!startApp(devBin, doc, o.device)) {
+      fail("ERR_INSTALL_FAILED", "device start did not leave the app running");
+    }
+    out({ protocol_version: 1, command: "start", id: doc.id, ok: true });
+    return;
+  }
   const args = [cmd, "--bundle-id", doc.artifact.bundle_id];
   if (o.device) args.push("--device", o.device);
-  if (cmd === "start") { args.push("--module", doc.launch.module, "--ability", doc.launch.ability); }
   const r = spawnSync(devBin, args, { stdio: "inherit" });
   if (r.status !== 0) fail("ERR_INVALID_REQUEST", `device ${cmd} failed`);
 }
