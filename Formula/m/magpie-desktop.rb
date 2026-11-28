@@ -4,7 +4,7 @@ class MagpieDesktop < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.4828.tar.gz"
   sha256 "6db17effe70b15e25991c0524f81b1233361ffa287b50b982e3977d7d215cd30"
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.4828-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fd5ada8d765eea51cdf24c9aad690bd70b1d543b9f2c68e07000600bf377ce63"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.4828-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "91df00ac4382becb5b1608b5114b69645215bca35e667bd167d190edfad82e8d"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -41,6 +41,7 @@ class MagpieDesktop < Formula
     Resources/magpie-desktop/app/main.cjs
     Resources/magpie-desktop/app/package.json
     Resources/magpie-desktop/app/shared-web.cjs
+    Resources/magpie-desktop/personalize/prepare.cjs
     Resources/magpie-desktop/tests/close-handler.test.cjs
     Resources/magpie-desktop/tests/fake-magpie.cjs
     Resources/magpie-desktop/tests/shared-web.test.cjs
@@ -175,9 +176,9 @@ class MagpieDesktop < Formula
     hap = libexec/"magpie-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/magpie-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/magpie-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/magpie-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -187,8 +188,9 @@ class MagpieDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -197,6 +199,9 @@ class MagpieDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/magpie-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
