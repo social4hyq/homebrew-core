@@ -65,6 +65,28 @@ if (missing.length === 1) {
 
 fs.copyFileSync(overlayPath, modulePath);
 
+// Files produced by the personalizer mirror the archive layout and are merged
+// into the HAP (for example a host-specific config next to the shell entry).
+const personalized = request.personalized_tree;
+const personalizedFiles = [];
+if (personalized && fs.existsSync(personalized)) {
+  const walk = (rel) => {
+    const abs = path.join(personalized, rel);
+    for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+      const child = rel ? path.join(rel, entry.name) : entry.name;
+      if (entry.isDirectory()) walk(child);
+      else if (entry.isFile()) personalizedFiles.push(child);
+    }
+  };
+  walk("");
+  for (const rel of personalizedFiles) {
+    if (rel.startsWith("..") || path.isAbsolute(rel)) fail(`invalid personalized path: ${rel}`);
+    const dest = path.join(extracted, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+    fs.copyFileSync(path.join(personalized, rel), dest);
+  }
+}
+
 // The shared Electron shell ships a generic Electron `icon.png` next to the
 // per-app `app_icon.png`. Some surfaces resolve the former, which is why apps
 // showed the generic logo. Keep both in sync with the app's own icon.
@@ -86,6 +108,7 @@ fs.rmSync(request.out_hap, { force: true });
 fs.copyFileSync(request.unsigned_hap, request.out_hap);
 const updated = ["module.json"];
 if (iconSynced) updated.push("resources/base/media/icon.png");
+updated.push(...personalizedFiles);
 run("zip", ["-q", "-X", request.out_hap, ...updated], { cwd: extracted });
 
 // HarmonyOS rejects HAPs with ZIP directory entries during signature

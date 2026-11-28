@@ -212,6 +212,7 @@ function hostContext() {
     xdg_config: process.env.XDG_CONFIG_HOME || "",
     xdg_data: process.env.XDG_DATA_HOME || "",
     xdg_state: process.env.XDG_STATE_HOME || "",
+    prefix: prefix(),
   };
 }
 
@@ -310,8 +311,8 @@ function cmdInstall(o) {
       fail("ERR_INVALID_REQUEST", `variant module_overlay sha256 mismatch: ${variant}`);
     }
   }
-  if (doc.personalization && !doc.assembly?.plugin) {
-    fail("ERR_INVALID_REQUEST", "personalization requires an assembly plugin");
+  if (doc.personalization && !doc.assembly?.plugin && !moduleOverlay) {
+    fail("ERR_INVALID_REQUEST", "personalization requires an assembly plugin or a module overlay");
   }
   const stage = path.join(dir, `.ohos-app-stage-${process.pid}-${crypto.randomBytes(6).toString("hex")}`);
   fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
