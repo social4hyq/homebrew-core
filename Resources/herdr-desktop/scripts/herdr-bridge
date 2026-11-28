@@ -18,7 +18,9 @@ pid() {
   case "$value" in
     ''|*[!0-9]*) return 0 ;;
   esac
-  kill -0 "$value" 2>/dev/null && printf '%s\n' "$value"
+  if kill -0 "$value" 2>/dev/null; then
+    printf '%s\n' "$value"
+  fi
 }
 
 start() {
