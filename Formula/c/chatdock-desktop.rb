@@ -10,6 +10,11 @@ class ChatdockDesktop < Formula
     skip "ChatDock releases are maintained in the tap"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chatdock-desktop-v0.1.13-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5091187586a3700177355170fa7511c1d6b51df5d7b51669045c499a29f0255a"
+  end
+
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
