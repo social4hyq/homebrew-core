@@ -154,6 +154,12 @@ test("status: only an exact process-name field counts as running", () => {
 
   res = run(["status", "--bundle-id", "com.example.app"], hdc, { FAKE_PS: "u 1 1 com.example.app" });
   assert.equal(events(res)[0].running, true);
+
+  // The status call itself contains the bundle id as an argument; its process
+  // name is `node`, so it must not be mistaken for the app.
+  const self = "u 1 1 0 00:00:00 ? 00:00:00 node ohos-device.cjs status --bundle-id com.example.app";
+  res = run(["status", "--bundle-id", "com.example.app"], hdc, { FAKE_PS: self });
+  assert.equal(events(res)[0].running, false);
 });
 
 test("wrong protocol_version fails closed", () => {
