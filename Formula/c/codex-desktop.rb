@@ -12,8 +12,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4752dda7ff84c27ff915564738170f1ddc9f5159503bdc3d1a0d68ae2d41afee"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2be5d43e4cc74ff4f061438beb688909e31317478117b38ba996181b6d7d46e6"
   end
 
   depends_on "ohos-hap-clt" => :build
