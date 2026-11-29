@@ -96,7 +96,7 @@ app = root/'web_engine/src/main/resources/resfile/resources/app'
 if app.exists():
     shutil.rmtree(app)
 app.mkdir(parents=True)
-(app/'package.json').write_text('{"name":"bruno-ohos-shell","main":"shell.cjs"}\n')
+(app/'package.json').write_text(json.dumps({"name":"bruno-desktop","productName":"Bruno","version":version,"main":"shell.cjs"})+"\n")
 (app/'shell.cjs').write_text("require('electron').app.exit(2);\n")
 PY
 for icon in app_icon.png icon.png; do
