@@ -394,7 +394,8 @@ function cmdInstall(o) {
       doc.id.replaceAll("/", "_");
     const configRoot = path.resolve(declaredConfigRoot.replaceAll("$XDG_STATE_HOME", stateRoot));
     const personalizeReq = {
-      protocol_version: 1, config_root: configRoot, output_tree: personalizedTree, host,
+      protocol_version: 1, variant, config_root: configRoot,
+      output_tree: personalizedTree, host,
     };
     const requestPath = path.join(stage, "personalization-request.json");
     fs.writeFileSync(requestPath, JSON.stringify(personalizeReq), { mode: 0o600 });
