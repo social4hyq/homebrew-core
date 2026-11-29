@@ -19,8 +19,8 @@ class HarborDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
+  depends_on "unzip" => :build
   depends_on "zip" => :build
-  depends_on "python@3.15"
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
