@@ -6,15 +6,15 @@ class AntigravityDesktop < Formula
   version "2.34.0"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 19
+  revision 20
 
   livecheck do
     skip "The import manifest pins the supported Antigravity package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "af60c6c2316d65e2c0d01e55ae4cf8ff55a7b57945da7ff45da82ad4bdefb48e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "47ffde1bca33724d5fc6fa955a76cb01450a63cab0b20287e78f4f73a103c068"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -127,6 +127,10 @@ class AntigravityDesktop < Formula
     # Descriptor is written at build time with the real HAP digest and version.
     (pkgshare/"ohos").mkpath
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "antigravity-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/antigravity-desktop",
@@ -136,9 +140,9 @@ class AntigravityDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.antigravity",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -189,5 +193,9 @@ class AntigravityDesktop < Formula
     assert_equal "antigravity-bootstrap.cjs", package["main"]
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.antigravity", module_json.dig("app", "bundleName")
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
   end
 end
