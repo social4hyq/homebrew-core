@@ -40,13 +40,15 @@ def main():
     for pin in pins:
         with open(pin, encoding="utf-8") as fh:
             data = json.load(fh)
-        data["version"] = version
-        # A vendor manifest points at the app package. Only a formula whose
-        # url is that package can supply it; the Electron runtime is not the app.
-        if ELECTRON_RELEASE not in url:
-            for field, value in (("url", url), ("sha256", sha256)):
-                if field in data:
-                    data[field] = value
+        entries = data if isinstance(data, list) else [data]
+        for entry in entries:
+            entry["version"] = version
+            # A vendor manifest points at the app package. Only a formula whose
+            # url is that package can supply it; the Electron runtime is not the app.
+            if ELECTRON_RELEASE not in url:
+                for field, value in (("url", url), ("sha256", sha256)):
+                    if field in entry:
+                        entry[field] = value
         with open(pin + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(json.dumps(data, indent=2) + "\n")
         os.replace(pin + ".tmp", pin)
