@@ -1,12 +1,16 @@
 // Antigravity OHOS shell: spawns the official language server on the HOST and
 // loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
-// the engine is installed to a stable host path by `antigravity-app install`;
+// the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
 const { app, BrowserWindow, session } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
+if (typeof app.setAsDefaultProtocolClient === 'function') {
+  const register = app.setAsDefaultProtocolClient.bind(app);
+  app.setAsDefaultProtocolClient = (scheme, ...args) => scheme === 'antigravity' && register(scheme, ...args);
+}
 
 const PORT_RE = /listening on \w+ port at (\d+) for HTTP(S)?\b/i;
 const VERSION = '2.34.0';
@@ -53,7 +57,7 @@ function startServer() {
   ).catch((error) => dlog('cookie set failed: ' + error));
   // The language server requires a path RELATIVE to its HOME (hostHome); an
   // absolute path makes it abort with "must not be absolute".
-  const dir = '.antigravity/desktop';
+  const dir = '.local/share/antigravity-desktop/profile';
   const args = [
     '--standalone',
     '--override_ide_name', 'antigravity',

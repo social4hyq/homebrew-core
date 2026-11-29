@@ -1,20 +1,20 @@
 class AntigravityDesktop < Formula
   desc "Google Antigravity desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://antigravity.google/download"
-  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/" \
-      "2.34.0-5887025308631040/linux-arm/Antigravity.tar.gz"
-  sha256 "91f31ce50c795e0571e7922511119ff3e7afc2ee4f640a97d69dbad2063c1866"
+  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
+      using: :nounzip
+  version "2.34.0"
+  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 16
+  revision 17
 
   livecheck do
-    url :homepage
-    regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+}i)
+    skip "The import manifest pins the supported Antigravity package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2f08be31285fcfe5dad54c4cb2d761548a0e9677e0e5178d73d9dca16c9bdb67"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad5e718eb20af1136198d6ff9a6306d3b575794ae1f58715dece1042d49d7129"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -27,11 +27,6 @@ class AntigravityDesktop < Formula
   depends_on "unzip"
   depends_on "zip"
 
-  resource "electron-ohos" do
-    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
-    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
-  end
-
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
@@ -40,16 +35,17 @@ class AntigravityDesktop < Formula
 
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/enable-cookie-encryption.py
+    Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/scripts/stage-ohos-shell.sh
-    Resources/antigravity-desktop/support/assemble-local-hap.py
+    Resources/antigravity-desktop/support/import-local.py
+    Resources/antigravity-desktop/support/vendor.json
   ].freeze
 
   def patch
-    resource("electron-ohos").fetch
-    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "unzip", "-o", cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     super
   end
@@ -98,41 +94,21 @@ class AntigravityDesktop < Formula
     hap = libexec/"antigravity-desktop-unsigned.hap"
     libexec.install encrypted_hap => "antigravity-desktop-unsigned.hap"
 
-    # Host-side language server in a stable keg path (opt/ survives upgrades).
-    engine_dir = libexec/"engine"
-    engine_dir.mkpath
-    unpack = buildpath/"antigravity-engine"
-    unpack.mkpath
-    system "tar", "-xzf", cached_download, "-C", unpack,
-           "Antigravity-arm64/resources/bin/language_server"
-    engine = engine_dir/"language-server.bin"
-    cp unpack/"Antigravity-arm64/resources/bin/language_server", engine
-    system "patchelf", "--set-interpreter",
-           "#{formula_opt_prefix("glibc")}/lib/ld-linux-aarch64.so.1", engine.to_s
-    system "selfsign", engine.to_s
-    chmod 0755, engine
-    (libexec/"vendor.json").write JSON.generate(
-      "url"     => stable.url.to_s,
-      "sha256"  => stable.checksum.hexdigest,
-      "version" => version.to_s,
-      "file"    => "Antigravity.tar.gz",
-    )
-
-    # Fail the build if the pinned vendor package no longer carries the engine
-    # the shell connects to.
-    verify_script = tap_root/"Resources/antigravity-desktop/support/assemble-local-hap.py"
-    verify_pin = (libexec/"vendor.json").to_s
-    system "python3", "-I", "-c", <<~PYTHON, verify_script, cached_download, verify_pin
-      import importlib.util
-      import sys
-      from pathlib import Path
-
-      sys.dont_write_bytecode = True
-      spec = importlib.util.spec_from_file_location("assemble", sys.argv[1])
-      assemble = importlib.util.module_from_spec(spec)
-      spec.loader.exec_module(assemble)
-      assemble.verify_tarball(Path(sys.argv[2]), Path(sys.argv[3]))
-    PYTHON
+    support = pkgshare/"ohos/support"
+    support.mkpath
+    res = tap_root/"Resources/antigravity-desktop"
+    %w[import-local.py vendor.json].each { |file| cp res/"support"/file, support/file }
+    tools = {
+      "interpreter" => "#{formula_opt_prefix("glibc")}/lib/ld-linux-aarch64.so.1",
+      "patchelf"    => (formula_opt_bin("patchelf")/"patchelf").to_s,
+      "signer"      => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
+    }
+    (support/"host.json").write JSON.generate(tools)
+    (bin/"antigravity-desktop-import").write <<~SH
+      #!/bin/sh
+      exec "#{formula_opt_bin("python@3.15")}/python3.15" -B "#{opt_pkgshare}/ohos/support/import-local.py" "$@"
+    SH
+    chmod 0755, bin/"antigravity-desktop-import"
 
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", hap, "module.json"),
@@ -184,10 +160,13 @@ class AntigravityDesktop < Formula
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"antigravity-app"
 
-    vendor = JSON.parse((libexec/"vendor.json").read)
+    vendor = JSON.parse((pkgshare/"ohos/support/vendor.json").read)
     assert_equal version.to_s, vendor.fetch("version")
     assert_match(/\A[0-9a-f]{64}\z/, vendor.fetch("sha256"))
     assert_match "https://", vendor.fetch("url")
+
+    assert_path_exists bin/"antigravity-desktop-import"
+    refute_path_exists libexec/"engine"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
