@@ -29,11 +29,44 @@ export default class EntryAbility extends NativeAbility {
   ];
 
   /**
-   * Point the app's config folder at the host's ~/.config/herdr-app when the
-   * installer baked a host home into rawfile/host-home. The host folder is what
-   * agents read and edit; the sandbox copy is migrated once and then linked.
+   * The native entry reads `host-home` from the app's files directory and points
+   * HERDR_APP_HOME at `<home>/.config/herdr-app`, so the host folder is the live
+   * config for both the app and agents. A HAP without the raw file keeps the
+   * sandbox folder.
    */
-  private useHostConfig(): void {
+  private publishHostHome(): void {
+    const dir = `${this.context.filesDir}/herdr-app`;
+    const target = `${dir}/host-home`;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+      const content = this.context.resourceManager.getRawFileContentSync("host-home");
+      const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength));
+      } finally {
+        fs.closeSync(file.fd);
+      }
+    } catch (e) {
+      try {
+        if (fs.accessSync(target)) {
+          fs.unlinkSync(target);
+        }
+      } catch (ignored) {
+        // nothing to remove
+      }
+      return;
+    }
+    this.migrateSandboxConfig(dir);
+  }
+
+  /**
+   * The first start after upgrading from the sandbox-only layout copies the
+   * old config to the host folder, so layouts, mods and settings survive. The
+   * host's bridge.conf is left alone; the installer owns it.
+   */
+  private migrateSandboxConfig(dir: string): void {
     let home = "";
     try {
       const bytes = this.context.resourceManager.getRawFileContentSync("host-home");
@@ -44,47 +77,34 @@ export default class EntryAbility extends NativeAbility {
     if (!home.startsWith("/")) {
       return;
     }
-    const dir = `${this.context.filesDir}/herdr-app`;
     const target = `${home}/.config/herdr-app`;
     try {
       fs.mkdirSync(target, true);
-      let stat: fs.Stat | undefined;
+      let initialized = false;
       try {
-        stat = fs.lstatSync(dir);
+        initialized = fs.accessSync(`${target}/AGENTS.md`);
       } catch (e) {
-        stat = undefined;
+        initialized = false;
       }
-      if (stat !== undefined && !stat.isSymbolicLink()) {
-        let initialized = false;
-        try {
-          initialized = fs.accessSync(`${target}/AGENTS.md`);
-        } catch (e) {
-          initialized = false;
-        }
-        if (!initialized) {
-          const skip = ["data", "frame", "telemetry", "window.json", "windows.json",
-            "herdr-app.sock", "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
-          for (const name of fs.listFileSync(dir)) {
-            if (skip.includes(name)) {
-              continue;
-            }
-            const src = `${dir}/${name}`;
-            const dst = `${target}/${name}`;
-            if (fs.lstatSync(src).isDirectory()) {
-              fs.copyDirSync(src, dst, 1);
-            } else {
-              fs.copyFileSync(src, dst);
-            }
-          }
-        }
-        fs.renameSync(dir, `${dir}.sandbox-${Date.now()}`);
-        stat = undefined;
+      if (initialized) {
+        return;
       }
-      if (stat === undefined) {
-        fs.symlinkSync(target, dir);
+      const skip = ["bridge.conf", "host-home", "data", "frame", "telemetry", "window.json",
+        "windows.json", "herdr-app.sock", "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
+      for (const name of fs.listFileSync(dir)) {
+        if (skip.includes(name)) {
+          continue;
+        }
+        const src = `${dir}/${name}`;
+        const dst = `${target}/${name}`;
+        if (fs.lstatSync(src).isDirectory()) {
+          fs.copyDirSync(src, dst, 1);
+        } else {
+          fs.copyFileSync(src, dst);
+        }
       }
     } catch (e) {
-      // The sandbox folder remains usable if the host link cannot be made.
+      // The native side falls back to the sandbox when the host folder is not writable.
     }
   }
 
@@ -122,7 +142,7 @@ export default class EntryAbility extends NativeAbility {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
-    this.useHostConfig();
+    this.publishHostHome();
     this.publishBridgeConfig();
     super.onCreate(want, launchParam);
   }

@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 12
+  revision 13
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-desktop-v0.1.18-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "574f773548af3a132c10236b2c74d717753201512012d616ddd5984f546e56e8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-desktop-v0.1.18-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8cbbac44521a1e45c850daea99fede8c0e190481088570a493acaafcaab51616"
   end
 
   depends_on "node" => :build
@@ -305,6 +305,10 @@ class HerdrDesktop < Formula
     ability_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Resources/herdr-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
     assert_match "new PermissionPlugin()", ability_source
+    # The native entry points HERDR_APP_HOME at the host config; the ArkTS side
+    # hands it the host home through the sandbox at every start.
+    assert_match "publishHostHome", ability_source
+    assert_match '"host-home"', ability_source
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",

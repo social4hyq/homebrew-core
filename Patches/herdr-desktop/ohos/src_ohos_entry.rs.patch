@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..4bdedac
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,144 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -75,10 +75,24 @@ index 0000000..4bdedac
 +    let _ = tracing_log::LogTracer::init();
 +
 +    // The HAP inherits the host HOME, which is outside the sandbox and read-only.
-+    // Point every Herdr config/mod path at the app's own files directory. First,
-+    // before anything reads settings (their path is under it) or starts a thread.
++    // The installer writes the host home to `host-home` in the app's files
++    // directory; point every Herdr config/mod path at its `.config/herdr-app`.
++    // A missing or unwritable host folder keeps the app's own files directory.
++    let sandbox = "/data/storage/el2/base/haps/entry/files/herdr-app";
++    let host_home = std::fs::read_to_string(format!("{sandbox}/host-home"))
++        .ok()
++        .map(|text| text.trim().to_string())
++        .filter(|text| text.starts_with('/'));
 +    if std::env::var_os("HERDR_APP_HOME").is_none() {
-+        unsafe { std::env::set_var("HERDR_APP_HOME", "/data/storage/el2/base/haps/entry/files/herdr-app") };
++        let mut dir = host_home.map_or_else(|| sandbox.to_string(), |home| format!("{home}/.config/herdr-app"));
++        let probe = std::path::Path::new(&dir).join(".herdr-write-probe");
++        let writable = std::fs::create_dir_all(&dir).is_ok()
++            && std::fs::write(&probe, b"").is_ok()
++            && std::fs::remove_file(&probe).is_ok();
++        if !writable {
++            dir = sandbox.to_string();
++        }
++        unsafe { std::env::set_var("HERDR_APP_HOME", dir) };
 +    }
 +
 +    let fresh = !crate::settings::path().exists();
