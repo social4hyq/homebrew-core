@@ -1,16 +1,15 @@
 class CodexDesktop < Formula
   desc "ChatGPT desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1120.50957_arm64.deb",
+  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
       using: :nounzip
   version "26.1120.50957"
-  sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
+  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # OpenAI service and software terms
-  revision 6
+  revision 7
 
   livecheck do
-    url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
-    regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
+    skip "The import manifest pins the supported ChatGPT package"
   end
 
   bottle do
@@ -25,11 +24,6 @@ class CodexDesktop < Formula
   depends_on "python@3.15"
   depends_on "unzip"
   depends_on "zip"
-
-  resource "electron-ohos" do
-    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
-    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
-  end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -46,8 +40,12 @@ class CodexDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/codex-desktop/README.md
     Resources/codex-desktop/assets/icon.png
     Resources/codex-desktop/app/chatgpt-bootstrap.cjs
+    Resources/codex-desktop/app/import-preload.cjs
+    Resources/codex-desktop/app/import-renderer.js
+    Resources/codex-desktop/app/import.html
     Resources/codex-desktop/app/owl-codex-bridge.cjs
     Resources/codex-desktop/app/owl-compat.cjs
     Resources/codex-desktop/app/owl-host-shim.cjs
@@ -57,10 +55,13 @@ class CodexDesktop < Formula
     Resources/codex-desktop/app/owl-sqlite-shim.cjs
     Resources/codex-desktop/app/owl-tray.cjs
     Resources/codex-desktop/app/owl-utility-entry.cjs
+    Resources/codex-desktop/app/shell.cjs
     Resources/codex-desktop/app/tray-icon.png
+    Resources/codex-desktop/app/vendor.json
     Resources/codex-desktop/personalize/prepare.cjs
     Resources/codex-desktop/scripts/stage-ohos-shell.sh
     Resources/codex-desktop/support/assemble-local-hap.py
+    Resources/codex-desktop/support/import-local.py
     Resources/codex-desktop/tests/assemble-local-hap.test.py
     Resources/codex-desktop/tests/chatgpt-bootstrap.test.cjs
     Resources/codex-desktop/tests/close-handler.test.cjs
@@ -70,8 +71,7 @@ class CodexDesktop < Formula
   ].freeze
 
   def patch
-    resource("electron-ohos").fetch
-    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "unzip", "-o", cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     super
   end
@@ -83,14 +83,17 @@ class CodexDesktop < Formula
 
     support = buildpath/"codex-desktop-support"
     support.mkpath
-    RESOURCE_FILES.grep(%r{/app/|/support/}).each do |file|
-      cp tap_root/file, support/File.basename(file)
-    end
     cp tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", support
 
     shell = buildpath/"libelectron/ohos_hap"
     project = buildpath/"chatgpt-ohos-shell"
     system "bash", res/"scripts/stage-ohos-shell.sh", shell, project, version.to_s
+    app = project/"web_engine/src/main/resources/resfile/resources/app"
+    RESOURCE_FILES.grep(%r{/app/|/support/}).each do |file|
+      cp tap_root/file, app/File.basename(file)
+    end
+    pin = JSON.parse((app/"vendor.json").read)
+    odie "import manifest version must match formula" if pin.fetch("version") != version.to_s
 
     # Electron HAP tooling is proprietary and comes from the CI image; signing
     # stays a local user action.
@@ -124,21 +127,7 @@ class CodexDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    # Inject the official app payload and the tap's owl runtime at build time;
-    # the shell alone only carries a placeholder entry.
-    vendor_json = buildpath/"codex-vendor.json"
-    vendor_json.write JSON.generate(
-      "url"     => stable.url.to_s,
-      "sha256"  => Digest::SHA256.file(cached_download).hexdigest,
-      "version" => version.to_s,
-      "file"    => File.basename(stable.url.to_s),
-    )
-    assembled_hap = buildpath/"codex-desktop-unsigned.hap"
-    ENV["CHATGPT_APP_VENDOR_JSON"] = vendor_json.to_s
-    system "python3", support/"assemble-local-hap.py", encrypted_hap, cached_download, assembled_hap
-    ENV.delete("CHATGPT_APP_VENDOR_JSON")
-
-    libexec.install assembled_hap => "codex-desktop-unsigned.hap"
+    libexec.install encrypted_hap => "codex-desktop-unsigned.hap"
 
     # The in-app terminal runs node-pty in a host Node helper.
     resource("node-pty").stage(libexec/"node_modules/node-pty")
@@ -179,9 +168,8 @@ class CodexDesktop < Formula
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
-          "basic" => {},
-          "acl"   => { "module_overlay" => "module-acl.json",
-                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+          "acl" => { "module_overlay" => "module-acl.json",
+                     "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
         },
       },
     }
@@ -239,7 +227,9 @@ class CodexDesktop < Formula
        ohos.permission.READ_PASTEBOARD ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each { |name| assert_includes acl_permissions, name }
     listing = shell_output("unzip -Z1 #{hap}")
-    assert_match "vendor.asar", listing
+    assert_match "import-local.py", listing
+    assert_match "import.html", listing
+    refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)
     assert_match "resources/resfile/resources/app/chatgpt-bootstrap.cjs", listing
     owl_shims.each do |name|
       assert_match "resources/resfile/resources/app/#{name}.cjs", listing

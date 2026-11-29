@@ -125,8 +125,8 @@ def deb_member(deb, member):
         raise
 
 
-def selected_payload(deb, scratch):
-    version, deb_sha256 = vendor_pin()
+def selected_payload(deb, scratch, pin=None):
+    version, deb_sha256 = pin if pin is not None else vendor_pin()
     if sha256(deb) != deb_sha256:
         raise ValueError(f"official ChatGPT {version} package SHA-256 mismatch")
     selected = {}

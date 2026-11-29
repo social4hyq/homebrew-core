@@ -33,6 +33,7 @@ const config = {
   codexHome,
   path: hostPath,
   nodeCli: path.join(prefix, "opt", "node", "bin", "node"),
+  pythonCli: path.join(prefix, "opt", "python@3.15", "bin", "python3.15"),
   nodePtyDir: path.join(prefix, "opt", "codex-desktop", "libexec", "node_modules", "node-pty"),
 };
 fs.writeFileSync(path.join(appDir, "chatgpt-host-config.json"), JSON.stringify(config) + "\n");

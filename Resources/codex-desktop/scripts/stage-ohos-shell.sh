@@ -112,5 +112,4 @@ app.mkdir(parents=True)
 (app / "package.json").write_text(
     '{"name":"chatgpt-ohos-shell","productName":"ChatGPT","main":"shell.cjs"}\n'
 )
-(app / "shell.cjs").write_text("require('electron').app.exit(2);\n")
 PY

@@ -18,7 +18,7 @@ const hostConfig = {
 };
 
 function boot(packageVersion = '26.1117.41037', shellVersion = packageVersion) {
-  const runtimeProcess = { env: {} };
+  const runtimeProcess = { env: {}, resourcesPath: __dirname };
   const state = {
     appPath: null,
     loaded: null,
@@ -39,6 +39,7 @@ function boot(packageVersion = '26.1117.41037', shellVersion = packageVersion) {
     },
     setAppPath(value) { state.appPath = value; },
     setName(value) { state.name = value; },
+    setVersion() {},
     setPath(name, value) { state.paths[name] = value; },
   };
   const childProcess = {};
@@ -68,7 +69,7 @@ function boot(packageVersion = '26.1117.41037', shellVersion = packageVersion) {
       return { install: (electron, options) => { state.order.push('tray'); state.tray = { electron, options }; } };
     }
     if (id === vendor) return {};
-    if (id === path.join(__dirname, 'package.json')) return { version: shellVersion };
+    if (id === './vendor.json') return { version: shellVersion };
     if (id === path.join(vendor, 'package.json')) {
       return { version: packageVersion, main: '.vite/build/early-bootstrap.js' };
     }
