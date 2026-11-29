@@ -4,7 +4,7 @@ class DeepseekHarnessDesktop < Formula
   url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.2.3-alpha.2.tar.gz"
   sha256 "e3ae29a992f19f85294806e95b1bc0fef750ca23ce06b2d88944b4bc2a2b3064"
   license :cannot_represent
-  revision 4
+  revision 6
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -54,7 +54,6 @@ class DeepseekHarnessDesktop < Formula
     Resources/deepseek-harness-desktop/assets/tray-icon.png
     Resources/deepseek-harness-desktop/tests/close-handler.test.cjs
     Resources/deepseek-harness-desktop/tests/test-proxy.cjs
-    Resources/deepseek-harness-desktop/tests/test-server-detach.rb
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
   ].freeze
 
@@ -88,6 +87,13 @@ class DeepseekHarnessDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.deepseekharness"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
@@ -188,6 +194,10 @@ class DeepseekHarnessDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"deepseek-harness-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "deepseek-harness-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/deepseek-harness-desktop",
@@ -197,9 +207,9 @@ class DeepseekHarnessDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.deepseekharness",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -235,7 +245,9 @@ class DeepseekHarnessDesktop < Formula
 
     assert_match "libs/arm64-v8a/libelectron.so", shell_output("unzip -Z1 #{hap}")
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    system "node", "--test", tap_root/"Resources/deepseek-harness-desktop/tests/close-handler.test.cjs"
+    system "node", "--test", tap_root/"Resources/deepseek-harness-desktop/tests/close-handler.test.cjs",
+           tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
+           tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")
     assert_match "ohos-app install deepseek-harness-desktop", waiting_source
     refute_match "{{", waiting_source
@@ -245,6 +257,10 @@ class DeepseekHarnessDesktop < Formula
     assert_equal version.to_s, package.fetch("version")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.deepseekharness", profile.fetch("app").fetch("bundleName")
+    assert_equal version.to_s, profile.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     permissions = profile.fetch("module").fetch("requestPermissions").map { |entry| entry.fetch("name") }
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET], permissions.sort
     system "unzip", "-tq", hap
