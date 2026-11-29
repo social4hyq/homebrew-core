@@ -20,6 +20,8 @@ function desktopPayload(runtime, pins) {
 }
 
 function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
+  const installed = JSON.parse(fs.readFileSync(path.join(__dirname, 'host-install.json'), 'utf8'));
+  const hostEnv = { ...host, ...installed };
   const { directory, archive, version } = desktopPayload(runtime, pins);
   const state = path.join(root, 'isolated-desktop');
   const home = path.join(state, 'home');
@@ -31,18 +33,32 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   for (const name of raw.readdirSync(path.join(__dirname, 'compat'))) {
     raw.copyFileSync(path.join(__dirname, 'compat', name), path.join(shims, name));
   }
-  const config = { home, codexHome, codexCli: host.codex, path: host.path };
+  const absolute = (label, value) => {
+    if (typeof value !== 'string' || !path.isAbsolute(value)) {
+      throw new Error(`invalid host config: ${label}`);
+    }
+    return value;
+  };
+  const config = {
+    home,
+    hostHome: absolute('hostHome', hostEnv.hostHome),
+    codexHome,
+    codexCli: absolute('codexCli', hostEnv.codexCli),
+    nodeCli: absolute('nodeCli', hostEnv.nodeCli),
+    nodePtyDir: absolute('nodePtyDir', hostEnv.nodePtyDir),
+    path: hostEnv.path,
+  };
   raw.writeFileSync(path.join(shims, 'chatgpt-host-config.json'), JSON.stringify(config), { mode: 0o600 });
-  if (host.proxy) {
-    const proxy = { HTTP_PROXY: host.proxy, HTTPS_PROXY: host.proxy, http_proxy: host.proxy,
-      https_proxy: host.proxy, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1' };
+  if (hostEnv.proxy) {
+    const proxy = { HTTP_PROXY: hostEnv.proxy, HTTPS_PROXY: hostEnv.proxy, http_proxy: hostEnv.proxy,
+      https_proxy: hostEnv.proxy, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1' };
     Object.assign(process.env, proxy, { NODE_USE_ENV_PROXY: '1' });
     const directory = path.join(home, '.config/codex-app');
     raw.mkdirSync(directory, { recursive: true, mode: 0o700 });
     raw.writeFileSync(path.join(directory, 'env.json'), JSON.stringify(proxy), { mode: 0o600 });
-    app.commandLine.appendSwitch('proxy-server', host.proxy);
+    app.commandLine.appendSwitch('proxy-server', hostEnv.proxy);
   }
-  Object.assign(process.env, { HOME: home, CODEX_HOME: codexHome, CODEX_CLI_PATH: host.codex, TMPDIR: temp,
+  Object.assign(process.env, { HOME: home, CODEX_HOME: codexHome, CODEX_CLI_PATH: hostEnv.codex, TMPDIR: temp,
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_DATA_HOME: path.join(home, '.local/share'), XDG_STATE_HOME: path.join(home, '.local/state') });
   app.setPath('appData', state);
