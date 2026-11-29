@@ -55,8 +55,17 @@ function readConfig() {
 
 function writeConfig(config) {
   fs.mkdirSync(configDir, { recursive: true });
+  // The app runs as another uid in the file_manager group: it must be able to
+  // read the token and write the live config, and new files must stay in that
+  // group so the host can keep editing them.
+  try {
+    fs.chmodSync(configDir, 0o2775);
+  } catch {}
   const text = `addr=127.0.0.1:${config.port}\ntoken=${config.token}\n`;
-  fs.writeFileSync(configPath, text, { mode: 0o600 });
+  fs.writeFileSync(configPath, text, { mode: 0o660 });
+  try {
+    fs.chmodSync(configPath, 0o660);
+  } catch {}
 }
 
 function bindablePort(port) {
