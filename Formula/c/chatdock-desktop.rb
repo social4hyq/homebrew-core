@@ -12,8 +12,8 @@ class ChatdockDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chatdock-desktop-v0.1.13-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5091187586a3700177355170fa7511c1d6b51df5d7b51669045c499a29f0255a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chatdock-desktop-v0.1.13-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "99487787d8f30e5fa729871746c3e978a80dbcd080a37301518c31d258e496d1"
   end
 
   depends_on "ohos-hap-clt" => :build
