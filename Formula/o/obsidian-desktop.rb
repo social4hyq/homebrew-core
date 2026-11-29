@@ -1,28 +1,26 @@
 class ObsidianDesktop < Formula
   desc "Notes desktop for HarmonyOS PC running the official Obsidian package"
   homepage "https://obsidian.md"
-  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
-      using: :nounzip
-  version "1.15.1"
-  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
+  sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   license :cannot_represent
   revision 20
 
-  livecheck do
-    skip "The import manifest pins the supported Obsidian package"
-  end
-
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "17ab2d22e6a3f3a8f8a799ac767a8df360df6fbe14fefebea07821c34e50d596"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r11"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "90dc6d829424589ebfb90adfb28f6384be219f374750f5d258a9467b1d7f30a8"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "curl"
+  depends_on "unzip" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
-  depends_on "zip"
+
+  VERSION_PINS = %w[
+    Resources/obsidian-desktop/app/vendor.json
+  ].freeze
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
@@ -71,12 +69,18 @@ class ObsidianDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  resource "electron-ohos" do
+    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
+
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/obsidian-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
-    system "unzip", "-o", cached_download, "-d", buildpath
+    resource("electron-ohos").fetch
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
 
@@ -260,7 +264,9 @@ class ObsidianDesktop < Formula
     hap = libexec/"obsidian-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     app_manifest = module_json.fetch("app")
-    odie "obsidian-desktop: HAP versionName does not match formula" unless app_manifest.fetch("versionName") == version.to_s
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "obsidian-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/obsidian-desktop",
