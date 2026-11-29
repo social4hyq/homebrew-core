@@ -62,6 +62,11 @@ def formula_version(text):
     m = re.search(r"/releases/download/v([0-9][0-9.]*)/[^\s\"]*?[-_.]([0-9][0-9.]*[0-9])", url)
     if m and m.group(1) == m.group(2):
         return m.group(1)
+    # <path>/<ver>-<build>/<file>: the version names a directory, the rest of
+    # the segment is a build number.
+    m = re.search(r"/v?(\d+\.\d+\.\d+)-\d+/", url)
+    if m:
+        return m.group(1)
     return None
 
 
