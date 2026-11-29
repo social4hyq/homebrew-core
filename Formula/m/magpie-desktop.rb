@@ -4,6 +4,7 @@ class MagpieDesktop < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5063.tar.gz"
   sha256 "968c99d61d2748cdf57a233f1a0b7aca45d73b17b268a93386fa2c754983c384"
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5063-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0f77d429acea3000c6d3a4f98c68cfe598348641f26597e840f6a4c9910ac29b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5063-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad36a823521d04667cc022f9842b311a5eade1ee010a33c611f3c99dbbb5e20e"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -62,9 +63,11 @@ class MagpieDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs package.json config.json connect.html shared-web.cjs].each do |name|
+    %w[main.cjs config.json connect.html shared-web.cjs].each do |name|
       cp res/"app"/name, app/name
     end
+    package = JSON.parse((res/"app/package.json").read)
+    (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
     icon = buildpath/"internal/gui/icon-256.png"
     cp icon, app/"tray-icon.png"
@@ -238,6 +241,8 @@ class MagpieDesktop < Formula
     entry = "resources/resfile/resources/app"
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
+    package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
+    assert_equal version.to_s, package.fetch("version")
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.magpiedesktop", module_json.dig("app", "bundleName")
