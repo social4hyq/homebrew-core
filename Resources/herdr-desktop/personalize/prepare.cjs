@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 "use strict";
 
-// The HAP cannot start the host's `hc`, so it reaches herdr-core through
-// herdr-bridge on the host. The bridge listens on loopback and only accepts the
-// token baked into the HAP as rawfile/bridge.conf. Write both sides at install
-// time and start the bridge.
+// The HAP cannot spawn `hc connect`, so it reaches herdr-core through
+// herdr-bridge on the host. The bridge runs `hc connect`, which starts the
+// core on demand, the same thing the desktop app does directly. Write the
+// token both sides use, start the host bridge, and keep it started from zsh.
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
-const { spawn, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 
 const index = process.argv.indexOf("--request");
 if (index < 0 || !process.argv[index + 1]) {
@@ -25,14 +25,10 @@ const absolute = (label, value) => {
 };
 const home = absolute("home", request.host.home);
 const prefix = absolute("prefix", request.host.prefix);
-const python = path.join(prefix, "opt", "python@3.15", "bin", "python3");
-const hc = path.join(prefix, "opt", "herdr-core", "bin", "hc");
-const bridge = path.join(prefix, "opt", "herdr-desktop", "libexec", "herdr-bridge.py");
+const bridgeCli = path.join(prefix, "bin", "herdr-bridge");
+const harborBin = path.join(prefix, "bin", "harbor");
 const configDir = path.join(home, ".config", "herdr-app");
 const configPath = path.join(configDir, "bridge.conf");
-const harborBin = path.join(prefix, "bin", "harbor");
-const serviceWrapper = path.join(prefix, "opt", "herdr-desktop", "libexec", "herdr-bridge-service");
-const sharedDir = "/data/storage/el2/base/cache/herdr-app-harbor";
 
 function readConfig() {
   try {
@@ -55,9 +51,6 @@ function readConfig() {
 
 function writeConfig(config) {
   fs.mkdirSync(configDir, { recursive: true });
-  // The app runs as another uid in the file_manager group: it must be able to
-  // read the token and write the live config, and new files must stay in that
-  // group so the host can keep editing them.
   try {
     fs.chmodSync(configDir, 0o2775);
   } catch {}
@@ -80,158 +73,90 @@ async function freePort(start) {
   for (let port = start; port <= Math.min(start + 49, 65535); port += 1) {
     if (await bindablePort(port)) return port;
   }
-  throw new Error(`herdr prepare: no free loopback port near ${start}`);
+  throw new Error("herdr prepare: no free loopback port near " + start);
 }
 
-const socketCandidates = () => [
-  process.env.TMPDIR,
-  path.join(home, ".cache"),
-  "/data/storage/el2/base/cache",
-  "/data/storage/el2/base/files",
-  "/tmp",
-];
-
-function socketBindable(dir) {
-  return new Promise((resolve) => {
-    if (!dir) return resolve(false);
-    try {
-      fs.mkdirSync(dir, { recursive: true });
-    } catch {
-      return resolve(false);
+function stopOldBridges() {
+  if (fs.existsSync(harborBin)) {
+    // Older bottles started the bridge inside Harbor. It would own 8765 and
+    // keep the app on a sandboxed core; stop it before the host bridge starts.
+    for (const args of [["stop", "herdr-desktop"], ["reload"]]) {
+      try {
+        spawnSync(harborBin, args, { stdio: "ignore", timeout: 30000 });
+      } catch {}
     }
-    const file = path.join(dir, `.herdr-sock-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
-    const server = net.createServer();
-    server.once("error", () => resolve(false));
-    server.listen(file, () => server.close(() => {
-      try { fs.unlinkSync(file); } catch {}
-      resolve(true);
-    }));
-  });
-}
-
-async function socketTmpdir() {
-  for (const dir of socketCandidates()) {
-    if (await socketBindable(dir)) return dir;
   }
-  throw new Error("herdr prepare: no directory that can hold a UNIX socket");
-}
-
-function bridgeHealthy(config, tmpdir) {
-  const result = spawnSync(python, [bridge, "--check", "--config", configPath], {
-    env: { ...process.env, HOME: home, HC_BIN: hc, TMPDIR: tmpdir },
-    stdio: "ignore",
-    timeout: 5000,
-  });
-  return result.status === 0;
-}
-
-function ensureSharedDirs() {
-  // Harbor runs as its own uid; give it a socket directory it can reach. The
-  // dedicated session keeps the app's core separate from a terminal's default
-  // `hc` core, so both can coexist.
-  for (const [dir, mode] of [["/data/storage/el2/base", 0o711],
-                             ["/data/storage/el2/base/cache", 0o711],
-                             [sharedDir, 0o777]]) {
-    try {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.chmodSync(dir, mode);
-    } catch {}
-  }
-}
-
-function stopDirectBridges() {
   const ps = spawnSync("ps", ["-ef"], { encoding: "utf8" });
   for (const line of (ps.stdout || "").split("\n")) {
     if (!line.includes("herdr-bridge.py")) continue;
     const pid = Number(line.trim().split(/\s+/)[1]);
     if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
-    try { process.kill(pid, "SIGTERM"); } catch {}
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {}
   }
 }
 
-function startHarborBridge() {
-  if (!fs.existsSync(serviceWrapper) || !fs.existsSync(harborBin)) return false;
-  ensureSharedDirs();
-  stopDirectBridges();
-  for (const args of [["discover"], ["reload"], ["stop", "herdr-desktop"]]) {
-    try { spawnSync(harborBin, args, { stdio: "ignore", timeout: 30000 }); } catch {}
+function startHostBridge() {
+  if (!fs.existsSync(bridgeCli)) {
+    throw new Error(`herdr prepare: missing ${bridgeCli}`);
   }
-  try {
-    const started = spawnSync(harborBin, ["start", "herdr-desktop"], { encoding: "utf8", timeout: 30000 });
-    if (started.status !== 0) return false;
-  } catch {
-    return false;
-  }
-  return true;
-}
-
-function startBridge(tmpdir) {
-  const child = spawn(python, [bridge, "--config", configPath], {
-    detached: true,
-    stdio: "ignore",
-    env: { ...process.env, HOME: home, HC_BIN: hc, TMPDIR: tmpdir },
+  const result = spawnSync(bridgeCli, ["start"], {
+    env: { ...process.env, HOME: home },
+    encoding: "utf8",
+    timeout: 30000,
   });
-  try {
-    fs.writeFileSync(path.join(configDir, "bridge.pid"), `${child.pid}\n`, { mode: 0o600 });
-  } catch {}
-  child.unref();
+  if (result.status !== 0) {
+    throw new Error(
+      "herdr prepare: host bridge did not start: " +
+        ((result.stderr || result.stdout || "").trim() || `exit ${result.status}`)
+    );
+  }
 }
 
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function ensureZshrcHook() {
+  const zshrc = path.join(home, ".zshrc");
+  const marker = "# >>> herdr-desktop host bridge >>>";
+  let text = "";
+  try {
+    text = fs.readFileSync(zshrc, "utf8");
+  } catch {}
+  if (text.includes(marker)) {
+    return;
+  }
+  fs.appendFileSync(
+    zshrc,
+    [
+      "",
+      marker,
+      `if [ -x "${bridgeCli}" ]; then`,
+      `  "${bridgeCli}" start >/dev/null 2>&1`,
+      "fi",
+      "# <<< herdr-desktop host bridge <<<",
+      "",
+    ].join("\n")
+  );
 }
 
 (async () => {
-  const tmpdir = await socketTmpdir();
   let config = readConfig();
   if (!config) {
     config = { port: await freePort(8765), token: crypto.randomBytes(32).toString("hex") };
     writeConfig(config);
+  } else {
+    writeConfig(config);
   }
-
-  // Keep the Harbor unit current even when an older bridge is already running;
-  // it is what starts the bridge at the next login.
-  if (fs.existsSync(serviceWrapper) && fs.existsSync(harborBin)) {
-    ensureSharedDirs();
-    // The formula's `service do` already wrote the unit into the keg; make
-    // Harbor pick it up after an upgrade.
-    spawnSync(harborBin, ["reload"], { stdio: "ignore", timeout: 30000 });
-  }
-
-  let healthy = bridgeHealthy(config, tmpdir);
-  if (!healthy && startHarborBridge()) {
-    for (let attempt = 0; attempt < 50 && !healthy; attempt += 1) {
-      sleep(100);
-      healthy = bridgeHealthy(config, tmpdir);
-    }
-  }
-  if (!healthy) {
-    // Harbor is not running or could not start the unit: use the direct bridge.
-    startBridge(tmpdir);
-    for (let attempt = 0; attempt < 50 && !healthy; attempt += 1) {
-      sleep(100);
-      healthy = bridgeHealthy(config, tmpdir);
-    }
-    if (!healthy && !(await bindablePort(config.port))) {
-      // The port is held by a bridge with a different token: pick a new one.
-      config = { port: await freePort(config.port + 1), token: crypto.randomBytes(32).toString("hex") };
-      writeConfig(config);
-      startBridge(tmpdir);
-      healthy = false;
-      for (let attempt = 0; attempt < 50 && !healthy; attempt += 1) {
-        sleep(100);
-        healthy = bridgeHealthy(config, tmpdir);
-      }
-    }
-    if (!healthy) {
-      process.stderr.write("herdr prepare: bridge did not become healthy; run `herdr-bridge start` after install\n");
-    }
-  }
+  stopOldBridges();
+  startHostBridge();
+  ensureZshrcHook();
 
   const raw = path.join(request.output_tree, "resources", "rawfile");
   fs.mkdirSync(raw, { recursive: true });
-  fs.writeFileSync(path.join(raw, "bridge.conf"),
-    `addr=127.0.0.1:${config.port}\ntoken=${config.token}\n`, { mode: 0o600 });
+  fs.writeFileSync(
+    path.join(raw, "bridge.conf"),
+    `addr=127.0.0.1:${config.port}\ntoken=${config.token}\n`,
+    { mode: 0o600 }
+  );
   fs.writeFileSync(path.join(raw, "host-home"), `${home}\n`);
 })().catch((error) => {
   process.stderr.write(`herdr prepare: ${error.message}\n`);
