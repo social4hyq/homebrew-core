@@ -7,7 +7,7 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 12
+  revision 13
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r14"
@@ -100,6 +100,15 @@ class OhosApp < Formula
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-app --help")
     assert_match "state [<id>]", shell_output("#{bin}/ohos-app --help")
+    # Every installed schema projection must match the shipped contract digest.
+    schema_dir = libexec/"ohos-app/schemas/v1"
+    (schema_dir/"CONTRACT.sha256").read.each_line do |line|
+      digest, relative = line.chomp.split(/\s+/, 2)
+      projected = schema_dir/File.basename(relative)
+      next unless projected.exist?
+
+      assert_equal digest, Digest::SHA256.file(projected).hexdigest, relative
+    end
     # Orchestration contract tests use fake L3/L4 drivers; no device or signing.
     system formula_opt_bin("node")/"node", libexec/"ohos-app/test-ohos-app.cjs"
   end

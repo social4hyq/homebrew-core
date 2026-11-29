@@ -1,16 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/social4hyq/homebrew-core/contracts/ohos-app/v1/plugins/personalizer.schema.json",
-  "title": "personalizer plugin — reads user config, writes private intermediate only",
+  "title": "personalizer request — engine → personalizer plugin",
   "type": "object",
   "additionalProperties": false,
-  "required": ["protocol", "role", "config_root", "output_tree"],
+  "required": ["protocol_version", "variant", "config_root", "output_tree", "host"],
   "properties": {
-    "protocol": { "const": 1 },
-    "role": { "const": "personalizer" },
-    "config_root": { "type": "string", "description": "explicit user config dir, e.g. XDG_STATE_HOME/ohos-app/integrations/<id>" },
+    "protocol_version": { "const": 1 },
+    "variant": { "type": "string", "description": "selected descriptor variant, e.g. basic or acl" },
+    "config_root": { "type": "string", "description": "resolved user config root for this app" },
     "output_tree": { "type": "string", "description": "this-run private intermediate; must NOT persist deployment progress" },
-    "secret_refs": { "type": "array", "items": { "type": "string" }, "description": "refs only, never values; read via restricted fd/file" },
-    "forbidden": { "type": "array", "const": ["brew", "ohos-app", "ohos-device", "persistent_process"] }
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["home", "path", "xdg_config", "xdg_data", "xdg_state"],
+      "properties": {
+        "home": { "type": "string" },
+        "path": { "type": "string" },
+        "xdg_config": { "type": "string" },
+        "xdg_data": { "type": "string" },
+        "xdg_state": { "type": "string" }
+      }
+    }
   }
 }
