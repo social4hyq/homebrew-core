@@ -4,6 +4,7 @@ class MagpieDesktop < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5063.tar.gz"
   sha256 "968c99d61d2748cdf57a233f1a0b7aca45d73b17b268a93386fa2c754983c384"
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -62,9 +63,11 @@ class MagpieDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs package.json config.json connect.html shared-web.cjs].each do |name|
+    %w[main.cjs config.json connect.html shared-web.cjs].each do |name|
       cp res/"app"/name, app/name
     end
+    package = JSON.parse((res/"app/package.json").read)
+    (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
     icon = buildpath/"internal/gui/icon-256.png"
     cp icon, app/"tray-icon.png"
@@ -238,6 +241,8 @@ class MagpieDesktop < Formula
     entry = "resources/resfile/resources/app"
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
+    package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
+    assert_equal version.to_s, package.fetch("version")
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.magpiedesktop", module_json.dig("app", "bundleName")
