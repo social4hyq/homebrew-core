@@ -17,6 +17,7 @@ class DeepseekHarnessDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "e29417b8621bb8bb359a225eeb3b670ffee0a21c8742f5893090edf76e72f139"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "coreutils"
   depends_on "curl"
