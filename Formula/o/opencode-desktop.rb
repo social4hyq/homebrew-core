@@ -20,6 +20,7 @@ class OpencodeDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "ca993f9491655c9b8fc503dfc4289c2baf6db8161773b12551b01d22d870adfc"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "curl"
   depends_on "node"
