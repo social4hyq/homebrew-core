@@ -6,7 +6,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 15
+  revision 16
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -145,6 +145,10 @@ class ClaudeCodeDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"claude-code-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "claude-code-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/claude-code-desktop",
@@ -154,9 +158,9 @@ class ClaudeCodeDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.claudecode",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -208,6 +212,9 @@ class ClaudeCodeDesktop < Formula
     assert_equal version.to_s, module_json.dig("app", "versionName")
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     assert_equal (major << 25) | (minor << 8) | patch, module_json.dig("app", "versionCode")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     permissions = module_json.dig("module", "requestPermissions").map { |entry| entry.fetch("name") }
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.MICROPHONE"
