@@ -5,18 +5,19 @@ class CodexDesktop < Formula
   version "26.1120.50957"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # OpenAI service and software terms
-  revision 7
+  revision 9
 
   livecheck do
     skip "The import manifest pins the supported ChatGPT package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4752dda7ff84c27ff915564738170f1ddc9f5159503bdc3d1a0d68ae2d41afee"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2be5d43e4cc74ff4f061438beb688909e31317478117b38ba996181b6d7d46e6"
   end
 
   depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk-native" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
   depends_on "codex"
@@ -27,6 +28,18 @@ class CodexDesktop < Formula
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  end
+
+  # The vendor terminal uses node-pty, which ships no OpenHarmony prebuild.
+  # Build the same pinned module against the host Node used by the shims.
+  resource "node-pty" do
+    url "https://registry.npmjs.org/node-pty/-/node-pty-1.1.0.tgz"
+    sha256 "c7517f19083ddcb05f276904680eb2b11a6b5ecab778b8e4e5685a6d645b3f60"
+  end
+
+  resource "node-addon-api" do
+    url "https://registry.npmjs.org/node-addon-api/-/node-addon-api-7.1.1.tgz"
+    sha256 "b10455d15a977c0cd17a1cb0eb679e03d939f8ef8d4302eb33e1f78dacc71f82"
   end
 
   RESOURCE_FILES = %w[
@@ -45,6 +58,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/import.cjs
     Resources/codex-desktop/index.html
     Resources/codex-desktop/main.cjs
+    Resources/codex-desktop/personalize/prepare.cjs
     Resources/codex-desktop/package-lock.json
     Resources/codex-desktop/package.json
     Resources/codex-desktop/preload.cjs
@@ -53,13 +67,47 @@ class CodexDesktop < Formula
     Resources/codex-desktop/stage.py
     Resources/codex-desktop/vendor.json
     Resources/codex-desktop/test/import.test.cjs
+    Resources/codex-desktop/test/personalize.test.cjs
   ].freeze
+
+  def build_node_pty(sdk, output)
+    (buildpath/"node-pty").mkpath
+    resource("node-pty").stage do
+      (buildpath/"node-pty").install Dir["*"]
+    end
+    (buildpath/"node-pty/node_modules/node-addon-api").mkpath
+    resource("node-addon-api").stage do
+      (buildpath/"node-pty/node_modules/node-addon-api").install Dir["*"]
+    end
+    # The node-gyp tarball has no bundled dependencies (env-paths, glob, ...),
+    # so install the pinned CLI into its own prefix instead of staging only the
+    # package source.
+    system "npm", "install", "--prefix", (buildpath/"node-gyp").to_s,
+           "--ignore-scripts", "--no-audit", "--no-fund", "node-gyp@12.4.0"
+
+    ENV["CC_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
+    ENV["CXX_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
+    ENV["LINK_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
+    ENV["AR_target"] = (sdk/"llvm/bin/llvm-ar").to_s
+    ENV["PYTHON"] = (formula_opt_bin("python@3.15")/"python3.15").to_s
+    cd buildpath/"node-pty" do
+      system formula_opt_bin("node")/"node",
+             buildpath/"node-gyp/node_modules/node-gyp/bin/node-gyp.js", "rebuild",
+             "--nodedir=#{formula_opt_prefix("node")}", "--arch=arm64"
+    end
+    odie "node-pty did not build the OpenHarmony addon" unless output.exist?
+  end
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).file? }
     source = buildpath/"chatgpt"
     cp_r tap_root/"Resources/codex-desktop", source
+
+    node_pty = libexec/"node-pty"
+    build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
+    node_pty.mkpath
+    cp_r (buildpath/"node-pty").children, node_pty
 
     shell = [buildpath/"libelectron/ohos_hap", buildpath/"ohos_hap"].find(&:directory?)
     odie "Electron-OHOS template missing from staged source" unless shell
@@ -92,9 +140,9 @@ class CodexDesktop < Formula
     overlay = descriptor_dir/"module-acl.json"
     overlay.write JSON.generate(module_json)
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/codex-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/codex-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
         "sha256"       => Digest::SHA256.file(hap).hexdigest,
@@ -104,16 +152,19 @@ class CodexDesktop < Formula
         "version_name" => manifest.fetch("versionName"),
         "version_code" => manifest.fetch("versionCode"),
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
-          "basic" => {},
-          "acl"   => { "module_overlay" => "module-acl.json",
-                       "sha256"         => Digest::SHA256.file(overlay).hexdigest },
+          "acl" => { "module_overlay" => "module-acl.json",
+                     "sha256"         => Digest::SHA256.file(overlay).hexdigest },
         },
       },
     }
+    (descriptor_dir/"personalize").mkpath
+    cp tap_root/"Resources/codex-desktop/personalize/prepare.cjs",
+       descriptor_dir/"personalize/prepare.cjs"
     (descriptor_dir/"app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -129,8 +180,11 @@ class CodexDesktop < Formula
     code = format("%<major>02d%<minor>04d%<build>05d", major: major, minor: minor, build: build).to_i / 100
     assert_equal code, descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal ["acl"], descriptor.dig("variants", "definitions").keys
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     pins = JSON.parse((tap_root/"Resources/codex-desktop/vendor.json").read)
     assert pins.any? { |pin| pin["version"] == version.to_s }, "import manifest must support the formula version"
@@ -147,5 +201,24 @@ class CodexDesktop < Formula
     (app/"test").mkpath
     cp tap_root/"Resources/codex-desktop/test/import.test.cjs", app/"test/import.test.cjs"
     system "node", "--test", app/"test/import.test.cjs"
+
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "CODEX_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node",
+             tap_root/"Resources/codex-desktop/test/personalize.test.cjs"
+    end
+
+    pty_probe = testpath/"pty-probe.cjs"
+    pty_probe.write <<~JS
+      const pty = require(#{(libexec/"node-pty").to_s.inspect});
+      const child = pty.spawn("/bin/sh", ["-c", "echo pty-ok"], {});
+      let out = "";
+      child.onData((data) => { out += data; });
+      child.onExit(() => {
+        process.stdout.write(out);
+        process.exit(out.includes("pty-ok") ? 0 : 1);
+      });
+      setTimeout(() => process.exit(2), 15000);
+    JS
+    assert_match "pty-ok", shell_output("#{formula_opt_bin("node")}/node #{pty_probe}")
   end
 end

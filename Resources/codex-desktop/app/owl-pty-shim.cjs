@@ -18,7 +18,7 @@ let cfg = {};
 try {
   cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'chatgpt-host-config.json'), 'utf8'));
 } catch (_) {}
-const hostHome = typeof cfg.home === 'string' ? cfg.home : null;
+const hostHome = typeof (cfg.hostHome || cfg.home) === 'string' ? (cfg.hostHome || cfg.home) : null;
 const hostPath = typeof cfg.path === 'string' && cfg.path.length
   ? cfg.path
   : '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin';

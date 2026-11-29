@@ -35,7 +35,7 @@ if (!childProcess.spawn.__owlHostShim) {
     cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'chatgpt-host-config.json'), 'utf8'));
   } catch (_) {}
   if (cfg && path.isAbsolute(cfg.home) && path.isAbsolute(cfg.codexCli) && path.isAbsolute(cfg.codexHome)) {
-    const hostHome = cfg.home;
+    const hostHome = cfg.hostHome || cfg.home;
     const codexCli = cfg.codexCli;
     const hostPath = typeof cfg.path === 'string' && cfg.path.length
       ? cfg.path
