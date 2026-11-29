@@ -76,23 +76,17 @@ async function freePort(start) {
   throw new Error("herdr prepare: no free loopback port near " + start);
 }
 
-function stopOldBridges() {
+function stopHarborBridges() {
   if (fs.existsSync(harborBin)) {
-    // Older bottles started the bridge inside Harbor. It would own 8765 and
-    // keep the app on a sandboxed core; stop it before the host bridge starts.
-    for (const args of [["stop", "herdr-desktop"], ["reload"]]) {
+    // Both the old and new unit names may exist on an upgraded device. Stop
+    // them so neither starts a sandboxed bridge on 8765 at login.
+    for (const name of ["herdr-desktop", "herdr-app-desktop"]) {
       try {
-        spawnSync(harborBin, args, { stdio: "ignore", timeout: 30000 });
+        spawnSync(harborBin, ["stop", name], { stdio: "ignore", timeout: 30000 });
       } catch {}
     }
-  }
-  const ps = spawnSync("ps", ["-ef"], { encoding: "utf8" });
-  for (const line of (ps.stdout || "").split("\n")) {
-    if (!line.includes("herdr-bridge.py")) continue;
-    const pid = Number(line.trim().split(/\s+/)[1]);
-    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
     try {
-      process.kill(pid, "SIGTERM");
+      spawnSync(harborBin, ["reload"], { stdio: "ignore", timeout: 30000 });
     } catch {}
   }
 }
@@ -101,8 +95,17 @@ function startHostBridge() {
   if (!fs.existsSync(bridgeCli)) {
     throw new Error(`herdr prepare: missing ${bridgeCli}`);
   }
+  // The installer's own environment may have a throw-away XDG_CONFIG_HOME or
+  // TMPDIR; the bridge's `hc connect` must use the host's real paths.
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    TMPDIR: "/data/storage/el2/base/cache",
+    PATH: `${prefix}/bin:/usr/bin:/bin`,
+  };
   const result = spawnSync(bridgeCli, ["start"], {
-    env: { ...process.env, HOME: home },
+    env,
     encoding: "utf8",
     timeout: 30000,
   });
@@ -116,7 +119,7 @@ function startHostBridge() {
 
 function ensureZshrcHook() {
   const zshrc = path.join(home, ".zshrc");
-  const marker = "# >>> herdr-desktop host bridge >>>";
+  const marker = "# >>> herdr-app-desktop host bridge >>>";
   let text = "";
   try {
     text = fs.readFileSync(zshrc, "utf8");
@@ -132,7 +135,7 @@ function ensureZshrcHook() {
       `if [ -x "${bridgeCli}" ]; then`,
       `  "${bridgeCli}" start >/dev/null 2>&1`,
       "fi",
-      "# <<< herdr-desktop host bridge <<<",
+      "# <<< herdr-app-desktop host bridge <<<",
       "",
     ].join("\n")
   );
@@ -146,7 +149,7 @@ function ensureZshrcHook() {
   } else {
     writeConfig(config);
   }
-  stopOldBridges();
+  stopHarborBridges();
   startHostBridge();
   ensureZshrcHook();
 

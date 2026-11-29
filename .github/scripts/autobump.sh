@@ -202,12 +202,12 @@ for line in "${CANDIDATES[@]}"; do
   fi
 
   case "$FORMULA" in
-    herdr-desktop|herdr-core)
+    herdr-app-desktop|herdr-core)
       # The Ghostty resource and its patch are tied to the upstream submodule
-      # commit. herdr-desktop follows herdrdev/herdr-app; herdr-core follows
+      # commit. herdr-app-desktop follows herdrdev/herdr-app; herdr-core follows
       # herdrdev/herdr-core.
       HERDR_REPO=herdr-core
-      if [[ "$FORMULA" == herdr-desktop ]]; then
+      if [[ "$FORMULA" == herdr-app-desktop ]]; then
         HERDR_REPO=herdr-app
       fi
       GHOSTTY=$(gh api "repos/herdrdev/$HERDR_REPO/git/trees/v$LATEST?recursive=1" \

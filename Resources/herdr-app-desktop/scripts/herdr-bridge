@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop or inspect the host bridge behind herdr-desktop.
+# Start, stop or inspect the host bridge behind herdr-app-desktop.
 set -eu
 CONF="${HERDR_BRIDGE_CONFIG:-$HOME/.config/herdr-app/bridge.conf}"
 PIDFILE="$HOME/.config/herdr-app/bridge.pid"
@@ -25,7 +25,7 @@ pid() {
 
 start() {
   [ -f "$CONF" ] || {
-    echo "herdr-bridge: missing $CONF; reinstall herdr-desktop" >&2
+    echo "herdr-bridge: missing $CONF; reinstall herdr-app-desktop" >&2
     exit 1
   }
   if check; then
