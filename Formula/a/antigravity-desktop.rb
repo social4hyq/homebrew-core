@@ -6,7 +6,7 @@ class AntigravityDesktop < Formula
   version "2.34.0"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 18
+  revision 19
 
   livecheck do
     skip "The import manifest pins the supported Antigravity package"

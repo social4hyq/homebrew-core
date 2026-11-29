@@ -1,12 +1,12 @@
 #!/bin/sh
 # Antigravity's official language server uses xdg-open for OAuth links.
-# HarmonyOS PC has no xdg-open; start the system browser through `aa` instead.
+# HarmonyOS PC has no xdg-open; start the Haitai browser through `aa` instead.
 set -eu
 [ $# -ge 1 ] || exit 2
 url=$1
 case "$url" in
   http://*|https://*)
-    exec /system/bin/aa start -b com.huawei.hmos.browser -a MainAbility -U "$url"
+    exec /system/bin/aa start -b com.haitai.htbrowser -a EntryAbility -U "$url"
     ;;
   *)
     exit 2
