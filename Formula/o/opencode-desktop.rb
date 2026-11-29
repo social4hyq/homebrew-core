@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -32,7 +32,6 @@ class OpencodeDesktop < Formula
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/opencode-desktop/app/config.json
-    Resources/opencode-desktop/app/assemble.cjs
     Resources/opencode-desktop/app/main.cjs
     Resources/opencode-desktop/app/personalize.cjs
     Resources/opencode-desktop/app/package.json
@@ -41,6 +40,7 @@ class OpencodeDesktop < Formula
     Resources/opencode-desktop/assets/icon.png
     Resources/opencode-desktop/assets/tray-icon.png
     Resources/opencode-desktop/tests/close-handler.test.cjs
+    Resources/opencode-desktop/tests/personalize.test.cjs
     Resources/opencode-desktop/tests/tray.test.cjs
   ].freeze
 
@@ -220,11 +220,6 @@ class OpencodeDesktop < Formula
         "plugin"      => "personalize.cjs",
         "config_root" => "$XDG_STATE_HOME/ohos-app/integrations/opencode-desktop",
       },
-      "assembly"        => {
-        "protocol" => 1,
-        "plugin"   => "assemble.cjs",
-        "config"   => {},
-      },
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
@@ -236,7 +231,6 @@ class OpencodeDesktop < Formula
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
     cp res/"app/personalize.cjs", pkgshare/"ohos/personalize.cjs"
-    cp res/"app/assemble.cjs", pkgshare/"ohos/assemble.cjs"
   end
 
   test do
@@ -253,13 +247,12 @@ class OpencodeDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal "opencode-desktop-acl", descriptor["signing_profile"]
     assert_equal "personalize.cjs", descriptor.dig("personalization", "plugin")
-    assert_equal "assemble.cjs", descriptor.dig("assembly", "plugin")
+    assert_nil descriptor["assembly"]
     assert_path_exists pkgshare/"ohos/personalize.cjs"
-    assert_path_exists pkgshare/"ohos/assemble.cjs"
     command = JSON.parse((tap_root/"Resources/opencode-desktop/app/waiting.json").read).fetch("command")
     assert_equal "ohos-app install opencode-desktop", command
     # The shared waiting page derives status/start commands from the last token.
-    assert_equal "opencode-desktop", command.split(" ").last
+    assert_equal "opencode-desktop", command.split.last
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
 
@@ -267,7 +260,10 @@ class OpencodeDesktop < Formula
     assert_match "onQuitRequest", shell_output("unzip -p #{hap} resources/resfile/resources/app/tray.cjs")
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/personalize.cjs"
-    system "node", "--check", tap_root/"Resources/opencode-desktop/app/assemble.cjs"
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "OPENCODE_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node",
+             tap_root/"Resources/opencode-desktop/tests/personalize.test.cjs"
+    end
     system "node", "--test", tap_root/"Resources/opencode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/opencode-desktop/tests/close-handler.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
