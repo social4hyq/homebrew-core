@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-// Write the device-specific host config next to the shell entry. The engine is
-// installed in the keg at a stable opt/ path, so upgrades keep working.
+// Write the device-specific host config next to the shell entry.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -14,7 +13,8 @@ if (index < 0 || !process.argv[index + 1]) {
 const request = JSON.parse(fs.readFileSync(process.argv[index + 1], "utf8"));
 const appDir = path.join(request.output_tree, "resources", "resfile", "resources", "app");
 fs.mkdirSync(appDir, { recursive: true });
-const engine = path.join(request.host.prefix, "opt", "antigravity-desktop",
-  "libexec", "engine", "language-server.bin");
+const pin = require('../support/vendor.json');
+const engine = path.join(request.host.home, '.local/share/antigravity-desktop', `${pin.sha256}.bin`);
+if (!fs.existsSync(engine)) throw new Error('Run antigravity-desktop-import with the official archive before installing');
 fs.writeFileSync(path.join(appDir, "antigravity-host-config.json"),
   JSON.stringify({ home: request.host.home, engine }));
