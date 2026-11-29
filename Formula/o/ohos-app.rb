@@ -7,11 +7,11 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 9
+  revision 10
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "68d581d267c55fc82ae0bd4091483e90fd88785529498c974881544af11cadf1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "843ce3c51d71850956fe37059aab782d53e99e3a53d34fda34dbc984f8dd76b3"
   end
 
   depends_on "node"
@@ -76,6 +76,17 @@ class OhosApp < Formula
       device I/O, assembly, or host-service management, and never calls an
       <app> install command — there is no loopback.
 
+      `ohos-app state [<id>]` is the read-only counterpart: for each delivered
+      descriptor it reports the HAP's own version, whether the bundle is on the
+      device, the on-device version, and a summary state of installed /
+      not_installed / update_available / unknown. `pending` counts only the
+      not_installed and update_available entries, so it answers "what did I
+      install with brew but never deploy". It compares the device against the
+      delivered HAP's module.json identity, not the formula version, and it
+      never signs, installs or starts anything. An unreachable device yields
+      unknown rather than not_installed, and an ohos-device without the query
+      command degrades the same way.
+
       Descriptors are discovered from $HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json
       (no central registry). Uninstall keeps device data by default; --purge
       clears only device sandbox data.
@@ -88,6 +99,7 @@ class OhosApp < Formula
 
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-app --help")
+    assert_match "state [<id>]", shell_output("#{bin}/ohos-app --help")
     # Orchestration contract tests use fake L3/L4 drivers; no device or signing.
     system formula_opt_bin("node")/"node", libexec/"ohos-app/test-ohos-app.cjs"
   end

@@ -23,6 +23,7 @@ function usage() {
   process.stdout.write(`Usage:
   ohos-app list [--json]
   ohos-app info <id> [--json]
+  ohos-app state [<id>] [--device SEL] [--json]
   ohos-app configure <id>
   ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
                  [--method hdc|sideload|auto] [--start] [--json]
@@ -69,16 +70,19 @@ function shortToId(short) {
   if (short.includes("/")) return short; // already canonical
   return `social4hyq/core/${short}`;
 }
-function loadDescriptor(id) {
-  const entries = enumerateDescriptors();
-  const e = entries.find((x) => shortToId(x.formula) === id || x.formula === id);
-  if (!e) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${id}`);
+function readDescriptorEntry(e) {
   let doc;
   try { doc = JSON.parse(fs.readFileSync(e.path, "utf8")); }
   catch (err) { fail("ERR_INVALID_REQUEST", `cannot parse app.json: ${err.message}`); }
   if (doc.schema_version !== 1) fail("ERR_UNSUPPORTED_PROTOCOL", `schema_version ${doc.schema_version}`);
   if (doc.id !== shortToId(e.formula)) fail("ERR_INVALID_REQUEST", `descriptor id mismatch: ${doc.id}`);
   return { doc, dir: path.dirname(e.path) };
+}
+function loadDescriptor(id) {
+  const entries = enumerateDescriptors();
+  const e = entries.find((x) => shortToId(x.formula) === id || x.formula === id);
+  if (!e) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${id}`);
+  return readDescriptorEntry(e);
 }
 function resolvePath(base, rel) {
   // allow only paths that resolve inside the canonical keg (prefix/opt/<formula>)
@@ -265,6 +269,72 @@ function cmdInfo(o) {
     hap_identity: identity,
     signing_profile: doc.signing_profile || doc.id.split("/").pop(),
     variants: doc.variants, requires: doc.requires });
+}
+// Read-only variant of hapIdentity for reporting: a missing or unreadable HAP
+// yields null instead of aborting the whole state listing.
+function probeHapIdentity(hapPath, expectedBundleId) {
+  if (!fs.existsSync(hapPath)) return null;
+  const result = spawnSync("unzip", ["-p", hapPath, "module.json"], {
+    encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) return null;
+  let manifest;
+  try { manifest = JSON.parse(result.stdout); } catch { return null; }
+  const app = manifest.app || {};
+  if (app.bundleName !== expectedBundleId) return null;
+  if (typeof app.versionName !== "string" || !Number.isInteger(app.versionCode)) return null;
+  return { bundle_id: app.bundleName, version_name: app.versionName, version_code: app.versionCode };
+}
+
+// L4 query is the only device access here. A non-zero exit, a missing event or
+// a non-boolean `installed` all mean "unknown" — never "not installed".
+function deviceQuery(devBin, bundle, device) {
+  const args = ["query", "--bundle-id", bundle];
+  if (device) args.push("--device", device);
+  const r = spawnSync(devBin, args, { encoding: "utf8", timeout: 30000 });
+  const event = (r.stdout || "").trim().split("\n").filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter((item) => item && item.command === "query").pop();
+  if (r.status !== 0 || !event || typeof event.installed !== "boolean") {
+    return { installed: null, version_name: null, version_code: null, running: null,
+      error: event && event.error ? event.error
+        : { code: "ERR_BACKEND_UNAVAILABLE", detail: "device query failed" } };
+  }
+  return event;
+}
+
+// Deployment report: what the delivered HAP carries versus what the device
+// actually runs. The device version is compared with the delivered HAP's own
+// module.json identity, NOT the descriptor's formula version — a HAP's
+// versionName/versionCode is independent of the formula version.
+function cmdState(o) {
+  const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
+  const requested = o._[1];
+  const entries = requested ? [loadDescriptor(shortToId(requested))]
+    : enumerateDescriptors().map(readDescriptorEntry);
+  const apps = entries.map(({ doc, dir }) => {
+    const bundle = doc.artifact.bundle_id;
+    const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
+    const query = deviceQuery(devBin, bundle, o.device);
+    const device = query.installed === true
+      ? { version_name: query.version_name, version_code: query.version_code } : null;
+    let state = "unknown";
+    if (query.installed === false) state = "not_installed";
+    else if (query.installed === true) {
+      state = "installed";
+      if (delivered && device && device.version_code !== null &&
+          (device.version_code !== delivered.version_code ||
+           device.version_name !== delivered.version_name)) state = "update_available";
+    }
+    return { id: doc.id, bundle_id: bundle,
+      delivered: delivered ? { version_name: delivered.version_name, version_code: delivered.version_code } : null,
+      installed: query.installed, device,
+      running: typeof query.running === "boolean" ? query.running : null,
+      variant: doc.variants ? doc.variants.default : null,
+      state, error: query.error || null };
+  });
+  const pending = apps.filter((a) => a.state === "not_installed" || a.state === "update_available").length;
+  out({ protocol_version: 1, command: "state", apps, pending });
 }
 function cmdConfigure(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "configure needs <id>");
@@ -457,6 +527,7 @@ function main() {
   switch (cmd) {
     case "list": return cmdList();
     case "info": return cmdInfo(o);
+    case "state": return cmdState(o);
     case "configure": return cmdConfigure(o);
     case "install": return cmdInstall(o);
     case "uninstall": return cmdUninstall(o);

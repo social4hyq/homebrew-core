@@ -83,6 +83,19 @@ if(cmd==="install"){
   process.exit(0);
 }
 if(cmd==="status"){ console.log(JSON.stringify({protocol_version:1,command:"status",bundle_id:"com.example.app",running:process.env.FAKE_STATUS_RUNNING!=="0"})); process.exit(0); }
+if(cmd==="query"){
+  const b=process.argv[process.argv.indexOf("--bundle-id")+1];
+  const mode=process.env.FAKE_QUERY_MODE||"installed";
+  const base={protocol_version:1,command:"query",bundle_id:b,version_name:null,version_code:null,running:null};
+  if(mode==="absent"){ console.log(JSON.stringify({...base,installed:false,running:false})); process.exit(0); }
+  if(mode==="unknown"){
+    console.log(JSON.stringify({...base,installed:null,error:{code:"ERR_BACKEND_UNAVAILABLE",detail:"no device"}}));
+    process.exit(1);
+  }
+  if(mode==="stale"){ console.log(JSON.stringify({...base,installed:true,version_name:"0.9",version_code:1,running:false})); process.exit(0); }
+  console.log(JSON.stringify({...base,installed:true,version_name:"1.0",version_code:1,running:true}));
+  process.exit(0);
+}
 if(cmd==="uninstall"||cmd==="start"||cmd==="stop"||cmd==="status"||cmd==="logs") process.exit(0);
 `);
 const env = { OHOS_APP_HAP_BIN: fakeHap, OHOS_APP_DEVICE_BIN: fakeDev, FAKE_DEV_LOG: path.join(tmp, "dev.log"),
@@ -104,6 +117,66 @@ test("info: returns descriptor identity", () => {
   assert.equal(info.id, "social4hyq/core/demo-desktop");
   assert.deepEqual(info.hap_identity, { bundle_id: "com.example.app", version_name: "1.0", version_code: 1 });
   assert.equal(info.signing_profile, "demo-desktop");
+});
+
+test("state: an installed app matches the HAP manifest version and is not pending", () => {
+  const res = run(["state"], env);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.command, "state");
+  assert.equal(report.apps.length, 1);
+  const app = report.apps[0];
+  assert.equal(app.id, "social4hyq/core/demo-desktop");
+  assert.equal(app.installed, true);
+  assert.equal(app.running, true);
+  assert.deepEqual(app.delivered, { version_name: "1.0", version_code: 1 });
+  assert.deepEqual(app.device, { version_name: "1.0", version_code: 1 });
+  assert.equal(app.state, "installed");
+  assert.equal(report.pending, 0);
+});
+
+test("state: a delivered but undeployed HAP is not_installed and read-only", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "absent" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].installed, false);
+  assert.equal(report.apps[0].state, "not_installed");
+  assert.equal(report.pending, 1);
+  const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
+  assert.match(devlog, /query --bundle-id com\.example\.app/);
+  assert.doesNotMatch(devlog, /install|uninstall|start|sign/i);
+});
+
+test("state: an older on-device version is update_available", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "stale" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].state, "update_available");
+  assert.deepEqual(report.apps[0].device, { version_name: "0.9", version_code: 1 });
+  assert.equal(report.pending, 1);
+});
+
+test("state: a failed device query is unknown and never counts as pending", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "unknown" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].installed, null);
+  assert.equal(report.apps[0].state, "unknown");
+  assert.equal(report.apps[0].error.code, "ERR_BACKEND_UNAVAILABLE");
+  assert.equal(report.pending, 0);
+});
+
+test("state: compares against the HAP manifest, not the descriptor version", () => {
+  const stale = makeApp("state-stale-desktop");
+  stale.doc.artifact.version_name = "4.0.0";
+  stale.doc.artifact.version_code = 99;
+  fs.writeFileSync(path.join(stale.dir, "app.json"), JSON.stringify(stale.doc));
+  const res = run(["state", "state-stale-desktop"], env);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const app = JSON.parse(res.stdout).apps[0];
+  assert.deepEqual(app.delivered, { version_name: "1.0", version_code: 1 });
+  assert.equal(app.state, "installed");
 });
 
 test("install: drives sign then device, streams events, no loopback", () => {
