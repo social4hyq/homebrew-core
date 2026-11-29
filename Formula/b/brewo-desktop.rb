@@ -1,10 +1,9 @@
 class BrewoDesktop < Formula
   desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
-  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.2.tar.gz"
-  sha256 "49d33aebf153347db7a2d8d80195f8b549d7696974304466ddebbaa1312aa16b"
+  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.3.tar.gz"
+  sha256 "90519f4b2e36644733d0c47069925dbfe39e5e79cb5adfd566bf63d7f8ee0fc2"
   license "AGPL-3.0-only"
-  revision 3
 
   livecheck do
     url :stable
@@ -12,8 +11,8 @@ class BrewoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.2-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd1fd8f8ebb79d31b274618b902614c796e966679b454e2a412620e917e25711"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "64ca91e814d05c077eb038344aefbb48eafc6f52616abf471b8e6592346e66b5"
   end
 
   depends_on "node" => :build
