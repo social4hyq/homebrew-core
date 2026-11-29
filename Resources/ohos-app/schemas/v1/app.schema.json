@@ -80,7 +80,8 @@
       "properties": {
         "protocol": { "type": "integer", "const": 1 },
         "plugin": { "type": "string" },
-        "required_config": { "type": "string" }
+        "required_config": { "type": "string" },
+        "config_root": { "type": "string", "description": "optional XDG-templated config root override" }
       }
     }
   },
