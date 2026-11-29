@@ -1,14 +1,15 @@
 class CodexDesktop < Formula
   desc "Import and run the ChatGPT desktop app on HarmonyOS PC"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1120.50957_arm64.deb"
   version "26.1120.50957"
-  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
   license :cannot_represent # OpenAI service and software terms
   revision 9
 
   livecheck do
-    skip "The import manifest pins the supported ChatGPT package"
+    url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
+    regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
@@ -16,6 +17,7 @@ class CodexDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "2be5d43e4cc74ff4f061438beb688909e31317478117b38ba996181b6d7d46e6"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-native" => :build
   depends_on "python@3.15" => :build
@@ -24,6 +26,15 @@ class CodexDesktop < Formula
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "unzip"
+
+  VERSION_PINS = %w[
+    Resources/codex-desktop/vendor.json
+  ].freeze
+
+  resource "electron-ohos" do
+    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
 
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
@@ -82,8 +93,10 @@ class CodexDesktop < Formula
     # The node-gyp tarball has no bundled dependencies (env-paths, glob, ...),
     # so install the pinned CLI into its own prefix instead of staging only the
     # package source.
-    system "npm", "install", "--prefix", (buildpath/"node-gyp").to_s,
-           "--ignore-scripts", "--no-audit", "--no-fund", "node-gyp@12.4.0"
+    (buildpath/"node-gyp").mkpath
+    cd buildpath/"node-gyp" do
+      system "npm", "install", *std_npm_args(prefix: false), "node-gyp@12.4.0"
+    end
 
     ENV["CC_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
     ENV["CXX_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
@@ -109,12 +122,16 @@ class CodexDesktop < Formula
     node_pty.mkpath
     cp_r (buildpath/"node-pty").children, node_pty
 
-    shell = [buildpath/"libelectron/ohos_hap", buildpath/"ohos_hap"].find(&:directory?)
-    odie "Electron-OHOS template missing from staged source" unless shell
+    shell = buildpath/"libelectron/ohos_hap"
+    resource("electron-ohos").fetch
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    odie "Electron-OHOS template missing from staged source" unless shell.directory?
     clt = buildpath/"command-line-tools"
     archive = resource("command-line-tools")
     archive.fetch
-    system "ohos-hap-clt", "stage", clt, archive.cached_download
+    hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
+    system hap_clt.to_s, "stage", clt, archive.cached_download
 
     ENV["CODEX_DESKTOP_COMPAT_DIR"] = (source/"app").to_s
     ENV["CODEX_DESKTOP_CODEX_CLI"] = (formula_opt_bin("codex")/"codex").to_s
@@ -157,8 +174,9 @@ class CodexDesktop < Formula
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
-          "acl" => { "module_overlay" => "module-acl.json",
-                     "sha256"         => Digest::SHA256.file(overlay).hexdigest },
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(overlay).hexdigest },
         },
       },
     }
@@ -172,6 +190,7 @@ class CodexDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     hap = libexec/"codex-desktop-unsigned.hap"
+    assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.chatgpt", descriptor.dig("artifact", "bundle_id")
@@ -180,14 +199,17 @@ class CodexDesktop < Formula
     code = format("%<major>02d%<minor>04d%<build>05d", major: major, minor: minor, build: build).to_i / 100
     assert_equal code, descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")
-    assert_equal ["acl"], descriptor.dig("variants", "definitions").keys
+    assert_equal %w[basic acl], descriptor.dig("variants", "definitions").keys
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     pins = JSON.parse((tap_root/"Resources/codex-desktop/vendor.json").read)
-    assert pins.any? { |pin| pin["version"] == version.to_s }, "import manifest must support the formula version"
+    assert_equal [version.to_s], pins.map { |pin| pin.fetch("version") }.uniq.sort
+    pin = pins.first
+    assert_equal stable.url, pin.fetch("url")
+    assert_equal stable.checksum, pin.fetch("sha256")
     entries = Utils.safe_popen_read("unzip", "-Z1", hap).lines.map(&:strip)
     assert_includes entries, "libs/arm64-v8a/libelectron.so"
     refute entries.any? { |entry| entry.end_with?(".asar", ".deb") }, "vendor payload in HAP"
