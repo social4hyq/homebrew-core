@@ -4,7 +4,7 @@ class BrewoDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.2.tar.gz"
   sha256 "49d33aebf153347db7a2d8d80195f8b549d7696974304466ddebbaa1312aa16b"
   license "AGPL-3.0-only"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -27,6 +27,14 @@ class BrewoDesktop < Formula
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  end
+
+  patch_root = Pathname(__dir__).parent.parent
+  Dir[(patch_root/"Patches/brewo-desktop/*.patch").to_s].each do |path|
+    patch do
+      file Pathname(path).relative_path_from(patch_root).to_s
+      directory "buildpath"
+    end
   end
 
   def install

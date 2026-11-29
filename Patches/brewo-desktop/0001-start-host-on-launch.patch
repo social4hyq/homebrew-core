@@ -1,0 +1,29 @@
+--- a/entry/src/main/ets/entryability/EntryAbility.ets	2026-11-29 14:13:08.451520000 +0800
++++ b/entry/src/main/ets/entryability/EntryAbility.ets	2026-11-29 14:13:08.595521094 +0800
+@@ -6,0 +7 @@
++import brewoBridge from 'libbrewo_bridge.so';
+@@ -8,0 +10,5 @@
++const HOST = '/storage/Users/currentUser/.harmonybrew/bin/brewo-host';
++const HOST_HOME = '/storage/Users/currentUser';
++const HOST_PATH = '/storage/Users/currentUser/.harmonybrew/bin:/usr/bin:/bin:/vendor/bin';
++const HOST_LOG = '/data/storage/el2/base/cache/brewo-host.log';
++const HOST_PID = '/data/storage/el2/base/cache/brewo-host.pid';
+@@ -12,0 +19,16 @@
++  private startHost(): void {
++    const env: Record<string, string> = {
++      'HOME': HOST_HOME,
++      'USER': 'currentUser',
++      'PATH': HOST_PATH,
++      'TMPDIR': '/data/storage/el2/base/cache'
++    };
++    const envJson: string = JSON.stringify(env) as string;
++    try {
++      brewoBridge.spawn(HOST, '["--pair"]', HOST_LOG, '', envJson);
++      brewoBridge.spawn(HOST, '[]', HOST_LOG, HOST_PID, envJson);
++    } catch (error) {
++      hilog.error(0x0000, TAG, 'Could not start Brewo host bridge');
++    }
++  }
++
+@@ -14,0 +37 @@
++    this.startHost();
