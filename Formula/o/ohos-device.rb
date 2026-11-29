@@ -7,7 +7,7 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "0197591a69264f82f0757fa6ff08754d2911dffb295f709dbedaa50a5d290b3d"
   license "MIT"
-  revision 2
+  revision 3
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r4"
@@ -59,6 +59,12 @@ class OhosDevice < Formula
       wait end, NOT an install failure; install-status is unsupported on the hdc
       backend (no fabricated pending database) — use status --bundle-id.
 
+      query --bundle-id is the read-only bundle inspection used by ohos-app
+      state: it reports installed, the on-device versionName/versionCode and
+      the process state from bm dump + ps. installed is null with a non-zero
+      exit when the answer is ambiguous, so an unreachable device never looks
+      like "not installed". It never installs, signs or starts anything.
+
       Uninstall keeps user data by default (bm uninstall -k); --purge deletes
       only device sandbox data, never host config, tokens or CLI data.
     EOS
@@ -66,6 +72,7 @@ class OhosDevice < Formula
 
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-device --help")
+    assert_match "query --bundle-id", shell_output("#{bin}/ohos-device --help")
     # Dual-backend contract tests use a fake hdc; no real device or sideload API.
     system formula_opt_bin("node")/"node", libexec/"ohos-device/test-ohos-device.cjs"
   end

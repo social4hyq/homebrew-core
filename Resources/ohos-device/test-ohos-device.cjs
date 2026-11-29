@@ -30,7 +30,9 @@ case "$1 $2" in
   "shell bm")
     case "$3" in
       install) echo "bm install success" ;;
-      dump) echo '{"app":{"bundleName":"com.example.app","versionCode":42,"versionName":"1.0"},"reqPermissionStates":[]}' ;;
+      dump)
+        if [ -n "\${FAKE_BM_DUMP+x}" ]; then printf '%s' "\$FAKE_BM_DUMP";
+        else echo '{"app":{"bundleName":"com.example.app","versionCode":42,"versionName":"1.0"},"reqPermissionStates":[]}'; fi ;;
       uninstall) echo "uninstall bundle successfully" ;;
     esac
     exit 0 ;;
@@ -167,6 +169,81 @@ test("wrong protocol_version fails closed", () => {
   const res = run(["install", "--request", rf], hdc);
   assert.notEqual(res.status, 0);
   assert.match(res.stdout, /ERR_UNSUPPORTED_PROTOCOL/);
+});
+
+// Real `bm dump -n` shape: a "<bundleName>:" line, then a pretty-printed JSON
+// document with top-level versionName/versionCode and applicationInfo.bundleName.
+const REAL_DUMP = "com.example.app:\n" + JSON.stringify({
+  appId: "com.example.app_deadbeef",
+  applicationInfo: { bundleName: "com.example.app" },
+  versionName: "1.0",
+  versionCode: 42,
+}, null, 4);
+
+test("query: reports an installed bundle with manifest versions and running state", () => {
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, {
+    FAKE_BM_DUMP: REAL_DUMP, FAKE_PS: "u 1 1 com.example.app",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const q = events(res)[0];
+  assert.equal(q.command, "query");
+  assert.equal(q.installed, true);
+  assert.equal(q.version_name, "1.0");
+  assert.equal(q.version_code, 42);
+  assert.equal(q.running, true);
+});
+
+test("query: a bundle name prefix and pretty printing do not break parsing", () => {
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, {
+    FAKE_BM_DUMP: REAL_DUMP, FAKE_PS: "u 1 1 other.process",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(events(res)[0].running, false);
+});
+
+test("query: an unknown bundle is absent even though bm exits 0", () => {
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, {
+    FAKE_BM_DUMP: "error: failed to get information and the parameters may be wrong.\n",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const q = events(res)[0];
+  assert.equal(q.installed, false);
+  assert.equal(q.running, false);
+  assert.equal(q.version_name, null);
+  assert.equal(q.version_code, null);
+});
+
+test("query: unparseable output fails closed as unknown, never absent", () => {
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, { FAKE_BM_DUMP: "garbage" });
+  assert.notEqual(res.status, 0);
+  const q = events(res)[0];
+  assert.equal(q.installed, null);
+  assert.equal(q.error.code, "ERR_BACKEND_UNAVAILABLE");
+});
+
+test("query: a mismatched bundle identity is unknown, not absent", () => {
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, {
+    FAKE_BM_DUMP: JSON.stringify({ applicationInfo: { bundleName: "com.other.app" }, versionName: "1.0", versionCode: 1 }),
+  });
+  assert.notEqual(res.status, 0);
+  const q = events(res)[0];
+  assert.equal(q.installed, null);
+  assert.equal(q.error.code, "ERR_BUNDLE_MISMATCH");
+});
+
+test("query: never installs, signs or starts anything", () => {
+  fs.writeFileSync(path.join(tmp, "hdc.log"), "");
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, { FAKE_BM_DUMP: REAL_DUMP });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const log = fs.readFileSync(path.join(tmp, "hdc.log"), "utf8");
+  assert.match(log, /bm dump -n com\.example\.app/);
+  assert.doesNotMatch(log, /bm install|bm uninstall|aa start|sign/i);
+});
+
+test("query: --bundle-id is required", () => {
+  const res = run(["query"], hdc);
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /ERR_INVALID_REQUEST/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

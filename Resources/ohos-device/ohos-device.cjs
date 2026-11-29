@@ -28,6 +28,7 @@ function usage() {
   ohos-device start --bundle-id ID --module M --ability A [--device SEL]
   ohos-device stop --bundle-id ID [--device SEL]
   ohos-device status --bundle-id ID [--device SEL] [--json]
+  ohos-device query --bundle-id ID [--device SEL] [--json]
   ohos-device permissions|logs --bundle-id ID [--device SEL] [--json]
 `);
 }
@@ -182,6 +183,65 @@ function cmdUninstall(o) {
     state: "installed", bundle: { bundle_id: o.bundle_id }, verification: {}, error: null });
 }
 
+// `ps -ef` echoes the checking command itself, whose arguments include the
+// bundle id, so matching any field reports every app as running. Compare the
+// process-name column only: field 8 in the device's `ps -ef` output (the
+// compact form used by tests has no header columns, so use its last field).
+function processRunning(stdout, bundle) {
+  return (stdout || "").split("\n").some((line) => {
+    const fields = line.trim().split(/\s+/).filter(Boolean);
+    if (fields.length === 0) return false;
+    const name = fields.length >= 8 ? fields[7] : fields[fields.length - 1];
+    return name === bundle;
+  });
+}
+
+// `bm dump -n` prints "<bundleName>:" followed by a pretty-printed JSON document
+// whose version fields are top-level and whose bundle name lives in
+// applicationInfo.bundleName. An unknown bundle prints
+// "error: failed to get information ..." and STILL EXITS 0, so absence is
+// detected from the payload, never from the exit status.
+function parseBundleDump(raw) {
+  const start = raw.indexOf("{");
+  if (start < 0) return null;
+  try { return JSON.parse(raw.slice(start)); } catch { return null; }
+}
+
+// Read-only bundle inspection: install state, on-device version and process
+// state in one call. installed is true/false when the device answered
+// unambiguously and null (with a non-zero exit) when it could not be
+// determined — an unreachable device must never look like "not installed".
+function cmdQuery(o) {
+  if (!o.bundle_id) fail("ERR_INVALID_REQUEST", "--bundle-id is required");
+  const dev = pickDevice(o.device);
+  const r = hdc(["-t", dev, "shell", "bm", "dump", "-n", o.bundle_id]);
+  const report = (installed, extra = {}) => {
+    emit({ protocol_version: 1, command: "query", bundle_id: o.bundle_id,
+      installed, version_name: null, version_code: null, running: null, ...extra });
+  };
+  const doc = parseBundleDump(r.stdout);
+  if (!doc) {
+    if (/failed to get information|not found|does not exist|not installed/i.test(r.stdout)) {
+      report(false, { running: false }); // confirmed absent, so it cannot be running
+      return;
+    }
+    report(null, { error: { code: "ERR_BACKEND_UNAVAILABLE",
+      detail: `unrecognized bm dump output: ${(r.stdout + r.stderr).slice(0, 200)}` } });
+    process.exit(1);
+  }
+  const name = (doc.applicationInfo || {}).bundleName || doc.bundleName || null;
+  if (name !== o.bundle_id) {
+    report(null, { error: { code: "ERR_BUNDLE_MISMATCH", detail: `bm dump reported bundle ${name}` } });
+    process.exit(1);
+  }
+  const ps = hdc(["-t", dev, "shell", "ps", "-ef"]);
+  report(true, {
+    version_name: typeof doc.versionName === "string" ? doc.versionName : null,
+    version_code: Number.isInteger(doc.versionCode) ? doc.versionCode : null,
+    running: processRunning(ps.stdout, o.bundle_id),
+  });
+}
+
 function cmdLifecycle(o, cmd) {
   if (!o.bundle_id) fail("ERR_INVALID_REQUEST", "--bundle-id is required");
   const dev = pickDevice(o.device);
@@ -196,17 +256,8 @@ function cmdLifecycle(o, cmd) {
     emit({ protocol_version: 1, command: "stop", bundle_id: o.bundle_id, ok: true });
   } else if (cmd === "status") {
     const r = hdc(["-t", dev, "shell", "ps", "-ef"]);
-    // `ps -ef` echoes the checking command itself, whose arguments include the
-    // bundle id, so matching any field reports every app as running. Compare the
-    // process-name column only: field 8 in the device's `ps -ef` output (the
-    // compact form used by tests has no header columns, so use its last field).
-    const running = (r.stdout || "").split("\n").some((line) => {
-      const fields = line.trim().split(/\s+/).filter(Boolean);
-      if (fields.length === 0) return false;
-      const name = fields.length >= 8 ? fields[7] : fields[fields.length - 1];
-      return name === o.bundle_id;
-    });
-    emit({ protocol_version: 1, command: "status", bundle_id: o.bundle_id, running });
+    emit({ protocol_version: 1, command: "status", bundle_id: o.bundle_id,
+      running: processRunning(r.stdout, o.bundle_id) });
   } else if (cmd === "permissions") {
     const r = hdc(["-t", dev, "shell", "bm", "dump", "-n", o.bundle_id]);
     emit({ protocol_version: 1, command: "permissions", bundle_id: o.bundle_id, raw: r.stdout.slice(0, 4000) });
@@ -234,6 +285,7 @@ function main() {
     case "install": return cmdInstall(o);
     case "install-status": return cmdInstallStatus(o);
     case "uninstall": return cmdUninstall(o);
+    case "query": return cmdQuery(o);
     case "start": case "stop": case "status": case "permissions": case "logs":
       return cmdLifecycle(o, cmd);
     default: fail("ERR_INVALID_REQUEST", `unknown command: ${cmd}`);
