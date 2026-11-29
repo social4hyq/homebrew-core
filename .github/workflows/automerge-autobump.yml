@@ -2,7 +2,8 @@ name: automerge-autobump
 
 # Auto-merges autobump.yml's own PRs once pr-validate.yml's ci-passed label
 # lands, so the only formulae still needing a manual merge click are the
-# ones autobump doesn't touch. Adapted from Homebrew/homebrew-core's
+# ones autobump doesn't touch or deliberately leaves for device review.
+# Adapted from Homebrew/homebrew-core's
 # automerge.yml — that one handles arbitrary community PRs with an
 # approval/label/mergeable state machine; this only ever looks at
 # bot-authored bump PRs, so the gate is just "both labels present and the

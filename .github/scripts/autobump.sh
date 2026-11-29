@@ -202,9 +202,15 @@ for line in "${CANDIDATES[@]}"; do
   fi
 
   case "$FORMULA" in
-    herdr-app|herdr-core)
-      # The Ghostty resource and its patch are tied to the upstream submodule commit.
-      GHOSTTY=$(gh api "repos/herdrdev/$FORMULA/git/trees/v$LATEST?recursive=1" \
+    herdr-desktop|herdr-core)
+      # The Ghostty resource and its patch are tied to the upstream submodule
+      # commit. herdr-desktop follows herdrdev/herdr-app; herdr-core follows
+      # herdrdev/herdr-core.
+      HERDR_REPO=herdr-core
+      if [[ "$FORMULA" == herdr-desktop ]]; then
+        HERDR_REPO=herdr-app
+      fi
+      GHOSTTY=$(gh api "repos/herdrdev/$HERDR_REPO/git/trees/v$LATEST?recursive=1" \
         --jq '.tree[] | select(.path == "vendor/ghostty" and .mode == "160000") | .sha' || true)
       if [[ ! "$GHOSTTY" =~ ^[a-f0-9]{40}$ ]] || ! docker exec "$CONTAINER" grep -Fq \
         "https://github.com/ghostty-org/ghostty/archive/$GHOSTTY.tar.gz" "$TAP_IN_CONTAINER/Formula/h/$FORMULA.rb"; then
@@ -215,7 +221,7 @@ for line in "${CANDIDATES[@]}"; do
   esac
 
   # The app copies the signed sidecar from the matching CLI bottle.
-  if [[ "$FORMULA" == genoffice-app ]] && ! docker exec "$CONTAINER" grep -Fxq \
+  if [[ "$FORMULA" == genoffice-desktop ]] && ! docker exec "$CONTAINER" grep -Fxq \
     "  url \"https://github.com/genspark-ai/genoffice/archive/refs/tags/v$LATEST.tar.gz\"" \
     "$TAP_IN_CONTAINER/Formula/g/genoffice.rb"; then
     echo "- ⏭️ $FORMULA $LATEST: waiting for the matching genoffice formula" >> "$GITHUB_STEP_SUMMARY"
@@ -298,7 +304,7 @@ for line in "${CANDIDATES[@]}"; do
       GIT_REF=""
       GIT_VERSION_FILE=""
       case "$FORMULA" in
-        zcode|zcode-app)
+        zcode|zcode-desktop)
           GIT_REPO="zai-org/ZCode"
           GIT_REF="refs/heads/main"
           GIT_VERSION_FILE="package.json"
