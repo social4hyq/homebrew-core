@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   version "4.4.0"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license "MIT"
-  revision 8
+  revision 9
 
   livecheck do
     skip "The import manifest pins the supported Bruno package"
@@ -126,6 +126,10 @@ class BrunoDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"bruno-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = shell_module.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "bruno-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/bruno-desktop",
@@ -135,9 +139,9 @@ class BrunoDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.bruno",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
       "variants"       => {
@@ -175,6 +179,9 @@ class BrunoDesktop < Formula
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.bruno", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     permissions = module_json.dig("module", "requestPermissions").map { |item| item.fetch("name") }
     assert_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
     assert_includes permissions, "ohos.permission.READ_WRITE_USER_FILE"
