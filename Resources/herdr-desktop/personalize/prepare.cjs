@@ -223,6 +223,7 @@ function sleep(ms) {
   fs.mkdirSync(raw, { recursive: true });
   fs.writeFileSync(path.join(raw, "bridge.conf"),
     `addr=127.0.0.1:${config.port}\ntoken=${config.token}\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(raw, "host-home"), `${home}\n`);
 })().catch((error) => {
   process.stderr.write(`herdr prepare: ${error.message}\n`);
   process.exit(1);
