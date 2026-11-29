@@ -1,28 +1,32 @@
 class BrunoDesktop < Formula
   desc "Bruno API client desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://www.usebruno.com/"
-  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
-      using: :nounzip
-  version "4.4.0"
-  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
+  sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
   license "MIT"
   revision 9
 
-  livecheck do
-    skip "The import manifest pins the supported Bruno package"
-  end
-
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b3c60d25e12f99699d6509a456da54d075aee9890c82ef9d90c6e413deccac1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r8"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a87e44314d1ef8b83876e14f2ec2cd78fbf64c0b122083659cee7b26e8d97847"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "unzip" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
-  depends_on "unzip"
-  depends_on "zip"
+
+  VERSION_PINS = %w[
+    Resources/bruno-desktop/app/vendor.json
+  ].freeze
+
+  resource "electron-ohos" do
+    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -40,39 +44,99 @@ class BrunoDesktop < Formula
     Resources/bruno-desktop/app/shell.cjs
     Resources/bruno-desktop/app/vendor.json
     Resources/bruno-desktop/assets/icon.png
-    Resources/bruno-desktop/scripts/stage-ohos-shell.sh
     Resources/bruno-desktop/support/assemble-local-hap.py
     Resources/bruno-desktop/support/import-local.py
     Resources/bruno-desktop/tests/assemble-local-hap.test.py
     Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs
   ].freeze
 
-  def patch
-    system "unzip", "-o", cached_download, "-d", buildpath
-    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
-    super
-  end
-
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/bruno-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
-    support = buildpath/"bruno-support"
-    support.mkpath
-    RESOURCE_FILES.each do |file|
-      cp tap_root/file, support/File.basename(file)
+    resource("electron-ohos").fetch
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    shell = buildpath/"libelectron/ohos_hap"
+
+    inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
+                                          '"bundleName": "com.social4hyq.bruno"'
+    inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
+    inreplace shell/"build-profile.json5", /^[ \t]*"signingConfig": "default",\r?\n/, ""
+    inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
+              '"mainElement": "EntryAbility", "extractNativeLibs": true,'
+
+    # The ACL variant is the default: Bruno runs under the weak sandbox, where
+    # it reads and writes the host home and execs host binaries. READ_PASTEBOARD
+    # is user_grant and needs a reason string that would fail the build, so it
+    # goes into the overlay only.
+    inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
+              <<~JSON5.chomp
+                "requestPermissions": [
+                      { "name": "ohos.permission.INTERNET" },
+                      { "name": "ohos.permission.GET_NETWORK_INFO" },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.READ_WRITE_USER_FILE" }
+                    ],
+              JSON5
+
+    # Locale overrides would otherwise keep the Electron launcher label.
+    (shell.glob("AppScope/resources/*/element/string.json") +
+     shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
+      strings = JSON.parse(file.read)
+      strings.fetch("string").each do |entry|
+        case entry["name"]
+        when "app_name", "EntryAbility_label" then entry["value"] = "Bruno"
+        end
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+    %w[app_icon.png icon.png].each do |name|
+      cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
 
-    shell = buildpath/"libelectron/ohos_hap"
-    project = buildpath/"bruno-ohos-shell"
-    ENV["BRUNO_APP_VERSION"] = version.to_s
-    system "bash", res/"scripts/stage-ohos-shell.sh", shell, project
+    # windowStageClose hides the ability and returns true, which tells the system
+    # not to close the window, so the window goes to the tray. Returning false let
+    # the system close it right after the hide: the ability's session was destroyed
+    # and the whole app was killed and relaunched. The tray quit calls app.exit()
+    # to bypass this handler.
+    close_handler = [
+      "    super.onWindowStageCreate(windowStage);",
+      "    try {",
+      "      windowStage.on('windowStageClose', () => {",
+      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
+      "          return false;",
+      "        }",
+      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
+      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
+      "        return true;",
+      "      });",
+      "    } catch (exception) {",
+      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
+      "    }",
+      "",
+    ].join("\n")
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
+              "    super.onWindowStageCreate(windowStage);\n", close_handler
 
-    app = project/"web_engine/src/main/resources/resfile/resources/app"
+    # Only the host payload is packaged into the HAP; the vendor asar is not
+    # bundled.
+    app = shell/"web_engine/src/main/resources/resfile/resources/app"
+    rm_r app if app.exist?
+    app.mkpath
     RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
     pin = JSON.parse((app/"vendor.json").read)
-    odie "import manifest version must match formula" if pin.fetch("version") != version.to_s
+    (app/"package.json").write JSON.generate("name" => "bruno-desktop", "productName" => "Bruno",
+                                            "version" => version.to_s, "main" => "shell.cjs")
     (app/"host-config.json").write JSON.generate("pythonCli" => (formula_opt_bin("python@3.15")/"python3.15").to_s)
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -95,29 +159,28 @@ class BrunoDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    cd project do
+    cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    shell_hap = project/"electron/build/default/outputs/default/electron-default-unsigned.hap"
+    shell_hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
-    system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
+    system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", shell_hap, encrypted_hap
 
     libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
     (libexec/"vendor.json").write JSON.generate(pin)
     pkgshare.mkpath
 
-    # The ACL variant grants the weak-sandbox permissions used for host file
-    # access. READ_PASTEBOARD is user_grant and needs a reason string in
-    # module.json5, which would fail the build; add it to the overlay only.
+    # READ_PASTEBOARD is user_grant and needs a reason string in module.json5,
+    # which would fail the build; add it to the overlay only.
     shell_module = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"bruno-desktop-unsigned.hap", "module.json"),
     )
     requested = shell_module.fetch("module").fetch("requestPermissions")
-    unless requested.any? { |permission| permission["name"] == "ohos.permission.READ_PASTEBOARD" }
-      requested << { "name" => "ohos.permission.READ_PASTEBOARD" }
+    %w[ohos.permission.READ_PASTEBOARD].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
     (pkgshare/"module-acl.json").write JSON.generate(shell_module)
 
@@ -163,8 +226,8 @@ class BrunoDesktop < Formula
     hap = libexec/"bruno-desktop-unsigned.hap"
     vendor = JSON.parse((libexec/"vendor.json").read)
     assert_equal version.to_s, vendor.fetch("version")
-    assert_match(/\A[0-9a-f]{64}\z/, vendor.fetch("sha256"))
-    assert_match(%r{\Ahttps://}, vendor.fetch("url"))
+    assert_equal stable.url, vendor.fetch("url")
+    assert_equal stable.checksum, vendor.fetch("sha256")
 
     # Descriptor schema, id, digest and variants must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
