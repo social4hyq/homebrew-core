@@ -25,8 +25,9 @@ URLS = [
     ("https://github.com/u/b/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb", "4.4.0"),
     ("https://github.com/u/b/releases/download/v1.2.3/other-9.9.9.deb", None),
     ("https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip", None),
-    ("https://storage.googleapis.com/a/2.34.0-588/linux-arm/Antigravity.tar.gz", None),
+    ("https://storage.googleapis.com/a/2.34.0-588/linux-arm/Antigravity.tar.gz", "2.34.0"),
     ("https://downloads.claude.ai/apt/stable/pool/main/c/claude_6.28899.6_arm64.deb", None),
+    ("https://x/v1.2.3/thing-1.2.3.tar.gz", None),
 ]
 
 # The Electron release zip is reported both as the url and for deriving no version.
