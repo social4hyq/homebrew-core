@@ -23,7 +23,7 @@ for (const [key, value] of [
   ["xdgData", request.host.xdg_data],
   ["xdgState", request.host.xdg_state],
 ]) {
-  if (value) host[key] = value;
+  if (typeof value === "string") host[key] = value;
 }
 
 const port = crypto.randomInt(40000, 60000);
