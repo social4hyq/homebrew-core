@@ -11,6 +11,11 @@ class GravityDockDesktop < Formula
     skip "The import manifest pins the supported Antigravity package"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/gravity-dock-desktop-v2.34.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f61c7d48b2798f16486034d0e83d918a4118e59eb632a5bdc6064e884973b117"
+  end
+
   depends_on "ohos-hap-clt" => :build
   depends_on "glibc"
   depends_on "node"
