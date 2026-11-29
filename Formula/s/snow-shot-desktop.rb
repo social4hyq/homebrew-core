@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.6.5-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "434c41a64fd7152c8b422970c9af0a160195af960fcb2db76ca09fded3d8edee"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.6.5-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e85e8cf65845634b7bae2323f4a16893dd202cdd3749b711f9bc9e930fa2f8ee"
   end
 
   depends_on "brotli" => :build
