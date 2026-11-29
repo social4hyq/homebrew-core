@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 14
+  revision 15
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -107,6 +107,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/oh-package-lock.json5
     Resources/herdr-app-desktop/hap/oh-package.json5
     Resources/herdr-app-desktop/personalize/prepare.cjs
+    Resources/herdr-app-desktop/tests/personalize.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
     Resources/herdr-app-desktop/scripts/herdr-app-control.py
     Resources/herdr-app-desktop/scripts/herdr-bridge
@@ -276,11 +277,17 @@ class HerdrAppDesktop < Formula
 
   def caveats
     <<~EOS
-      The host bridge starts from ~/.zshrc with `herdr-bridge start`; the
-      bridge runs `hc connect`, which starts herdr-core on demand. The Harbor
-      unit is kept as a manual fallback, but is disabled by the installer so it
-      does not compete for 127.0.0.1:8765. If the host bridge is not running,
-      run `herdr-bridge start` in hishell before opening Herdr.
+      `ohos-app install herdr-app-desktop` only creates/reuses the host bridge
+      pairing config and injects it into the HAP; it never starts a service or
+      changes shell configuration.
+
+      Start the bridge explicitly before opening the app:
+
+        brew services start herdr-app-desktop
+
+      or, for a one-off foreground/background start:
+
+        herdr-bridge start
     EOS
   end
 
@@ -301,6 +308,16 @@ class HerdrAppDesktop < Formula
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    personalizer_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                           "Resources/herdr-app-desktop/personalize/prepare.cjs").read
+    refute_match "spawnSync", personalizer_source
+    refute_match "zshrc", personalizer_source
+    refute_match "harborBin", personalizer_source
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "HERDR_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node",
+             Pathname(__FILE__).expand_path.dirname.parent.parent/
+             "Resources/herdr-app-desktop/tests/personalize.test.cjs"
+    end
     assert_path_exists bin/"herdr-bridge"
     assert_path_exists libexec/"herdr-bridge.py"
     assert_path_exists libexec/"herdr-bridge-service"
