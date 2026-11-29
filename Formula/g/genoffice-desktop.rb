@@ -6,7 +6,7 @@ class GenofficeDesktop < Formula
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.13.886-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "91eeae97459022c239f6155723c00628b8fcc02d3d03c0ff267f99cfdd5406f1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.13.886-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9689ded64d4c0d5887fd50f73321de20693e53e32f8cb166cd3d344d766edada"
   end
 
   depends_on "genoffice" => :build
@@ -129,6 +129,13 @@ class GenofficeDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.genoffice"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp buildpath/"apps/shell/build/icons/512x512.png", shell/"AppScope/resources/base/media"/name
     end
@@ -213,8 +220,10 @@ class GenofficeDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"genoffice-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
-    JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
-    version_code = 1 # The HAP has no versionCode field; app.json is authoritative.
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "genoffice-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/genoffice-desktop",
@@ -224,9 +233,9 @@ class GenofficeDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.genoffice",
-        "version_name" => version.to_s,
-        "version_code" => version_code,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
       "variants"       => {
@@ -275,6 +284,10 @@ class GenofficeDesktop < Formula
     assert_includes sidecar.b, ".codesign"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal %w[ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE],
                  module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }.sort
