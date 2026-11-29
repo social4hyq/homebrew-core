@@ -6,15 +6,15 @@ class ObsidianDesktop < Formula
   version "1.15.1"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent
-  revision 19
+  revision 20
 
   livecheck do
     skip "The import manifest pins the supported Obsidian package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7ba4729740927b8ae36f2256c978c23cb07b649d57ed4f2297467cfe397cf7c7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "17ab2d22e6a3f3a8f8a799ac767a8df360df6fbe14fefebea07821c34e50d596"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -94,6 +94,15 @@ class ObsidianDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.obsidiandesktop"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    # The shared Electron template ships version 1.0.1/1000001. Write the real
+    # formula version into the HAP so device status and upgrades are meaningful.
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     # Locale overrides would otherwise keep the Electron launcher label.
     (shell.glob("AppScope/resources/*/element/string.json") +
      shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
@@ -250,6 +259,8 @@ class ObsidianDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"obsidian-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    odie "obsidian-desktop: HAP versionName does not match formula" unless app_manifest.fetch("versionName") == version.to_s
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/obsidian-desktop",
@@ -259,9 +270,9 @@ class ObsidianDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.obsidiandesktop",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
       "variants"       => {
@@ -297,7 +308,12 @@ class ObsidianDesktop < Formula
     refute_match(%r{\.asar(?:\s|/)|\.asar\.gz\s}, listing)
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
-    assert_match "com.social4hyq.obsidiandesktop", shell_output("unzip -p #{hap} module.json")
+    profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal "com.social4hyq.obsidiandesktop", profile.dig("app", "bundleName")
+    assert_equal version.to_s, profile.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     system "unzip", "-tq", hap
 
     acl = JSON.parse((pkgshare/"module-acl.json").read)
