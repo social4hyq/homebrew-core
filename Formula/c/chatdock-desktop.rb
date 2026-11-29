@@ -5,6 +5,7 @@ class ChatdockDesktop < Formula
   version "0.1.13"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent
+  revision 2
 
   livecheck do
     skip "ChatDock releases are maintained in the tap"
@@ -16,6 +17,7 @@ class ChatdockDesktop < Formula
   end
 
   depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk-native" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
   depends_on "codex"
@@ -28,14 +30,33 @@ class ChatdockDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  resource "node-pty" do
+    url "https://registry.npmjs.org/node-pty/-/node-pty-1.1.0.tgz"
+    sha256 "c7517f19083ddcb05f276904680eb2b11a6b5ecab778b8e4e5685a6d645b3f60"
+  end
+
+  resource "node-addon-api" do
+    url "https://registry.npmjs.org/node-addon-api/-/node-addon-api-7.1.1.tgz"
+    sha256 "b10455d15a977c0cd17a1cb0eb679e03d939f8ef8d4302eb33e1f78dacc71f82"
+  end
+
   RESOURCE_FILES = %w[
     Resources/chatdock-desktop/README.md
     Resources/chatdock-desktop/assets/icon.png
     Resources/chatdock-desktop/build.sh
+    Resources/chatdock-desktop/compat/owl-codex-bridge.cjs
+    Resources/chatdock-desktop/compat/owl-compat.cjs
+    Resources/chatdock-desktop/compat/owl-host-shim.cjs
+    Resources/chatdock-desktop/compat/owl-pty-host.cjs
+    Resources/chatdock-desktop/compat/owl-pty-shim.cjs
+    Resources/chatdock-desktop/compat/owl-share.cjs
+    Resources/chatdock-desktop/compat/owl-sqlite-shim.cjs
+    Resources/chatdock-desktop/compat/owl-utility-entry.cjs
     Resources/chatdock-desktop/desktop.cjs
     Resources/chatdock-desktop/import.cjs
     Resources/chatdock-desktop/index.html
     Resources/chatdock-desktop/main.cjs
+    Resources/chatdock-desktop/personalize/prepare.cjs
     Resources/chatdock-desktop/package-lock.json
     Resources/chatdock-desktop/package.json
     Resources/chatdock-desktop/preload.cjs
@@ -44,13 +65,46 @@ class ChatdockDesktop < Formula
     Resources/chatdock-desktop/stage.py
     Resources/chatdock-desktop/vendor.json
     Resources/chatdock-desktop/test/import.test.cjs
+    Resources/chatdock-desktop/test/personalize.test.cjs
   ].freeze
+
+  def build_node_pty(sdk, output)
+    (buildpath/"node-pty").mkpath
+    resource("node-pty").stage do
+      (buildpath/"node-pty").install Dir["*"]
+    end
+    (buildpath/"node-pty/node_modules/node-addon-api").mkpath
+    resource("node-addon-api").stage do
+      (buildpath/"node-pty/node_modules/node-addon-api").install Dir["*"]
+    end
+    # The node-gyp tarball has no bundled dependencies, so install the pinned
+    # CLI into its own prefix instead of staging only the package source.
+    system "npm", "install", "--prefix", (buildpath/"node-gyp").to_s,
+           "--ignore-scripts", "--no-audit", "--no-fund", "node-gyp@12.4.0"
+
+    ENV["CC_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
+    ENV["CXX_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
+    ENV["LINK_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
+    ENV["AR_target"] = (sdk/"llvm/bin/llvm-ar").to_s
+    ENV["PYTHON"] = (formula_opt_bin("python@3.15")/"python3.15").to_s
+    cd buildpath/"node-pty" do
+      system formula_opt_bin("node")/"node",
+             buildpath/"node-gyp/node_modules/node-gyp/bin/node-gyp.js", "rebuild",
+             "--nodedir=#{formula_opt_prefix("node")}", "--arch=arm64"
+    end
+    odie "node-pty did not build the OpenHarmony addon" unless output.exist?
+  end
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).file? }
     source = buildpath/"chatdock"
     cp_r tap_root/"Resources/chatdock-desktop", source
+
+    node_pty = libexec/"node-pty"
+    build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
+    node_pty.mkpath
+    cp_r (buildpath/"node-pty").children, node_pty
 
     shell = [buildpath/"libelectron/ohos_hap", buildpath/"ohos_hap"].find(&:directory?)
     odie "Electron-OHOS template missing from staged source" unless shell
@@ -59,7 +113,6 @@ class ChatdockDesktop < Formula
     archive.fetch
     system "ohos-hap-clt", "stage", clt, archive.cached_download
 
-    ENV["CODEX_DESKTOP_COMPAT_DIR"] = (tap_root/"Resources/codex-desktop/app").to_s
     ENV["CODEX_IMPORT_LAB_CLI"] = (formula_opt_bin("codex")/"codex").to_s
     cd source do
       system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
@@ -97,6 +150,7 @@ class ChatdockDesktop < Formula
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "signing_profile" => "chatdock-desktop-acl",
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
@@ -104,6 +158,9 @@ class ChatdockDesktop < Formula
         },
       },
     }
+    (descriptor_dir/"personalize").mkpath
+    cp tap_root/"Resources/chatdock-desktop/personalize/prepare.cjs",
+       descriptor_dir/"personalize/prepare.cjs"
     (descriptor_dir/"app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -117,6 +174,8 @@ class ChatdockDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     entries = Utils.safe_popen_read("unzip", "-Z1", hap).lines.map(&:strip)
     assert_includes entries, "libs/arm64-v8a/libelectron.so"
@@ -130,5 +189,24 @@ class ChatdockDesktop < Formula
     (app/"test").mkpath
     cp tap_root/"Resources/chatdock-desktop/test/import.test.cjs", app/"test/import.test.cjs"
     system "node", "--test", app/"test/import.test.cjs"
+
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "CHATDOCK_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node",
+             tap_root/"Resources/chatdock-desktop/test/personalize.test.cjs"
+    end
+
+    pty_probe = testpath/"pty-probe.cjs"
+    pty_probe.write <<~JS
+      const pty = require(#{(libexec/"node-pty").to_s.inspect});
+      const child = pty.spawn("/bin/sh", ["-c", "echo pty-ok"], {});
+      let out = "";
+      child.onData((data) => { out += data; });
+      child.onExit(() => {
+        process.stdout.write(out);
+        process.exit(out.includes("pty-ok") ? 0 : 1);
+      });
+      setTimeout(() => process.exit(2), 15000);
+    JS
+    assert_match "pty-ok", shell_output("#{formula_opt_bin("node")}/node #{pty_probe}")
   end
 end

@@ -71,8 +71,7 @@ def stage(template, destination):
             raise ValueError('CODEX_IMPORT_LAB_PROXY must be an HTTP loopback proxy URL without credentials')
         host['proxy'] = proxy
     (app / 'host.json').write_text(json.dumps(host))
-    compat = Path(os.environ.get('CODEX_DESKTOP_COMPAT_DIR') or
-                  prefix / 'Homebrew/Library/Taps/social4hyq/homebrew-core/Resources/codex-desktop/app')
+    compat = SOURCE / 'compat'
     (app / 'compat').mkdir()
     for name in ('owl-compat.cjs', 'owl-sqlite-shim.cjs', 'owl-host-shim.cjs', 'owl-share.cjs',
                  'owl-pty-shim.cjs', 'owl-pty-host.cjs', 'owl-utility-entry.cjs', 'owl-codex-bridge.cjs'):
