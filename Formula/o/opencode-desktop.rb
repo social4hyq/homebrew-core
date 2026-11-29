@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.2-r15"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "32f5d363e6b425f62eb92264ad8c0bdcf8c5d594cea9c362f03be5237a49e26b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.2-r16"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aab6573d874a8967b0752844b8bbae8e9a01b37e63b8d91559893f30598852da"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -84,6 +84,13 @@ class OpencodeDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.opencodedesktop"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
@@ -200,6 +207,10 @@ class OpencodeDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"opencode-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "opencode-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/opencode-desktop",
@@ -209,9 +220,9 @@ class OpencodeDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.opencodedesktop",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "signing_profile" => "opencode-desktop-acl",
@@ -269,7 +280,12 @@ class OpencodeDesktop < Formula
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal version.to_s, package.fetch("version")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    permissions = profile.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
+    assert_equal version.to_s, profile.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    permissions = profile.fetch("module").fetch("requestPermissions")
+                         .map { |permission| permission.fetch("name") }
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], permissions.sort
     system "unzip", "-tq", hap
