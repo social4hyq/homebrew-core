@@ -57,6 +57,10 @@ class DeepseekHarnessDesktop < Formula
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
   ].freeze
 
+  VERSION_PINS = %w[
+    Resources/deepseek-harness-desktop/app/package.json
+  ].freeze
+
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/deepseek-harness-desktop"
