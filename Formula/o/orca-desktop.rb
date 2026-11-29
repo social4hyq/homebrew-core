@@ -19,6 +19,7 @@ class OrcaDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "790aec85026b832f35c126692e53c528d4ca5c7a5cba08773423a27833501928"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "openjdk" => :build
   depends_on "node"
