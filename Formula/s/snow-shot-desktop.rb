@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.6.5_snow-shot.tar.gz"
   sha256 "125059b53d029b9fba8307868595c2eed478b4bf129b88c22d4a4dbb0f30c0d6"
   license "GPL-3.0-or-later"
-  revision 3
+  revision 5
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.6.5-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "434c41a64fd7152c8b422970c9af0a160195af960fcb2db76ca09fded3d8edee"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.6.5-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e85e8cf65845634b7bae2323f4a16893dd202cdd3749b711f9bc9e930fa2f8ee"
   end
 
   depends_on "brotli" => :build
@@ -395,6 +395,10 @@ class SnowShotDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"snow-shot-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json")).fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "snow-shot-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/snow-shot-desktop",
@@ -404,9 +408,9 @@ class SnowShotDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.snowshot",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "entry", "ability" => "QAbility" },
       "variants"       => {
@@ -574,6 +578,15 @@ class SnowShotDesktop < Formula
     system qt_sdk/"bin/harmonydeployqt", "--input", buildpath/"hd.json",
            "--output", stage, "--no-build", "--verbose"
 
+    # The generated Qt template has a fixed HAP version; use the formula version
+    # and a monotonic versionCode so device status tracks package upgrades.
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace stage/"AppScope/app.json5", /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
+    inreplace stage/"AppScope/app.json5", /"versionName":\s*"[^"]+"/,
+              "\"versionName\": \"#{version}\""
+
     system "python3", res/"support/scripts/stage-ohos-app-icon-assets.py",
            "--template", res/"ohos-template", "--stage", stage
     system "python3", res/"support/scripts/stage-ohos-app-label-assets.py",
@@ -674,6 +687,10 @@ class SnowShotDesktop < Formula
     assert_includes network, "QSslSocket".b
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.snowshot", manifest.dig("app", "bundleName")
+    assert_equal version.to_s, manifest.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "QAbility", manifest.dig("module", "abilities", 0, "name")
     permissions = manifest.dig("module", "requestPermissions").map { |item| item["name"] }
     assert_includes permissions, "ohos.permission.CUSTOM_SCREEN_CAPTURE"
@@ -689,5 +706,13 @@ class SnowShotDesktop < Formula
     assert_equal ocr_descriptor.fetch("size"), runtime.size
     assert_equal ocr_descriptor.fetch("sha256"), Digest::SHA256.file(runtime).hexdigest
     system "unzip", "-tq", hap
+
+    scripts = Pathname(__FILE__).expand_path.dirname.parent.parent/
+              "Resources/snow-shot-desktop/support/scripts"
+    with_env("PYTHONDONTWRITEBYTECODE" => "1") do
+      system "python3", scripts/"test-add-ohos-module-permissions.py"
+      system "python3", scripts/"test-finalize-ohos-ocr-manifest.py"
+      system "python3", scripts/"test-stage-ohos-ocr-assets.py"
+    end
   end
 end
