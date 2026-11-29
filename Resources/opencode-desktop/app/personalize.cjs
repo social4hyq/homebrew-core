@@ -22,8 +22,11 @@ const executable = (host.path || '').split(path.delimiter)
   });
 if (!executable) throw new Error('cannot find opencode in the host PATH');
 
-fs.mkdirSync(request.output_tree, { recursive: true, mode: 0o700 });
-fs.writeFileSync(path.join(request.output_tree, 'config.json'), JSON.stringify({
+// Mirror the HAP layout: the shared assembler copies personalized files into
+// the original archive without recompressing resources.index.
+const appDir = path.join(request.output_tree, 'resources', 'resfile', 'resources', 'app');
+fs.mkdirSync(appDir, { recursive: true, mode: 0o700 });
+fs.writeFileSync(path.join(appDir, 'config.json'), JSON.stringify({
   opencode: executable,
   host: {
     home: host.home,
