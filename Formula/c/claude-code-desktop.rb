@@ -1,10 +1,9 @@
 class ClaudeCodeDesktop < Formula
   desc "Desktop shell for Claude Code on OpenHarmony/HarmonyOS PC"
   homepage "https://code.claude.com/docs/en/desktop-linux"
-  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
-      using: :nounzip
+  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_6.28899.6_arm64.deb"
   version "6.28899.6"
-  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
   revision 16
 
@@ -18,12 +17,22 @@ class ClaudeCodeDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "d025f27a36f4d0995274a22e2a5bcb156fe240a919ef6391c1c0faff1f358750"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "claude-code.latest"
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
   depends_on "unzip"
+
+  VERSION_PINS = %w[
+    Resources/claude-code-desktop/app/vendor.json
+  ].freeze
+
+  resource "electron-ohos" do
+    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -39,12 +48,33 @@ class ClaudeCodeDesktop < Formula
     end
   end
 
+  # windowStageClose hides the ability and returns true, which tells the system
+  # not to close the window, so the app stays resident behind the official app's
+  # own tray. Returning false lets the system close the window right after the
+  # hide: the ability's session is destroyed and the whole app ends, which is
+  # what the X button did. The close-handler test executes these lines.
+  CLOSE_HANDLER = [
+    "    super.onWindowStageCreate(windowStage);",
+    "    try {",
+    "      windowStage.on('windowStageClose', () => {",
+    "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
+    "          return false;",
+    "        }",
+    "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
+    "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
+    "        return true;",
+    "      });",
+    "    } catch (exception) {",
+    "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
+    "    }",
+    "",
+  ].join("\n").freeze
+
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/personalize/prepare.cjs
-    Resources/claude-code-desktop/scripts/stage-ohos-shell.sh
     Resources/claude-code-desktop/support/assemble-local-hap.py
     Resources/claude-code-desktop/support/import-local.py
     Resources/claude-code-desktop/support/patch-code-runtime-hap.py
@@ -66,7 +96,8 @@ class ClaudeCodeDesktop < Formula
   ].freeze
 
   def patch
-    system "unzip", "-o", cached_download, "-d", buildpath
+    resource("electron-ohos").fetch
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     super
   end
@@ -75,25 +106,69 @@ class ClaudeCodeDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/claude-code-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
-    support = buildpath/"claude-code-support"
-    support.mkpath
-    RESOURCE_FILES.grep(%r{/hap-app/}).each do |file|
-      cp tap_root/file, support/File.basename(file)
-    end
 
     shell = buildpath/"libelectron/ohos_hap"
-    project = buildpath/"claude-code-ohos-shell"
-    ENV["CLAUDE_DESKTOP_APP_VERSION"] = version.to_s
-    system "bash", res/"scripts/stage-ohos-shell.sh", shell, project
-    app = project/"web_engine/src/main/resources/resfile/resources/app"
-    RESOURCE_FILES.grep(%r{/(app|support)/}).each do |file|
-      cp tap_root/file, app/File.basename(file)
-    end
-    pin = JSON.parse((app/"vendor.json").read)
-    odie "import manifest version must match formula" if pin.fetch("version") != version.to_s
 
-    # The HarmonyOS CLT is proprietary and CI-only; never put signing
-    # credentials in a bottle.
+    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.claudecode"'
+    inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
+    inreplace shell/"build-profile.json5", /^[ \t]*"signingConfig": "default",\r?\n/, ""
+    module_file = shell/"electron/src/main/module.json5"
+    inreplace module_file, '"mainElement": "EntryAbility",',
+              '"mainElement": "EntryAbility", "extractNativeLibs": true,'
+    inreplace module_file, '"scheme": "link"', '"scheme": "claude"'
+
+    # The strong-sandbox shell needs network and microphone.
+    microphone = '{ "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": ' \
+                 '{ "abilities": ["EntryAbility"], "when": "inuse" } }'
+    inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
+              <<~JSON5.chomp
+                "requestPermissions": [
+                      { "name": "ohos.permission.INTERNET" },
+                      { "name": "ohos.permission.GET_NETWORK_INFO" },
+                      #{microphone}
+                    ],
+              JSON5
+
+    # Locale overrides would otherwise keep the Electron launcher label.
+    (shell.glob("AppScope/resources/*/element/string.json") +
+     shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
+      strings = JSON.parse(file.read)
+      strings.fetch("string").each do |entry|
+        case entry["name"]
+        when "app_name", "EntryAbility_label" then entry["value"] = "Claude Code"
+        end
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+    %w[app_icon.png icon.png].each do |name|
+      cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
+    end
+
+    # windowStageClose hides the ability and returns true, which tells the system
+    # not to close the window, so the app stays resident behind the official
+    # app's own tray (its close handler hides the main window while the tray is
+    # enabled). Returning false lets the system close the window right after the
+    # hide: the ability's session is destroyed and the whole app ends, which is
+    # what the X button did.
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
+              "    super.onWindowStageCreate(windowStage);\n", CLOSE_HANDLER
+
+    app = shell/"web_engine/src/main/resources/resfile/resources/app"
+    rm_r app if app.exist?
+    app.mkpath
+    RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
+    # The Electron entry points at the shell via package.json.
+    (app/"package.json").write JSON.generate("name" => "claude-ohos-shell", "main" => "shell.cjs") + "\n"
+
+    # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -114,15 +189,15 @@ class ClaudeCodeDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    cd project do
+    cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    shell_hap = project/"electron/build/default/outputs/default/electron-default-unsigned.hap"
+    shell_hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
-    system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
+    system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", shell_hap, encrypted_hap
 
     libexec.install encrypted_hap => "claude-code-desktop-unsigned.hap"
 
@@ -201,8 +276,10 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.grep(%r{/app/|/tests/}).each do |file|
       cp tap_root/file, test_sources/File.basename(file)
     end
-    # The tests are copied flat; the close handler test needs the staging script itself.
-    with_env("CLAUDE_STAGE_SCRIPT" => (tap_root/"Resources/claude-code-desktop/scripts/stage-ohos-shell.sh").to_s) do
+    # The close handler test executes the block the formula injects into
+    # WebAbility.ets; the staged ArkTS only exists inside the HAP.
+    (test_sources/"close-handler.ets").write CLOSE_HANDLER
+    with_env("CLAUDE_CLOSE_HANDLER" => (test_sources/"close-handler.ets").to_s) do
       system "node", "--test", *test_sources.glob("*.test.cjs")
     end
     system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
@@ -211,7 +288,9 @@ class ClaudeCodeDesktop < Formula
     assert_equal "com.social4hyq.claudecode", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    assert_equal (major << 25) | (minor << 8) | patch, module_json.dig("app", "versionCode")
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    assert_equal version_code, module_json.dig("app", "versionCode")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
