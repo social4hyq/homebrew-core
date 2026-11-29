@@ -22,7 +22,7 @@ test('the dialog defaults to cancel and names the way to keep the service', () =
   assert.deepEqual(dialog.buttons, ['取消', '仍然退出']);
   assert.equal(dialog.defaultId, 0);
   assert.equal(dialog.cancelId, 0);
-  assert.match(dialog.detail, /zcode-app serve/);
+  assert.match(dialog.detail, /zcode --web/);
 });
 
 test('only the second button quits', () => {

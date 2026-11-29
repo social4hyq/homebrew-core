@@ -19,7 +19,7 @@ function quitDialog() {
     type: 'warning',
     title: '退出 ZCode',
     message: '退出应用会同时结束由本应用启动的后台服务',
-    detail: '正在进行的任务会被中断。要让服务在退出后继续运行，请先在终端运行 zcode-app serve。',
+    detail: '正在进行的任务会被中断。要让服务在退出后继续运行，请先在终端运行 zcode --web。',
     buttons: ['取消', '仍然退出'],
     defaultId: 0,
     cancelId: 0,

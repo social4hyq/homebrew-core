@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 5
+  revision 7
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,8 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7470711a36a78c15e5e7cb9dcef7ea5d45e9a2ae887ee3d8d91cf6d9688cf2b6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9028255c7b39544fb639e3a2279c2d0e09731063deba93e1d36888a3a78f7684"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -49,6 +49,7 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/assets/tray-icon.png
     Resources/zcode-desktop/tests/close-handler.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
+    Resources/zcode-desktop/tests/server-auth.test.cjs
     Resources/zcode-desktop/tests/tray.test.cjs
   ].freeze
 
@@ -89,6 +90,13 @@ class ZcodeDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.zcodedesktop"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
@@ -218,7 +226,10 @@ class ZcodeDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"zcode-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
-    version_code = 1 # The HAP has no versionCode field; app.json is authoritative.
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "zcode-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/zcode-desktop",
@@ -228,9 +239,9 @@ class ZcodeDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.zcodedesktop",
-        "version_name" => version.to_s,
-        "version_code" => version_code,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -278,8 +289,13 @@ class ZcodeDesktop < Formula
     refute_match "{{", waiting_source
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
     assert_equal 0, placeholder.fetch("port")
-    permissions = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-                      .fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
+    module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    permissions = module_json.fetch("module").fetch("requestPermissions")
+                             .map { |permission| permission.fetch("name") }
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], permissions.sort
     acl = JSON.parse((pkgshare/"module-acl.json").read)
@@ -294,6 +310,7 @@ class ZcodeDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/main.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/close-handler.test.cjs"
     system "unzip", "-tq", hap
