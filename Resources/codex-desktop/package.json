@@ -1,0 +1,9 @@
+{
+  "name": "codex-desktop",
+  "productName": "ChatGPT",
+  "version": "26.1120.50957",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": { "test": "node --test test/*.test.cjs" },
+  "dependencies": { "tar-stream": "3.2.0", "xz-compat": "1.2.11" }
+}
