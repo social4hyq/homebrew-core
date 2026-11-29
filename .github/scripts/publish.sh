@@ -23,11 +23,23 @@ FILENAME=$(basename "$BOTTLE")
 # need to correspond to a real commit on atomgit's side.
 BODY="$TAG bottle (CI run $RUN_NUMBER)"
 [ -n "$REASON" ] && BODY="$BODY — $REASON"
-ag "$API/releases/tags/$TAG" \
-  || ag -X POST -H "Content-Type: application/json" \
+if ! ag "$API/releases/tags/$TAG" >/dev/null; then
+  CREATE_STATUS=0
+  CREATE_RESP=$(ag -X POST -H "Content-Type: application/json" \
        -d "$(jq -n --arg tag "$TAG" --arg name "Harmonybrew bottle" --arg body "$BODY" \
              '{tag_name: $tag, name: $name, target_commitish: "main", body: $body}')" \
-       "$API/releases"
+       "$API/releases") || CREATE_STATUS=$?
+  if [ "$CREATE_STATUS" -ne 0 ]; then
+    # AtomGit has returned HTTP 400 together with a fully created release
+    # object for new bottle tags. Treat that as success only when the response
+    # actually names the requested tag; every other failure still aborts.
+    if [ "$(printf '%s' "$CREATE_RESP" | jq -r '.tag_name // empty')" != "$TAG" ]; then
+      printf '%s\n' "$CREATE_RESP" >&2
+      exit "$CREATE_STATUS"
+    fi
+    echo "::warning::AtomGit returned HTTP failure while creating $TAG, but the release object was returned; continuing"
+  fi
+fi
 
 # 2. tune TCP for the trans-Pacific OBS upload. CUBIC's loss-based window
 #    never fills this long-fat path — obs-upload-tune (run 29714217969,
