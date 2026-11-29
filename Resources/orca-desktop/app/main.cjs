@@ -357,7 +357,7 @@ async function confirmQuit() {
           title: '退出 Orca',
           message: `有 ${count} 个终端正在运行`,
           detail: '退出应用会同时结束由本应用启动的 Orca 运行时，其中的终端会被关闭。' +
-            '要让它们在退出后继续，请先在终端里运行 orca-app serve。',
+            '要让它们在退出后继续，请先在终端里运行 orca serve --port 6768 --json。',
           buttons: ['取消', '仍然退出'], defaultId: 0, cancelId: 0,
         });
         proceed = response === 1;
