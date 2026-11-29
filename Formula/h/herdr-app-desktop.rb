@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 15
+  revision 16
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.18-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "15cdd41fb3466aac06f0f7a0071c2e89d82dc668194557d73f4c6ea45cac1d10"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.18-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "30854c1c776f6b2fb0dfab3b7d65d64099039ff4ba35d92a948867e43dd9fdd2"
   end
 
   depends_on "node" => :build
@@ -182,6 +182,12 @@ class HerdrAppDesktop < Formula
 
     hap = buildpath/"hap"
     cp_r res/"hap", hap
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
+    inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
+                                         "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
     libs.mkpath
     cp "target/aarch64-unknown-linux-ohos/release/libherdr_app.so", libs/"libopenharmony_ability.so"
@@ -246,6 +252,10 @@ class HerdrAppDesktop < Formula
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
     (pkgshare/"module-acl.json").write JSON.generate(module_json)
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "herdr-app-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/herdr-app-desktop",
@@ -255,9 +265,9 @@ class HerdrAppDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.herdrapp",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -330,6 +340,10 @@ class HerdrAppDesktop < Formula
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.READ_PASTEBOARD"
     assert_equal "com.social4hyq.herdrapp", manifest.dig("app", "bundleName")
+    assert_equal version.to_s, manifest.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     # The Rust side bridges permission requests through PermissionPlugin; without
     # registering it, READ_PASTEBOARD is declared but never prompts for access.
     ability_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
