@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 11
+  revision 12
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -230,7 +230,11 @@ class HerdrDesktop < Formula
     # The base module is also the overlay: `ohos-app` needs a module overlay to
     # merge the personalized rawfile/bridge.conf into the HAP.
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
-    (pkgshare/"module-basic.json").write JSON.generate(module_json)
+    requested = module_json.fetch("module").fetch("requestPermissions")
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/herdr-desktop",
@@ -247,10 +251,11 @@ class HerdrDesktop < Formula
       "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "variants"        => {
-        "default"     => "basic",
+        "default"     => "acl",
         "definitions" => {
-          "basic" => { "module_overlay" => "module-basic.json",
-                       "sha256"         => Digest::SHA256.file(pkgshare/"module-basic.json").hexdigest },
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
         },
       },
     }
@@ -278,9 +283,9 @@ class HerdrDesktop < Formula
     assert_equal "com.social4hyq.herdrapp", descriptor.dig("artifact", "bundle_id")
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
-    assert_equal "basic", descriptor.dig("variants", "default")
-    assert_equal Digest::SHA256.file(pkgshare/"module-basic.json").hexdigest,
-                 descriptor.dig("variants", "definitions", "basic", "sha256")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
     assert_path_exists bin/"herdr-bridge"

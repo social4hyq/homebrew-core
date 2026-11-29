@@ -1,4 +1,5 @@
 import { AbilityConstant, Want } from "@kit.AbilityKit";
+import { util } from "@kit.ArkTS";
 import { fileIo as fs } from "@kit.CoreFileKit";
 import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
@@ -26,6 +27,66 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new UrlPlugin()),
     new LazyPlugin(() => new WindowPlugin()),
   ];
+
+  /**
+   * Point the app's config folder at the host's ~/.config/herdr-app when the
+   * installer baked a host home into rawfile/host-home. The host folder is what
+   * agents read and edit; the sandbox copy is migrated once and then linked.
+   */
+  private useHostConfig(): void {
+    let home = "";
+    try {
+      const bytes = this.context.resourceManager.getRawFileContentSync("host-home");
+      home = util.TextDecoder.create("utf-8").decodeToString(bytes).trim();
+    } catch (e) {
+      return;
+    }
+    if (!home.startsWith("/")) {
+      return;
+    }
+    const dir = `${this.context.filesDir}/herdr-app`;
+    const target = `${home}/.config/herdr-app`;
+    try {
+      fs.mkdirSync(target, true);
+      let stat: fs.Stat | undefined;
+      try {
+        stat = fs.lstatSync(dir);
+      } catch (e) {
+        stat = undefined;
+      }
+      if (stat !== undefined && !stat.isSymbolicLink()) {
+        let initialized = false;
+        try {
+          initialized = fs.accessSync(`${target}/AGENTS.md`);
+        } catch (e) {
+          initialized = false;
+        }
+        if (!initialized) {
+          const skip = ["data", "frame", "telemetry", "window.json", "windows.json",
+            "herdr-app.sock", "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
+          for (const name of fs.listFileSync(dir)) {
+            if (skip.includes(name)) {
+              continue;
+            }
+            const src = `${dir}/${name}`;
+            const dst = `${target}/${name}`;
+            if (fs.lstatSync(src).isDirectory()) {
+              fs.copyDirSync(src, dst, 1);
+            } else {
+              fs.copyFileSync(src, dst);
+            }
+          }
+        }
+        fs.renameSync(dir, `${dir}.sandbox-${Date.now()}`);
+        stat = undefined;
+      }
+      if (stat === undefined) {
+        fs.symlinkSync(target, dir);
+      }
+    } catch (e) {
+      // The sandbox folder remains usable if the host link cannot be made.
+    }
+  }
 
   /**
    * `herdr-app install` bakes the core bridge's address and token into the HAP as rawfile/bridge.conf.
@@ -61,6 +122,7 @@ export default class EntryAbility extends NativeAbility {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
+    this.useHostConfig();
     this.publishBridgeConfig();
     super.onCreate(want, launchParam);
   }
