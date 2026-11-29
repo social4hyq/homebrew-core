@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.2-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5774da5a265dada0376a8da0f151511a1e3ab646fefce592da3579fbc2eaf646"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.2-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "76e3637f360a1d179e3ba4f34bfcc33f34a0e2679062807a3b933c4a8ae08b94"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -256,8 +256,10 @@ class OpencodeDesktop < Formula
     assert_equal "assemble.cjs", descriptor.dig("assembly", "plugin")
     assert_path_exists pkgshare/"ohos/personalize.cjs"
     assert_path_exists pkgshare/"ohos/assemble.cjs"
-    assert_equal "ohos-app install opencode-desktop --start",
-                 JSON.parse((tap_root/"Resources/opencode-desktop/app/waiting.json").read).fetch("command")
+    command = JSON.parse((tap_root/"Resources/opencode-desktop/app/waiting.json").read).fetch("command")
+    assert_equal "ohos-app install opencode-desktop", command
+    # The shared waiting page derives status/start commands from the last token.
+    assert_equal "opencode-desktop", command.split(" ").last
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
 
