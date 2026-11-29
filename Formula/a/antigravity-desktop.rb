@@ -6,7 +6,7 @@ class AntigravityDesktop < Formula
   version "2.34.0"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 17
+  revision 18
 
   livecheck do
     skip "The import manifest pins the supported Antigravity package"
@@ -39,6 +39,7 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
+    Resources/antigravity-desktop/personalize/xdg-open
     Resources/antigravity-desktop/scripts/stage-ohos-shell.sh
     Resources/antigravity-desktop/support/import-local.py
     Resources/antigravity-desktop/support/vendor.json
@@ -151,8 +152,10 @@ class AntigravityDesktop < Formula
       },
     }
     (pkgshare/"ohos/personalize").mkpath
-    cp tap_root/"Resources/antigravity-desktop/personalize/prepare.cjs",
-       pkgshare/"ohos/personalize/prepare.cjs"
+    %w[prepare.cjs xdg-open].each do |file|
+      cp tap_root/"Resources/antigravity-desktop/personalize"/file,
+         pkgshare/"ohos/personalize"/file
+    end
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -166,6 +169,7 @@ class AntigravityDesktop < Formula
     assert_match "https://", vendor.fetch("url")
 
     assert_path_exists bin/"antigravity-desktop-import"
+    assert_path_exists pkgshare/"ohos/personalize/xdg-open"
     refute_path_exists libexec/"engine"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
