@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# herdr-app: the user-facing command for the herdr-app-desktop HAP.
+set -euo pipefail
+
+DESC="social4hyq/core/herdr-app-desktop"
+
+usage() {
+  cat <<'EOF'
+Usage: herdr-app <command> [options]
+
+Commands:
+  install [--device <hdc serial>] [--purge]  Deploy the HAP with ohos-app
+  start   [--device <hdc serial>]            Open the installed app
+  stop                                       Stop the host bridge (window stays)
+  status                                     Print the host bridge status
+  uninstall [--device <hdc serial>] [--purge] Remove the HAP
+  bridge start|stop|restart|status            Control the host bridge directly
+  do <command> [--arg value ... | json]       Run a command in the running window
+  ls | commands | shot [file.png] | feedback <message>
+                                             Inspect the window / take a shot
+  ctl <command> [options]                    Pass through to the control client
+  --skill                                    Print the Agent Skill guide
+  -h, --help                                 Show this help
+EOF
+}
+
+die() {
+  printf 'herdr-app: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+(($#)) || { usage >&2; exit 2; }
+command_name="$1"
+shift
+
+case "$command_name" in
+  install)
+    exec ohos-app install "$DESC" "$@"
+    ;;
+  start)
+    exec ohos-app start "$DESC" "$@"
+    ;;
+  uninstall)
+    exec ohos-app uninstall "$DESC" "$@"
+    ;;
+  stop)
+    exec herdr-bridge stop "$@"
+    ;;
+  status)
+    exec herdr-bridge status "$@"
+    ;;
+  bridge)
+    exec herdr-bridge "$@"
+    ;;
+  do|ls|commands|shot|feedback|ctl)
+    control="${HERDR_APP_CONTROL:?formula did not set HERDR_APP_CONTROL}"
+    [[ -f "$control" ]] || die "control client not found: $control"
+    python="${HERDR_APP_PYTHON:-python3}"
+    if [[ "$command_name" == ctl ]]; then
+      exec "$python" "$control" "$@"
+    fi
+    exec "$python" "$control" "$command_name" "$@"
+    ;;
+  --skill)
+    skill="${HERDR_APP_SKILL:?formula did not set HERDR_APP_SKILL}"
+    [[ -f "$skill" ]] || die "skill guide not found: $skill"
+    exec cat "$skill"
+    ;;
+  -h|--help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

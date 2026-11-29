@@ -1,4 +1,4 @@
-class HerdrDesktop < Formula
+class HerdrAppDesktop < Formula
   desc "Herdr terminal multiplexer desktop app, unsigned OHOS HAP"
   homepage "https://herdr.dev"
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
@@ -13,7 +13,7 @@ class HerdrDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-desktop-v0.1.18-r10"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.18-r10"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "f5aaa142dd41073f19546a6a60e21a9511ac3e54e955c160a7811760ebd00e5d"
   end
 
@@ -34,7 +34,7 @@ class HerdrDesktop < Formula
     url "https://github.com/ghostty-org/ghostty/archive/291fd050b9e9c293c8adb6a140742649b7e42d3a.tar.gz"
     sha256 "f35b464f1aee22ffda9f6359038b9ad18a784342b4a4fa1cb97a79fb9ade79a4"
 
-    Dir[(patch_root/"Patches/herdr-desktop/ghostty/*.patch").to_s].each do |path|
+    Dir[(patch_root/"Patches/herdr-app-desktop/ghostty/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -45,7 +45,7 @@ class HerdrDesktop < Formula
     url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.5.crate"
     sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
 
-    Dir[(patch_root/"Patches/herdr-desktop/openharmony-ability/*.patch").to_s].each do |path|
+    Dir[(patch_root/"Patches/herdr-app-desktop/openharmony-ability/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -56,7 +56,7 @@ class HerdrDesktop < Formula
     url "https://static.crates.io/crates/gpui-ohos/gpui-ohos-0.0.1-beta.0.crate"
     sha256 "77231f68750da0ae969c9b6d8054a82376ebcc522d0baff57a4a2bd434f331ce"
 
-    Dir[(patch_root/"Patches/herdr-desktop/gpui-ohos/*.patch").to_s].each do |path|
+    Dir[(patch_root/"Patches/herdr-app-desktop/gpui-ohos/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -77,7 +77,7 @@ class HerdrDesktop < Formula
     sha256 "39d931489e99f80b496f900f88d67d7aad6b5f25ce83810a408eb42f6af6839e"
   end
 
-  Dir[(patch_root/"Patches/herdr-desktop/ohos/*.patch").to_s].each do |path|
+  Dir[(patch_root/"Patches/herdr-app-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s
     end
@@ -85,31 +85,33 @@ class HerdrDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
-    Resources/herdr-desktop/hap/AppScope/app.json5
-    Resources/herdr-desktop/hap/AppScope/resources/base/element/string.json
-    Resources/herdr-desktop/hap/AppScope/resources/base/media/example_icon.png
-    Resources/herdr-desktop/hap/build-profile.json5
-    Resources/herdr-desktop/hap/entry/build-profile.json5
-    Resources/herdr-desktop/hap/entry/hvigorfile.ts
-    Resources/herdr-desktop/hap/entry/oh-package-lock.json5
-    Resources/herdr-desktop/hap/entry/oh-package.json5
-    Resources/herdr-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
-    Resources/herdr-desktop/hap/entry/src/main/ets/pages/Index.ets
-    Resources/herdr-desktop/hap/entry/src/main/ets/types/herdr_app/Index.d.ts
-    Resources/herdr-desktop/hap/entry/src/main/ets/types/herdr_app/oh-package.json5
-    Resources/herdr-desktop/hap/entry/src/main/module.json5
-    Resources/herdr-desktop/hap/entry/src/main/resources/base/element/color.json
-    Resources/herdr-desktop/hap/entry/src/main/resources/base/element/string.json
-    Resources/herdr-desktop/hap/entry/src/main/resources/base/media/example_icon.png
-    Resources/herdr-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
-    Resources/herdr-desktop/hap/hvigor/hvigor-config.json5
-    Resources/herdr-desktop/hap/hvigorfile.ts
-    Resources/herdr-desktop/hap/oh-package-lock.json5
-    Resources/herdr-desktop/hap/oh-package.json5
-    Resources/herdr-desktop/personalize/prepare.cjs
-    Resources/herdr-desktop/scripts/herdr-bridge
-    Resources/herdr-desktop/scripts/herdr-bridge.py
-    Resources/herdr-desktop/scripts/herdr-bridge-service
+    Resources/herdr-app-desktop/hap/AppScope/app.json5
+    Resources/herdr-app-desktop/hap/AppScope/resources/base/element/string.json
+    Resources/herdr-app-desktop/hap/AppScope/resources/base/media/example_icon.png
+    Resources/herdr-app-desktop/hap/build-profile.json5
+    Resources/herdr-app-desktop/hap/entry/build-profile.json5
+    Resources/herdr-app-desktop/hap/entry/hvigorfile.ts
+    Resources/herdr-app-desktop/hap/entry/oh-package-lock.json5
+    Resources/herdr-app-desktop/hap/entry/oh-package.json5
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/Index.d.ts
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/oh-package.json5
+    Resources/herdr-app-desktop/hap/entry/src/main/module.json5
+    Resources/herdr-app-desktop/hap/entry/src/main/resources/base/element/color.json
+    Resources/herdr-app-desktop/hap/entry/src/main/resources/base/element/string.json
+    Resources/herdr-app-desktop/hap/entry/src/main/resources/base/media/example_icon.png
+    Resources/herdr-app-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
+    Resources/herdr-app-desktop/hap/hvigor/hvigor-config.json5
+    Resources/herdr-app-desktop/hap/hvigorfile.ts
+    Resources/herdr-app-desktop/hap/oh-package-lock.json5
+    Resources/herdr-app-desktop/hap/oh-package.json5
+    Resources/herdr-app-desktop/personalize/prepare.cjs
+    Resources/herdr-app-desktop/scripts/herdr-app
+    Resources/herdr-app-desktop/scripts/herdr-app-control.py
+    Resources/herdr-app-desktop/scripts/herdr-bridge
+    Resources/herdr-app-desktop/scripts/herdr-bridge.py
+    Resources/herdr-app-desktop/scripts/herdr-bridge-service
   ].freeze
 
   service do
@@ -143,7 +145,7 @@ class HerdrDesktop < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    res = tap_root/"Resources/herdr-desktop"
+    res = tap_root/"Resources/herdr-app-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -205,11 +207,15 @@ class HerdrDesktop < Formula
     end
 
     libexec.install hap/"entry/build/default/outputs/default/entry-default-unsigned.hap" =>
-                    "herdr-desktop-unsigned.hap"
+                    "herdr-app-desktop-unsigned.hap"
+    cp res/"scripts/herdr-app", libexec/"herdr-app.sh"
+    cp res/"scripts/herdr-app-control.py", libexec/"herdr-app-control.py"
+    cp buildpath/"src/SKILL.md", libexec/"SKILL.md"
     cp res/"scripts/herdr-bridge.py", libexec/"herdr-bridge.py"
     cp res/"scripts/herdr-bridge", libexec/"herdr-bridge"
     cp res/"scripts/herdr-bridge-service", libexec/"herdr-bridge-service.sh"
-    chmod 0755, [libexec/"herdr-bridge.py", libexec/"herdr-bridge",
+    chmod 0755, [libexec/"herdr-app.sh", libexec/"herdr-app-control.py",
+                 libexec/"herdr-bridge.py", libexec/"herdr-bridge",
                  libexec/"herdr-bridge-service.sh"]
     (var/"log").mkpath
     (libexec/"herdr-bridge-service").write_env_script libexec/"herdr-bridge-service.sh",
@@ -220,12 +226,16 @@ class HerdrDesktop < Formula
       HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
       HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
       HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
+    (bin/"herdr-app").write_env_script libexec/"herdr-app.sh",
+      HERDR_APP_CONTROL: libexec/"herdr-app-control.py",
+      HERDR_APP_SKILL:   libexec/"SKILL.md",
+      HERDR_APP_PYTHON:  formula_opt_bin("python@3.15")/"python3"
 
     # The HAP is delivered through app.json; deployment is an explicit
-    # `ohos-app install herdr-desktop`. The upstream CLI stays independent.
+    # `ohos-app install herdr-app-desktop`. The upstream CLI stays independent.
     # Descriptor is written at build time with the real HAP digest and version.
     (pkgshare/"ohos").mkpath
-    hap = libexec/"herdr-desktop-unsigned.hap"
+    hap = libexec/"herdr-app-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     # The base module is also the overlay: `ohos-app` needs a module overlay to
     # merge the personalized rawfile/bridge.conf into the HAP.
@@ -237,10 +247,10 @@ class HerdrDesktop < Formula
     (pkgshare/"module-acl.json").write JSON.generate(module_json)
     descriptor = {
       "schema_version"  => 1,
-      "id"              => "social4hyq/core/herdr-desktop",
+      "id"              => "social4hyq/core/herdr-app-desktop",
       "artifact"        => {
         "format"       => "hap",
-        "path"         => "../../../libexec/herdr-desktop-unsigned.hap",
+        "path"         => "../../../libexec/herdr-app-desktop-unsigned.hap",
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
@@ -275,12 +285,13 @@ class HerdrDesktop < Formula
   end
 
   test do
-    refute_path_exists bin/"herdr-app"
+    assert_path_exists bin/"herdr-app"
+    assert_match "Usage: herdr-app", shell_output("#{bin}/herdr-app --help")
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
-    assert_equal "social4hyq/core/herdr-desktop", descriptor["id"]
-    hap = libexec/"herdr-desktop-unsigned.hap"
+    assert_equal "social4hyq/core/herdr-app-desktop", descriptor["id"]
+    hap = libexec/"herdr-app-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.herdrapp", descriptor.dig("artifact", "bundle_id")
     assert_equal "entry", descriptor.dig("launch", "module")
@@ -294,7 +305,7 @@ class HerdrDesktop < Formula
     assert_path_exists libexec/"herdr-bridge.py"
     assert_path_exists libexec/"herdr-bridge-service"
     assert_path_exists libexec/"herdr-bridge-service.sh"
-    assert_path_exists prefix/"sh.brew.herdr-desktop.service"
+    assert_path_exists prefix/"sh.brew.herdr-app-desktop.service"
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")
@@ -305,7 +316,7 @@ class HerdrDesktop < Formula
     # The Rust side bridges permission requests through PermissionPlugin; without
     # registering it, READ_PASTEBOARD is declared but never prompts for access.
     ability_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
-                      "Resources/herdr-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
+                      "Resources/herdr-app-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
     assert_match "new PermissionPlugin()", ability_source
     # The native entry points HERDR_APP_HOME at the host config; the ArkTS side
     # hands it the host home through the sandbox at every start.
