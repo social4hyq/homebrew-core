@@ -1,8 +1,8 @@
 class Orca < Formula
   desc "Run coding-agent fleets, each agent in its own git worktree"
   homepage "https://github.com/stablyai/orca"
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.277.tar.gz"
-  sha256 "9585018402f8ccf175127a23e37db81ad82d4af120fb063d94da5636bcc559a7"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.281.tar.gz"
+  sha256 "2b3af8eed526c087e283664ac2529049408c2c12a3c7abde7672fdc5fd2c86ca"
   license "MIT"
 
   livecheck do
@@ -11,8 +11,8 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.277-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "39abaad9eab198dbd08a15646fb82225e9692078fa5a3d4415fde9319ffeff01"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.281-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bfdbed6a56e7f5ca07a89fc59df43d6ecd7bc67a0c585823685f03a6c023e8cd"
   end
 
   depends_on "bun" => :build
