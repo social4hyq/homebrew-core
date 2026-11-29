@@ -1,15 +1,15 @@
 class AntigravityDesktop < Formula
   desc "Google Antigravity desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://antigravity.google/download"
-  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
+  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.34.0-5887025308631040/linux-arm/Antigravity.tar.gz",
       using: :nounzip
-  version "2.34.0"
-  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  sha256 "91f31ce50c795e0571e7922511119ff3e7afc2ee4f640a97d69dbad2063c1866"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
   revision 20
 
   livecheck do
-    skip "The import manifest pins the supported Antigravity package"
+    url :homepage
+    regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+/linux-arm/}i)
   end
 
   bottle do
@@ -17,15 +17,24 @@ class AntigravityDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "47ffde1bca33724d5fc6fa955a76cb01450a63cab0b20287e78f4f73a103c068"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "unzip" => :build
   depends_on "glibc"
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "ohos-selfsign"
   depends_on "patchelf"
   depends_on "python@3.15"
-  depends_on "unzip"
-  depends_on "zip"
+
+  VERSION_PINS = %w[
+    Resources/antigravity-desktop/support/vendor.json
+  ].freeze
+
+  resource "electron-ohos" do
+    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
+    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -40,25 +49,71 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/personalize/xdg-open
-    Resources/antigravity-desktop/scripts/stage-ohos-shell.sh
     Resources/antigravity-desktop/support/import-local.py
     Resources/antigravity-desktop/support/vendor.json
   ].freeze
-
-  def patch
-    system "unzip", "-o", cached_download, "-d", buildpath
-    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
-    super
-  end
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
+    resource("electron-ohos").fetch
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
-    project = buildpath/"antigravity-ohos-shell"
-    system "bash", tap_root/"Resources/antigravity-desktop/scripts/stage-ohos-shell.sh",
-           shell, project, version.to_s
+
+    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.antigravity"'
+    inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
+    inreplace shell/"build-profile.json5", /^[ \t]*"signingConfig": "default",\r?\n/, ""
+
+    module_file = shell/"electron/src/main/module.json5"
+    %w[claude link].each do |scheme|
+      inreplace module_file, "\"scheme\": \"#{scheme}\"", '"scheme": "antigravity"' \
+                 if module_file.read.include?(scheme)
+    end
+    unless module_file.read.include?('"antigravity"')
+      inreplace module_file, '"scheme": "electron"',
+                 "\"scheme\": \"electron\",\n              {\"scheme\": \"antigravity\"}"
+    end
+
+    # The strong-sandbox shell only needs network.
+    network_only = '"requestPermissions": [{"name":"ohos.permission.INTERNET"},' \
+                   '{"name":"ohos.permission.GET_NETWORK_INFO"}],'
+    inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
+              network_only
+
+    # Locale overrides would otherwise keep the Electron launcher label.
+    (shell.glob("AppScope/resources/*/element/string.json") +
+     shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
+      strings = JSON.parse(file.read)
+      strings.fetch("string").each do |entry|
+        case entry["name"]
+        when "app_name", "EntryAbility_label" then entry["value"] = "Antigravity"
+        end
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+    %w[app_icon.png icon.png].each do |name|
+      cp tap_root/"Resources/antigravity-desktop/assets/icon.png",
+         shell/"AppScope/resources/base/media"/name
+    end
+
+    # Only the host payload is packaged into the HAP; the vendor archive is not
+    # bundled.
+    app = shell/"web_engine/src/main/resources/resfile/resources/app"
+    rm_r app if app.exist?
+    app.mkpath
+    cp tap_root/"Resources/antigravity-desktop/app/antigravity-bootstrap.cjs", app
+    (app/"package.json").write JSON.generate("name" => "antigravity-ohos-shell", "productName" => "Antigravity",
+                                            "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -81,13 +136,13 @@ class AntigravityDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    cd project do
+    cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    shell_hap = project/"electron/build/default/outputs/default/electron-default-unsigned.hap"
+    shell_hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py",
            shell_hap, encrypted_hap
@@ -97,8 +152,9 @@ class AntigravityDesktop < Formula
 
     support = pkgshare/"ohos/support"
     support.mkpath
-    res = tap_root/"Resources/antigravity-desktop"
-    %w[import-local.py vendor.json].each { |file| cp res/"support"/file, support/file }
+    %w[import-local.py vendor.json].each do |file|
+      cp tap_root/"Resources/antigravity-desktop/support"/file, support/file
+    end
     tools = {
       "interpreter" => "#{formula_opt_prefix("glibc")}/lib/ld-linux-aarch64.so.1",
       "patchelf"    => (formula_opt_bin("patchelf")/"patchelf").to_s,
@@ -169,8 +225,8 @@ class AntigravityDesktop < Formula
 
     vendor = JSON.parse((pkgshare/"ohos/support/vendor.json").read)
     assert_equal version.to_s, vendor.fetch("version")
-    assert_match(/\A[0-9a-f]{64}\z/, vendor.fetch("sha256"))
-    assert_match "https://", vendor.fetch("url")
+    assert_equal stable.url, vendor.fetch("url")
+    assert_equal stable.checksum, vendor.fetch("sha256")
 
     assert_path_exists bin/"antigravity-desktop-import"
     assert_path_exists pkgshare/"ohos/personalize/xdg-open"
