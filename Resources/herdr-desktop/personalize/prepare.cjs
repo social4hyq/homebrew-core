@@ -181,6 +181,52 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+// Herdr's core runs in the Harbor sandbox, which cannot see /data/hdc. Put a
+// wrapper before the real hdc in the core's PATH; the host-side helper runs
+// the real command and returns its output.
+function ensureHdcWrapper() {
+  const dir = path.join(configDir, "bin");
+  const wrapper = path.join(dir, "hdc");
+  const target = path.join(prefix, "opt", "herdr-desktop", "libexec", "herdr-hdc");
+  fs.mkdirSync(dir, { recursive: true });
+  try {
+    fs.chmodSync(dir, 0o2775);
+  } catch {}
+  try {
+    fs.unlinkSync(wrapper);
+  } catch {}
+  try {
+    fs.symlinkSync(target, wrapper);
+  } catch (error) {
+    process.stderr.write(`herdr prepare: cannot link ${wrapper}: ${error.message}\n`);
+  }
+}
+
+// The helper must run in the host user's shell, not in the HAP sandbox. Start
+// it from zsh at login; `--ensure` is a no-op when it is already healthy.
+function ensureZshrcHook() {
+  const zshrc = path.join(home, ".zshrc");
+  const marker = "# >>> herdr-desktop hdc proxy >>>";
+  let text = "";
+  try {
+    text = fs.readFileSync(zshrc, "utf8");
+  } catch {}
+  if (text.includes(marker)) {
+    return;
+  }
+  const block = [
+    "",
+    marker,
+    `export PATH="${home}/.config/herdr-app/bin:$PATH"`,
+    `if [ -x "${prefix}/opt/herdr-desktop/bin/herdr-hdc-proxyd" ]; then`,
+    `  "${prefix}/opt/herdr-desktop/bin/herdr-hdc-proxyd" --ensure >/dev/null 2>&1 &`,
+    "fi",
+    "# <<< herdr-desktop hdc proxy <<<",
+    "",
+  ].join("\n");
+  fs.appendFileSync(zshrc, block);
+}
+
 (async () => {
   const tmpdir = await socketTmpdir();
   let config = readConfig();
@@ -188,6 +234,8 @@ function sleep(ms) {
     config = { port: await freePort(8765), token: crypto.randomBytes(32).toString("hex") };
     writeConfig(config);
   }
+  ensureHdcWrapper();
+  ensureZshrcHook();
 
   // Keep the Harbor unit current even when an older bridge is already running;
   // it is what starts the bridge at the next login.

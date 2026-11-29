@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""`hdc` for Herdr terminals, forwarded to the host-side proxy.
+
+The Herdr core runs in the Harbor HAP sandbox and cannot see the host's
+`/data/hdc` server socket. `herdr-hdc-proxyd` runs on the host (from hishell)
+and executes the real `hdc`; this wrapper is placed before the real `hdc` in
+Herdr's PATH and forwards the arguments over loopback.
+"""
+import base64
+import json
+import os
+import socket
+import sys
+
+CONFIG = os.path.join(os.path.expanduser("~"), ".config", "herdr-app", "hdc-proxy.json")
+
+
+def fail(message):
+    sys.stderr.write(f"hdc: {message}\n")
+    return 1
+
+
+def main():
+    try:
+        with open(CONFIG, encoding="utf-8") as handle:
+            config = json.load(handle)
+    except (OSError, ValueError):
+        return fail(
+            "the host hdc proxy is not configured; run herdr-hdc-proxyd in hishell"
+        )
+    try:
+        conn = socket.create_connection(("127.0.0.1", config["port"]), timeout=10)
+    except OSError:
+        return fail(
+            "the host hdc proxy is not running; start herdr-hdc-proxyd in hishell"
+        )
+    try:
+        conn.sendall(f"HERDR-HDC {config['token']}\n".encode())
+        if conn.recv(16) != b"OK\n":
+            return fail("the host hdc proxy refused the token")
+        request = {
+            "argv": sys.argv[1:],
+            "cwd": os.getcwd(),
+            "timeout": 120,
+        }
+        conn.sendall((json.dumps(request) + "\n").encode())
+        reply = json.loads(conn.makefile("rb").readline())
+    except (OSError, ValueError) as error:
+        return fail(f"the host hdc proxy failed: {error}")
+    finally:
+        conn.close()
+    if reply.get("error"):
+        return fail(reply["error"])
+    sys.stdout.buffer.write(base64.b64decode(reply.get("stdout", "")))
+    sys.stderr.buffer.write(base64.b64decode(reply.get("stderr", "")))
+    return int(reply.get("code") or 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

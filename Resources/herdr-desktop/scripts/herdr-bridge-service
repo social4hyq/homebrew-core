@@ -12,6 +12,10 @@ export HOME
 : "${HERDR_BRIDGE_SCRIPT:?missing HERDR_BRIDGE_SCRIPT}"
 : "${HERDR_BRIDGE_HC:?missing HERDR_BRIDGE_HC}"
 export HC_BIN="$HERDR_BRIDGE_HC"
+# The hdc wrapper here forwards to the host-side proxy; the Harbor sandbox
+# cannot see /data/hdc itself. Keep the host toolchain on PATH too so the
+# wrapper's Python and the rest of the terminal commands work.
+export PATH="$HOME/.config/herdr-app/bin:$HOMEBREW_PREFIX/bin:/system/bin:/usr/bin:/bin"
 export TMPDIR=/data/storage/el2/base/cache/herdr-app-harbor
 export HC_SESSION=herdr-app
 mkdir -p "$TMPDIR" 2>/dev/null || true

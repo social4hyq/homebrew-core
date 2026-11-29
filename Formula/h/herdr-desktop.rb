@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 13
+  revision 14
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -110,6 +110,9 @@ class HerdrDesktop < Formula
     Resources/herdr-desktop/scripts/herdr-bridge
     Resources/herdr-desktop/scripts/herdr-bridge.py
     Resources/herdr-desktop/scripts/herdr-bridge-service
+    Resources/herdr-desktop/scripts/herdr-hdc
+    Resources/herdr-desktop/scripts/herdr-hdc-proxyd
+    Resources/herdr-desktop/scripts/herdr-hdc-proxyd.py
   ].freeze
 
   service do
@@ -209,8 +212,12 @@ class HerdrDesktop < Formula
     cp res/"scripts/herdr-bridge.py", libexec/"herdr-bridge.py"
     cp res/"scripts/herdr-bridge", libexec/"herdr-bridge"
     cp res/"scripts/herdr-bridge-service", libexec/"herdr-bridge-service.sh"
+    cp res/"scripts/herdr-hdc", libexec/"herdr-hdc"
+    cp res/"scripts/herdr-hdc-proxyd", libexec/"herdr-hdc-proxyd.sh"
+    cp res/"scripts/herdr-hdc-proxyd.py", libexec/"herdr-hdc-proxyd.py"
     chmod 0755, [libexec/"herdr-bridge.py", libexec/"herdr-bridge",
-                 libexec/"herdr-bridge-service.sh"]
+                 libexec/"herdr-bridge-service.sh", libexec/"herdr-hdc",
+                 libexec/"herdr-hdc-proxyd.sh", libexec/"herdr-hdc-proxyd.py"]
     (var/"log").mkpath
     (libexec/"herdr-bridge-service").write_env_script libexec/"herdr-bridge-service.sh",
       HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
@@ -220,6 +227,17 @@ class HerdrDesktop < Formula
       HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
       HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
       HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
+    # The host-side hdc proxy: hishell starts it at login, and Herdr's core
+    # reaches the real hdc server through it because the HAP sandbox cannot
+    # see /data/hdc.
+    (libexec/"herdr-hdc-proxyd").write_env_script libexec/"herdr-hdc-proxyd.sh",
+      HERDR_HDC_PYTHON: formula_opt_bin("python@3.15")/"python3",
+      HERDR_HDC_SCRIPT: libexec/"herdr-hdc-proxyd.py",
+      HERDR_HDC_BIN:    formula_opt_bin("ohos-sdk-toolchains")/"hdc"
+    (bin/"herdr-hdc-proxyd").write_env_script libexec/"herdr-hdc-proxyd.sh",
+      HERDR_HDC_PYTHON: formula_opt_bin("python@3.15")/"python3",
+      HERDR_HDC_SCRIPT: libexec/"herdr-hdc-proxyd.py",
+      HERDR_HDC_BIN:    formula_opt_bin("ohos-sdk-toolchains")/"hdc"
 
     # The HAP is delivered through app.json; deployment is an explicit
     # `ohos-app install herdr-desktop`. The upstream CLI stays independent.
@@ -269,6 +287,11 @@ class HerdrDesktop < Formula
       The host bridge is managed by Harbor (unit `herdr-bridge`) and starts
       with it at login. If Harbor is not running, run `herdr-bridge start`
       before opening Herdr.
+
+      `hdc` inside Herdr terminals is forwarded to a host-side proxy, because
+      the Herdr core runs in the Harbor HAP sandbox and cannot see /data/hdc.
+      The proxy starts from ~/.zshrc at login; if it is not running, run
+      `herdr-hdc-proxyd --ensure` in hishell.
     EOS
   end
 
@@ -292,6 +315,11 @@ class HerdrDesktop < Formula
     assert_path_exists libexec/"herdr-bridge.py"
     assert_path_exists libexec/"herdr-bridge-service"
     assert_path_exists libexec/"herdr-bridge-service.sh"
+    assert_path_exists libexec/"herdr-hdc"
+    assert_path_exists libexec/"herdr-hdc-proxyd"
+    assert_path_exists libexec/"herdr-hdc-proxyd.py"
+    assert_path_exists bin/"herdr-hdc-proxyd"
+    assert_match "usage: herdr-hdc-proxyd", shell_output("#{bin}/herdr-hdc-proxyd --help")
     assert_path_exists prefix/"sh.brew.herdr-desktop.service"
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))

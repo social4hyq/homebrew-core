@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run the host-side hdc proxy with the formula's Python and hdc paths.
+set -eu
+: "${HERDR_HDC_PYTHON:?missing HERDR_HDC_PYTHON}"
+: "${HERDR_HDC_SCRIPT:?missing HERDR_HDC_SCRIPT}"
+exec "$HERDR_HDC_PYTHON" "$HERDR_HDC_SCRIPT" "$@"
