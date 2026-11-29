@@ -1,10 +1,9 @@
 class MagpieDesktop < Formula
   desc "Desktop shell for the Magpie model gateway"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.4828.tar.gz"
-  sha256 "6db17effe70b15e25991c0524f81b1233361ffa287b50b982e3977d7d215cd30"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5063.tar.gz"
+  sha256 "968c99d61d2748cdf57a233f1a0b7aca45d73b17b268a93386fa2c754983c384"
   license :cannot_represent
-  revision 4
 
   livecheck do
     url :stable
@@ -44,6 +43,7 @@ class MagpieDesktop < Formula
     Resources/magpie-desktop/personalize/prepare.cjs
     Resources/magpie-desktop/tests/close-handler.test.cjs
     Resources/magpie-desktop/tests/fake-magpie.cjs
+    Resources/magpie-desktop/tests/personalize.test.cjs
     Resources/magpie-desktop/tests/shared-web.test.cjs
     Resources/magpie-desktop/tests/shell-harness.cjs
     Resources/magpie-desktop/tests/shell-start.test.cjs
@@ -71,6 +71,15 @@ class MagpieDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                            '"bundleName": "com.social4hyq.magpiedesktop"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    # The Electron template version is not useful on a device: write the
+    # upstream tag version and a monotonic versionCode into the HAP.
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp icon, shell/"AppScope/resources/base/media"/name
     end
@@ -127,7 +136,6 @@ class MagpieDesktop < Formula
     inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
               "    super.onWindowStageCreate(windowStage);\n", close_handler
 
-    # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -175,6 +183,10 @@ class MagpieDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"magpie-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "magpie-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/magpie-desktop",
@@ -184,9 +196,9 @@ class MagpieDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.magpiedesktop",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -229,6 +241,10 @@ class MagpieDesktop < Formula
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.magpiedesktop", module_json.dig("app", "bundleName")
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }.sort
@@ -246,5 +262,8 @@ class MagpieDesktop < Formula
     tests = tap_root/"Resources/magpie-desktop/tests"
     system "node", "--test", tests/"close-handler.test.cjs", tests/"shared-web.test.cjs",
            tests/"shell-start.test.cjs"
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "MAGPIE_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node", tests/"personalize.test.cjs"
+    end
   end
 end

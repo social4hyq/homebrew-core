@@ -24,5 +24,7 @@ for (const [key, value] of [
   if (value) host[key] = value;
 }
 
-const backend = path.join(request.host.prefix, "bin", "magpie");
+// The basic variant has no weak-sandbox ACL, so it cannot spawn the host CLI.
+// It asks the user for a key from an existing `magpie web` instead.
+const backend = request.variant === "basic" ? false : path.join(request.host.prefix, "bin", "magpie");
 fs.writeFileSync(path.join(appDir, "config.json"), JSON.stringify({ backend, host }) + "\n");
