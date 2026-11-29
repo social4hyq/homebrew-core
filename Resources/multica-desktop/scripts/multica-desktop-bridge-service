@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+: "${MULTICA_DESKTOP_BRIDGE_BIN:?multica-desktop formula did not set the bridge path}"
+: "${MULTICA_REAL_CLI:?multica-desktop formula did not set the CLI path}"
+: "${HOME:?HOME is required to locate the bridge config}"
+
+state_root="${XDG_STATE_HOME:-$HOME/.local/state}/ohos-app/integrations"
+home="$state_root/social4hyq_core_multica-desktop"
+
+exec "$MULTICA_DESKTOP_BRIDGE_BIN" --home "$home" --cli "$MULTICA_REAL_CLI"
