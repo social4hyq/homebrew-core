@@ -23,6 +23,7 @@ class ZcodeDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "9028255c7b39544fb639e3a2279c2d0e09731063deba93e1d36888a3a78f7684"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "bun"
   depends_on "curl"
@@ -231,9 +232,9 @@ class ZcodeDesktop < Formula
       odie "zcode-desktop: HAP versionName does not match formula"
     end
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/zcode-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/zcode-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/zcode-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -245,7 +246,7 @@ class ZcodeDesktop < Formula
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
-      "variants"       => {
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
