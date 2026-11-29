@@ -76,13 +76,15 @@ package = JSON.parse((res/"app/package.json").read)
 
 `version_code` 必须随 `version` 单调递增，且不超过有符号 32 位上限 `2^31 - 1`。OHOS 按 versionCode 判升级：给已发布的应用换算法后数值若变小，设备会拒绝降级安装，PR 说明里必须写明处置方式（先 `ohos-app uninstall` 再装）。
 
-**存量 formula 用的是三种算法，尚未统一**（十进制拼接、位拼接、写死 1）。统一方案待定：位拼接 `(major << 25) | (minor << 8) | patch` 装不下全部版本号——它给 `patch` 留 8 位（上限 255），而 `magpie-desktop`（`0.1.5063`）、`genoffice-desktop`（`0.13.886`）、`codex-desktop`（`26.1120.50957`）的大数字都在 `patch` 位；三个字段按现有最大值合计需要 36 位，超过 31 位上限。
+统一算法是十进制拼接：
 
-在方案定下来之前：
+```ruby
+major, minor, patch = version.to_s.split(".").map(&:to_i)
+version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                      major: major, minor: minor, patch: patch).to_i / 100
+```
 
-- 新 formula 的版本号若三段都落在位拼接范围内，用位拼接（与 `claude-code-desktop` 一致），越界即 `odie`。
-- 否则沿用十进制拼接 `format("%<major>02d%<minor>04d%<patch>05d").to_i / 100`，并确认 `minor < 10000`、`patch < 100000`。
-- 不要写死 `version_code`。
+除以 100 的原因：HAP 的 `versionCode` 上限是 `2^31 - 1`，五位数 `patch` 的进位可能越界，牺牲末两位精度换取全部现有版本号可容纳（要求 `minor < 10000`、`patch < 100000`）。全部存量 formula 已按此算法写入；位拼接与写死 1 的历史形态已清除。不要写死 `version_code`。
 
 ### 配对 CLI
 

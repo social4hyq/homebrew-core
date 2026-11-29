@@ -99,7 +99,7 @@ jobs:
       - name: Check HAP app formulae
         run: python3 .github/scripts/check-hap-formulae.py
       - name: Check desktop standards
-        run: python3 .github/scripts/check-desktop-standards.py
+        run: python3 .github/scripts/check-desktop-standards.py --strict
       - name: Test desktop standards
         run: python3 .github/scripts/test-desktop-standards.py
       - name: Test change detection
