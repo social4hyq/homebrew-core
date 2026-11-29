@@ -13,8 +13,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8b028f4639d82c252acb2bb0a5f52e24c45c2510b6f067e5d8183155c7c24304"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b3c60d25e12f99699d6509a456da54d075aee9890c82ef9d90c6e413deccac1"
   end
 
   depends_on "ohos-hap-clt" => :build
