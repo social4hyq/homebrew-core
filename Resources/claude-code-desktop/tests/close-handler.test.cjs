@@ -1,21 +1,17 @@
 'use strict';
 
-// stage-ohos-shell.sh injects a windowStageClose handler into the shell's
+// The formula injects a windowStageClose handler into the shell's
 // WebAbility.ets. Its return value matters: true tells the system not to close the
 // window (it was hidden, the app stays behind the official app's tray), false lets the
 // system close it right after the hide, which destroys the ability's session and ends
-// the process. The ArkTS is only compiled in CI, so this test runs the staging script
-// on a small template, then runs the injected lines against stubs.
+// the process. The ArkTS is only compiled in CI, so the formula's test block hands
+// over the injected block and this test runs those lines against stubs.
 const assert = require('node:assert/strict');
-const childProcess = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const test = require('node:test');
 
-// `brew test` copies the tests flat into one folder, so the formula names the script.
-const stage = process.env.CLAUDE_STAGE_SCRIPT || path.join(__dirname, '..', 'scripts', 'stage-ohos-shell.sh');
-const WEB_ABILITY = 'web_engine/src/main/ets/ability/WebAbility.ets';
+// `brew test` writes the formula's injected block to a file and names it here.
+const handler = process.env.CLAUDE_CLOSE_HANDLER;
 const ORIGINAL = [
   'export default class WebAbility extends UIAbility {',
   '  onWindowStageCreate(windowStage: window.WindowStage): void {',
@@ -26,37 +22,14 @@ const ORIGINAL = [
   '',
 ].join('\n');
 
-// The parts of the electron-ohos template the staging script touches.
-function template(root) {
-  const write = (file, text) => {
-    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.writeFileSync(path.join(root, file), text);
-  };
-  write('AppScope/app.json5', '{"app":{"bundleName":"com.huawei.ohos_electron","vendor": "example","versionCode": 1000001,"versionName": "1.0.1"}}');
-  write('electron/libs/arm64-v8a/libelectron.so', 'x');
-  write('build-profile.json5', '{\n  "signingConfig": "default",\n}');
-  write('electron/src/main/module.json5', '{"mainElement": "EntryAbility", "scheme": "link"}');
-  write('web_engine/src/main/module.json5', '{\n  "requestPermissions": [\n    { "name": "x" }\n    ]\n}');
-  write(WEB_ABILITY, ORIGINAL);
-  fs.mkdirSync(path.join(root, 'AppScope/resources/base/media'), { recursive: true });
+// The injection the formula does with inreplace: the handler replaces the
+// super.onWindowStageCreate line and keeps the rest of the method.
+function staged() {
+  assert.ok(handler, 'the formula test block must pass CLAUDE_CLOSE_HANDLER');
+  return ORIGINAL.replace('    super.onWindowStageCreate(windowStage);\n', fs.readFileSync(handler, 'utf8'));
 }
 
-function run(dir) {
-  return childProcess.spawnSync('bash', [stage, path.join(dir, 'template'), path.join(dir, 'out')], {
-    encoding: 'utf8', env: { ...process.env, CLAUDE_DESKTOP_APP_VERSION: '6.28899.6' },
-  });
-}
-
-function staged(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-stage-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  template(path.join(dir, 'template'));
-  const result = run(dir);
-  assert.equal(result.status, 0, result.stderr);
-  return fs.readFileSync(path.join(dir, 'out', WEB_ABILITY), 'utf8');
-}
-
-test('the staging script injects the handler right after super.onWindowStageCreate', (t) => {
+test('the formula injects the handler right after super.onWindowStageCreate', (t) => {
   const text = staged(t);
   assert.match(text, /super\.onWindowStageCreate\(windowStage\);\n    try \{\n      windowStage\.on\('windowStageClose'/);
   assert.equal((text.match(/super\.onWindowStageCreate\(windowStage\);/g) || []).length, 1, 'the original line is replaced, not duplicated');
@@ -110,14 +83,4 @@ test('the only return false is the guard for a window without an id', (t) => {
   assert.equal((body.match(/return false;/g) || []).length, 1);
   assert.ok(body.indexOf('return false;') < body.indexOf('hideWindow('));
   assert.ok(body.lastIndexOf('return true;') > body.indexOf('hideWindow('));
-});
-
-test('the staging script fails loudly when the template has no such line', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-stage-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  template(path.join(dir, 'template'));
-  fs.writeFileSync(path.join(dir, 'template', WEB_ABILITY), 'export default class WebAbility {}\n');
-  const result = run(dir);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /expected one template field/);
 });
