@@ -16,9 +16,11 @@ class MulticaDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "fd0fc9d3110b856955e79d0e37ec7b3c79446fc4c957b097b1d271f852b71fc7"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "go" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "unzip" => :build
   depends_on "multica"
   depends_on "ohos-sdk-toolchains"
   depends_on "zip"
