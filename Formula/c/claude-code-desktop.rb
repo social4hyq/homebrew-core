@@ -1,16 +1,15 @@
 class ClaudeCodeDesktop < Formula
   desc "Desktop shell for Claude Code on OpenHarmony/HarmonyOS PC"
   homepage "https://code.claude.com/docs/en/desktop-linux"
-  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_6.28899.6_arm64.deb",
+  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
       using: :nounzip
   version "6.28899.6"
-  sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
+  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 14
+  revision 15
 
   livecheck do
-    url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
-    regex(%r{^Filename: pool/main/c/claude-desktop/claude-desktop_(\d+(?:\.\d+)+)_arm64\.deb$}i)
+    skip "The import manifest pins the supported Claude Desktop package"
   end
 
   bottle do
@@ -24,11 +23,6 @@ class ClaudeCodeDesktop < Formula
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
   depends_on "unzip"
-
-  resource "electron-ohos" do
-    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
-    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
-  end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -46,15 +40,22 @@ class ClaudeCodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/personalize/prepare.cjs
     Resources/claude-code-desktop/scripts/stage-ohos-shell.sh
     Resources/claude-code-desktop/support/assemble-local-hap.py
+    Resources/claude-code-desktop/support/import-local.py
     Resources/claude-code-desktop/support/patch-code-runtime-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
     Resources/claude-code-desktop/app/claude-ohos-config.cjs
+    Resources/claude-code-desktop/app/import-preload.cjs
+    Resources/claude-code-desktop/app/import-renderer.js
+    Resources/claude-code-desktop/app/import.html
+    Resources/claude-code-desktop/app/shell.cjs
+    Resources/claude-code-desktop/app/vendor.json
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/claude-code-desktop/tests/claude-bootstrap.test.cjs
     Resources/claude-code-desktop/tests/close-handler.test.cjs
@@ -64,8 +65,7 @@ class ClaudeCodeDesktop < Formula
   ].freeze
 
   def patch
-    resource("electron-ohos").fetch
-    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "unzip", "-o", cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     super
   end
@@ -76,7 +76,7 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
     support = buildpath/"claude-code-support"
     support.mkpath
-    RESOURCE_FILES.grep(%r{/(app|hap-app)/}).each do |file|
+    RESOURCE_FILES.grep(%r{/hap-app/}).each do |file|
       cp tap_root/file, support/File.basename(file)
     end
 
@@ -84,6 +84,12 @@ class ClaudeCodeDesktop < Formula
     project = buildpath/"claude-code-ohos-shell"
     ENV["CLAUDE_DESKTOP_APP_VERSION"] = version.to_s
     system "bash", res/"scripts/stage-ohos-shell.sh", shell, project
+    app = project/"web_engine/src/main/resources/resfile/resources/app"
+    RESOURCE_FILES.grep(%r{/(app|support)/}).each do |file|
+      cp tap_root/file, app/File.basename(file)
+    end
+    pin = JSON.parse((app/"vendor.json").read)
+    odie "import manifest version must match formula" if pin.fetch("version") != version.to_s
 
     # The HarmonyOS CLT is proprietary and CI-only; never put signing
     # credentials in a bottle.
@@ -117,29 +123,7 @@ class ClaudeCodeDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", support/"enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    # Inject the official app payload at build time so the bottle is
-    # self-contained; the shell alone only contains a placeholder entry.
-    support_dir = buildpath/"claude-code-support"
-    support_dir.mkpath
-    cp res/"support/assemble-local-hap.py", support_dir
-    %w[claude-bootstrap.cjs claude-launch-bridge.cjs claude-ohos-config.cjs
-       claude-code-platform-patch.cjs].each do |name|
-      cp res/"app"/name, support_dir
-    end
-    cp res/"support/patch-code-runtime-hap.py", support_dir
-    vendor_json = buildpath/"claude-vendor.json"
-    vendor_json.write JSON.generate(
-      "url"     => stable.url.to_s,
-      "sha256"  => Digest::SHA256.file(cached_download).hexdigest,
-      "version" => version.to_s,
-      "file"    => File.basename(stable.url.to_s),
-    )
-    assembled_hap = buildpath/"claude-code-desktop-unsigned.hap"
-    ENV["CLAUDE_CODE_APP_VENDOR_JSON"] = vendor_json.to_s
-    system "python3", support_dir/"assemble-local-hap.py", encrypted_hap, cached_download, assembled_hap
-    ENV.delete("CLAUDE_CODE_APP_VENDOR_JSON")
-
-    libexec.install assembled_hap => "claude-code-desktop-unsigned.hap"
+    libexec.install encrypted_hap => "claude-code-desktop-unsigned.hap"
 
     # Spawning the host CLI and reading the host profile need the local ACLs;
     # the base HAP keeps the upstream strong-sandbox permission set.
@@ -178,9 +162,8 @@ class ClaudeCodeDesktop < Formula
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
-          "basic" => {},
-          "acl"   => { "module_overlay" => "module-acl.json",
-                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+          "acl" => { "module_overlay" => "module-acl.json",
+                     "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
         },
       },
     }
@@ -238,8 +221,9 @@ class ClaudeCodeDesktop < Formula
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")
-    assert_match "vendor.asar", listing
-    assert_match "ion-dist.asar", listing
+    assert_match "import-local.py", listing
+    assert_match "import.html", listing
+    refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)
     refute_match "claude-host-config.json", listing
     refute_match "claude-code-probe.bin", listing
     system "unzip", "-tq", hap, "module.json"
