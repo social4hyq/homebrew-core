@@ -1,0 +1,38 @@
+name: electron-bump
+
+# Weekly: when CPF-Electron publishes a newer -release.zip than the one the
+# formulae pin, open one PR per formula that references it. Each PR moves the
+# pin, renames the inner libelectron_<n>.tar.gz and raises the revision, so
+# the formula's version stays the upstream app's own. A person merges every
+# one of them after checking the app on a device: the branch name is
+# electron-<asset>/<formula>, which automerge-autobump.yml does not match.
+#
+# Runs on the runner host with git, gh, curl and unzip only: no OHOS container
+# and no brew, so it starts and finishes without pulling the CI image.
+on:
+  schedule:
+    - cron: '30 1 * * 1' # 09:30 CST every Monday
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: electron-bump
+  cancel-in-progress: false
+
+jobs:
+  electron-bump:
+    if: github.repository == 'social4hyq/homebrew-core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Open one PR per formula
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/electron-bump.sh
