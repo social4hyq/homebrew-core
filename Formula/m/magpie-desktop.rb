@@ -16,6 +16,7 @@ class MagpieDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "ad36a823521d04667cc022f9842b311a5eade1ee010a33c611f3c99dbbb5e20e"
   end
 
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
