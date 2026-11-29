@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.13.0.tar.gz"
   sha256 "8a2e69492f1640b33213105cb3aa0d7e633d77993cdf15d7d847cd54d8859817"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -12,10 +12,11 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.13.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "14a5f61a4efd2f10409a7e20a0b11ca7239b8226f7b389ea67f7a82759255157"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.13.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f1e17d20745f6020b8583feb6dc571842c9b606b81ebfb3cbdb11834a1f3fea7"
   end
 
+  depends_on "go" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "multica"
@@ -33,6 +34,16 @@ class MulticaDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  # The host side of the desktop is an explicitly managed service. It only
+  # starts when the user asks for it; personalization never starts a process.
+  service do
+    run [opt_libexec/"multica-desktop-bridge-service"]
+    keep_alive true
+    working_dir var
+    log_path var/"log/multica-desktop-bridge.log"
+    error_log_path var/"log/multica-desktop-bridge.log"
+  end
+
   patch_root = Pathname(__dir__).parent.parent
   Dir[(patch_root/"Patches/multica-desktop/ohos/*.patch").to_s].each do |path|
     patch do
@@ -43,7 +54,10 @@ class MulticaDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/multica-desktop/assets/tray-icon.png
+    Resources/multica-desktop/personalize/prepare.cjs
+    Resources/multica-desktop/scripts/multica-desktop-bridge-service
     Resources/multica-desktop/tests/close-handler.test.cjs
+    Resources/multica-desktop/tests/personalize.test.cjs
   ].freeze
 
   def patch
@@ -75,6 +89,25 @@ class MulticaDesktop < Formula
     # license (and NOTICE, if present) to travel with redistributed binaries.
     pkgshare.install "LICENSE" => "MULTICA-LICENSE"
     cp "NOTICE", pkgshare/"MULTICA-NOTICE" if File.exist?("NOTICE")
+
+    # Build the host-side bridge from the patched source. The desktop HAP can
+    # neither read ~/.multica nor execute the CLI, so it reaches both through
+    # this authenticated loopback service.
+    ENV["CGO_ENABLED"] = "0"
+    libexec.mkpath
+    cd "server" do
+      system "go", "build", *std_go_args(
+        output:  libexec/"multica-desktop-bridge",
+        ldflags: "-s -w -X main.version=#{version}",
+      ), "./cmd/multica-desktop-bridge"
+    end
+    cp tap_root/"Resources/multica-desktop/scripts/multica-desktop-bridge-service",
+       libexec/"multica-desktop-bridge-service.sh"
+    chmod 0755, libexec/"multica-desktop-bridge-service.sh"
+    (libexec/"multica-desktop-bridge-service").write_env_script libexec/"multica-desktop-bridge-service.sh",
+      MULTICA_DESKTOP_BRIDGE_BIN: libexec/"multica-desktop-bridge",
+      MULTICA_REAL_CLI:           formula_opt_bin("multica")/"multica",
+      MULTICA_AGENT_TEMP_BASE:    "${MULTICA_AGENT_TEMP_BASE:-/data/storage/el2/base/cache}"
 
     shell = buildpath/"libelectron/ohos_hap"
 
@@ -161,7 +194,6 @@ class MulticaDesktop < Formula
       }
     JS
 
-    # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -212,9 +244,9 @@ class MulticaDesktop < Formula
     hap = libexec/"multica-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/multica-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/multica-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/multica-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -224,8 +256,9 @@ class MulticaDesktop < Formula
         "version_name" => version.to_s,
         "version_code" => 1,
       },
-      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -234,12 +267,40 @@ class MulticaDesktop < Formula
         },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/"Resources/multica-desktop/personalize/prepare.cjs",
+       pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
+  def caveats
+    <<~EOS
+      The desktop app reaches the host CLI through an authenticated loopback bridge.
+      Start it explicitly before opening the app:
+
+        brew services start multica-desktop
+
+      Deployment remains explicit:
+
+        ohos-app install multica-desktop
+
+      The bridge stores its pairing file under
+      $XDG_STATE_HOME/ohos-app/integrations/social4hyq_core_multica-desktop
+      (or ~/.local/state/ohos-app/integrations/social4hyq_core_multica-desktop
+      when XDG_STATE_HOME is unset). `ohos-app install` injects that pairing
+      into the HAP; it does not start or stop the bridge.
+    EOS
+  end
+
   test do
-    # Only the HAP and descriptor are delivered; no app-level install command.
+    # Only the HAP, descriptor and host bridge are delivered; no app-level
+    # install command and no implicit bridge lifecycle.
     refute_path_exists bin/"multica-app"
+    assert_predicate libexec/"multica-desktop-bridge", :executable?
+    assert_predicate libexec/"multica-desktop-bridge-service", :executable?
+    assert_match "multica-desktop-bridge", (libexec/"multica-desktop-bridge-service").read
+    assert_match "MULTICA_REAL_CLI", (libexec/"multica-desktop-bridge-service").read
+    assert_match "social4hyq_core_multica-desktop", (libexec/"multica-desktop-bridge-service.sh").read
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
@@ -250,11 +311,17 @@ class MulticaDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     listing = shell_output("unzip -l #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--test", tap_root/"Resources/multica-desktop/tests/close-handler.test.cjs"
+    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "MULTICA_TEST_TMP" => testpath.to_s) do
+      system formula_opt_bin("node")/"node",
+             tap_root/"Resources/multica-desktop/tests/personalize.test.cjs"
+    end
     assert_match "resources/resfile/resources/app/out/main/index.js", listing
     refute_match "node_modules/typescript/", listing
     refute_match "node_modules/@multica/eslint-config/", listing
