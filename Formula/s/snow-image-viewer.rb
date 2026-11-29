@@ -12,8 +12,8 @@ class SnowImageViewer < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-image-viewer-v1.6.5-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c67a076be73bd98230b267db43e2ac9ba5d871add7477cee056ef60df82f188c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-image-viewer-v1.6.8-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f3abe3068eab2fba718c79715c82b6ed582834fefc1c94b3e5908738b0a45051"
   end
 
   # These libraries are copied into the HAP after their ELF dependency graph
