@@ -1,8 +1,8 @@
 class BrewoDesktop < Formula
   desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
-  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.3.tar.gz"
-  sha256 "90519f4b2e36644733d0c47069925dbfe39e5e79cb5adfd566bf63d7f8ee0fc2"
+  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.4.tar.gz"
+  sha256 "e9f43b5b530870491158bfa3a018e097101941e3a2ba817100941b27942f3891"
   license "AGPL-3.0-only"
 
   livecheck do
