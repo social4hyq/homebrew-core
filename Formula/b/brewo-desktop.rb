@@ -4,6 +4,7 @@ class BrewoDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.8.tar.gz"
   sha256 "f329cc03008d4f496dc76e83989fe1766279c18985a7a586aecc5235e9dc81f1"
   license "AGPL-3.0-only"
+  revision 1
 
   livecheck do
     url :stable
@@ -35,6 +36,15 @@ class BrewoDesktop < Formula
     archive = resource("command-line-tools")
     archive.fetch
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
+
+    # The upstream project ships a fixed HAP version; write the formula version
+    # and a monotonic versionCode before assembling the package.
+    app_scope = buildpath/"AppScope/app.json5"
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
+    inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
     # ohpm and ohos_packing_tool need the staged SDK libraries on the search
     # path; the hvigor wrapper extends this same value for the assemble step.
@@ -94,6 +104,10 @@ class BrewoDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"brewo-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "brewo-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/brewo-desktop",
@@ -103,9 +117,9 @@ class BrewoDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.brewo",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
       "variants"       => {
@@ -136,5 +150,9 @@ class BrewoDesktop < Formula
     assert_path_exists hap
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal "com.social4hyq.brewo", module_json.dig("app", "bundleName")
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
   end
 end
