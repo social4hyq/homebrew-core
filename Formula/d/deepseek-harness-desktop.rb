@@ -12,8 +12,9 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.2.3-alpha.2-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8cee90a7fa361836da181207f6dc52d802779c79afb25ab52900e93846f2b613"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.2.3-alpha.2-r12"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e29417b8621bb8bb359a225eeb3b670ffee0a21c8742f5893090edf76e72f139"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -55,6 +56,10 @@ class DeepseekHarnessDesktop < Formula
     Resources/deepseek-harness-desktop/tests/close-handler.test.cjs
     Resources/deepseek-harness-desktop/tests/test-proxy.cjs
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
+  ].freeze
+
+  VERSION_PINS = %w[
+    Resources/deepseek-harness-desktop/app/package.json
   ].freeze
 
   def install
