@@ -10,6 +10,11 @@ class BrewoDesktop < Formula
     regex(/^v?(\d+(?:\.\d+)+)$/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "64ca91e814d05c077eb038344aefbb48eafc6f52616abf471b8e6592346e66b5"
+  end
+
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
