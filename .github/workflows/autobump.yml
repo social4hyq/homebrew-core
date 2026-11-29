@@ -76,7 +76,7 @@ env:
   # device before merging. antigravity-*, bruno-desktop, brewo-desktop and
   # harbor-desktop keep bespoke URL layouts (a version plus build number, or
   # tap-authored source) and are deliberately not allowlisted.
-  ALLOWLIST: "claude-code claude-code.latest zcode vite-plus magpie multica genoffice herdr-core lunasvg opencv orca snow-image-viewer snow-shot-opencv claude-code-desktop codex-desktop deepseek-harness-desktop genoffice-desktop herdr-app-desktop magpie-desktop multica-desktop obsidian-desktop opencode-desktop orca-desktop snow-shot-desktop zcode-desktop"
+  ALLOWLIST: "claude-code claude-code.latest zcode vite-plus magpie multica genoffice herdr-core lunasvg opencv orca snow-image-viewer-desktop snow-shot-opencv claude-code-desktop codex-desktop deepseek-harness-desktop genoffice-desktop herdr-app-desktop magpie-desktop multica-desktop obsidian-desktop opencode-desktop orca-desktop snow-shot-desktop zcode-desktop"
   IMAGE: ${{ vars.OHOS_CI_IMAGE }} # unchanged mirror of the SWR ci-runner — see sync-ci-image.yml
   CONTAINER: ohos
   TAP_IN_CONTAINER: /storage/Users/currentUser/.harmonybrew/Homebrew/Library/Taps/social4hyq/homebrew-core

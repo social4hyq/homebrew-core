@@ -1,10 +1,10 @@
-class SnowImageViewer < Formula
-  desc "Color-managed image viewer from Snow Apps, unsigned HAP (sign at install)"
+class SnowImageViewerDesktop < Formula
+  desc "Color-managed Snow Image Viewer from Snow Apps, unsigned HAP"
   homepage "https://github.com/mg-chao/snow-shot"
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.6.5_snow-shot.tar.gz"
   sha256 "125059b53d029b9fba8307868595c2eed478b4bf129b88c22d4a4dbb0f30c0d6"
   license "GPL-3.0-or-later"
-  revision 3
+  revision 4
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowImageViewer < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-image-viewer-v1.6.5-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c67a076be73bd98230b267db43e2ac9ba5d871add7477cee056ef60df82f188c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-image-viewer-desktop-v1.6.5-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d7e2ab47b77efd8b1dac915946a63aeb3a044e06aaad17b62e5edb4d5cd7136e"
   end
 
   # These libraries are copied into the HAP after their ELF dependency graph
@@ -56,13 +56,26 @@ class SnowImageViewer < Formula
   # HarmonyOS hosts load Qt apps as a shared library via the qohos platform
   # plugin, not as a spawned executable.
   patch_root = Pathname(__dir__).parent.parent
-  Dir[(patch_root/"Patches/snow-image-viewer/*.patch").to_s].each do |path|
+  Dir[(patch_root/"Patches/snow-image-viewer-desktop/*.patch").to_s].each do |path|
     patch :p1 do
       file Pathname(path).relative_path_from(patch_root).to_s
     end
   end
 
+  # Upstream app icon (snow_image_viewer/resources/app-icon.svg) rendered to
+  # the sizes the Qt HarmonyOS template expects. The template's own logo is
+  # generic, so replace it after harmonydeployqt generates the project.
+  RESOURCE_FILES = %w[
+    Resources/snow-image-viewer-desktop/icons/app_icon.png
+    Resources/snow-image-viewer-desktop/icons/background.png
+    Resources/snow-image-viewer-desktop/icons/foreground.png
+    Resources/snow-image-viewer-desktop/icons/startIcon.png
+  ].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
     qt = formula_opt_prefix("qt-ohos-sdk")/"libexec/qt-6.13.0-dev"
     odie "Qt OHOS SDK missing" unless (qt/"lib/cmake/Qt6/Qt6Config.cmake").exist?
     clt = buildpath/"command-line-tools"
@@ -118,7 +131,7 @@ class SnowImageViewer < Formula
       {
         "application-binary": "#{app_lib}",
         "harmonyos-package-source-directory": "#{qt}/src/harmonyos/templates",
-        "harmonyos-app-name": "snow-image-viewer",
+        "harmonyos-app-name": "Snow Image Viewer",
         "harmonyos-app-bundle-name": "com.social4hyq.snowimageviewer",
         "ndk-root": "#{ohos_sdk}/native",
         "qtLibsDirectory": "#{qt}/lib",
@@ -130,6 +143,16 @@ class SnowImageViewer < Formula
     JSON
     system qt/"bin/harmonydeployqt", "--input", "hd.json",
            "--output", "hap-proj", "--no-build", "--verbose"
+
+    # The app icon also lives at AppScope level; `$media:app_icon` resolves
+    # there, while the adaptive layers/start icon live under entry.
+    app_media = Pathname("hap-proj/AppScope/resources/base/media")
+    app_media.mkpath
+    cp tap_root/"Resources/snow-image-viewer-desktop/icons/app_icon.png", app_media/"app_icon.png"
+    media = Pathname("hap-proj/entry/src/main/resources/base/media")
+    RESOURCE_FILES.each do |file|
+      cp tap_root/file, media/File.basename(file)
+    end
 
     # harmonydeployqt assumes libz is a system library and skips it, but the
     # HarmonyOS PC application namespace has no libz.so.1. freetype needs it.
@@ -158,7 +181,7 @@ class SnowImageViewer < Formula
     end
 
     libexec.install "hap-proj/entry/build/default/outputs/default/entry-default-unsigned.hap" =>
-                    "snow-image-viewer-unsigned.hap"
+                    "snow-image-viewer-desktop-unsigned.hap"
   end
 
   def caveats
@@ -173,7 +196,8 @@ class SnowImageViewer < Formula
   end
 
   test do
-    hap = libexec/"snow-image-viewer-unsigned.hap"
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    hap = libexec/"snow-image-viewer-desktop-unsigned.hap"
     assert_path_exists hap
     listing = shell_output("unzip -l #{hap}")
     assert_match "module.json", listing
@@ -191,6 +215,10 @@ class SnowImageViewer < Formula
       libz.so.1
       libzstd.so.1
     ].each { |name| assert_match name, listing }
+    index = shell_output("unzip -p #{hap} resources.index").b
+    assert_includes index, "Snow Image Viewer".b
+    assert_equal Digest::SHA256.file(tap_root/"Resources/snow-image-viewer-desktop/icons/app_icon.png").hexdigest,
+                 Digest::SHA256.hexdigest(shell_output("unzip -p #{hap} resources/base/media/app_icon.png").b)
     system "unzip", "-tq", hap
   end
 end
