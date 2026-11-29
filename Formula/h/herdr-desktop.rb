@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 13
+  revision 14
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -266,9 +266,11 @@ class HerdrDesktop < Formula
 
   def caveats
     <<~EOS
-      The host bridge is managed by Harbor (unit `herdr-bridge`) and starts
-      with it at login. If Harbor is not running, run `herdr-bridge start`
-      before opening Herdr.
+      The host bridge starts from ~/.zshrc with `herdr-bridge start`; the
+      bridge runs `hc connect`, which starts herdr-core on demand. The Harbor
+      unit is kept as a manual fallback, but is disabled by the installer so it
+      does not compete for 127.0.0.1:8765. If the host bridge is not running,
+      run `herdr-bridge start` in hishell before opening Herdr.
     EOS
   end
 
