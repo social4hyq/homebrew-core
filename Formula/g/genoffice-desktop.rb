@@ -19,6 +19,7 @@ class GenofficeDesktop < Formula
   end
 
   depends_on "genoffice" => :build
+  depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
