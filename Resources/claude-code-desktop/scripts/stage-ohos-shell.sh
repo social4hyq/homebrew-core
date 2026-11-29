@@ -102,7 +102,6 @@ if app.exists():
     shutil.rmtree(app)
 app.mkdir(parents=True)
 (app/'package.json').write_text('{"name":"claude-ohos-shell","main":"shell.cjs"}\n')
-(app/'shell.cjs').write_text("require('electron').app.exit(2);\n")
 PY
 for icon in app_icon.png icon.png; do
   cp "$icon_file" "$dest/AppScope/resources/base/media/$icon"

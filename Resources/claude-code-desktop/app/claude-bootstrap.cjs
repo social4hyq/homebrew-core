@@ -7,7 +7,7 @@
 const { app, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const vendor = path.join(__dirname, 'vendor.asar');
+const pin = require('./vendor.json');
 const claudeConfig = require('./claude-ohos-config.cjs');
 const hostConfig = require('./claude-host-config.json');
 
@@ -20,6 +20,8 @@ if (typeof privateDataBase !== 'string' || !path.isAbsolute(privateDataBase)) {
 }
 fs.mkdirSync(privateDataBase, { recursive: true, mode: 0o700 });
 app.setPath('appData', privateDataBase);
+const vendor = path.join(process.resourcesPath, 'vendor.asar');
+app.setVersion(pin.version);
 
 function requireAbsolute(value, label) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
@@ -38,6 +40,10 @@ const hostXdg = hostConfig.xdg && typeof hostConfig.xdg === 'object' ? hostConfi
 const hostConfigDir = typeof hostConfig.claudeConfigDir === 'string' && path.isAbsolute(hostConfig.claudeConfigDir)
   ? hostConfig.claudeConfigDir
   : path.join(hostHome, '.claude');
+if (typeof app.setAsDefaultProtocolClient === 'function') {
+  const register = app.setAsDefaultProtocolClient.bind(app);
+  app.setAsDefaultProtocolClient = (scheme, ...args) => scheme === 'claude' && register(scheme, ...args);
+}
 // The default folder is the one a terminal's `claude` uses without any variable, and
 // then its global state (user-scope MCP servers, workspace trust) is ~/.claude.json,
 // not ~/.claude/.claude.json, which the CLI uses once CLAUDE_CONFIG_DIR is set.

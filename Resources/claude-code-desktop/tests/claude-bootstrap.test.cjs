@@ -36,6 +36,7 @@ function runLaunch(api = 'spawn', {
   app.getPath = key => key === 'userData' ? userData : path.join(userData, 'tmp');
   app.setPath = () => {};
   app.setAppPath = () => {};
+  app.setVersion = () => {};
   app.whenReady = () => Promise.resolve();
 
   function baseSpawn(command, ...args) {
@@ -91,8 +92,10 @@ function runLaunch(api = 'spawn', {
     };
     if (name === './claude-host-config.json') return hostConfig;
     if (name === './claude-launch-bridge.cjs') return { startClaudeLaunchBridge() {} };
-    if (name === path.join('/app/vendor.asar', 'package.json')) return { main: 'main.cjs' };
-    if (name === path.join('/app/vendor.asar', 'main.cjs')) {
+    if (name === './vendor.json') return { sha256: 'test', version: '1.2.3' };
+    const vendor = path.join(userData, 'desktop-components/test/vendor.asar');
+    if (name === path.join(vendor, 'package.json')) return { main: 'main.cjs' };
+    if (name === path.join(vendor, 'main.cjs')) {
       childProcess[api](HOST_CLAUDE, ['--print', 'NEVER_LOG_THIS_PROMPT'], { cwd: workspace, env: { ...childEnv } });
       if (secondChildActive) {
         childProcess[api](HOST_CLAUDE, ['--print', 'SECOND_PROMPT'], { cwd: workspace });
@@ -107,7 +110,8 @@ function runLaunch(api = 'spawn', {
     throw new Error(`unexpected require: ${name}`);
   };
   const code = fs.readFileSync(path.join(__dirname, 'claude-bootstrap.cjs'), 'utf8');
-  const processStub = { env: {}, platform: 'openharmony', arch: 'arm64' };
+  const processStub = { env: {}, platform: 'openharmony', arch: 'arm64',
+    resourcesPath: path.join(userData, 'desktop-components/test') };
   vm.runInNewContext(code, {
     require: fakeRequire,
     process: processStub,

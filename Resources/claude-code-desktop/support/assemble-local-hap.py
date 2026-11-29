@@ -117,8 +117,8 @@ def deb_member(deb, member):
         raise
 
 
-def selected_payload(deb, stage):
-    version, sha256 = vendor_pin()
+def selected_payload(deb, stage, pin=None):
+    version, sha256 = pin if pin is not None else vendor_pin()
     if checked_sha(deb) != sha256:
         raise ValueError(f'vendor package SHA-256 mismatch for Claude {version}')
     selected = {}
