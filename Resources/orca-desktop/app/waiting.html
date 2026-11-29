@@ -29,7 +29,7 @@ body[data-state="not-configured"] .track::after{width:100%;animation:none;backgr
 <h1 id="heading">Orca</h1>
 <p class="subtitle" id="description">Getting your workspaces ready.</p>
 <div class="connection"><div class="track" aria-hidden="true"></div><p class="status" role="status" aria-live="polite"><span class="indicator" aria-hidden="true"></span><span id="status-text">Connecting to the local server</span></p></div>
-<details class="help" id="help" hidden><summary>Need a hand?<span aria-hidden="true"></span></summary><p id="help-text">This opens by itself once the server is up. You can also check from a terminal:</p><div class="command"><code id="command">orca-app status</code><button id="copy" type="button" aria-label="Copy command">Copy</button></div><p id="extra">If it is not running yet, start it with <code>orca-app serve</code>.</p></details>
+<details class="help" id="help" hidden><summary>Need a hand?<span aria-hidden="true"></span></summary><p id="help-text">This opens by itself once the server is up. You can also check from a terminal:</p><div class="command"><code id="command">orca status</code><button id="copy" type="button" aria-label="Copy command">Copy</button></div><p id="extra">If it is not running yet, start it with <code>orca serve --port 6768 --json</code>.</p></details>
 <p class="error-note" id="note" hidden></p>
 </section></main>
 <footer class="footer"><span>Orca</span><span>Local connection</span></footer>
@@ -49,7 +49,7 @@ function renderState() {
     ? 'Finish the host configuration, then open the app again.'
     : 'Getting your workspaces ready.';
   $('status-text').textContent = missing ? 'Waiting for configuration' : 'Connecting to the local server';
-  $('command').textContent = missing ? 'orca-app install' : 'orca-app status';
+  $('command').textContent = missing ? 'orca-app install' : 'orca status';
   $('help-text').textContent = missing
     ? 'Run this in a terminal to configure and install:'
     : 'This opens by itself once the server is up. You can also check from a terminal:';

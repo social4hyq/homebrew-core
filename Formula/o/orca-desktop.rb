@@ -3,12 +3,11 @@ class OrcaDesktop < Formula
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
   # and the host runtime comes from the `orca` formula (same upstream tag).
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.277.tar.gz"
-  sha256 "9585018402f8ccf175127a23e37db81ad82d4af120fb063d94da5636bcc559a7"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.281.tar.gz"
+  sha256 "2b3af8eed526c087e283664ac2529049408c2c12a3c7abde7672fdc5fd2c86ca"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
 
   livecheck do
     url :stable
@@ -16,8 +15,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.277-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e63dcd7a98de9f0e196e3fd276d18101e5d43d263d7093917ee9f24332ade635"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.281-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "790aec85026b832f35c126692e53c528d4ca5c7a5cba08773423a27833501928"
   end
 
   depends_on "ohos-hap-clt" => :build
@@ -41,7 +40,6 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/assets/tray-icon.png
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
-    Resources/orca-desktop/tests/cli-env.test.cjs
     Resources/orca-desktop/tests/close-handler.test.cjs
     Resources/orca-desktop/tests/fake-orca.cjs
     Resources/orca-desktop/tests/relay.test.cjs
@@ -83,6 +81,13 @@ class OrcaDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.orca"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     %w[app_icon.png startIcon.png].each do |name|
       cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
@@ -202,6 +207,10 @@ class OrcaDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"orca-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "orca-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/orca-desktop",
@@ -211,9 +220,9 @@ class OrcaDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.orca",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -260,8 +269,13 @@ class OrcaDesktop < Formula
     assert_equal 0, placeholder.fetch("port")
     refute placeholder.key?("url")
 
-    permissions = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-                      .fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
+    module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    permissions = module_json.fetch("module").fetch("requestPermissions")
+                             .map { |permission| permission.fetch("name") }
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], permissions.sort
 
@@ -273,5 +287,9 @@ class OrcaDesktop < Formula
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_requested.sort
     system "unzip", "-tq", hap
+
+    tests = tap_root/"Resources/orca-desktop/tests"
+    system "node", "--test", tests/"attach.test.cjs", tests/"close-handler.test.cjs",
+           tests/"relay.test.cjs", tests/"shell-flow.test.cjs"
   end
 end
