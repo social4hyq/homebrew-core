@@ -2,6 +2,11 @@
 
 本 tap 以 HAP 形态交付的桌面应用（`*-desktop`）遵循以下约定。架构和验收合同见 [ohos-app-refactor-plan.md](ohos-app-refactor-plan.md)，本文是日常维护规范。
 
+标准分两层：
+
+- **通用层**（所有 HAP 桌面应用）：版本模型、descriptor、`test do`、CI 接线
+- **壳实现层**（按 UI 工具各一套骨架）：Electron 壳、ArkTS 原生、Rust/gpui、Qt
+
 ## 交付模型
 
 `brew install <name>-desktop` **只交付文件**：一个未签名 HAP、一份 `app.json` descriptor、ACL 版本清单。它不访问设备、不登录、不弹安装器、不启动服务、不改宿主配置。部署是显式动作：
@@ -14,32 +19,76 @@ ohos-app install <name>-desktop
 
 ## 三个公开命令
 
-tap 自有的公开命令只有三个，各自职责单一，通过版本化的 L0 进程协议通信：
-
 | 命令 | 职责 |
 |---|---|
 | `ohos-app` | 编排：发现 descriptor，驱动签名与设备部署 |
 | `ohos-hap` | 签名 / 验证 / inspect HAP |
 | `ohos-device` | 设备操作（hdc / sideload）、安装状态与生命周期 |
 
-上游 CLI（如 `codex`、`opencode`、`claude-code`）是独立 formula，不属于这三个命令，也不被它们占用或包装。`ohos-app` 不实现签名、设备 I/O、装配或宿主服务管理；需要个性化或组装的 app 通过 descriptor 声明 Node 插件，由 `ohos-app install` 按 personalization → assembly → sign → device 的顺序编排。插件不回调任何 `<app> install` 命令。
-
-`ohos-app` 的接口：
+上游 CLI（如 `codex`、`opencode`、`claude-code`）是独立 formula，不属于这三个命令，也不被它们占用或包装。需要个性化的 app 通过 descriptor 声明 Node 插件，由 `ohos-app install` 运行后再签名与部署。
 
 ```
 ohos-app list [--json]
 ohos-app info <id> [--json]
-ohos-app configure <id>
 ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
                [--method hdc|sideload|auto] [--start] [--json]
 ohos-app uninstall <id> [--device SEL] [--purge]
 ohos-app start|stop|status <id> [--device SEL] [--json]
 ohos-app logs <id> [--device SEL]
-ohos-app doctor [<id>] [--json]
-ohos-app cache list|prune
 ```
 
 descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中央注册表。`uninstall` 默认保留设备数据，`--purge` 只清设备沙箱数据。
+
+## 版本模型
+
+**formula 的 `version` 始终是上游应用的版本。**
+
+- 稳定 `url` 指向**上游应用**（源码 tarball 或官方发布包），不指向 Electron zip。`version` 从 url 推导，`brew bump-formula-pr` 改 url 和 sha256 就完成升级。
+- Electron 运行时是构建输入，不是版本来源：放在 `resource "electron-ohos"` 里，升级时只给 `revision` 加 1。
+- HAP 的 `versionName` 写 `version`；descriptor 的 `version_name` / `version_code` / `bundle_id` 从**构建出的 HAP** 的 `module.json` 读取，不手写。
+- `install` 里校验 HAP 的 `versionName` 等于 `version`，不等就 `odie`。
+
+闭源导入型（用户首次启动时自行下载官方包）的 formula 同样把 `url` 指向官方包。官方包不进 bottle，只在 CI 出 bottle 时下载一次。
+
+### 版本钉子
+
+`Resources/<name>/` 下**不得不**携带版本号的文件，登记进 formula 的 `VERSION_PINS`：
+
+```ruby
+VERSION_PINS = %w[
+  Resources/<name>/app/package.json
+].freeze
+```
+
+- `check-desktop-standards.py` 对账：列出的文件里每个 `version` 都等于 formula 的 `version`
+- `autobump.sh` 在 bump 后把这些文件的 `version` 改成新版本，amend 进同一个提交
+
+能用 `install` 时写入代替的，不要登记。例如壳自己的 `package.json`：
+
+```ruby
+package = JSON.parse((res/"app/package.json").read)
+(app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
+```
+
+源文件里的该字段写 `0.0.0` 占位。壳自有的版本号（与上游无关）不登记，保留原值。
+
+### versionCode
+
+`version_code` 必须随 `version` 单调递增，且不超过有符号 32 位上限 `2^31 - 1`。OHOS 按 versionCode 判升级：给已发布的应用换算法后数值若变小，设备会拒绝降级安装，PR 说明里必须写明处置方式（先 `ohos-app uninstall` 再装）。
+
+**存量 formula 用的是三种算法，尚未统一**（十进制拼接、位拼接、写死 1）。统一方案待定：位拼接 `(major << 25) | (minor << 8) | patch` 装不下全部版本号——它给 `patch` 留 8 位（上限 255），而 `magpie-desktop`（`0.1.5063`）、`genoffice-desktop`（`0.13.886`）、`codex-desktop`（`26.1120.50957`）的大数字都在 `patch` 位；三个字段按现有最大值合计需要 36 位，超过 31 位上限。
+
+在方案定下来之前：
+
+- 新 formula 的版本号若三段都落在位拼接范围内，用位拼接（与 `claude-code-desktop` 一致），越界即 `odie`。
+- 否则沿用十进制拼接 `format("%<major>02d%<minor>04d%<patch>05d").to_i / 100`，并确认 `minor < 10000`、`patch < 100000`。
+- 不要写死 `version_code`。
+
+### 配对 CLI
+
+桌面 formula 依赖本 tap 的 CLI、且两者的稳定 `url` 相同时，autobump 等 CLI 的 formula 到达同一版本后才开桌面的 bump PR。`install` 里同时校验两者版本一致。
+
+两个 formula 来自不同上游仓库时版本不需要相等（如 `herdr-app-desktop` 与 `herdr-core`），不适用该规则。
 
 ## 目录
 
@@ -47,10 +96,16 @@ descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中
 |---|---|
 | `Formula/<x>/<name>-desktop.rb` | formula，单文件自包含，不写 tap 级共享 Ruby |
 | `Patches/<name>-desktop/` | 只放对上游源码或第三方 resource 打的 `*.patch` |
-| `Resources/<name>-desktop/` | tap 自写的非补丁文件：`app/`（Electron 壳源码）、`assets/`（图标）、`tests/`（`test do` 用的辅助文件）、`app.json.in`（descriptor 模板） |
-| `Resources/_shared/<group>/` | 多个 formula 共用、逐字节相同的文件（如 `waiting-page/`） |
+| `Resources/<name>-desktop/` | tap 自写的非补丁文件：`app/`（壳源码）、`assets/`（图标）、`personalize/`、`tests/` |
+| `Resources/_shared/<group>/` | 多个 formula 共用的逐字节相同的文件 |
 
 不要把非补丁文件放进 `Patches/`。`remove-unused-patches` 逐文件判断引用，拼出来的路径（循环取文件、整目录拷贝）会被误判为未使用而删除。
+
+### `Resources/` 的布局
+
+- 个人化插件放 `personalize/prepare.cjs`，descriptor 里写 `"plugin" => "personalize/prepare.cjs"`。
+- 测试放 `tests/`，命名 `*.test.cjs`，`test do` 里用 `node --test` 跑。
+- 只在 formula 里用 Ruby 写装配逻辑。不要把壳的装配放进 `Resources/` 下的 `stage-*.sh` / `stage.py`：`check-desktop-standards.py` 只能比对 formula 里的标准段落，脚本里的改不到。`build.sh` 这类被 formula 调用的构建脚本里也不要写死 `libelectron_<n>.tar.gz`，Electron 升级流水线只改 formula 文件。
 
 ## `remove-unused-patches` 对 `Resources/` 的判定
 
@@ -60,43 +115,144 @@ descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中
 - `Resources/_shared/<group>/`：至少一个 formula 里出现字面串 `"Resources/_shared/<group>"`。
 - 其余视为孤儿，周任务会开 PR 删除。
 
-所以 formula 里必须有这样的字面写法（例如 `RESOURCE_FILES` 清单里的路径，或 `tap_root/"Resources/<name>"`），不能只靠运行时拼接出目录名。
+所以 formula 里必须有这样的字面写法（例如 `RESOURCE_FILES` 清单里的路径，或 `tap_root/"Resources/<name>"`），不能只靠运行时拼接出目录名。只在一个文件的注释里提到某个 `_shared` 路径不算引用。
 
 ## CI 触发
 
-`pr-validate` 和 `publish-on-merge` 在 `Formula/**`、`Patches/**`、`Resources/**` 变化时触发。`detect-changes.sh` 把 `Patches/<name>/`、`Resources/<name>/` 的变化映射到 formula `<name>`，把 `Resources/_shared/<group>/` 的变化映射到所有引用它的 formula，这些 formula 一律重建（不适用 bottle-only、comment-only 的跳过）。
+`pr-validate` 和 `publish-on-merge` 在 `Formula/**`、`Patches/**`、`Resources/**` 变化时触发。`detect-changes.sh` 把 `Patches/<name>/`、`Resources/<name>/` 的变化映射到 formula `<name>`，把 `Resources/_shared/<group>/` 的变化映射到所有引用它的 formula，这些 formula 一律重建。
 
 只改 `Patches/` 或 `Resources/`、不动上游版本时，同样要给 formula 的 `revision` 加 1。
 
+## autobump
+
+`autobump.yml` 每天跑 `brew livecheck`，对 `ALLOWLIST` 里的 formula 开 bump PR。加入 `ALLOWLIST` 前先确认 `brew bump-formula-pr --dry-run` 能干净地改出 url/sha256。
+
+- bump PR 的分支名是 `bump-<formula>-<version>`，`automerge-autobump.yml` 只自动合并它自己更窄的 `ALLOWLIST` 里的 formula。HAP 桌面应用一律人工合并。
+- 改 `.github/scripts/autobump.sh` 本身不触发 `pr-validate`（不在路径过滤里），改动要靠本机验证。
+
 ## Electron 壳 formula 骨架
 
-底本是 `Formula/g/genoffice-desktop.rb`。段落顺序固定：
+底本是 `Formula/m/multica-desktop.rb`：它同时有源码构建、`Resources/`、补丁、personalizer 和宿主 bridge。段落顺序固定：
 
-1. 头部：`desc / homepage / url / sha256 / license / livecheck / bottle`
-2. `depends_on`：上游 CLI（与官方 core 重名时写全限定名）、`node`、`ohos-sdk-toolchains`、`unzip`、`zip`
-3. `resource "electron-ohos"`：所有 formula 使用同一个版本 pin
-4. `patch` 块：遍历 `Patches/<name>-desktop/ohos/*.patch` 动态挂载
-5. `RESOURCE_FILES = %w[...]`：字面列出用到的每个文件；`install` 开头逐个检查，缺失就 `odie "missing tap resource: ..."`
-6. `install`：解包并拷入壳文件 → 品牌（bundleName、vendor、图标、`*/element/string.json`）→ 去签名配置、`extractNativeLibs`、收窄权限 → `windowStageClose` 拦截 → CLT 守卫与环境、rlimit → `ohpm install` + `hvigorw assembleHap` → `libexec` 放未签名 HAP、`pkgshare/module-acl.json` 放 ACL 版本 → 渲染等待页 → 写 `pkgshare/ohos/app.json` descriptor
-7. `test do`：校验 descriptor（schema/id/sha256/bundle_id/variant）、HAP 内容、壳源码语法与 node 测试；不访问设备
+1. 头部：`desc / homepage / url / sha256 / license / revision / livecheck / bottle`
+2. `depends_on`：`ohos-hap-clt => :build`、`node`、`ohos-sdk-toolchains`、上游 CLI（与官方 core 重名时写全限定名），以及实际调用到的每个工具
+3. `resource "electron-ohos"`：所有 formula 用同一个版本 pin
+4. `resource "command-line-tools"`：url 和 sha256 与 `Formula/o/ohos-hap-clt.rb` 一致
+5. `patch` 块：遍历 `Patches/<name>-desktop/ohos/*.patch` 动态挂载
+6. `RESOURCE_FILES = %w[...]`：字面列出用到的每个文件
+7. `VERSION_PINS = %w[...]`：仅在需要时
+8. `install`：解包 Electron 与 CLT → 壳文件与品牌（bundleName、vendor、图标、`*/element/string.json`）→ 写入 `versionName` 与 `versionCode` → 去签名配置、`extractNativeLibs`、收窄权限 → `windowStageClose` 拦截 → `ohpm install` + `hvigor assembleHap` → `libexec` 放未签名 HAP、`pkgshare/module-acl.json` 放 ACL 版本 → 渲染等待页 → 写 descriptor
+9. `test do`：校验 descriptor、HAP 内容、壳源码语法与 node 测试；不访问设备
+
+### Electron 解包
+
+```ruby
+resource("electron-ohos").fetch
+system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+shell = buildpath/"libelectron/ohos_hap"
+```
+
+内层包名里的数字是 Chromium 版本，随 Electron 大版本变。`electron-bump.yml` 每周查上游 release，对新版本给每个引用它的 formula 各开一个 PR（分支名 `electron-<asset>/<formula>`，人工合并）。
+
+### CLT 准备
+
+```ruby
+clt = buildpath/"command-line-tools"
+hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
+archive = resource("command-line-tools")
+archive.fetch
+system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
+
+clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
+odie "staged CLT missing clang runtime" if clang_lib.nil?
+ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
+ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
+ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
+ENV.delete("NODE_OPTIONS")
+soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
+Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
+
+cd shell do
+  system "node", clt/"ohpm/bin/pm-cli.js", "install"
+  system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
+         "--mode", "module", "-p", "product=default", "--no-daemon"
+end
+```
+
+源码根是 ES module 时（multica、deepseek-harness、opencode、zcode），在 `install` 的这段之前把 CLT 子树钉回 CommonJS，否则 Node 把 `hvigorw.js` 当 ESM：
+
+```ruby
+(clt/"package.json").write JSON.generate("type" => "commonjs")
+```
+
+### descriptor（`app.json`）
+
+```ruby
+hap_module = Utils.safe_popen_read("unzip", "-p", hap, "module.json")
+module_json = JSON.parse(hap_module)
+app_manifest = module_json.fetch("app")
+odie "<name>-desktop: HAP versionName does not match formula" if app_manifest.fetch("versionName") != version.to_s
+descriptor = {
+  "schema_version"  => 1,
+  "id"              => "social4hyq/core/<name>-desktop",
+  "artifact"        => {
+    "format"       => "hap",
+    "path"         => "../../../libexec/<name>-desktop-unsigned.hap",
+    "sha256"       => Digest::SHA256.file(hap).hexdigest,
+    "api"          => 12,
+    "abis"         => ["arm64-v8a"],
+    "bundle_id"    => app_manifest.fetch("bundleName"),
+    "version_name" => app_manifest.fetch("versionName"),
+    "version_code" => app_manifest.fetch("versionCode"),
+  },
+  "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
+  "variants"        => {
+    "default"     => "acl",
+    "definitions" => {
+      "basic" => {},
+      "acl"   => { "module_overlay" => "module-acl.json",
+                   "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+    },
+  },
+}
+(pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+```
+
+- `definitions` 里 `basic` 和 `acl` 都要列，`default` 选其一。
+- `signing_profile` 可选，指定该 app 默认使用的 `ohos-hap` 逻辑 profile；CLI 的 `--signing-profile` 优先级更高。
+- `personalization` 是可选的 keg 内 Node 插件路径。`ohos-app install` 为本次安装创建私有 staging，先运行 personalizer，再走统一签名与设备部署。
+
+ACL 版清单在基础 `module.json` 上追加 ACL 权限得到：
+
+```ruby
+requested = module_json.fetch("module").fetch("requestPermissions")
+%w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
+  requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+end
+(pkgshare/"module-acl.json").write JSON.generate(module_json)
+```
+
+### `test do`
+
+必须包含：
+
+```ruby
+descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
+assert_equal 1, descriptor["schema_version"]
+assert_equal "social4hyq/core/<name>-desktop", descriptor["id"]
+hap = libexec/"<name>-desktop-unsigned.hap"
+assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
+profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+assert_equal version.to_s, profile.dig("app", "versionName")
+assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+system "unzip", "-tq", hap
+```
+
+再按 app 补充：bundleName、权限集合、壳 `package.json` 的 `version`、ACL 清单与基础清单只差 `requestPermissions`。`test do` 不访问设备。
 
 脚本用 `cp` + `chmod 0755`，不用 `Pathname#install`（CI 里 tap 只读）。
-
-CLT 私有路径（`/opt/electron-ohos-clt`）由 CI 镜像提供，formula 只校验其存在并在缺失时 `odie`，不改 PATH 去猜。
-
-## descriptor（`app.json`）
-
-`install` 生成 `pkgshare/ohos/app.json`，由 `ohos-app` 发现。关键字段：
-
-- `schema_version`：1
-- `id`：`social4hyq/core/<name>-desktop`
-- `artifact`：`format: hap`、`path`、`sha256`、`api`、`abis`、`bundle_id`、`version_name`、`version_code`
-- `launch`：`module`、`ability`
-- `variants`：`default` 与 `definitions`（`basic` / `acl`，acl 带 `module_overlay` 与其 sha256）
-- `signing_profile`：可选，指定该 app 默认使用的 `ohos-hap` 逻辑 profile；CLI 的 `--signing-profile` 优先级更高。
-- `personalization` / `assembly`：可选的 keg 内 Node 插件路径。`ohos-app install` 为本次安装创建私有 staging，先运行 personalizer（传入非秘密 HOME/PATH/XDG），再运行 assembler（传入所选 variant、已校验的 overlay 路径和 personalizer 输出），最后走统一签名与设备部署。无插件的现有 descriptor 保持直接签名 unsigned HAP 的行为。
-
-`test do` 必须核对 descriptor 的 sha256 与实际 HAP 一致，防止描述与交付物漂移。
 
 ## 共享的等待页（`waiting.html`）
 
@@ -113,21 +269,15 @@ Electron 壳启动时先显示的等待页，由一份模板加每个 app 的文
 
 `pr-validate` 的 `hap-checks` job 不依赖 `detect`，在构建之前几秒内跑完，失败时不进入构建：
 
-- `.github/scripts/check-hap-formulae.py`：有 `Resources/<name>/` 的 formula 必须有字面 `RESOURCE_FILES`，清单与目录文件逐项一致、路径都存在，并有 `odie "missing tap resource"` 检查；所有 formula 的 `electron-ohos` 版本（url 与 sha256）一致；从 tap 取文件不能用 `.install`（只能 `cp`）。
+- `.github/scripts/check-hap-formulae.py`：有 `Resources/<name>/` 的 formula 必须有字面 `RESOURCE_FILES`，清单与目录文件逐项一致、路径都存在，并有 `odie "missing tap resource"` 检查；所有 `resource "electron-ohos"` 的版本（url 与 sha256）一致；从 tap 取文件不能用 `.install`（只能 `cp`）。
+- `.github/scripts/check-desktop-standards.py`：稳定 `url` 不是 Electron zip；`resource "command-line-tools"` 与 `ohos-hap-clt` 一致；`VERSION_PINS` 列出的文件携带 formula 的版本。**目前只告警**，存量 formula 整改完后改 workflow 那一行加 `--strict`。
 - `.github/scripts/test-detect-changes.sh`：变更检测的单元测试。
 - `.github/scripts/test-waiting-page.sh`：渲染每个用到共享等待页的 app，并检查渲染器严格性。
 
-本机运行：`python3 .github/scripts/check-hap-formulae.py`、`.github/scripts/test-detect-changes.sh`、`.github/scripts/test-waiting-page.sh`（需要 bash、node）。
+本机运行：`python3 .github/scripts/check-hap-formulae.py`、`python3 .github/scripts/check-desktop-standards.py`、`.github/scripts/test-detect-changes.sh`、`.github/scripts/test-waiting-page.sh`（需要 bash、node）。
 
 源码构建与 bottle 发布在 CI 容器内进行；本机 `--build-from-source` / `--build-bottle` 被禁用，只能跑 `brew readall` / `style` / `audit`。
 
 ## 标识命名与历史例外
 
 新 app 使用：bundle ID `com.social4hyq.<name>`，formula 名 `<name>-desktop`。bundle ID 保持不变（改它会导致已装应用丢沙箱数据）。已发布的 app 沿用既有 bundle ID，见各 formula 的 descriptor。
-
-## 迁移检查清单（`Patches/<name>` → `Resources/<name>`）
-
-1. `git mv` 非补丁文件到 `Resources/<name>/`，`.patch` 留在 `Patches/<name>/`
-2. formula 里加 `RESOURCE_FILES` 字面清单和存在性检查，路径改成 `Resources/<name>/...`
-3. `DRY_RUN=1 .github/scripts/remove-unused-patches.sh` 无误报
-4. 新旧 bottle 的 HAP 逐文件比对 sha256；内容无变化则不加 `revision`
