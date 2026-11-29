@@ -28,7 +28,7 @@ if ! ag "$API/releases/tags/$TAG" >/dev/null; then
   # for new bottle tags. Do not fail on the HTTP status here: parse the body
   # and accept only the response that actually names the requested tag. Any
   # other body or transport error aborts.
-  CREATE_RESP=$(curl -sS -m 30 --retry 3 --retry-delay 5 --retry-connrefused \
+  CREATE_RESP=$(curl -q -sS -m 30 --retry 3 --retry-delay 5 --retry-connrefused \
     -H "Authorization: Bearer $ATOMGIT_TOKEN" -X POST -H "Content-Type: application/json" \
     -d "$(jq -n --arg tag "$TAG" --arg name "Harmonybrew bottle" --arg body "$BODY" \
           '{tag_name: $tag, name: $name, target_commitish: "main", body: $body}')" \
