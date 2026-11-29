@@ -220,13 +220,21 @@ for line in "${CANDIDATES[@]}"; do
       ;;
   esac
 
-  # The app copies the signed sidecar from the matching CLI bottle.
-  if [[ "$FORMULA" == genoffice-desktop ]] && ! docker exec "$CONTAINER" grep -Fxq \
-    "  url \"https://github.com/genspark-ai/genoffice/archive/refs/tags/v$LATEST.tar.gz\"" \
-    "$TAP_IN_CONTAINER/Formula/g/genoffice.rb"; then
-    echo "- ⏭️ $FORMULA $LATEST: waiting for the matching genoffice formula" >> "$GITHUB_STEP_SUMMARY"
-    continue
-  fi
+  # An app that depends on a CLI built from the same upstream tarball copies
+  # from the matching CLI bottle: wait until the CLI formula is at this
+  # version, or the app's build fails on every run until it is.
+  FORMULA_PATH=$(docker exec "$CONTAINER" bash -lc \
+    "ls \"$TAP_IN_CONTAINER\"/Formula/*/\"$FORMULA\".rb 2>/dev/null | head -1")
+  FORMULA_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$FORMULA_PATH" | cut -d'"' -f2 || true)
+  for CLI in $(docker exec "$CONTAINER" grep -oE '^  depends_on "[^"/]+"' "$FORMULA_PATH" | cut -d'"' -f2); do
+    CLI_PATH="$TAP_IN_CONTAINER/Formula/${CLI:0:1}/$CLI.rb"
+    CLI_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$CLI_PATH" 2>/dev/null | cut -d'"' -f2 || true)
+    if [ -n "$CLI_URL" ] && [ "$CLI_URL" = "$FORMULA_URL" ] && \
+      [ "$(cbrew "info --json=v2 $TAP/$CLI" | jq -r '.formulae[0].versions.stable')" != "$LATEST" ]; then
+      echo "- ⏭️ $FORMULA $LATEST: waiting for the matching $CLI formula" >> "$GITHUB_STEP_SUMMARY"
+      continue 2
+    fi
+  done
 
   # Git-revision formulae (stable url is a .git URL with a `revision:` pin,
   # bun.rb pattern) can't use bump-formula-pr: its version comparison
@@ -469,30 +477,28 @@ for line in "${CANDIDATES[@]}"; do
     continue
   fi
 
-  if [[ "$FORMULA" == deepseek-harness-desktop ]]; then
-    # brew test requires the shell package version to match the formula.
-    # bump-formula-pr pushes by URL, so origin's remote-tracking ref may not
-    # exist; take the lease expectation from the branch actually on GitHub.
-    # Shell sources moved from Patches/ to Resources/; accept either layout
-    # until every app formula has migrated.
-    # The path is evaluated inside the container (after the branch checkout).
-    PACKAGE_JSON="$TAP_IN_CONTAINER/Resources/$FORMULA/app/package.json"
-    LEGACY_PACKAGE_JSON="$TAP_IN_CONTAINER/Patches/$FORMULA/app/package.json"
+  # brew test requires the VERSION_PINS files to carry the formula's version.
+  # bump-formula-pr pushes by URL, so origin's remote-tracking ref may not
+  # exist; take the lease expectation from the branch actually on GitHub.
+  if docker exec "$CONTAINER" grep -q 'VERSION_PINS = %w' "$FORMULA_PATH"; then
     if ! docker exec "$CONTAINER" bash -lc "
       set -euo pipefail
       cd \"$TAP_IN_CONTAINER\"
       git checkout -q \"$BRANCH\"
-      PKG=\"$PACKAGE_JSON\"
-      [ -f \"\$PKG\" ] || PKG=\"$LEGACY_PACKAGE_JSON\"
-      python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d[\"version\"]=sys.argv[2]; t=p+\".tmp\"; open(t,\"w\").write(json.dumps(d,indent=2)+\"\\n\"); os.replace(t,p); assert json.load(open(p))[\"version\"] == sys.argv[2]' \"\$PKG\" \"$LATEST\"
-      git add \"\$PKG\"
+      BLOCK=\$(tr \"\\n\" \" \" < \"$FORMULA_PATH\" | grep -o \"VERSION_PINS = %w\\[.*\\]\\.freeze\")
+      PINS=\${BLOCK#VERSION_PINS = %w[}; PINS=\${PINS%].freeze}
+      [ -n \"\$PINS\" ] || { echo \"VERSION_PINS is empty or unparsable\" >&2; exit 1; }
+      for PKG in \$PINS; do
+        python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d[\"version\"]=sys.argv[2]; t=p+\".tmp\"; open(t,\"w\").write(json.dumps(d,indent=2)+\"\\n\"); os.replace(t,p); assert json.load(open(p))[\"version\"] == sys.argv[2]' \"\$PKG\" \"$LATEST\"
+        git add \"\$PKG\"
+      done
       git commit --amend --no-edit
       REMOTE_SHA=\$(git ls-remote origin \"refs/heads/$BRANCH\" | cut -f1)
       [[ \"\$REMOTE_SHA\" =~ ^[0-9a-f]{40}\$ ]]
       git push --force-with-lease=\"refs/heads/$BRANCH:\$REMOTE_SHA\" origin \"$BRANCH\"
     "; then
-      echo "::error::$FORMULA: failed to synchronize the shell package version"
-      echo "- ❌ $FORMULA $LATEST: shell version sync failed" >> "$GITHUB_STEP_SUMMARY"
+      echo "::error::$FORMULA: failed to synchronize the version pins"
+      echo "- ❌ $FORMULA $LATEST: version pin sync failed" >> "$GITHUB_STEP_SUMMARY"
       continue
     fi
   fi
