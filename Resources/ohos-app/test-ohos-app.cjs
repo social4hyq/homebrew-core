@@ -398,7 +398,7 @@ test("install: merges personalized files through the module overlay assembler", 
     const r=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
     const dir=path.join(r.output_tree,"resources/resfile/resources/app");
     fs.mkdirSync(dir,{recursive:true});
-    fs.writeFileSync(path.join(dir,"host-config.json"),JSON.stringify({home:r.host.home,prefix:r.host.prefix}));
+    fs.writeFileSync(path.join(dir,"host-config.json"),JSON.stringify({home:r.host.home,prefix:r.host.prefix,variant:r.variant}));
   `);
 
   const signedInput = path.join(tmp, "overlay-personalized.hap");
@@ -410,6 +410,7 @@ test("install: merges personalized files through the module overlay assembler", 
     { encoding: "utf8" }).stdout);
   assert.equal(host.home, "/test/home");
   assert.equal(typeof host.prefix, "string");
+  assert.equal(host.variant, "acl");
 });
 
 test("install: personalizes the basic variant without a module overlay", () => {
