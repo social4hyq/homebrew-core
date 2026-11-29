@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>Obsidian</title>
+<style>
+  body { margin: 36px; font: 16px system-ui; color: #29231e; background: #faf4eb; }
+  button { padding: 8px 12px; font: inherit; }
+  output { display: block; margin-top: 16px; overflow-wrap: anywhere; }
+</style>
+<h1>导入 Obsidian</h1>
+<p>选择官方 <code>.asar.gz</code> 安装包 <strong id="version"></strong>。导入完成后，重新打开应用即可进入 Obsidian。</p>
+<button id="choose">选择安装包</button>
+<button id="download">官方下载</button>
+<button id="retry" hidden>退出并重试</button>
+<output id="status" aria-live="polite"></output>
+<script src="import-renderer.js"></script>
+</html>
