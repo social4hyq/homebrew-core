@@ -10,7 +10,7 @@ const path = require('node:path');
 const Module = require('node:module');
 const { app } = require('electron');
 
-const vendor = path.join(__dirname, 'vendor.asar');
+const vendor = path.join(process.resourcesPath, 'vendor.asar');
 
 // node-pty's glibc addon cannot load under the app sandbox. Replace the module
 // with a minimal stub so Bruno's main process initialises; terminal features
