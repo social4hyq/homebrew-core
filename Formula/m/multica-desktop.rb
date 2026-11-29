@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.13.0.tar.gz"
   sha256 "8a2e69492f1640b33213105cb3aa0d7e633d77993cdf15d7d847cd54d8859817"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -116,6 +116,13 @@ class MulticaDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                            '"bundleName": "com.social4hyq.multica"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
+                                           "\"versionCode\": #{version_code}"
+    inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
+                                           "\"versionName\": \"#{version}\""
     inreplace shell/"electron/src/main/resources/base/profile/shortcuts_config.json",
               '"bundleName": "com.huawei.ohos_electron"',
               '"bundleName": "com.social4hyq.multica"'
@@ -243,6 +250,10 @@ class MulticaDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"multica-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "multica-desktop: HAP versionName does not match formula"
+    end
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/multica-desktop",
@@ -252,9 +263,9 @@ class MulticaDesktop < Formula
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.multica",
-        "version_name" => version.to_s,
-        "version_code" => 1,
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
@@ -331,6 +342,10 @@ class MulticaDesktop < Formula
     # The vendor bundle name is shared; installing under it would displace
     # another app.
     assert_equal "com.social4hyq.multica", profile.fetch("app").fetch("bundleName")
+    assert_equal version.to_s, profile.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "social4hyq", profile.fetch("app").fetch("vendor")
     # ArkTS records embed the bundle name: the compiled payload and the
     # manifest must match.
