@@ -30,6 +30,9 @@ const hc = path.join(prefix, "opt", "herdr-core", "bin", "hc");
 const bridge = path.join(prefix, "opt", "herdr-desktop", "libexec", "herdr-bridge.py");
 const configDir = path.join(home, ".config", "herdr-app");
 const configPath = path.join(configDir, "bridge.conf");
+const harborBin = path.join(prefix, "bin", "harbor");
+const serviceWrapper = path.join(prefix, "opt", "herdr-desktop", "libexec", "herdr-bridge-service");
+const sharedDir = "/data/storage/el2/base/cache/herdr-app-harbor";
 
 function readConfig() {
   try {
@@ -113,6 +116,46 @@ function bridgeHealthy(config, tmpdir) {
   return result.status === 0;
 }
 
+function ensureSharedDirs() {
+  // Harbor runs as its own uid; give it a socket directory it can reach. The
+  // dedicated session keeps the app's core separate from a terminal's default
+  // `hc` core, so both can coexist.
+  for (const [dir, mode] of [["/data/storage/el2/base", 0o711],
+                             ["/data/storage/el2/base/cache", 0o711],
+                             [sharedDir, 0o777]]) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.chmodSync(dir, mode);
+    } catch {}
+  }
+}
+
+function stopDirectBridges() {
+  const ps = spawnSync("ps", ["-ef"], { encoding: "utf8" });
+  for (const line of (ps.stdout || "").split("\n")) {
+    if (!line.includes("herdr-bridge.py")) continue;
+    const pid = Number(line.trim().split(/\s+/)[1]);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+    try { process.kill(pid, "SIGTERM"); } catch {}
+  }
+}
+
+function startHarborBridge() {
+  if (!fs.existsSync(serviceWrapper) || !fs.existsSync(harborBin)) return false;
+  ensureSharedDirs();
+  stopDirectBridges();
+  for (const args of [["discover"], ["reload"], ["stop", "herdr-desktop"]]) {
+    try { spawnSync(harborBin, args, { stdio: "ignore", timeout: 30000 }); } catch {}
+  }
+  try {
+    const started = spawnSync(harborBin, ["start", "herdr-desktop"], { encoding: "utf8", timeout: 30000 });
+    if (started.status !== 0) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function startBridge(tmpdir) {
   const child = spawn(python, [bridge, "--config", configPath], {
     detached: true,
@@ -137,9 +180,25 @@ function sleep(ms) {
     writeConfig(config);
   }
 
-  if (!bridgeHealthy(config, tmpdir)) {
+  // Keep the Harbor unit current even when an older bridge is already running;
+  // it is what starts the bridge at the next login.
+  if (fs.existsSync(serviceWrapper) && fs.existsSync(harborBin)) {
+    ensureSharedDirs();
+    // The formula's `service do` already wrote the unit into the keg; make
+    // Harbor pick it up after an upgrade.
+    spawnSync(harborBin, ["reload"], { stdio: "ignore", timeout: 30000 });
+  }
+
+  let healthy = bridgeHealthy(config, tmpdir);
+  if (!healthy && startHarborBridge()) {
+    for (let attempt = 0; attempt < 50 && !healthy; attempt += 1) {
+      sleep(100);
+      healthy = bridgeHealthy(config, tmpdir);
+    }
+  }
+  if (!healthy) {
+    // Harbor is not running or could not start the unit: use the direct bridge.
     startBridge(tmpdir);
-    let healthy = false;
     for (let attempt = 0; attempt < 50 && !healthy; attempt += 1) {
       sleep(100);
       healthy = bridgeHealthy(config, tmpdir);

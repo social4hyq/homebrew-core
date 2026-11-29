@@ -4,7 +4,7 @@ class HerdrDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 10
+  revision 11
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -109,7 +109,17 @@ class HerdrDesktop < Formula
     Resources/herdr-desktop/personalize/prepare.cjs
     Resources/herdr-desktop/scripts/herdr-bridge
     Resources/herdr-desktop/scripts/herdr-bridge.py
+    Resources/herdr-desktop/scripts/herdr-bridge-service
   ].freeze
+
+  service do
+    run [opt_libexec/"herdr-bridge-service"]
+    keep_alive true
+    working_dir var
+    log_path var/"log/herdr-bridge.log"
+    error_log_path var/"log/herdr-bridge.log"
+    environment_variables HOMEBREW_PREFIX: HOMEBREW_PREFIX
+  end
 
   # zig and ohpm fetch packages over the network; retry on transient 5xx.
   def retrying(attempts = 3)
@@ -198,7 +208,14 @@ class HerdrDesktop < Formula
                     "herdr-desktop-unsigned.hap"
     cp res/"scripts/herdr-bridge.py", libexec/"herdr-bridge.py"
     cp res/"scripts/herdr-bridge", libexec/"herdr-bridge"
-    chmod 0755, [libexec/"herdr-bridge.py", libexec/"herdr-bridge"]
+    cp res/"scripts/herdr-bridge-service", libexec/"herdr-bridge-service.sh"
+    chmod 0755, [libexec/"herdr-bridge.py", libexec/"herdr-bridge",
+                 libexec/"herdr-bridge-service.sh"]
+    (var/"log").mkpath
+    (libexec/"herdr-bridge-service").write_env_script libexec/"herdr-bridge-service.sh",
+      HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
+      HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
+      HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
     (bin/"herdr-bridge").write_env_script libexec/"herdr-bridge",
       HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
       HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
@@ -244,8 +261,9 @@ class HerdrDesktop < Formula
 
   def caveats
     <<~EOS
-      The host bridge is started during install. After a reboot run
-      `herdr-bridge start` before opening Herdr (or reinstall this formula).
+      The host bridge is managed by Harbor (unit `herdr-bridge`) and starts
+      with it at login. If Harbor is not running, run `herdr-bridge start`
+      before opening Herdr.
     EOS
   end
 
@@ -267,6 +285,9 @@ class HerdrDesktop < Formula
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
     assert_path_exists bin/"herdr-bridge"
     assert_path_exists libexec/"herdr-bridge.py"
+    assert_path_exists libexec/"herdr-bridge-service"
+    assert_path_exists libexec/"herdr-bridge-service.sh"
+    assert_path_exists prefix/"sh.brew.herdr-desktop.service"
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")

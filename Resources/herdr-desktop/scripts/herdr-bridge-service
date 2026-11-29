@@ -1,0 +1,20 @@
+#!/bin/sh
+# Harbor service entry: start a dedicated herdr-core and the HAP bridge.
+set -eu
+if [ -z "${HOMEBREW_PREFIX:-}" ]; then
+  script=${HERDR_BRIDGE_SCRIPT:?missing HERDR_BRIDGE_SCRIPT}
+  HOMEBREW_PREFIX=$(dirname "$(dirname "$(dirname "$(dirname "$script")")")")
+fi
+HOME=$(dirname "$HOMEBREW_PREFIX")
+: "${HOME:?HOME is required}"
+export HOME
+: "${HERDR_BRIDGE_PYTHON:?missing HERDR_BRIDGE_PYTHON}"
+: "${HERDR_BRIDGE_SCRIPT:?missing HERDR_BRIDGE_SCRIPT}"
+: "${HERDR_BRIDGE_HC:?missing HERDR_BRIDGE_HC}"
+export HC_BIN="$HERDR_BRIDGE_HC"
+export TMPDIR=/data/storage/el2/base/cache/herdr-app-harbor
+export HC_SESSION=herdr-app
+mkdir -p "$TMPDIR" 2>/dev/null || true
+"$HC_BIN" server start >/dev/null 2>&1 || true
+exec "$HERDR_BRIDGE_PYTHON" "$HERDR_BRIDGE_SCRIPT" \
+  --config "$HOME/.config/herdr-app/bridge.conf"
