@@ -6,15 +6,15 @@ class AntigravityDesktop < Formula
   version "2.34.0"
   sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 18
+  revision 19
 
   livecheck do
     skip "The import manifest pins the supported Antigravity package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6e08c5172a5a60eb9e603761a245c1be62c63cbb6e6db749fc830da8a01fc519"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "af60c6c2316d65e2c0d01e55ae4cf8ff55a7b57945da7ff45da82ad4bdefb48e"
   end
 
   depends_on "ohos-hap-clt" => :build
