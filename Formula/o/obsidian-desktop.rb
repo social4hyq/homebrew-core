@@ -1,21 +1,15 @@
 class ObsidianDesktop < Formula
   desc "Notes desktop for HarmonyOS PC running the official Obsidian package"
   homepage "https://obsidian.md"
-  url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
-  sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
-  # The url is the vendor asar, so version and autobump follow Obsidian; the
-  # host payload in Resources/obsidian-desktop is version-independent and the
-  # asar is not bundled in the HAP.
+  url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip",
+      using: :nounzip
+  version "1.15.1"
+  sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
   license :cannot_represent
-  revision 18
+  revision 19
 
-  # desktop-releases.json carries the latest desktop version, asar URL and
-  # sha256.
   livecheck do
-    url "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/desktop-releases.json"
-    strategy :json do |json|
-      json["latestVersion"]
-    end
+    skip "The import manifest pins the supported Obsidian package"
   end
 
   bottle do
@@ -32,7 +26,11 @@ class ObsidianDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/obsidian-desktop/README.md
     Resources/obsidian-desktop/app/bootstrap.cjs
+    Resources/obsidian-desktop/app/import-preload.cjs
+    Resources/obsidian-desktop/app/import-renderer.js
+    Resources/obsidian-desktop/app/import.html
     Resources/obsidian-desktop/app/node_modules/@electron/remote/LICENSE
     Resources/obsidian-desktop/app/node_modules/@electron/remote/README.md
     Resources/obsidian-desktop/app/node_modules/@electron/remote/dist/src/common/get-electron-binding.d.ts
@@ -62,16 +60,12 @@ class ObsidianDesktop < Formula
     Resources/obsidian-desktop/app/node_modules/@electron/remote/renderer/index.d.ts
     Resources/obsidian-desktop/app/node_modules/@electron/remote/renderer/index.js
     Resources/obsidian-desktop/app/package.json
+    Resources/obsidian-desktop/app/shell.cjs
+    Resources/obsidian-desktop/app/vendor.json
     Resources/obsidian-desktop/assets/icon.png
     Resources/obsidian-desktop/assets/icon32.png
   ].freeze
 
-  resource "electron-ohos" do
-    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
-    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
-  end
-
-  # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
@@ -82,8 +76,7 @@ class ObsidianDesktop < Formula
     res = tap_root/"Resources/obsidian-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
-    resource("electron-ohos").fetch
-    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
+    system "unzip", "-o", cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
 
@@ -92,8 +85,10 @@ class ObsidianDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    cp res/"app/bootstrap.cjs", app/"bootstrap.cjs"
-    cp res/"app/package.json", app/"package.json"
+    app_files = %w[bootstrap.cjs import-preload.cjs import-renderer.js import.html package.json shell.cjs vendor.json]
+    app_files.each do |name|
+      cp res/"app"/name, app/name
+    end
     cp_r res/"app/node_modules", app/"node_modules"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
@@ -298,6 +293,8 @@ class ObsidianDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
     assert_match "resources/resfile/resources/app/bootstrap.cjs", listing
+    assert_match "resources/resfile/resources/app/import.html", listing
+    refute_match(%r{\.asar(?:\s|/)|\.asar\.gz\s}, listing)
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
     assert_match "com.social4hyq.obsidiandesktop", shell_output("unzip -p #{hap} module.json")

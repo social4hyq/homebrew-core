@@ -341,7 +341,8 @@ app.on('quit', () => {
 });
 
 const updateEvents = new EventEmitter();
-const asarPath = path.join(__dirname, 'obsidian.asar');
+const pin = require('./vendor.json');
+const asarPath = path.join(app.getPath('userData'), 'desktop-components', `${pin.sha256}.asar`);
 
 // Desktop self-update is the package manager's job here. Keep the UI calm by
 // reporting our own version as the newest one and closing the check window.
