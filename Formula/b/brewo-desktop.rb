@@ -18,6 +18,7 @@ class BrewoDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
+  depends_on "unzip" => :build
   depends_on "zip" => :build
   depends_on "harbor-desktop"
   depends_on "python@3.15"
