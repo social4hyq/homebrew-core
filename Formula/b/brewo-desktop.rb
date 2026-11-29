@@ -1,8 +1,8 @@
 class BrewoDesktop < Formula
   desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
-  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.7.tar.gz"
-  sha256 "3d2f472940859259994053b5c24584749b8de81ec5d69c3840cb172f2e9219c1"
+  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.8.tar.gz"
+  sha256 "f329cc03008d4f496dc76e83989fe1766279c18985a7a586aecc5235e9dc81f1"
   license "AGPL-3.0-only"
 
   livecheck do
@@ -11,8 +11,8 @@ class BrewoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.7-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0f9cbb8731ab0b8d01bc1eb64d61c601bd29b669aa4a3edb71e57c5dc81cb903"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.8-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6b558dfe758c49f2dd2c8d086c3f7787967725384d92f0155b05d24a7ae8121b"
   end
 
   depends_on "node" => :build
@@ -74,6 +74,7 @@ class BrewoDesktop < Formula
 
     libexec.install hap => "brewo-desktop-unsigned.hap"
     libexec.install "scripts/brewo-host.py"
+    bin.install "scripts/brewo-host-up"
     (bin/"brewo-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
                                         [opt_libexec/"brewo-host.py"], {}
 
@@ -116,11 +117,12 @@ class BrewoDesktop < Formula
   end
 
   test do
-    # Only the HAP, descriptor and the host bridge are delivered.
+    # Only the HAP, descriptor, host bridge and its launcher are delivered.
     refute_path_exists bin/"brewo-app"
 
     # brewo-host is the delivered host bridge, not the removed installer CLI.
     assert_match "--register-harbor", shell_output("#{bin}/brewo-host --help")
+    assert_path_exists bin/"brewo-host-up"
 
     # Descriptor schema, id and digest must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
