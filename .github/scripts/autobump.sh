@@ -489,7 +489,7 @@ for line in "${CANDIDATES[@]}"; do
       PINS=\${BLOCK#VERSION_PINS = %w[}; PINS=\${PINS%].freeze}
       [ -n \"\$PINS\" ] || { echo \"VERSION_PINS is empty or unparsable\" >&2; exit 1; }
       for PKG in \$PINS; do
-        python3 -c 'import json,os,sys; p=sys.argv[1]; d=json.load(open(p)); d[\"version\"]=sys.argv[2]; t=p+\".tmp\"; open(t,\"w\").write(json.dumps(d,indent=2)+\"\\n\"); os.replace(t,p); assert json.load(open(p))[\"version\"] == sys.argv[2]' \"\$PKG\" \"$LATEST\"
+        python3 .github/scripts/sync-version-pin.py \"${FORMULA_PATH}\" \"\$PKG\"
         git add \"\$PKG\"
       done
       git commit --amend --no-edit

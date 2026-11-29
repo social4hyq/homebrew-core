@@ -5,7 +5,8 @@ Warn-only unless --strict is given. Hard checks live in check-hap-formulae.py.
 
   1. The stable url is the upstream app, not the electron-ohos release zip.
   2. Every `resource "command-line-tools"` matches the ohos-hap-clt formula.
-  3. Files listed in a formula's `VERSION_PINS = %w[...]` carry its version.
+  3. Files listed in a formula's `VERSION_PINS = %w[...]` carry its version, and a
+     pinned `url`/`sha256` match the formula's own.
 """
 import argparse
 import json
@@ -16,6 +17,7 @@ import sys
 ELECTRON_URL = re.compile(r"/CPF-Electron/Electron/releases/download/")
 STABLE_URL = re.compile(r'^  url "([^"]+?)"', re.M)
 EXPLICIT_VERSION = re.compile(r'^  version "([^"]+)"', re.M)
+STABLE_SHA256 = re.compile(r'^  sha256 "([0-9a-f]{64})"', re.M)
 CLT_BLOCK = re.compile(r'resource "command-line-tools" do\s*(.*?)\n\s*end', re.S)
 CLT_URL = re.compile(r'url "([^"]+)"')
 CLT_SHA = re.compile(r'sha256 "([0-9a-f]{64})"')
@@ -52,8 +54,15 @@ def formula_version(text):
     m = STABLE_URL.search(text)
     if not m:
         return None
-    m = re.search(r"/refs/tags/(?:dsh-)?v([0-9][^/]*)\.tar\.gz", m.group(1))
-    return m.group(1).removesuffix("_snow-shot") if m else None
+    url = m.group(1)
+    m = re.search(r"/refs/tags/(?:dsh-)?v([0-9][^/]*)\.tar\.gz", url)
+    if m:
+        return m.group(1).removesuffix("_snow-shot")
+    # releases/download/v<ver>/<file>-<ver><suffix>: the file name must carry the tag's version.
+    m = re.search(r"/releases/download/v([0-9][0-9.]*)/[^\s\"]*?[-_.]([0-9][0-9.]*[0-9])", url)
+    if m and m.group(1) == m.group(2):
+        return m.group(1)
+    return None
 
 
 def check_version_source(name, rel, text):
@@ -93,9 +102,15 @@ def check_version_pins(name, rel, text, root):
         with open(full, encoding="utf-8") as fh:
             data = json.load(fh)
         entries = data if isinstance(data, list) else [data]
-        found = [entry.get("version") for entry in entries if isinstance(entry, dict)]
+        entries = [entry for entry in entries if isinstance(entry, dict)]
+        found = [entry.get("version") for entry in entries]
         if not found or found != [version] * len(found):
             report(rel, f"{path} carries version {found} but the formula is {version}")
+        for field, pattern in (("url", STABLE_URL), ("sha256", STABLE_SHA256)):
+            want = pattern.search(text)
+            pinned = [entry.get(field) for entry in entries if field in entry]
+            if want and pinned and pinned != [want.group(1)] * len(pinned):
+                report(rel, f"{path} {field} does not match the formula")
 
 
 
