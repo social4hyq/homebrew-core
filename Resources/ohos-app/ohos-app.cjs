@@ -381,9 +381,6 @@ function cmdInstall(o) {
       fail("ERR_INVALID_REQUEST", `variant module_overlay sha256 mismatch: ${variant}`);
     }
   }
-  if (doc.personalization && !doc.assembly?.plugin && !moduleOverlay) {
-    fail("ERR_INVALID_REQUEST", "personalization requires an assembly plugin or a module overlay");
-  }
   const stage = path.join(dir, `.ohos-app-stage-${process.pid}-${crypto.randomBytes(6).toString("hex")}`);
   fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
   process.on("exit", () => { try { fs.rmSync(stage, { recursive: true, force: true }); } catch {} });
@@ -408,7 +405,7 @@ function cmdInstall(o) {
   // uses the bundled typed assembler. Only verified paths and selected variant
   // data cross the process boundary.
   let toSign = unsigned;
-  if (doc.assembly?.plugin || moduleOverlay) {
+  if (doc.assembly?.plugin || moduleOverlay || personalizedTree) {
     const req = {
       protocol_version: 1,
       unsigned_hap: unsigned,

@@ -412,6 +412,31 @@ test("install: merges personalized files through the module overlay assembler", 
   assert.equal(typeof host.prefix, "string");
 });
 
+test("install: personalizes the basic variant without a module overlay", () => {
+  const app = makeApp("basic-personalize-desktop", {
+    personalization: { protocol: 1, plugin: "personalizer.cjs" },
+    variants: { default: "basic", definitions: { basic: {} } },
+  });
+  fs.writeFileSync(path.join(app.dir, "personalizer.cjs"), `
+    const fs=require("node:fs"),path=require("node:path");
+    const r=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
+    const dir=path.join(r.output_tree,"resources/resfile/resources/app");
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,"host.json"),JSON.stringify({home:r.host.home}));
+  `);
+
+  const signedInput = path.join(tmp, "basic-personalized.hap");
+  const res = run(["install", "basic-personalize-desktop", "--method", "hdc"], {
+    ...env, FAKE_SIGN_INPUT_COPY: signedInput, HOME: "/test/home",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host.json"],
+    { encoding: "utf8" }).stdout);
+  assert.equal(host.home, "/test/home");
+  const module = JSON.parse(spawnSync("unzip", ["-p", signedInput, "module.json"], { encoding: "utf8" }).stdout);
+  assert.deepEqual(module.module.requestPermissions, []);
+});
+
 test("install: personalizes and assembles the selected variant before signing", () => {
   const personalizedLog = path.join(tmp, "personalizer.json");
   const assemblyLog = path.join(tmp, "assembler.json");
