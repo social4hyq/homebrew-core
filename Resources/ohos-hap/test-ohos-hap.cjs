@@ -269,5 +269,116 @@ test("auth: rejects unsupported subcommand", () => {
   assert.match(res.stderr, /ERR_INVALID_REQUEST/);
 });
 
+// ---- acl-covers: reads p7b allowed-acls + HAP requestPermissions, judged by
+// ---- the SDK's authoritative PermissionDefinitions availableLevel ----
+// Minimal STORE-mode zip with a single module.json entry — no external zip
+// binary (CI containers are not guaranteed to ship one). Mirrors the inline
+// zip used by the inspect test above.
+function crc32(buf) {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (~c) >>> 0;
+}
+function makeInlineZip(entryName, content) {
+  const name = Buffer.from(entryName);
+  const data = Buffer.from(content);
+  const crc = crc32(data);
+  const local = Buffer.alloc(30 + name.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4); local.writeUInt16LE(0, 6); local.writeUInt16LE(0, 8);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+  local.writeUInt16LE(name.length, 26); local.writeUInt16LE(0, 28);
+  name.copy(local, 30);
+  const central = Buffer.alloc(46 + name.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24);
+  central.writeUInt16LE(name.length, 28); name.copy(central, 46);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length, 12); eocd.writeUInt32LE(local.length + data.length, 16);
+  return Buffer.concat([local, data, central, eocd]);
+}
+function makeAclHap(name, perms) {
+  const module = {
+    app: { bundleName: "com.example.app", versionName: "1.0", versionCode: 1 },
+    module: { name: "entry", requestPermissions: perms.map((p) => ({ name: p })) },
+  };
+  const hap = path.join(tmp, `acl-${name}.hap`);
+  fs.writeFileSync(hap, makeInlineZip("module.json", JSON.stringify(module)));
+  return hap;
+}
+function makeAclProfile(name, allowed) {
+  const p7b = path.join(tmp, `acl-${name}.p7b`);
+  fs.writeFileSync(p7b, JSON.stringify({ acls: { "allowed-acls": allowed } }));
+  writeProfiles({ profiles: { [name]: {
+    kind: "external-material", keystore_path: store, certificate_path: cert, p7b_path: p7b,
+    key_alias: "k", sign_alg: "SHA256withECDSA",
+    store_password_ref: "env:TEST_STORE_PWD", key_password_ref: "env:TEST_KEY_PWD",
+  } } });
+}
+const aclToolchain = path.join(tmp, "acl-toolchain");
+const aclDefsDir = path.join(aclToolchain, "sdk/default/openharmony/toolchains/lib");
+fs.mkdirSync(aclDefsDir, { recursive: true });
+fs.writeFileSync(path.join(aclDefsDir, "PermissionDefinitions.json"), JSON.stringify({
+  definePermissions: [
+    { name: "ohos.permission.INTERNET", availableLevel: "normal", grantMode: "system_grant" },
+    { name: "ohos.permission.GET_NETWORK_INFO", availableLevel: "normal", grantMode: "system_grant" },
+    { name: "ohos.permission.CUSTOM_SANDBOX", availableLevel: "system_basic", grantMode: "system_grant" },
+    { name: "ohos.permission.READ_WRITE_USER_FILE", availableLevel: "system_basic", grantMode: "system_grant" },
+    { name: "ohos.permission.READ_PASTEBOARD", availableLevel: "system_basic", grantMode: "user_grant" },
+  ],
+}));
+const aclEnv = { COMMAND_LINE_TOOL_PATH: aclToolchain };
+const NORMAL = "ohos.permission.INTERNET";
+const ACL1 = "ohos.permission.CUSTOM_SANDBOX";
+const ACL2 = "ohos.permission.READ_WRITE_USER_FILE";
+
+test("profile acl-covers: normal-only HAP covers even with empty allowed-acls", () => {
+  makeAclProfile("aclp1", []);
+  const hap = makeAclHap("normal", [NORMAL]);
+  const res = run(["profile", "acl-covers", "aclp1", "--hap", hap], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, true);
+  assert.deepEqual(doc.acl_required, []);
+  assert.deepEqual(doc.missing_acls, []);
+});
+
+test("profile acl-covers: reports missing ACL when p7b does not allow it", () => {
+  makeAclProfile("aclp2", []);
+  const hap = makeAclHap("acl", [NORMAL, ACL1, ACL2]);
+  const res = run(["profile", "acl-covers", "aclp2", "--hap", hap], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, false);
+  assert.deepEqual(doc.acl_required, [ACL1, ACL2]);
+  assert.deepEqual(doc.missing_acls, [ACL1, ACL2]);
+});
+
+test("profile acl-covers: covers true when all required ACLs are allowed", () => {
+  makeAclProfile("aclp3", [ACL1, ACL2]);
+  const hap = makeAclHap("aclok", [NORMAL, ACL1, ACL2]);
+  const res = run(["profile", "acl-covers", "aclp3", "--hap", hap], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, true);
+  assert.deepEqual(doc.missing_acls, []);
+});
+
+test("profile acl-covers: partial allow lists only the missing ACL", () => {
+  makeAclProfile("aclp4", [ACL1]);
+  const hap = makeAclHap("partial", [ACL1, ACL2]);
+  const res = run(["profile", "acl-covers", "aclp4", "--hap", hap], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, false);
+  assert.deepEqual(doc.missing_acls, [ACL2]);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -31,6 +31,7 @@ function usage() {
   ohos-hap verify --hap FILE
   ohos-hap doctor
   ohos-hap profile list|show|add|remove|refresh
+  ohos-hap profile acl-covers <name> --hap FILE
   ohos-hap auth login|logout|status
 \n`);
 }
@@ -241,6 +242,73 @@ function writeProfiles(doc) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
 }
 
+// Resolve the provisioning profile (p7b) path for a logical profile. Shared by
+// sign and acl-covers so both read the same material the signer will actually use.
+function profileMaterialPath(profile) {
+  if (profile.kind === "external-material") {
+    const p = path.resolve(profile.p7b_path);
+    checkFiles(profile, ["p7b_path"]);
+    return p;
+  }
+  if (profile.kind === "vendor-debug") return resolveVendorMaterial(profile).profile;
+  fail("ERR_INVALID_REQUEST", `unsupported SigningProfile.kind: ${profile.kind}`);
+}
+
+// ACL-level permissions are those whose availableLevel is system_basic or
+// system_core in the SDK's authoritative PermissionDefinitions.json. The
+// installer only grants these when the signing profile's p7b lists them in
+// acls.allowed-acls, so a profile generated against a base HAP cannot install
+// an ACL variant (the device rejects with grant request permissions failed).
+function aclPermissionLevels() {
+  const toolchain = process.env.COMMAND_LINE_TOOL_PATH;
+  if (!toolchain) fail("ERR_BACKEND_UNAVAILABLE", "COMMAND_LINE_TOOL_PATH is not set");
+  const candidates = [
+    path.join(toolchain, "sdk/default/openharmony/toolchains/lib/PermissionDefinitions.json"),
+    path.join(toolchain, "sdk/default/openharmony/toolchains/lib/permissionDefinitions.json"),
+  ];
+  const file = candidates.find((f) => fs.existsSync(f));
+  if (!file) fail("ERR_BACKEND_UNAVAILABLE", "PermissionDefinitions.json not found in staged SDK");
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (e) { fail("ERR_INVALID_REQUEST", `cannot parse PermissionDefinitions.json: ${e.message}`); }
+  const levels = {};
+  for (const p of doc.definePermissions || []) {
+    if (p && typeof p.name === "string") levels[p.name] = p.availableLevel || "normal";
+  }
+  return levels;
+}
+
+function cmdProfileAclCovers(o) {
+  const name = o._[2];
+  if (!name) fail("ERR_INVALID_REQUEST", "profile acl-covers needs <name>");
+  if (!o.hap) fail("ERR_INVALID_REQUEST", "profile acl-covers needs --hap FILE");
+  if (!fs.existsSync(o.hap)) fail("ERR_INVALID_REQUEST", `file not found: ${o.hap}`);
+
+  const profile = loadProfile(name);
+  const p7bPath = profileMaterialPath(profile);
+  let allowed = [];
+  try {
+    const raw = fs.readFileSync(p7bPath, "utf8");
+    const m = /"allowed-acls"\s*:\s*\[([^\]]*)\]/.exec(raw);
+    if (m) allowed = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read profile p7b: ${e.message}`); }
+
+  let moduleJson;
+  try {
+    const { execFileSync } = require("node:child_process");
+    moduleJson = JSON.parse(execFileSync("unzip", ["-p", o.hap, "module.json"], { encoding: "utf8" }));
+  } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read module.json from HAP: ${e.message}`); }
+
+  const levels = aclPermissionLevels();
+  const requested = (moduleJson.module?.requestPermissions || []).map((p) => p.name).filter(Boolean);
+  const aclRequired = requested.filter((n) => (levels[n] || "normal") !== "normal");
+  const allowedSet = new Set(allowed);
+  const missing = aclRequired.filter((n) => !allowedSet.has(n));
+  out({ protocol_version: 1, profile: name, requested_permissions: requested,
+    acl_required: aclRequired, allowed_acls: allowed, missing_acls: missing,
+    covers: missing.length === 0 });
+}
+
 function cmdProfile(o) {
   const sub = o._[1];
   if (!sub) fail("ERR_INVALID_REQUEST", "profile needs a subcommand");
@@ -250,6 +318,7 @@ function cmdProfile(o) {
     else out(doc.profiles || {});
     return;
   }
+  if (sub === "acl-covers") return cmdProfileAclCovers(o);
   if (sub === "add") {
     const name = o._[2];
     if (!name) fail("ERR_INVALID_REQUEST", "profile add needs <name>");
