@@ -4,6 +4,7 @@ class Magpie < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5145.tar.gz"
   sha256 "995b41a7784c4b0aaddd29de2b9effc6de451468b92af53cd67577fba3787486"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -53,7 +54,18 @@ class Magpie < Formula
       `~/.config/magpie-app/web.json` and `web-key` (removed when it ends), so the
       Magpie desktop app (magpie-app) opens the same page instead of starting its own.
       A second `magpie web` with no options prints that page's link.
+
+      The service runs `magpie web --no-open`; manage it with `brew-services
+      start|stop magpie` (the .zshrc autostart line can go once the service
+      is running).
     EOS
+  end
+
+  service do
+    run [opt_bin/"magpie", "web", "--no-open"]
+    keep_alive true
+    log_path var/"log/magpie-web.log"
+    error_log_path var/"log/magpie-web.log"
   end
 
   test do
