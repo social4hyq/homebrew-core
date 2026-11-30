@@ -119,7 +119,14 @@ function installHdc(req, dev) {
   if (send.status !== 0) fail("ERR_INSTALL_FAILED", `hdc file send failed: ${send.stderr}`);
 
   const inst = hdc(["-t", dev, "shell", "bm", "install", "-p", remote]);
-  if (inst.status !== 0) fail("ERR_INSTALL_FAILED", `bm install failed (text only diagnostic): ${inst.stdout}${inst.stderr}`);
+  // hdc exits 0 even when bm install rejects the bundle (grant-request
+  // failures, bad signatures): the verdict is only in the output. Require the
+  // success line and treat any `error:` diagnostic as a failure, so a rejected
+  // install is never mistaken for one that replaced the previous bundle.
+  const verdict = `${inst.stdout || ""}${inst.stderr || ""}`;
+  if (inst.status !== 0 || !/install bundle successfully/.test(verdict) || /error:/i.test(verdict)) {
+    fail("ERR_INSTALL_FAILED", `bm install failed: ${verdict.trim().split("\n").slice(-4).join(" | ")}`);
+  }
 
   // post-install verification via bm dump — the authoritative success signal
   const bundle = req.expected?.bundle_id;
