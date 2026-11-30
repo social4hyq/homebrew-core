@@ -7,9 +7,9 @@ class BrewServices < Formula
   license "MIT"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "133024952e5345e14854693a3ad0ecb29cfd2683cd3359aa68d3ec2c4080b0af"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r3"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ab171833458402be1b818ebead4fa8f7e5771ab220fec9ecd45d41301548d33a"
   end
 
   # The manager is a tap-owned script shipped inline in this single-file
@@ -178,6 +178,14 @@ class BrewServices < Formula
           return os.path.join(BREW_OPT, name, f"sh.brew.{name}.service")
 
 
+      def unit_bin(unit: str) -> str:
+          """unit 的 ExecStart 二进制名（旧 pidfile 没有 bin 记录时的 cmdline 兜底）。"""
+          try:
+              return os.path.basename(parse_unit(unit)["bin"])
+          except (OSError, KeyError):
+              return ""
+
+
       def discover_units() -> list:
           """扫描已装 brew formula 的 .service（同名多版本只留一个）。"""
           seen, out = set(), []
@@ -198,7 +206,7 @@ class BrewServices < Formula
                   continue
               seen.add(name)
               apps.append({"name": name, "type": "unit", "unit": unit,
-                           "pidfile": pidfile_of(name), "bin_hint": name})
+                           "pidfile": pidfile_of(name), "exec_hint": unit_bin(unit)})
           if os.path.isdir(MANUAL_UNITS):
               for unit in sorted(glob.glob(os.path.join(MANUAL_UNITS, "*.service"))):
                   name = os.path.basename(unit)[:-len(".service")]
@@ -206,7 +214,7 @@ class BrewServices < Formula
                       continue
                   seen.add(name)
                   apps.append({"name": name, "type": "unit", "unit": unit,
-                               "pidfile": pidfile_of(name), "bin_hint": name})
+                               "pidfile": pidfile_of(name), "exec_hint": unit_bin(unit)})
           if os.path.isdir(EXEC_DIR):
               for path in sorted(glob.glob(os.path.join(EXEC_DIR, "*.json"))):
                   entry = _read_json(path, None)
@@ -271,8 +279,21 @@ class BrewServices < Formula
               return None
 
 
-      def pid_alive(pid: int, bin_hint: str = "") -> bool:
-          """存活判定：kill(pid,0) 通过，且 cmdline 仍匹配该服务（防 pid 复用误判）。"""
+      def proc_starttime(pid: int):
+          """进程启动时刻（/proc/<pid>/stat 第 22 字段，jiffies）；pid 复用会改变它。"""
+          try:
+              with open(f"/proc/{pid}/stat", "rb") as f:
+                  stat = f.read().decode(errors="replace")
+              # comm 可含空格：取最后一个 ')' 之后的字段，starttime 是其中第 20 个
+              fields = stat[stat.rindex(")") + 2:].split()
+              return int(fields[19])
+          except (OSError, ValueError, IndexError):
+              return None
+
+
+      def pid_alive(pid: int, start=None, bin_hint: str = "") -> bool:
+          """存活判定：kill(pid,0) 通过；记录过 starttime 时以它为准（pid 复用必变），
+          否则退回 cmdline 匹配（兼容旧 pidfile）。"""
           if pid <= 1:
               return False
           try:
@@ -283,6 +304,8 @@ class BrewServices < Formula
               pass  # 存在但非本 uid（EPERM 也算存活）
           except OSError:
               return False
+          if start is not None:
+              return proc_starttime(pid) == start
           cmdline = proc_cmdline(pid)
           if cmdline is None:
               return True  # 读不到 cmdline（权限/瞬时），以 kill 结果为准
@@ -294,8 +317,9 @@ class BrewServices < Formula
       def service_pid(app: dict):
           entry = read_pid_entry(app["pidfile"])
           pid = entry.get("pid", 0)
-          hint = app.get("bin_hint") or entry.get("bin") or ""
-          return (pid if pid_alive(pid, hint) else 0), entry
+          start = entry.get("start")
+          hint = entry.get("bin") or app.get("exec_hint") or ""
+          return (pid if pid_alive(pid, start, hint) else 0), entry
 
 
       # ---------- 启动 / 停止 ----------
@@ -337,12 +361,13 @@ class BrewServices < Formula
           finally:
               log_fd.close()
           os.makedirs(PID_DIR, exist_ok=True)
-          _write_json(app["pidfile"], {"pid": proc.pid, "bin": os.path.basename(bin_path)})
+          _write_json(app["pidfile"], {"pid": proc.pid, "bin": os.path.basename(bin_path),
+                                       "start": proc_starttime(proc.pid)})
           return "started"
 
 
       def stop_service(app: dict) -> str:
-          pid, _ = service_pid(app)
+          pid, entry = service_pid(app)
           if pid <= 0:
               return "not running"
           try:
@@ -351,7 +376,7 @@ class BrewServices < Formula
               return "not running"
           deadline = time.monotonic() + TERM_TIMEOUT
           while time.monotonic() < deadline:
-              if not pid_alive(pid, app.get("bin_hint") or ""):
+              if not pid_alive(pid, entry.get("start"), entry.get("bin") or ""):
                   return "stopped"
               time.sleep(0.1)
           try:
@@ -360,7 +385,7 @@ class BrewServices < Formula
               pass
           deadline = time.monotonic() + KILL_TIMEOUT
           while time.monotonic() < deadline:
-              if not pid_alive(pid, app.get("bin_hint") or ""):
+              if not pid_alive(pid, entry.get("start"), entry.get("bin") or ""):
                   return "stopped"
               time.sleep(0.1)
           return f"old process will not die (pid {pid})"
