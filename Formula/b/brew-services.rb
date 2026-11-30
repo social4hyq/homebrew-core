@@ -5,6 +5,11 @@ class BrewServices < Formula
   version "0.1.0"
   license "MIT"
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5e646bb219ff2253917415c5d614c095f9ea8d95303c31b736ddbc3c297b8906"
+  end
+
   # The manager is a tap-owned script shipped inline in this single-file
   # formula: non-desktop formulas keep out of Resources/, and a pure CLI
   # needs no HAP build (the host shell spawns the services directly).
