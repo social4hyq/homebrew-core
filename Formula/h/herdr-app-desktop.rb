@@ -292,11 +292,9 @@ class HerdrAppDesktop < Formula
       pairing config and injects it into the HAP; it never starts a service or
       changes shell configuration.
 
-      Start the bridge explicitly before opening the app:
-
-        brew services start herdr-app-desktop
-
-      or, for a one-off foreground/background start:
+      Start the bridge explicitly before opening the app (brew services is not
+      available on OpenHarmony). The bridge runs in the background and starts
+      herdr-core on demand:
 
         herdr-bridge start
     EOS
