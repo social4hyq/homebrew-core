@@ -18,3 +18,4 @@ prebuilt/
 .arts/
 test.db
 append_output.txt
+__pycache__/
