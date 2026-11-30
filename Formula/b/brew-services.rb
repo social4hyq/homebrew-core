@@ -1,8 +1,9 @@
 class BrewServices < Formula
-  desc "brew services replacement for HarmonyOS PC: pure-CLI service manager"
+  desc "Drop-in brew services replacement for HarmonyOS PC: pure-CLI service manager"
   homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/1813872eb245924df49b0fcf040045654302fed1.tar.gz"
   version "0.1.0"
+  sha256 "8c888f1ca934ace35985b1513b24af5e4ed5dd983ead9b158cf47e19050ede51"
   license "MIT"
 
   bottle do
