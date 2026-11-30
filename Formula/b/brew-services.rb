@@ -1,13 +1,15 @@
 class BrewServices < Formula
-  desc "brew services replacement for HarmonyOS PC: pure-CLI service manager"
+  desc "Drop-in brew services replacement for HarmonyOS PC: pure-CLI service manager"
   homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/1813872eb245924df49b0fcf040045654302fed1.tar.gz"
   version "0.1.0"
+  sha256 "8c888f1ca934ace35985b1513b24af5e4ed5dd983ead9b158cf47e19050ede51"
   license "MIT"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5e646bb219ff2253917415c5d614c095f9ea8d95303c31b736ddbc3c297b8906"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "133024952e5345e14854693a3ad0ecb29cfd2683cd3359aa68d3ec2c4080b0af"
   end
 
   # The manager is a tap-owned script shipped inline in this single-file
