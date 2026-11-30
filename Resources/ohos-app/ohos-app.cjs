@@ -26,7 +26,7 @@ function usage() {
   ohos-app state [<id>] [--device SEL] [--json]
   ohos-app configure <id>
   ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
-                 [--method hdc|sideload|auto] [--start] [--json]
+                 [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json]
   ohos-app uninstall <id> [--device SEL] [--purge]
   ohos-app start|stop|status <id> [--device SEL] [--json]
   ohos-app logs <id> [--device SEL]
@@ -40,7 +40,7 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const k = args[i];
     if (k === "--help" || k === "-h") { o.help = true; continue; }
-    if (["--start", "--purge", "--json"].includes(k)) { o[k.slice(2)] = true; continue; }
+    if (["--start", "--purge", "--json", "--ensure-acl"].includes(k)) { o[k.slice(2).replaceAll("-", "_")] = true; continue; }
     if (k.startsWith("--")) {
       const v = args[++i];
       if (!v) fail("ERR_INVALID_REQUEST", `missing value for ${k}`);
@@ -254,6 +254,44 @@ function hapSigningEnv(hapBin, profileName) {
   return env;
 }
 
+function lastNdjson(stdout) {
+  return (stdout || "").trim().split("\n").filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter(Boolean).pop() || null;
+}
+
+// Make sure the signing profile allows every ACL-level permission the assembled
+// HAP requests. Delegates the ACL-level judgement to ohos-hap (which reads the
+// SDK's PermissionDefinitions and the profile's p7b) — ohos-app does not read
+// p7b internals itself. If the profile is missing or insufficient, refresh it
+// against the assembled HAP, which carries the ACL permissions in its module.json.
+function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc) {
+  const env = { ...process.env };
+  const covered = () => {
+    const r = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--hap", assembledHap], {
+      encoding: "utf8", timeout: 30000, env,
+    });
+    return r.status === 0 ? lastNdjson(r.stdout) : null;
+  };
+
+  let verdict = covered();
+  if (verdict && verdict.covers === true) return;
+
+  const formula = doc.id.split("/").pop();
+  const projectDir = process.env.OHOS_APP_SIGN_PROJECT ||
+    path.join(process.env.HOME || "", "opencode", `${formula}-sign-project`);
+  const rr = spawnSync(hapBin, ["profile", "refresh", profileName, "--hap", assembledHap,
+    "--bundle-id", bundleId, "--project", projectDir], {
+    stdio: "inherit", timeout: 600000, env,
+  });
+  if (rr.status !== 0) fail("ERR_SIGN_FAILED", `ohos-hap profile refresh failed for ACL permissions (${profileName})`);
+
+  verdict = covered();
+  if (!verdict || verdict.covers !== true) {
+    fail("ERR_SIGN_FAILED", `signing profile ${profileName} still does not cover the HAP's ACL permissions after refresh`);
+  }
+}
+
 function cmdList() {
   const items = enumerateDescriptors().map((e) => {
     const d = JSON.parse(fs.readFileSync(e.path, "utf8"));
@@ -429,9 +467,20 @@ function cmdInstall(o) {
   }
   toSign = stripHapDirectoryEntries(toSign, stage);
 
+  // Optional --ensure-acl: when the selected variant carries a module overlay
+  // (the usual way ACL permissions enter a HAP), make sure the signing profile
+  // actually allows those ACL permissions before signing. A profile generated
+  // against the unsigned/base HAP has an empty allowed-acls list and the device
+  // rejects the install with 9568289. Explicit opt-in only: this never logs in
+  // by itself. If the profile is missing or does not cover the ACL permissions,
+  // refresh it against the assembled HAP (which carries the ACL permissions).
+  const signingProfileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
+  if (o.ensure_acl && moduleOverlay) {
+    ensureAclProfile(hapBin, signingProfileName, toSign, identity.bundle_id, doc);
+  }
+
   // L3 sign: build SigningRequest, call ohos-hap.
   const signedOut = path.join(dir, `.ohos-app-signed-${process.pid}.hap`);
-  const signingProfileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
   const signReq = { protocol_version: 1, input_hap: toSign,
     input_sha256: sha256File(toSign), output_path: signedOut,
     signing_profile_name: signingProfileName,

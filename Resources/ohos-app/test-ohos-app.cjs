@@ -61,6 +61,19 @@ if(process.argv[2]==="profile" && process.argv[3]==="show") {
   console.log(JSON.stringify(process.env.FAKE_PROFILE_SIGNER ? {signer_path:process.env.FAKE_PROFILE_SIGNER} : {}));
   process.exit(0);
 }
+if(process.argv[2]==="profile" && process.argv[3]==="acl-covers") {
+  // A refresh writes a marker; acl-covers then reports covered (simulates a
+  // profile regenerated against the ACL-carrying HAP).
+  const refreshed = process.env.FAKE_ACL_REFRESHED && fs.existsSync(process.env.FAKE_ACL_REFRESHED);
+  const covers = refreshed || process.env.FAKE_ACL_COVERS !== "0";
+  console.log(JSON.stringify({protocol_version:1,covers,acl_required:["ohos.permission.CUSTOM_SANDBOX"],allowed_acls:covers?["ohos.permission.CUSTOM_SANDBOX"]:[],missing_acls:covers?[]:["ohos.permission.CUSTOM_SANDBOX"]}));
+  process.exit(0);
+}
+if(process.argv[2]==="profile" && process.argv[3]==="refresh") {
+  if(process.env.FAKE_ACL_REFRESH_LOG) fs.appendFileSync(process.env.FAKE_ACL_REFRESH_LOG, process.argv.slice(4).join(" ")+"\\n");
+  if(process.env.FAKE_ACL_REFRESHED) fs.writeFileSync(process.env.FAKE_ACL_REFRESHED, "1");
+  process.exit(0);
+}
 const req=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
 if(process.env.FAKE_HAP_LOG) fs.writeFileSync(process.env.FAKE_HAP_LOG, process.env.HAP_SIGN_TOOL||"");
 if(process.env.FAKE_SIGN_PROFILE_LOG) fs.writeFileSync(process.env.FAKE_SIGN_PROFILE_LOG, req.signing_profile_name||"");
@@ -541,6 +554,61 @@ test("missing descriptor fails closed", () => {
   const res = run(["info", "no-such-app"], env);
   assert.notEqual(res.status, 0);
   assert.match(res.stdout, /ERR_INVALID_REQUEST/);
+});
+
+// ---- --ensure-acl: refresh the signing profile against the assembled HAP ----
+function makeOverlayAclApp(formula) {
+  // makeApp already created a valid unsigned HAP (with module.json) at the
+  // descriptor's artifact path; the overlay assembler rewrites permissions.
+  const doc = makeApp(formula, {
+    variants: { default: "acl", definitions: { basic: {}, acl: { module_overlay: "module-acl.json", sha256: "" } } },
+  });
+  const overlay = {
+    app: { bundleName: "com.example.app" },
+    module: { name: "entry", requestPermissions: [
+      { name: "ohos.permission.INTERNET" }, { name: "ohos.permission.CUSTOM_SANDBOX" },
+      { name: "ohos.permission.READ_WRITE_USER_FILE" },
+    ] },
+  };
+  const overlayPath = path.join(doc.dir, "module-acl.json");
+  fs.writeFileSync(overlayPath, JSON.stringify(overlay));
+  doc.doc.variants.definitions.acl.sha256 = sha(fs.readFileSync(overlayPath));
+  fs.writeFileSync(path.join(doc.dir, "app.json"), JSON.stringify(doc.doc));
+  return doc;
+}
+
+test("install --ensure-acl: refreshes profile when ACLs not covered, then installs", () => {
+  makeOverlayAclApp("ensureacl1");
+  const refreshLog = path.join(tmp, "acl-refresh1.log");
+  const refreshedMarker = path.join(tmp, "acl-refreshed1");
+  const res = run(["install", "ensureacl1", "--ensure-acl", "--method", "hdc"], {
+    ...env, FAKE_ACL_COVERS: "0", FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_ACL_REFRESHED: refreshedMarker,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const log = fs.readFileSync(refreshLog, "utf8");
+  assert.match(log, /profile refresh|refresh ensureacl1|ensureacl1/);
+  assert.match(log, /--hap/);
+  assert.match(log, /--bundle-id com\.example\.app/);
+});
+
+test("install --ensure-acl: no refresh when profile already covers ACLs", () => {
+  makeOverlayAclApp("ensureacl2");
+  const refreshLog = path.join(tmp, "acl-refresh2.log");
+  const res = run(["install", "ensureacl2", "--ensure-acl", "--method", "hdc"], {
+    ...env, FAKE_ACL_COVERS: "1", FAKE_ACL_REFRESH_LOG: refreshLog,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(fs.existsSync(refreshLog), false, "refresh must not be called when covered");
+});
+
+test("install without --ensure-acl never calls acl-covers or refresh", () => {
+  makeOverlayAclApp("ensureacl3");
+  const refreshLog = path.join(tmp, "acl-refresh3.log");
+  const res = run(["install", "ensureacl3", "--method", "hdc"], {
+    ...env, FAKE_ACL_COVERS: "0", FAKE_ACL_REFRESH_LOG: refreshLog,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(fs.existsSync(refreshLog), false, "no refresh without --ensure-acl");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
