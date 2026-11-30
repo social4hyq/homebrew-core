@@ -31,31 +31,51 @@ export default class EntryAbility extends NativeAbility {
   /**
    * The native entry reads `host-home` from the app's files directory and points
    * HERDR_APP_HOME at `<home>/.config/herdr-app`, so the host folder is the live
-   * config for both the app and agents. A HAP without the raw file keeps the
+   * config for both the app and agents. A HAP without the file keeps the
    * sandbox folder.
+   *
+   * `herdr-app install` bakes the file into the HAP under `resfile`, which the
+   * system unpacks next to the installed module; `Context.resourceDir` is that
+   * directory. Entries injected into a built HAP are not served by the resource
+   * manager, so the rawfile copy only stays as a fallback for older installers.
    */
+  private bakedFile(name: string): string {
+    try {
+      const text = fs.readTextSync(`${this.context.resourceDir}/resources/app/${name}`);
+      if (text) {
+        return text;
+      }
+    } catch (e) {
+      // fall through to the rawfile copy
+    }
+    try {
+      const bytes = this.context.resourceManager.getRawFileContentSync(name);
+      return util.TextDecoder.create("utf-8").decodeToString(bytes);
+    } catch (e) {
+      return "";
+    }
+  }
+
   private publishHostHome(): void {
     const dir = `${this.context.filesDir}/herdr-app`;
     const target = `${dir}/host-home`;
+    const content = this.bakedFile("host-home");
+    if (!content) {
+      this.removeIfPresent(target);
+      return;
+    }
     try {
       if (!fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
       }
-      const content = this.context.resourceManager.getRawFileContentSync("host-home");
       const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
-        fs.writeSync(file.fd, content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength));
+        fs.writeSync(file.fd, content);
       } finally {
         fs.closeSync(file.fd);
       }
     } catch (e) {
-      try {
-        if (fs.accessSync(target)) {
-          fs.unlinkSync(target);
-        }
-      } catch (ignored) {
-        // nothing to remove
-      }
+      this.removeIfPresent(target);
       return;
     }
     this.migrateSandboxConfig(dir);
@@ -67,13 +87,7 @@ export default class EntryAbility extends NativeAbility {
    * host's bridge.conf is left alone; the installer owns it.
    */
   private migrateSandboxConfig(dir: string): void {
-    let home = "";
-    try {
-      const bytes = this.context.resourceManager.getRawFileContentSync("host-home");
-      home = util.TextDecoder.create("utf-8").decodeToString(bytes).trim();
-    } catch (e) {
-      return;
-    }
+    let home = this.bakedFile("host-home").trim();
     if (!home.startsWith("/")) {
       return;
     }
@@ -109,32 +123,42 @@ export default class EntryAbility extends NativeAbility {
   }
 
   /**
-   * `herdr-app install` bakes the core bridge's address and token into the HAP as rawfile/bridge.conf.
-   * The native side reads it from the app's files directory, so copy it there before anything starts.
-   * A HAP without the file removes an older copy: the app follows the HAP it was installed from.
+   * `herdr-app install` bakes the core bridge's address and token into the HAP
+   * under `resfile` (see `bakedFile`). The native side reads it from the app's
+   * files directory, so copy it there before anything starts. A HAP without the
+   * file removes an older copy: the app follows the HAP it was installed from.
    */
   private publishBridgeConfig(): void {
     const dir = `${this.context.filesDir}/herdr-app`;
     const target = `${dir}/bridge.conf`;
+    const content = this.bakedFile("bridge.conf");
+    if (!content) {
+      this.removeIfPresent(target);
+      return;
+    }
     try {
       if (!fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
       }
-      const content = this.context.resourceManager.getRawFileContentSync("bridge.conf");
       const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
       try {
-        fs.writeSync(file.fd, content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength));
+        fs.writeSync(file.fd, content);
       } finally {
-        fs.closeSync(file);
+        fs.closeSync(file.fd);
       }
     } catch (e) {
-      try {
-        if (fs.accessSync(target)) {
-          fs.unlinkSync(target);
-        }
-      } catch (ignored) {
-        // nothing to remove
+      this.removeIfPresent(target);
+    }
+  }
+
+  /** Deletes `path` when it exists; failures are ignored on purpose. */
+  private removeIfPresent(path: string): void {
+    try {
+      if (fs.accessSync(path)) {
+        fs.unlinkSync(path);
       }
+    } catch (ignored) {
+      // nothing to remove
     }
   }
 
