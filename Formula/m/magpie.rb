@@ -4,6 +4,7 @@ class Magpie < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5145.tar.gz"
   sha256 "995b41a7784c4b0aaddd29de2b9effc6de451468b92af53cd67577fba3787486"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class Magpie < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.5145-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b7a9afcdb49a3a13ad418cb774104e242097b17b63c0ed5a99f42add372632ac"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.5145-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4716042cdb18b489f71b5643e9678c322ad4419e340523d89e5a7153dc62e7a9"
   end
 
   depends_on "go" => :build
@@ -53,7 +54,18 @@ class Magpie < Formula
       `~/.config/magpie-app/web.json` and `web-key` (removed when it ends), so the
       Magpie desktop app (magpie-app) opens the same page instead of starting its own.
       A second `magpie web` with no options prints that page's link.
+
+      The service runs `magpie web --no-open`; manage it with `brew-services
+      start|stop magpie` (the .zshrc autostart line can go once the service
+      is running).
     EOS
+  end
+
+  service do
+    run [opt_bin/"magpie", "web", "--no-open"]
+    keep_alive true
+    log_path var/"log/magpie-web.log"
+    error_log_path var/"log/magpie-web.log"
   end
 
   test do
