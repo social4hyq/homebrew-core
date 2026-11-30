@@ -12,7 +12,7 @@ Commands:
   install [--device <hdc serial>] [--purge]  Deploy the HAP with ohos-app
   start   [--device <hdc serial>]            Open the installed app
   stop                                       Stop the host bridge (window stays)
-  status                                     Print the host bridge status
+  status                                     Print the running window's status
   uninstall [--device <hdc serial>] [--purge] Remove the HAP
   bridge start|stop|restart|status            Control the host bridge directly
   do <command> [--arg value ... | json]       Run a command in the running window
@@ -46,13 +46,10 @@ case "$command_name" in
   stop)
     exec herdr-bridge stop "$@"
     ;;
-  status)
-    exec herdr-bridge status "$@"
-    ;;
   bridge)
     exec herdr-bridge "$@"
     ;;
-  do|ls|commands|shot|feedback|ctl)
+  do|ls|status|commands|shot|feedback|ctl)
     control="${HERDR_APP_CONTROL:?formula did not set HERDR_APP_CONTROL}"
     [[ -f "$control" ]] || die "control client not found: $control"
     python="${HERDR_APP_PYTHON:-python3}"
