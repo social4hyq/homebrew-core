@@ -29,7 +29,9 @@ case "$1 $2" in
   "file send") exit 0 ;;
   "shell bm")
     case "$3" in
-      install) echo "bm install success" ;;
+      install)
+        if [ -n "\${FAKE_BM_INSTALL+x}" ]; then printf '%s' "\$FAKE_BM_INSTALL";
+        else echo "install bundle successfully."; fi ;;
       dump)
         if [ -n "\${FAKE_BM_DUMP+x}" ]; then printf '%s' "\$FAKE_BM_DUMP";
         else echo '{"app":{"bundleName":"com.example.app","versionCode":42,"versionName":"1.0"},"reqPermissionStates":[]}'; fi ;;
@@ -94,6 +96,25 @@ test("hdc backend: install emits installing->installed with post verification", 
   assert.equal(last.verification.bundle_matched, true);
   assert.equal(last.verification.version_matched, true);
   assert.ok(last.verification.unsupported.includes("certificate_verify"));
+});
+
+test("hdc backend: bm install rejection with exit 0 fails the install", () => {
+  // hdc reports 0 even when the installer refuses the bundle (acl grant
+  // failures print the error and exit 0 through hdc shell).
+  const rf = writeReq(req(), "req-reject.json");
+  const res = run(["install", "--request", rf], hdc, {
+    FAKE_BM_INSTALL: "error: install failed due to grant request permissions failed.\nPermissionName: ohos.permission.CUSTOM_SANDBOX",
+  });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /ERR_INSTALL_FAILED/);
+  assert.match(res.stdout, /grant request permissions/);
+});
+
+test("hdc backend: bm install without the success line fails", () => {
+  const rf = writeReq(req(), "req-nosuccess.json");
+  const res = run(["install", "--request", rf], hdc, { FAKE_BM_INSTALL: "some unrelated text" });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /ERR_INSTALL_FAILED/);
 });
 
 test("explicit sideload: fail closed BEFORE any hdc call", () => {
