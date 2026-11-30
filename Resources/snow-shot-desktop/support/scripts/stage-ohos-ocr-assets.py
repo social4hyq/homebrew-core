@@ -11,7 +11,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-RUNTIME_VERSION = "1.5.1"
+RUNTIME_VERSION = "1.5.3"
 RUNTIME_PROTOCOL = 8
 PLATFORM = "openharmony-arm64"
 RUNTIME_NAME = "libsnow_ocr_inprocess.so"

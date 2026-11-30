@@ -1,10 +1,9 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.6.5_snow-shot.tar.gz"
-  sha256 "125059b53d029b9fba8307868595c2eed478b4bf129b88c22d4a4dbb0f30c0d6"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.6.9_snow-shot.tar.gz"
+  sha256 "c377aca662333f864abccd7a157d823fcd3186f1697d0c1898ed7450b3a8cb8c"
   license "GPL-3.0-or-later"
-  revision 5
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -50,8 +49,8 @@ class SnowShotDesktop < Formula
   depends_on "rust" => :build
   depends_on "snow-shot-opencv" => :build
   depends_on "tinyxml2" => :build
-  depends_on "webp" => :build
   depends_on "unzip" => :build
+  depends_on "webp" => :build
   depends_on "zlib-ng-compat" => :build
   depends_on "zstd" => :build
   depends_on "ohos-sdk-toolchains"
@@ -83,10 +82,11 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow-shot-ocr-rs" do
-    # 1.6.1 pins the crate as a git submodule; Cargo needs the `paragraph`
-    # feature that only exists from this commit on.
-    url "https://github.com/mg-chao/simd-paddle-ocr-rs/archive/a2fc7abfec5913618c78a0d2330ae520872c5abf.tar.gz"
-    sha256 "e33a186d63d201560416f8bc215c76198307704975b7f61bb1e9196c9bf25296"
+    # Keep the crate in sync with the upstream git submodule pinned by this
+    # Snow Shot release (v1.6.9 -> b0d8bf3): v1.6.9's engine.rs calls
+    # OcrBuilder#detector_resize_policy, which only this snapshot provides.
+    url "https://github.com/mg-chao/simd-paddle-ocr-rs/archive/b0d8bf38c6e83e3bfe8b58a3dad6ac24a743df7f.tar.gz"
+    sha256 "8745a950231d3a166a8b70e73378a31d4c917c235dbc03d08dd6d22a27289010"
 
     patch do
       file "Patches/snow-shot-desktop/ocr/src_runtime.rs.patch"
