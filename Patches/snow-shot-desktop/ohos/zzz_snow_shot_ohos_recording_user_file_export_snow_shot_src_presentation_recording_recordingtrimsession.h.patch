@@ -1,8 +1,12 @@
+OHOS: the user-file-export hook needs to know whether the finished export was
+a copy or a save. v1.6.9 resets ExportRequest before the exported callback, so
+keep a copy/save flag on the session for copyExport().
+
 diff --git a/snow_shot/src/presentation/recording/recordingtrimsession.h b/snow_shot/src/presentation/recording/recordingtrimsession.h
-index 8763370..7235477 100644
+index 5b5a787..1d49f7f 100644
 --- a/snow_shot/src/presentation/recording/recordingtrimsession.h
 +++ b/snow_shot/src/presentation/recording/recordingtrimsession.h
-@@ -34,6 +34,7 @@ class RecordingTrimSession final : public QObject {
+@@ -37,6 +37,7 @@ class RecordingTrimSession final : public QObject {
      [[nodiscard]] QString outputPath() const;
      [[nodiscard]] bool ready() const;
      [[nodiscard]] QString phase() const;
@@ -10,3 +14,11 @@ index 8763370..7235477 100644
      std::function<void(const QString&)> reportError;
      std::function<void(const QString&)> exported;
  
+@@ -122,6 +123,7 @@ class RecordingTrimSession final : public QObject {
+     snow_shot::storage::ScreenshotExportContext m_exportContext;
+     std::optional<CachedClip> m_cachedClip;
+     std::optional<ExportRequest> m_request;
++    bool m_copy = false;
+     bool m_deferred = false;
+     bool m_busy = true;
+     bool m_detached = false;

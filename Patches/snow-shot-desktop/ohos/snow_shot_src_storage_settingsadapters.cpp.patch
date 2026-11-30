@@ -7,7 +7,7 @@ grouping policy, conflict detection and atomic write semantics are
 unchanged.
 
 diff --git a/snow_shot/src/storage/settingsadapters.cpp b/snow_shot/src/storage/settingsadapters.cpp
-index ad395fa416..7329833296 100644
+index 3bfc866..c5aad62 100644
 --- a/snow_shot/src/storage/settingsadapters.cpp
 +++ b/snow_shot/src/storage/settingsadapters.cpp
 @@ -17,6 +17,7 @@
@@ -18,7 +18,7 @@ index ad395fa416..7329833296 100644
  
  #include <algorithm>
  #include <array>
-@@ -245,30 +246,27 @@ QString pinToScreenShortcutKey(const QString& actionId) {
+@@ -245,35 +246,33 @@ QString pinToScreenShortcutKey(const QString& actionId) {
  enum class LocalShortcutPolicy : std::uint8_t { Screenshot, Drawing, WindowCommand };
  
  struct LocalShortcutGroup {
@@ -29,24 +29,35 @@ index ad395fa416..7329833296 100644
      LocalShortcutPolicy policy;
  };
  
--const std::array<LocalShortcutGroup, 4>& localShortcutGroups() {
--    static const std::array<LocalShortcutGroup, 4> groups{{
+-const std::array<LocalShortcutGroup, 5>& localShortcutGroups() {
+-    static const std::array<LocalShortcutGroup, 5> groups{{
 -        {QStringLiteral("screenshot_shortcuts/"), screenshotShortcutActionIds(),
 -         LocalShortcutPolicy::Screenshot},
 -        {QStringLiteral("drawing_shortcuts/"), drawingShortcutToolIds(),
 -         LocalShortcutPolicy::Drawing},
 -        {QStringLiteral("pin_to_screen_shortcuts/"), pinToScreenShortcutActionIds(),
 -         LocalShortcutPolicy::WindowCommand},
+-        {QStringLiteral("context_menu_shortcuts/"),
+-         {QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
+-          QStringLiteral("stitch_images"), QStringLiteral("split_images"),
+-          QStringLiteral("edit_images"), QStringLiteral("compress_images")},
+-         LocalShortcutPolicy::WindowCommand},
 -        {QStringLiteral("screen_recording_shortcuts/"), screenRecordingShortcutActionIds(),
 -         LocalShortcutPolicy::WindowCommand},
 -    }};
 -    return groups;
-+std::array<LocalShortcutGroup, 4> localShortcutGroups() {
++std::array<LocalShortcutGroup, 5> localShortcutGroups() {
++    static const QStringList contextMenuShortcutIds{
++        QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
++        QStringLiteral("stitch_images"), QStringLiteral("split_images"),
++        QStringLiteral("edit_images"), QStringLiteral("compress_images")};
 +    return {{{QLatin1StringView("screenshot_shortcuts/"), &screenshotShortcutActionIds(),
 +              LocalShortcutPolicy::Screenshot},
 +             {QLatin1StringView("drawing_shortcuts/"), &drawingShortcutToolIds(),
 +              LocalShortcutPolicy::Drawing},
 +             {QLatin1StringView("pin_to_screen_shortcuts/"), &pinToScreenShortcutActionIds(),
++              LocalShortcutPolicy::WindowCommand},
++             {QLatin1StringView("context_menu_shortcuts/"), &contextMenuShortcutIds,
 +              LocalShortcutPolicy::WindowCommand},
 +             {QLatin1StringView("screen_recording_shortcuts/"), &screenRecordingShortcutActionIds(),
 +              LocalShortcutPolicy::WindowCommand}}};
@@ -63,7 +74,7 @@ index ad395fa416..7329833296 100644
      }
      return nullptr;
  }
-@@ -1653,7 +1651,8 @@ bool ScreenshotShortcutSettings::isReservedShortcut(const shortcuts::ShortcutBin
+@@ -1671,7 +1670,8 @@ bool ScreenshotShortcutSettings::isReservedShortcut(const shortcuts::ShortcutBin
      const auto selectAll = qobject_cast<QGuiApplication*>(QCoreApplication::instance())
                                 ? QKeySequence::keyBindings(QKeySequence::SelectAll)
                                 : QList<QKeySequence>{QKeySequence(Qt::CTRL | Qt::Key_A)};
@@ -73,7 +84,27 @@ index ad395fa416..7329833296 100644
          return shortcuts::bindingsConflict(
              shortcut,
              shortcuts::bindingFromPortableText(sequence.toString(QKeySequence::PortableText)),
-@@ -1694,7 +1693,7 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
+@@ -1712,8 +1712,8 @@ QString localShortcutConflictKey(const QMap<QString, QJsonValue>& current, const
+     }
+ 
+     for (const auto& group : localShortcutGroups()) {
+-        for (const auto& id : group.ids) {
+-            const QString otherKey = group.prefix + id;
++        for (const auto& id : *group.ids) {
++            const QString otherKey = QString::fromLatin1(group.prefix) + id;
+             if (key == otherKey || !shortcuts::localShortcutKeysMayConflict(key, otherKey)) {
+                 continue;
+             }
+@@ -1721,7 +1721,7 @@ QString localShortcutConflictKey(const QMap<QString, QJsonValue>& current, const
+                 current.value(otherKey), ConfigurationSchema::allowsModifierOnlyShift(otherKey), -1,
+                 nullptr, nullptr, otherKey == QStringLiteral("screenshot_shortcuts/toggle_guides"),
+                 shortcuts::ShortcutPolicy::Application);
+-            if (std::ranges::any_of(bindings, [&binding](const auto& existing) {
++            if (std::any_of(bindings.cbegin(), bindings.cend(), [&binding](const auto& existing) {
+                     return shortcuts::bindingsConflict(existing, binding,
+                                                        shortcuts::ShortcutPolicy::Application);
+                 })) {
+@@ -1739,7 +1739,7 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
          const auto* group = localShortcutGroup(it.key());
          if (group == nullptr)
              return false;
@@ -82,7 +113,7 @@ index ad395fa416..7329833296 100644
      }
  
      struct Assignment {
-@@ -1704,16 +1703,16 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
+@@ -1749,16 +1749,16 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
      };
      QList<Assignment> seen;
      for (const auto& group : localShortcutGroups()) {
@@ -103,7 +134,16 @@ index ad395fa416..7329833296 100644
              const auto previous = current.value(key);
              const auto value = changes.value(key, previous);
              const bool affected = (validateUnchanged && checkGroup) || value != previous;
-@@ -1741,7 +1740,8 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
+@@ -1768,7 +1768,7 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
+                 shortcuts::ShortcutPolicy::Application);
+             for (const auto& binding : bindings) {
+                 if (changes.contains(key) &&
+-                    group.prefix == QStringLiteral("pin_to_screen_shortcuts/") &&
++                    group.prefix == QLatin1StringView("pin_to_screen_shortcuts/") &&
+                     PinToScreenShortcutSettings::isReservedShortcut(binding))
+                     return false;
+                 if (affected && group.policy == LocalShortcutPolicy::Drawing &&
+@@ -1786,7 +1786,8 @@ bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
                              return false;
                          // Old configurations could explicitly share a key across these scopes.
                          // Permit unrelated changes while the two assignments are untouched.
@@ -113,7 +153,7 @@ index ad395fa416..7329833296 100644
                              !changes.contains(existing.key))
                              return false;
                          return shortcuts::localShortcutKeysMayConflict(existing.key, key) &&
-@@ -1924,7 +1924,7 @@ bool PinToScreenShortcutSettings::isReservedShortcut(const shortcuts::ShortcutBi
+@@ -1969,7 +1970,7 @@ bool PinToScreenShortcutSettings::isReservedShortcut(const shortcuts::ShortcutBi
                                                   QKeySequence(Qt::SHIFT | Qt::Key_Insert),
  #endif
                                                   QKeySequence(Qt::Key_Paste)};

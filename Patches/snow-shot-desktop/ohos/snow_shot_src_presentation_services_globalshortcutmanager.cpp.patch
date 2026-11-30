@@ -1,0 +1,16 @@
+OHOS: the NDK libc++ lacks std::ranges::any_of, so test the desired binding
+list with std::any_of over its iterators instead.
+
+diff --git a/snow_shot/src/presentation/services/globalshortcutmanager.cpp b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
+index c6043e5..a6e4506 100644
+--- a/snow_shot/src/presentation/services/globalshortcutmanager.cpp
++++ b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
+@@ -493,7 +493,7 @@ class GlobalShortcutManager::Impl {
+         for (GlobalShortcutAction action : ALL_ACTIONS) {
+             const auto& desired = m_shortcuts[actionIndex(action)];
+             if (registrationEligible(action) &&
+-                std::ranges::any_of(desired, [&identity](const auto& candidate) {
++                std::any_of(desired.cbegin(), desired.cend(), [&identity](const auto& candidate) {
+                     return runtimeIdentityKey(candidate) == identity;
+                 })) {
+                 return action == requester ? std::nullopt : std::optional{action};

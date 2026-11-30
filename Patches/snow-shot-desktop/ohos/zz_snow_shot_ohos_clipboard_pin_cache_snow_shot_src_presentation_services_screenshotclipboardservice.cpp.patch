@@ -1,4 +1,5 @@
 diff --git a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp b/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
+index ed6ad9e..e25c261 100644
 --- a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
 @@ -27,6 +27,14 @@
@@ -56,16 +57,14 @@ diff --git a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp 
  struct ScreenshotClipboardCommitState {
      std::atomic_bool cancelled{false};
      std::atomic_bool finished{false};
-@@ -176,9 +217,33 @@ ClipboardPublishAttempt publishPngClipboard(QClipboard* clipboard, const QByteAr
-                 screenshotClipboardRevision() != *revision, *revision};
-     }
+@@ -193,9 +234,33 @@ ClipboardPublishAttempt publishPngClipboard(QClipboard* clipboard, const QByteAr
  #endif
--    return publishQtMimeData(clipboard,
--                             new PngClipboardMimeData(png, placement, appearance, filePath),
--                             ScreenshotClipboardCommitFailure::PublishFailed);
-+    auto attempt = publishQtMimeData(clipboard,
-+                                     new PngClipboardMimeData(png, placement, appearance, filePath),
-+                                     ScreenshotClipboardCommitFailure::PublishFailed);
+     const auto fileUrlRead =
+         filePath.isEmpty() ? nullptr : std::make_shared<std::atomic_bool>(false);
+-    return publishQtMimeData(
++    auto attempt = publishQtMimeData(
+         clipboard, new PngClipboardMimeData(png, placement, appearance, filePath, fileUrlRead),
+         ScreenshotClipboardCommitFailure::PublishFailed, fileUrlRead.get());
 +#if defined(Q_OS_HARMONY)
 +    {
 +        using namespace snow_shot::presentation::clipboard_cache;

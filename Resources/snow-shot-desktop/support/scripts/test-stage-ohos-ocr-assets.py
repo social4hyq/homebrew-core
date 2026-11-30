@@ -90,7 +90,7 @@ class StageOhosOcrAssetsTests(unittest.TestCase):
         manifest = {
             "schema": 2,
             "default_model": "small",
-            "runtime": {"version": "1.5.1", "platform": "windows-arm64"},
+            "runtime": {"version": "1.5.3", "platform": "windows-arm64"},
             "models": model_descriptors,
             "paragraph_model": {
                 "id": self.paragraph_id,
@@ -115,7 +115,7 @@ class StageOhosOcrAssetsTests(unittest.TestCase):
         self.assertEqual(staged["runtime"]["platform"], "openharmony-arm64")
         self.assertEqual(staged["runtime"]["delivery"], "bundled")
         self.assertEqual(staged["runtime"]["executable"], "libsnow_ocr_inprocess.so")
-        self.assertEqual(staged["runtime"]["version"], "1.5.1")
+        self.assertEqual(staged["runtime"]["version"], "1.5.3")
         self.assertEqual(staged["runtime"]["protocol"], 8)
         self.assertEqual(staged["runtime"]["files"][0]["sha256"],
                          hashlib.sha256(self.runtime_bytes).hexdigest())
