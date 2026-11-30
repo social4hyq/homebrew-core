@@ -39,11 +39,11 @@ const run = spawnSync(node, [personalizer, '--protocol', '1', '--request', reque
 assert.equal(run.status, 0, run.stderr + run.stdout);
 
 const hostConfig = fs.readFileSync(path.join(home, '.config', 'herdr-app', 'bridge.conf'), 'utf8');
-const injected = fs.readFileSync(path.join(outputTree, 'resources', 'rawfile', 'bridge.conf'), 'utf8');
+const injected = fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'bridge.conf'), 'utf8');
 assert.equal(injected, hostConfig);
 assert.match(hostConfig, /^addr=127\.0\.0\.1:\d+$/m);
 assert.match(hostConfig, /^token=[0-9a-f]{64}$/m);
-assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'rawfile', 'host-home'), 'utf8'), `${home}\n`);
+assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'host-home'), 'utf8'), `${home}\n`);
 assert.equal(fs.existsSync(path.join(home, '.zshrc')), false, 'personalization must not modify shell config');
 
 fs.rmSync(tmp, { recursive: true, force: true });

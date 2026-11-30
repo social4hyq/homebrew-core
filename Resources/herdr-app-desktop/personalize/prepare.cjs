@@ -3,8 +3,13 @@
 
 // Generate/reuse the host bridge pairing config and inject it into the HAP.
 // Starting the bridge or changing shell configuration is NOT an installer
-// responsibility: use `brew services start herdr-app-desktop` or
-// `herdr-bridge start` explicitly.
+// responsibility: start the bridge explicitly (`herdr-bridge start`).
+//
+// The files land in `resources/resfile/`, which the system unpacks next to the
+// installed module: the app reads them back by path (`Context.resourceDir`).
+// rawfile cannot be used here — entries added to a built HAP after the fact are
+// not served by the resource manager, so `getRawFileContentSync` fails at
+// startup and the app would run without its bridge token.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -72,11 +77,11 @@ async function freePort(start) {
   const config = readConfig() || { port: await freePort(8765), token: crypto.randomBytes(32).toString('hex') };
   writeConfig(config);
 
-  const raw = path.join(request.output_tree, 'resources', 'rawfile');
-  fs.mkdirSync(raw, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(raw, 'bridge.conf'),
+  const appDir = path.join(request.output_tree, 'resources', 'resfile', 'resources', 'app');
+  fs.mkdirSync(appDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(appDir, 'bridge.conf'),
     `addr=127.0.0.1:${config.port}\ntoken=${config.token}\n`, { mode: 0o600 });
-  fs.writeFileSync(path.join(raw, 'host-home'), `${home}\n`);
+  fs.writeFileSync(path.join(appDir, 'host-home'), `${home}\n`);
 })().catch((error) => {
   process.stderr.write(`herdr prepare: ${error.message}\n`);
   process.exit(1);
