@@ -1,12 +1,11 @@
 class OpencodeDesktop < Formula
   desc "Desktop shell for the OpenCode agent (Electron window on opencode service)"
   homepage "https://opencode.ai"
-  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.4.2.tar.gz"
-  sha256 "306007d4b26be266f54249723028753647082f081ca6abc28beac68226bc0db4"
+  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.4.3.tar.gz"
+  sha256 "d91c6b946249011ba86a93442daf0b4ffff7da2bb88d0260df265acc172e8c14"
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 7
 
   livecheck do
     url :stable
@@ -15,9 +14,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.2-r18"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b102b6c7745448295aeb9349e95d93fe74b93382fba70da7a34c0745c0e4c42c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "08ca9a32d896a6699c12e3680328758f6ba40d5f8986eb1c646c68977d4b99f2"
   end
 
   depends_on "gnu-tar" => :build
