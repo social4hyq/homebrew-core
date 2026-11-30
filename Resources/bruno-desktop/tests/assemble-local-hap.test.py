@@ -79,13 +79,18 @@ def main():
         assert not any("node-pty-linux-arm64" in n for n in selected)
         assert not any("native-reg" in n for n in selected)
 
-        # wrong sha256 rejected
+        # wrong sha256 rejected, with a diagnostic message (actual vs expected
+        # hash and size: a browser download is most often truncated)
         pin.write_text(json.dumps({"version": "4.4.0", "sha256": "0" * 64}))
         try:
             assemble.selected_payload(deb, tmp / "stage2")
             raise AssertionError("sha256 mismatch not rejected")
         except ValueError as exc:
-            assert "SHA-256" in str(exc)
+            message = str(exc)
+            assert "SHA-256" in message
+            assert "0" * 64 in message
+            assert assemble.checked_sha(deb) in message
+            assert f"({deb.stat().st_size} bytes)" in message
         pin.write_text(json.dumps({"version": "4.4.0", "sha256": assemble.checked_sha(deb)}))
 
         # assembly injects bootstrap + asar under vendor.asar

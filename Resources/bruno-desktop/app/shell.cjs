@@ -80,7 +80,20 @@ if (imported && !fs.existsSync(pending)) {
           }
           fs.rmSync(pending, { force: true });
           if (payload) fs.rmSync(payload, { recursive: true, force: true });
-          setTimeout(() => app.exit(0), 600);
+          // Switch to Bruno in place: the bootstrap reads vendor.asar from
+          // resourcesPath when loaded, so point it at the imported generation
+          // and load it now instead of making the user reopen the app. The
+          // active pointer above is already swapped, so even if this fails the
+          // next open boots straight into Bruno.
+          app.removeAllListeners('window-all-closed');
+          window.destroy();
+          Object.defineProperty(process, 'resourcesPath', { value: installed, configurable: true });
+          try {
+            require('./bruno-bootstrap.cjs');
+          } catch (error) {
+            dialog.showErrorBox('Bruno 导入完成', `重启加载失败：${error.message}\n请重新打开 Bruno。`);
+            app.exit(0);
+          }
           return true;
         } finally {
           fs.rmSync(staged, { recursive: true, force: true });

@@ -90,8 +90,15 @@ def deb_member(deb, member):
 
 def selected_payload(deb, stage, pin=None):
     version, sha256 = pin if pin is not None else vendor_pin()
-    if checked_sha(deb) != sha256:
-        raise ValueError(f'vendor package SHA-256 mismatch for Bruno {version}')
+    actual = checked_sha(deb)
+    if actual != sha256:
+        size = deb.stat().st_size
+        raise ValueError(
+            f'vendor package SHA-256 mismatch for Bruno {version}: '
+            f'expected {sha256}, got {actual} ({size} bytes). The file '
+            f'may still be downloading, or the download may be incomplete or '
+            f'altered - wait for it to finish (or re-download) and try again.'
+        )
     selected = {}
     with deb_member(deb, 'data.tar.xz') as stream:
         with tarfile.open(fileobj=stream, mode='r|xz') as archive:
