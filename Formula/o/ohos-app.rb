@@ -7,11 +7,11 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 13
+  revision 14
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r15"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b10cc97d618ddc94fb14efb1498211baf7898f77fd512a3a87deba25ae5a1316"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r16"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "68c6ed260cd255056a678ac54bb42e9aa09a218c27558c3bdcd02d8f7432def0"
   end
 
   depends_on "node"
@@ -94,12 +94,24 @@ class OhosApp < Formula
       Each desktop needs its own local signing profile. `ohos-app install` uses
       the descriptor's signing_profile, or the formula name when omitted; it
       never creates or refreshes signing credentials automatically.
+
+      For apps whose default variant carries ACL permissions (CUSTOM_SANDBOX,
+      READ_WRITE_USER_FILE, etc.), a profile generated against the unsigned base
+      HAP has empty allowed-acls and the device rejects the install with
+      "grant request permissions failed" (9568289). Pass `--ensure-acl` to have
+      ohos-app check the profile with `ohos-hap profile acl-covers` and, when it
+      does not cover the assembled HAP's ACL permissions, refresh that profile
+      against the assembled HAP before signing. This is explicit opt-in: it
+      still never logs in by itself, and the refresh needs an active vendor CLI
+      session. The signing project defaults to $HOME/opencode/<formula>-sign-project
+      and can be overridden with OHOS_APP_SIGN_PROJECT.
     EOS
   end
 
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-app --help")
     assert_match "state [<id>]", shell_output("#{bin}/ohos-app --help")
+    assert_match "--ensure-acl", shell_output("#{bin}/ohos-app --help")
     # Every installed schema projection must match the shipped contract digest.
     schema_dir = libexec/"ohos-app/schemas/v1"
     (schema_dir/"CONTRACT.sha256").read.each_line do |line|
