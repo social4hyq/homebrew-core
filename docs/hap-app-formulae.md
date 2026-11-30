@@ -235,6 +235,25 @@ end
 (pkgshare/"module-acl.json").write JSON.generate(module_json)
 ```
 
+#### 签名 profile 必须覆盖 ACL 权限
+
+安装器按签名 profile（p7b）里 `acls.allowed-acls` 授予 ACL 级权限；profile 没有的 ACL 权限会被直接拒绝（`grant request permissions failed`）。所以 **`ohos-hap profile refresh` 要对着装配后（含 ACL 权限）的 HAP 跑，而不是 unsigned HAP**——refresh 会把 `--hap` 的 requestPermissions 同步进签名工程的 `module.json5`，再由 vendor CLI 生成 p7b：
+
+```sh
+# 错误：unsigned HAP 只有基础权限，生成的 profile 装不了 acl 变体
+ohos-hap profile refresh <name> --hap …-unsigned.hap …
+
+# 正确：先装配出含 ACL 权限的 HAP（或临时手工做一份 ACL module.json），再 refresh
+ohos-hap profile refresh <name> --hap <assembled-with-acl>.hap …
+```
+
+装配前的 HAP 从哪里来：跑一次 `ohos-app install` 时它会在 staging 里装配并签名——staging 是临时的；本地复核可以用 `OHOS_APP_HAP_BIN` 指向一个先拷贝 `input_hap` 再 exec 真 `ohos-hap` 的包装脚本，把装配产物留下来。
+
+两条配套事实，排障时先核对：
+
+- **`hdc shell bm install` 被拒绝时退出码仍是 0**，失败只体现在输出（`error: install failed due to grant request permissions failed.`）。ohos-device 以输出判定结果；绕过 ohos-device 直接 `bm install` 时不要信退出码。
+- 安装被拒后旧 bundle 仍在，`bm dump` 查旧包的包名与 versionCode 都能对上——「安装成功」的报告必须来自 ohos-device 的安装器输出判定，不能只看 bundle 是否可查。
+
 ### `test do`
 
 必须包含：
