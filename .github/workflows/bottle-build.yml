@@ -158,11 +158,21 @@ jobs:
         if: success() && env.FORMULA == 'dotnet'
         run: |
           mkdir -p nupkg-out
+          # The build runs inside brew's Linux sandbox under HOMEBREW_TEMP;
+          # build.sh passes --keep-tmp for dotnet so the stage tree survives
+          # (run 46628246203: /tmp /root found nothing — the VMR tree lives
+          # under the sandbox dir). Fresh nupkgs land under
+          # artifacts/packages; the grep keeps the NativeAOT toolchain plus
+          # the openharmony runtime pack and drops the rest of the VMR output.
+          BTMP=$(docker exec "$CONTAINER" bash -lc "brew ruby -e 'puts HOMEBREW_TEMP'")
+          echo "brew temp in container: $BTMP"
           docker exec "$CONTAINER" bash -lc \
-            'find /tmp /root -maxdepth 8 -type f -name "*.nupkg" -path "*packages*" 2>/dev/null' \
-            > nupkg-list.txt
+            "find '$BTMP' -maxdepth 12 -type f -name '*.nupkg' -path '*artifacts/packages*' 2>/dev/null" \
+            | grep -Ei 'ilcompiler|nativeaot|app\.runtime\.openharmony' \
+            | grep -v '\.symbols\.nupkg' > nupkg-list.txt
           sort -u nupkg-list.txt > nupkg-list.uniq
           wc -l nupkg-list.uniq
+          cat nupkg-list.uniq
           while read -r f; do
             docker cp "$CONTAINER:$f" nupkg-out/
           done < nupkg-list.uniq
@@ -174,6 +184,7 @@ jobs:
           name: dotnet-nupkgs-run${{ github.run_number }}
           path: nupkg-out/
           retention-days: 30
+          if-no-files-found: error
 
       - name: Upload bottle as artifact
         if: success() && !inputs.upload
