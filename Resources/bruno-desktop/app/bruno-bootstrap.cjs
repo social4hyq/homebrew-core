@@ -72,6 +72,15 @@ Object.defineProperty(process, 'platform', { value: 'linux', configurable: true 
 trace('platform presented as linux');
 
 trace('about to require vendor main (sync)');
+// Node 24 compile cache: vendor main's require is ~3.5s of CPU-bound
+// compilation+execution; caching the compilation removes the compile share on
+// every subsequent cold start. No-op on runtimes without the API.
+try {
+  const cacheResult = Module.enableCompileCache(path.join(app.getPath('userData'), 'compile-cache'));
+  trace('compile cache: ' + (cacheResult && cacheResult.status));
+} catch (error) {
+  trace('compile cache unavailable: ' + String((error && error.message) || error));
+}
 const vendorPackage = require(path.join(vendor, 'package.json'));
 if (vendorPackage.version !== require(path.join(__dirname, 'package.json')).version) {
   throw new Error('bruno: vendor version does not match shell version');

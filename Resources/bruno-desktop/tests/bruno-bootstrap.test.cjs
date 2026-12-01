@@ -23,4 +23,5 @@ assert.match(src, /process\.env\.PATH\s*=\s*config\.path/, 'must pass host PATH'
 assert.match(src, /version.*package\.json.*version/s, 'must pin vendor version');
 assert.match(src, /function trace\(mark\)/, 'startup trace instrumentation present');
 assert.match(src, /vendor main returned/, 'vendor require duration is measured');
+assert.match(src, /enableCompileCache/, 'main-process compile cache enabled before vendor require');
 console.log('bruno-bootstrap tests: OK');
