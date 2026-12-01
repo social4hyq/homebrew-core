@@ -7,9 +7,9 @@ class ObsidianDesktop < Formula
   revision 22
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r15"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e9fe64ca8c36b99798605a15dba6053b3c71d8a8b80f31c84218a8bcf1632ecf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r16"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d6eeaaa64a7ada8a6ef49cfa39918064a24e69aa918cca418720ba738de83856"
   end
 
   depends_on "gnu-tar" => :build
@@ -169,8 +169,8 @@ class ObsidianDesktop < Formula
     entry_text = entry_ability.read
     import_replacement = [
       "import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';",
+      "import hilog from '@ohos.hilog';",
       "import preferences from '@ohos.data.preferences';",
-      "import promptAction from '@ohos.promptAction';",
       "import { BusinessError } from '@ohos.base';",
       "import fs from '@ohos.file.fs';",
       "import Want from '@ohos.app.ability.Want';",
@@ -216,75 +216,62 @@ class ObsidianDesktop < Formula
       raise "obsidian-desktop: cannot find EntryAbility.onCreate"
     end
 
-    # Documents is granted at runtime. The bare system prompt arrives without
-    # any context, so the shell explains first, then requests once the user
-    # opts in. A dismissal is remembered (documentsPermissionAsked) and a
-    # successful grant too (documentsPermissionGranted), so later launches
-    # never nag; users can still grant from Settings at any time. Everything
-    # runs synchronously up to the system request: an async preflight here
-    # silently swallowed its own rejection and never showed the dialog.
-    window_stage = [
-      "  onWindowStageCreate(windowStage: window.WindowStage) {",
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      const atManager = abilityAccessCtrl.createAtManager();",
-      "      const permissions: Array<Permissions> =",
-      "        ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
-      "      const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
-      "      const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
-      "      if (prefs.getSync('documentsPermissionGranted', false) === true ||",
-      "        prefs.getSync('documentsPermissionAsked', false) === true) {",
-      "        return;",
-      "      }",
-      "      promptAction.showDialog({",
-      "        title: '需要文档目录权限',",
-      "        message: 'Obsidian 需要访问文档目录来存放你的笔记库，选择「继续」并在系统弹窗中允许。',",
-      "        buttons: [",
-      "          { text: '继续', color: '#000000' },",
-      "          { text: '取消', color: '#000000' },",
-      "        ],",
-      "      }).then((result: promptAction.ShowDialogSuccessResponse) => {",
-      "        if (result.index !== 0) {",
-      "          prefs.putSync('documentsPermissionAsked', true);",
+    # Request the Documents permission from the Content-ready callback: both
+    # dialog APIs fail while the page is still loading, and
+    # WebAbility.onWindowStageCreate early-returns on repeat launches, so no
+    # code after super.onWindowStageCreate is a reliable place. The callback
+    # (wired into WebAbility below) runs after loadContent succeeded. hilog is
+    # used for tracing because release builds strip console.*.
+    on_content_ready = [
+      "  onContentReady(): void {",
+      "    const atManager = abilityAccessCtrl.createAtManager();",
+      "    const permissions: Array<Permissions> =",
+      "      ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
+      "    hilog.info(0x0000, 'OBSIDIAN-PERM',",
+      "      'content ready: requesting documents permission');",
+      "    atManager.requestPermissionsFromUser(this.context, permissions)",
+      "      .then((res: DocumentsPermissionResult) => {",
+      "        hilog.info(0x0000, 'OBSIDIAN-PERM',",
+      "          'authResults: ' + JSON.stringify(res.authResults));",
+      "        if (res.authResults.length > 0 && res.authResults[0] === 0) {",
+      "          const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
+      "          const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
+      "          prefs.putSync('documentsPermissionGranted', true);",
       "          prefs.flush();",
-      "          return;",
       "        }",
-      "        atManager.requestPermissionsFromUser(this.context, permissions)",
-      "          .then((res: DocumentsPermissionResult) => {",
-      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
-      "              prefs.putSync('documentsPermissionGranted', true);",
-      "              prefs.flush();",
-      "            }",
-      "          }).catch((error: BusinessError) => {",
-      "            console.error('[OBSIDIAN-HOST] documents permission request failed: ' +",
-      "              JSON.stringify(error));",
-      "          });",
-      "      }).catch((error: BusinessError) => {",
-      "        // The explainer can fail while the window is still loading; the",
-      "        // system permission dialog renders independently of the app window,",
-      "        // so fall back to asking directly.",
-      "        atManager.requestPermissionsFromUser(this.context, permissions)",
-      "          .then((res: DocumentsPermissionResult) => {",
-      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
-      "              prefs.putSync('documentsPermissionGranted', true);",
-      "              prefs.flush();",
-      "            }",
-      "          }).catch(() => {});",
+      "      })",
+      "      .catch((error: BusinessError) => {",
+      "        hilog.error(0x0000, 'OBSIDIAN-PERM',",
+      "          'request failed: ' + JSON.stringify(error));",
       "      });",
-      "    } catch (error) {",
-      "      console.error('[OBSIDIAN-HOST] documents permission flow error: ' +",
-      "        JSON.stringify(error));",
-      "    }",
       "  }",
     ].join("\n")
-    unless entry_text.sub!(
-      "  onWindowStageCreate(windowStage: window.WindowStage) {\n    super.onWindowStageCreate(windowStage);\n  }",
-      window_stage,
-    )
+    unless entry_text.sub!("  onWindowStageCreate(windowStage: window.WindowStage) {",
+                           on_content_ready + "\n\n  onWindowStageCreate(windowStage: window.WindowStage) {")
       raise "obsidian-desktop: cannot find EntryAbility.onWindowStageCreate"
     end
 
     entry_ability.atomic_write(entry_text)
+
+    # WebAbility: call the hook once the loadContent callback succeeded (the
+    # err.code guard above it stays), and provide the base-class stub.
+    web_before = [
+      "        return;",
+      "      }",
+      "",
+      "      let window: window.Window = windowStage.getMainWindowSync();",
+    ].join("\n")
+    web_after = [
+      "        return;",
+      "      }",
+      "      this.onContentReady();",
+      "",
+      "      let window: window.Window = windowStage.getMainWindowSync();",
+    ].join("\n")
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets", web_before, web_after
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
+              "  private checkSingleInstance(): boolean {",
+              "  protected onContentReady(): void {\n  }\n\n  private checkSingleInstance(): boolean {"
 
     # The strong-sandbox shell only needs network; vaults stay in the app
     # sandbox.
@@ -411,14 +398,13 @@ class ObsidianDesktop < Formula
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
 
-    # The shell asks for the Documents permission at startup (onWindowStage):
-    # without that request the user_grant dialog never appears and vault
-    # creation fails with EPERM. The preferences key below is unique to the
-    # shell's own EntryAbility (the template's PermissionManagerAdapter never
-    # touches it). It is read at runtime to remember a dismissal, so unlike a
-    # console string the release build keeps it.
+    # The shell asks for the Documents permission from the Content-ready
+    # callback, and remembers a successful grant under this preferences key.
+    # It is unique to the shell's own EntryAbility (the template's
+    # PermissionManagerAdapter never touches it), and as a data key it survives
+    # release builds where console strings may not.
     entry_abc = shell_output("unzip -p #{hap} ets/modules.abc | strings -a").scrub
-    assert_match "documentsPermissionAsked", entry_abc
+    assert_match "documentsPermissionGranted", entry_abc
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.obsidiandesktop", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")
