@@ -7,11 +7,11 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 14
+  revision 15
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r16"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "68c6ed260cd255056a678ac54bb42e9aa09a218c27558c3bdcd02d8f7432def0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r17"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e176e43fd934ccd0bf238f3bce6603a6aacdba757ad7738f5d7f0deda804d3b8"
   end
 
   depends_on "node"
@@ -105,6 +105,14 @@ class OhosApp < Formula
       still never logs in by itself, and the refresh needs an active vendor CLI
       session. The signing project defaults to $HOME/opencode/<formula>-sign-project
       and can be overridden with OHOS_APP_SIGN_PROJECT.
+
+      Device-dependent steps tolerate a dropped local-emulator hdc target:
+      install calls `ohos-device reconnect` automatically when no device is
+      visible (it is a no-op when a device is already connected). This restores
+      the local emulator via persist.hdc.port; USB-connected real devices are
+      never touched. It matters most for --ensure-acl, whose profile refresh
+      needs the device UDID. A device that cannot be recovered still fails
+      closed through the normal backend error.
     EOS
   end
 
