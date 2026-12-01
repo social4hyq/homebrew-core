@@ -81,9 +81,21 @@ fi
 cexec "gem install bundler --no-document --force" \
   || echo "::warning::gem install bundler failed; brew test/audit may hit the bundler self-upgrade Gemfile bug"
 
+# dotnet: the VMR also packs the NativeAOT toolchain nupkgs
+# (Microsoft.DotNet.ILCompiler / runtime.*.Microsoft.DotNet.ILCompiler /
+# Microsoft.NETCore.App.Runtime.NativeAOT.*) under artifacts/packages in the
+# build stage. brew's sandbox (Sandbox.run -> Mktemp "sandbox") only retains
+# that tree when retain_tmp is set, and bottle-build.yml's Collect step runs
+# after install — without this the nupkgs are deleted before collection
+# (run 46628246203 collected 0 files).
+KEEP_TMP=""
+if [ "$FORMULA" = "dotnet" ]; then
+  KEEP_TMP="--keep-tmp"
+fi
+
 # atomgit CDN has transient 404s: retry once after 90s; brew reuses partial work
 for i in 1 2; do
-  if cexec "${ENV_PREFIX}${BREW_ENV} brew install --build-bottle --verbose $TAP/$FORMULA" 2>&1 | tee build.log; then
+  if cexec "${ENV_PREFIX}${BREW_ENV} brew install --build-bottle --verbose $KEEP_TMP $TAP/$FORMULA" 2>&1 | tee build.log; then
     break
   fi
   [ "$i" = 2 ] && exit 1
