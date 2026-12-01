@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1120.50957"
   sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
   license :cannot_represent # OpenAI service and software terms
-  revision 10
+  revision 11
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "75f595456f42a3efe6178471a29383043e9ec87521c9e567a266aef166733d9b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1120.50957-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "285fdb0dbcc5ede6c43618aca5e4445c18dd511e53afb975c0eec1c8fd746c38"
   end
 
   depends_on "gnu-tar" => :build
@@ -123,9 +123,34 @@ class CodexDesktop < Formula
     cp_r (buildpath/"node-pty").children, node_pty
 
     shell = buildpath/"libelectron/ohos_hap"
+
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    # Apply the OHOS system HTTP proxy at the application level. Electron-OHOS
+    # does not implement Electron's proxy APIs, so use connection.setAppHttpProxy
+    # (public OHOS API) which routes all WebEngine/socket traffic via the proxy.
+    proxy_ets = <<~ETS
+      import connection from '@ohos.net.connection';
+
+      function applySystemProxy(): void {
+        connection.getDefaultHttpProxy().then((proxy) => {
+          if (proxy && proxy.host && proxy.port > 0) {
+            connection.setAppHttpProxy(proxy);
+          }
+        }).catch((error: Error) => {
+          console.error(`[system-proxy] apply failed: ${error.message}`);
+        });
+      }
+
+    ETS
+    ets_bind = shell/"web_engine/src/main/ets/jsbindings/EtsBridgeAdapterBind.ets"
+    ets_import = "import lazy { EtsBridgeAdapter } from '../adapter/EtsBridgeAdapter';\n"
+    inreplace ets_bind, ets_import, ets_import + proxy_ets, audit_result: false
+    proxy_binding = <<~ETS
+      JsBindingUtils.bindFunction("EtsBridge.ApplySystemProxy", applySystemProxy);
+    ETS
+    inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_binding}", audit_result: false
     odie "Electron-OHOS template missing from staged source" unless shell.directory?
     clt = buildpath/"command-line-tools"
     archive = resource("command-line-tools")

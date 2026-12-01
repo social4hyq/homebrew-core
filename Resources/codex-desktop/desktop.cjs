@@ -1,4 +1,4 @@
-const { app } = require('electron');
+const { app, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const raw = require('original-fs');
 const path = require('node:path');
@@ -17,6 +17,23 @@ function desktopPayload(runtime, pins) {
   }
   fs.accessSync(path.join(archive, entry), fs.constants.R_OK);
   return { directory, archive, version: metadata.version };
+}
+
+// Apply the OHOS system HTTP proxy via the ArkTS bridge (setAppHttpProxy).
+// Electron's own proxy APIs are not wired up in Electron-OHOS.
+function applySystemProxy() {
+  let applied = false;
+  const tryApply = (n) => {
+    if (applied || n <= 0) return;
+    try {
+      systemPreferences.callArkTSFunction('EtsBridge.ApplySystemProxy', 'void', []);
+      applied = true;
+      console.log('[system-proxy] applied');
+    } catch (e) {
+      setTimeout(() => tryApply(n - 1), 300);
+    }
+  };
+  tryApply(20);
 }
 
 function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
@@ -61,6 +78,7 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   Object.assign(process.env, { HOME: home, CODEX_HOME: codexHome, CODEX_CLI_PATH: hostEnv.codex, TMPDIR: temp,
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_DATA_HOME: path.join(home, '.local/share'), XDG_STATE_HOME: path.join(home, '.local/state') });
+  applySystemProxy();
   app.setPath('appData', state);
   app.setPath('userData', userData);
   app.setPath('temp', temp);
