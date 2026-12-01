@@ -9,7 +9,7 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 8
+  revision 9
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r14"
@@ -37,6 +37,25 @@ class OhosHap < Formula
     Resources/ohos-hap/schemas/v1/inspect-result.schema.json
     Resources/ohos-hap/schemas/v1/CONTRACT.sha256
   ].freeze
+
+  # OHOS bottles are built with --skip-relocation and brew never rewrites
+  # baked-in paths at pour time. Every shim must therefore resolve its own keg
+  # root from the script's location instead of pinning the build machine's
+  # prefix. The keg lives at $prefix/Cellar/<name>/<version>; derive the brew
+  # prefix by going three levels up from the keg root.
+  def write_portable_shim(path, target, env = {})
+    rel = prefix.relative_path_from(path.parent)
+    exports = env.map { |key, value| "#{key}=\"#{value}\" " }.join
+    path.dirname.mkpath
+    path.write <<~SH
+      #!/bin/sh
+      SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+      KEG_ROOT="$(cd "$(dirname "$SELF")/#{rel}" && pwd)"
+      PREFIX="$(cd "$KEG_ROOT/../../.." && pwd)"
+      #{exports}exec "#{target}" "$@"
+    SH
+    path.chmod 0555
+  end
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
@@ -97,7 +116,7 @@ class OhosHap < Formula
     toolchain = libexec/"deveco-toolchain"
     node_stub = toolchain/"node/bin/node"
     node_stub.dirname.mkpath
-    node_stub.write_env_script formula_opt_bin("node")/"node", {}
+    write_portable_shim node_stub, "$PREFIX/opt/node/bin/node"
     %w[ohpm/bin/pm-cli.js hvigor/bin/hvigorw.js].each do |entry|
       stub = toolchain/entry
       stub.dirname.mkpath
@@ -113,18 +132,20 @@ class OhosHap < Formula
     cp sdk_tools/"oh-uni-package.json", metadata
     sdk_info = JSON.parse(metadata.read)
     (toolchain/"sdk/default/sdk-pkg.json").write JSON.generate("data" => sdk_info)
-    (sdk/"toolchains/hdc").write_env_script sdk_tools/"hdc", {}
+    write_portable_shim (sdk/"toolchains/hdc"), "$PREFIX/opt/ohos-sdk-toolchains/hdc"
     signer = sdk/"toolchains/lib/hap-sign-tool"
     signer.dirname.mkpath
-    signer.write_env_script sdk_tools/"lib/hap-sign-tool", {}
+    write_portable_shim signer, "$PREFIX/opt/ohos-sdk-toolchains/lib/hap-sign-tool"
     # signature generate reads the lowercase spelling on case-sensitive systems.
     cp sdk_tools/"lib/PermissionDefinitions.json", sdk/"toolchains/lib/PermissionDefinitions.json"
     cp sdk_tools/"lib/PermissionDefinitions.json", sdk/"toolchains/lib/permissionDefinitions.json"
 
-    (bin/"ohos-hap").write_env_script libexec/"ohos-hap/ohos-hap.cjs",
-      PATH: "#{formula_opt_bin("node")}:$PATH",
-      OHOS_HAP_VENDOR_CLI: cli_js, DEVECO_CLI_JS: cli_js,
-      COMMAND_LINE_TOOL_PATH: toolchain
+    cli_rel = "$KEG_ROOT/libexec/deveco-runtime/node_modules/@deveco/deveco-cli-openharmony-arm64/dist/cli.js"
+    write_portable_shim (bin/"ohos-hap"), "$KEG_ROOT/libexec/ohos-hap/ohos-hap.cjs",
+      PATH:                   "$PREFIX/opt/node/bin:$PATH",
+      OHOS_HAP_VENDOR_CLI:    cli_rel,
+      DEVECO_CLI_JS:          cli_rel,
+      COMMAND_LINE_TOOL_PATH: "$KEG_ROOT/libexec/deveco-toolchain"
   end
 
   def caveats
