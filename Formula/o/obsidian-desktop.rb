@@ -169,11 +169,15 @@ class ObsidianDesktop < Formula
     entry_text = entry_ability.read
     import_replacement = [
       "import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';",
+      "import hilog from '@ohos.hilog';",
       "import preferences from '@ohos.data.preferences';",
-      "import promptAction from '@ohos.promptAction';",
       "import { BusinessError } from '@ohos.base';",
       "import fs from '@ohos.file.fs';",
       "import Want from '@ohos.app.ability.Want';",
+      "",
+      "interface DocumentsPermissionResult {",
+      "  authResults: Array<number>;",
+      "}",
     ].join("\n")
     unless entry_text.sub!("import Want from '@ohos.app.ability.Want';", import_replacement)
       raise "obsidian-desktop: cannot find the Want import in EntryAbility.ets"
@@ -216,75 +220,62 @@ class ObsidianDesktop < Formula
       raise "obsidian-desktop: cannot find EntryAbility.onCreate"
     end
 
-    # Documents is granted at runtime. The bare system prompt arrives without
-    # any context, so the shell explains first, then requests once the user
-    # opts in. A dismissal is remembered (documentsPermissionAsked) and a
-    # successful grant too (documentsPermissionGranted), so later launches
-    # never nag; users can still grant from Settings at any time. Everything
-    # runs synchronously up to the system request: an async preflight here
-    # silently swallowed its own rejection and never showed the dialog.
-    window_stage = [
-      "  onWindowStageCreate(windowStage: window.WindowStage) {",
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      const atManager = abilityAccessCtrl.createAtManager();",
-      "      const permissions: Array<Permissions> =",
-      "        ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
-      "      const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
-      "      const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
-      "      if (prefs.getSync('documentsPermissionGranted', false) === true ||",
-      "        prefs.getSync('documentsPermissionAsked', false) === true) {",
-      "        return;",
-      "      }",
-      "      promptAction.showDialog({",
-      "        title: '需要文档目录权限',",
-      "        message: 'Obsidian 需要访问文档目录来存放你的笔记库，选择「继续」并在系统弹窗中允许。',",
-      "        buttons: [",
-      "          { text: '继续', color: '#000000' },",
-      "          { text: '取消', color: '#000000' },",
-      "        ],",
-      "      }).then((result: promptAction.ShowDialogSuccessResponse) => {",
-      "        if (result.index !== 0) {",
-      "          prefs.putSync('documentsPermissionAsked', true);",
+    # Request the Documents permission from the Content-ready callback: both
+    # dialog APIs fail while the page is still loading, and
+    # WebAbility.onWindowStageCreate early-returns on repeat launches, so no
+    # code after super.onWindowStageCreate is a reliable place. The callback
+    # (wired into WebAbility below) runs after loadContent succeeded. hilog is
+    # used for tracing because release builds strip console.*.
+    on_content_ready = [
+      "  onContentReady(): void {",
+      "    const atManager = abilityAccessCtrl.createAtManager();",
+      "    const permissions: Array<Permissions> =",
+      "      ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
+      "    hilog.info(0x0000, 'OBSIDIAN-PERM',",
+      "      'content ready: requesting documents permission');",
+      "    atManager.requestPermissionsFromUser(this.context, permissions)",
+      "      .then((res: DocumentsPermissionResult) => {",
+      "        hilog.info(0x0000, 'OBSIDIAN-PERM',",
+      "          'authResults: ' + JSON.stringify(res.authResults));",
+      "        if (res.authResults.length > 0 && res.authResults[0] === 0) {",
+      "          const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
+      "          const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
+      "          prefs.putSync('documentsPermissionGranted', true);",
       "          prefs.flush();",
-      "          return;",
       "        }",
-      "        atManager.requestPermissionsFromUser(this.context, permissions)",
-      "          .then((res: DocumentsPermissionResult) => {",
-      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
-      "              prefs.putSync('documentsPermissionGranted', true);",
-      "              prefs.flush();",
-      "            }",
-      "          }).catch((error: BusinessError) => {",
-      "            console.error('[OBSIDIAN-HOST] documents permission request failed: ' +",
-      "              JSON.stringify(error));",
-      "          });",
-      "      }).catch((error: BusinessError) => {",
-      "        // The explainer can fail while the window is still loading; the",
-      "        // system permission dialog renders independently of the app window,",
-      "        // so fall back to asking directly.",
-      "        atManager.requestPermissionsFromUser(this.context, permissions)",
-      "          .then((res: DocumentsPermissionResult) => {",
-      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
-      "              prefs.putSync('documentsPermissionGranted', true);",
-      "              prefs.flush();",
-      "            }",
-      "          }).catch(() => {});",
+      "      })",
+      "      .catch((error: BusinessError) => {",
+      "        hilog.error(0x0000, 'OBSIDIAN-PERM',",
+      "          'request failed: ' + JSON.stringify(error));",
       "      });",
-      "    } catch (error) {",
-      "      console.error('[OBSIDIAN-HOST] documents permission flow error: ' +",
-      "        JSON.stringify(error));",
-      "    }",
       "  }",
     ].join("\n")
-    unless entry_text.sub!(
-      "  onWindowStageCreate(windowStage: window.WindowStage) {\n    super.onWindowStageCreate(windowStage);\n  }",
-      window_stage,
-    )
+    unless entry_text.sub!("  onWindowStageCreate(windowStage: window.WindowStage) {",
+                           on_content_ready + "\n\n  onWindowStageCreate(windowStage: window.WindowStage) {")
       raise "obsidian-desktop: cannot find EntryAbility.onWindowStageCreate"
     end
 
     entry_ability.atomic_write(entry_text)
+
+    # WebAbility: call the hook once the loadContent callback succeeded (the
+    # err.code guard above it stays), and provide the base-class stub.
+    web_before = [
+      "        return;",
+      "      }",
+      "",
+      "      let window: window.Window = windowStage.getMainWindowSync();",
+    ].join("\n")
+    web_after = [
+      "        return;",
+      "      }",
+      "      this.onContentReady();",
+      "",
+      "      let window: window.Window = windowStage.getMainWindowSync();",
+    ].join("\n")
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets", web_before, web_after
+    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
+              "  private checkSingleInstance(): boolean {",
+              "  protected onContentReady(): void {\n  }\n\n  private checkSingleInstance(): boolean {"
 
     # The strong-sandbox shell only needs network; vaults stay in the app
     # sandbox.
