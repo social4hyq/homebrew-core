@@ -1,7 +1,32 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences } = require('electron');
 const { execFile } = require('node:child_process');
+
+// Probe: read the OS HTTP proxy via the ArkTS bridge and persist the raw result
+// where a host shell can read it. Diagnostic only — no behaviour change.
+function probeSystemProxy() {
+  const out = path.join(app.getPath('userData'), 'system-proxy-probe.txt');
+  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o600 }); } catch {} };
+  write('probe:started');
+  try {
+    systemPreferences.callArkTSFunction('EtsBridge.ProbeSystemProxy', 'void', []);
+    const poll = (n) => {
+      try {
+        const r = systemPreferences.callArkTSFunction('EtsBridge.GetSystemProxyProbeResult', 'string', []);
+        const value = r && r.value;
+        if (value === 'pending' && n > 0) { setTimeout(() => poll(n - 1), 200); return; }
+        write('probe:result=' + String(value));
+      } catch (e) {
+        write('probe:error=' + (e && e.message ? e.message : String(e)));
+      }
+    };
+    setTimeout(() => poll(25), 300);
+  } catch (e) {
+    write('probe:throw=' + (e && e.message ? e.message : String(e)));
+  }
+}
+
 const { randomUUID } = require('node:crypto');
 const fs = require('original-fs');
 const path = require('node:path');
@@ -95,3 +120,6 @@ if (imported && !fs.existsSync(pending)) {
   });
   app.on('window-all-closed', () => app.exit(0));
 }
+
+// Run the proxy probe in both import and vendor modes, independent of branching.
+app.whenReady().then(() => probeSystemProxy());
