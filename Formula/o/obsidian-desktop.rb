@@ -4,7 +4,7 @@ class ObsidianDesktop < Formula
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   license :cannot_represent
-  revision 22
+  revision 23
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r16"
@@ -313,6 +313,65 @@ class ObsidianDesktop < Formula
     libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
                     "obsidian-desktop-unsigned.hap"
 
+    # Host-side CLI wrapper: the running app exposes the official Obsidian CLI
+    # protocol over a token-authenticated loopback bridge (the sandbox's own
+    # .obsidian-cli.sock is unreachable from the host). This wrapper reads the
+    # bridge endpoint the app writes to ~/.cache/obsidian-desktop/cli.json,
+    # performs the handshake, then pipes stdin/stdout verbatim — all commands
+    # run inside the app, exactly like the official CLI client.
+    (libexec/"obsidian-cli.js").write <<~JS
+      #!/usr/bin/env node
+      'use strict';
+
+      const net = require('node:net');
+      const fs = require('node:fs');
+      const os = require('node:os');
+      const path = require('node:path');
+
+      const configPath = path.join(os.homedir(), '.cache', 'obsidian-desktop', 'cli.json');
+
+      let config;
+      try {
+        config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      } catch {
+        console.error('The CLI is unable to find Obsidian. Please make sure Obsidian is running and try again.');
+        process.exit(1);
+      }
+      if (typeof config.port !== 'number' || typeof config.token !== 'string') {
+        console.error('The CLI is unable to find Obsidian. Please make sure Obsidian is running and try again.');
+        process.exit(1);
+      }
+
+      const socket = net.connect({ port: config.port, host: '127.0.0.1' }, () => {
+        socket.write(config.token + '\\n');
+        const argv = process.argv.slice(2);
+        const header = JSON.stringify({ argv, tty: Boolean(process.stdin.isTTY), cwd: process.cwd() });
+        socket.write(header + '\\n');
+        // TUI commands run raw-mode interactive sessions and need stdin piped.
+        // For plain commands stdin carries nothing (arguments travel in the
+        // header): the official C client keeps the socket fully open regardless
+        // of stdin EOF, and piping a non-TTY stdin here would half-close the
+        // socket before the response arrives.
+        if (process.stdin.isTTY) {
+          if (typeof process.stdin.setRawMode === 'function') {
+            try { process.stdin.setRawMode(true); } catch {}
+          }
+          process.stdin.pipe(socket);
+        }
+      });
+      socket.pipe(process.stdout);
+
+      socket.on('error', () => {
+        console.error('The CLI is unable to find Obsidian. Please make sure Obsidian is running and try again.');
+        process.exit(1);
+      });
+      process.stdin.on('error', () => {});
+      process.on('SIGINT', () => process.exit(0));
+    JS
+    (libexec/"obsidian-cli.js").chmod 0755
+    (bin/"obsidian").write_env_script libexec/"obsidian-cli.js",
+      PATH: "#{formula_opt_bin("node")}:$PATH"
+
     # The ACL variant adds sandbox/file access, pasteboard, the two kernel
     # JIT ACLs, and direct write access to the user Documents directory
     # (vaults live there by default); the descriptor exposes it as the
@@ -373,12 +432,22 @@ class ObsidianDesktop < Formula
       usual, but creating a vault there fails with EPERM until the permission
       is granted once (Settings -> Apps -> Obsidian -> Permissions, or accept
       the system prompt if one appears). Other locations are unaffected.
+
+      Obsidian CLI: enable "Command line interface" under Settings -> General,
+      keep the app running, and use the host-side wrapper:
+        obsidian <command>
+      (for example `obsidian help`, `obsidian daily`, `obsidian search query="..."`).
+      The wrapper talks to the running app over a loopback bridge; when the app
+      is not running it exits with an error. If a vault command reports
+      "Command line interface is not enabled", turn the toggle on once in the
+      app settings.
     EOS
   end
 
   test do
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"obsidian-app"
+    assert_path_exists bin/"obsidian"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
@@ -405,6 +474,14 @@ class ObsidianDesktop < Formula
     # release builds where console strings may not.
     entry_abc = shell_output("unzip -p #{hap} ets/modules.abc | strings -a").scrub
     assert_match "documentsPermissionGranted", entry_abc
+
+    # The CLI bridge propagates a half-close from the host wrapper, so piped
+    # stdin (`echo x | obsidian read`) ends the upstream instead of hanging.
+    host_bootstrap = shell_output("unzip -p #{hap} resources/resfile/resources/app/bootstrap.cjs")
+    assert_match "client.on('end'", host_bootstrap
+    assert_match "clientEnded", host_bootstrap
+    assert_match "cli.json", (libexec/"obsidian-cli.js").read
+    assert_match "obsidian-cli.js", (bin/"obsidian").read
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.obsidiandesktop", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")

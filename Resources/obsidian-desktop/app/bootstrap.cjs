@@ -273,6 +273,7 @@ function startCliBridge() {
       let authed = false;
       let upstream = null;
       let pending = '';
+      let clientEnded = false;
       const forward = (chunk) => {
         if (upstream) upstream.write(chunk);
         else pending += chunk;
@@ -301,12 +302,20 @@ function startCliBridge() {
             upstream.write(pending);
             pending = '';
           }
+          if (clientEnded) upstream.end();
         });
         upstream.on('error', (error) => {
           log('cli bridge upstream error: ' + String(error.message));
           client.destroy();
         });
         upstream.on('end', () => client.end());
+        // Half-close: when the CLI wrapper's stdin hits EOF (e.g. `echo x |
+        // obsidian read`), the client side must propagate the end upstream,
+        // or the app keeps waiting for input that will never arrive.
+        client.on('end', () => {
+          clientEnded = true;
+          if (upstream) upstream.end();
+        });
         client.on('error', () => upstream.destroy());
         upstream.pipe(client);
       };
