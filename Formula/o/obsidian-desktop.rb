@@ -367,6 +367,7 @@ class ObsidianDesktop < Formula
       process.stdin.on('error', () => {});
       process.on('SIGINT', () => process.exit(0));
     JS
+    (libexec/"obsidian-cli.js").chmod 0755
     (bin/"obsidian").write_env_script libexec/"obsidian-cli.js",
       PATH: "#{formula_opt_bin("node")}:$PATH"
 
