@@ -7,11 +7,11 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "0197591a69264f82f0757fa6ff08754d2911dffb295f709dbedaa50a5d290b3d"
   license "MIT"
-  revision 4
+  revision 5
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4e6ed30e2403f13a81bc5bc7a471284b7abff86f5b270067b6b127194c07cc02"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c9bb6116834cf66787af84528fd0af755b7eca3b5cf4817746803a5f110d01e3"
   end
 
   depends_on "node"
@@ -67,6 +67,15 @@ class OhosDevice < Formula
 
       Uninstall keeps user data by default (bm uninstall -k); --purge deletes
       only device sandbox data, never host config, tokens or CLI data.
+
+      reconnect is a read-mostly convenience for the local emulator: it reads
+      persist.hdc.port from the OHOS system property and runs hdc tconn against
+      127.0.0.1:<port> to restore a dropped target. It is idempotent (an
+      already-connected target is reported as such) and touches only the local
+      emulator target — a USB-connected real device is left untouched. ohos-app
+      calls it automatically before device-dependent steps (e.g. an ACL profile
+      refresh that needs the device UDID). Use $HDC / $OHOS_DEVICE_HDC to point
+      at a different hdc; $OHOS_DEVICE_PARAM overrides the param binary.
     EOS
   end
 
