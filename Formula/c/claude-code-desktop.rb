@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 18
+  revision 19
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -183,6 +183,19 @@ class ClaudeCodeDesktop < Formula
         return systemProxyProbeResult;
       }
 
+      // Apply the OS-configured HTTP proxy to this application. setAppHttpProxy
+      // routes all of the app's WebEngine and socket traffic through the proxy,
+      // independent of Electron's own (unsupported) proxy APIs on OHOS.
+      function applySystemProxy(): void {
+        connection.getDefaultHttpProxy().then((proxy) => {
+          if (proxy && proxy.host && proxy.port > 0) {
+            connection.setAppHttpProxy(proxy);
+          }
+        }).catch((error: Error) => {
+          systemProxyProbeResult = `apply-error:${error.message}`;
+        });
+      }
+
     ETS
     ets_bind = shell/"web_engine/src/main/ets/jsbindings/EtsBridgeAdapterBind.ets"
     ets_import = "import lazy { EtsBridgeAdapter } from \"../adapter/EtsBridgeAdapter\";\n"
@@ -190,6 +203,7 @@ class ClaudeCodeDesktop < Formula
     proxy_probe_bindings = <<~ETS
       JsBindingUtils.bindFunction("EtsBridge.ProbeSystemProxy", probeSystemProxy);
       JsBindingUtils.bindFunction("EtsBridge.GetSystemProxyProbeResult", getSystemProxyProbeResult);
+      JsBindingUtils.bindFunction("EtsBridge.ApplySystemProxy", applySystemProxy);
     ETS
     inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_probe_bindings}", audit_result: false
 

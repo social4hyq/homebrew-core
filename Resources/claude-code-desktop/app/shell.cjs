@@ -3,28 +3,24 @@
 const { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences } = require('electron');
 const { execFile } = require('node:child_process');
 
-// Probe: read the OS HTTP proxy via the ArkTS bridge and persist the raw result
-// where a host shell can read it. Diagnostic only — no behaviour change.
-function probeSystemProxy() {
-  const out = '/data/local/tmp/system-proxy-probe.txt';
-  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o666 }); } catch {} };
-  write('probe:started');
-  try {
-    systemPreferences.callArkTSFunction('EtsBridge.ProbeSystemProxy', 'void', []);
-    const poll = (n) => {
-      try {
-        const r = systemPreferences.callArkTSFunction('EtsBridge.GetSystemProxyProbeResult', 'string', []);
-        const value = r && r.value;
-        if (value === 'pending' && n > 0) { setTimeout(() => poll(n - 1), 200); return; }
-        write('probe:result=' + String(value));
-      } catch (e) {
-        write('probe:error=' + (e && e.message ? e.message : String(e)));
-      }
-    };
-    setTimeout(() => poll(25), 300);
-  } catch (e) {
-    write('probe:throw=' + (e && e.message ? e.message : String(e)));
-  }
+// Apply the OHOS system HTTP proxy to this application via the ArkTS bridge.
+// connection.setAppHttpProxy() routes all WebEngine/socket traffic through the
+// proxy, which Electron's own proxy APIs do not support on OHOS.
+function applySystemProxy() {
+  const emit = (line) => { try { console.warn('[system-proxy] ' + line); } catch {} };
+  let applied = false;
+  const tryApply = (n) => {
+    if (applied || n <= 0) return;
+    try {
+      systemPreferences.callArkTSFunction('EtsBridge.ApplySystemProxy', 'void', []);
+      applied = true;
+      emit('applied');
+    } catch (e) {
+      // ArkTS bridge registers after UIAbility ready; Electron main starts earlier.
+      setTimeout(() => tryApply(n - 1), 300);
+    }
+  };
+  tryApply(20);
 }
 
 const { randomUUID } = require('node:crypto');
@@ -122,4 +118,4 @@ if (imported && !fs.existsSync(pending)) {
 }
 
 // Run the proxy probe in both import and vendor modes, independent of branching.
-app.whenReady().then(() => probeSystemProxy());
+app.whenReady().then(() => applySystemProxy());
