@@ -174,10 +174,6 @@ class ObsidianDesktop < Formula
       "import { BusinessError } from '@ohos.base';",
       "import fs from '@ohos.file.fs';",
       "import Want from '@ohos.app.ability.Want';",
-      "",
-      "interface DocumentsPermissionResult {",
-      "  authResults: Array<number>;",
-      "}",
     ].join("\n")
     unless entry_text.sub!("import Want from '@ohos.app.ability.Want';", import_replacement)
       raise "obsidian-desktop: cannot find the Want import in EntryAbility.ets"
@@ -402,14 +398,13 @@ class ObsidianDesktop < Formula
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
 
-    # The shell asks for the Documents permission at startup (onWindowStage):
-    # without that request the user_grant dialog never appears and vault
-    # creation fails with EPERM. The preferences key below is unique to the
-    # shell's own EntryAbility (the template's PermissionManagerAdapter never
-    # touches it). It is read at runtime to remember a dismissal, so unlike a
-    # console string the release build keeps it.
+    # The shell asks for the Documents permission from the Content-ready
+    # callback, and remembers a successful grant under this preferences key.
+    # It is unique to the shell's own EntryAbility (the template's
+    # PermissionManagerAdapter never touches it), and as a data key it survives
+    # release builds where console strings may not.
     entry_abc = shell_output("unzip -p #{hap} ets/modules.abc | strings -a").scrub
-    assert_match "documentsPermissionAsked", entry_abc
+    assert_match "documentsPermissionGranted", entry_abc
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.obsidiandesktop", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")
