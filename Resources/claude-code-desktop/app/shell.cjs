@@ -6,8 +6,15 @@ const { execFile } = require('node:child_process');
 // Probe: read the OS HTTP proxy via the ArkTS bridge and persist the raw result
 // where a host shell can read it. Diagnostic only — no behaviour change.
 function probeSystemProxy() {
+  let hostHome = '';
+  try { hostHome = JSON.parse(fs.readFileSync(path.join(__dirname, 'claude-host-config.json'), 'utf8')).home || ''; } catch {}
   const out = path.join(app.getPath('userData'), 'system-proxy-probe.txt');
-  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o600 }); } catch {} };
+  const write = (line) => {
+    try { fs.appendFileSync(out, line + '\n', { mode: 0o600 }); } catch {}
+    if (hostHome) {
+      try { fs.appendFileSync(path.join(hostHome, '.harmonybrew', 'system-proxy-probe.txt'), line + '\n', { mode: 0o644 }); } catch {}
+    }
+  };
   write('probe:started');
   try {
     systemPreferences.callArkTSFunction('EtsBridge.ProbeSystemProxy', 'void', []);
