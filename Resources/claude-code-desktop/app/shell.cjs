@@ -7,7 +7,7 @@ const { execFile } = require('node:child_process');
 // where a host shell can read it. Diagnostic only — no behaviour change.
 function probeSystemProxy() {
   const out = '/data/local/tmp/system-proxy-probe.txt';
-  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o666 }); } catch {} };
+  const write = (line) => { try { console.warn('[system-proxy-probe] ' + line); } catch {} };
   write('probe:started');
   try {
     systemPreferences.callArkTSFunction('EtsBridge.ProbeSystemProxy', 'void', []);
