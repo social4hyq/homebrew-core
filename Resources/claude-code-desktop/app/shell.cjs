@@ -6,8 +6,8 @@ const { execFile } = require('node:child_process');
 // Probe: read the OS HTTP proxy via the ArkTS bridge and persist the raw result
 // where a host shell can read it. Diagnostic only — no behaviour change.
 function probeSystemProxy() {
-  const out = path.join(app.getPath('userData'), 'system-proxy-probe.txt');
-  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o600 }); } catch {} };
+  const out = '/data/local/tmp/system-proxy-probe.txt';
+  const write = (line) => { try { fs.appendFileSync(out, line + '\n', { mode: 0o666 }); } catch {} };
   write('probe:started');
   try {
     systemPreferences.callArkTSFunction('EtsBridge.ProbeSystemProxy', 'void', []);
