@@ -7,9 +7,9 @@ class ObsidianDesktop < Formula
   revision 22
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r14"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f764f05c2bacd5c2093fe2f978f00044b9e04db87cecc4f7f74f83e48f7f4d0e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r15"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e9fe64ca8c36b99798605a15dba6053b3c71d8a8b80f31c84218a8bcf1632ecf"
   end
 
   depends_on "gnu-tar" => :build
@@ -260,8 +260,16 @@ class ObsidianDesktop < Formula
       "              JSON.stringify(error));",
       "          });",
       "      }).catch((error: BusinessError) => {",
-      "        console.error('[OBSIDIAN-HOST] documents permission dialog failed: ' +",
-      "          JSON.stringify(error));",
+      "        // The explainer can fail while the window is still loading; the",
+      "        // system permission dialog renders independently of the app window,",
+      "        // so fall back to asking directly.",
+      "        atManager.requestPermissionsFromUser(this.context, permissions)",
+      "          .then((res: DocumentsPermissionResult) => {",
+      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
+      "              prefs.putSync('documentsPermissionGranted', true);",
+      "              prefs.flush();",
+      "            }",
+      "          }).catch(() => {});",
       "      });",
       "    } catch (error) {",
       "      console.error('[OBSIDIAN-HOST] documents permission flow error: ' +",
