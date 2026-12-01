@@ -4,7 +4,7 @@ class ObsidianDesktop < Formula
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   license :cannot_represent
-  revision 20
+  revision 21
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r11"
@@ -243,15 +243,18 @@ class ObsidianDesktop < Formula
     libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
                     "obsidian-desktop-unsigned.hap"
 
-    # The ACL variant adds sandbox/file access, pasteboard and the two kernel
-    # JIT ACLs; the descriptor exposes it as the default variant.
+    # The ACL variant adds sandbox/file access, pasteboard, the two kernel
+    # JIT ACLs, and direct write access to the user Documents directory
+    # (vaults live there by default); the descriptor exposes it as the
+    # default variant.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"obsidian-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION
-       ohos.permission.READ_PASTEBOARD].each do |name|
+       ohos.permission.READ_PASTEBOARD
+       ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
     # The tap checkout is read-only in CI; keep generated files in pkgshare.
@@ -293,6 +296,16 @@ class ObsidianDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
+  def caveats
+    <<~EOS
+      Vault creation under ~/Documents requires the Documents permission, which
+      OpenHarmony grants at runtime: the first launch shows the vault picker as
+      usual, but creating a vault there fails with EPERM until the permission
+      is granted once (Settings -> Apps -> Obsidian -> Permissions, or accept
+      the system prompt if one appears). Other locations are unaffected.
+    EOS
+  end
+
   test do
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"obsidian-app"
@@ -326,6 +339,7 @@ class ObsidianDesktop < Formula
     acl_permissions = acl.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
     assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
                     ohos.permission.INTERNET ohos.permission.MICROPHONE ohos.permission.READ_PASTEBOARD
+                    ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY
                     ohos.permission.READ_WRITE_USER_FILE
                     ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
