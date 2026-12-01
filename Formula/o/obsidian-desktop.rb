@@ -4,11 +4,11 @@ class ObsidianDesktop < Formula
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   license :cannot_represent
-  revision 21
+  revision 22
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a699808fc21766b19ba603bf903c60c867a3c69cac8cd35f2fd811847462e176"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b54c3536d3aad24e558b4b47d59ca4e610588e1e127603568dd35eaab7d4060b"
   end
 
   depends_on "gnu-tar" => :build
@@ -166,8 +166,16 @@ class ObsidianDesktop < Formula
 
     entry_ability = shell/"electron/src/main/ets/entryability/EntryAbility.ets"
     entry_text = entry_ability.read
-    unless entry_text.sub!("import Want from '@ohos.app.ability.Want';",
-                           "import fs from '@ohos.file.fs';\nimport Want from '@ohos.app.ability.Want';")
+    import_replacement = [
+      "import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';",
+      "import bundleManager from '@ohos.bundle.bundleManager';",
+      "import preferences from '@ohos.data.preferences';",
+      "import promptAction from '@ohos.promptAction';",
+      "import { BusinessError } from '@ohos.base';",
+      "import fs from '@ohos.file.fs';",
+      "import Want from '@ohos.app.ability.Want';",
+    ].join("\n")
+    unless entry_text.sub!("import Want from '@ohos.app.ability.Want';", import_replacement)
       raise "obsidian-desktop: cannot find the Want import in EntryAbility.ets"
     end
 
@@ -198,6 +206,74 @@ class ObsidianDesktop < Formula
     ].join("\n")
     unless entry_text.sub!(old_method, new_method)
       raise "obsidian-desktop: cannot find EntryAbility.onCreate"
+    end
+
+    # Documents is granted at runtime. The bare system prompt arrives without
+    # any context, so the flow is: check first, explain with an in-app dialog,
+    # then request via requestPermissionsFromUser once the user opts in. A
+    # dismissal is remembered so the flow never nags on later launches; users
+    # can still grant from Settings at any time.
+    window_stage = [
+      "  onWindowStageCreate(windowStage: window.WindowStage) {",
+      "    super.onWindowStageCreate(windowStage);",
+      "    try {",
+      "      const atManager = abilityAccessCtrl.createAtManager();",
+      "      const permissions: Array<Permissions> =",
+      "        ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
+      "      const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
+      "      const checkThenAsk = async () => {",
+      "        const bundleInfo = await bundleManager.getBundleInfoForSelf(",
+      "          bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);",
+      "        const tokenId = bundleInfo.appInfo.accessTokenId;",
+      "        for (const permission of permissions) {",
+      "          const status = atManager.checkAccessTokenSync(tokenId, permission);",
+      "          if (status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {",
+      "            continue;",
+      "          }",
+      "          const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
+      "          if (prefs.getSync('documentsPermissionAsked', false) === true) {",
+      "            return;",
+      "          }",
+      "          promptAction.showDialog({",
+      "            title: '需要文档目录权限',",
+      "            message: 'Obsidian 需要访问文档目录来存放你的笔记库，选择「继续」并在系统弹窗中允许。',",
+      "            buttons: [",
+      "              { text: '继续', color: '#000000' },",
+      "              { text: '取消', color: '#000000' },",
+      "            ],",
+      "          }).then((result: promptAction.ShowDialogSuccessResponse) => {",
+      "            if (result.index !== 0) {",
+      "              prefs.putSync('documentsPermissionAsked', true);",
+      "              prefs.flush();",
+      "              return;",
+      "            }",
+      "            atManager.requestPermissionsFromUser(this.context, permissions)",
+      "              .then(() => {",
+      "                const after = atManager.checkAccessTokenSync(tokenId, permission);",
+      "                console.info('documents permission granted: ' +",
+      "                  (after === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED));",
+      "              }).catch((error: BusinessError) => {",
+      "                console.error('documents permission request failed: ' +",
+      "                  JSON.stringify(error));",
+      "              });",
+      "          }).catch((error: BusinessError) => {",
+      "            console.error('documents permission dialog failed: ' +",
+      "              JSON.stringify(error));",
+      "          });",
+      "          return;",
+      "        }",
+      "      };",
+      "      checkThenAsk();",
+      "    } catch (error) {",
+      "      console.error('documents permission flow error: ' + JSON.stringify(error));",
+      "    }",
+      "  }",
+    ].join("\n")
+    unless entry_text.sub!(
+      "  onWindowStageCreate(windowStage: window.WindowStage) {\n    super.onWindowStageCreate(windowStage);\n  }",
+      window_stage,
+    )
+      raise "obsidian-desktop: cannot find EntryAbility.onWindowStageCreate"
     end
 
     entry_ability.atomic_write(entry_text)
@@ -326,6 +402,15 @@ class ObsidianDesktop < Formula
     refute_match(%r{\.asar(?:\s|/)|\.asar\.gz\s}, listing)
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
+
+    # The shell asks for the Documents permission at startup (onWindowStage):
+    # without that request the user_grant dialog never appears and vault
+    # creation fails with EPERM. The preferences key below is unique to the
+    # shell's own EntryAbility (the template's PermissionManagerAdapter never
+    # touches it). It is read at runtime to remember a dismissal, so unlike a
+    # console string the release build keeps it.
+    entry_abc = shell_output("unzip -p #{hap} ets/modules.abc | strings -a").scrub
+    assert_match "documentsPermissionAsked", entry_abc
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.obsidiandesktop", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")
