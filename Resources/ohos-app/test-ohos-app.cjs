@@ -87,7 +87,18 @@ const fs=require("fs");
 const logf=process.env.FAKE_DEV_LOG||"/dev/null";
 fs.appendFileSync(logf, process.argv.slice(2).join(" ")+"\\n");
 const cmd=process.argv[2];
-if(cmd==="list") { console.log(JSON.stringify({protocol_version:1,devices:["device-1"]})); process.exit(0); }
+if(cmd==="list") {
+  // Simulate a dropped local-emulator target: empty until reconnect writes a marker.
+  if(process.env.FAKE_DEVICES_DROPPED && !(process.env.FAKE_RECONNECTED_MARKER && fs.existsSync(process.env.FAKE_RECONNECTED_MARKER))) {
+    console.log(JSON.stringify({protocol_version:1,devices:[]})); process.exit(0);
+  }
+  console.log(JSON.stringify({protocol_version:1,devices:["device-1"]})); process.exit(0);
+}
+if(cmd==="reconnect") {
+  if(process.env.FAKE_RECONNECTED_MARKER) fs.writeFileSync(process.env.FAKE_RECONNECTED_MARKER,"1");
+  if(process.env.FAKE_RECONNECT_LOG) fs.appendFileSync(process.env.FAKE_RECONNECT_LOG,"reconnect\\n");
+  console.log(JSON.stringify({protocol_version:1,command:"reconnect",connected:true,target:"127.0.0.1:43673"})); process.exit(0);
+}
 if(cmd==="install"){
   const req=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
   if(process.env.FAKE_INSTALL_EXPECTED_LOG) fs.writeFileSync(process.env.FAKE_INSTALL_EXPECTED_LOG,JSON.stringify(req.expected));
@@ -609,6 +620,27 @@ test("install without --ensure-acl never calls acl-covers or refresh", () => {
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.equal(fs.existsSync(refreshLog), false, "no refresh without --ensure-acl");
+});
+
+test("install: auto-reconnects a dropped local-emulator device before install", () => {
+  const marker = path.join(tmp, "reconnected-marker");
+  const rlog = path.join(tmp, "reconnect.log");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_DEVICES_DROPPED: "1", FAKE_RECONNECTED_MARKER: marker, FAKE_RECONNECT_LOG: rlog,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(fs.existsSync(rlog), true, "reconnect must be invoked when device list is empty");
+  const final = res.stdout.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).pop();
+  assert.equal(final.command, "install");
+});
+
+test("install: no reconnect when a device is already connected", () => {
+  const rlog = path.join(tmp, "reconnect2.log");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_RECONNECT_LOG: rlog,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(fs.existsSync(rlog), false, "reconnect must not be invoked when a device is present");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

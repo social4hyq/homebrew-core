@@ -220,14 +220,29 @@ function hostContext() {
   };
 }
 
-function selectDevice(devBin, requested) {
-  if (requested) return requested;
+function deviceList(devBin) {
   const result = spawnSync(devBin, ["list", "--json"], { encoding: "utf8", timeout: 30000 });
   if (result.error || result.status !== 0) fail("ERR_BACKEND_UNAVAILABLE", "cannot enumerate devices");
   let doc;
   try { doc = JSON.parse((result.stdout || "").trim().split("\n").pop()); }
   catch { fail("ERR_BACKEND_UNAVAILABLE", "device list returned invalid JSON"); }
-  const devices = Array.isArray(doc.devices) ? doc.devices : [];
+  return Array.isArray(doc.devices) ? doc.devices : [];
+}
+
+// A local-emulator hdc target can drop off `hdc list targets` (e.g. after the
+// emulator restarts). ohos-device reconnect restores it idempotently via
+// persist.hdc.port. Only attempt it when no device is currently visible; an
+// explicit --device or an already-connected target is left untouched.
+function ensureDeviceConnected(devBin) {
+  if (deviceList(devBin).length > 0) return;
+  const r = spawnSync(devBin, ["reconnect", "--json"], { encoding: "utf8", timeout: 60000 });
+  if (r.error || r.status !== 0) return; // reconnect reporting is advisory; downstream still fails closed
+  if (deviceList(devBin).length === 0) return;
+}
+
+function selectDevice(devBin, requested) {
+  if (requested) return requested;
+  const devices = deviceList(devBin);
   if (devices.length === 0) return "local";
   if (devices.length > 1) fail("ERR_INVALID_REQUEST", `multiple devices connected; pass --device (found ${devices.length})`);
   return devices[0];
@@ -401,6 +416,9 @@ function cmdInstall(o) {
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   if (!fs.existsSync(hapBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-hap not found: ${hapBin}`);
   if (!fs.existsSync(devBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-device not found: ${devBin}`);
+  // Restore a dropped local-emulator target before anything needs the device
+  // (device selection and, for --ensure-acl, the UDID-based profile refresh).
+  ensureDeviceConnected(devBin);
   const selectedDevice = selectDevice(devBin, o.device);
 
   const variantDef = doc.variants.definitions[variant];
