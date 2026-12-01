@@ -4,11 +4,11 @@ class BrunoDesktop < Formula
   url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
   sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
   license "MIT"
-  revision 11
+  revision 12
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2551ad37ccc5c638588aa5cfef17abc0cce0ad89ad0da4379462d65d5e4fa7bc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "189310e974210aca581bf4d7f82f99844a78f7407d2a433525399f3a5f479302"
   end
 
   depends_on "gnu-tar" => :build
