@@ -22,6 +22,7 @@ function usage() {
   process.stdout.write(`Usage:
   ohos-device backends list [--json]
   ohos-device list [--json]
+  ohos-device reconnect [--json]
   ohos-device install --hap SIGNED [--device SEL] [--method hdc|sideload|auto] [--json]
   ohos-device install-status --operation-id ID [--json]
   ohos-device uninstall --bundle-id ID [--device SEL] [--purge] [--json]
@@ -53,6 +54,35 @@ function hdc(args) {
   const r = spawnSync(hdcBin(), args, { encoding: "utf8", timeout: 60000 });
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
 }
+
+// The local emulator advertises its hdc listening port through the OHOS system
+// property persist.hdc.port. When the target drops off `hdc list targets`, a
+// TCP reconnect restores it. tconn is idempotent: an already-connected target
+// returns "Target is connected, repeat operation". Only local-emulator targets
+// (127.0.0.1:<port>) are touched; USB-connected real devices are unaffected.
+function paramBin() { return process.env.OHOS_DEVICE_PARAM || "param"; }
+function localHdcPort() {
+  const r = spawnSync(paramBin(), ["get", "persist.hdc.port"], { encoding: "utf8", timeout: 10000 });
+  if (r.status !== 0) return null;
+  const m = /(?:^|\s)(\d{2,5})\b/.exec(r.stdout || "");
+  return m ? m[1] : null;
+}
+function cmdReconnect(o) {
+  const port = localHdcPort();
+  if (!port) fail("ERR_BACKEND_UNAVAILABLE", "persist.hdc.port unavailable (not a local-emulator host?)");
+  const target = `127.0.0.1:${port}`;
+  const before = targets();
+  const r = hdc(["tconn", target]);
+  const text = `${r.stdout || ""}${r.stderr || ""}`;
+  // tconn fails closed on a wrong address; treat non-zero as unavailable.
+  if (r.status !== 0) fail("ERR_BACKEND_UNAVAILABLE", `hdc tconn ${target} failed: ${text.trim()}`);
+  const after = targets();
+  emit({ protocol_version: 1, command: "reconnect", target,
+    already_connected: before.includes(target),
+    connected: after.includes(target),
+    devices: after });
+}
+
 function targets() {
   const r = hdc(["list", "targets"]);
   if (r.status !== 0) return [];
@@ -289,6 +319,7 @@ function main() {
     case "backends": return emit({ protocol_version: 1,
       backends: [backendCapabilities("hdc"), backendCapabilities("sideload")] });
     case "list": return emit({ protocol_version: 1, devices: targets() });
+    case "reconnect": return cmdReconnect(o);
     case "install": return cmdInstall(o);
     case "install-status": return cmdInstallStatus(o);
     case "uninstall": return cmdUninstall(o);

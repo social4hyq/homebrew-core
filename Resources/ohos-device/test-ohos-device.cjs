@@ -25,7 +25,11 @@ args=("$@")
 if [ "\${args[0]}" = "-t" ]; then args=("\${args[@]:2}"); fi
 set -- "\${args[@]}"
 case "$1 $2" in
-  "list targets") echo "tablet-1" ;;
+  "list targets")
+    if [ -n "\${FAKE_HDC_RECONNECT+x}" ]; then echo "127.0.0.1:\${FAKE_HDC_PORT:-43673}"; else echo "tablet-1"; fi ;;
+  "tconn 127.0.0.1:"*)
+    if [ "\${FAKE_TCONN_FAIL:-0}" = "1" ]; then echo "CreateConnect failed" >&2; exit 1; fi
+    echo "Target is connected, repeat operation" ;;
   "file send") exit 0 ;;
   "shell bm")
     case "$3" in
@@ -71,6 +75,18 @@ function writeReq(r, name) {
 }
 
 const hdc = fakeHdc("ok");
+
+// fake param: reports the local-emulator hdc port; can be made to fail.
+function fakeParam(port) {
+  const p = path.join(tmp, "fake-param.sh");
+  fs.writeFileSync(p, `#!/usr/bin/env bash
+if [ "\${FAKE_PARAM_FAIL:-0}" = "1" ]; then echo 'Get parameter fail' >&2; exit 1; fi
+echo "persist.hdc.port: \${FAKE_PARAM_PORT:-${port}}"
+`);
+  fs.chmodSync(p, 0o755);
+  return p;
+}
+const param = fakeParam("43673");
 
 test("backends list: hdc available, sideload unavailable (fail-closed)", () => {
   const res = run(["backends", "list"], hdc);
@@ -265,6 +281,42 @@ test("query: --bundle-id is required", () => {
   const res = run(["query"], hdc);
   assert.notEqual(res.status, 0);
   assert.match(res.stdout, /ERR_INVALID_REQUEST/);
+});
+
+// ---- reconnect: local-emulator hdc target recovery via persist.hdc.port ----
+test("reconnect: reads persist.hdc.port and reconnects the local target", () => {
+  const res = run(["reconnect", "--json"], hdc, { OHOS_DEVICE_PARAM: param, FAKE_HDC_RECONNECT: "1" });
+  assert.equal(res.status, 0, res.stderr);
+  const ev = events(res)[0];
+  assert.equal(ev.command, "reconnect");
+  assert.equal(ev.target, "127.0.0.1:43673");
+  assert.equal(ev.connected, true);
+  const log = fs.readFileSync(path.join(tmp, "hdc.log"), "utf8");
+  assert.match(log, /tconn 127\.0\.0\.1:43673/);
+});
+
+test("reconnect: reports already_connected when target was present", () => {
+  // fake hdc already returns the target before tconn in this scenario
+  const res = run(["reconnect", "--json"], hdc, { OHOS_DEVICE_PARAM: param, FAKE_HDC_RECONNECT: "1" });
+  assert.equal(res.status, 0, res.stderr);
+  const ev = events(res)[0];
+  assert.equal(ev.already_connected, true);
+});
+
+test("reconnect: fails closed when persist.hdc.port is unavailable", () => {
+  const res = run(["reconnect", "--json"], hdc, { OHOS_DEVICE_PARAM: param, FAKE_PARAM_FAIL: "1" });
+  assert.notEqual(res.status, 0);
+  const ev = events(res).pop();
+  assert.equal(ev.error.code, "ERR_BACKEND_UNAVAILABLE");
+});
+
+test("reconnect: fails closed when hdc tconn fails", () => {
+  const res = run(["reconnect", "--json"], hdc, {
+    OHOS_DEVICE_PARAM: param, FAKE_HDC_RECONNECT: "1", FAKE_TCONN_FAIL: "1",
+  });
+  assert.notEqual(res.status, 0);
+  const ev = events(res).pop();
+  assert.equal(ev.error.code, "ERR_BACKEND_UNAVAILABLE");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
