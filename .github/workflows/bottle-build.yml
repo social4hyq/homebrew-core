@@ -186,6 +186,49 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      # Patches/dotnet/0006-ohos-run-native-build-tools.patch makes the build
+      # publish OHOS-hosted ilc/crossgen2 (in-build bootstrap layout), and the
+      # clr.nativeaot* subsets build the NativeAOT link libraries — but the
+      # VMR never packs any of them into nupkgs (source-build limitation, same
+      # reason the ILCompiler packs are absent from the feed). Grab the raw
+      # trees so NativeAOT publishing can run on an OHOS device.
+      - name: Collect OHOS ilc artifacts
+        if: success() && env.FORMULA == 'dotnet'
+        run: |
+          mkdir -p ilc-out
+          BTMP=$(docker exec "$CONTAINER" bash -lc "brew ruby -e 'puts HOMEBREW_TEMP'")
+          docker exec "$CONTAINER" bash -lc \
+            "find '$BTMP' -type f -name ilc -not -path '*previously-source-built*' 2>/dev/null" \
+            | sort -u | tee ilc-list.txt
+          [ -s ilc-list.txt ] || { echo '::error::no ilc binary found in build tree'; exit 1; }
+          i=0
+          while read -r f; do
+            i=$((i+1)); d=$(dirname "$f")
+            echo "== tarring ilc dir: $d"
+            docker exec "$CONTAINER" bash -lc "tar czf - -C '$d' ." > "ilc-out/ilc-$i.tar.gz"
+            echo "$d" > "ilc-out/ilc-$i.dir.txt"
+          done < ilc-list.txt
+          docker exec "$CONTAINER" bash -lc \
+            "find '$BTMP' -type f \( -name 'libbootstrapper*.o' -o -name 'libRuntime.*.a' -o -name 'libeventpipe*.a' -o -name 'libstdcplusplus*.a' -o -name 'libSystem.*.a' \) -not -path '*previously-source-built*' -not -path '*/packs/*' 2>/dev/null" \
+            | sort -u | tee aotlibs-list.txt
+          if [ -s aotlibs-list.txt ]; then
+            while read -r f; do
+              rel=${f#"$BTMP"/}
+              mkdir -p "ilc-out/aotlibs/$(dirname "$rel")"
+              docker cp "$CONTAINER:$f" "ilc-out/aotlibs/$rel"
+            done < aotlibs-list.txt
+          fi
+          du -sh ilc-out/
+
+      - name: Upload OHOS ilc artifacts
+        if: success() && env.FORMULA == 'dotnet'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-ohos-ilc-run${{ github.run_number }}
+          path: ilc-out/
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Upload bottle as artifact
         if: success() && !inputs.upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
