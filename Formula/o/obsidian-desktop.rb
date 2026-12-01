@@ -7,8 +7,9 @@ class ObsidianDesktop < Formula
   revision 22
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b54c3536d3aad24e558b4b47d59ca4e610588e1e127603568dd35eaab7d4060b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r14"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f764f05c2bacd5c2093fe2f978f00044b9e04db87cecc4f7f74f83e48f7f4d0e"
   end
 
   depends_on "gnu-tar" => :build
@@ -168,7 +169,6 @@ class ObsidianDesktop < Formula
     entry_text = entry_ability.read
     import_replacement = [
       "import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';",
-      "import bundleManager from '@ohos.bundle.bundleManager';",
       "import preferences from '@ohos.data.preferences';",
       "import promptAction from '@ohos.promptAction';",
       "import { BusinessError } from '@ohos.base';",
@@ -177,6 +177,14 @@ class ObsidianDesktop < Formula
     ].join("\n")
     unless entry_text.sub!("import Want from '@ohos.app.ability.Want';", import_replacement)
       raise "obsidian-desktop: cannot find the Want import in EntryAbility.ets"
+    end
+
+    # The local result interface must sit after every import statement:
+    # ArkTS rejects imports that follow other statements.
+    unless entry_text.sub!("import { WebAbility } from 'web_engine';",
+                           "import { WebAbility } from 'web_engine';\n\n" \
+                           "interface DocumentsPermissionResult {\n  authResults: Array<number>;\n}")
+      raise "obsidian-desktop: cannot find the WebAbility import in EntryAbility.ets"
     end
 
     old_method = [
@@ -209,10 +217,12 @@ class ObsidianDesktop < Formula
     end
 
     # Documents is granted at runtime. The bare system prompt arrives without
-    # any context, so the flow is: check first, explain with an in-app dialog,
-    # then request via requestPermissionsFromUser once the user opts in. A
-    # dismissal is remembered so the flow never nags on later launches; users
-    # can still grant from Settings at any time.
+    # any context, so the shell explains first, then requests once the user
+    # opts in. A dismissal is remembered (documentsPermissionAsked) and a
+    # successful grant too (documentsPermissionGranted), so later launches
+    # never nag; users can still grant from Settings at any time. Everything
+    # runs synchronously up to the system request: an async preflight here
+    # silently swallowed its own rejection and never showed the dialog.
     window_stage = [
       "  onWindowStageCreate(windowStage: window.WindowStage) {",
       "    super.onWindowStageCreate(windowStage);",
@@ -221,51 +231,41 @@ class ObsidianDesktop < Formula
       "      const permissions: Array<Permissions> =",
       "        ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
       "      const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
-      "      const checkThenAsk = async () => {",
-      "        const bundleInfo = await bundleManager.getBundleInfoForSelf(",
-      "          bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);",
-      "        const tokenId = bundleInfo.appInfo.accessTokenId;",
-      "        for (const permission of permissions) {",
-      "          const status = atManager.checkAccessTokenSync(tokenId, permission);",
-      "          if (status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {",
-      "            continue;",
-      "          }",
-      "          const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
-      "          if (prefs.getSync('documentsPermissionAsked', false) === true) {",
-      "            return;",
-      "          }",
-      "          promptAction.showDialog({",
-      "            title: '需要文档目录权限',",
-      "            message: 'Obsidian 需要访问文档目录来存放你的笔记库，选择「继续」并在系统弹窗中允许。',",
-      "            buttons: [",
-      "              { text: '继续', color: '#000000' },",
-      "              { text: '取消', color: '#000000' },",
-      "            ],",
-      "          }).then((result: promptAction.ShowDialogSuccessResponse) => {",
-      "            if (result.index !== 0) {",
-      "              prefs.putSync('documentsPermissionAsked', true);",
-      "              prefs.flush();",
-      "              return;",
-      "            }",
-      "            atManager.requestPermissionsFromUser(this.context, permissions)",
-      "              .then(() => {",
-      "                const after = atManager.checkAccessTokenSync(tokenId, permission);",
-      "                console.info('documents permission granted: ' +",
-      "                  (after === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED));",
-      "              }).catch((error: BusinessError) => {",
-      "                console.error('documents permission request failed: ' +",
-      "                  JSON.stringify(error));",
-      "              });",
-      "          }).catch((error: BusinessError) => {",
-      "            console.error('documents permission dialog failed: ' +",
-      "              JSON.stringify(error));",
-      "          });",
+      "      const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
+      "      if (prefs.getSync('documentsPermissionGranted', false) === true ||",
+      "        prefs.getSync('documentsPermissionAsked', false) === true) {",
+      "        return;",
+      "      }",
+      "      promptAction.showDialog({",
+      "        title: '需要文档目录权限',",
+      "        message: 'Obsidian 需要访问文档目录来存放你的笔记库，选择「继续」并在系统弹窗中允许。',",
+      "        buttons: [",
+      "          { text: '继续', color: '#000000' },",
+      "          { text: '取消', color: '#000000' },",
+      "        ],",
+      "      }).then((result: promptAction.ShowDialogSuccessResponse) => {",
+      "        if (result.index !== 0) {",
+      "          prefs.putSync('documentsPermissionAsked', true);",
+      "          prefs.flush();",
       "          return;",
       "        }",
-      "      };",
-      "      checkThenAsk();",
+      "        atManager.requestPermissionsFromUser(this.context, permissions)",
+      "          .then((res: DocumentsPermissionResult) => {",
+      "            if (res.authResults.length > 0 && res.authResults[0] === 0) {",
+      "              prefs.putSync('documentsPermissionGranted', true);",
+      "              prefs.flush();",
+      "            }",
+      "          }).catch((error: BusinessError) => {",
+      "            console.error('[OBSIDIAN-HOST] documents permission request failed: ' +",
+      "              JSON.stringify(error));",
+      "          });",
+      "      }).catch((error: BusinessError) => {",
+      "        console.error('[OBSIDIAN-HOST] documents permission dialog failed: ' +",
+      "          JSON.stringify(error));",
+      "      });",
       "    } catch (error) {",
-      "      console.error('documents permission flow error: ' + JSON.stringify(error));",
+      "      console.error('[OBSIDIAN-HOST] documents permission flow error: ' +",
+      "        JSON.stringify(error));",
       "    }",
       "  }",
     ].join("\n")
