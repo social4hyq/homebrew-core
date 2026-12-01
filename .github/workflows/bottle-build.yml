@@ -149,6 +149,32 @@ jobs:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
         run: .github/scripts/bottle.sh
 
+      # dotnet source-build also emits the NativeAOT toolchain nupkgs
+      # (Microsoft.DotNet.ILCompiler, runtime.*.Microsoft.DotNet.ILCompiler,
+      # Microsoft.NETCore.App.Runtime.NativeAOT.*) that never land in the
+      # bottle. Publish-side tooling (NativeAOT apps, Avalonia-on-OHOS)
+      # needs them, so keep them as a separate workflow artifact.
+      - name: Collect .NET nupkg artifacts
+        if: success() && env.FORMULA == 'dotnet'
+        run: |
+          mkdir -p nupkg-out
+          docker exec "$CONTAINER" bash -lc \
+            'find /tmp /root -maxdepth 8 -type f -name "*.nupkg" -path "*packages*" 2>/dev/null' \
+            > nupkg-list.txt
+          sort -u nupkg-list.txt > nupkg-list.uniq
+          wc -l nupkg-list.uniq
+          while read -r f; do
+            docker cp "$CONTAINER:$f" nupkg-out/
+          done < nupkg-list.uniq
+
+      - name: Upload .NET nupkg artifacts
+        if: success() && env.FORMULA == 'dotnet'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-nupkgs-run${{ github.run_number }}
+          path: nupkg-out/
+          retention-days: 30
+
       - name: Upload bottle as artifact
         if: success() && !inputs.upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
