@@ -1,0 +1,14 @@
+OHOS: ohos-display-binding 0.2.1 survives unknown native Orientation values
+--- a/Cargo.toml	2006-07-24 09:21:28.000000000 +0800
++++ b/Cargo.toml	2026-12-01 10:19:36.730838906 +0800
+@@ -76,7 +76,9 @@
+ version = "0.1.0"
+ 
+ [dependencies.ohos-display-binding]
+-version = "0.1.5"
++# 0.2.1 maps unknown native Orientation values (e.g. during screen lock) to a
++# fallback variant instead of panicking with "Invalid attribute value".
++version = "0.2.1"
+ features = ["api-20"]
+ 
+ [dependencies.ohos-image-native-binding]

@@ -926,9 +926,9 @@ index 6108bf8..73cb64a 100644
 +
 +[[package]]
 +name = "ohos-display-binding"
-+version = "0.1.5"
++version = "0.2.1"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "989b820077ed0dc55afb4272276c1f8e42f17340340722392fc67bfe9c36e1ac"
++checksum = "a9cf91200042b54f6fff99ebce9eb3b2d137aac393a069cd3181b7c7df69bbbd"
 +dependencies = [
 + "ohos-display-sys",
 + "ohos-enum-derive",
@@ -952,9 +952,9 @@ index 6108bf8..73cb64a 100644
 +
 +[[package]]
 +name = "ohos-enum-derive"
-+version = "0.1.2"
++version = "0.1.3"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "c2988e3067c0c79d34254847f0ecce89ff7fea9a6bf45aa3874e192662ae1581"
++checksum = "0751bfcba57423d5550396ef59a1f8d740f89e091143136b89f4a5a023d600a1"
 +dependencies = [
 + "convert_case 0.6.0",
 + "proc-macro2",
