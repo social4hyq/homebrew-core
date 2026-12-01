@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 16
+  revision 17
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,9 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v6.28899.6-r10"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7d2739b46ebeba2d87f27ba38eb8c192f7383b59ae967917020d9d32a7841f3b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v6.28899.6-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "038025b463c4241edeeec96f82be320d0a3bb7078b9317b7e7404ce83d63629a"
   end
 
   depends_on "gnu-tar" => :build
@@ -161,6 +160,38 @@ class ClaudeCodeDesktop < Formula
     # what the X button did.
     inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
               "    super.onWindowStageCreate(windowStage);\n", CLOSE_HANDLER
+
+    # Diagnostic-only: expose the OS HTTP proxy to the Electron main process so
+    # a startup probe can persist it for host-side verification. inreplace is
+    # string-based, avoiding line-number conflicts with the launch-bridge patch
+    # that also edits this file.
+    proxy_probe_ets = <<~ETS
+      import connection from '@ohos.net.connection';
+
+      let systemProxyProbeResult: string = 'pending';
+
+      function probeSystemProxy(): void {
+        systemProxyProbeResult = 'pending';
+        connection.getDefaultHttpProxy().then((proxy) => {
+          systemProxyProbeResult = proxy.host ? `${proxy.host}:${proxy.port}` : 'none';
+        }).catch((error: Error) => {
+          systemProxyProbeResult = `error:${error.message}`;
+        });
+      }
+
+      function getSystemProxyProbeResult(): string {
+        return systemProxyProbeResult;
+      }
+
+    ETS
+    ets_bind = shell/"web_engine/src/main/ets/jsbindings/EtsBridgeAdapterBind.ets"
+    ets_import = "import lazy { EtsBridgeAdapter } from \"../adapter/EtsBridgeAdapter\";\n"
+    inreplace ets_bind, ets_import, ets_import + proxy_probe_ets, audit_result: false
+    proxy_probe_bindings = <<~ETS
+      JsBindingUtils.bindFunction("EtsBridge.ProbeSystemProxy", probeSystemProxy);
+      JsBindingUtils.bindFunction("EtsBridge.GetSystemProxyProbeResult", getSystemProxyProbeResult);
+    ETS
+    inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_probe_bindings}", audit_result: false
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
