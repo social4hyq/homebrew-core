@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.22.tar.gz"
   sha256 "f85c123cddca40e8e4fae7ea1b416fe8a022323ea956862759a9750f76154b53"
   license "Apache-2.0"
-  revision 1
+  revision 2
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -67,17 +67,34 @@ class HerdrCore < Formula
   def install
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     system "cargo", "install", *std_cargo_args(path: "crates/herdr-core")
-    # Brew's post_install has no XDG_RUNTIME_DIR while later shells do, so the
-    # core and `hc` could pick different sockets. Reuse the socket that already
-    # exists, otherwise default to $TMPDIR, so every hc invocation agrees.
+    # All hc invocations (the control CLI, brew's post_install, and the HAP
+    # bridge service) must resolve the same socket. Two OHOS facts drive this:
+    #  - the user-storage mount holding $HOME refuses socket nodes (bind fails
+    #    with EPERM), and brew-services launches the bridge with TMPDIR=$HOME;
+    #  - /run/user/<uid> does not exist, so XDG_RUNTIME_DIR is often unset.
+    # Strategy: reuse a socket that already exists (TMPDIR, XDG_RUNTIME_DIR,
+    # then /tmp), so a running core is found regardless of the caller's env.
+    # When none exists, prefer $TMPDIR unless it sits under $HOME; on OHOS that
+    # means /tmp, the one location guaranteed to accept socket nodes. The core
+    # creates the directory and binds the socket itself.
     (bin/"hc").write <<~SH
       #!/bin/sh
       if [ -z "${HC_SOCKET:-}" ]; then
         session="${HC_SESSION:-default}"
-        socket="${TMPDIR:-/tmp}/herdr-core/${session}.sock"
-        if [ ! -S "$socket" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] &&
-           [ -S "${XDG_RUNTIME_DIR}/herdr-core/${session}.sock" ]; then
-          socket="${XDG_RUNTIME_DIR}/herdr-core/${session}.sock"
+        rel="herdr-core/${session}.sock"
+        socket=""
+        for base in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp; do
+          if [ -n "$base" ] && [ -S "$base/$rel" ]; then
+            socket="$base/$rel"
+            break
+          fi
+        done
+        if [ -z "$socket" ]; then
+          base="${TMPDIR:-/tmp}"
+          case "$base" in
+            "$HOME"|"$HOME"/*) base=/tmp ;;
+          esac
+          socket="$base/$rel"
         fi
         HC_SOCKET="$socket"
         export HC_SOCKET
@@ -119,6 +136,23 @@ class HerdrCore < Formula
     ENV["XDG_RUNTIME_DIR"] = (testpath/"run").to_s
     ENV.delete("HC_SOCKET")
     assert_match version.to_s, shell_output("#{bin}/hc server status")
+
+    # OHOS: the user-storage mount holding $HOME refuses socket nodes, and
+    # brew-services launches the HAP bridge with TMPDIR=$HOME. With no live
+    # core, the wrapper must fall back to /tmp when TMPDIR sits under HOME.
+    script = (bin/"hc").read
+    assert_includes script, "base=/tmp"
+    assert_includes script, 'for base in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp'
+    assert_includes script, '"$HOME"|"$HOME"/*)'
+    ENV["HOME"] = (testpath/"home2").to_s
+    ENV["TMPDIR"] = (testpath/"home2/sub").to_s # under HOME -> must fall back
+    ENV["HC_SESSION"] = "brew-test-fallback"
+    ENV.delete("XDG_RUNTIME_DIR")
+    ENV.delete("HC_SOCKET")
+    assert_equal "hi", shell_output("#{bin}/hc run echo hi").strip
+    # Without the fallback the core would bind under HOME; refuting that path
+    # while the core starts proves the socket went to the /tmp fallback.
+    refute_path_exists(testpath/"home2/sub/herdr-core/brew-test-fallback.sock")
   ensure
     system bin/"hc", "server", "stop"
   end
