@@ -1,0 +1,37 @@
+OHOS: use iterator-based algorithms for shortcut filtering because the SDK
+libc++ does not provide std::ranges::any_of or std::ranges::none_of.
+
+--- a/snow_shot/src/presentation/services/windowshortcutmanager.cpp
++++ b/snow_shot/src/presentation/services/windowshortcutmanager.cpp
+@@ -17,6 +17,7 @@
+ #include <QtGui/private/qguiapplication_p.h>
+
+ #include <algorithm>
++#include <iterator>
+ #include <utility>
+ #ifdef Q_OS_WIN
+ #include "../../platform/windows/shortcutvirtualkey.h"
+@@ -712,9 +713,11 @@ bool WindowShortcutManager::shortcutPreservesTextEditing(const QKeyEvent& event) {
+         event.key() >= Qt::Key_Escape)
+         return false;
+     // AltGr can appear as Ctrl+Alt on Windows and still insert a printable character.
+-    if (modifiers.testFlag(Qt::AltModifier) &&
+-        std::ranges::any_of(event.text(), [](QChar character) { return character.isPrint(); }))
+-        return false;
++    if (modifiers.testFlag(Qt::AltModifier)) {
++        const QString text = event.text();
++        if (std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isPrint(); }))
++            return false;
++    }
+
+     using enum QKeySequence::StandardKey;
+     constexpr QKeySequence::StandardKey editingKeys[] = {
+@@ -763,7 +766,7 @@ bool WindowShortcutManager::shortcutPreservesTextEditing(const QKeyEvent& event) {
+         SelectStartOfDocument,
+         SelectEndOfDocument,
+     };
+-    return std::ranges::none_of(editingKeys, [&event](auto key) {
++    return std::none_of(std::begin(editingKeys), std::end(editingKeys), [&event](auto key) {
+ #ifdef Q_OS_MACOS
+         if (event.matches(key))
+             return true;
