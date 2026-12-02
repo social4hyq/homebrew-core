@@ -36,7 +36,7 @@ index 2094e45..008031b 100644
  gpui_linux = { package = "gpui-pre-linux", version = "=0.3.8", features = ["render-to-image"] }
  
 +[target.'cfg(all(target_os = "linux", target_env = "ohos"))'.dependencies]
-+gpui_ohos = { package = "gpui-ohos", path = "vendor/gpui-ohos", default-features = false, features = ["gles", "api-26"] }
++gpui_ohos = { package = "gpui-ohos", path = "vendor/gpui-ohos", default-features = false, features = ["gles", "api-26", "render-to-image"] }
 +openharmony-ability = "1.0.0-beta.5"
 +openharmony-ability-derive = "1.0.0-beta.5"
 +napi-ohos = "=1.2.0"

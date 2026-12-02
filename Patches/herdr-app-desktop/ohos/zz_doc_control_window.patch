@@ -2,7 +2,7 @@ OHOS: poll the control document and run commands through control()
 
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -818,7 +818,47 @@
+@@ -818,7 +818,48 @@
                  cx.background_executor().timer(Duration::from_millis(500)).await;
              }
          }));
@@ -22,17 +22,18 @@ OHOS: poll the control document and run commands through control()
 +                    seen = request.version;
 +                    let id = request.id.clone();
 +                    let cmd = request.cmd.clone();
-+                    let reply = this.update_in(cx, |this, window, cx| {
-+                        // A screenshot must be taken on the UI thread, like the
-+                        // control socket's handle() does; control() doesn't do it.
-+                        if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
-+                            return match crate::control::save_shot(window.window_handle(), cx, std::path::Path::new(path)) {
-+                                Ok(()) => json!({ "path": path }),
-+                                Err(error) => json!({ "error": format!("cannot save screenshot: {error:#}") }),
-+                            };
-+                        }
-+                        this.control(cmd, window, cx)
-+                    });
++                    let reply = if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
++                        // Match the control socket path: capture from the active
++                        // window context after flushing terminal output.
++                        if this.upgrade().is_none() { break; }
++                        (**cx).update(crate::terminal::flush_output_clock);
++                        Ok(match crate::control::save_shot(cx.window_handle(), cx, std::path::Path::new(path)) {
++                            Ok(()) => json!({ "path": path }),
++                            Err(error) => json!({ "error": format!("cannot save screenshot: {error:#}") }),
++                        })
++                    } else {
++                        this.update_in(cx, |this, window, cx| this.control(cmd, window, cx))
++                    };
 +                    if let Ok(reply) = reply {
 +                        // Same shape the control socket returns: the command's
 +                        // result (possibly with an `error`) under `reply`.
