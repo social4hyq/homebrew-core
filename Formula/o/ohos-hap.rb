@@ -9,13 +9,14 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 8
+  revision 9
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r14"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "e881cfe63995cc0bbf13e70580e8d6b295a73018ffc6466295f988aa5127584f"
   end
 
+  depends_on "bash" # auth/profile run bash
   depends_on "node"
   depends_on "ohos-sdk-toolchains" # hdc / hap-sign-tool / PermissionDefinitions for the vendor toolchain adapter
   depends_on "unzip" # inspect reads module.json from the final signed HAP
