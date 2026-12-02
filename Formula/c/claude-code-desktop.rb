@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "6.28899.6"
   sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 20
+  revision 21
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -122,7 +122,38 @@ class ClaudeCodeDesktop < Formula
     module_file = shell/"electron/src/main/module.json5"
     inreplace module_file, '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
-    inreplace module_file, '"scheme": "link"', '"scheme": "claude"'
+    # A third-party browser must be able to route the claude:// OAuth callback
+    # back to this app. The template's second skill declares the custom scheme
+    # without the browsable entity, so aa/browser launches of claude:// never
+    # reach onNewWant (only explicit aa start -U did). Add the entity.
+    old_scheme_skill = [
+      "          {",
+      '            "actions": [',
+      '              "ohos.want.action.viewData"',
+      "            ],",
+      '            "uris": [',
+      "              {",
+      '                "scheme": "link"',
+      "              }",
+      "            ]",
+      "          }",
+    ].join("\n")
+    new_scheme_skill = [
+      "          {",
+      '            "entities": [',
+      '              "entity.system.browsable"',
+      "            ],",
+      '            "actions": [',
+      '              "ohos.want.action.viewData"',
+      "            ],",
+      '            "uris": [',
+      "              {",
+      '                "scheme": "claude"',
+      "              }",
+      "            ]",
+      "          }",
+    ].join("\n")
+    inreplace module_file, old_scheme_skill, new_scheme_skill
 
     # The strong-sandbox shell needs network and microphone.
     microphone = '{ "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": ' \
