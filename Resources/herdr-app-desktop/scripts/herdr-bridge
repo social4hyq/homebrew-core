@@ -28,6 +28,8 @@ start() {
     echo "herdr-bridge: missing $CONF; reinstall herdr-app-desktop" >&2
     exit 1
   }
+  # the window renders from the shared default core, not a private one
+  "$HC" server start >/dev/null 2>&1 || true
   if check; then
     echo "herdr-bridge: already running"
     return 0
