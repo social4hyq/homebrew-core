@@ -2,6 +2,7 @@ const { app, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const raw = require('original-fs');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const entry = '.vite/build/early-bootstrap.js';
 
@@ -19,21 +20,53 @@ function desktopPayload(runtime, pins) {
   return { directory, archive, version: metadata.version };
 }
 
-// Apply the OHOS system HTTP proxy via the ArkTS bridge (setAppHttpProxy).
-// Electron's own proxy APIs are not wired up in Electron-OHOS.
-function applySystemProxy() {
-  let applied = false;
-  const tryApply = (n) => {
-    if (applied || n <= 0) return;
+// The ArkTS bridge applies the proxy to WebEngine. The CLI's HTTP client
+// needs the same settings in its environment before the app server starts.
+async function readSystemProxy(signal) {
+  while (!signal.aborted) {
     try {
-      systemPreferences.callArkTSFunction('EtsBridge.ApplySystemProxy', 'void', []);
-      applied = true;
-      console.log('[system-proxy] applied');
-    } catch (e) {
-      setTimeout(() => tryApply(n - 1), 300);
+      const result = await systemPreferences.callArkTSFunction('EtsBridge.ReadCodexSystemProxy', 'string', []);
+      if (result?.value) return JSON.parse(result.value);
+    } catch {
+      // The binding may not be ready at process startup.
     }
-  };
-  tryApply(20);
+    if (!signal.aborted) await delay(100, undefined, { signal });
+  }
+}
+
+async function systemProxy() {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise(resolve => { timer = setTimeout(resolve, 2000); });
+  try {
+    return await Promise.race([readSystemProxy(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+function proxyEnvironment(explicit, system) {
+  const exclusions = ['localhost', '127.0.0.1', '::1'];
+  let address = explicit;
+  if (!address && system?.host && Number.isInteger(system.port) && system.port > 0 && system.port <= 65535) {
+    const systemExclusions = Array.isArray(system.exclusionList)
+      ? system.exclusionList.map(host => host.trim()).filter(Boolean) : [];
+    if (systemExclusions.length === 1 && systemExclusions[0] === '*') return null;
+    exclusions.push(...systemExclusions.filter(host => host !== '*'));
+    const host = system.host.includes(':') && !system.host.startsWith('[') ? `[${system.host}]` : system.host;
+    const url = URL.parse(`http://${host}:${system.port}`);
+    if (!url || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
+    if (system.username && system.password) {
+      url.username = system.username;
+      url.password = system.password;
+    }
+    address = url.href.slice(0, -1);
+  }
+  if (!address) return null;
+  const bypass = [...new Set(exclusions)].join(',');
+  return { HTTP_PROXY: address, HTTPS_PROXY: address, http_proxy: address, https_proxy: address,
+    NO_PROXY: bypass, no_proxy: bypass };
 }
 
 function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
@@ -66,19 +99,26 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
     path: hostEnv.path,
   };
   raw.writeFileSync(path.join(shims, 'chatgpt-host-config.json'), JSON.stringify(config), { mode: 0o600 });
+  const proxyFile = path.join(shims, 'system-proxy.json');
+  raw.rmSync(proxyFile, { force: true });
+  const writeProxy = (proxy) => {
+    if (proxy) Object.assign(process.env, proxy, { NODE_USE_ENV_PROXY: '1' });
+    const temporary = `${proxyFile}.tmp`;
+    raw.writeFileSync(temporary, JSON.stringify(proxy ?? {}), { mode: 0o600 });
+    raw.renameSync(temporary, proxyFile);
+  };
   if (hostEnv.proxy) {
-    const proxy = { HTTP_PROXY: hostEnv.proxy, HTTPS_PROXY: hostEnv.proxy, http_proxy: hostEnv.proxy,
-      https_proxy: hostEnv.proxy, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1' };
-    Object.assign(process.env, proxy, { NODE_USE_ENV_PROXY: '1' });
-    const directory = path.join(home, '.config/codex-app');
-    raw.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    raw.writeFileSync(path.join(directory, 'env.json'), JSON.stringify(proxy), { mode: 0o600 });
+    writeProxy(proxyEnvironment(hostEnv.proxy));
     app.commandLine.appendSwitch('proxy-server', hostEnv.proxy);
   }
+  // The vendor registers Electron schemes synchronously, before app readiness.
+  // Its app-server bridge waits for this file before spawning the CLI.
+  void systemProxy().then(system => {
+    if (!hostEnv.proxy) writeProxy(proxyEnvironment(undefined, system));
+  }).catch(() => {});
   Object.assign(process.env, { HOME: home, CODEX_HOME: codexHome, CODEX_CLI_PATH: hostEnv.codex, TMPDIR: temp,
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_DATA_HOME: path.join(home, '.local/share'), XDG_STATE_HOME: path.join(home, '.local/state') });
-  applySystemProxy();
   app.setPath('appData', state);
   app.setPath('userData', userData);
   app.setPath('temp', temp);
@@ -102,4 +142,4 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   require(path.join(archive, entry));
 }
 
-module.exports = { launchDesktop };
+module.exports = { launchDesktop, proxyEnvironment };

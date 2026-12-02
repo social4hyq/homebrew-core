@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1120.50957"
   sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
   license :cannot_represent # OpenAI service and software terms
-  revision 11
+  revision 12
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -79,6 +79,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/vendor.json
     Resources/codex-desktop/test/import.test.cjs
     Resources/codex-desktop/test/personalize.test.cjs
+    Resources/codex-desktop/test/system-proxy.test.cjs
   ].freeze
 
   def build_node_pty(sdk, output)
@@ -127,30 +128,52 @@ class CodexDesktop < Formula
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
-    # Apply the OHOS system HTTP proxy at the application level. Electron-OHOS
-    # does not implement Electron's proxy APIs, so use connection.setAppHttpProxy
-    # (public OHOS API) which routes all WebEngine/socket traffic via the proxy.
+    # Apply the OHOS system proxy to WebEngine and expose it to the Codex CLI.
     proxy_ets = <<~ETS
       import connection from '@ohos.net.connection';
 
-      function applySystemProxy(): void {
-        connection.getDefaultHttpProxy().then((proxy) => {
-          if (proxy && proxy.host && proxy.port > 0) {
-            connection.setAppHttpProxy(proxy);
-          }
-        }).catch((error: Error) => {
-          console.error(`[system-proxy] apply failed: ${error.message}`);
-        });
+      let systemProxyResult: string = '';
+      let readingSystemProxy: boolean = false;
+
+      function readSystemProxy(): string {
+        if (!readingSystemProxy) {
+          readingSystemProxy = true;
+          connection.getDefaultHttpProxy().then((proxy) => {
+            if (!proxy || !proxy.host || proxy.port <= 0) {
+              systemProxyResult = 'null';
+              return;
+            }
+            const exclusions = proxy.exclusionList ?? [];
+            if (exclusions.length === 1 && exclusions[0] === '*') {
+              systemProxyResult = 'null';
+              return;
+            }
+            const settings: connection.HttpProxy = {
+              host: proxy.host,
+              port: proxy.port,
+              username: proxy.username,
+              password: proxy.password,
+              exclusionList: exclusions.filter((host: string) => host !== '*').concat(['localhost', '127.0.0.1', '::1'])
+            };
+            systemProxyResult = JSON.stringify(settings);
+            connection.setAppHttpProxy(settings);
+          }).catch(() => {
+            if (systemProxyResult === '') {
+              systemProxyResult = 'null';
+            }
+          });
+        }
+        return systemProxyResult;
       }
 
     ETS
     ets_bind = shell/"web_engine/src/main/ets/jsbindings/EtsBridgeAdapterBind.ets"
     ets_import = "import lazy { EtsBridgeAdapter } from '../adapter/EtsBridgeAdapter';\n"
-    inreplace ets_bind, ets_import, ets_import + proxy_ets, audit_result: false
+    inreplace ets_bind, ets_import, ets_import + proxy_ets
     proxy_binding = <<~ETS
-      JsBindingUtils.bindFunction("EtsBridge.ApplySystemProxy", applySystemProxy);
+      JsBindingUtils.bindFunction("EtsBridge.ReadCodexSystemProxy", readSystemProxy);
     ETS
-    inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_binding}", audit_result: false
+    inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_binding}"
     odie "Electron-OHOS template missing from staged source" unless shell.directory?
     clt = buildpath/"command-line-tools"
     archive = resource("command-line-tools")
@@ -248,6 +271,8 @@ class CodexDesktop < Formula
     (app/"test").mkpath
     cp tap_root/"Resources/codex-desktop/test/import.test.cjs", app/"test/import.test.cjs"
     system "node", "--test", app/"test/import.test.cjs"
+    cp tap_root/"Resources/codex-desktop/test/system-proxy.test.cjs", app/"test/system-proxy.test.cjs"
+    system "node", "--test", app/"test/system-proxy.test.cjs"
 
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "CODEX_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",

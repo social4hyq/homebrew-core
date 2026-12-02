@@ -68,12 +68,6 @@ if (!childProcess.spawn.__owlHostShim) {
         env.CODEX_HOME = cfg.codexHome;
         env.CODEX_CLI_PATH = codexCli;
         env.PATH = hostPath;
-        // Optional host-side environment (e.g. proxy settings): HAP processes do
-        // not inherit the user's shell environment.
-        try {
-          const extra = JSON.parse(fs.readFileSync(path.join(hostHome, '.config/codex-app/env.json'), 'utf8'));
-          for (const [k, v] of Object.entries(extra)) if (typeof v === 'string') env[k] = v;
-        } catch (_) {}
         const cwd = typeof options.cwd === 'string' && path.isAbsolute(options.cwd) ? options.cwd : hostHome;
         forwarded[oi] = { ...options, cwd, env };
         let result;
@@ -82,6 +76,7 @@ if (!childProcess.spawn.__owlHostShim) {
             name, args: forwarded[0], hostNode, bridge, endpoint, codexCli, fs,
           });
           if (plan) {
+            env.CODEX_DESKTOP_PROXY_FILE = path.join(__dirname, 'system-proxy.json');
             log('OWL_SHARE app-server spawn goes through the bridge endpoint=' + endpoint);
             result = original.call(this, plan.command, plan.args, ...forwarded.slice(1));
           } else {
@@ -108,17 +103,8 @@ if (!childProcess.spawn.__owlHostShim) {
 
 if (process.type === 'utility') {
   try {
-    const hostCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'chatgpt-host-config.json'), 'utf8'));
-    const extra = JSON.parse(fs.readFileSync(path.join(hostCfg.home, '.config/codex-app/env.json'), 'utf8'));
-    let applied = 0;
-    for (const [k, v] of Object.entries(extra)) {
-      if (/proxy$/i.test(k) && typeof v === 'string') { process.env[k] = v; applied++; }
-    }
-    if (applied > 0) {
-      process.env.NODE_USE_ENV_PROXY = '1';
-      if (typeof extra.NO_PROXY === 'string') process.env.NO_PROXY = extra.NO_PROXY;
-      log('OWL_PROXY applied vars=' + applied + ' NODE_USE_ENV_PROXY=1');
-    }
+    const proxy = JSON.parse(fs.readFileSync(path.join(__dirname, 'system-proxy.json'), 'utf8'));
+    if (proxy.HTTPS_PROXY) Object.assign(process.env, proxy, { NODE_USE_ENV_PROXY: '1' });
   } catch (_) {}
 }
 

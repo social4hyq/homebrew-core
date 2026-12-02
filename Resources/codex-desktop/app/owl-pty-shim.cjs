@@ -50,19 +50,6 @@ function resolveShell(file) {
   return found || file;
 }
 
-// Proxy variables from the optional host env file (see owl-host-shim.cjs); HAP
-// processes do not inherit the user's shell environment.
-function hostProxyEnv() {
-  try {
-    const extra = JSON.parse(fs.readFileSync(path.join(hostHome, '.config/codex-app/env.json'), 'utf8'));
-    const out = {};
-    for (const [k, v] of Object.entries(extra)) if (/proxy$/i.test(k) && typeof v === 'string') out[k] = v;
-    return out;
-  } catch (_) {
-    return {};
-  }
-}
-
 class OwlPty {
   constructor(file, args, options) {
     this._events = new EventEmitter();
@@ -79,7 +66,6 @@ class OwlPty {
     env.HOME = hostHome || env.HOME;
     env.PATH = hostPath;
     env.SHELL = shell;
-    Object.assign(env, hostProxyEnv());
     env.TERM = env.TERM || 'xterm-256color';
     // Nothing of the HAP's Electron/Node runtime should leak into the shell.
     delete env.NODE_OPTIONS;
