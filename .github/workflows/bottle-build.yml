@@ -164,11 +164,14 @@ jobs:
           # under the sandbox dir). Fresh nupkgs land under
           # artifacts/packages; the grep keeps the NativeAOT toolchain plus
           # the openharmony runtime pack and drops the rest of the VMR output.
+          # illink: Microsoft.NET.ILLink.Tasks is required by PublishAot
+          # restores at the same 12.0.0-dev version (run 4308 artifacts were
+          # missing it; validated with a repacked dnceng build instead).
           BTMP=$(docker exec "$CONTAINER" bash -lc "brew ruby -e 'puts HOMEBREW_TEMP'")
           echo "brew temp in container: $BTMP"
           docker exec "$CONTAINER" bash -lc \
             "find '$BTMP' -maxdepth 12 -type f -name '*.nupkg' -path '*artifacts/packages*' 2>/dev/null" \
-            | grep -Ei 'ilcompiler|nativeaot|app\.runtime\.openharmony' \
+            | grep -Ei 'ilcompiler|nativeaot|illink|app\.runtime\.openharmony' \
             | grep -v '\.symbols\.nupkg' > nupkg-list.txt
           sort -u nupkg-list.txt > nupkg-list.uniq
           wc -l nupkg-list.uniq
