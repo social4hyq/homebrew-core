@@ -11,6 +11,11 @@ class T3CodeDesktop < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.13-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d1aaf8408cd4608dadbd8f5640d707637a19ffcd095381a964e25a146268cab9"
+  end
+
   depends_on "gnu-tar" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
