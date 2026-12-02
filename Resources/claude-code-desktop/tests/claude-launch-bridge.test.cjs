@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-test('drains only when Claude listens and forwards the URI via open-url', async () => {
+test('forwards queued deep links after Claude registers its second-instance handler', async () => {
   const app = new EventEmitter();
   app.whenReady = () => Promise.resolve();
   let calls = 0, tick;
@@ -25,15 +25,20 @@ test('drains only when Claude listens and forwards the URI via open-url', async 
   });
   mod.exports.startClaudeLaunchBridge();
   await Promise.resolve();
+  app.on('open-url', () => assert.fail('open-url does not dispatch Linux deep links'));
   await tick();
   assert.equal(calls, 0);
 
   const received = [];
-  app.on('open-url', (_ev, uri) => received.push(uri));
+  app.on('second-instance', (_ev, argv) => {
+    assert.equal(argv[0], process.execPath);
+    received.push(...argv.slice(1));
+  });
   const reading = tick();
   await tick();
   assert.equal(calls, 1);
-  release({ type: 'string[]', value: ['https://ignored.invalid/', 'claude://claude.ai/synthetic'] });
+  const uri = 'claude://login/google-auth?code=synthetic&hop_nonce=synthetic';
+  release({ type: 'string[]', value: ['https://ignored.invalid/', uri] });
   await reading;
-  assert.deepEqual(received, ['claude://claude.ai/synthetic']);
+  assert.deepEqual(received, [uri]);
 });

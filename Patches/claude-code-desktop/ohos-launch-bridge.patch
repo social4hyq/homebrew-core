@@ -18,20 +18,14 @@
      this.contextAdapter = Inject.get(ContextAdapter);
      const hiddenWindowId = this.contextAdapter.getHiddenWindowId();
      if (this.electronManagedWindow) {
-@@ -423,8 +427,17 @@
+@@ -423,8 +427,11 @@
    }
  
    onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
 -    LogUtil.info(TAG, `[ohoswindow] in WebAbility onNewWant, want is ${JSON.stringify(want)}, param is ${JSON.stringify(launchParam)}.`);
 +    LogUtil.info(TAG, "[ohoswindow] in WebAbility onNewWant");
-+    const parameterKeys = Object.keys(want?.parameters ?? {}).sort().join(',');
-+    LogUtil.info(TAG, `[oauth] launch uri present=${typeof want?.uri === 'string'}, parameter keys=${parameterKeys}`);
      super.onNewWant(want, launchParam);
-+    const browserPageUrl = want?.parameters?.['ag.extra.param.key.browser_page_url'];
-+    const browserPageUrlText = typeof browserPageUrl === 'string' ? browserPageUrl : '';
-+    const callbackQueued = ClaudeLaunchQueue.capture(want?.uri, want?.parameters);
-+    LogUtil.info(TAG, `[oauth] browser page URL string=${typeof browserPageUrl === 'string'}, code present=${/[?&#]code=/.test(browserPageUrlText)}, hop nonce present=${/[?&#]hop_nonce=/.test(browserPageUrlText)}, callback queued=${callbackQueued}`);
-+    if (callbackQueued) {
++    if (ClaudeLaunchQueue.capture(want?.uri, want?.parameters)) {
 +      return;
 +    }
      this.handleContinueRestore(want, launchParam);
