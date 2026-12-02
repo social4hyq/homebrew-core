@@ -1,8 +1,8 @@
 class Genoffice < Formula
   desc "Command-line for the GenOffice AI office suite (docx, xlsx, pptx, pdf)"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.13.886.tar.gz"
-  sha256 "5099683639c438695c119608095349342938263b2191c000e6b989d24f8d3379"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.96.tar.gz"
+  sha256 "05d281c8557bdeeb279bd88888474ceee190ba8a88e1037c88d61ef38070f9d3"
   license "Apache-2.0"
 
   livecheck do
