@@ -128,7 +128,7 @@
      JsBindingUtils.bindFunction("EtsBridge.TestReturnArrayNumber", testReturnArrayNumber);
 --- /dev/null
 +++ b/web_engine/src/main/ets/utils/ClaudeLaunchQueue.ets
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,60 @@
 +// Process-local handoff: never persist or log authentication links.
 +export class ClaudeLaunchQueue {
 +  private static pending: string[] = [];
@@ -144,6 +144,24 @@
 +      const value = parameters[key];
 +      if (typeof value === 'string' && ClaudeLaunchQueue.enqueue(value)) {
 +        return true;
++      }
++    }
++    const browserPageUrl = parameters['ag.extra.param.key.browser_page_url'];
++    if (typeof browserPageUrl === 'string') {
++      if (ClaudeLaunchQueue.enqueue(browserPageUrl)) {
++        return true;
++      }
++      const codeMatch = browserPageUrl.match(/[?&#]code=([^&#]*)/);
++      const nonceMatch = browserPageUrl.match(/[?&#]hop_nonce=([^&#]*)/);
++      if (codeMatch !== null && nonceMatch !== null) {
++        try {
++          const code = decodeURIComponent(codeMatch[1].replace(/\+/g, ' '));
++          const nonce = decodeURIComponent(nonceMatch[1].replace(/\+/g, ' '));
++          const callback = `claude://login/google-auth?code=${encodeURIComponent(code)}&hop_nonce=${encodeURIComponent(nonce)}`;
++          return ClaudeLaunchQueue.enqueue(callback);
++        } catch (_error) {
++          return false;
++        }
 +      }
 +    }
 +    const code = parameters['code'];
