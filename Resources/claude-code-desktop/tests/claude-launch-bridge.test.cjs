@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-test('drains only when Claude listens and forwards the URI as argv[1]', async () => {
+test('drains only when Claude listens and forwards the URI via open-url', async () => {
   const app = new EventEmitter();
   app.whenReady = () => Promise.resolve();
   let calls = 0, tick;
@@ -29,11 +29,11 @@ test('drains only when Claude listens and forwards the URI as argv[1]', async ()
   assert.equal(calls, 0);
 
   const received = [];
-  app.on('second-instance', (_ev, argv, cwd) => received.push({ uri: argv[1], executable: argv[0], cwd }));
+  app.on('open-url', (_ev, uri) => received.push(uri));
   const reading = tick();
   await tick();
   assert.equal(calls, 1);
   release({ type: 'string[]', value: ['https://ignored.invalid/', 'claude://claude.ai/synthetic'] });
   await reading;
-  assert.deepEqual(received, [{ uri: 'claude://claude.ai/synthetic', executable: process.execPath, cwd: process.cwd() }]);
+  assert.deepEqual(received, ['claude://claude.ai/synthetic']);
 });
