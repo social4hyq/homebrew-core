@@ -1,0 +1,7 @@
+{
+  "name": "t3-code-desktop-shell",
+  "version": "0.1.13",
+  "private": true,
+  "description": "OpenHarmony web client for a local T3 Code server",
+  "main": "main.cjs"
+}
