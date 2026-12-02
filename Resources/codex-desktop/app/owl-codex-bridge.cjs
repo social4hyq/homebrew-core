@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const childProcess = require('node:child_process');
 const http = require('node:http');
 const net = require('node:net');
+const { setTimeout: delay } = require('node:timers/promises');
 const share = require('./owl-share.cjs');
 
 const CONNECT_TIMEOUT_MS = 2000;
@@ -107,6 +108,24 @@ async function attach(info) {
   return connect('ws://127.0.0.1:' + info.port, token);
 }
 
+async function configureProxy() {
+  const file = process.env.CODEX_DESKTOP_PROXY_FILE;
+  if (!file) return;
+  delete process.env.CODEX_DESKTOP_PROXY_FILE;
+  const deadline = Date.now() + 2500;
+  let proxy;
+  while (Date.now() < deadline) {
+    try {
+      proxy = JSON.parse(fs.readFileSync(file, 'utf8'));
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') return;
+      await delay(50);
+    }
+  }
+  if (proxy?.HTTPS_PROXY) Object.assign(process.env, proxy);
+}
+
 async function main() {
   const { endpoint, codex, rest } = parse(process.argv.slice(2));
   if (!endpoint || !codex || rest.length === 0) {
@@ -128,6 +147,7 @@ async function main() {
     }
   }
   if (!socket) {
+    await configureProxy();
     // The usual port unless CODEX_APP_SHARE_PORT says otherwise (tests); any free one when taken.
     const defaultPort = Number(process.env.CODEX_APP_SHARE_PORT) || undefined;
     owned = await share.startSharedServer({ codex, args: rest, endpoint, defaultPort }, {
