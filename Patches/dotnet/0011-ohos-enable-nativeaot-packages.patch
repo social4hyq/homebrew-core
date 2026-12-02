@@ -1,0 +1,19 @@
+--- a/src/runtime/eng/Subsets.props
++++ b/src/runtime/eng/Subsets.props
+@@ -670,7 +670,7 @@
+       </PropertyGroup>
+ 
+       <PropertyGroup Condition="'$(DotNetBuildAllRuntimePacks)' == 'true'">
+-        <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true'">true</_BuildNativeAOTRuntimePack>
++        <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true'">true</_BuildNativeAOTRuntimePack>
+         <_BuildHostPack Condition="'$(TargetsMobile)' != 'true' and '$(CoreCLRSupported)' == 'true'">true</_BuildHostPack>
+         <_BuildBundle Condition="'$(TargetsMobile)' != 'true' and '$(CoreCLRSupported)' == 'true'">true</_BuildBundle>
+       </PropertyGroup>
+@@ -686,6 +686,6 @@
+       </ItemGroup>
+       <ItemGroup>
+-        <ProjectToBuild Condition="'$(NativeAotSupported)' == 'true' and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
++        <ProjectToBuild Condition="('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true') and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
+         <ProjectToBuild Condition="'$(_BuildCdacPack)' == 'true'" Include="$(InstallerProjectRoot)pkg\projects\cdac-packages.proj" Category="packs" />
+       </ItemGroup>
+       <ItemGroup>

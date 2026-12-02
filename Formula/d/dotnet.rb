@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 1
+  revision 2
   version_scheme 1
   compatibility_version 9
 
@@ -43,6 +43,9 @@ class Dotnet < Formula
       end
       patch do
         file "Patches/dotnet/0010-ohos-nuget-trust-store.patch"
+      end
+      patch do
+        file "Patches/dotnet/0011-ohos-enable-nativeaot-packages.patch"
       end
       next
     end
