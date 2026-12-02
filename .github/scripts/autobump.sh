@@ -3,14 +3,9 @@
 # livecheck version (optionally narrowed to $ONLY_FORMULA).
 #
 # `brew bump-formula-pr` does the valuable part (resolve the new version,
-# fetch the release to compute its checksum, edit the formula, commit, push
-# the branch) but its own "open the PR" step is hardcoded to AtomGit's API
-# regardless of the tap's actual remote (confirmed 2026-07-20 — this is
-# Harmonybrew's own upstream fork, built for their AtomGit-hosted tap; ours
-# lives on GitHub, AtomGit is just a mirror). So it always "fails" at that
-# last step even on a fully successful run — expected, not an error. The
-# branch it already pushed to GitHub is what we actually care about; this
-# script opens the real GitHub PR itself once that branch exists.
+# fetch the release to compute its checksum, edit the formula, commit).
+# Use its local-only mode so we can check patches against that commit
+# before pushing the branch and opening the GitHub PR.
 #
 # Uses GITHUB_TOKEN (github-actions[bot]), not a personal PAT: this only
 # ever pushes a fresh bump-<formula>-<version> branch and opens/labels a PR
@@ -79,17 +74,43 @@ if [ "${#CANDIDATES[@]}" -eq 0 ]; then
   exit 0
 fi
 
-# setup-container.sh drops actions/checkout's ephemeral extraheader (its
-# credential helper config doesn't propagate into the container's separate
-# environment), but bump-formula-pr's own `git push` doesn't inject
-# HOMEBREW_GITHUB_API_TOKEN into git's credentials itself; without a
-# replacement it fails outright ("could not read Username", confirmed
-# 2026-07-20). Rewrite every https://github.com/ URL to embed GITHUB_TOKEN
-# (x-access-token is the standard username for the Actions token, same as
-# actions/checkout uses) so any git push bump-formula-pr constructs picks
-# it up transparently, regardless of the exact URL shape it builds.
-docker exec "$CONTAINER" bash -lc \
-  "git config --global url.\"https://x-access-token:${GITHUB_TOKEN}@github.com/\".insteadOf \"https://github.com/\""
+tap_git() { docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" "$@"; }
+
+publish_checked_branch() {
+  local existing remote_ref="refs/heads/$BRANCH"
+  existing=$(gh pr list --repo social4hyq/homebrew-core --head "$BRANCH" --state open --json url --jq '.[0].url // empty') || return 1
+  if [ -n "$existing" ]; then
+    echo "- ⏭️ $FORMULA $LATEST: PR already open: $existing" >> "$GITHUB_STEP_SUMMARY"
+    return 1
+  fi
+
+  if ! timeout 240 docker exec "$CONTAINER" bash -lc \
+    "$BREW_ENV brew ruby '$TAP_IN_CONTAINER/.github/scripts/autobump-patch-preflight.rb' '$TAP/$FORMULA'"; then
+    echo "::warning::$FORMULA $LATEST: patch preflight failed; see log for the source or patch error"
+    echo "- ⚠️ $FORMULA $LATEST: patch preflight failed; branch and PR skipped" >> "$GITHUB_STEP_SUMMARY"
+    return 1
+  fi
+
+  # Keep credentials scoped to tap operations; patch downloads can use
+  # GitHub URLs outside this repository.
+  local auth_url="https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core.git"
+  if timeout 120 docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" \
+    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core.git" \
+    push --force-with-lease="$remote_ref:" origin "HEAD:$remote_ref"; then
+    return 0
+  fi
+
+  # Recover if a previous run pushed this candidate but failed to open its
+  # PR. An existing branch with other content must get its own review.
+  if timeout 120 docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" \
+    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core.git" \
+    fetch --no-tags origin "$remote_ref" && tap_git diff --quiet HEAD FETCH_HEAD; then
+    return 0
+  fi
+  echo "::warning::$FORMULA $LATEST: push failed or existing branch differs"
+  echo "- ⚠️ $FORMULA $LATEST: could not publish the checked branch" >> "$GITHUB_STEP_SUMMARY"
+  return 1
+}
 
 for line in "${CANDIDATES[@]}"; do
   FORMULA=$(cut -f1 <<< "$line")
@@ -98,7 +119,7 @@ for line in "${CANDIDATES[@]}"; do
 
   # Every iteration must branch off main, not whatever branch the previous
   # formula left behind: bump-formula-pr (and the custom git-revision path
-  # below) `git checkout -b` from the current branch, so without this the
+  # below) starts from the current branch, so without this the
   # 2nd/3rd formula's bump branch inherits the 1st's commits and its PR spans
   # multiple formulae (observed 2026-07-31: PR #119/#120 both carried
   # ohos-opencode's bump commit). Nothing is left uncommitted between
@@ -112,9 +133,7 @@ for line in "${CANDIDATES[@]}"; do
   # deps, which Patches/vite-plus/0003-0005 are generated against). The
   # git-revision detection below would also match it (resource `revision:`
   # lines), and bump-formula-pr would leave the pins stale, so sync everything
-  # here. A patch that no longer applies fails the pr-validate source build:
-  # no ci-passed, no automerge — the stuck PR is the signal to regenerate
-  # the patches by hand.
+  # here, then preflight the resulting source and patched resource pins.
   if [ "$FORMULA" = vite-plus ]; then
     FORMULA_PATH=$(docker exec "$CONTAINER" bash -lc \
       "ls \"$TAP_IN_CONTAINER\"/Formula/*/\"$FORMULA\".rb 2>/dev/null | head -1")
@@ -166,34 +185,20 @@ for line in "${CANDIDATES[@]}"; do
     "; then
       echo "::error::$FORMULA: formula edit/verify failed"
       echo "- ❌ $FORMULA: formula edit failed" >> "$GITHUB_STEP_SUMMARY"
+      tap_git restore --source=HEAD --worktree -- "$FORMULA_PATH"
       continue
     fi
-    set +e
-    OUT=$(timeout 120 docker exec "$CONTAINER" bash -lc "
-      cd \"$TAP_IN_CONTAINER\"
-      git checkout -b \"$BRANCH\" 2>&1 &&
-      git add \"$FORMULA_PATH\" 2>&1 &&
-      git commit -m \"$FORMULA: update to $LATEST\" 2>&1 &&
-      git push -u origin \"$BRANCH\" 2>&1
-    " 2>&1)
-    set -e
-    echo "$OUT"
-    if ! git ls-remote --exit-code --heads \
-         "https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core.git" "$BRANCH" \
-         > /dev/null 2>&1; then
-      echo "::warning::$FORMULA didn't push $BRANCH — see log above"
-      echo "- ⚠️ $FORMULA $LATEST: no branch pushed, see job log" >> "$GITHUB_STEP_SUMMARY"
+    if ! tap_git checkout -b "$BRANCH" || ! tap_git add "$FORMULA_PATH" || \
+       ! tap_git commit -m "$FORMULA: update to $LATEST"; then
+      echo "::error::$FORMULA: could not commit the candidate"
+      tap_git restore --source=HEAD --staged --worktree -- "$FORMULA_PATH"
       continue
     fi
-    EXISTING=$(gh pr list --repo social4hyq/homebrew-core --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
-    if [ -n "$EXISTING" ]; then
-      echo "- ⏭️ $FORMULA $LATEST: PR already open: $EXISTING" >> "$GITHUB_STEP_SUMMARY"
-      continue
-    fi
+    publish_checked_branch || continue
     PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
       --head "$BRANCH" --base main \
       --title "$FORMULA $LATEST" \
-      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. CI builds from source, so patches that no longer apply keep this PR from getting ci-passed.") \
+      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. Patch preflight passed before opening this PR.") \
       || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
     PR_NUM="${PR_URL##*/}"
     gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
@@ -397,37 +402,19 @@ for line in "${CANDIDATES[@]}"; do
     fi
 
     if ! docker exec "$CONTAINER" bash -lc "$EDIT_AND_VERIFY"; then
+      tap_git restore --source=HEAD --worktree -- "$FORMULA_PATH"
       echo "::error::$FORMULA: formula edit/verify failed"
       echo "- ❌ $FORMULA: formula edit failed" >> "$GITHUB_STEP_SUMMARY"
       continue
     fi
 
-    set +e
-    OUT=$(timeout 120 docker exec "$CONTAINER" bash -lc "
-      cd \"$TAP_IN_CONTAINER\"
-      git checkout -b \"$BRANCH\" 2>&1 &&
-      git add \"$FORMULA_PATH\" 2>&1 &&
-      git commit -m \"$FORMULA: update to $LATEST\" 2>&1 &&
-      git push -u origin \"$BRANCH\" 2>&1
-    " 2>&1)
-    STATUS=$?
-    set -e
-    [ "$STATUS" -eq 124 ] && echo "::warning::$FORMULA git push TIMED OUT after 120s"
-    echo "$OUT"
-
-    if ! git ls-remote --exit-code --heads \
-         "https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core.git" "$BRANCH" \
-         > /dev/null 2>&1; then
-      echo "::warning::$FORMULA didn't push $BRANCH — see log above"
-      echo "- ⚠️ $FORMULA $LATEST: no branch pushed, see job log" >> "$GITHUB_STEP_SUMMARY"
+    if ! tap_git checkout -b "$BRANCH" || ! tap_git add "$FORMULA_PATH" || \
+       ! tap_git commit -m "$FORMULA: update to $LATEST"; then
+      echo "::error::$FORMULA: could not commit the candidate"
+      tap_git restore --source=HEAD --staged --worktree -- "$FORMULA_PATH"
       continue
     fi
-
-    EXISTING=$(gh pr list --repo social4hyq/homebrew-core --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
-    if [ -n "$EXISTING" ]; then
-      echo "- ⏭️ $FORMULA $LATEST: PR already open: $EXISTING" >> "$GITHUB_STEP_SUMMARY"
-      continue
-    fi
+    publish_checked_branch || continue
 
     if [ "$EDIT_VERSION" = true ]; then
       PR_BODY="Automated version bump ($FORMULA $NEW_VERSION). Custom autobump path for git-revision formulae: livecheck's version is mapped to $GIT_REF and the git pin is the commit that resolves to. CI builds the new commit and publishes the bottle."
@@ -447,39 +434,19 @@ for line in "${CANDIDATES[@]}"; do
     continue
   fi
 
-  set +e
-  # timeout guard: a hang here (e.g. a future git-config regression) should
-  # fail this one formula fast, not silently burn the whole job's 30min
-  # budget (happened during 2026-07-20 debugging of the remote-repository
-  # issue this script used to hit)
-  OUT=$(timeout 300 docker exec -e HOMEBREW_GITHUB_API_TOKEN="$GITHUB_TOKEN" "$CONTAINER" bash -lc \
-    "$BREW_ENV brew bump-formula-pr --no-audit --no-browse --no-fork --version=$LATEST $TAP/$FORMULA" 2>&1)
-  STATUS=$?
-  set -e
-  [ "$STATUS" -eq 124 ] && echo "::warning::$FORMULA bump-formula-pr TIMED OUT after 300s"
-  echo "$OUT"
-
-  # Deterministic branch name bump-formula-pr uses internally
-  # (Homebrew::Bump::BumpInfo#branch_name: "bump-#{formula}-#{version}").
   BRANCH="bump-${FORMULA}-${LATEST}"
-
-  if ! git ls-remote --exit-code --heads \
-       "https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core.git" "$BRANCH" \
-       > /dev/null 2>&1; then
-    echo "::warning::$FORMULA bump-formula-pr didn't push $BRANCH — a real failure (audit/fetch/checksum), see log above"
-    echo "- ⚠️ $FORMULA $LATEST: no branch pushed, see job log" >> "$GITHUB_STEP_SUMMARY"
-    continue
-  fi
-
-  EXISTING=$(gh pr list --repo social4hyq/homebrew-core --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
-  if [ -n "$EXISTING" ]; then
-    echo "- ⏭️ $FORMULA $LATEST: PR already open: $EXISTING" >> "$GITHUB_STEP_SUMMARY"
+  if ! tap_git checkout -b "$BRANCH" || \
+     ! timeout 300 docker exec -e HOMEBREW_GITHUB_API_TOKEN="$GITHUB_TOKEN" "$CONTAINER" bash -lc \
+       "$BREW_ENV brew bump-formula-pr --write-only --commit --no-audit --version=$LATEST $TAP/$FORMULA"; then
+    echo "::warning::$FORMULA $LATEST: could not prepare the candidate"
+    echo "- ⚠️ $FORMULA $LATEST: local bump failed; see job log" >> "$GITHUB_STEP_SUMMARY"
+    # Brew can leave edited formulae or renamed aliases if it fails mid-bump.
+    tap_git add -A
+    tap_git restore --source=HEAD --staged --worktree -- .
     continue
   fi
 
   # brew test requires the VERSION_PINS files to carry the formula's version.
-  # bump-formula-pr pushes by URL, so origin's remote-tracking ref may not
-  # exist; take the lease expectation from the branch actually on GitHub.
   if docker exec "$CONTAINER" grep -q 'VERSION_PINS = %w' "$FORMULA_PATH"; then
     if ! docker exec "$CONTAINER" bash -lc "
       set -euo pipefail
@@ -493,20 +460,19 @@ for line in "${CANDIDATES[@]}"; do
         git add \"\$PKG\"
       done
       git commit --amend --no-edit
-      REMOTE_SHA=\$(git ls-remote origin \"refs/heads/$BRANCH\" | cut -f1)
-      [[ \"\$REMOTE_SHA\" =~ ^[0-9a-f]{40}\$ ]]
-      git push --force-with-lease=\"refs/heads/$BRANCH:\$REMOTE_SHA\" origin \"$BRANCH\"
     "; then
       echo "::error::$FORMULA: failed to synchronize the version pins"
       echo "- ❌ $FORMULA $LATEST: version pin sync failed" >> "$GITHUB_STEP_SUMMARY"
+      tap_git restore --source=HEAD --staged --worktree -- .
       continue
     fi
   fi
+  publish_checked_branch || continue
 
   PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
     --head "$BRANCH" --base main \
     --title "$FORMULA $LATEST" \
-    --body "Automated version bump via \`brew bump-formula-pr\` (autobump.yml, formula edit/checksum computed by brew; PR opened here since bump-formula-pr's own PR step is AtomGit-only in this Homebrew fork).") \
+    --body "Automated version bump via \`brew bump-formula-pr\`. Homebrew computed the new checksum and the patch preflight passed before opening this PR.") \
     || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
 
   PR_NUM="${PR_URL##*/}"
