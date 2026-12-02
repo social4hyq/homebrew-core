@@ -2,7 +2,7 @@ diff --git a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp b/sn
 index 9657522..32dcfa7 100644
 --- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
 +++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
-@@ -444,17 +444,47 @@ void ScreenshotOverlayWindow::setScrollingCaptureMode(bool enabled) {
+@@ -447,17 +447,47 @@
      }
  }
  
@@ -50,9 +50,9 @@ index 9657522..32dcfa7 100644
          m_scrollingThumbnail->setAttribute(Qt::WA_ShowWithoutActivating);
          m_scrollingThumbnail->setAttribute(Qt::WA_TranslucentBackground);
          m_scrollingThumbnail->hide();
-@@ -483,7 +513,12 @@ void ScreenshotOverlayWindow::updateScrollingThumbnail(const QImage& previewImag
-     m_scrollingThumbnail->setStitchedImage(previewImage, sourceSize, change, addedRows,
-                                            replacePreview, replacedPreviewRows);
+@@ -486,7 +516,12 @@
+     m_scrollingThumbnail->setStitchedImage(previewImage, sourceSize, change, trim, replacePreview,
+                                            replacedPreviewRows);
      layoutScrollingThumbnail();
 -    if (isVisible() && !m_scrollingThumbnail->isVisible()) {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)

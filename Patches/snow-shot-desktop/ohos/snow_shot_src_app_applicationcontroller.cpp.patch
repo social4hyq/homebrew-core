@@ -16,8 +16,8 @@ index 2f43898e81..de19c99888 100644
 +#endif
  #include "snow_shot/app/edition.h"
  #include "snow_shot/app/applicationcontroller.h"
- #include "snow_shot/app/distribution.h"
-@@ -227,11 +231,16 @@ class ApplicationController::Impl {
+ #ifdef Q_OS_WIN
+@@ -235,11 +239,16 @@
                           [this]() { ensureMainWindow().showScreenshotSettings(); });
          QObject::connect(&systemTray, &presentation::SystemTrayController::openAboutRequested, &q,
                           [this]() { ensureMainWindow().showAbout(); });
@@ -38,7 +38,7 @@ index 2f43898e81..de19c99888 100644
          QObject::connect(&systemTray, &presentation::SystemTrayController::exitRequested, &q, []() {
              if (storage::ApplicationStorage::instance().directoryChanging())
                  return;
-@@ -390,6 +399,18 @@ class ApplicationController::Impl {
+@@ -410,6 +419,18 @@
  #endif
          ocrOptions.offlineRoot =
              QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
@@ -57,7 +57,7 @@ index 2f43898e81..de19c99888 100644
          if (applicationStorage.isInitialized() &&
              !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
              ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1377,7 +1398,11 @@ class ApplicationController::Impl {
+@@ -1480,7 +1501,11 @@
                           &permissions, &presentation::AppPermissionService::refresh);
          permissions.refresh();
  #endif
@@ -68,4 +68,4 @@ index 2f43898e81..de19c99888 100644
 +#endif
          globalShortcutManager.initialize();
          globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
-         globalMouseManager.initialize();
+         globalMouseManager.setRadialMenuAvailable(actionsAvailable());

@@ -8,7 +8,7 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
 index b3d7988..6f29abd 100644
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -45,12 +45,10 @@
+@@ -47,12 +47,10 @@
  #include "snow_shot/presentation/styles/themecolorscheme.h"
  #include "snow_shot/presentation/screenrecordingfolder.h"
  
@@ -21,7 +21,7 @@ index b3d7988..6f29abd 100644
  
  #include "snow_capture.h"
  #include "snow_recording.h"
-@@ -67,6 +65,7 @@
+@@ -69,6 +67,7 @@
  #include <QClipboard>
  #include <QDir>
  #include <QFileInfo>
@@ -29,8 +29,8 @@ index b3d7988..6f29abd 100644
  #include <QMessageBox>
  #include <QPushButton>
  #include <QMimeData>
-@@ -1346,6 +1345,41 @@ struct ScreenRecordingController::Impl {
-         }
+@@ -1333,6 +1332,41 @@
+         return true;
      }
  
 +    bool ensureRecordingDirectoryAccess() {
@@ -71,7 +71,7 @@ index b3d7988..6f29abd 100644
      void start() {
          if (sessionEnding)
              return;
-@@ -1398,6 +1432,8 @@ struct ScreenRecordingController::Impl {
+@@ -1385,6 +1419,8 @@
              setCaptureActivity(false);
              return;
          }

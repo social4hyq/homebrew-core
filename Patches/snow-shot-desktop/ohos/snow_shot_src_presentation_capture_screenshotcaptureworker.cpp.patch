@@ -1,4 +1,4 @@
-OHOS: attach the native failure text to the existing `capture.completed`
+OHOS: attach the native failure text to the existing `capture.finished`
 event instead of adding new per-frame logging or a state machine, pairing
 with the diagnostics error-field allowlist above; lets a real capture-API
 error be told apart from an invalid frame.
@@ -13,7 +13,7 @@ index 569fd2f..87c66f2 100644
                                                         ? QStringLiteral("cancelled")
 -                                                       : QStringLiteral("failed")}};
 +                                                       : QStringLiteral("failed")},
-+                       {QStringLiteral("error"), result.errorMessage}};
++                       {QStringLiteral("error"), result.failure.detail}};
      if (result.succeeded) {
          QStringList displayBackends;
          displayBackends.reserve(result.displays.size());

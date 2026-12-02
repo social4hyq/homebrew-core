@@ -2,7 +2,7 @@ diff --git a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbna
 index bfe9fbc..1c6ad62 100644
 --- a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
-@@ -26,6 +26,9 @@ class ScreenshotScrollingThumbnailWidget final : public QWidget {
+@@ -25,6 +25,9 @@
      Q_OBJECT
  
    public:
@@ -12,10 +12,10 @@ index bfe9fbc..1c6ad62 100644
      explicit ScreenshotScrollingThumbnailWidget(QWidget& parent);
  
      void reset();
-@@ -53,8 +56,13 @@ class ScreenshotScrollingThumbnailWidget final : public QWidget {
- 
+@@ -53,8 +56,13 @@
    signals:
-     void hoverSourceRectChanged(const QRect& sourceRect, bool cropping);
+     void hoverSourceRectChanged(const QRect& sourceRect, std::optional<int> draggedBoundary);
+     void trimBoundaryMoved(ScreenshotScrollingTrimEdge edge, int position);
 +    void previewShown();
 +
 +  private:
