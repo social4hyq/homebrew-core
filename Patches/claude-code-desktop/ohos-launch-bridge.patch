@@ -12,20 +12,22 @@
    onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
      LogUtil.info(TAG, '[ohoswindow] in WebAbility onCreate.');
      super.onCreate(want, launchParam);
-+    if (ClaudeLaunchQueue.capture(want?.uri)) {
++    if (ClaudeLaunchQueue.capture(want?.uri, want?.parameters)) {
 +      this.startUri = "";
 +    }
      this.contextAdapter = Inject.get(ContextAdapter);
      const hiddenWindowId = this.contextAdapter.getHiddenWindowId();
      if (this.electronManagedWindow) {
-@@ -423,8 +427,11 @@
+@@ -423,8 +427,13 @@
    }
  
    onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
 -    LogUtil.info(TAG, `[ohoswindow] in WebAbility onNewWant, want is ${JSON.stringify(want)}, param is ${JSON.stringify(launchParam)}.`);
 +    LogUtil.info(TAG, "[ohoswindow] in WebAbility onNewWant");
++    const parameterKeys = Object.keys(want?.parameters ?? {}).sort().join(',');
++    LogUtil.info(TAG, `[oauth] launch uri present=${typeof want?.uri === 'string'}, parameter keys=${parameterKeys}`);
      super.onNewWant(want, launchParam);
-+    if (ClaudeLaunchQueue.capture(want?.uri)) {
++    if (ClaudeLaunchQueue.capture(want?.uri, want?.parameters)) {
 +      return;
 +    }
      this.handleContinueRestore(want, launchParam);
@@ -126,12 +128,34 @@
      JsBindingUtils.bindFunction("EtsBridge.TestReturnArrayNumber", testReturnArrayNumber);
 --- /dev/null
 +++ b/web_engine/src/main/ets/utils/ClaudeLaunchQueue.ets
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,42 @@
 +// Process-local handoff: never persist or log authentication links.
 +export class ClaudeLaunchQueue {
 +  private static pending: string[] = [];
 +
-+  static capture(uri: string | undefined): boolean {
++  static capture(uri: string | undefined, parameters?: Record<string, Object>): boolean {
++    if (ClaudeLaunchQueue.enqueue(uri)) {
++      return true;
++    }
++    if (parameters === undefined || parameters === null) {
++      return false;
++    }
++    for (const key of ['uri', 'url', 'link', 'data', 'deepLink', 'deep_link', 'callbackUrl', 'callback_url']) {
++      const value = parameters[key];
++      if (typeof value === 'string' && ClaudeLaunchQueue.enqueue(value)) {
++        return true;
++      }
++    }
++    const code = parameters['code'];
++    const nonce = parameters['hop_nonce'];
++    if (typeof code === 'string' && typeof nonce === 'string') {
++      const callback = `claude://login/google-auth?code=${encodeURIComponent(code)}&hop_nonce=${encodeURIComponent(nonce)}`;
++      return ClaudeLaunchQueue.enqueue(callback);
++    }
++    return false;
++  }
++
++  private static enqueue(uri: string | undefined): boolean {
 +    if (typeof uri !== 'string' || !uri.toLowerCase().startsWith('claude://')) {
 +      return false;
 +    }
