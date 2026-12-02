@@ -1,11 +1,10 @@
 class CodexDesktop < Formula
   desc "Import and run the ChatGPT desktop app on HarmonyOS PC"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1120.50957_arm64.deb"
-  version "26.1120.50957"
-  sha256 "d11adb9a13d21bc5f514885924207af0e8689a978328550e3a43895a69603d89"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1123.92249_arm64.deb"
+  version "26.1123.92249"
+  sha256 "677eb49a37d15fa8dda89cc579c37b503c43bb6bf5679871ce0b83e2b330f203"
   license :cannot_represent # OpenAI service and software terms
-  revision 12
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
