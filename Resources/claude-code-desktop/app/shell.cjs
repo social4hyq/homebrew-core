@@ -29,6 +29,17 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const pin = require('./vendor.json');
 
+// The webapp picks its onboarding/auth flow from the browser UA. Without a
+// macOS UA it sees "Linux" and breaks Google OAuth, so spoof a macOS Chrome UA
+// (same fix as claude-cowork-linux #58).
+if (app && typeof app.userAgentFallback === 'string') {
+  const chromium = process.versions.chrome || '130.0.0.0';
+  const electron = process.versions.electron || '40.0.0';
+  app.userAgentFallback = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' +
+    'AppleWebKit/537.36 (KHTML, like Gecko) Claude/' + (app.getVersion ? app.getVersion() : '1.0.0') +
+    ' Chrome/' + chromium + ' Electron/' + electron + ' Safari/537.36';
+}
+
 const root = path.join(app.getPath('userData'), 'desktop-components');
 const active = path.join(root, `${pin.sha256}.active`);
 const pending = path.join(root, 'desktop-start-pending');
@@ -118,4 +129,4 @@ if (imported && !fs.existsSync(pending)) {
 }
 
 // Run the proxy probe in both import and vendor modes, independent of branching.
-app.whenReady().then(() => applySystemProxy());
+app.whenReady().then(() => { applySystemProxy(); require('./claude-launch-bridge.cjs').startClaudeLaunchBridge(); });

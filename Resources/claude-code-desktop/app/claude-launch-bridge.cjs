@@ -6,7 +6,7 @@ const { app, systemPreferences } = require('electron');
 function startClaudeLaunchBridge() {
   let draining = false;
   const drain = async () => {
-    if (draining || app.listenerCount('second-instance') === 0) return;
+    if (draining || app.listenerCount('open-url') === 0) return;
     draining = true;
     let batch;
     try {
@@ -20,7 +20,7 @@ function startClaudeLaunchBridge() {
     if (!Array.isArray(batch)) return;
     for (const uri of batch) {
       if (typeof uri === 'string' && /^claude:\/\//i.test(uri)) {
-        app.emit('second-instance', { preventDefault() {} }, [process.execPath, uri], process.cwd());
+        app.emit('open-url', { preventDefault() {} }, uri);
       }
     }
   };
