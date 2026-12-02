@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 2
+  revision 3
   version_scheme 1
   compatibility_version 9
 
@@ -429,6 +429,108 @@ class Dotnet < Formula
     odie "No SDK archive found matching #{sdk_archive}" if tarball.nil?
     system "tar", "--extract", "--file", tarball, "--directory", libexec
 
+    if OS.ohos?
+      # On-device NativeAOT (enabled by Patches/dotnet/0011): stage the
+      # ILCompiler and NativeAOT runtime packs where the SDK discovers them
+      # (DOTNET_ROOT/packs/<id>/<version>, see ProcessFrameworkReferences'
+      # GetPackPath) so restores use them instead of downloading. The two
+      # RID-agnostic packages go to library-packs/, which the SDK appends as
+      # a restore source automatically (Microsoft.NET.NuGetOfflineCache.targets).
+      {
+        "runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler"     => true,
+        "Microsoft.NETCore.App.Runtime.NativeAOT.openharmony-arm64" => false,
+      }.each do |pack_id, sign_tools|
+        nupkg = buildpath.glob("dotnet/artifacts/packages/Release/**/#{pack_id}.*.nupkg")
+                         .reject { |p| p.to_s.include?(".symbols.") }.min
+        odie "NativeAOT pack #{pack_id} missing from the build tree" if nupkg.nil?
+        pack_version = nupkg.basename.to_s.delete_prefix("#{pack_id}.").delete_suffix(".nupkg")
+        dest = libexec/"packs"/pack_id/pack_version
+        dest.mkpath
+        system "unzip", "-q", nupkg.to_s, "-d", dest.to_s
+        next unless sign_tools
+
+        # NuGet restores would re-extract unsigned, non-executable copies, so
+        # publish uses this keg copy via the packs layout. Sign after all
+        # other binary processing; selfsign digests survive bottling.
+        dest.glob("tools/*").each do |tool|
+          next unless tool.file?
+          next unless BinaryPathname.wrap(tool).elf?
+
+          tool.chmod(0755)
+          system formula_opt_bin("ohos-selfsign")/"selfsign", "--force", tool.to_s
+        end
+      end
+      (libexec/"library-packs").mkpath
+      %w[Microsoft.DotNet.ILCompiler Microsoft.NET.ILLink.Tasks].each do |pkg|
+        nupkg = buildpath.glob("dotnet/artifacts/packages/Release/**/#{pkg}.*.nupkg")
+                         .reject { |p| p.to_s.include?(".symbols.") }.min
+        odie "NativeAOT dependency #{pkg} missing from the build tree" if nupkg.nil?
+        cp nupkg, libexec/"library-packs"
+      end
+
+      # Tool shims for the AOT link step: locate the OHOS NDK (DevEco CLT) at
+      # use time and drop linker flags its lld rejects. /bin/sh is toybox, so
+      # keep these POSIX (no arrays).
+      aot_bin = libexec/"aot-bin"
+      aot_bin.mkpath
+      ndk_probe = <<~SH
+        NDK=""
+        for base in "$DEVECO_SDK_HOME" "$HOME/ohos-clt/sdk" /opt/ohos-sdk; do
+          [ -n "$base" ] || continue
+          for sub in default/openharmony/native llvm/native native; do
+            if [ -x "$base/$sub/llvm/bin/aarch64-unknown-linux-ohos-clang" ]; then
+              NDK="$base/$sub"
+              break 2
+            fi
+          done
+        done
+        if [ -z "$NDK" ]; then
+          echo "error: OHOS NDK not found; set DEVECO_SDK_HOME or install DevEco CLT to ~/ohos-clt" >&2
+          exit 1
+        fi
+      SH
+      clang_shim = <<~'SH'
+        #!/bin/sh
+        __NDK_PROBE__
+        i=0
+        for a in "$@"; do
+          case "$a" in
+            --target=*-musl*|--target=*-gnu*) continue ;;
+            --gcc-toolchain=*) continue ;;
+            -fuse-ld=*) continue ;;
+            --discard-all|--discard-all=*) continue ;;
+            -Wl,--discard-all|-Wl,--discard-all=*) continue ;;
+            -Wl,--gc-sections) continue ;;
+            -Wl,--compress-debug-sections=*|-gz*) continue ;;
+            -Wl,-e,0x0|-Wl,-e,0x0,*) continue ;;
+            -pie|-Wl,-pie|-Wl,-pie,*) continue ;;
+          esac
+          i=$((i+1)); eval "arg_$i=\$a"
+        done
+        set --
+        j=0
+        while [ "$j" -lt "$i" ]; do
+          j=$((j+1)); eval 'set -- "$@" "$arg_'"$j"'"'
+        done
+        exec "$NDK/llvm/bin/aarch64-unknown-linux-ohos-clang" -L__PREFIX__/lib "$@"
+      SH
+      tool_shim = <<~SH
+        #!/bin/sh
+        __NDK_PROBE__
+        exec "$NDK/llvm/bin/__TOOL__" "$@"
+      SH
+      {
+        "clang"        => clang_shim.gsub("__NDK_PROBE__", ndk_probe)
+                                    .gsub("__PREFIX__", HOMEBREW_PREFIX.to_s),
+        "llvm-objcopy" => tool_shim.gsub("__NDK_PROBE__", ndk_probe).gsub("__TOOL__", "llvm-objcopy"),
+        "ar"           => tool_shim.gsub("__NDK_PROBE__", ndk_probe).gsub("__TOOL__", "llvm-ar"),
+      }.each do |name, body|
+        shim = aot_bin/name
+        shim.write body
+        shim.chmod(0555)
+      end
+    end
+
     if OS.linux?
       # Source-only builds default `KeepNativeSymbols` to true, so the native
       # binaries keep their DWARF. That leaves build paths in the binaries and
@@ -443,7 +545,12 @@ class Dotnet < Formula
 
     doc.install libexec.glob("*.txt")
     dotnet_env = { DOTNET_ROOT: libexec }
-    dotnet_env[:PATH] = "#{formula_opt_bin("ohos-selfsign")}:$PATH" if OS.ohos?
+    if OS.ohos?
+      # aot-bin first so the AOT link step's clang/llvm-objcopy/ar resolve to
+      # the NDK shims; ICU path lets both dotnet and the keg ilc find ICU.
+      dotnet_env[:PATH] = "#{libexec}/aot-bin:#{formula_opt_bin("ohos-selfsign")}:$PATH"
+      dotnet_env[:LD_LIBRARY_PATH] = "#{formula_opt_prefix("icu4c@79")}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    end
     (bin/"dotnet").write_env_script libexec/"dotnet", dotnet_env
 
     bash_completion.install "dotnet/src/sdk/scripts/register-completions.bash" => "dotnet"
@@ -453,10 +560,16 @@ class Dotnet < Formula
   end
 
   def caveats
-    <<~CAVEATS
+    <<~EOS
       For other software to find dotnet you may need to set:
         export DOTNET_ROOT="#{opt_libexec}"
-    CAVEATS
+
+      NativeAOT publishing (`dotnet publish -r openharmony-arm64 -p:PublishAot=true`)
+      additionally needs the OHOS NDK from DevEco CLT: set DEVECO_SDK_HOME or
+      install it to ~/ohos-clt. AOT binaries dlopen ICU at runtime; bundle
+      icu4c@79's libicuuc/libicui18n/libicudata (or another ICU >= 73) with
+      your app, and selfsign the produced executable before running it.
+    EOS
   end
 
   test do
@@ -514,6 +627,43 @@ class Dotnet < Formula
     if OS.ohos?
       ENV["DOTNET_ROOT"] = libexec.to_s
       assert_equal "a,b,c\n", shell_output("#{testpath}/test a b c")
+
+      # NativeAOT wiring: assert the staged keg ilc kept its exec bit and ELF
+      # shape, and that a PublishAot restore resolves entirely from packs/ and
+      # library-packs/ without downloading the big packs. ilc is not executed
+      # here: the CI container's seccomp profile kills it with SIGSYS (exit
+      # 159) although the same binary runs fine on-device.
+      ilc = Dir[libexec/"packs/runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler/*/tools/ilc"].first
+      assert ilc, "ILCompiler pack not staged in keg"
+      assert_predicate Pathname(ilc), :executable?, "keg ilc lost its exec bit"
+      assert_equal "\x7fELF".b, File.open(ilc, "rb") { |f| f.read(4) }, "keg ilc is not an ELF binary"
+
+      (testpath/"aot").mkpath
+      (testpath/"aot/NuGet.config").write <<~XML
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <clear />
+          </packageSources>
+        </configuration>
+      XML
+      (testpath/"aot/aot.csproj").write <<~XML
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>#{target_framework}</TargetFramework>
+            <PublishAot>true</PublishAot>
+          </PropertyGroup>
+        </Project>
+      XML
+      (testpath/"aot/Program.cs").write "System.Console.WriteLine(\"aot\");\n"
+      with_env(NUGET_PACKAGES: testpath/"nuget-cache") do
+        system bin/"dotnet", "restore", "-r", "openharmony-arm64", testpath/"aot/aot.csproj"
+      end
+      refute Dir[testpath/"nuget-cache/runtime.openharmony-arm64*"].any?,
+             "host ILCompiler pack should resolve from keg packs, not NuGet"
+      refute Dir[testpath/"nuget-cache/microsoft.netcore.app.runtime.nativeaot*"].any?,
+             "NativeAOT runtime pack should resolve from keg packs, not NuGet"
     end
 
     # Test to avoid uploading broken bottle, see https://github.com/Homebrew/homebrew-core/issues/197546
