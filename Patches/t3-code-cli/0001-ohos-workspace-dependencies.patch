@@ -1,0 +1,16 @@
+--- orig-only/pnpm-workspace.yaml	2026-12-02 16:28:23.925372499 +0800
++++ modified-only/pnpm-workspace.yaml	2026-12-02 16:28:23.953376406 +0800
+@@ -103,0 +104 @@
++  rolldown: 1.2.19
+@@ -125 +126,2 @@
+-  node-pty: 1.2.0-beta.15
++  node-pty: npm:@ohos-npm-ports/node-pty@1.1.0-1
++  ffi-rs: npm:@ohos-ports/ffi-rs@1.3.7-beta.1
+@@ -185 +187 @@
+-  "@tailwindcss/oxide": "catalog:"
++  "@tailwindcss/oxide": npm:@ohos-npm-ports/tailwindcss-oxide@4.3.3-4
+@@ -203 +205 @@
+-  lightningcss: "catalog:"
++  lightningcss: npm:@ohos-npm-ports/lightningcss@1.33.0-4
+@@ -262 +263,0 @@
+-  node-pty@1.2.0-beta.15: patches/node-pty@1.2.0-beta.15.patch
