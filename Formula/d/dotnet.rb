@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 3
+  revision 4
   version_scheme 1
   compatibility_version 9
 
@@ -540,6 +540,11 @@ class Dotnet < Formula
       # `--strip-debug` keeps `.symtab`, so native frames still symbolise, and
       # unlike an `--only-keep-debug` split it leaves no `.dbg` files behind.
       native_binaries = libexec.glob("**/*").select { |path| path.file? && BinaryPathname.wrap(path).elf? }
+      # ilc and crossgen2 are single-file bundles: their managed payload lives
+      # in an overlay appended past the ELF image, which strip discards when
+      # rewriting the file from its sections, leaving the tool broken at
+      # runtime ("Arithmetic overflow while reading bundle").
+      native_binaries.reject! { |path| %w[crossgen2 ilc].include?(path.basename.to_s) }
       system "strip", "--strip-debug", "--preserve-dates", *native_binaries
     end
 
@@ -637,6 +642,13 @@ class Dotnet < Formula
       assert ilc, "ILCompiler pack not staged in keg"
       assert_predicate Pathname(ilc), :executable?, "keg ilc lost its exec bit"
       assert_equal "\x7fELF".b, File.open(ilc, "rb") { |f| f.read(4) }, "keg ilc is not an ELF binary"
+      # A stripped single-file bundle keeps its ~10 MB apphost but loses the
+      # managed payload overlay, so size is the cheap CI-visible signal for
+      # the strip damage described in install().
+      assert_operator File.size(ilc), :>, 50_000_000, "keg ilc lost its single-file bundle overlay"
+      crossgen2 = Dir[libexec/"packs/Microsoft.NETCore.App.Crossgen2.openharmony-arm64/*/tools/crossgen2"].first
+      assert crossgen2, "Crossgen2 pack not staged in keg"
+      assert_operator File.size(crossgen2), :>, 50_000_000, "keg crossgen2 lost its single-file bundle overlay"
 
       (testpath/"aot").mkpath
       (testpath/"aot/NuGet.config").write <<~XML
