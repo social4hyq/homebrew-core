@@ -4,7 +4,7 @@ into a file the formula lists in VERSION_PINS.
 
 Called by autobump.sh after `brew bump-formula-pr` has rewritten the formula.
 
-  sync-version-pin.py <formula.rb> <pin.json>...
+  sync-version-pin.py <formula.rb>
 
 The version comes from the formula the same way check-desktop-standards.py
 derives it, so a pin this script writes passes that check.
@@ -28,9 +28,15 @@ def load_standards_check():
 
 
 def main():
-    formula, *pins = sys.argv[1:]
+    formula = sys.argv[1]
     text = open(formula, encoding="utf-8").read()
     standards = load_standards_check()
+    match = standards.VERSION_PINS_BLOCK.search(text)
+    if not match:
+        sys.exit(f"sync-version-pin: no VERSION_PINS block in {formula}")
+    pins = match.group(1).split()
+    if not pins:
+        sys.exit(f"sync-version-pin: VERSION_PINS is empty in {formula}")
     version = standards.formula_version(text)
     if not version:
         sys.exit(f"sync-version-pin: no version can be determined from {formula}")
