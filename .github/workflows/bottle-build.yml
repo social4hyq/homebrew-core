@@ -240,6 +240,44 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      # Bootstrap-minimisation experiment: publish the raw outputs needed to
+      # self-host dotnet's source-build bootstrap. The bottle only contains the
+      # installed SDK; it does not contain the previous-source-built (PSB)
+      # package feed or the OHOS-hosted IL tools. Collect them here so a later
+      # revision can be built with an OHOS SDK + OHOS PSB feed instead of the
+      # linux-arm64 glibc SDK and its six Debian runtime resources.
+      - name: Collect .NET bootstrap seed inputs
+        if: success() && env.FORMULA == 'dotnet'
+        run: |
+          mkdir -p seed-out
+          BTMP=$(docker exec "$CONTAINER" bash -lc "brew ruby -e 'puts HOMEBREW_TEMP'")
+          docker exec "$CONTAINER" bash -lc \
+            "find '$BTMP' -type f \( \
+              -name 'dotnet-sdk-12.0.100-dev-openharmony-arm64.tar.gz' -o \
+              -name 'Private.SourceBuilt.Artifacts.*.openharmony-arm64.tar.gz' -o \
+              -name 'runtime.openharmony-arm64.Microsoft.NETCore.ILAsm.*.nupkg' -o \
+              -name 'runtime.openharmony-arm64.Microsoft.NETCore.ILDAsm.*.nupkg' \
+            \) 2>/dev/null" | sort -u | tee seed-list.txt
+          if [ ! -s seed-list.txt ]; then
+            echo "::error::no .NET bootstrap seed inputs found in $BTMP"
+            exit 1
+          fi
+          while read -r f; do
+            rel=$(basename "$f")
+            echo "== copying $f -> seed-out/$rel"
+            docker cp "$CONTAINER:$f" "seed-out/$rel"
+          done < seed-list.txt
+          du -sh seed-out/
+
+      - name: Upload .NET bootstrap seed inputs
+        if: success() && env.FORMULA == 'dotnet'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-bootstrap-seed-run${{ github.run_number }}
+          path: seed-out/
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Upload bottle as artifact
         if: success() && !inputs.upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
