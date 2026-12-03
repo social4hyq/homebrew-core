@@ -156,8 +156,8 @@ class Dotnet < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9698d7e4ba98fb5951552044a3d76f1c014c9b68142f4b4d6cfbba04cdbb0f75"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1eb6e2872f800faab62fbeaa4392e9cc6d37cdeafe170d4f538af672135e790b"
   end
 
   head do
