@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 5
+  revision 6
   version_scheme 1
   compatibility_version 9
 
@@ -493,6 +493,9 @@ class Dotnet < Formula
       # the NDK shims; ICU path lets both dotnet and the keg ilc find ICU.
       dotnet_env[:PATH] = "#{libexec}/aot-bin:#{formula_opt_bin("ohos-selfsign")}:$PATH"
       dotnet_env[:LD_LIBRARY_PATH] = "#{formula_opt_prefix("icu4c@79")}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      # The CLI's MSBuild server fails to start on OHOS when ~/.dotnet is empty,
+      # exiting silently after first-run banners; force in-process builds.
+      dotnet_env[:DOTNET_CLI_USE_MSBUILD_SERVER] = "0"
     end
     (bin/"dotnet").write_env_script libexec/"dotnet", dotnet_env
 
