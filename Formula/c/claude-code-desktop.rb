@@ -1,11 +1,10 @@
 class ClaudeCodeDesktop < Formula
   desc "Desktop shell for Claude Code on OpenHarmony/HarmonyOS PC"
   homepage "https://code.claude.com/docs/en/desktop-linux"
-  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_6.28899.6_arm64.deb"
-  version "6.28899.6"
-  sha256 "239c20d218456cacc656d48382fd59116325ac679aa4e476377af1456ac85715"
+  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_18.19841.1_arm64.deb"
+  version "18.19841.1"
+  sha256 "de34b3e8dd742813d353bf847ff6eee150e479f7f08c12f8f69917c909c5521b"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 25
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
