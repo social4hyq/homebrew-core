@@ -1,0 +1,182 @@
+diff --git a/build/openharmony/build_counter.py b/build/openharmony/build_counter.py
+new file mode 100644
+index 0000000..0291251
+--- /dev/null
++++ b/build/openharmony/build_counter.py
+@@ -0,0 +1,149 @@
++#!/usr/bin/env python3
++"""Publish and package the Avalonia Counter for ARM64 OpenHarmony."""
++
++import argparse
++import hashlib
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import xml.etree.ElementTree as ET
++import zipfile
++
++
++ROOT = Path(__file__).resolve().parents[2]
++PLATFORM = ROOT / 'src/OpenHarmony'
++COUNTER = ROOT / 'samples/OpenHarmony/Counter'
++ABI = 'arm64-v8a'
++RID = 'openharmony-arm64'
++APPLICATION = 'libavalonia_ohos_app.so'
++BRIDGE = 'libavalonia_ohos_bridge.so'
++GRAPHICS_MANIFEST_SHA256 = '553f8b14590cfacb40624fb9604f6e6828ca751f3b13cc6f6c3630261b120502'
++
++
++def sha256(path):
++    with path.open('rb') as source:
++        return hashlib.file_digest(source, 'sha256').hexdigest()
++
++
++def validate_graphics(directory):
++    manifest_path = directory / 'graphics-manifest.json'
++    if sha256(manifest_path) != GRAPHICS_MANIFEST_SHA256:
++        raise ValueError('The graphics manifest does not match the validated ARM64 set.')
++    manifest = json.loads(manifest_path.read_bytes())
++    packages = ET.parse(ROOT / 'Directory.Packages.props')
++    for package, key in (('SkiaSharp', 'skiaSharp'), ('HarfBuzzSharp', 'harfBuzzSharp')):
++        version = packages.find(f".//PackageVersion[@Include='{package}']").get('Version')
++        if version != manifest[key]:
++            raise ValueError(f'{package} {version} requires matching OpenHarmony graphics assets.')
++    libraries = []
++    for name, entry in manifest['libraries'].items():
++        path = directory / name
++        if sha256(path) != entry['sha256'].lower():
++            raise ValueError(f'Graphics library checksum mismatch: {name}')
++        libraries.append(path)
++    return libraries
++
++
++def validate_native_app(readelf, app):
++    result = subprocess.check_output(
++        [readelf, '--file-header', '--dyn-syms', '--wide', app], text=True
++    )
++    if 'AArch64' not in result:
++        raise ValueError('The NativeAOT application is not an ARM64 ELF.')
++    exported = {
++        line.split()[-1].split('@', 1)[0]
++        for line in result.splitlines()
++        if ' GLOBAL ' in line and ' UND ' not in line
++    }
++    required = {'avaoh_resize', 'avaoh_destroy', 'avaoh_touch', 'avaoh_set_window_position'}
++    if missing := required - exported:
++        raise ValueError(f'Missing NativeAOT exports: {", ".join(sorted(missing))}')
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    for name in ('clt', 'graphics', 'runtime-pack', 'output'):
++        parser.add_argument(f'--{name}', type=Path, required=True)
++    restore = parser.add_mutually_exclusive_group()
++    restore.add_argument('--nuget-config', type=Path, help='Optional NuGet configuration for restore')
++    restore.add_argument('--no-restore', action='store_true', help='Use the previously restored Counter project graph')
++    parser.add_argument('--hvigor-clt', type=Path,
++                        help='Optional ohos-hap-clt binary that runs hvigor with the host environment')
++    args = parser.parse_args()
++    clt = args.clt.resolve()
++    graphics = args.graphics.resolve()
++    runtime_pack = args.runtime_pack.resolve()
++    output = args.output.resolve()
++    libraries = validate_graphics(graphics)
++    sdk = clt / 'sdk'
++    native = sdk / 'default/openharmony/native'
++    hvigor = clt / 'hvigor/bin/hvigorw.js'
++    env = dict(os.environ, DEVECO_SDK_HOME=str(sdk), HOS_SDK_HOME=str(sdk))
++    output.mkdir(parents=True)
++
++    managed = output / 'managed'
++    publish = [
++        'dotnet', 'publish', COUNTER / 'Counter.csproj', '-c', 'Release', '-r', RID,
++        '--disable-build-servers', '-m:1', '-p:RestoreUseStaticGraphEvaluation=false',
++        '-p:AvsCurrentTargetFramework=net12.0', '-p:AvsSkipBuildingLegacyTargetFrameworks=true',
++        '-p:AvsSkipBuildingNextTargetFrameworks=true', '-o', managed,
++    ]
++    if args.nuget_config:
++        publish.append(f'-p:RestoreConfigFile={args.nuget_config.resolve()}')
++    if args.no_restore:
++        publish.append('--no-restore')
++    subprocess.run(publish, check=True, cwd=ROOT.parent, env=env)
++    validate_native_app(native / 'llvm/bin/llvm-readelf', managed / APPLICATION)
++
++    hap = output / 'Hap'
++    shutil.copytree(COUNTER / 'Hap', hap)
++    entry = hap / 'entry/src/main'
++    shutil.copytree(PLATFORM / 'Avalonia.OpenHarmony.ArkTS', entry, dirs_exist_ok=True)
++    cpp = entry / 'cpp'
++    shutil.copytree(PLATFORM / 'Avalonia.OpenHarmony.Native', cpp, dirs_exist_ok=True)
++    with (cpp / 'CMakeLists.txt').open('a', encoding='utf-8') as config:
++        config.write('\ntarget_sources(avalonia_ohos_bridge PRIVATE counter_native_control.cpp)\n')
++
++    lib_dir = hap / 'entry/libs' / ABI
++    lib_dir.mkdir(parents=True)
++    for library in [*libraries, managed / APPLICATION]:
++        shutil.copyfile(library, lib_dir / library.name)
++
++    notices = entry / 'resources/rawfile/licenses'
++    shutil.copytree(graphics / 'licenses', notices / 'graphics')
++    for source, name in (
++        (ROOT / 'licence.md', 'Avalonia-LICENSE.txt'),
++        (ROOT / 'NOTICE.md', 'Avalonia-NOTICES.txt'),
++        (PLATFORM / 'LICENSE.Avalonia.OpenHarmony', 'Avalonia.OpenHarmony-LICENSE.txt'),
++        (PLATFORM / 'LICENSE.MicroCom', 'MicroCom-LICENSE.txt'),
++        (runtime_pack / 'LICENSE.TXT', 'DotNet-LICENSE.txt'),
++        (runtime_pack / 'THIRD-PARTY-NOTICES.TXT', 'DotNet-NOTICES.txt'),
++        (native / 'NOTICE.txt', 'HarmonyOS-NDK-NOTICES.txt'),
++    ):
++        shutil.copyfile(source, notices / name)
++
++    env.pop('LD_LIBRARY_PATH', None)
++    env['HVIGOR_USER_HOME'] = str(output / 'hvigor')
++    # A container host reports Linux to Node even when hvigor must take its OpenHarmony path.
++    # ohos-hap-clt hvigor supplies that host environment; a checkout can still call Node directly.
++    runner = ([str(args.hvigor_clt.resolve()), 'hvigor', str(clt)]
++              if args.hvigor_clt else ['node', str(hvigor)])
++    subprocess.run(
++        [*runner, 'assembleHap', '--mode', 'module', '-p', 'product=default',
++         '-p', 'module=entry@default', '-p', 'buildMode=debug', '--no-daemon'],
++        check=True, cwd=hap, env=env,
++    )
++    bundled = hap / 'entry/build/default/outputs/default/entry-default-unsigned.hap'
++    with zipfile.ZipFile(bundled) as archive:
++        expected = {f'libs/{ABI}/{name}' for name in (BRIDGE, APPLICATION, *(p.name for p in libraries))}
++        if missing := expected - set(archive.namelist()):
++            raise ValueError(f'Missing HAP libraries: {", ".join(sorted(missing))}')
++    final = output / 'Counter-openharmony-arm64-unsigned.hap'
++    shutil.copyfile(bundled, final)
++    print(final)
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/src/OpenHarmony/LICENSE.MicroCom b/src/OpenHarmony/LICENSE.MicroCom
+new file mode 100644
+index 0000000..6bcf96f
+--- /dev/null
++++ b/src/OpenHarmony/LICENSE.MicroCom
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2021 Nikita Tsukanov
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
