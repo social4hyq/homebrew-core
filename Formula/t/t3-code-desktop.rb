@@ -5,6 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "4a4de056c9f9dd4424a5cf6e7914e62ae76c5dbfa0cbeef117f6ea5a185a0b95"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
+  revision 6
 
   livecheck do
     url :stable
@@ -27,11 +28,15 @@ class T3CodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/t3-code-desktop/app/backend.cjs
     Resources/t3-code-desktop/app/main.cjs
     Resources/t3-code-desktop/app/package.json
     Resources/t3-code-desktop/app/pairing.cjs
     Resources/t3-code-desktop/app/waiting.html
+    Resources/t3-code-desktop/personalize/prepare.cjs
+    Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
+    Resources/t3-code-desktop/tests/personalize.test.cjs
   ].freeze
   APP_LABELS = %w[app_name EntryAbility_label].freeze
 
@@ -59,7 +64,7 @@ class T3CodeDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs package.json pairing.cjs waiting.html].each do |name|
+    %w[backend.cjs main.cjs package.json pairing.cjs waiting.html].each do |name|
       cp res/"app"/name, app/name
     end
     package = JSON.parse((res/"app/package.json").read)
@@ -132,14 +137,20 @@ class T3CodeDesktop < Formula
     manifest_json = Utils.safe_popen_read("unzip", "-p", libexec/"t3-code-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(manifest_json)
     app_manifest = module_json.fetch("app")
+    (pkgshare/"ohos").mkpath
+    acl_module_json = JSON.parse(manifest_json)
+    acl_permissions = acl_module_json.fetch("module").fetch("requestPermissions")
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
+      acl_permissions << { "name" => name } unless acl_permissions.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"ohos/module-acl.json").write JSON.generate(acl_module_json)
+
     if app_manifest.fetch("versionName") != version.to_s
       odie "t3-code-desktop: HAP versionName does not match formula"
     end
 
-    (pkgshare/"ohos").mkpath
     hap_path = libexec/"t3-code-desktop-unsigned.hap"
     launch = { "module" => "electron", "ability" => "EntryAbility" }
-    variants = { "default" => "basic", "definitions" => { "basic" => {} } }
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/t3-code-desktop",
@@ -155,20 +166,33 @@ class T3CodeDesktop < Formula
       },
     }
     descriptor["launch"] = launch
-    descriptor["variants"] = variants
+    descriptor["personalization"] = { "protocol" => 1, "plugin" => "personalize/prepare.cjs" }
+    descriptor["variants"] = {
+      "default"     => "acl",
+      "definitions" => {
+        "basic" => {},
+        "acl"   => {
+          "module_overlay" => "module-acl.json",
+          "sha256"         => Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
+        },
+      },
+    }
+    (pkgshare/"ohos/personalize").mkpath
+    cp res/"personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
   def caveats
     <<~EOS
-      This HAP is a web client for the local T3 Code server. It does not start the
-      host CLI from the app sandbox.
+      T3 Code Desktop reuses a running `t3 serve` process or starts one
+      automatically through the ACL variant.
 
-      Start the server in a terminal with `t3 serve`, then copy its Pairing URL
-      into T3 Code Desktop. The pairing URL must point to this device's loopback
-      address. Keep the terminal session running while using the app.
+      The default ACL variant requires a signing profile that grants
+      CUSTOM_SANDBOX and READ_WRITE_USER_FILE:
 
-      Install and sign the HAP with `ohos-app install t3-code-desktop`.
+        ohos-app install social4hyq/core/t3-code-desktop --signing-profile <profile>
+
+      A server started by the app is stopped when its window closes.
     EOS
   end
 
@@ -179,6 +203,14 @@ class T3CodeDesktop < Formula
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
 
     assert_equal "social4hyq/core/t3-code-desktop", descriptor["id"]
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    acl_overlay = JSON.parse((pkgshare/"ohos/module-acl.json").read)
+    acl_permissions = acl_overlay.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.t3codedesktop", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, module_json.dig("app", "versionName")
@@ -189,6 +221,7 @@ class T3CodeDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     %w[
       libs/arm64-v8a/libelectron.so
+      resources/resfile/resources/app/backend.cjs
       resources/resfile/resources/app/main.cjs
       resources/resfile/resources/app/pairing.cjs
       resources/resfile/resources/app/waiting.html
@@ -202,7 +235,11 @@ class T3CodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/main.cjs"
-    system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/pairing.test.cjs"
+    system "node", "--check", tap_root/"Resources/t3-code-desktop/app/backend.cjs"
+    %w[backend pairing personalize].each do |test_file|
+      system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
+    end
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
     system "unzip", "-tq", hap
   end
 end
