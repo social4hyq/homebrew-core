@@ -1,8 +1,8 @@
 class Magpie < Formula
   desc "Pick the model each AI coding agent on your machine uses"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5434.tar.gz"
-  sha256 "465dfa2ac52613e007fba8875e21a568c75ac7eb14435fb24ffaaed7a921cbca"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5559.tar.gz"
+  sha256 "e748b36865a7cb5506a422b4341940bd28160e973f696266a63549ef3bd3ae8a"
   license "MIT"
 
   livecheck do
@@ -97,7 +97,12 @@ class Magpie < Formula
     SH
     chmod 0755, testpath/"custom-bun"
     ENV["MAGPIE_BUN"] = testpath/"custom-bun"
-    system bin/"magpie", "plugin", "list"
+    # `plugin list` only prints what a host last loaded, so it no longer
+    # starts Bun. Add a second plugin to exercise MAGPIE_BUN end-to-end.
+    (testpath/"proof-two.js").write <<~JS
+      export const ProofTwoPlugin = async () => ({ auth: { provider: "bun-proof-two", methods: [] } });
+    JS
+    system bin/"magpie", "plugin", "add", testpath/"proof-two.js"
     assert_path_exists testpath/"custom-bun-called"
   end
 end
