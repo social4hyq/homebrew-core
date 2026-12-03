@@ -1,21 +1,15 @@
 diff --git a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
-index 196fe43..6f51270 100644
+index 31e002b..67f07c4 100644
 --- a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
 +++ b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
-@@ -14,8 +14,10 @@
- #include <QResizeEvent>
- #include <QScrollBar>
+@@ -16,4 +16,6 @@
  #include <QScopedValueRollback>
 +#include <QShowEvent>
  #include <QSignalBlocker>
  #include <QWheelEvent>
 +#include <QWindow>
  #include <QtMath>
- 
- #include <algorithm>
-@@ -63,8 +65,16 @@
- }
- } // namespace
+@@ -65,4 +67,12 @@ void copyPreviewSpan(const QImage& source, int sourceStart, QImage& destination,
  
 +ScreenshotScrollingThumbnailWidget::ScreenshotScrollingThumbnailWidget() : QWidget(nullptr) {
 +    initialize();
@@ -28,11 +22,7 @@ index 196fe43..6f51270 100644
 +
 +void ScreenshotScrollingThumbnailWidget::initialize() {
      setObjectName(QStringLiteral("screenshot-scrolling-thumbnail"));
- #ifdef Q_OS_WIN
-     snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
-@@ -121,6 +131,15 @@
-     update();
- }
+@@ -123,2 +133,11 @@ void ScreenshotScrollingThumbnailWidget::reset() {
  
 +void ScreenshotScrollingThumbnailWidget::showEvent(QShowEvent* event) {
 +    QWidget::showEvent(event);
@@ -44,5 +34,3 @@ index 196fe43..6f51270 100644
 +}
 +
  void ScreenshotScrollingThumbnailWidget::cancelDrag() {
-     if (m_dragHandle) {
-         m_dragHandle.reset();

@@ -1,20 +1,14 @@
 diff --git a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h b/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
-index bfe9fbc..1c6ad62 100644
+index 386abe7..5bf7326 100644
 --- a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
-@@ -25,6 +25,9 @@
-     Q_OBJECT
- 
+@@ -27,2 +27,5 @@ class ScreenshotScrollingThumbnailWidget final : public QWidget {
    public:
 +    // A parentless thumbnail is a top-level window; OHOS uses it so the preview
 +    // survives while the full-screen scrolling overlay hides itself.
 +    ScreenshotScrollingThumbnailWidget();
      explicit ScreenshotScrollingThumbnailWidget(QWidget& parent);
- 
-     void reset();
-@@ -53,8 +56,13 @@
-   signals:
-     void hoverSourceRectChanged(const QRect& sourceRect, std::optional<int> draggedBoundary);
+@@ -55,4 +58,9 @@ class ScreenshotScrollingThumbnailWidget final : public QWidget {
      void trimBoundaryMoved(ScreenshotScrollingTrimEdge edge, int position);
 +    void previewShown();
 +
@@ -24,5 +18,3 @@ index bfe9fbc..1c6ad62 100644
    protected:
 +    void showEvent(QShowEvent* event) override;
      bool event(QEvent* event) override;
-     bool eventFilter(QObject* watched, QEvent* event) override;
-     void paintEvent(QPaintEvent* event) override;
