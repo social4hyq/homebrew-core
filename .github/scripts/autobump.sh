@@ -122,9 +122,11 @@ for line in "${CANDIDATES[@]}"; do
   # below) starts from the current branch, so without this the
   # 2nd/3rd formula's bump branch inherits the 1st's commits and its PR spans
   # multiple formulae (observed 2026-07-31: PR #119/#120 both carried
-  # ohos-opencode's bump commit). Nothing is left uncommitted between
-  # iterations, so a plain checkout is safe.
-  docker exec "$CONTAINER" bash -lc "cd \"$TAP_IN_CONTAINER\" && git checkout -q main"
+  # ohos-opencode's bump commit). A previous pin-sync failure can leave
+  # tracked resource files modified after the formula commit, so restore the
+  # container checkout before starting each candidate.
+  docker exec "$CONTAINER" bash -lc \
+    "cd \"$TAP_IN_CONTAINER\" && git checkout -q main && git reset --hard -q main && git clean -fdq"
 
   # vite-plus: a tag-tarball formula (bump-formula-pr-shaped url/sha256) that
   # also carries version-locked git pins — rolldown/vite (from the tag's
@@ -452,13 +454,8 @@ for line in "${CANDIDATES[@]}"; do
       set -euo pipefail
       cd \"$TAP_IN_CONTAINER\"
       git checkout -q \"$BRANCH\"
-      BLOCK=\$(tr \"\\n\" \" \" < \"$FORMULA_PATH\" | grep -o \"VERSION_PINS = %w\\[.*\\]\\.freeze\")
-      PINS=\${BLOCK#VERSION_PINS = %w[}; PINS=\${PINS%].freeze}
-      [ -n \"\$PINS\" ] || { echo \"VERSION_PINS is empty or unparsable\" >&2; exit 1; }
-      for PKG in \$PINS; do
-        python3 .github/scripts/sync-version-pin.py \"${FORMULA_PATH}\" \"\$PKG\"
-        git add \"\$PKG\"
-      done
+      python3 .github/scripts/sync-version-pin.py \"${FORMULA_PATH}\"
+      git add -- \"${FORMULA_PATH}\" \"Resources/${FORMULA}\"
       git commit --amend --no-edit
     "; then
       echo "::error::$FORMULA: failed to synchronize the version pins"
