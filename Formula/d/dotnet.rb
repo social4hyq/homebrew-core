@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 4
+  revision 5
   version_scheme 1
   compatibility_version 9
 
@@ -188,58 +188,27 @@ class Dotnet < Formula
 
   if OS.ohos?
     depends_on "binutils" => :build
-    depends_on "patchelf" => :build
+    depends_on "openssl@3" => :build
     depends_on "xz" => :build
     depends_on "ohos-selfsign"
 
-    # The Linux musl SDK bootstrap needs robust mutex APIs absent from OpenHarmony's libc.
-    resource "bootstrap-sdk" do
-      url "https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26557.102/" \
-          "dotnet-sdk-12.0.100-alpha.1.26557.102-linux-arm64.tar.gz"
-      sha256 "e6b8a22505b6f4ba27bd80238c74fcb56764994d8145fe7db0b54e48d767e6a8"
+    # Self-hosted source-build inputs produced by the previous OHOS build.
+    resource "bootstrap-sdk-ohos" do
+      url "https://github.com/social4hyq/homebrew-core/releases/download/dotnet-bootstrap-seed-c1cb05c3/" \
+          "dotnet-sdk-12.0.100-dev-openharmony-arm64.tar.gz"
+      sha256 "9f915cdf8350f0f872d1a2e8f146a113b01479ae03ccf436349be84fd2f55b87"
     end
 
-    resource "bootstrap-artifacts" do
-      url "https://ci.dot.net/public/source-build/" \
-          "Private.SourceBuilt.Artifacts.12.0.100-alpha.1.26557.102.centos.10-x64.tar.gz", using: :nounzip
-      sha256 "0db28070aea111ba1c0c950dc37f056e3ea4fd3690534c81065a93b96a473302"
-    end
-
-    resource "bootstrap-glibc" do
-      url "https://harmonybrew.atomgit.com/bottles/glibc-2.39_4.arm64_ohos.bottle.tar.gz"
-      sha256 "52690e1a0e44df4f58b08c28203f3b7e8076c0b6cb08cf7450fa5103bac08976"
+    resource "bootstrap-artifacts-ohos" do
+      url "https://github.com/social4hyq/homebrew-core/releases/download/dotnet-bootstrap-seed-c1cb05c3/" \
+          "Private.SourceBuilt.Artifacts.12.0.100-alpha.1.openharmony-arm64.tar.gz"
+      sha256 "7dd35eedf86b69ad3f4b2f343f5d2ba7566ea0cb39b2ada612e1b9c087f90cca"
     end
 
     # The OpenHarmony Bash crashes on nested command substitutions in script files.
     resource "bootstrap-bash" do
       url "https://deb.debian.org/debian/pool/main/b/bash/bash-static_5.2.37-2+b10_arm64.deb", using: :nounzip
       sha256 "7353d15a7160940496204ca38b6c00495995c389b4c3946d9b1f83b1b0b7a06e"
-    end
-
-    # Use the matching glibc ABI for dependencies of the build-only Linux SDK.
-    resource "bootstrap-libgcc" do
-      url "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_arm64.deb", using: :nounzip
-      sha256 "576926b283613db80168ddf76380a3bd877602778cf0d226caa7bfbfa71eacf3"
-    end
-
-    resource "bootstrap-libstdcxx" do
-      url "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_arm64.deb", using: :nounzip
-      sha256 "26e138c677a985775331373828a6c286c551ff397cb735d00e2383cb273d1cb2"
-    end
-
-    resource "bootstrap-openssl" do
-      url "https://deb.debian.org/debian/pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_arm64.deb", using: :nounzip
-      sha256 "a256e03cc3abd7243ac5c6ee91a9deb56478221ef0d3c2b0748551e13140c0bf"
-    end
-
-    resource "bootstrap-icu" do
-      url "https://deb.debian.org/debian/pool/main/i/icu/libicu72_72.1-3+deb12u1_arm64.deb", using: :nounzip
-      sha256 "4f5d892fd81110435e45ed0a5f1b12899d7ff989d51db283cbc043f5631646d8"
-    end
-
-    resource "bootstrap-zlib" do
-      url "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_arm64.deb", using: :nounzip
-      sha256 "52b8b8a145bbe1956bba82034f77022cbef0c3d0885c9e32d9817a7932fe1913"
     end
   end
 
@@ -288,12 +257,21 @@ class Dotnet < Formula
     end
 
     if OS.ohos?
-      prepare_ohos_bootstrap
-      archive = Pathname.pwd/"prereqs/packages/archive"
-      resource("bootstrap-artifacts").stage { archive.install Pathname.pwd.children }
-      prep_args = %w[--no-sdk --bootstrap-rid linux-arm64]
+      prepare_ohos_bash
+      sdk = buildpath/"bootstrap-sdk"
+      feed = buildpath/"bootstrap-feed"
+      resource("bootstrap-sdk-ohos").stage { sdk.install Pathname.pwd.children }
+      resource("bootstrap-artifacts-ohos").stage { feed.install Pathname.pwd.children }
+      prep_args = [
+        "--no-sdk",
+        "--no-artifacts",
+        "--no-bootstrap",
+        "--with-sdk", sdk.to_s,
+        "--with-packages", feed.to_s
+      ]
       args += %w[--os openharmony --arch arm64 --rid openharmony-arm64]
       args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", OHOS_SOURCE_REVISION]
+      args += ["--with-sdk", sdk.to_s, "--with-packages", feed.to_s]
     end
 
     # FIXME: Workaround for brew sandbox. See if upstream can add support to override /tmp
@@ -311,63 +289,18 @@ class Dotnet < Formula
       rm_r "src/msbuild/artifacts"
     end
     system "./prep-source-build.sh", *prep_args
-    prepare_ohos_il_tools if OS.ohos?
     system "./build.sh", *args
     buildpath.install "artifacts/assets/Release"
   end
 
-  def prepare_ohos_bootstrap
-    sdk = Pathname.pwd/".dotnet"
+  def prepare_ohos_bash
     bootstrap_bin = buildpath/"bootstrap-bin"
-    bootstrap_lib = buildpath/"bootstrap-lib"
-    resource("bootstrap-sdk").stage { sdk.install Pathname.pwd.children }
-    resource("bootstrap-glibc").stage do
-      glibc_lib = Pathname.glob("**/lib/ld-linux-aarch64.so.1").fetch(0).dirname
-      bootstrap_lib.install glibc_lib.glob("*.so.*")
-    end
-    %w[bash libgcc libstdcxx openssl icu zlib].each do |name|
-      resource("bootstrap-#{name}").stage do
-        system formula_opt_bin("binutils")/"ar", "x", Pathname.glob("*.deb").fetch(0)
-        system "tar", "-I", formula_opt_bin("xz")/"xz", "-xf", "data.tar.xz"
-        if name == "bash"
-          bootstrap_bin.install "usr/bin/bash-static" => "bash"
-        else
-          bootstrap_lib.install Pathname.glob("{lib,usr/lib}/aarch64-linux-gnu/*.so*")
-        end
-      end
+    resource("bootstrap-bash").stage do
+      system formula_opt_bin("binutils")/"ar", "x", Pathname.glob("*.deb").fetch(0)
+      system "tar", "-I", formula_opt_bin("xz")/"xz", "-xf", "data.tar.xz"
+      bootstrap_bin.install "usr/bin/bash-static" => "bash"
     end
     ENV.prepend_path "PATH", bootstrap_bin
-
-    # Keep the Linux SDK's loader and libraries out of the environment of the OHOS compiler.
-    sdk.glob("**/*").each do |path|
-      next if !path.file? || !path.executable?
-
-      elf = BinaryPathname.wrap(path)
-      next unless elf.elf?
-      next if elf.interpreter != "/lib/ld-linux-aarch64.so.1"
-
-      use_bootstrap_loader path
-    end
-  end
-
-  def prepare_ohos_il_tools
-    bootstrap_bin = buildpath/"bootstrap-bin"
-    # Source-build-assets executes ILAsm and ILDasm from the host packages restored by prep-source-build.sh.
-    { "ilasm" => "ILAsm", "ildasm" => "ILDAsm" }.each do |tool, package|
-      package_path = Pathname.glob("prereqs/packages/previously-source-built/runtime.linux-arm64.Microsoft.NETCore." \
-                                   "#{package}.*.nupkg").fetch(0)
-      system "unzip", "-jo", package_path, "runtimes/linux-arm64/native/#{tool}", "-d", bootstrap_bin
-      executable = bootstrap_bin/tool
-      executable.chmod(0755)
-      use_bootstrap_loader executable
-      ENV["#{package}ToolPath"] = bootstrap_bin.to_s
-    end
-  end
-
-  def use_bootstrap_loader(path)
-    bootstrap_lib = buildpath/"bootstrap-lib"
-    system formula_opt_bin("patchelf")/"patchelf", "--force-rpath", "--set-rpath", bootstrap_lib,
-           "--set-interpreter", bootstrap_lib/"ld-linux-aarch64.so.1", path
   end
 
   def install
@@ -388,6 +321,11 @@ class Dotnet < Formula
     elsif OS.ohos?
       ENV["OHOS_NDK_HOME"] = "/opt/ohos-sdk/ohos"
       ENV["DotNetOhosSystemRoot"] = HOMEBREW_PREFIX.to_s
+      # The staged OHOS bootstrap SDK is launched directly by prep/build; it
+      # needs the ICU/OpenSSL/zlib search paths that bin/dotnet provides at runtime.
+      ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("icu4c@79")/"lib"
+      ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("openssl@3")/"lib"
+      ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("zlib-ng-compat")/"lib"
       %w[brotli icu4c@79 krb5 libunwind openssl@4 rapidjson zlib-ng-compat zstd].each do |name|
         ENV.prepend_path "CMAKE_PREFIX_PATH", formula_opt_prefix(name)
       end
