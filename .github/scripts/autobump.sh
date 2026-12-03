@@ -93,9 +93,11 @@ publish_checked_branch() {
 
   # Keep credentials scoped to tap operations; patch downloads can use
   # GitHub URLs outside this repository.
-  local auth_url="https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core.git"
+  # actions/checkout configures origin without a `.git` suffix. Match that
+  # exact repository prefix so scoped credentials apply to push and fetch.
+  local auth_url="https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core"
   if timeout 120 docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" \
-    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core.git" \
+    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core" \
     push --force-with-lease="$remote_ref:" origin "HEAD:$remote_ref"; then
     return 0
   fi
@@ -103,7 +105,7 @@ publish_checked_branch() {
   # Recover if a previous run pushed this candidate but failed to open its
   # PR. An existing branch with other content must get its own review.
   if timeout 120 docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" \
-    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core.git" \
+    -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core" \
     fetch --no-tags origin "$remote_ref" && tap_git diff --quiet HEAD FETCH_HEAD; then
     return 0
   fi
