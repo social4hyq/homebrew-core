@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const raw = require('original-fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { prepareRendererArchive } = require('./import.cjs');
 
 const entry = '.vite/build/early-bootstrap.js';
 
@@ -73,6 +74,8 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   const installed = JSON.parse(fs.readFileSync(path.join(__dirname, 'host-install.json'), 'utf8'));
   const hostEnv = { ...host, ...installed };
   const { directory, archive, version } = desktopPayload(runtime, pins);
+  // The vendor resolves its renderer ASAR next to the main ASAR.
+  prepareRendererArchive(directory);
   const state = path.join(root, 'isolated-desktop');
   const home = path.join(state, 'home');
   const codexHome = path.join(state, 'codex');

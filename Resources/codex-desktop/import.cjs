@@ -11,7 +11,20 @@ process.env.LZMA_NATIVE_DISABLE = '1';
 const { createXZDecoder } = require('xz-compat');
 
 const resources = 'usr/lib/chatgpt/resources/';
-const required = ['app/vendor.asar', 'icon-chatgpt.png', 'owl-electron-app.json', 'owl-app.ini', 'owl-shell-runtime.json'];
+const required = ['app/vendor.asar', 'app/webview.asar', 'icon-chatgpt.png', 'owl-electron-app.json', 'owl-app.ini',
+  'owl-shell-runtime.json'];
+
+function prepareRendererArchive(directory) {
+  const destination = path.join(directory, 'app/webview.asar');
+  if (!fs.existsSync(destination)) {
+    const previous = path.join(directory, 'webview.asar');
+    try {
+      fs.renameSync(previous, destination);
+    } catch (error) {
+      if (error.code !== 'ENOENT' || !fs.existsSync(destination)) throw error;
+    }
+  }
+}
 
 async function readAt(file, length, offset) {
   const buffer = Buffer.alloc(length);
@@ -54,6 +67,7 @@ async function extractResources(file, stage) {
       let target = relative;
       if (name === 'usr/lib/chatgpt/owl-shell-runtime.json') target = 'owl-shell-runtime.json';
       if (relative === 'app.asar') target = 'app/vendor.asar';
+      if (relative === 'webview.asar') target = 'app/webview.asar';
       if (relative.startsWith(unpackedPrefix)) target = `app/vendor.asar.unpacked/${relative.slice(unpackedPrefix.length)}`;
       if (!target || header.type === 'directory') {
         for await (const _ of entry) { /* Drain files outside the resource tree. */ }
@@ -175,4 +189,4 @@ async function importPackage(source, root, pins) {
   }
 }
 
-module.exports = { importPackage, installedPayload };
+module.exports = { importPackage, installedPayload, prepareRendererArchive };
