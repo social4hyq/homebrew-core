@@ -10,6 +10,11 @@ class AvaloniaOpenharmony < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3160418562c4a1dcc4ecfc5ec6ff62545049a6eea06e232bdbf150b22995b306"
+  end
+
   depends_on "dotnet" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
