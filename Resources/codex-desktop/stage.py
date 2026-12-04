@@ -58,8 +58,14 @@ def stage(template, destination):
 
     app = destination / 'web_engine/src/main/resources/resfile/resources/app'
     app.mkdir(parents=True)
-    for name in ('main.cjs', 'preload.cjs', 'probe.cjs', 'import.cjs', 'desktop.cjs', 'vendor.json', 'index.html', 'renderer.js', 'package.json'):
+    for name in ('main.cjs', 'preload.cjs', 'probe.cjs', 'import.cjs', 'desktop.cjs',
+                 'vendor.json', 'index.html', 'renderer.js', 'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
+    tray = SOURCE / 'window-tray.cjs'
+    if not tray.is_file():
+        tray = SOURCE.parent / '_shared/hap-app/window-tray.cjs'
+    shutil.copyfile(tray, app / 'window-tray.cjs')
+    shutil.copyfile(SOURCE / 'assets/icon.png', app / 'app-icon.png')
     prefix = Path(os.environ.get('HOMEBREW_PREFIX') or Path.home() / '.harmonybrew')
     codex = Path(os.environ.get('CODEX_DESKTOP_CODEX_CLI') or prefix / 'opt/codex/bin/codex')
     if not codex.is_absolute():

@@ -134,11 +134,17 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   app.setAppPath(archive);
   // Electron initialized the version from the importer before handing off to this archive.
   app.setVersion(version);
+  let trayWindow;
   app.on('browser-window-created', (_event, window) => {
     const contents = window.webContents;
     contents.on('preload-error', (_event, _file, error) => console.error('[codex-import] desktop preload:', error.message));
     window.once('ready-to-show', () => {
-      if (contents.getURL().startsWith('app://')) onWindowReady();
+      if (!contents.getURL().startsWith('app://')) return;
+      if (!trayWindow || trayWindow.isDestroyed()) {
+        trayWindow = window;
+        require('./window-tray.cjs').attachWindowTray(window, 'ChatGPT');
+      }
+      onWindowReady();
     });
   });
   console.log(`[codex-import] Starting imported ChatGPT desktop ${app.getVersion()}`);

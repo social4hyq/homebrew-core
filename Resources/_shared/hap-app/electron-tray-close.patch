@@ -1,0 +1,45 @@
+OHOS: Hide the main window while its status bar icon is registered.
+
+--- a/web_engine/src/main/ets/adapter/StatusBarManager.ets
++++ b/web_engine/src/main/ets/adapter/StatusBarManager.ets
+@@ -48,6 +48,10 @@
+   private leftClickCallback: Function | undefined;
+   private rightMenuCallback: Function | undefined;
+   private ctxAdapter: ContextAdapter;
++
++  hasStatusBarIcon(): boolean {
++    return this.isCreated;
++  }
+
+   constructor(
+     @inject(ContextAdapter) ctxAdapter: ContextAdapter
+--- a/web_engine/src/main/ets/ability/WebAbility.ets
++++ b/web_engine/src/main/ets/ability/WebAbility.ets
+@@ -8,6 +8,7 @@
+ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+ import { ContextAdapter } from '../adapter/ContextAdapter';
+ import { AppWindowAdapter } from '../adapter/AppWindowAdapter';
++import { StatusBarManagerAdapter } from '../adapter/StatusBarManager';
+ import { deviceInfo, settings } from '@kit.BasicServicesKit';
+ import { DisplayAdapter } from  '../adapter/DisplayAdapter';
+ import { NativeThemeAdapter } from '../adapter/NativeThemeAdapter';
+@@ -98,6 +99,19 @@
+   onWindowStageCreate(windowStage: window.WindowStage) {
+     LogUtil.info(TAG, '[ohoswindow] in WebAbility onWindowStageCreate.');
+     super.onWindowStageCreate(windowStage);
++    try {
++      windowStage.on('windowStageClose', () => {
++        if (this.xcomponentId !== ConfigData.DEFAULT_WINDOW_ID ||
++            !Inject.getOrCreate(StatusBarManagerAdapter).hasStatusBarIcon()) {
++          return false;
++        }
++        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));
++        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);
++        return true;
++      });
++    } catch (error) {
++      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(error));
++    }
+
+     if (this.checkSingleInstance()) {
+       LogUtil.warn(TAG, 'repeat launch from desktop, need terminate');
