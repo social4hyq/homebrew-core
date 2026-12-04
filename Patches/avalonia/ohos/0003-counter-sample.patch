@@ -1,0 +1,2753 @@
+diff --git a/samples/OpenHarmony/Counter/Counter.csproj b/samples/OpenHarmony/Counter/Counter.csproj
+new file mode 100644
+index 0000000..04c192e
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Counter.csproj
+@@ -0,0 +1,19 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <TargetFramework>net12.0</TargetFramework>
++    <AssemblyName>avalonia_ohos_app</AssemblyName>
++    <RuntimeIdentifier>openharmony-arm64</RuntimeIdentifier>
++    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
++    <ImplicitUsings>enable</ImplicitUsings>
++    <Nullable>enable</Nullable>
++    <NativeLib>Shared</NativeLib>
++    <PublishAot>true</PublishAot>
++    <InvariantGlobalization>true</InvariantGlobalization>
++    <DefineConstants>$(DefineConstants);OHOS</DefineConstants>
++    <IsPackable>false</IsPackable>
++  </PropertyGroup>
++  <ItemGroup>
++    <ProjectReference Include="../../../src/OpenHarmony/Avalonia.OpenHarmony/Avalonia.OpenHarmony.csproj" />
++    <ProjectReference Include="../../../src/Avalonia.Themes.Simple/Avalonia.Themes.Simple.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/samples/OpenHarmony/Counter/CounterApp.BackendCoverage.cs b/samples/OpenHarmony/Counter/CounterApp.BackendCoverage.cs
+new file mode 100644
+index 0000000..5bb83c1
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.BackendCoverage.cs
+@@ -0,0 +1,111 @@
++#if OHOS
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Interactivity;
++using Avalonia.Media;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static Control CreateBackendCoverage(Action back)
++    {
++        var navigation = new WrapPanel();
++        var body = new ContentControl();
++        var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
++        var page = new StackPanel { Spacing = 12, Children = { navigation, body, result } };
++        var targets = new List<(string Name, Control Element)>();
++        var close = new Button { Content = "Back to Counter" };
++        close.Click += (_, _) => back();
++        navigation.Children.Add(close);
++        targets.Add(("Back to Counter", close));
++
++        AddPage("Input checks", CreateHardwareCoverage(Report));
++        AddPage("Storage checks", CreateStorageCoverage(page, Report));
++        AddPage("Clipboard checks", CreateClipboardCoverage());
++        ObserveTopLevel(page, targets.ToArray());
++        return page;
++
++        void Report(string message)
++        {
++            result.Text = message;
++            Trace(message);
++        }
++
++        void AddPage(string name, (Control Panel, (string Name, Control Element)[] Targets) check)
++        {
++            var button = new Button { Content = name };
++            button.Click += (_, _) => body.Content = check.Panel;
++            navigation.Children.Add(button);
++            targets.Add((name, button));
++            ObserveTopLevel(check.Panel, check.Targets);
++            body.Content ??= check.Panel;
++        }
++    }
++
++    private static (Control Panel, (string Name, Control Element)[] Targets) CreateHardwareCoverage(Action<string> report)
++    {
++        var instructions = new TextBlock { Text = "Use a mouse, touch, pen, or hardware key here." };
++        var pad = new Border
++        {
++            Child = instructions,
++            Background = Brushes.LightSteelBlue,
++            Padding = new Thickness(16),
++            Height = 120,
++            Focusable = true
++        };
++        var moved = false;
++        var hovered = false;
++        pad.PointerPressed += (_, args) =>
++        {
++            pad.Focus();
++            moved = false;
++            ReportPointer("down", args);
++        };
++        pad.PointerMoved += (_, args) =>
++        {
++            if (args.Pointer.Type != PointerType.Pen)
++                return;
++            if (args.GetCurrentPoint(pad).Properties.IsLeftButtonPressed)
++            {
++                if (!moved)
++                    ReportPointer("move", args);
++                moved = true;
++            }
++            else
++            {
++                if (!hovered)
++                    ReportPointer("hover", args);
++                hovered = true;
++            }
++        };
++        pad.PointerReleased += (_, args) =>
++        {
++            hovered = false;
++            ReportPointer("up", args);
++        };
++        pad.PointerCaptureLost += (_, _) => Trace("Input capture lost");
++        pad.AddHandler(InputElement.KeyDownEvent, (_, args) =>
++            report($"Input key: {args.Key}, physical {args.PhysicalKey}, modifiers {args.KeyModifiers}"),
++            RoutingStrategies.Tunnel, handledEventsToo: true);
++
++        var appearance = new Button { Content = "Read system colors" };
++        appearance.Click += (_, _) =>
++        {
++            var values = Application.Current?.PlatformSettings?.GetColorValues();
++            report($"System colors: theme {values?.ThemeVariant}, accent {values?.AccentColor1}");
++        };
++        var panel = new StackPanel { Spacing = 8, Children = { pad, appearance } };
++        return (panel, [("Input pad", pad), ("Read system colors", appearance)]);
++
++        void ReportPointer(string phase, PointerEventArgs args)
++        {
++            var point = args.GetCurrentPoint(pad);
++            report($"Input {args.Pointer.Type} {phase}: button {point.Properties.PointerUpdateKind}, " +
++                $"pressure {point.Properties.Pressure:F3}, tilt {point.Properties.XTilt:F1}/{point.Properties.YTilt:F1}, " +
++                $"modifiers {args.KeyModifiers}");
++        }
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.ClipboardCoverage.cs b/samples/OpenHarmony/Counter/CounterApp.ClipboardCoverage.cs
+new file mode 100644
+index 0000000..b43066d
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.ClipboardCoverage.cs
+@@ -0,0 +1,171 @@
++#if OHOS
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Input.Platform;
++using Avalonia.Layout;
++using Avalonia.Media;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private const string ClipboardHtml = "<b>Avalonia — 中文 🎧</b>";
++    private const string ClipboardSecondText = "Second clipboard item";
++    private const string ClipboardCustomText = "定制\0🎧";
++    private static readonly DataFormat<string> ClipboardHtmlFormat = DataFormat.CreateStringPlatformFormat("text/html");
++    private static readonly DataFormat<string> ClipboardCustomTextFormat =
++        DataFormat.CreateStringApplicationFormat("avalonia.counter.text");
++    private static readonly DataFormat<byte[]> ClipboardCustomBytesFormat =
++        DataFormat.CreateBytesApplicationFormat("avalonia.counter.bytes");
++    private static readonly DataFormat<byte[]> ClipboardEmptyBytesFormat =
++        DataFormat.CreateBytesApplicationFormat("avalonia.counter.empty");
++    private static readonly DataFormat<object> ClipboardLocalFormat =
++        DataFormat.CreateInProcessFormat<object>("avalonia.counter.local");
++    private static readonly byte[] ClipboardCustomBytes = [0, 17, 127, 255];
++    private static readonly PixelSize ClipboardBitmapSize = new(12, 8);
++
++    private static (Control Panel, (string Name, Control Element)[] Targets) CreateClipboardCoverage()
++    {
++        var copy = new Button { Content = "Copy rich clipboard sample" };
++        var clear = new Button { Content = "Clear clipboard" };
++        var receiver = new TextBox
++        {
++            PlaceholderText = "Focus here, then tap system Paste",
++            MinWidth = 230,
++            HorizontalAlignment = HorizontalAlignment.Left
++        };
++        InputMethod.SetIsInputMethodEnabled(receiver, false);
++        var preview = new Image { Width = 96, Height = 64, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left };
++        var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
++
++        void Report(string message)
++        {
++            result.Text = message;
++            Trace(message);
++        }
++
++        copy.Click += async (_, _) => await RunAsync(async () =>
++        {
++            if (TopLevel.GetTopLevel(receiver)?.Clipboard is not { } clipboard)
++                return;
++            using var bitmap = CreateClipboardBitmap();
++            var item = DataTransferItem.CreateText(SampleText);
++            item.Set(ClipboardHtmlFormat, ClipboardHtml);
++            item.Set(DataFormat.Bitmap, bitmap);
++            item.Set(ClipboardCustomTextFormat, ClipboardCustomText);
++            item.Set(ClipboardCustomBytesFormat, ClipboardCustomBytes);
++            item.Set(ClipboardEmptyBytesFormat, []);
++            item.Set(ClipboardLocalFormat, new object());
++            var transfer = new DataTransfer();
++            transfer.Add(item);
++            transfer.Add(DataTransferItem.CreateText(ClipboardSecondText));
++            await clipboard.SetDataAsync(transfer);
++            await clipboard.FlushAsync();
++            receiver.Focus();
++            Report("Rich clipboard sample copied");
++        }, Report);
++
++        clear.Click += async (_, _) => await RunAsync(async () =>
++        {
++            if (TopLevel.GetTopLevel(receiver)?.Clipboard is not { } clipboard)
++                return;
++            await clipboard.ClearAsync();
++            receiver.Focus();
++            Report("Clipboard cleared");
++        }, Report);
++
++        void ShowBitmap(Bitmap? bitmap)
++        {
++            var previous = preview.Source as Bitmap;
++            preview.Source = bitmap;
++            preview.IsVisible = bitmap is not null;
++            previous?.Dispose();
++        }
++
++        receiver.PastingFromClipboard += async (_, args) =>
++        {
++            args.Handled = true;
++            await RunAsync(async () =>
++            {
++                if (TopLevel.GetTopLevel(receiver)?.Clipboard is not { } clipboard)
++                    return;
++                using var data = await clipboard.TryGetDataAsync();
++                if (data is null)
++                {
++                    ShowBitmap(null);
++                    Report("Clipboard empty");
++                    return;
++                }
++
++                var first = data.Items[0];
++                var text = await first.TryGetTextAsync();
++                var html = await first.TryGetValueAsync(ClipboardHtmlFormat);
++                var bitmap = await data.TryGetBitmapAsync();
++                ShowBitmap(bitmap);
++                if (text != SampleText || html != ClipboardHtml)
++                {
++                    Report($"Clipboard pasted items={data.Items.Count} bitmap={bitmap?.PixelSize.ToString() ?? "none"}");
++                    return;
++                }
++
++                var ordered = data.Items.Count == 2 && await data.Items[1].TryGetTextAsync() == ClipboardSecondText;
++                var customText = await first.TryGetValueAsync(ClipboardCustomTextFormat) == ClipboardCustomText;
++                var customBytes = (await first.TryGetValueAsync(ClipboardCustomBytesFormat))?.SequenceEqual(ClipboardCustomBytes) == true;
++                var empty = await first.TryGetValueAsync(ClipboardEmptyBytesFormat) is { Length: 0 };
++                var localExcluded = !first.Contains(ClipboardLocalFormat) && await clipboard.TryGetInProcessDataAsync() is null;
++                var pixelsMatch = bitmap is not null && MatchesClipboardBitmap(bitmap);
++                Report($"Rich clipboard pasted ordered={ordered} bitmap={pixelsMatch} " +
++                    $"customText={customText} customBytes={customBytes} empty={empty} localExcluded={localExcluded}");
++            }, Report);
++        };
++
++        var panel = new StackPanel
++        {
++            Spacing = 8,
++            Children = { new WrapPanel { Children = { copy, clear } }, receiver, preview, result }
++        };
++        panel.DetachedFromVisualTree += (_, _) => ShowBitmap(null);
++        return (panel, [("Copy rich clipboard sample", copy), ("Clipboard receiver", receiver), ("Clear clipboard", clear)]);
++    }
++
++    private static byte[] CreateClipboardPixels()
++    {
++        ReadOnlySpan<byte> colors = [240, 112, 40, 255, 64, 32, 8, 128, 0, 0, 0, 0, 24, 64, 220, 255];
++        var pixels = new byte[ClipboardBitmapSize.Width * ClipboardBitmapSize.Height * 4];
++        for (var y = 0; y < ClipboardBitmapSize.Height; y++)
++        {
++            for (var x = 0; x < ClipboardBitmapSize.Width; x++)
++            {
++                var color = (x / 3 + y / 2) % 4;
++                colors.Slice(color * 4, 4).CopyTo(pixels.AsSpan((y * ClipboardBitmapSize.Width + x) * 4, 4));
++            }
++        }
++        return pixels;
++    }
++
++    private static unsafe Bitmap CreateClipboardBitmap()
++    {
++        fixed (byte* pixels = CreateClipboardPixels())
++            return new Bitmap(PixelFormats.Rgba8888, AlphaFormat.Premul, (nint)pixels, ClipboardBitmapSize,
++                new Vector(96, 96), ClipboardBitmapSize.Width * 4);
++    }
++
++    private static unsafe bool MatchesClipboardBitmap(Bitmap bitmap)
++    {
++        if (bitmap.PixelSize != ClipboardBitmapSize)
++            return false;
++        var expected = CreateClipboardPixels();
++        var actual = new byte[expected.Length];
++        fixed (byte* pixels = actual)
++        {
++            using var framebuffer = new LockedFramebuffer((nint)pixels, bitmap.PixelSize, bitmap.PixelSize.Width * 4,
++                bitmap.Dpi, PixelFormats.Rgba8888, AlphaFormat.Premul, null);
++            bitmap.CopyPixels(framebuffer);
++        }
++        return actual.AsSpan().SequenceEqual(expected);
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.Cursor.cs b/samples/OpenHarmony/Counter/CounterApp.Cursor.cs
+new file mode 100644
+index 0000000..857f128
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.Cursor.cs
+@@ -0,0 +1,54 @@
++#if OHOS
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static (Button Bitmap, Button Hidden) CreateCursorTargets()
++    {
++        var bitmapTarget = new Button { Content = "Bitmap cursor" };
++        bitmapTarget.AttachedToVisualTree += (_, _) => bitmapTarget.Cursor = CreateBitmapCursor();
++        var hiddenTarget = new Button { Content = "Hidden cursor" };
++        hiddenTarget.AttachedToVisualTree += (_, _) => hiddenTarget.Cursor = new Cursor(StandardCursorType.None);
++        foreach (var target in new[] { bitmapTarget, hiddenTarget })
++        {
++            target.DetachedFromVisualTree += (_, _) =>
++            {
++                target.Cursor?.Dispose();
++                target.ClearValue(InputElement.CursorProperty);
++            };
++        }
++
++        return (bitmapTarget, hiddenTarget);
++    }
++
++    private static unsafe Cursor CreateBitmapCursor()
++    {
++        var hotSpot = new PixelPoint(7, 5);
++        using var bitmap = new WriteableBitmap(new PixelSize(32, 24), new Vector(96, 96),
++            PixelFormat.Rgba8888, AlphaFormat.Premul);
++        using (var frame = bitmap.Lock())
++        {
++            for (var y = 0; y < frame.Size.Height; y++)
++            {
++                var row = new Span<uint>((void*)(frame.Address + y * frame.RowBytes), frame.Size.Width);
++                row.Clear();
++                for (var x = 0; x < row.Length; x++)
++                {
++                    if (x == hotSpot.X || y == hotSpot.Y)
++                        row[x] = 0xff21bcff;
++                }
++                if (y == hotSpot.Y)
++                    row[hotSpot.X] = 0xffffffff;
++            }
++        }
++
++        return new Cursor(bitmap, hotSpot);
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.DragCoverage.cs b/samples/OpenHarmony/Counter/CounterApp.DragCoverage.cs
+new file mode 100644
+index 0000000..fcba264
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.DragCoverage.cs
+@@ -0,0 +1,159 @@
++#if OHOS
++using System.Text;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Interactivity;
++using Avalonia.Layout;
++using Avalonia.Media;
++using Avalonia.Platform.Storage;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private const string WritableDragFileName = "avalonia-counter-writable.txt";
++    private const string WritableDragFileContent = "Writable drag fixture\n";
++    private static readonly DataFormat<string> DragHtmlFormat = DataFormat.CreateStringPlatformFormat("text/html");
++    private static readonly DataFormat<string> DragUriListFormat = DataFormat.CreateStringPlatformFormat("text/uri-list");
++
++    private static Control CreateTextDragSource(Action<string> report)
++    {
++        var source = CreateDragSource("Drag Avalonia sample text", () =>
++        {
++            var data = new DataTransfer();
++            data.Add(DataTransferItem.CreateText(SampleText));
++            return data;
++        }, DragDropEffects.Copy, effect => report(effect == DragDropEffects.Copy
++            ? "Sample text dragged: Copy"
++            : "Sample text drag canceled"));
++        return source;
++    }
++
++    private static (Control Panel, (string Name, Control Element)[] Targets) CreateDragCoverage(Action<string> report)
++    {
++        var rich = CreateDragSource("Drag HTML and hyperlink", () =>
++        {
++            var item = DataTransferItem.CreateText(SampleText);
++            item.Set(DragHtmlFormat, "<strong>Avalonia — 中文 🎧</strong>");
++            item.Set(DragUriListFormat, "https://avaloniaui.net/");
++            var data = new DataTransfer();
++            data.Add(item);
++            return data;
++        }, DragDropEffects.Copy, effect => report($"Rich drag result: {effect}"));
++
++        var moveOffered = true;
++        var move = CreateDragSource("Drag movable text", () =>
++        {
++            if (!moveOffered)
++                return null;
++            var data = new DataTransfer();
++            data.Add(DataTransferItem.CreateText("Avalonia move fixture"));
++            return data;
++        }, DragDropEffects.Copy | DragDropEffects.Move, effect =>
++        {
++            if (effect == DragDropEffects.Move)
++                moveOffered = false;
++            report($"Movable text result: {effect}");
++        });
++        var reset = new Button { Content = "Reset movable text" };
++        reset.Click += (_, _) => moveOffered = true;
++
++        var writeTarget = CreateWritableDropTarget(report);
++        var panel = new WrapPanel
++        {
++            Children = { rich, move, reset, writeTarget }
++        };
++        return (panel, [("Rich drag source", rich), ("Movable text", move), ("Writable drop target", writeTarget)]);
++    }
++
++    private static Button CreateDragSource(string label, Func<IDataTransfer?> offer,
++        DragDropEffects allowedEffects, Action<DragDropEffects> report)
++    {
++        var source = new Button
++        {
++            Background = Brushes.RoyalBlue,
++            Content = label,
++            Foreground = Brushes.White,
++            HorizontalAlignment = HorizontalAlignment.Left,
++            CornerRadius = new CornerRadius(6),
++            Padding = new Thickness(12)
++        };
++        // Handle the press before Button treats it as a click while keeping the native drag gesture active.
++        source.AddHandler(InputElement.PointerPressedEvent, async (_, args) =>
++        {
++            if (args.Pointer.Type != PointerType.Touch &&
++                (args.Pointer.Type != PointerType.Mouse ||
++                 args.GetCurrentPoint(source).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed))
++                return;
++
++            args.Handled = true;
++            if (offer() is not { } data)
++                return;
++
++            report(await DragDrop.DoDragDropAsync(args, data, allowedEffects));
++        }, RoutingStrategies.Tunnel);
++        source.Click += (_, _) => Trace($"Drag source button clicked: {label}");
++        return source;
++    }
++
++    private static Border CreateWritableDropTarget(Action<string> report)
++    {
++        var target = new Border
++        {
++            Padding = new Thickness(12),
++            Background = Brushes.Transparent,
++            BorderBrush = Brushes.Gray,
++            BorderThickness = new Thickness(1),
++            Child = new TextBlock { Text = "Append to writable drag fixture" }
++        };
++        DragDrop.SetAllowDrop(target, true);
++        DragDrop.AddDragOverHandler(target, (_, args) => args.DragEffects =
++            args.DataTransfer.Formats.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
++        DragDrop.AddDropHandler(target, (_, args) =>
++        {
++            var files = args.DataTransfer.TryGetFiles();
++            args.DragEffects = DragDropEffects.None;
++            if (files is null)
++                return;
++
++            if (files.Length != 1 || files[0] is not IStorageFile file || file.Name != WritableDragFileName)
++            {
++                foreach (var item in files)
++                    item.Dispose();
++                return;
++            }
++
++            args.DragEffects = DragDropEffects.Copy;
++            _ = RunAsync(async () =>
++            {
++                using (file)
++                {
++                    var expected = Encoding.UTF8.GetBytes(WritableDragFileContent);
++                    var buffer = new byte[expected.Length + 1];
++                    await using var reader = await file.OpenReadAsync();
++                    if (await reader.ReadAtLeastAsync(buffer, buffer.Length, false) != expected.Length ||
++                        !buffer.AsSpan(0, expected.Length).SequenceEqual(expected))
++                    {
++                        report("Writable drag fixture content differs");
++                        return;
++                    }
++                    try
++                    {
++                        await using var writer = await file.OpenWriteAsync();
++                        writer.Seek(0, SeekOrigin.End);
++                        await writer.WriteAsync("Counter wrote this marker\n"u8.ToArray());
++                        await writer.FlushAsync();
++                        report("Writable drag fixture updated");
++                    }
++                    catch (UnauthorizedAccessException)
++                    {
++                        report("Writable drag fixture opened read-only");
++                    }
++                }
++            }, report);
++        });
++        return target;
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.NativeControls.cs b/samples/OpenHarmony/Counter/CounterApp.NativeControls.cs
+new file mode 100644
+index 0000000..aaeba02
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.NativeControls.cs
+@@ -0,0 +1,108 @@
++#if OHOS
++using System.Runtime.InteropServices;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Layout;
++using Avalonia.Media;
++using Avalonia.OpenHarmony;
++using Avalonia.Platform;
++using Avalonia.Threading;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static (Control Panel, (string Name, Control Element)[] Targets) CreateNativeControlSample()
++    {
++        var result = new TextBlock { Text = "ArkUI button ready" };
++        var native = new CounterArkUIButton(count =>
++        {
++            result.Text = $"Native clicks: {count}";
++            Trace(result.Text);
++        }) { Width = 168, Height = 44 };
++        Canvas.SetLeft(native, 8);
++        Canvas.SetTop(native, 4);
++        var slot = new Canvas { Children = { native } };
++        var viewport = new Border
++        {
++            Width = 248,
++            Height = 52,
++            ClipToBounds = true,
++            HorizontalAlignment = HorizontalAlignment.Left,
++            BorderBrush = Brushes.SlateGray,
++            BorderThickness = new Thickness(1),
++            Child = slot
++        };
++
++        var move = new Button { Content = "Move and clip ArkUI" };
++        move.Click += (_, _) =>
++        {
++            var x = Canvas.GetLeft(native) == 8 ? 148 : 8;
++            Canvas.SetLeft(native, x);
++            Trace($"Native control position requested: {x}");
++        };
++        var show = new Button { Content = "Toggle ArkUI visibility" };
++        show.Click += (_, _) =>
++        {
++            native.IsVisible = !native.IsVisible;
++            Trace($"Native control visible: {native.IsVisible}");
++        };
++        var detach = new Button { Content = "Detach or attach ArkUI" };
++        detach.Click += (_, _) =>
++        {
++            if (!slot.Children.Remove(native))
++            {
++                native.IsVisible = true;
++                slot.Children.Add(native);
++            }
++            Trace($"Native control attached: {slot.Children.Contains(native)}");
++        };
++
++        return (new StackPanel
++        {
++            Spacing = 8,
++            Children = { new WrapPanel { Children = { move, show, detach } }, viewport, result }
++        }, [("ArkUI native viewport", viewport), ("Move and clip ArkUI", move),
++            ("Toggle ArkUI visibility", show), ("Detach or attach ArkUI", detach)]);
++    }
++}
++
++internal sealed unsafe partial class CounterArkUIButton(Action<int> click) : NativeControlHost
++{
++    private GCHandle _callback;
++
++    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent) =>
++        OpenHarmonyNativeControlHandle.Create(parent, Create, Destroy, this);
++
++    private nint Create(nint _)
++    {
++        _callback = GCHandle.Alloc(click);
++        var node = CreateNativeButton(&OnClick, GCHandle.ToIntPtr(_callback));
++        if (node == 0)
++            _callback.Free();
++        else
++            CounterApp.Trace("ArkUI native button created");
++        return node;
++    }
++
++    private void Destroy(nint node)
++    {
++        DisposeNativeButton(node);
++        _callback.Free();
++        CounterApp.Trace("ArkUI native button disposed");
++    }
++
++    [UnmanagedCallersOnly]
++    private static void OnClick(nint context, int count)
++    {
++        var action = (Action<int>)GCHandle.FromIntPtr(context).Target!;
++        Dispatcher.UIThread.Post(() => action(count));
++    }
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_counter_create_native_button")]
++    private static partial nint CreateNativeButton(delegate* unmanaged<nint, int, void> click, nint context);
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_counter_dispose_native_button")]
++    private static partial void DisposeNativeButton(nint node);
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.StorageCoverage.cs b/samples/OpenHarmony/Counter/CounterApp.StorageCoverage.cs
+new file mode 100644
+index 0000000..09352d2
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.StorageCoverage.cs
+@@ -0,0 +1,120 @@
++using Avalonia.Controls;
++using Avalonia.Platform.Storage;
++using System.Text;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static readonly FilePickerFileType MimeText = new("Plain text") { MimeTypes = ["text/plain"] };
++    private static readonly FilePickerFileType MimeXml = new("XML documents") { MimeTypes = ["application/xml"] };
++
++    private static (Control Panel, (string Name, Control Element)[] Targets) CreateStorageCoverage(
++        Control owner, Action<string> report)
++    {
++        var panel = new WrapPanel();
++        var targets = new List<(string Name, Control Element)>();
++        TopLevel TopLevelForStorage() => TopLevel.GetTopLevel(owner)
++            ?? throw new InvalidOperationException("The storage controls are not attached to a top level.");
++
++        void Add(string name, Func<Task> action)
++        {
++            var button = new Button { Content = name };
++            button.Click += async (_, _) => await RunAsync(action, report);
++            panel.Children.Add(button);
++            targets.Add((name, button));
++        }
++
++        Add("Known folders", async () =>
++        {
++            var storage = TopLevelForStorage().StorageProvider;
++            var folders = new List<string>();
++            foreach (var kind in Enum.GetValues<WellKnownFolder>())
++            {
++                using var folder = await storage.TryGetWellKnownFolderAsync(kind);
++                folders.Add($"{kind} {(folder is null ? "unavailable" : "available")}");
++            }
++            report(string.Join(", ", folders));
++        });
++
++        Add("Open MIME text", async () =>
++        {
++            var storage = TopLevelForStorage().StorageProvider;
++            using var downloads = await storage.TryGetWellKnownFolderAsync(WellKnownFolder.Downloads);
++            var result = await storage.OpenFilePickerWithResultAsync(new FilePickerOpenOptions
++            {
++                SuggestedStartLocation = downloads,
++                FileTypeFilter = [MimeText, MimeXml]
++            });
++            using var file = result.Files.FirstOrDefault();
++            if (file is null)
++            {
++                report("MIME picker closed");
++                return;
++            }
++            var properties = await file.GetBasicPropertiesAsync();
++            report($"MIME picker read size {properties.Size}, modified {properties.DateModified:O}, " +
++                $"selected type {result.SelectedFileType?.Name ?? "unavailable"}");
++        });
++
++        Add("Save with file types", async () =>
++        {
++            var result = await TopLevelForStorage().StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
++            {
++                SuggestedFileName = "avalonia-storage-coverage",
++                SuggestedFileType = MimeText,
++                FileTypeChoices = [MimeXml, MimeText]
++            });
++            using var file = result.File;
++            if (file is null)
++            {
++                report("MIME save picker closed");
++                return;
++            }
++            await using var stream = await file.OpenWriteAsync();
++            var bytes = Encoding.UTF8.GetBytes(SampleText);
++            await stream.WriteAsync(bytes);
++            report($"MIME save wrote {bytes.Length} bytes, selected type {result.SelectedFileType?.Name ?? "unavailable"}");
++        });
++
++        Add("Launch picked file", async () =>
++        {
++            var topLevel = TopLevelForStorage();
++            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
++            {
++                FileTypeFilter = [TextFiles]
++            });
++            using var file = files.FirstOrDefault();
++            report(file is null ? "File launch picker closed"
++                : await topLevel.Launcher.LaunchFileAsync(file) ? "Picked file launch accepted" : "Picked file launch unavailable");
++        });
++
++        Add("Launch picked folder", async () =>
++        {
++            var topLevel = TopLevelForStorage();
++            if (!topLevel.StorageProvider.CanPickFolder)
++            {
++                report("Folder launch picker unavailable");
++                return;
++            }
++            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions());
++            using var folder = folders.FirstOrDefault();
++            report(folder is null ? "Folder launch picker closed"
++                : await topLevel.Launcher.LaunchFileAsync(folder) ? "Picked folder launch accepted" : "Picked folder launch unavailable");
++        });
++
++        Add("Open email composer", async () =>
++        {
++            var opened = await TopLevelForStorage().Launcher.LaunchUriAsync(new Uri("mailto:probe@example.invalid?subject=Counter"));
++            report(opened ? "Email composer launch accepted" : "Email composer launch unavailable");
++        });
++
++        Add("Open unhandled link", async () =>
++        {
++            var opened = await TopLevelForStorage().Launcher.LaunchUriAsync(new Uri("avalonia-counter-unhandled://probe/"));
++            report(opened ? "Custom link launch accepted" : "Custom link launch unavailable");
++        });
++
++        return (panel, targets.ToArray());
++    }
++}
+diff --git a/samples/OpenHarmony/Counter/CounterApp.Tray.cs b/samples/OpenHarmony/Counter/CounterApp.Tray.cs
+new file mode 100644
+index 0000000..7afebb4
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.Tray.cs
+@@ -0,0 +1,109 @@
++#if OHOS
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private (Control Panel, (string Name, Control Element)[] Targets) CreateTrayControls()
++    {
++        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
++        void Report(string message)
++        {
++            status.Text = message;
++            Trace(message);
++        }
++
++        var show = new Button { Content = "Show status bar icon", IsEnabled = false };
++        var update = new Button { Content = "Update status bar icon", IsEnabled = false };
++        var panel = new StackPanel
++        {
++            Spacing = 4,
++            Children = { new WrapPanel { Children = { show, update } }, status }
++        };
++        TrayIcon? tray = null;
++        var attachment = 0;
++        var updates = 0;
++        var clicks = 0;
++        panel.AttachedToVisualTree += async (_, _) =>
++        {
++            var currentAttachment = ++attachment;
++            await RunAsync(async () =>
++            {
++                var supported = await Program.TrayOptions.IsSupportedAsync();
++                if (currentAttachment != attachment)
++                    return;
++                if (!supported)
++                {
++                    Report("HarmonyOS status bar unavailable");
++                    return;
++                }
++                tray = new TrayIcon
++                {
++                    Icon = CreateTrayIcon(alternate: false),
++                    ToolTipText = "Avalonia Counter",
++                    Menu = CreateTrayMenu(Report),
++                    IsVisible = false
++                };
++                tray.Clicked += (_, _) => Report($"Status bar icon clicked: {++clicks}");
++                TrayIcon.SetIcons(this, new TrayIcons { tray });
++                show.IsEnabled = true;
++                Report("HarmonyOS status bar available");
++            }, Report);
++        };
++        panel.DetachedFromVisualTree += (_, _) =>
++        {
++            attachment++;
++            TrayIcon.SetIcons(this, null);
++            tray?.Dispose();
++            tray = null;
++            show.IsEnabled = false;
++            update.IsEnabled = false;
++            show.Content = "Show status bar icon";
++        };
++        show.Click += (_, _) =>
++        {
++            if (tray is null)
++                return;
++            tray.IsVisible = !tray.IsVisible;
++            show.Content = tray.IsVisible ? "Hide status bar icon" : "Show status bar icon";
++            update.IsEnabled = tray.IsVisible;
++            Report($"Status bar visibility requested: {tray.IsVisible}");
++        };
++        update.Click += (_, _) =>
++        {
++            if (tray is null)
++                return;
++            tray.Icon = CreateTrayIcon(alternate: ++updates % 2 != 0);
++            tray.ToolTipText = $"Avalonia Counter ({updates})";
++            Report($"Status bar update requested: {updates}");
++        };
++        return (panel, [("Show status bar icon", show), ("Update status bar icon", update)]);
++    }
++
++    private static unsafe WindowIcon CreateTrayIcon(bool alternate)
++    {
++        using var bitmap = new WriteableBitmap(new PixelSize(24, 24), new Vector(96, 96),
++            PixelFormat.Rgba8888, AlphaFormat.Premul);
++        using (var frame = bitmap.Lock())
++        {
++            for (var y = 0; y < frame.Size.Height; y++)
++            {
++                var row = new Span<uint>((void*)(frame.Address + y * frame.RowBytes), frame.Size.Width);
++                row.Clear();
++                var color = alternate ? 0xff218a12u : 0xffb93565u;
++                for (var x = 3; x < row.Length - 3; x++)
++                {
++                    if (y >= 3 && y < frame.Size.Height - 3)
++                        row[x] = (y >= 9 && y < 15 && x >= 9 && x < 15) ? 0xffffffff : color;
++                }
++            }
++        }
++        return new WindowIcon(bitmap);
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.TrayMenu.cs b/samples/OpenHarmony/Counter/CounterApp.TrayMenu.cs
+new file mode 100644
+index 0000000..28bc223
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.TrayMenu.cs
+@@ -0,0 +1,48 @@
++#if OHOS
++using Avalonia.Controls;
++using Avalonia;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static Bitmap? s_trayMenuIcon;
++
++    private static NativeMenu CreateTrayMenu(Action<string> report)
++    {
++        var count = 0;
++        var increment = new NativeMenuItem("Add one from tray") { Icon = s_trayMenuIcon ??= CreateTrayMenuIcon() };
++        increment.Click += (_, _) => report($"Tray menu count: {++count}");
++
++        var selected = new NativeMenuItem("Selected option") { ToggleType = MenuItemToggleType.CheckBox };
++        selected.Click += (_, _) =>
++        {
++            selected.IsChecked = !selected.IsChecked;
++            report($"Tray menu selected: {selected.IsChecked}");
++        };
++        var nested = new NativeMenuItem("Tray menu options") { Menu = new() { selected } };
++        return new NativeMenu { increment, new NativeMenuItemSeparator(), nested };
++    }
++
++    private static unsafe Bitmap CreateTrayMenuIcon()
++    {
++        var bitmap = new WriteableBitmap(new PixelSize(24, 24), new Vector(96, 96),
++            PixelFormat.Rgba8888, AlphaFormat.Premul);
++        using var frame = bitmap.Lock();
++        for (var y = 0; y < frame.Size.Height; y++)
++        {
++            var row = new Span<uint>((void*)(frame.Address + y * frame.RowBytes), frame.Size.Width);
++            row.Clear();
++            for (var x = 2; x < 22; x++)
++            {
++                if (y >= 2 && y < 22)
++                    row[x] = (x >= 10 && x < 14 && y >= 6 && y < 18) ||
++                        (y >= 10 && y < 14 && x >= 6 && x < 18) ? 0xffffffffu : 0xffb93565u;
++            }
++        }
++        return bitmap;
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/CounterApp.Windows.cs b/samples/OpenHarmony/Counter/CounterApp.Windows.cs
+new file mode 100644
+index 0000000..f681999
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.Windows.cs
+@@ -0,0 +1,438 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Layout;
++using Avalonia.Markup.Xaml.MarkupExtensions;
++using Avalonia.Media;
++
++namespace Counter;
++
++public sealed partial class CounterApp
++{
++    private static (Control Buttons, (string Name, Control Element)[] Targets) ChildWindowButtons()
++    {
++        var open = new Button { Content = "Open owned window" };
++        open.Click += (_, _) =>
++        {
++            if (TopLevel.GetTopLevel(open) is Window owner)
++                MakeChild("Owned window", false).Show(owner);
++        };
++        var dialog = new Button { Content = "Open modal dialog" };
++        dialog.Click += async (_, _) =>
++        {
++            if (TopLevel.GetTopLevel(dialog) is Window owner)
++            {
++                var result = await MakeChild("Modal dialog", true).ShowDialog<int>(owner);
++                Trace($"Dialog result: {result}");
++            }
++        };
++        var policies = new Button { Content = "Open constrained window" };
++        policies.Click += (_, _) =>
++        {
++            if (TopLevel.GetTopLevel(policies) is not Window owner)
++                return;
++            if (owner.TryGetPlatformHandle() is { } handle)
++                Trace($"Stage native handle {handle.HandleDescriptor}: {handle.Handle}");
++            MakeChild("Constrained child", false, constrained: true).Show(owner);
++        };
++        var independent = new Button { Content = "Open independent window" };
++        Window? independentWindow = null;
++        independent.Click += (_, _) =>
++        {
++            if (independentWindow is { } existing)
++            {
++                existing.WindowState = WindowState.Normal;
++                existing.Activate();
++                return;
++            }
++            var child = MakeChild("Independent window", false, independent: true);
++            independentWindow = child;
++            child.Closed += (_, _) =>
++            {
++                independentWindow = null;
++                independent.Content = "Open independent window";
++            };
++            child.Show();
++            independent.Content = "Restore independent window";
++        };
++        var (stageButtons, stageTargets) = StageWindowButtons();
++        return (new StackPanel { Spacing = 8, Children = { stageButtons, new WrapPanel { Children = { open, dialog, policies, independent } } } },
++            [.. stageTargets, ("Open owned window", open), ("Open modal dialog", dialog), ("Open constrained window", policies),
++                ("Open or restore independent window", independent)]);
++    }
++
++    private static (Control Buttons, (string Name, Control Element)[] Targets) StageWindowButtons()
++    {
++        var panel = new WrapPanel();
++        var targets = new List<(string, Control)>();
++        Add("Stage minimize", window => SetState(window, WindowState.Minimized));
++        Add("Stage maximize", window => SetState(window, WindowState.Maximized));
++        Add("Stage normal", window => SetState(window, WindowState.Normal));
++        Add("Stage fullscreen", window => SetState(window, WindowState.FullScreen));
++        Add("Stage resize", window =>
++        {
++            var width = window.ClientSize.Width > 650 ? 620 : 720;
++            Trace($"Stage resize requested: width {width}");
++            window.Width = width;
++        });
++        Add("Stage move", window =>
++        {
++            var position = window.Position + new PixelPoint(48, 32);
++            Trace($"Stage move requested: {position}");
++            window.Position = position;
++        });
++        Add("Stage title", window =>
++        {
++            window.Title = window.Title == "Counter workbench" ? "Avalonia Counter" : "Counter workbench";
++            Trace($"Stage title requested: {window.Title}");
++        });
++        Add("Stage decorations", window =>
++        {
++            window.WindowDecorations = window.WindowDecorations == WindowDecorations.None
++                ? WindowDecorations.Full : WindowDecorations.None;
++            Trace($"Stage decorations requested: {window.WindowDecorations}");
++        });
++        Add("Stage size limits", window =>
++        {
++            var enable = double.IsPositiveInfinity(window.MaxWidth);
++            window.MinWidth = enable ? 480 : 0;
++            window.MinHeight = enable ? 360 : 0;
++            window.MaxWidth = enable ? 760 : double.PositiveInfinity;
++            window.MaxHeight = enable ? 620 : double.PositiveInfinity;
++            Trace($"Stage size limits requested: {window.MinWidth} x {window.MinHeight} to {window.MaxWidth} x {window.MaxHeight}");
++        });
++        Add("Stage topmost", window =>
++        {
++            window.Topmost = !window.Topmost;
++            Trace($"Stage topmost requested: {window.Topmost}");
++        });
++        Add("Stage caption policy", window =>
++        {
++            window.CanMinimize = !window.CanMinimize;
++            window.CanMaximize = window.CanMinimize;
++            Trace($"Stage caption policy requested: minimize {window.CanMinimize}, maximize {window.CanMaximize}");
++        });
++        Add("Toggle title bar extension", window =>
++        {
++            window.ExtendClientAreaTitleBarHeightHint = 44;
++            window.ExtendClientAreaToDecorationsHint = !window.ExtendClientAreaToDecorationsHint;
++        });
++        var grip = new Border
++        {
++            Background = Brushes.Transparent,
++            Padding = new Thickness(8),
++            Child = new TextBlock { Text = "Drag to resize stage" }
++        };
++        grip.PointerPressed += (_, args) =>
++        {
++            if (TopLevel.GetTopLevel(grip) is Window window)
++            {
++                window.BeginResizeDrag(WindowEdge.SouthEast, args);
++                Trace("Stage southeast resize grip pressed");
++                args.Handled = true;
++            }
++        };
++        panel.Children.Add(grip);
++        targets.Add(("Drag to resize stage", grip));
++
++        Window? owner = null;
++        WindowState? lastState = null;
++        panel.AttachedToVisualTree += (_, _) =>
++        {
++            if (TopLevel.GetTopLevel(panel) is not Window window)
++                return;
++            owner = window;
++            lastState = window.WindowState;
++            window.PropertyChanged += StateChanged;
++            window.PositionChanged += PositionChanged;
++            window.Resized += Resized;
++            Report(window, "attached");
++        };
++        panel.DetachedFromVisualTree += (_, _) =>
++        {
++            if (owner is not { } window)
++                return;
++            window.PropertyChanged -= StateChanged;
++            window.PositionChanged -= PositionChanged;
++            window.Resized -= Resized;
++            Report(window, "detached");
++            owner = null;
++        };
++        return (panel, targets.ToArray());
++
++        void Add(string name, Action<Window> action)
++        {
++            var button = new Button { Content = name };
++            button.Click += (_, _) =>
++            {
++                if (TopLevel.GetTopLevel(button) is Window window)
++                    action(window);
++            };
++            panel.Children.Add(button);
++            targets.Add((name, button));
++        }
++
++        static void SetState(Window window, WindowState state)
++        {
++            Trace($"Stage state requested: {state}");
++            window.WindowState = state;
++        }
++
++        void StateChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
++        {
++            if (args.Property == Window.WindowStateProperty && owner is { } window && lastState != window.WindowState)
++            {
++                lastState = window.WindowState;
++                Report(window, "state changed");
++            }
++        }
++
++        void PositionChanged(object? sender, PixelPointEventArgs args)
++        {
++            if (owner is { } window)
++                Report(window, "moved");
++        }
++
++        void Resized(object? sender, WindowResizedEventArgs args)
++        {
++            if (owner is { } window)
++                Report(window, $"resized ({args.Reason})");
++        }
++
++        static void Report(Window window, string change)
++        {
++            Trace($"Stage {change}: owner {System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(window)}, " +
++                $"native {window.TryGetPlatformHandle()?.Handle}, {window.WindowState}, " +
++                $"position {window.Position}, frame {window.FrameSize}, client {window.ClientSize}");
++        }
++    }
++
++    private static Control WithCustomTitleBar(Control content)
++    {
++        var action = new Button { Content = "Title action", VerticalAlignment = VerticalAlignment.Center };
++        var clicks = 0;
++        action.Click += (_, _) => Trace($"Title action clicked: {++clicks}");
++        var drag = new Border
++        {
++            Background = Brushes.Transparent,
++            Padding = new Thickness(12, 0),
++            Child = new TextBlock { Text = "Avalonia title", VerticalAlignment = VerticalAlignment.Center }
++        };
++        drag.PointerPressed += (_, args) =>
++        {
++            if (args.GetCurrentPoint(drag).Properties.IsLeftButtonPressed && TopLevel.GetTopLevel(drag) is Window window)
++            {
++                window.BeginMoveDrag(args);
++                args.Handled = true;
++            }
++        };
++        DockPanel.SetDock(action, Dock.Left);
++        var header = new Border
++        {
++            IsVisible = false,
++            Child = new DockPanel { Children = { action, drag } }
++        };
++        header[!Border.BackgroundProperty] = new DynamicResourceExtension("ThemeBackgroundBrush");
++        DockPanel.SetDock(header, Dock.Top);
++        ObserveTopLevel(header, ("Title drag", drag), ("Title action", action));
++        Window? owner = null;
++        header.AttachedToVisualTree += (_, _) =>
++        {
++            if (TopLevel.GetTopLevel(header) is not Window window)
++                return;
++            owner = window;
++            window.PropertyChanged += OnWindowPropertyChanged;
++            Update(window);
++        };
++        header.DetachedFromVisualTree += (_, _) =>
++        {
++            if (owner is { } window)
++                window.PropertyChanged -= OnWindowPropertyChanged;
++            owner = null;
++        };
++        return new DockPanel { Children = { header, content } };
++
++        void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
++        {
++            if (owner is { } window && (args.Property == Window.IsExtendedIntoWindowDecorationsProperty ||
++                args.Property == Window.WindowDecorationMarginProperty))
++                Update(window);
++        }
++
++        void Update(Window window)
++        {
++            var margin = window.WindowDecorationMargin;
++            header.IsVisible = window.IsExtendedIntoWindowDecorations;
++            header.Height = margin.Top;
++            header.Padding = new Thickness(12, 0, margin.Right, 0);
++            Trace($"Title bar extension: {header.IsVisible}, height {margin.Top}, right {margin.Right}");
++        }
++    }
++
++    private static Window MakeChild(string title, bool modal, bool constrained = false, bool independent = false)
++    {
++        var window = new Window
++        {
++            Title = title,
++            Width = 420,
++            Height = 300,
++            WindowStartupLocation = WindowStartupLocation.CenterOwner
++        };
++        var counter = new Button { Content = "Child count: 0" };
++        var number = 0;
++        counter.Click += (_, _) =>
++        {
++            var label = $"Child count: {++number}";
++            counter.Content = label;
++            Trace(label);
++        };
++        var editor = new TextBox { PlaceholderText = "Type in child window", MaxWidth = 400 };
++        var dropTarget = CounterDropTarget.Create(editor, message => Trace($"Child {message}"));
++#if OHOS
++        var dragSource = CreateTextDragSource(message => Trace($"Child {message}"));
++#endif
++        var move = new Button { Content = "Move child" };
++        move.Click += (_, _) => window.Position += new PixelPoint(48, 24);
++        var resize = new Button { Content = "Resize child" };
++        resize.Click += (_, _) => window.Width = window.Width < 480 ? 500 : 420;
++        var close = new Button { Content = modal ? "Return dialog result" : "Close child" };
++        close.Click += (_, _) =>
++        {
++            if (modal)
++                window.Close(number);
++            else
++                window.Close();
++        };
++        var controls = new WrapPanel { Children = { move, resize, close } };
++        List<(string Name, Control Element)> targets =
++            [("Child count", counter), ("Child editor", editor), ("Child drop target", dropTarget),
++                ("Move child", move), ("Resize child", resize), ("Close child", close)];
++#if OHOS
++        targets.Add(("Child drag source", dragSource));
++#endif
++        if (!modal)
++        {
++            var nested = new Button { Content = "Open nested window" };
++            nested.Click += (_, _) => MakeChild("Nested child", false).Show(window);
++            var nestedDialog = new Button { Content = "Open nested dialog" };
++            nestedDialog.Click += async (_, _) =>
++            {
++                var result = await MakeChild("Nested dialog", true).ShowDialog<int>(window);
++                Trace($"Nested dialog result: {result}");
++            };
++            controls.Children.Add(nested);
++            controls.Children.Add(nestedDialog);
++            targets.Add(("Open nested window", nested));
++            targets.Add(("Open nested dialog", nestedDialog));
++        }
++        if (independent)
++        {
++            AddStateButton("Child minimize", WindowState.Minimized);
++            AddStateButton("Child maximize", WindowState.Maximized);
++            AddStateButton("Child normal", WindowState.Normal);
++            AddStateButton("Child fullscreen", WindowState.FullScreen);
++            var captions = new Button { Content = "Child caption policy" };
++            captions.Click += (_, _) =>
++            {
++                window.CanMinimize = !window.CanMinimize;
++                window.CanMaximize = window.CanMinimize;
++                Trace($"Child caption policy requested: minimize {window.CanMinimize}, maximize {window.CanMaximize}");
++            };
++            controls.Children.Add(captions);
++            targets.Add(("Child caption policy", captions));
++            var lastState = window.WindowState;
++            window.PropertyChanged += (_, args) =>
++            {
++                if (args.Property == Window.WindowStateProperty && lastState != window.WindowState)
++                {
++                    lastState = window.WindowState;
++                    Trace($"Independent child state changed: {lastState}");
++                }
++            };
++        }
++        if (constrained)
++        {
++            window.MinWidth = 360;
++            window.MinHeight = 280;
++            window.MaxWidth = 520;
++            window.MaxHeight = 400;
++            window.CanResize = false;
++            var toggleResize = new Button { Content = "Enable edge resize" };
++            toggleResize.Click += (_, _) =>
++            {
++                window.CanResize = !window.CanResize;
++                toggleResize.Content = window.CanResize ? "Disable edge resize" : "Enable edge resize";
++                Trace($"Constrained child CanResize: {window.CanResize}");
++            };
++            var toggleTitleBar = new Button { Content = "Hide title bar" };
++            toggleTitleBar.Click += (_, _) =>
++            {
++                var decorated = window.WindowDecorations == WindowDecorations.Full;
++                window.WindowDecorations = decorated ? WindowDecorations.None : WindowDecorations.Full;
++                toggleTitleBar.Content = decorated ? "Show title bar" : "Hide title bar";
++            };
++            var focusOwner = new Button { Content = "Focus owner" };
++            focusOwner.Click += (_, _) =>
++            {
++                if (window.Owner is { } owner)
++                {
++                    Trace("Constrained child requested owner focus");
++                    owner.Activate();
++                }
++            };
++            controls.Children.Add(toggleResize);
++            controls.Children.Add(toggleTitleBar);
++            controls.Children.Add(focusOwner);
++            targets.Add(("Toggle edge resize", toggleResize));
++            targets.Add(("Toggle title bar", toggleTitleBar));
++            targets.Add(("Focus owner", focusOwner));
++            window.Activated += (_, _) =>
++            {
++                if (window.TryGetPlatformHandle() is { } handle)
++                    Trace($"Constrained child native handle {handle.HandleDescriptor}: {handle.Handle}");
++            };
++            window.Deactivated += (_, _) => Trace("Constrained child deactivated");
++        }
++        var content = new Border
++        {
++            Padding = new Thickness(12),
++            Child = new ScrollViewer
++            {
++                Content = new StackPanel
++                {
++                    HorizontalAlignment = HorizontalAlignment.Left,
++                    Spacing = 8,
++                    Children =
++                    {
++                        counter,
++                        editor,
++                        dropTarget,
++#if OHOS
++                        dragSource,
++#endif
++                        controls
++                    }
++                }
++            }
++        };
++        window.Content = content;
++        ObserveTopLevel(content, targets.ToArray());
++        window.Opened += (_, _) => Trace($"Avalonia child opened: {title}");
++        window.PositionChanged += (_, e) => Trace($"Avalonia child position: {e.Point}");
++        window.Resized += (_, e) => Trace($"Avalonia child size: {e.ClientSize}");
++        window.Closed += (_, _) => Trace("Avalonia child closed");
++        return window;
++
++        void AddStateButton(string name, WindowState state)
++        {
++            var button = new Button { Content = name };
++            button.Click += (_, _) =>
++            {
++                Trace($"Independent child state requested: {state}");
++                window.WindowState = state;
++            };
++            controls.Children.Add(button);
++            targets.Add((name, button));
++        }
++    }
++}
+diff --git a/samples/OpenHarmony/Counter/CounterApp.cs b/samples/OpenHarmony/Counter/CounterApp.cs
+new file mode 100644
+index 0000000..1c97676
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterApp.cs
+@@ -0,0 +1,393 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Controls.ApplicationLifetimes;
++using Avalonia.Controls.Platform;
++using Avalonia.Input;
++using Avalonia.Input.Platform;
++using Avalonia.Interactivity;
++using Avalonia.Layout;
++using Avalonia.Markup.Xaml.MarkupExtensions;
++using Avalonia.Platform.Storage;
++using Avalonia.Themes.Simple;
++using Avalonia.Threading;
++using Avalonia.VisualTree;
++
++namespace Counter;
++
++public sealed partial class CounterApp : Application
++{
++    private const string SampleText = "Avalonia — 中文 🎧";
++    private static readonly FilePickerFileType TextFiles = new("Text documents")
++    {
++        Patterns = ["*.txt"],
++        MimeTypes = ["text/plain"]
++    };
++
++    internal static Action<string> Trace { get; set; } = Console.WriteLine;
++    internal static ComboBox? PopupSelector { get; private set; }
++
++    public override void Initialize()
++    {
++        Styles.Add(new SimpleTheme());
++        ActualThemeVariantChanged += (_, _) => Trace($"Theme: {ActualThemeVariant}");
++    }
++
++    public override void OnFrameworkInitializationCompleted()
++    {
++        if (this.TryGetFeature<IActivatableLifetime>() is { } activation)
++        {
++            activation.Activated += (_, args) => Trace($"Application activated: {args.Kind}");
++            activation.Deactivated += (_, args) => Trace($"Application deactivated: {args.Kind}");
++        }
++
++        if (ApplicationLifetime is ISingleViewApplicationLifetime lifetime)
++        {
++            var text = new TextBlock { Text = "Count: 0", FontSize = 22 };
++            var button = new Button { Content = "Add one", Padding = new Thickness(20, 12) };
++            var count = 0;
++            button.Click += (_, _) =>
++            {
++                text.Text = $"Count: {++count}";
++                Trace(text.Text);
++            };
++
++            var editor = new TextBox
++            {
++                PlaceholderText = "Type here",
++                MinWidth = 240,
++                MaxWidth = 400,
++                HorizontalAlignment = HorizontalAlignment.Left
++            };
++            var previousLength = 0;
++            editor.TextChanged += (_, _) =>
++            {
++                var length = editor.Text?.Length ?? 0;
++                Trace(length < previousLength
++                    ? $"Text shortened: {previousLength} -> {length}"
++                    : $"Text length: {length}");
++                previousLength = length;
++                if (editor.Text == SampleText)
++                    Trace("Sample text pasted");
++            };
++            var picker = new ComboBox
++            {
++                ItemsSource = new[] { "First option", "Second option", "Third option" },
++                SelectedIndex = 0,
++                MinWidth = 240
++            };
++            picker.DropDownOpened += (_, _) => Trace("ComboBox opened");
++            picker.SelectionChanged += (_, _) => Trace($"ComboBox selected: {picker.SelectedIndex}");
++            PopupSelector = picker;
++
++            var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
++            void ReportStatus(string message)
++            {
++                status.Text = message;
++                Trace(message);
++            }
++
++            var copy = new Button { Content = "Copy sample text" };
++            copy.Click += async (_, _) =>
++            {
++                var clipboard = TopLevel.GetTopLevel(editor)?.Clipboard;
++                if (clipboard is null)
++                {
++                    ReportStatus("Clipboard unavailable");
++                    return;
++                }
++                await RunAsync(async () =>
++                {
++                    await clipboard.SetTextAsync(SampleText);
++                    editor.Focus();
++                    ReportStatus("Sample text copied");
++                }, ReportStatus);
++            };
++
++            var open = new Button { Content = "Open text file" };
++            open.Click += async (_, _) => await RunAsync(() => OpenFileAsync(editor, ReportStatus), ReportStatus);
++            var save = new Button { Content = "Save sample text" };
++            save.Click += async (_, _) => await RunAsync(() => SaveFileAsync(editor, ReportStatus), ReportStatus);
++            var folder = new Button { Content = "Choose folder" };
++            folder.Click += async (_, _) => await RunAsync(() => OpenFolderAsync(editor, ReportStatus), ReportStatus);
++            var link = new Button { Content = "Open Avalonia website" };
++            link.Click += async (_, _) => await RunAsync(async () =>
++            {
++                var launcher = TopLevel.GetTopLevel(editor)?.Launcher;
++                var opened = launcher is not null && await launcher.LaunchUriAsync(new Uri("https://avaloniaui.net/"));
++                ReportStatus(opened ? "Website launch accepted" : "Website launch unavailable");
++            }, ReportStatus);
++
++            var immersive = new Button { Content = "Toggle immersive layout" };
++            immersive.Click += (_, _) =>
++            {
++                if (TopLevel.GetTopLevel(editor)?.InsetsManager is not { } insets)
++                    return;
++                insets.DisplayEdgeToEdgePreference = !insets.DisplayEdgeToEdgePreference;
++                ReportStatus($"Immersive layout requested: {insets.DisplayEdgeToEdgePreference}");
++            };
++
++            var dropTarget = CounterDropTarget.Create(editor, ReportStatus);
++#if OHOS
++            var dragSource = CreateTextDragSource(ReportStatus);
++            var (dragCoverage, dragCoverageTargets) = CreateDragCoverage(ReportStatus);
++            var (bitmapCursor, hiddenCursor) = CreateCursorTargets();
++            var (trayPanel, trayTargets) = CreateTrayControls();
++            var coverage = new Button { Content = "Backend checks" };
++#endif
++            var content = new StackPanel
++            {
++                Spacing = 16,
++                Children =
++                {
++                    new TextBlock { Text = "Avalonia on HarmonyOS", FontSize = 27 },
++                    button,
++                    text,
++                    editor,
++                    dropTarget,
++#if OHOS
++                    dragSource,
++                    dragCoverage,
++#endif
++                    picker,
++#if OHOS
++                    new WrapPanel { Children = { bitmapCursor, hiddenCursor } },
++#endif
++                    new WrapPanel
++                    {
++                        Children =
++                        {
++                            copy, open, save, folder, link, immersive,
++#if OHOS
++                            coverage
++#endif
++                        }
++                    },
++                    status
++                }
++            };
++#if OHOS_COUNTER_WINDOWS
++            var (windowButtons, windowTargets) = ChildWindowButtons();
++            content.Children.Add(windowButtons);
++#endif
++#if OHOS
++            var (nativeControls, nativeControlTargets) = CreateNativeControlSample();
++            content.Children.Add(nativeControls);
++#endif
++#if OHOS
++            content.Children.Add(trayPanel);
++#endif
++            var scroller = new ScrollViewer { Content = content };
++#if OHOS
++            Control? coveragePage = null;
++            coverage.Click += (_, _) =>
++            {
++                scroller.Content = coveragePage ??= CreateBackendCoverage(() =>
++                {
++                    scroller.Content = content;
++                    scroller.Offset = default;
++                });
++                scroller.Offset = default;
++            };
++#endif
++            var border = new Border
++            {
++                Child = scroller,
++                Padding = new Thickness(24)
++            };
++            border[!Border.BackgroundProperty] = new DynamicResourceExtension("ThemeBackgroundBrush");
++            border.AddHandler(InputElement.PointerWheelChangedEvent, (_, args) =>
++                Trace($"Wheel: {args.Delta.X:F2} {args.Delta.Y:F2}"),
++                RoutingStrategies.Tunnel, handledEventsToo: true);
++            ObserveTopLevel(border, [("Count button", button), ("Editor", editor), ("Drop target", dropTarget), ("ComboBox", picker),
++                ("Copy", copy), ("Open", open), ("Save", save), ("Folder", folder), ("Website", link),
++#if OHOS
++                ("Drag source", dragSource), ("Bitmap cursor", bitmapCursor), ("Hidden cursor", hiddenCursor),
++                .. dragCoverageTargets,
++                ("Backend checks", coverage),
++                .. nativeControlTargets,
++                .. trayTargets,
++#endif
++                ("Immersive", immersive),
++#if OHOS_COUNTER_WINDOWS
++                .. windowTargets
++#endif
++            ]);
++#if OHOS_COUNTER_WINDOWS
++            var surface = new Border { Child = WithCustomTitleBar(border) };
++#else
++            var surface = new Border { Child = border };
++#endif
++            TopLevel.SetAutoSafeAreaPadding(surface, true);
++            lifetime.MainView = surface;
++        }
++        base.OnFrameworkInitializationCompleted();
++    }
++
++    private static void ObserveTopLevel(Control content, params (string Name, Control Element)[] targets)
++    {
++        TopLevel? current = null;
++        string? lastLayout = null;
++        void ScaleChanged(object? sender, EventArgs args) => Trace($"DPI scale: {current?.RenderScaling:F2}");
++        void PositionChanged(object? sender, PixelPointEventArgs args) => QueuePositions();
++        void BackRequested(object? sender, RoutedEventArgs args) => Trace("System Back received");
++        void ScreensChanged(object? sender, EventArgs args)
++        {
++            if (current?.Screens is not { ScreenCount: > 0 } screens)
++                return;
++            var active = screens.ScreenFromTopLevel(current);
++            Trace($"Displays: {screens.ScreenCount}. Active bounds: {active?.Bounds}. " +
++                $"Work area: {active?.WorkingArea}. Scale: {active?.Scaling:F2}");
++        }
++        void SafeAreaChanged(object? sender, SafeAreaChangedArgs args) => ReportSafeArea();
++        void InputPaneChanged(object? sender, InputPaneStateEventArgs args) => ReportInputPane();
++        void ReportSafeArea()
++        {
++            if (current?.InsetsManager is { } insets)
++                Trace($"Safe area: {insets.SafeAreaPadding}. Edge to edge: {insets.DisplaysEdgeToEdge}");
++        }
++        void ReportInputPane()
++        {
++            if (current?.InputPane is { } pane)
++                Trace($"Input pane: {pane.State}. Occlusion: {pane.OccludedRect}");
++        }
++        content.AttachedToVisualTree += (_, _) =>
++        {
++            current = TopLevel.GetTopLevel(content);
++            if (current is not null)
++            {
++                current.ScalingChanged += ScaleChanged;
++                current.BackRequested += BackRequested;
++                if (current is Window window)
++                    window.PositionChanged += PositionChanged;
++                if (current.Screens is { } screens)
++                    screens.Changed += ScreensChanged;
++                if (current.InsetsManager is { } insets)
++                    insets.SafeAreaChanged += SafeAreaChanged;
++                if (current.InputPane is { } pane)
++                    pane.StateChanged += InputPaneChanged;
++                ScaleChanged(null, EventArgs.Empty);
++                ScreensChanged(null, EventArgs.Empty);
++                ReportSafeArea();
++                ReportInputPane();
++            }
++        };
++        content.DetachedFromVisualTree += (_, _) =>
++        {
++            if (current is not null)
++            {
++                current.ScalingChanged -= ScaleChanged;
++                current.BackRequested -= BackRequested;
++                if (current is Window window)
++                    window.PositionChanged -= PositionChanged;
++                if (current.Screens is { } screens)
++                    screens.Changed -= ScreensChanged;
++                if (current.InsetsManager is { } insets)
++                    insets.SafeAreaChanged -= SafeAreaChanged;
++                if (current.InputPane is { } pane)
++                    pane.StateChanged -= InputPaneChanged;
++            }
++            current = null;
++            lastLayout = null;
++        };
++        void ReportPositions()
++        {
++            if (current is null || targets.Any(target => target.Element.Bounds.Width <= 0 ||
++                TopLevel.GetTopLevel(target.Element) != current))
++                return;
++            var positions = string.Join(" | ", targets.Select(target =>
++            {
++                var size = target.Element.Bounds.Size;
++                var center = target.Element.PointToScreen(new Point(size.Width / 2, size.Height / 2));
++                return $"{target.Name} {center.X},{center.Y}";
++            }));
++            if (positions != lastLayout)
++            {
++                lastLayout = positions;
++                Trace($"Control positions: {positions}");
++            }
++        }
++        void QueuePositions() => Dispatcher.UIThread.Post(ReportPositions, DispatcherPriority.Background);
++        content.LayoutUpdated += (_, _) => QueuePositions();
++    }
++
++    private static async Task OpenFileAsync(Control control, Action<string> report)
++    {
++        var storage = TopLevel.GetTopLevel(control)?.StorageProvider;
++        if (storage?.CanOpen != true)
++        {
++            report("File picker unavailable");
++            return;
++        }
++        var selection = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
++        {
++            Title = "Open a text file",
++            FileTypeFilter = [TextFiles]
++        });
++        using var file = selection.FirstOrDefault();
++        if (file is null)
++        {
++            report("File picker closed");
++            return;
++        }
++        await using var stream = await file.OpenReadAsync();
++        var buffer = new byte[1024];
++        var read = await stream.ReadAsync(buffer);
++        report($"Read {read} bytes");
++    }
++
++    private static async Task SaveFileAsync(Control control, Action<string> report)
++    {
++        var storage = TopLevel.GetTopLevel(control)?.StorageProvider;
++        if (storage?.CanSave != true)
++        {
++            report("Save picker unavailable");
++            return;
++        }
++        using var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
++        {
++            Title = "Save sample text",
++            SuggestedFileName = "avalonia-harmonyos.txt",
++            FileTypeChoices = [TextFiles]
++        });
++        if (file is null)
++        {
++            report("Save picker closed");
++            return;
++        }
++        await using var stream = await file.OpenWriteAsync();
++        var bytes = System.Text.Encoding.UTF8.GetBytes(SampleText);
++        await stream.WriteAsync(bytes);
++        await stream.FlushAsync();
++        report($"Wrote {bytes.Length} bytes");
++    }
++
++    private static async Task OpenFolderAsync(Control control, Action<string> report)
++    {
++        var storage = TopLevel.GetTopLevel(control)?.StorageProvider;
++        if (storage?.CanPickFolder != true)
++        {
++            report("Folder picker unavailable");
++            return;
++        }
++        var selection = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder" });
++        using var folder = selection.FirstOrDefault();
++        if (folder is null)
++        {
++            report("Folder picker closed");
++            return;
++        }
++        var count = 0;
++        await foreach (var item in folder.GetItemsAsync())
++        {
++            using (item)
++                count++;
++        }
++        report($"Read {count} directory entries");
++    }
++
++    private static async Task RunAsync(Func<Task> action, Action<string> report)
++    {
++        try { await action(); }
++        catch (Exception error) { report($"Platform action failed: {error.GetType().Name}"); }
++    }
++}
+diff --git a/samples/OpenHarmony/Counter/CounterDropTarget.cs b/samples/OpenHarmony/Counter/CounterDropTarget.cs
+new file mode 100644
+index 0000000..c7d0581
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/CounterDropTarget.cs
+@@ -0,0 +1,84 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Input;
++using Avalonia.Media;
++using Avalonia.Platform.Storage;
++
++namespace Counter;
++
++internal static class CounterDropTarget
++{
++    private static readonly DataFormat<string> HtmlFormat = DataFormat.CreateStringPlatformFormat("text/html");
++    private static readonly DataFormat<string> UriFormat = DataFormat.CreateStringPlatformFormat("text/uri-list");
++
++    public static Control Create(TextBox editor, Action<string> report)
++    {
++        var target = new Border
++        {
++            Padding = new Thickness(12),
++            Background = Brushes.Transparent,
++            BorderBrush = Brushes.Gray,
++            BorderThickness = new Thickness(1),
++            Child = new TextBlock { Text = "Drop text or files here", TextWrapping = TextWrapping.Wrap }
++        };
++        DragDrop.SetAllowDrop(target, true);
++        DragDrop.AddDragOverHandler(target, (_, args) =>
++        {
++            var formats = args.DataTransfer.Formats;
++            args.DragEffects = ChooseEffect(args, formats.Contains(DataFormat.Text) || formats.Contains(HtmlFormat) ||
++                formats.Contains(UriFormat), formats.Contains(DataFormat.File));
++        });
++        DragDrop.AddDropHandler(target, (_, args) =>
++        {
++            var text = args.DataTransfer.TryGetText();
++            var html = args.DataTransfer.TryGetValue(HtmlFormat);
++            var link = args.DataTransfer.TryGetValue(UriFormat);
++            var files = args.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().ToArray() ?? [];
++            args.DragEffects = ChooseEffect(args, text is not null || html is not null || link is not null, files.Length > 0);
++            if (text is not null)
++            {
++                editor.Text = text;
++                report($"Dropped text length: {text.Length}");
++            }
++            if (html is not null)
++                report($"Dropped HTML length: {html.Length}");
++            if (link is not null)
++                report($"Dropped hyperlink length: {link.Length}");
++            if (args.DragEffects == DragDropEffects.Move)
++                report("Drop selected: Move");
++            if (files.Length > 0)
++                _ = ReadFilesAsync(files, report);
++        });
++        return target;
++    }
++
++    private static DragDropEffects ChooseEffect(DragEventArgs args, bool hasText, bool hasFiles)
++    {
++        if (!hasText && !hasFiles)
++            return DragDropEffects.None;
++        if (!hasFiles && (args.KeyModifiers & KeyModifiers.Shift) != 0 && (args.DragEffects & DragDropEffects.Move) != 0)
++            return DragDropEffects.Move;
++        return DragDropEffects.Copy;
++    }
++
++    private static async Task ReadFilesAsync(IStorageFile[] files, Action<string> report)
++    {
++        var buffer = new byte[256];
++        foreach (var file in files)
++        {
++            using (file)
++            {
++                try
++                {
++                    await using var stream = await file.OpenReadAsync();
++                    var bytes = await stream.ReadAsync(buffer);
++                    report($"Dropped file read: {bytes} bytes");
++                }
++                catch (Exception)
++                {
++                    report("Could not read a dropped file");
++                }
++            }
++        }
++    }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/AppScope/app.json5 b/samples/OpenHarmony/Counter/Hap/AppScope/app.json5
+new file mode 100644
+index 0000000..ea99feb
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/AppScope/app.json5
+@@ -0,0 +1,10 @@
++{
++  "app": {
++    "bundleName": "org.avalonia.openharmony.upstreamcounter",
++    "vendor": "Avalonia.OpenHarmony contributors",
++    "versionCode": 1000000,
++    "versionName": "1.0.0",
++    "icon": "$media:app_icon",
++    "label": "$string:app_name"
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/element/string.json b/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/element/string.json
+new file mode 100644
+index 0000000..9693afd
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/element/string.json
+@@ -0,0 +1,8 @@
++{
++  "string": [
++    {
++      "name": "app_name",
++      "value": "Avalonia Counter"
++    }
++  ]
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/media/app_icon.svg b/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/media/app_icon.svg
+new file mode 100644
+index 0000000..b437c2c
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/AppScope/resources/base/media/app_icon.svg
+@@ -0,0 +1,5 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
++    <rect x="0" y="0" width="128" height="128" rx="24" fill="#292e47"/>
++    <rect x="54" y="27" width="20" height="74" rx="5" fill="#c1c2ff"/>
++    <rect x="27" y="54" width="74" height="20" rx="5" fill="#c1c2ff"/>
++</svg>
+diff --git a/samples/OpenHarmony/Counter/Hap/build-profile.json5 b/samples/OpenHarmony/Counter/Hap/build-profile.json5
+new file mode 100644
+index 0000000..ad3ad51
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/build-profile.json5
+@@ -0,0 +1,41 @@
++{
++  "app": {
++    "signingConfigs": [],
++    "products": [
++      {
++        "name": "default",
++        "targetSdkVersion": "26.0.0",
++        "compatibleSdkVersion": "26.0.0",
++        "runtimeOS": "HarmonyOS",
++        "buildOption": {
++          "strictMode": {
++            "caseSensitiveCheck": true,
++            "useNormalizedOHMUrl": true
++          }
++        }
++      }
++    ],
++    "buildModeSet": [
++      {
++        "name": "debug"
++      },
++      {
++        "name": "release"
++      }
++    ]
++  },
++  "modules": [
++    {
++      "name": "entry",
++      "srcPath": "./entry",
++      "targets": [
++        {
++          "name": "default",
++          "applyToProducts": [
++            "default"
++          ]
++        }
++      ]
++    }
++  ]
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/build-profile.json5 b/samples/OpenHarmony/Counter/Hap/entry/build-profile.json5
+new file mode 100644
+index 0000000..fcd71c1
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/build-profile.json5
+@@ -0,0 +1,16 @@
++{
++  "apiType": "stageMode",
++  "buildOption": {
++    "externalNativeOptions": {
++      "path": "./src/main/cpp/CMakeLists.txt",
++      "abiFilters": [
++        "arm64-v8a"
++      ]
++    }
++  },
++  "targets": [
++    {
++      "name": "default"
++    }
++  ]
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/hvigorfile.ts b/samples/OpenHarmony/Counter/Hap/entry/hvigorfile.ts
+new file mode 100644
+index 0000000..5c645a6
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/hvigorfile.ts
+@@ -0,0 +1,3 @@
++import {hapTasks} from '@ohos/hvigor-ohos-plugin';
++
++export default {system: hapTasks, plugins: []};
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/oh-package.json5 b/samples/OpenHarmony/Counter/Hap/entry/oh-package.json5
+new file mode 100644
+index 0000000..12e03b3
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/oh-package.json5
+@@ -0,0 +1,7 @@
++{
++  "name": "entry",
++  "version": "1.0.0",
++  "dependencies": {
++    "libavalonia_ohos_bridge.so": "file:./src/main/cpp/types/libavalonia_ohos_bridge"
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/cpp/counter_native_control.cpp b/samples/OpenHarmony/Counter/Hap/entry/src/main/cpp/counter_native_control.cpp
+new file mode 100644
+index 0000000..4c35835
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/cpp/counter_native_control.cpp
+@@ -0,0 +1,73 @@
++#include <arkui/native_interface.h>
++#include <arkui/native_node.h>
++#include <cstdint>
++#include <memory>
++#include <new>
++#include <string>
++#include <unordered_map>
++
++namespace {
++using Click = void (*)(intptr_t, int32_t);
++
++struct Button {
++    Click click;
++    intptr_t context;
++    int32_t count = 0;
++};
++
++ArkUI_NativeNodeAPI_1* api = nullptr;
++std::unordered_map<ArkUI_NodeHandle, std::unique_ptr<Button>> buttons;
++
++int32_t SetString(ArkUI_NodeHandle node, ArkUI_NodeAttributeType attribute, const char* value)
++{
++    const ArkUI_AttributeItem item{nullptr, 0, value};
++    return api->setAttribute(node, attribute, &item);
++}
++
++void OnClick(ArkUI_NodeEvent* event)
++{
++    if (OH_ArkUI_NodeEvent_GetEventType(event) != NODE_ON_CLICK)
++        return;
++    auto* button = static_cast<Button*>(OH_ArkUI_NodeEvent_GetUserData(event));
++    if (!button)
++        return;
++    const auto text = "ArkUI count: " + std::to_string(++button->count);
++    SetString(OH_ArkUI_NodeEvent_GetNodeHandle(event), NODE_BUTTON_LABEL, text.c_str());
++    button->click(button->context, button->count);
++}
++}
++
++extern "C" ArkUI_NodeHandle avaoh_counter_create_native_button(Click click, intptr_t context)
++{
++    OH_ArkUI_GetModuleInterface(ARKUI_NATIVE_NODE, ArkUI_NativeNodeAPI_1, api);
++    if (!api)
++        return nullptr;
++    auto button = std::unique_ptr<Button>(new (std::nothrow) Button{click, context});
++    if (!button)
++        return nullptr;
++    const auto node = api->createNode(ARKUI_NODE_BUTTON);
++    if (!node)
++        return nullptr;
++    ArkUI_NumberValue percent;
++    percent.f32 = 1;
++    const ArkUI_AttributeItem full{&percent, 1};
++    if (SetString(node, NODE_ID, "counter-native-button") != 0 ||
++        SetString(node, NODE_BUTTON_LABEL, "ArkUI count: 0") != 0 ||
++        api->setAttribute(node, NODE_WIDTH_PERCENT, &full) != 0 ||
++        api->setAttribute(node, NODE_HEIGHT_PERCENT, &full) != 0 ||
++        api->registerNodeEvent(node, NODE_ON_CLICK, 0, button.get()) != 0 ||
++        api->addNodeEventReceiver(node, OnClick) != 0) {
++        api->disposeNode(node);
++        return nullptr;
++    }
++    buttons.emplace(node, std::move(button));
++    return node;
++}
++
++extern "C" void avaoh_counter_dispose_native_button(ArkUI_NodeHandle node)
++{
++    api->removeNodeEventReceiver(node, OnClick);
++    api->unregisterNodeEvent(node, NODE_ON_CLICK);
++    api->disposeNode(node);
++    buttons.erase(node);
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/entryability/EntryAbility.ets b/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/entryability/EntryAbility.ets
+new file mode 100644
+index 0000000..6b4aceb
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/entryability/EntryAbility.ets
+@@ -0,0 +1,78 @@
++import { Configuration, UIAbility } from '@kit.AbilityKit';
++import { window } from '@kit.ArkUI';
++import { hilog } from '@kit.PerformanceAnalysisKit';
++import bridge from 'libavalonia_ohos_bridge.so';
++import { registerSystemRequests } from '../services/SystemRequests';
++import { StatusBar } from '../services/StatusBar';
++import { reportStageDestroyed } from './ChildWindows';
++import { HostLifecycle, PlatformWindow, updateTheme } from './PlatformWindow';
++
++export default class EntryAbility extends UIAbility {
++  private platformWindow: PlatformWindow | undefined = undefined;
++  private stopSystemRequests: (() => void) | undefined = undefined;
++  private foreground: boolean | undefined = undefined;
++  private configured: boolean = false;
++
++  onWindowStageCreate(windowStage: window.WindowStage): void {
++    try {
++      bridge.configureFiles(this.context.filesDir);
++      const mainWindow = windowStage.getMainWindowSync();
++      bridge.configureInputMethod(mainWindow.getWindowProperties().id);
++      const statusBar = new StatusBar(this.context);
++      const stopRequests = registerSystemRequests(this.context, mainWindow, windowStage, false, true, true,
++        (operation: string, argument: string): Promise<string | null> => statusBar.execute(operation, argument));
++      this.stopSystemRequests = (): void => {
++        statusBar.stop();
++        stopRequests();
++      };
++      bridge.reportTrayEvent(0n, '');
++      updateTheme(this.context.config, this.context);
++      this.configured = true;
++      if (this.foreground !== undefined) {
++        this.reportForeground(this.foreground);
++      }
++      this.platformWindow = new PlatformWindow(windowStage, mainWindow);
++      this.platformWindow.start();
++      windowStage.loadContent('pages/Index', (error) => {
++        if (error.code) {
++          hilog.error(0x0202, 'AvaloniaOHOS', 'loadContent: %{public}d', error.code);
++        }
++      });
++    } catch (error) {
++      hilog.error(0x0202, 'AvaloniaOHOS', '%{public}s', (error as Error).message);
++    }
++  }
++
++  onWindowStageWillDestroy(_windowStage: window.WindowStage): void {
++    this.platformWindow?.stop();
++    this.platformWindow = undefined;
++    this.configured = false;
++    this.stopSystemRequests?.();
++    this.stopSystemRequests = undefined;
++  }
++
++  onWindowStageDestroy(): void {
++    reportStageDestroyed();
++  }
++
++  onForeground(): void {
++    this.reportForeground(true);
++  }
++
++  onBackground(): void {
++    this.reportForeground(false);
++  }
++
++  onConfigurationUpdate(config: Configuration): void {
++    if (this.configured) {
++      updateTheme(config, this.context);
++    }
++  }
++
++  private reportForeground(foreground: boolean): void {
++    this.foreground = foreground;
++    if (this.configured) {
++      bridge.setLifecycle(foreground ? HostLifecycle.ApplicationForeground : HostLifecycle.ApplicationBackground);
++    }
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/pages/Index.ets b/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/pages/Index.ets
+new file mode 100644
+index 0000000..123e6d8
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/ets/pages/Index.ets
+@@ -0,0 +1,44 @@
++import bridge from 'libavalonia_ohos_bridge.so';
++import { hilog } from '@kit.PerformanceAnalysisKit';
++import { AvaloniaSurfaceHost } from '../components/AvaloniaSurfaceHost';
++
++@Entry
++@Component
++struct CounterPage {
++  private readonly enableAccessibility: boolean = false;
++  private reportPastePosition(): void {
++    try {
++      const bounds = this.getUIContext().getComponentUtils().getRectangleById('system-paste');
++      const x = Math.round(bounds.screenOffset.x + bounds.size.width / 2);
++      const y = Math.round(bounds.screenOffset.y + bounds.size.height / 2);
++      hilog.info(0x0202, 'AvaloniaOHOS', 'System Paste position: %{public}d,%{public}d', x, y);
++    } catch (error) {
++      hilog.warn(0x0202, 'AvaloniaOHOS', 'System Paste position unavailable');
++    }
++  }
++
++  onBackPress(): boolean {
++    return bridge.requestBack();
++  }
++
++  build() {
++    Column() {
++      AvaloniaSurfaceHost({
++        enableAccessibility: this.enableAccessibility,
++        enableInboundDrop: true,
++        enableTextDragSource: true
++      }).layoutWeight(1)
++      Row() {
++        PasteButton()
++          .id('system-paste')
++          .onClick((_event: ClickEvent, result: PasteButtonOnClickResult): void => {
++            hilog.info(0x0202, 'AvaloniaOHOS', 'System Paste authorization: %{public}d', result);
++            if (result === PasteButtonOnClickResult.SUCCESS) {
++              bridge.requestPaste();
++            }
++          })
++      }.width('100%').justifyContent(FlexAlign.End).padding(12)
++        .onAreaChange((_previous: Area, _next: Area): void => this.reportPastePosition())
++    }.width('100%').height('100%')
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/module.json5 b/samples/OpenHarmony/Counter/Hap/entry/src/main/module.json5
+new file mode 100644
+index 0000000..62bbb9c
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/module.json5
+@@ -0,0 +1,35 @@
++{
++  "module": {
++    "name": "entry",
++    "type": "entry",
++    "mainElement": "EntryAbility",
++    "deviceTypes": [
++      "phone",
++      "tablet",
++      "2in1"
++    ],
++    "deliveryWithInstall": true,
++    "installationFree": false,
++    "pages": "$profile:main_pages",
++    "abilities": [
++      {
++        "name": "EntryAbility",
++        "srcEntry": "./ets/entryability/EntryAbility.ets",
++        "launchType": "singleton",
++        "exported": true,
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:launch_background",
++        "skills": [
++          {
++            "entities": [
++              "entity.system.home"
++            ],
++            "actions": [
++              "ohos.want.action.home"
++            ]
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/element/color.json b/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/element/color.json
+new file mode 100644
+index 0000000..10f82a2
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/element/color.json
+@@ -0,0 +1,8 @@
++{
++  "color": [
++    {
++      "name": "launch_background",
++      "value": "#FFFFFF"
++    }
++  ]
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/profile/main_pages.json b/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/profile/main_pages.json
+new file mode 100644
+index 0000000..7639d2b
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/entry/src/main/resources/base/profile/main_pages.json
+@@ -0,0 +1,6 @@
++{
++  "src": [
++    "pages/Index",
++    "pages/AvaloniaChildWindow"
++  ]
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/hvigor/hvigor-config.json5 b/samples/OpenHarmony/Counter/Hap/hvigor/hvigor-config.json5
+new file mode 100644
+index 0000000..bd46423
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/hvigor/hvigor-config.json5
+@@ -0,0 +1,10 @@
++{
++  "modelVersion": "26.0.0",
++  "dependencies": {},
++  "execution": {
++    "daemon": false
++  },
++  "logging": {
++    "level": "info"
++  }
++}
+diff --git a/samples/OpenHarmony/Counter/Hap/hvigorfile.ts b/samples/OpenHarmony/Counter/Hap/hvigorfile.ts
+new file mode 100644
+index 0000000..7eef9f9
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/hvigorfile.ts
+@@ -0,0 +1,3 @@
++import {appTasks} from '@ohos/hvigor-ohos-plugin';
++
++export default {system: appTasks, plugins: []};
+diff --git a/samples/OpenHarmony/Counter/Hap/oh-package.json5 b/samples/OpenHarmony/Counter/Hap/oh-package.json5
+new file mode 100644
+index 0000000..fbce300
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Hap/oh-package.json5
+@@ -0,0 +1,6 @@
++{
++  "modelVersion": "26.0.0",
++  "name": "avalonia-openharmony-counter",
++  "version": "1.0.0",
++  "dependencies": {}
++}
+diff --git a/samples/OpenHarmony/Counter/Program.Insets.cs b/samples/OpenHarmony/Counter/Program.Insets.cs
+new file mode 100644
+index 0000000..7f886de
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Program.Insets.cs
+@@ -0,0 +1,43 @@
++#if OHOS
++using Avalonia;
++using Avalonia.Media;
++using Avalonia.OpenHarmony;
++using System.Runtime.InteropServices;
++
++namespace Counter;
++
++public static partial class Program
++{
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_avoid_area")]
++    public static unsafe void SetAvoidArea(int kind, int* data)
++    {
++        if (data == null)
++            return;
++        Host.Value.SetWindowAvoidArea((OpenHarmonyAvoidAreaKind)kind, ReadAvoidArea(data));
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_child_avoid_area")]
++    public static unsafe void SetChildAvoidArea(long surface, int kind, int* data)
++    {
++        if (data == null)
++            return;
++        Host.Value.SetChildAvoidArea(surface, (OpenHarmonyAvoidAreaKind)kind, ReadAvoidArea(data));
++    }
++
++    private static unsafe OpenHarmonyAvoidArea ReadAvoidArea(int* data) =>
++        new(ReadRect(data), ReadRect(data + 4), ReadRect(data + 8), ReadRect(data + 12));
++
++    private static unsafe PixelRect ReadRect(int* data) => new(data[0], data[1], data[2], data[3]);
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_window_inset_properties")]
++    public static void SetInsetProperties(int edgeToEdge, int hasColor, uint color) =>
++        Host.Value.SetWindowInsetProperties(edgeToEdge != 0, hasColor != 0 ? Color.FromUInt32(color) : null);
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_clear_window_insets")]
++    public static void ClearInsets()
++    {
++        if (Host.IsValueCreated)
++            Host.Value.ClearWindowInsets();
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/Program.Platform.cs b/samples/OpenHarmony/Counter/Program.Platform.cs
+new file mode 100644
+index 0000000..0c31cbc
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Program.Platform.cs
+@@ -0,0 +1,48 @@
++#if OHOS
++using Avalonia;
++using Avalonia.OpenHarmony;
++using Avalonia.Platform;
++using System.Runtime.InteropServices;
++
++namespace Counter;
++
++public static partial class Program
++{
++    private static PlatformThemeVariant _initialTheme = PlatformThemeVariant.Light;
++    private static uint? _initialAccent;
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_accent")]
++    public static void SetAccent(uint argb)
++    {
++        _initialAccent = argb;
++        if (Host.IsValueCreated)
++            Host.Value.SetAccent(argb);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_lifecycle")]
++    public static void SetLifecycle(int transition) =>
++        Host.Value.SetLifecycle((OpenHarmonyLifecycleEvent)transition);
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_theme")]
++    public static void SetTheme(int dark)
++    {
++        _initialTheme = dark != 0 ? PlatformThemeVariant.Dark : PlatformThemeVariant.Light;
++        if (Host.IsValueCreated)
++            Host.Value.SetTheme(_initialTheme);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_displays")]
++    public static void SetDisplays(nint displays, int count) => Host.Value.UpdateNativeDisplays(displays, count);
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_window_position")]
++    public static void SetWindowPosition(long display, int x, int y) =>
++        Host.Value.SetWindowPosition(display, new PixelPoint(x, y));
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_set_surface_offset")]
++    public static void SetSurfaceOffset(long surface, int x, int y) =>
++        Host.Value.SetSurfaceOffset(surface, new PixelPoint(x, y));
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_request_back")]
++    public static int RequestBack() => Host.IsValueCreated && Host.Value.RequestBack() ? 1 : 0;
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/Program.Tray.cs b/samples/OpenHarmony/Counter/Program.Tray.cs
+new file mode 100644
+index 0000000..4056b22
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Program.Tray.cs
+@@ -0,0 +1,19 @@
++#if OHOS
++using System.Runtime.InteropServices;
++using System.Text;
++using Avalonia.OpenHarmony;
++
++namespace Counter;
++
++public static partial class Program
++{
++    internal static readonly OpenHarmonyTrayOptions TrayOptions = new();
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_report_tray_event")]
++    public static unsafe void ReportTrayEvent(long id, byte* menuCode, int length)
++    {
++        if (Host.IsValueCreated && length is >= 0 and <= 256 && (length == 0 || menuCode != null))
++            Host.Value.ReportTrayEvent(id, Encoding.UTF8.GetString(new ReadOnlySpan<byte>(menuCode, length)));
++    }
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/Program.Windows.cs b/samples/OpenHarmony/Counter/Program.Windows.cs
+new file mode 100644
+index 0000000..abf2c91
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Program.Windows.cs
+@@ -0,0 +1,60 @@
++#if OHOS
++using System.Runtime.InteropServices;
++using Avalonia;
++using Avalonia.OpenHarmony;
++
++namespace Counter;
++
++public static partial class Program
++{
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_report_title_bar")]
++    public static void ReportTitleBar(int extended, double height, double buttonInset)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.ReportTitleBar(extended != 0, height, buttonInset);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_title_bar_press")]
++    public static int TitleBarPress(long surface, int mouse, long contact, double x, double y, int modifiers) =>
++        Host.IsValueCreated && Host.Value.DispatchTitleBarPress(surface, mouse != 0, contact, x, y, modifiers) ? 1 : 0;
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_update_child_surface")]
++    public static void UpdateChildSurface(int key, long token, int width, int height, double scaling)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.UpdateChildSurface(key, token, width, height, scaling);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_close_child_surface")]
++    public static void CloseChildSurface(int key, long token)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.CloseChildSurface(key, token);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_report_child_frame")]
++    public static void ReportChildFrame(int key, int windowId, long displayId, int x, int y, int width, int height)
++    {
++#if OHOS_COUNTER_WINDOWS
++        if (key == 0 || Host.IsValueCreated)
++#else
++        if (Host.IsValueCreated)
++#endif
++            Host.Value.ReportChildFrame(key, windowId, displayId, new PixelRect(x, y, width, height));
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_report_child_event")]
++    public static void ReportChildEvent(int key, int state)
++    {
++#if OHOS_COUNTER_WINDOWS
++        if (key == 0 || Host.IsValueCreated)
++#else
++        if (Host.IsValueCreated)
++#endif
++            Host.Value.ReportChildEvent(key, (OpenHarmonyChildWindowEvent)state);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_request_child_close")]
++    public static int RequestChildClose(int key) => Host.IsValueCreated && Host.Value.RequestChildClose(key) ? 1 : 0;
++}
++#endif
+diff --git a/samples/OpenHarmony/Counter/Program.cs b/samples/OpenHarmony/Counter/Program.cs
+new file mode 100644
+index 0000000..686d46f
+--- /dev/null
++++ b/samples/OpenHarmony/Counter/Program.cs
+@@ -0,0 +1,218 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Controls.Primitives;
++using Avalonia.Input;
++using Avalonia.Interactivity;
++using Avalonia.OpenHarmony;
++using Avalonia.Threading;
++using Avalonia.VisualTree;
++using System.Runtime.InteropServices;
++
++namespace Counter;
++
++public static partial class Program
++{
++    private static AppBuilder ConfigureApp()
++    {
++        var builder = AppBuilder.Configure<CounterApp>();
++        var diagnostics = new OpenHarmonyInputDiagnostics(CounterApp.Trace)
++        {
++#if OHOS_COUNTER_IME_PREVIEW
++            TraceImePreview = true
++#endif
++        };
++        builder.With(diagnostics);
++#if OHOS_COUNTER_EGL
++        builder.With(new OpenHarmonyRenderingOptions { UseEgl = true });
++#endif
++#if OHOS_COUNTER_WINDOWS
++        builder.With(new OpenHarmonyWindowOptions());
++#endif
++#if OHOS
++        builder.With(new OpenHarmonyTextDragOptions());
++        builder.With(TrayOptions);
++#endif
++        return builder;
++    }
++
++#if OHOS
++    private static readonly Lazy<OpenHarmonyHost> Host = new(() =>
++    {
++        CounterApp.Trace = Report;
++        var host = new OpenHarmonyHost(ConfigureApp, Present, Report, GetInputWindowId, _initialTheme,
++            new OpenHarmonyLauncher(OpenHarmonySystemRequests.RequestAsync),
++            new OpenHarmonyStorageProvider(OpenHarmonySystemRequests.RequestAsync, CanPickFolders() != 0), _initialAccent);
++        host.UseInsetsCommands(OpenHarmonySystemRequests.RequestAsync);
++        return host;
++    });
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_resize")]
++    public static void Resize(long surface, int width, int height, double scaling) =>
++        Host.Value.UpdateSurface(surface, width, height, scaling);
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_destroy")]
++    public static void Destroy(long surface)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.DestroySurface(surface);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_touch")]
++    public static void Touch(long surface, long contact, int phase, double x, double y)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.Touch(surface, contact, (TouchPhase)phase, x, y);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_touch_with_details")]
++    public static void TouchWithDetails(long surface, long contact, int phase, double x, double y, int pen,
++        int modifiers, double pressure, double tiltX, double tiltY)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.Touch(surface, contact, (TouchPhase)phase, x, y, pen != 0, modifiers, pressure, tiltX, tiltY);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_pointer")]
++    public static void Pointer(long surface, int phase, int button, double x, double y, double wheelX, double wheelY,
++        int modifiers)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.HardwarePointer(surface, phase, button, x, y, wheelX, wheelY, modifiers);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_pointer_with_gesture")]
++    public static void PointerWithGesture(long surface, int phase, int button, double x, double y, double wheelX,
++        double wheelY, int modifiers, long dragGesture)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.HardwarePointer(surface, phase, button, x, y, wheelX, wheelY, modifiers, dragGesture);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_key")]
++    public static int Key(long surface, int down, int code, int modifiers, int unicode, int locks) =>
++        Host.IsValueCreated && Host.Value.HardwareKey(surface, down != 0, code, modifiers, unicode, locks) ? 1 : 0;
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_input_blur")]
++    public static void InputBlur(long surface)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.HardwareInputBlur(surface);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_drag")]
++    public static unsafe int ReceiveDrag(long surface, int phase, double x, double y, int modifiers, int formats,
++        byte* payload, int length)
++    {
++        if (!Host.IsValueCreated || length is < 0 or > 1_048_576 || (length != 0 && payload == null))
++            return 0;
++        var data = System.Text.Encoding.UTF8.GetString(new ReadOnlySpan<byte>(payload, length));
++        return (int)Host.Value.ReceiveDragEffect(surface, phase, x, y, modifiers, formats, data);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_accessibility_configure")]
++    public static void ConfigureAccessibility(long surface, long registration, int enabled)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.SetAccessibility(surface, registration, enabled != 0);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_accessibility_invoke")]
++    public static void InvokeAccessibility(long surface, long registration, int id)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.InvokeAccessibility(surface, registration, id);
++    }
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_accessibility_action")]
++    public static void AccessibilityAction(long surface, long registration, int id, OpenHarmonyAccessibilityAction action)
++    {
++        if (Host.IsValueCreated)
++            Host.Value.InvokeAccessibility(surface, registration, id, action);
++    }
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_present")]
++    private static partial void Present(long surface, IntPtr pixels, int width, int height, int rowBytes);
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_report", StringMarshalling = StringMarshalling.Utf8)]
++    private static partial void Report(string message);
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_ime_window_id")]
++    private static partial int GetInputWindowId();
++
++    [LibraryImport("libavalonia_ohos_bridge.so", EntryPoint = "avaoh_can_pick_folders")]
++    private static partial int CanPickFolders();
++
++    [UnmanagedCallersOnly(EntryPoint = "avaoh_paste")]
++    public static void Paste()
++    {
++        if (Host.IsValueCreated)
++            Host.Value.PasteToFocusedTextBox();
++    }
++#else
++    public static async Task Main()
++    {
++        var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++        var clicked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++        CounterApp.Trace = message =>
++        {
++            Console.WriteLine(message);
++            if (message == "Count: 1")
++                clicked.TrySetResult(true);
++        };
++        var launchRequests = 0;
++        var launcher = new OpenHarmonyLauncher((operation, argument) =>
++        {
++            if (operation != "launcher.uri" || argument != "https://avaloniaui.net/")
++                throw new InvalidOperationException("Unexpected launcher request.");
++            launchRequests++;
++            return Task.FromResult(new OpenHarmonySystemResult(string.Empty, null));
++        });
++        var host = new OpenHarmonyHost(ConfigureApp,
++            (_, pixels, width, height, rowBytes) =>
++            {
++                if (pixels != IntPtr.Zero && width == 480 && height == 300 && rowBytes == 1920)
++                    rendered.TrySetResult(true);
++            }, Console.Error.WriteLine, null, launcher, null);
++        host.UpdateSurface(1, 480, 300, 1);
++        await rendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
++        host.Touch(1, 0, TouchPhase.Begin, 60, 85);
++        host.Touch(1, 0, TouchPhase.End, 60, 85);
++        if (!await clicked.Task.WaitAsync(TimeSpan.FromSeconds(10)))
++            throw new InvalidOperationException("Touch did not activate the Avalonia button.");
++        var penPressed = new TaskCompletionSource<PointerPointProperties>(TaskCreationOptions.RunContinuationsAsynchronously);
++        await Dispatcher.UIThread.InvokeAsync(() =>
++        {
++            TopLevel.GetTopLevel(CounterApp.PopupSelector)!.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
++            {
++                if (args.Pointer.Type == PointerType.Pen && args.KeyModifiers == KeyModifiers.Shift)
++                    penPressed.TrySetResult(args.GetCurrentPoint(null).Properties);
++            }, RoutingStrategies.Tunnel, handledEventsToo: true);
++        });
++        host.Touch(1, 7, TouchPhase.Begin, 60, 85, true, (int)RawInputModifiers.Shift, 0.42, -17, 29);
++        host.Touch(1, 7, TouchPhase.End, 60, 85, true, (int)RawInputModifiers.Shift, 0, -17, 29);
++        var tip = await penPressed.Task.WaitAsync(TimeSpan.FromSeconds(5));
++        if (tip.Pressure != 0.42f || tip.XTilt != -17 || tip.YTilt != 29)
++            throw new InvalidOperationException("The pen did not retain pressure or tilt through Avalonia hit testing.");
++        Console.WriteLine("Avalonia recognized the pen and retained pressure, tilt and the Shift modifier.");
++        await Dispatcher.UIThread.InvokeAsync(() =>
++        {
++            var comboBox = CounterApp.PopupSelector
++                ?? throw new InvalidOperationException("The Counter view did not create its ComboBox.");
++            comboBox.IsDropDownOpen = true;
++            var root = TopLevel.GetTopLevel(comboBox)
++                ?? throw new InvalidOperationException("The ComboBox is not attached to the surface.");
++            if (!root.GetVisualDescendants().OfType<OverlayPopupHost>().Any())
++                throw new InvalidOperationException("The ComboBox has no in-surface popup host.");
++            comboBox.IsDropDownOpen = false;
++        });
++        var actualLauncher = await Dispatcher.UIThread.InvokeAsync(() =>
++            TopLevel.GetTopLevel(CounterApp.PopupSelector)!.Launcher);
++        if (!await actualLauncher.LaunchUriAsync(new Uri("https://avaloniaui.net/")) ||
++            await actualLauncher.LaunchUriAsync(new Uri("/relative", UriKind.Relative)) ||
++            launchRequests != 1)
++            throw new InvalidOperationException("The launcher did not handle supported and relative URIs correctly.");
++        host.DestroySurface(1);
++        Console.WriteLine("An Avalonia surface rendered, received touch, opened an overlay popup, and routed a launcher request.");
++    }
++#endif
++}
