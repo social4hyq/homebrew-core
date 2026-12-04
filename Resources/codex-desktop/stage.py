@@ -31,7 +31,9 @@ def stage(template, destination):
     config = scope.read_text()
     version = json.loads((SOURCE / 'package.json').read_text())['version']
     major, minor, patch = map(int, version.split('.'))
-    version_code = int(f'{major:02d}{minor:04d}{patch:05d}') // 100
+    # OHOS caps versionCode at 2**31 - 1. The upstream patch component has six
+    # digits, so fold it into thousands instead of concatenating it whole.
+    version_code = major * 10_000_000 + minor * 1_000 + patch // 1_000
     for key, value in {'bundleName': BUNDLE, 'versionCode': version_code, 'versionName': version}.items():
         config, count = re.subn(rf'("{key}"\s*:\s*)("[^"]*"|\d+)', rf'\g<1>{json.dumps(value)}', config)
         if count != 1:
