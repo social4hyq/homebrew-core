@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.19841.1"
   sha256 "de34b3e8dd742813d353bf847ff6eee150e479f7f08c12f8f69917c909c5521b"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"

@@ -4,7 +4,7 @@
 // into the signed HAP (see claude-host-config.json). With the local ACL profile
 // the Electron process can spawn the stable Homebrew opt launcher directly;
 // there is no separately started daemon and no manually exchanged token.
-const { app, dialog } = require('electron');
+const { app, dialog, Tray } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const pin = require('./vendor.json');
@@ -248,5 +248,17 @@ function verifyHostClaudeCLI() {
 verifyHostClaudeCLI();
 
 app.setAppPath(vendor);
+// The vendor's main tray uses the application name as its tooltip. Other
+// trays belong to artifacts and have their own labels and click handlers.
+const mainTrays = new WeakSet();
+const setTrayToolTip = Tray.prototype.setToolTip;
+Tray.prototype.setToolTip = function (text) {
+  if (text !== app.getName()) return setTrayToolTip.call(this, text);
+  if (!mainTrays.has(this)) {
+    mainTrays.add(this);
+    this.on('click', () => app.emit('activate', {}, false));
+  }
+  return setTrayToolTip.call(this, 'Claude Code');
+};
 require('./claude-launch-bridge.cjs').startClaudeLaunchBridge();
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));
