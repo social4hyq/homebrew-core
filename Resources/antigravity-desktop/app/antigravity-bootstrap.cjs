@@ -2,11 +2,12 @@
 // loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, session, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
+const { readSystemProxy, proxyEnvironment } = require('./system-proxy.cjs');
 if (typeof app.setAsDefaultProtocolClient === 'function') {
   const register = app.setAsDefaultProtocolClient.bind(app);
   app.setAsDefaultProtocolClient = (scheme, ...args) => scheme === 'antigravity' && register(scheme, ...args);
@@ -44,10 +45,12 @@ app.setPath('appData', privateDataBase);
 
 function dlog(line) { console.log('AGY shell: ' + line); }
 
-function startServer() {
+async function startServer() {
   if (!fs.existsSync(engine)) {
     return Promise.reject(new Error('language server missing: ' + engine));
   }
+  const proxy = cfg.proxy ? proxyEnvironment(cfg.proxy) :
+    proxyEnvironment(await readSystemProxy(systemPreferences));
   const csrf = crypto.randomBytes(32).toString('hex');
   // The UI reads its CSRF token from a  cookie that the official
   // Electron main process sets before loading the loopback page. Without it
@@ -76,12 +79,11 @@ function startServer() {
     ...process.env,
     HOME: hostHome,
     PATH: cfg.path || process.env.PATH,
-    ...(cfg.proxy ? { HTTPS_PROXY: cfg.proxy, HTTP_PROXY: cfg.proxy,
-                      https_proxy: cfg.proxy, http_proxy: cfg.proxy } : {}),
+    ...proxy,
     ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf,
     AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP: '1',
   };
-  dlog('spawning host engine');
+  dlog(`spawning host engine (HTTP proxy: ${proxy.HTTP_PROXY ? 'configured' : 'not configured'})`);
   server = spawn(engine, args, { stdio: ['pipe', 'pipe', 'pipe'], env });
   dlog('spawned pid=' + server.pid);
   server.stdout.on('data', (chunk) => dlog('ls-out: ' + String(chunk).trim().slice(0, 300)));

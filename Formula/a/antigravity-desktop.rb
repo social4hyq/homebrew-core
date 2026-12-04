@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "91f31ce50c795e0571e7922511119ff3e7afc2ee4f640a97d69dbad2063c1866"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 20
+  revision 21
 
   livecheck do
     url :homepage
@@ -47,11 +47,13 @@ class AntigravityDesktop < Formula
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
+    Resources/antigravity-desktop/app/system-proxy.cjs
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/personalize/xdg-open
     Resources/antigravity-desktop/support/import-local.py
     Resources/antigravity-desktop/support/vendor.json
+    Resources/antigravity-desktop/tests/system-proxy.test.cjs
   ].freeze
 
   def install
@@ -90,6 +92,29 @@ class AntigravityDesktop < Formula
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               network_only
 
+    proxy_ets = <<~ETS
+      import connection from '@ohos.net.connection';
+
+      let antigravityProxyResult: string = '';
+      let readingAntigravityProxy: boolean = false;
+
+      function readAntigravityProxy(): string {
+        if (!readingAntigravityProxy) {
+          readingAntigravityProxy = true;
+          connection.getDefaultHttpProxy().then((proxy) => {
+            antigravityProxyResult = proxy?.host ? JSON.stringify(proxy) : 'null';
+          }).catch(() => { antigravityProxyResult = 'null'; });
+        }
+        return antigravityProxyResult;
+      }
+
+    ETS
+    ets_bind = shell/"web_engine/src/main/ets/jsbindings/EtsBridgeAdapterBind.ets"
+    ets_import = "import lazy { EtsBridgeAdapter } from '../adapter/EtsBridgeAdapter';\n"
+    inreplace ets_bind, ets_import, ets_import + proxy_ets
+    proxy_binding = '    JsBindingUtils.bindFunction("EtsBridge.ReadAntigravityProxy", readAntigravityProxy);'
+    inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_binding}\n"
+
     # Locale overrides would otherwise keep the Electron launcher label.
     (shell.glob("AppScope/resources/*/element/string.json") +
      shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
@@ -112,7 +137,7 @@ class AntigravityDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    cp tap_root/"Resources/antigravity-desktop/app/antigravity-bootstrap.cjs", app
+    RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
     (app/"package.json").write JSON.generate("name" => "antigravity-ohos-shell", "productName" => "Antigravity",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
@@ -245,6 +270,12 @@ class AntigravityDesktop < Formula
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/antigravity-bootstrap.cjs"
+    assert_includes listing, "resources/resfile/resources/app/system-proxy.cjs"
+    system "unzip", "-q", hap, "resources/resfile/resources/app/system-proxy.cjs"
+    app = testpath/"resources/resfile/resources/app"
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app
+    system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal version.to_s, package["version"]
     assert_equal "antigravity-bootstrap.cjs", package["main"]
