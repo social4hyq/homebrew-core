@@ -5,6 +5,7 @@ class BrewServices < Formula
   version "0.1.0"
   sha256 "8c888f1ca934ace35985b1513b24af5e4ed5dd983ead9b158cf47e19050ede51"
   license "MIT"
+  revision 1
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r3"
@@ -27,7 +28,7 @@ class BrewServices < Formula
       管理常驻服务：拉起、停止、重启、状态查询，无需任何 HAP 或 GUI。
 
       子命令：
-        list                  列出所有服务状态（默认）
+        list [--json]         列出所有服务状态（默认）
         start <name>|--all    启动服务（并标记为启用）
         stop <name>|--all     停止服务（并标记为禁用）
         restart <name>|--all  重启服务
@@ -456,6 +457,11 @@ class BrewServices < Formula
 
       def cmd_list(args):
           rows = status_rows()
+          if args == ["--json"]:
+              print(json.dumps(rows, ensure_ascii=False))
+              return
+          if args:
+              sys.exit("Usage: brew-services list [--json]")
           if not rows:
               print("无服务")
               return
@@ -625,7 +631,8 @@ class BrewServices < Formula
           sub, rest = argv[0], argv[1:]
           cfg = read_config()
           try:
-              report_stale_brew_apps(cfg)
+              if (sub, rest) != ("list", ["--json"]):
+                  report_stale_brew_apps(cfg)
           except (OSError, ValueError, KeyError):
               pass
           if sub == "list":
@@ -674,6 +681,9 @@ class BrewServices < Formula
     with_env("HOME" => testpath.to_s) do
       shell_output("#{bin}/brew-services start hello")
       assert_match "started", shell_output("#{bin}/brew-services status hello")
+      service = JSON.parse(shell_output("#{bin}/brew-services list --json")).find { |row| row["name"] == "hello" }
+      assert_equal "started", service.fetch("status")
+      assert_operator service.fetch("pid"), :>, 0
       system "#{bin}/brew-services", "stop", "hello"
       assert_match "stopped", shell_output("#{bin}/brew-services status hello")
     end
