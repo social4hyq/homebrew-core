@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1123.101703"
   sha256 "96eadb1c3b3eb2265849c71dd1b95eaa482103b3940ff8a1250fa8eac8986391"
   license :cannot_represent # OpenAI service and software terms
-  revision 1
+  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1123.101703-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a7d181ea8b6e7ae66be519961dd0512c1b686f0ec778352fb2e293c87f37e7d7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1123.101703-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0132a4be5c8146727a7719e913e6e05657dbd7fcbd4dd99823c7b51fc1988861"
   end
 
   depends_on "gnu-tar" => :build
@@ -55,6 +55,9 @@ class CodexDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/window-tray.cjs
+    Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
     Resources/codex-desktop/app/owl-codex-bridge.cjs
     Resources/codex-desktop/app/owl-compat.cjs
@@ -118,6 +121,7 @@ class CodexDesktop < Formula
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).file? }
     source = buildpath/"chatgpt"
     cp_r tap_root/"Resources/codex-desktop", source
+    cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", source
 
     node_pty = libexec/"node-pty"
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
@@ -129,6 +133,7 @@ class CodexDesktop < Formula
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
     # Apply the OHOS system proxy to WebEngine and expose it to the Codex CLI.
     proxy_ets = <<~ETS
       import connection from '@ohos.net.connection';
@@ -269,6 +274,8 @@ class CodexDesktop < Formula
     assert_equal "ChatGPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
+    assert_path_exists app/"app-icon.png"
+    system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs", app/"window-tray.cjs"
 
     (app/"test").mkpath
     cp tap_root/"Resources/codex-desktop/test/import.test.cjs", app/"test/import.test.cjs"
