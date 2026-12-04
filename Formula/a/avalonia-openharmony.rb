@@ -11,8 +11,9 @@ class AvaloniaOpenharmony < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3160418562c4a1dcc4ecfc5ec6ff62545049a6eea06e232bdbf150b22995b306"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3e6755df6149b59f215a89486e01cb042c6528604920515b3971a3cf9a499ff2"
   end
 
   depends_on "dotnet" => :build
@@ -230,6 +231,10 @@ class AvaloniaOpenharmony < Formula
         "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
+      "variants"       => {
+        "default"     => "basic",
+        "definitions" => { "basic" => {} },
+      },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
@@ -253,6 +258,8 @@ class AvaloniaOpenharmony < Formula
     assert_equal "social4hyq/core/avalonia-openharmony", descriptor["id"]
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
+    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal({}, descriptor.dig("variants", "definitions", "basic"))
 
     hap = libexec/"avalonia-openharmony-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
