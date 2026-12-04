@@ -230,6 +230,10 @@ class AvaloniaOpenharmony < Formula
         "version_code" => app_manifest.fetch("versionCode"),
       },
       "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
+      "variants"       => {
+        "default"     => "basic",
+        "definitions" => { "basic" => {} },
+      },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
@@ -253,6 +257,8 @@ class AvaloniaOpenharmony < Formula
     assert_equal "social4hyq/core/avalonia-openharmony", descriptor["id"]
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
+    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal({}, descriptor.dig("variants", "definitions", "basic"))
 
     hap = libexec/"avalonia-openharmony-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
