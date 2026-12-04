@@ -1,0 +1,497 @@
+OHOS: Read brew-services status through the terminal-owned Brewo host.
+
+--- a/scripts/brewo-host.py
++++ b/scripts/brewo-host.py
+@@ -36,6 +36,7 @@
+ HOME = Path.home()
+ BREW = HOME / ".harmonybrew/bin/brew"
+ OHOS_APP = HOME / ".harmonybrew/bin/ohos-app"
++BREW_SERVICES = HOME / ".harmonybrew/bin/brew-services"
+ # Deploying these HAPs would replace the app or the service host that is
+ # running this bridge, so they stay a terminal-only `ohos-app install`.
+ SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
+@@ -255,6 +256,11 @@
+         if self.command == "GET" and self.path == "/ready":
+             self.reply(200, {"ready": True, "harbor": self.server.harbor})
+             return
++        if self.command == "GET" and self.path == "/services":
++            result = subprocess.run([BREW_SERVICES, "list", "--json"], env=brew_environment(), cwd=HOME,
++                                    text=True, capture_output=True, check=True, timeout=4)
++            self.reply(200, json.loads(result.stdout))
++            return
+         if self.command == "POST" and self.path == "/jobs":
+             length = int(self.headers.get("Content-Length", "0"))
+             if not 0 < length <= 64 * 1024:
+@@ -282,7 +288,7 @@
+             self.reply(400, {"error": str(error)})
+         except (BrokenPipeError, ConnectionResetError, TimeoutError):
+             return
+-        except (OSError, subprocess.TimeoutExpired):
++        except (OSError, subprocess.SubprocessError):
+             self.reply(500, {"error": "Could not run or stop Harmonybrew on the host"})
+
+     do_GET = do_POST = do_DELETE = dispatch
+@@ -292,9 +298,7 @@
+
+
+ def pairing_file():
+-    config = Path(os.environ.get("XDG_CONFIG_HOME") or os.environ.get("HOMEBREW_XDG_CONFIG_HOME")
+-                  or HOME / ".config")
+-    path = config / "brewo-host" / "token"
++    path = HOME / ".config" / "brewo-host" / "token"
+     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+     try:
+         with path.open("x") as stream:
+--- a/entry/src/main/module.json5
++++ b/entry/src/main/module.json5
+@@ -12,10 +12,9 @@
+     "installationFree": false,
+     "pages": "$profile:main_pages",
+     "requestPermissions": [
+-      { "name": "ohos.permission.INTERNET" },
+-      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+-      { "name": "ohos.permission.READ_WRITE_USER_FILE" },
+-      { "name": "ohos.permission.KEEP_BACKGROUND_RUNNING" }
++      {
++        "name": "ohos.permission.INTERNET"
++      }
+     ],
+     "abilities": [
+       {
+@@ -26,7 +25,6 @@
+         "label": "$string:EntryAbility_label",
+         "startWindowIcon": "$media:startIcon",
+         "startWindowBackground": "$color:start_window_background",
+-        "backgroundModes": ["taskKeeping"],
+         "exported": true,
+         "skills": [
+           {
+--- a/entry/src/main/ets/components/OtherPages.ets
++++ b/entry/src/main/ets/components/OtherPages.ets
+@@ -1,7 +1,7 @@
+ // 其余页面：Services / Doctor / Configuration
+ import { C, L, F } from '../theme/Tokens';
+ import { DoctorResult, DoctorFinding, ConfigItem } from '../data/BrewRunner';
+-import { HarborService } from '../data/HarborIpc';
++import { BrewService } from '../data/BrewHost';
+ import { copyText } from './Shell';
+ import { Appearance } from '../theme/Appearance';
+ import { CommandCard, DetailLine, Segments } from './PageChrome';
+@@ -10,6 +10,7 @@
+   if (status === 'started') return '运行中';
+   if (status === 'disabled') return '已禁用';
+   if (status === 'error') return '异常';
++  if (status === 'not-found') return '服务定义丢失';
+   if (status === 'stopped') return '已停止';
+   return '未启动';
+ }
+@@ -16,9 +17,10 @@
+
+-// ============ Services 页（由 Harbor HAP 托管，经回环 IPC 读真实状态）============
++// ============ Services 页 ============
+ @Component
+ export struct ServicesPage {
+-  @Prop services: HarborService[] = [];
++  @Prop services: BrewService[] = [];
+   @Prop loaded: boolean = false;
++  @Prop error: string = '';
+   @Prop widthAvailable: number = 0;
+   onRefresh: () => void = () => {};
+   @State selected: string = '';
+@@ -25,9 +27,9 @@
+   @State filter: string = '全部';
+   @State showDetails: boolean = false;
+
+-  private visibleServices(): HarborService[] {
++  private visibleServices(): BrewService[] {
+     if (this.filter === '全部') return this.services;
+-    return this.services.filter((service: HarborService) => this.filter === '运行中' ?
++    return this.services.filter((service: BrewService) => this.filter === '运行中' ?
+       service.status === 'started' : service.status !== 'started');
+   }
+
+@@ -34,6 +36,6 @@
+-  private active(): HarborService | undefined {
++  private active(): BrewService | undefined {
+     const services = this.visibleServices();
+-    return services.find((item: HarborService) => item.name === this.selected) ?? services[0];
++    return services.find((item: BrewService) => item.name === this.selected) ?? services[0];
+   }
+
+   @Builder
+@@ -40,9 +42,10 @@
+   ServiceList() {
+     Column({ space: L.md }) {
+-      CommandCard({ command: 'harbor list' })
++      CommandCard({ command: 'brew-services list' })
+       Segments({ labels: ['全部', '运行中', '已停止'], selected: this.filter })
+-      if (!this.loaded || this.visibleServices().length === 0) {
+-        Text(!this.loaded ? '正在连接 Harbor…' : this.services.length === 0 ? '没有可显示的服务' : '此筛选下没有服务')
++      if (!this.loaded || this.error || this.visibleServices().length === 0) {
++        Text(!this.loaded ? '正在查询服务…' :
++          this.error || (this.services.length === 0 ? '没有可显示的服务' : '此筛选下没有服务'))
+           .fontSize(F.body).fontColor(C.textSecondary).padding({ top: L.md })
+       }
+       List() {
+@@ -49,4 +52,4 @@
+-        ForEach(this.visibleServices(), (service: HarborService) => {
++        ForEach(this.visibleServices(), (service: BrewService) => {
+           ListItem() {
+             Row({ space: L.sm }) {
+               Column({ space: 4 }) {
+@@ -62,7 +65,7 @@
+             .backgroundColor(this.active()?.name === service.name ? C.selectionFill : Color.Transparent)
+             .focusable(true).onClick(() => { this.selected = service.name; this.showDetails = true; })
+           }
+-        }, (service: HarborService) => service.name)
++        }, (service: BrewService) => service.name)
+       }.width('100%').layoutWeight(1).divider({ strokeWidth: 1, color: C.borderSeparator })
+     }.width('100%').height('100%').padding(L.lg).alignItems(HorizontalAlign.Start)
+   }
+@@ -88,15 +91,8 @@
+           Column({ space: L.xs }) {
+             Text('详情').fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+             DetailLine({ label: '进程 ID（PID）', value: this.active()!.pid > 0 ? String(this.active()!.pid) : '—' })
+-            DetailLine({ label: '支持定时运行', value: this.active()!.timed ? '是' : '否' })
+-            DetailLine({ label: '管理方式', value: 'Harbor' })
++            DetailLine({ label: '管理方式', value: 'brew-services' })
+           }.width('100%').alignItems(HorizontalAlign.Start)
+-          Divider().color(C.borderSeparator)
+-          Column({ space: L.xs }) {
+-            Text('文件').fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+-            DetailLine({ label: '服务定义', value: this.active()!.unit })
+-            DetailLine({ label: '输出日志', value: this.active()!.log })
+-          }.width('100%').alignItems(HorizontalAlign.Start)
+         } else {
+           Text('选择一个服务以查看详情').fontSize(F.body).fontColor(C.textSecondary)
+         }
+@@ -110,8 +106,8 @@
+         Row() {
+           Column() {
+             Text('服务').fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+-            Text(this.loaded ? this.services.filter((s: HarborService) => s.status === 'started').length + ' 个服务正在运行' :
+-              '查看由 Harbor 托管的服务').fontSize(F.caption).fontColor(C.textSecondary)
++            Text(this.loaded ? this.services.filter((s: BrewService) => s.status === 'started').length + ' 个服务正在运行' :
++              '查看由 brew-services 管理的服务').fontSize(F.caption).fontColor(C.textSecondary)
+           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+           Button('刷新', { type: ButtonType.Normal }).fontSize(F.callout).fontColor(C.textLink)
+             .backgroundColor(C.surfaceRecessed).borderRadius(L.radiusSm).height(30)
+--- a/entry/src/main/ets/pages/Index.ets
++++ b/entry/src/main/ets/pages/Index.ets
+@@ -10,9 +10,8 @@
+   LivePkg, DoctorResult, ConfigItem, InstalledCask,
+ } from '../data/BrewRunner';
+ import { CataloguePackage } from '../data/BrewCatalogue';
+-import { BrewJobStatus, cancelJob, startJob, waitForBrewHost, waitForJob } from '../data/BrewHost';
++import { BrewJobStatus, BrewService, cancelJob, queryServices, startJob, waitForBrewHost, waitForJob } from '../data/BrewHost';
+ import hilog from '@ohos.hilog';
+-import { queryServices, HarborService } from '../data/HarborIpc';
+
+ @Entry
+ @Component
+@@ -31,8 +30,9 @@
+   @State config: ConfigItem[] = [];
+   @State configLoaded: boolean = false;
+   @State consoleText: string = '$ brew …\n→ 正在读取实时数据…';
+-  @State harborServices: HarborService[] = [];
+-  @State harborLoaded: boolean = false;
++  @State services: BrewService[] = [];
++  @State servicesLoaded: boolean = false;
++  @State servicesError: string = '';
+   @State desktopApps: DesktopApp[] = [];
+   @State desktopPending: number = 0;
+   @State desktopLoaded: boolean = false;
+@@ -101,13 +101,14 @@
+     });
+   }
+
+-  private loadHarborServices(): void {
+-    this.harborLoaded = false;
+-    queryServices().then((svcs: HarborService[]) => {
+-      this.harborServices = svcs;
+-      this.harborLoaded = true;
+-      hilog.info(0, 'BrewoLive', 'harbor services: %{public}d', svcs.length);
+-    });
++  private loadServices(): void {
++    this.servicesLoaded = false;
++    this.servicesError = '';
++    queryServices().then((services: BrewService[]) => {
++      this.services = services;
++    }).catch((error: Error) => {
++      this.servicesError = error.message;
++    }).finally(() => { this.servicesLoaded = true; });
+   }
+
+   aboutToAppear(): void {
+@@ -114,5 +115,5 @@
+-    this.loadHarborServices();
+-    waitForBrewHost().then(() => { this.reloadBrew(); }).catch(() => { this.reloadBrew(); });
++    waitForBrewHost().then(() => { this.reloadBrew(); this.loadServices(); })
++      .catch(() => { this.reloadBrew(); this.loadServices(); });
+   }
+
+   private reloadBrew(): void {
+@@ -309,10 +310,11 @@
+                 onInstall: (pkg: CataloguePackage) => this.installDiscovered(pkg) })
+             } else if (this.current === Page.Services) {
+               ServicesPage({
+-                services: this.harborServices,
+-                loaded: this.harborLoaded,
++                services: this.services,
++                loaded: this.servicesLoaded,
++                error: this.servicesError,
+                 widthAvailable: this.workspaceWidth,
+-                onRefresh: () => { this.loadHarborServices(); },
++                onRefresh: () => { this.loadServices(); },
+               })
+             } else if (this.current === Page.Doctor) {
+               DoctorPage({ result: this.doctor, loaded: this.doctorLoaded, valid: this.doctorValid,
+--- a/entry/src/main/ets/data/BrewHost.ets
++++ b/entry/src/main/ets/data/BrewHost.ets
+@@ -2,13 +2,23 @@
+ import fileIo from '@ohos.file.fs';
+
+ const BASE_URL = 'http://127.0.0.1:19877';
+-const UNAVAILABLE = '无法连接 Brewo 执行端。请确认 Harbor 及其 brewo-app 服务已启动，然后刷新。';
+-let tokenPath = '';
++const UNAVAILABLE = '无法连接 Brewo 执行端。请在终端运行 brewo-host-up，然后刷新。';
++let tokenPaths: string[] = [];
+
+-export function configureBrewHost(filesDir: string): void {
+-  tokenPath = filesDir + '/brewo-host-token';
++export function configureBrewHost(filesDir: string, resourceDir: string): void {
++  tokenPaths = [`${resourceDir}/resources/app/brewo-host-token`, `${filesDir}/brewo-host-token`];
+ }
+
++function readToken(): string {
++  for (const file of tokenPaths) {
++    try {
++      const token = fileIo.readTextSync(file).trim();
++      if (/^[0-9a-f]{64}$/.test(token)) return token;
++    } catch (error) { /* Try the legacy pairing file. */ }
++  }
++  throw new Error('Brewo 尚未与本机宿主配对。');
++}
++
+ interface StartRequest { arguments: string[]; }
+ interface HostReply { id?: string; error?: string; }
+ export interface BrewJobStatus { exitCode: number | null; output: string; cancelled: boolean; }
+@@ -15,11 +25,7 @@
++export interface BrewService { name: string; pid: number; status: string; }
+
+ async function request(path: string, method: http.RequestMethod, body?: StartRequest): Promise<string> {
+-  let token: string;
+-  try {
+-    token = fileIo.readTextSync(tokenPath).trim();
+-  } catch (error) {
+-    throw new Error('Brewo 尚未与本机宿主配对。');
+-  }
++  const token = readToken();
+   const client = http.createHttp();
+   let result: http.HttpResponse;
+   try {
+@@ -50,6 +56,10 @@
+   return reply.id;
+ }
+
++export async function queryServices(): Promise<BrewService[]> {
++  return JSON.parse(await request('/services', http.RequestMethod.GET)) as BrewService[];
++}
++
+ export async function waitForBrewHost(): Promise<void> {
+   for (let attempt = 0; attempt < 5; attempt++) {
+     try {
+--- a/entry/src/main/ets/data/HarborIpc.ets
++++ /dev/null
+@@ -1,111 +0,0 @@
+-// HarborIpc：通过回环 TCP 连接 Harbor HAP 的 IPC，拿真实服务状态。
+-// 协议：AUTH <token> STATUS\n -> OK [{"name","pid","status"}]\n
+-import socket from '@ohos.net.socket';
+-import fileIo from '@ohos.file.fs';
+-import hilog from '@ohos.hilog';
+-import { BusinessError } from '@ohos.base';
+-
+-const TAG = 'BrewoHarborIpc';
+-const HOST = '127.0.0.1';
+-const PORT = 19876;
+-const TOKEN_FILE = '/storage/Users/currentUser/.config/harbor/ipc.conf';
+-const APPS_FILE = '/storage/Users/currentUser/.config/harbor/apps.json';
+-
+-export interface HarborService {
+-  name: string;
+-  pid: number;
+-  status: string;   // started | stopped | none | disabled
+-  unit: string;
+-  log: string;
+-  timed: boolean;
+-}
+-
+-function readToken(): string {
+-  try {
+-    if (fileIo.accessSync(TOKEN_FILE)) {
+-      for (const line of fileIo.readTextSync(TOKEN_FILE).split('\n')) {
+-        if (line.startsWith('token=')) return line.substring(6).trim();
+-      }
+-    }
+-  } catch (e) { /* ignore */ }
+-  return '';
+-}
+-
+-interface SvcRaw { name?: string; pid?: number; status?: string; }
+-interface HarborApp { name?: string; unit?: string; log?: string; timer?: object; }
+-interface HarborConfig { apps?: HarborApp[]; }
+-
+-function readServiceConfig(): HarborApp[] {
+-  try { return (JSON.parse(fileIo.readTextSync(APPS_FILE)) as HarborConfig).apps ?? []; }
+-  catch (error) { return []; }
+-}
+-
+-function logPath(app: HarborApp | undefined): string {
+-  if (!app?.unit) return app?.log ?? '';
+-  try {
+-    const match = /^\s*Standard(?:Output|Error)\s*=\s*append:(.+)$/m.exec(fileIo.readTextSync(app.unit));
+-    return match?.[1]?.trim() ?? app.log ?? '';
+-  } catch (error) { return app.log ?? ''; }
+-}
+-
+-// 查询 Harbor 服务列表；失败返回空数组（Harbor 未启动/未授权时优雅降级）
+-export async function queryServices(): Promise<HarborService[]> {
+-  const token = readToken();
+-  if (token.length === 0) {
+-    hilog.warn(0x0000, TAG, 'no harbor token');
+-    return [];
+-  }
+-  return new Promise<HarborService[]>((resolve) => {
+-    const tcp = socket.constructTCPSocketInstance();
+-    let settled = false;
+-    const finish = (r: HarborService[]): void => {
+-      if (settled) return;
+-      settled = true;
+-      try { tcp.close(); } catch (e) {}
+-      resolve(r);
+-    };
+-    tcp.on('message', (info: socket.SocketMessageInfo) => {
+-      const bytes = new Uint8Array(info.message);
+-      let text = '';
+-      for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+-      const nl = text.indexOf('\n');
+-      const line = (nl >= 0 ? text.substring(0, nl) : text).trim();
+-      hilog.info(0x0000, TAG, 'reply: %{public}s', line.substring(0, 80));
+-      if (!line.startsWith('OK ')) { finish([]); return; }
+-      const json = line.substring(3);
+-      try {
+-        const arr = JSON.parse(json) as SvcRaw[];
+-        const out: HarborService[] = [];
+-        const config = readServiceConfig();
+-        for (const s of arr) {
+-          const app = config.find((item: HarborApp) => item.name === s.name);
+-          out.push({ name: s.name ?? '', pid: Number(s.pid ?? 0), status: s.status ?? 'none',
+-            unit: app?.unit ?? '', log: logPath(app), timed: app?.timer !== undefined });
+-        }
+-        finish(out);
+-      } catch (e) {
+-        hilog.error(0x0000, TAG, 'parse failed');
+-        finish([]);
+-      }
+-    });
+-    tcp.on('error', (e: BusinessError) => {
+-      hilog.warn(0x0000, TAG, 'socket error: %{public}s', JSON.stringify(e));
+-      finish([]);
+-    });
+-    const addr: socket.NetAddress = { address: HOST, port: PORT };
+-    tcp.connect({ address: addr } as socket.TCPConnectOptions).then(() => {
+-      const cmd = 'AUTH ' + token + ' STATUS\n';
+-      const buf = new Uint8Array(cmd.length);
+-      for (let i = 0; i < cmd.length; i++) buf[i] = cmd.charCodeAt(i);
+-      tcp.send({ data: buf.buffer } as socket.TCPSendOptions).catch((e: BusinessError) => {
+-        hilog.warn(0x0000, TAG, 'send failed');
+-        finish([]);
+-      });
+-    }).catch((e: BusinessError) => {
+-      hilog.warn(0x0000, TAG, 'connect failed (Harbor not running?)');
+-      finish([]);
+-    });
+-    // 10 秒超时
+-    setTimeout(() => { finish([]); }, 10000);
+-  });
+-}
+--- a/entry/src/main/ets/entryability/EntryAbility.ets
++++ b/entry/src/main/ets/entryability/EntryAbility.ets
+@@ -1,7 +1,6 @@
+ import UIAbility from '@ohos.app.ability.UIAbility';
+ import window from '@ohos.window';
+ import hilog from '@ohos.hilog';
+-import http from '@ohos.net.http';
+ import { BusinessError } from '@ohos.base';
+ import { APPEARANCE_STORAGE, Appearance, applyAppearance, loadAppearance } from '../theme/Appearance';
+ import { configureBrewHost } from '../data/BrewHost';
+@@ -8,11 +7,5 @@
+-import brewoBridge from 'libbrewo_bridge.so';
+
+ const TAG = 'Brewo';
+-const HOST = '/storage/Users/currentUser/.harmonybrew/bin/brewo-host';
+-const HOST_HOME = '/storage/Users/currentUser';
+-const HOST_PATH = '/storage/Users/currentUser/.harmonybrew/bin:/usr/bin:/bin:/vendor/bin';
+-const HOST_LOG = '/data/storage/el2/base/cache/brewo-host.log';
+-const HOST_PID = '/data/storage/el2/base/cache/brewo-host.pid';
+
+ export default class EntryAbility extends UIAbility {
+   private appearance: Appearance = Appearance.System;
+@@ -19,56 +12,6 @@
+
+-  private startHost(): void {
+-    const env: Record<string, string> = {
+-      'HOME': HOST_HOME,
+-      'USER': 'currentUser',
+-      'PATH': HOST_PATH,
+-      'TMPDIR': '/data/storage/el2/base/cache',
+-      'XDG_CONFIG_HOME': '/data/storage/el2/base/cache',
+-      'BREWO_HAP_FILES_DIR': this.context.filesDir
+-    };
+-    const envJson: string = JSON.stringify(env) as string;
+-    try {
+-      // Pair first: sends the host token into this HAP's private files dir.
+-      brewoBridge.spawn(HOST, '["--pair"]', HOST_LOG, '', envJson);
+-      // Then start the loopback host bridge; pidfile prevents duplicates.
+-      brewoBridge.spawn(HOST, '[]', HOST_LOG, HOST_PID, envJson);
+-    } catch (error) {
+-      hilog.error(0x0000, TAG, 'Could not start Brewo host bridge');
+-    }
+-  }
+-
+-  // A host bridge started from the terminal runs as the terminal user and can
+-  // reach hdc; the one spawned below runs as the app uid and cannot. Reuse an
+-  // already running bridge so its pairing token is not overwritten by --pair.
+-  private async hostAlive(): Promise<boolean> {
+-    return new Promise<boolean>((resolve: (value: boolean) => void) => {
+-      const client = http.createHttp();
+-      client.request('http://127.0.0.1:19877/ready', {
+-        method: http.RequestMethod.GET,
+-        connectTimeout: 600,
+-        readTimeout: 600,
+-        usingProxy: false
+-      }).then((response: http.HttpResponse) => {
+-        client.destroy();
+-        resolve(response.responseCode > 0); // 401 still means the bridge is up
+-      }).catch(() => {
+-        client.destroy();
+-        resolve(false);
+-      });
+-    });
+-  }
+-
+-  private async ensureHost(): Promise<void> {
+-    if (await this.hostAlive()) {
+-      hilog.info(0x0000, TAG, 'Reusing the running Brewo host bridge');
+-      return;
+-    }
+-    this.startHost();
+-  }
+-
+   onCreate(): void {
+-    configureBrewHost(this.context.filesDir);
+-    void this.ensureHost();
++    configureBrewHost(this.context.filesDir, this.context.resourceDir);
+     try {
+       this.appearance = loadAppearance(this.context);
+     } catch (error) {
