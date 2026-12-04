@@ -8,9 +8,8 @@ class BrewServices < Formula
   revision 1
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r3"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ab171833458402be1b818ebead4fa8f7e5771ab220fec9ecd45d41301548d33a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bee938211fd296297a75bbd912bd2cb12ea31349caf84056266a43973feb9316"
   end
 
   # The manager is a tap-owned script shipped inline in this single-file
