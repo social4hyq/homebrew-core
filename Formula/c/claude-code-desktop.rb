@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.19841.1"
   sha256 "de34b3e8dd742813d353bf847ff6eee150e479f7f08c12f8f69917c909c5521b"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -12,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.19841.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "81c1314b0713632e58dcac7bee33b454a62171356c0f3803a2ab1fda20fa3b22"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.19841.1-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "af4a65319c5c7a66c210beb8e620ef6975309cb5cc439fca2b9d766ccff8722d"
   end
 
   depends_on "gnu-tar" => :build

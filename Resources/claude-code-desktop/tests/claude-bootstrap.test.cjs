@@ -37,7 +37,11 @@ function runLaunch(api = 'spawn', {
   app.setPath = () => {};
   app.setAppPath = () => {};
   app.setVersion = () => {};
+  app.getName = () => 'claude-ohos-shell';
   app.whenReady = () => Promise.resolve();
+  class Tray extends EventEmitter {
+    setToolTip(text) { this.tooltip = text; }
+  }
 
   function baseSpawn(command, ...args) {
     if (args[0]?.[0] === '--version') {
@@ -57,7 +61,7 @@ function runLaunch(api = 'spawn', {
     return index === 0 ? child : secondChild;
   }
   const childProcess = { spawn: baseSpawn, execFile: baseSpawn, fork: baseSpawn };
-  const electron = { app, dialog: { showMessageBox: async options => { warnings.push(options); return { response: 0 }; } } };
+  const electron = { app, Tray, dialog: { showMessageBox: async options => { warnings.push(options); return { response: 0 }; } } };
   const fakeFs = new Proxy(fs, { get(target, property) {
     if (property === 'accessSync') return (targetPath, mode) => {
       if (denyWorkspace && targetPath === workspace && (mode === fs.constants.R_OK || mode === fs.constants.W_OK)) {
@@ -121,8 +125,24 @@ function runLaunch(api = 'spawn', {
     setTimeout,
     clearTimeout,
   }, { filename: 'claude-bootstrap.cjs' });
-  return { userData, workspace, warnings, diagnostics, calls, configCalls, processStub, app, child, secondChild };
+  return { userData, workspace, warnings, diagnostics, calls, configCalls, processStub, app, Tray, child, secondChild };
 }
+
+test('labels the main tray and routes its click to Claude activation once', () => {
+  const { app, Tray } = runLaunch();
+  const mainTray = new Tray();
+  const artifactTray = new Tray();
+  const activations = [];
+  app.on('activate', (_event, hasVisibleWindows) => activations.push(hasVisibleWindows));
+  mainTray.setToolTip(app.getName());
+  mainTray.setToolTip(app.getName());
+  artifactTray.setToolTip('Artifact');
+  artifactTray.emit('click');
+  mainTray.emit('click');
+  assert.equal(mainTray.tooltip, 'Claude Code');
+  assert.equal(artifactTray.tooltip, 'Artifact');
+  assert.deepEqual(activations, [false]);
+});
 
 for (const api of ['spawn', 'execFile', 'fork']) {
   test(`injects host Homebrew environment into child_process.${api} without prompting for a token`, () => {
