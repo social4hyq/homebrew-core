@@ -4,6 +4,7 @@ class BrewoDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "AGPL-3.0-only"
+  revision 1
 
   livecheck do
     url :stable
@@ -18,10 +19,10 @@ class BrewoDesktop < Formula
 
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "ohos-sdk" => :build
   depends_on "unzip" => :build
-  depends_on "zip" => :build
-  depends_on "harbor-desktop"
+  depends_on "brew-services"
+  depends_on "ohos-app"
+  depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -30,7 +31,15 @@ class BrewoDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  patch do
+    file "Patches/brewo-desktop/ohos/brew-services.patch"
+  end
+
+  RESOURCE_FILES = %w[Resources/brewo-desktop/personalize/prepare.cjs].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -64,40 +73,22 @@ class BrewoDesktop < Formula
     system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
            "--mode", "module", "-p", "product=default", "--no-daemon"
 
-    # Compile the native NAPI bridge with the OHOS clang and inject into the HAP.
-    llvm = formula_opt_prefix("ohos-sdk")/"native/llvm/bin"
-    sysroot = formula_opt_prefix("ohos-sdk")/"native/sysroot"
-    (buildpath/"entry/src/main/cpp/libs/arm64-v8a").mkpath
-    system llvm/"clang", "--target=aarch64-unknown-linux-ohos", "--sysroot=#{sysroot}",
-           "-fPIC", "-shared", "-O2",
-           "-I#{sysroot}/usr/include/napi", "-I#{sysroot}/usr/include",
-           "entry/src/main/cpp/brewo_bridge.c",
-           "-L#{sysroot}/usr/lib/aarch64-linux-ohos", "-lace_napi.z", "-Wl,-z,global",
-           "-o", "entry/src/main/cpp/libs/arm64-v8a/libbrewo_bridge.so"
-
     hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
-    stage = Pathname("so-stage")
-    (stage/"libs/arm64-v8a").mkpath
-    cp "entry/src/main/cpp/libs/arm64-v8a/libbrewo_bridge.so", stage/"libs/arm64-v8a/"
-    Dir.chdir(stage) { system "zip", "-q", "-r", hap.to_s, "libs" }
-    hap_entries = Utils.safe_popen_read("unzip", "-l", hap.to_s)
-    odie "native bridge missing from HAP" unless hap_entries.include?("libbrewo_bridge.so")
 
     libexec.install hap => "brewo-desktop-unsigned.hap"
     libexec.install "scripts/brewo-host.py"
-    bin.install "scripts/brewo-host-up"
     (bin/"brewo-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
                                         [opt_libexec/"brewo-host.py"], {}
+    (bin/"brewo-host-up").write <<~SH
+      #!/bin/sh
+      set -eu
+      exec "#{formula_opt_bin("brew-services")}/brew-services" start brewo-desktop
+    SH
+    chmod 0755, bin/"brewo-host-up"
 
-    # Assert the HAP declares the permissions Brewo needs.
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"brewo-desktop-unsigned.hap", "module.json"),
     )
-    requested = module_json.fetch("module").fetch("requestPermissions").map { |p| p["name"] }
-    %w[ohos.permission.INTERNET ohos.permission.CUSTOM_SANDBOX
-       ohos.permission.READ_WRITE_USER_FILE].each do |perm|
-      odie "missing permission in HAP: #{perm}" unless requested.include?(perm)
-    end
 
     # The HAP is delivered through app.json; deployment is an explicit
     # `ohos-app install brewo-desktop`. The host bridge ships separately.
@@ -110,9 +101,9 @@ class BrewoDesktop < Formula
       odie "brewo-desktop: HAP versionName does not match formula"
     end
     descriptor = {
-      "schema_version" => 1,
-      "id"             => "social4hyq/core/brewo-desktop",
-      "artifact"       => {
+      "schema_version"  => 1,
+      "id"              => "social4hyq/core/brewo-desktop",
+      "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/brewo-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -122,13 +113,33 @@ class BrewoDesktop < Formula
         "version_name" => app_manifest.fetch("versionName"),
         "version_code" => app_manifest.fetch("versionCode"),
       },
-      "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
-      "variants"       => {
+      "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
+      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "variants"        => {
         "default"     => "basic",
         "definitions" => { "basic" => {} },
       },
     }
+    (pkgshare/"ohos/personalize").mkpath
+    cp tap_root/RESOURCE_FILES.first, pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+  end
+
+  service do
+    run [opt_bin/"brewo-host"]
+    environment_variables TMPDIR: "/data/storage/el2/base/cache"
+    log_path var/"log/brewo-host.log"
+    error_log_path var/"log/brewo-host.log"
+  end
+
+  def caveats
+    <<~EOS
+      Install and pair Brewo with its local host process:
+
+        ohos-app install brewo-desktop
+        #{opt_bin}/brewo-host-up
+        ohos-app start brewo-desktop
+    EOS
   end
 
   test do
@@ -136,8 +147,8 @@ class BrewoDesktop < Formula
     refute_path_exists bin/"brewo-app"
 
     # brewo-host is the delivered host bridge, not the removed installer CLI.
-    assert_match "--register-harbor", shell_output("#{bin}/brewo-host --help")
-    assert_path_exists bin/"brewo-host-up"
+    assert_match "--pair", shell_output("#{bin}/brewo-host --help")
+    assert_match "start brewo-desktop", (bin/"brewo-host-up").read
 
     # Descriptor schema, id and digest must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -147,9 +158,12 @@ class BrewoDesktop < Formula
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.brewo", descriptor.dig("artifact", "bundle_id")
     assert_equal "basic", descriptor.dig("variants", "default")
+    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     assert_path_exists hap
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    assert_equal ["ohos.permission.INTERNET"],
+                 module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
     assert_equal "com.social4hyq.brewo", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
