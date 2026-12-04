@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { app, BrowserWindow } = require('electron');
 const path = require('node:path');
 const { createBackendController } = require('./backend.cjs');
+const { attachWindowTray } = require('./window-tray.cjs');
 
 let backendController;
 
@@ -39,6 +40,7 @@ app.whenReady().then(() => {
   if (hostConfig) backendController = createBackendController(hostConfig);
 
   window.setWindowButtonVisibility(true);
+  attachWindowTray(window, 'T3 Code');
   window.webContents.once('did-finish-load', async () => {
     if (!backendController) return;
     let phase = 'pair-or-start';

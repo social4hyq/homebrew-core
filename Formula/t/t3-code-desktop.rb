@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "4a4de056c9f9dd4424a5cf6e7914e62ae76c5dbfa0cbeef117f6ea5a185a0b95"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class T3CodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.13-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5d3ca76e8bea514e56f18b449de5655a7df1c80d14a11d5526d3522dd16c44cb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.13-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c4067ffd5207823f96b9cb837562bda17081c6abd792aa74a8e5f9a4aa5366d9"
   end
 
   depends_on "gnu-tar" => :build
@@ -28,6 +28,9 @@ class T3CodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/window-tray.cjs
+    Resources/_shared/hap-app/window-tray.test.cjs
     Resources/t3-code-desktop/app/backend.cjs
     Resources/t3-code-desktop/app/main.cjs
     Resources/t3-code-desktop/app/package.json
@@ -60,6 +63,7 @@ class T3CodeDesktop < Formula
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
@@ -72,6 +76,7 @@ class T3CodeDesktop < Formula
     rm package_file
     package_file.write JSON.generate(package.merge("version" => version.to_s))
     cp buildpath/"apps/web/public/icon-512x512.png", app/"app-icon.png"
+    cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.t3codedesktop"'
@@ -192,7 +197,8 @@ class T3CodeDesktop < Formula
 
         ohos-app install social4hyq/core/t3-code-desktop --signing-profile <profile>
 
-      A server started by the app is stopped when its window closes.
+      Closing the window keeps T3 Code in the system tray. Quitting stops
+      the local server if it was started by the app.
     EOS
   end
 
@@ -226,6 +232,7 @@ class T3CodeDesktop < Formula
       resources/resfile/resources/app/pairing.cjs
       resources/resfile/resources/app/waiting.html
       resources/resfile/resources/app/app-icon.png
+      resources/resfile/resources/app/window-tray.cjs
     ].each { |entry| assert_match entry, listing }
     module_data = module_json.fetch("module")
     permissions = module_data.fetch("requestPermissions").map do |permission|
@@ -235,6 +242,9 @@ class T3CodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/main.cjs"
+    system "unzip", "-q", hap, "resources/resfile/resources/app/window-tray.cjs"
+    system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
+           testpath/"resources/resfile/resources/app/window-tray.cjs"
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/backend.cjs"
     %w[backend pairing personalize].each do |test_file|
       system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
