@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const tar = require('tar-stream');
-const { importPackage, installedPayload } = require('../import.cjs');
+const { importPackage, installedPayload, prepareRendererArchive } = require('../import.cjs');
 
 async function fixture(version, extra = {}) {
   const pack = tar.pack();
@@ -25,6 +25,7 @@ async function fixture(version, extra = {}) {
   index.copy(header, 16);
   const assets = {
     [prefix + 'app.asar']: Buffer.concat([header, manifest, entry]),
+    [prefix + 'webview.asar']: 'renderer fixture',
     [prefix + 'app.asar.unpacked/example.node']: 'native fixture',
     [prefix + 'icon-chatgpt.png']: 'icon fixture',
     [prefix + 'owl-electron-app.json']: '{}',
@@ -51,6 +52,12 @@ test('imports an allowlisted package, stages its resources, and preserves it on 
   assert.equal(await installedPayload(root, [pin]), null);
   const active = await importPackage(source, root, [pin]);
   assert.deepEqual(await installedPayload(root, [pin]), active);
+  const renderer = path.join(active.directory, 'app/webview.asar');
+  assert.equal(await fs.readFile(renderer, 'utf8'), 'renderer fixture');
+  await fs.rename(renderer, path.join(active.directory, 'webview.asar'));
+  prepareRendererArchive(active.directory);
+  prepareRendererArchive(active.directory);
+  assert.equal(await fs.readFile(renderer, 'utf8'), 'renderer fixture');
   assert.equal(await fs.readFile(path.join(active.directory, 'app/vendor.asar.unpacked/example.node'), 'utf8'), 'native fixture');
   assert.equal(await fs.readFile(path.join(active.directory, 'owl-shell-runtime.json'), 'utf8'), '{}');
   await assert.rejects(fs.stat(path.join(active.directory, 'usr/bin/unrelated')), { code: 'ENOENT' });

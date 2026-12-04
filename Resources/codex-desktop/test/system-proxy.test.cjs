@@ -8,7 +8,7 @@ const { runInNewContext } = require('node:vm');
 const moduleUnderTest = { exports: {} };
 runInNewContext(fs.readFileSync(require.resolve('../desktop.cjs'), 'utf8'), {
   module: moduleUnderTest, URL,
-  require: name => name === 'electron' || name === 'original-fs' ? {} : require(name),
+  require: name => ['electron', 'original-fs', './import.cjs'].includes(name) ? {} : require(name),
 });
 const { proxyEnvironment } = moduleUnderTest.exports;
 
