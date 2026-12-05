@@ -93,6 +93,31 @@ if [ "$FORMULA" = "dotnet" ]; then
   KEEP_TMP="--keep-tmp"
 fi
 
+# Core bottle regression (2026-12-05): libgit2 1.9.7_2 was poured from a bottle
+# built against libllhttp.so.9.4, while the refreshed core index installs
+# llhttp 9.5.0. libgit2's RUNPATH is opt/llhttp/lib, which then has no 9.4
+# SONAME, so every binary that links libgit2 dies before main:
+#   Error loading shared library libllhttp.so.9.4
+#   Error relocating .../libgit2.so.1.9.7: llhttp_init: symbol not found
+# For cargo this surfaces in cmake's Rust probe as "Rust target
+# 'aarch64-unknown-linux-ohos' is not installed or usable" (snow-shot-desktop
+# run 47583445039). llhttp 9.5 exports the symbols the 9.4 bottle needs; alias
+# the missing SONAME next to the installed library. Once core rebuilds libgit2
+# the alias is simply never used; it is skipped when 9.4 already exists.
+if ! cexec "brew list --versions llhttp >/dev/null 2>&1"; then
+  cbrew "install llhttp" >/dev/null 2>&1 || true
+fi
+if cexec "brew list --versions llhttp >/dev/null 2>&1"; then
+  llhttp_lib=$(cexec "brew --prefix llhttp")/lib
+  if ! cexec "test -e $llhttp_lib/libllhttp.so.9.4"; then
+    llhttp_real=$(cexec "ls $llhttp_lib/libllhttp.so.9.*.* 2>/dev/null | tail -1")
+    if [ -n "$llhttp_real" ]; then
+      cexec "ln -s $llhttp_real $llhttp_lib/libllhttp.so.9.4"
+      echo "::warning::aliased libllhttp.so.9.4 to $llhttp_real (core libgit2 bottle regression)"
+    fi
+  fi
+fi
+
 # atomgit CDN has transient 404s: retry once after 90s; brew reuses partial work
 for i in 1 2; do
   if cexec "${ENV_PREFIX}${BREW_ENV} brew install --build-bottle --verbose $KEEP_TMP $TAP/$FORMULA" 2>&1 | tee build.log; then
