@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "DeepSeekHarness",
+  "bundle_id": "com.social4hyq.deepseekharness",
+  "base_hap": "libexec/deepseek-harness-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "deepseek-harness-desktop",
+    "path": "share/deepseek-harness-desktop/module-acl.json"
+  },
+  "cli": [
+    {"formula": "node", "path": "bin/node", "name": "node.bin"},
+    {"formula": "bash", "path": "bin/bash", "name": "bash.bin"},
+    {"formula": "ripgrep", "path": "bin/rg", "name": "rg.bin"}
+  ],
+  "libs": [
+    {"formula": "readline", "path": "lib/libreadline.so.8.3", "name": "libreadline.so.8"},
+    {"formula": "readline", "path": "lib/libhistory.so.8.3", "name": "libhistory.so.8"},
+    {"formula": "ncurses", "path": "lib/libncursesw.so.6.6", "name": "libncursesw.so.6"},
+    {"formula": "pcre2", "path": "lib/libpcre2-8.so.0.16.1", "name": "libpcre2-8.so.0"}
+  ],
+  "trees": [
+    {
+      "formula": "deepseek-harness",
+      "path": "libexec",
+      "target": "dsh",
+      "root": "app",
+      "symlinks": "skip",
+      "exclude": [
+        "node_modules/node-pty/prebuilds/*",
+        "node_modules/koffi/build/koffi/openharmony_arm64/v26.13.1_native/Release/CMakeFiles/*",
+        "node_modules/@deepseek-ai/*/src/*",
+        "node_modules/@deepseek-ai/*/tests/*",
+        "node_modules/@deepseek-ai/*/docs/*",
+        "*.d.ts",
+        "*.d.mts",
+        "*.d.cts",
+        "*.map"
+      ]
+    }
+  ],
+  "app_files": [
+    {"source": "embedded/main.cjs", "target": "main.cjs"},
+    {"source": "embedded/waiting.html", "target": "waiting.html"}
+  ]
+}

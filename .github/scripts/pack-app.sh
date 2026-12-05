@@ -57,6 +57,24 @@ fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK/cli" "$WORK/stage" "$WORK/final"
+
+# The weak-sandbox/ACL variant is a module.json overlay produced by the
+# formula (share/<formula>/module-acl.json). Resolve it in the container and
+# let the host packager apply it while staging.
+OVERLAY=$(python3 -c 'import json,sys; o=json.load(open(sys.argv[1])).get("module_overlay"); print(o if isinstance(o, str) else (o or {}).get("path", ""))' "$SPEC")
+OVERLAY_FORMULA=$(python3 -c 'import json,sys; o=json.load(open(sys.argv[1])).get("module_overlay"); print((o or {}).get("formula", "") if isinstance(o, dict) else "")' "$SPEC")
+OVERLAY_HOST=""
+if [ -n "$OVERLAY" ]; then
+  OVERLAY_PREFIX=$(cbrew "--prefix ${OVERLAY_FORMULA:-$FORMULA}")
+  OVERLAY_IN_CONTAINER="$OVERLAY_PREFIX/$OVERLAY"
+  if ! docker exec "$CONTAINER" test -f "$OVERLAY_IN_CONTAINER"; then
+    echo "::error::module overlay not found in container: $OVERLAY_IN_CONTAINER"
+    exit 1
+  fi
+  docker cp "$CONTAINER:$OVERLAY_IN_CONTAINER" "$WORK/module-overlay.json"
+  OVERLAY_HOST="$GITHUB_WORKSPACE/$WORK/module-overlay.json"
+fi
+
 echo "== staging $FORMULA from $HAP_IN_CONTAINER =="
 docker cp "$CONTAINER:$HAP_IN_CONTAINER" "$WORK/base.hap"
 
@@ -82,24 +100,90 @@ while IFS=$'\t' read -r formula path name; do
   printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/cli-map.tsv"
 done < "$WORK/clis.tsv"
 
-python3 - "$SPEC" "$WORK/cli-map.tsv" "$WORK/host-spec.json" <<'PY'
+# Shared libraries are small; resolve and copy them the same way as CLIs.
+mkdir -p "$WORK/lib"
+jq -r '.libs[]? | [.formula // "", .path, .name] | @tsv' "$SPEC" > "$WORK/libs.tsv"
+: > "$WORK/lib-map.tsv"
+while IFS=$'\t' read -r formula path name; do
+  [ -n "$name" ] || continue
+  if [ -n "$formula" ]; then
+    prefix=$(cbrew "--prefix $formula")
+    src="$prefix/$path"
+    if ! docker exec "$CONTAINER" test -f "$src"; then
+      echo "::error::shared library not found in container: $formula -> $src"
+      exit 1
+    fi
+    docker cp "$CONTAINER:$src" "$WORK/lib/$name"
+    host_path="$GITHUB_WORKSPACE/$WORK/lib/$name"
+  else
+    host_path="$GITHUB_WORKSPACE/Resources/$FORMULA/$path"
+    [ -f "$host_path" ] || { echo "::error::shared library not found: $host_path"; exit 1; }
+  fi
+  printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/lib-map.tsv"
+done < "$WORK/libs.tsv"
+
+# Trees can be large (a desktop app may embed a whole CLI runtime), but the
+# packer runs on the runner host, so copy each formula-provided tree out of
+# the container first. Local (formula-less) trees stay relative to the spec.
+tree_index=0
+: > "$WORK/tree-map.tsv"
+while IFS=$'\t' read -r formula path; do
+  [ -n "$path" ] || continue
+  [ -n "$formula" ] || continue
+  prefix=$(cbrew "--prefix $formula")
+  src="$prefix/$path"
+  if ! docker exec "$CONTAINER" test -d "$src"; then
+    echo "::error::tree not found in container: $formula -> $src"
+    exit 1
+  fi
+  dest="$WORK/tree/$tree_index"
+  mkdir -p "$dest"
+  echo "== copying tree $formula:$path =="
+  docker cp "$CONTAINER:$src/." "$dest"
+  printf '%s\t%s\t%s\n' "$formula" "$path" "$GITHUB_WORKSPACE/$dest" >> "$WORK/tree-map.tsv"
+  tree_index=$((tree_index + 1))
+done < <(jq -r '.trees[]? | [.formula // "", .path] | @tsv' "$SPEC")
+
+python3 - "$SPEC" "$WORK/cli-map.tsv" "$WORK/lib-map.tsv" "$WORK/tree-map.tsv" \
+  "$WORK/host-spec.json" "$OVERLAY_HOST" <<'PY'
 import json
 import os
 import sys
 
 spec = json.load(open(sys.argv[1]))
-resolved = {}
-for line in open(sys.argv[2]):
-    formula, path, host_path = line.rstrip("\n").split("\t")
-    resolved[(formula, path)] = host_path
+
+
+def resolved_map(path):
+    table = {}
+    for line in open(path):
+        formula, rel, host_path = line.rstrip("\n").split("\t")
+        table[(formula, rel)] = host_path
+    return table
+
+
+cli_map = resolved_map(sys.argv[2])
+lib_map = resolved_map(sys.argv[3])
+tree_map = resolved_map(sys.argv[4])
 for cli in spec.get("cli", []):
-    key = (cli.get("formula", ""), cli["path"])
-    cli["path"] = resolved[key]
+    cli["path"] = cli_map[(cli.get("formula", ""), cli["path"])]
     cli.pop("formula", None)
+for lib in spec.get("libs", []):
+    lib["path"] = lib_map[(lib.get("formula", ""), lib["path"])]
+    lib.pop("formula", None)
+for tree in spec.get("trees", []):
+    key = (tree.get("formula", ""), tree["path"])
+    if key in tree_map:
+        tree["path"] = tree_map[key]
+        tree.pop("formula", None)
 spec_dir = os.path.dirname(os.path.abspath(sys.argv[1]))
 for item in spec.get("app_files", []):
     item["source"] = os.path.join(spec_dir, item["source"])
-with open(sys.argv[3], "w") as out:
+overlay = sys.argv[6]
+if overlay:
+    spec["module_overlay"] = overlay
+else:
+    spec.pop("module_overlay", None)
+with open(sys.argv[5], "w") as out:
     json.dump(spec, out, indent=1)
 PY
 

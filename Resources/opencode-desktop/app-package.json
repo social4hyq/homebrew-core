@@ -3,6 +3,10 @@
   "id": "OpenCode",
   "bundle_id": "com.social4hyq.opencodedesktop",
   "base_hap": "libexec/opencode-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "opencode-desktop",
+    "path": "share/opencode-desktop/module-acl.json"
+  },
   "cli": [
     {
       "formula": "opencode",
