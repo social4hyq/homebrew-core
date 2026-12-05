@@ -1,11 +1,10 @@
 class CodexDesktop < Formula
   desc "Import and run the ChatGPT desktop app on HarmonyOS PC"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1123.101703_arm64.deb"
-  version "26.1123.101703"
-  sha256 "96eadb1c3b3eb2265849c71dd1b95eaa482103b3940ff8a1250fa8eac8986391"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1201.41126_arm64.deb"
+  version "26.1201.41126"
+  sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +12,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1123.101703-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0132a4be5c8146727a7719e913e6e05657dbd7fcbd4dd99823c7b51fc1988861"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1201.41126-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "39b0abcbe4a352b5060b584abb3fc27425c71d36af3f4c293385e8e8e14beb36"
   end
 
   depends_on "gnu-tar" => :build
