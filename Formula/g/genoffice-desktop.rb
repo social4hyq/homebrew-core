@@ -1,22 +1,15 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.13.886.tar.gz"
-  sha256 "5099683639c438695c119608095349342938263b2191c000e6b989d24f8d3379"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.96.tar.gz"
+  sha256 "05d281c8557bdeeb279bd88888474ceee190ba8a88e1037c88d61ef38070f9d3"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
 
   livecheck do
     url :stable
     strategy :github_latest
-  end
-
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.13.886-r6"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6f11e597a7283f332a2b1a1d57fc7171be365e424771d7b3d6483ed83ee5dcb6"
   end
 
   depends_on "genoffice" => :build

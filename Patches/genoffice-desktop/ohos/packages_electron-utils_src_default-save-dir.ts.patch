@@ -10,15 +10,26 @@ diff --git a/packages/electron-utils/src/default-save-dir.ts b/packages/electron
 index 6dc98c9..7606c34 100644
 --- a/packages/electron-utils/src/default-save-dir.ts
 +++ b/packages/electron-utils/src/default-save-dir.ts
-@@ -77,6 +77,10 @@ export function resolveDefaultSaveDir(configured: string | null, fallbackDir: st
- /** convenience for the Electron mains: settings lookup + fallback in one call */
- export function configuredDefaultSaveDir(app: PathProvider): string {
-   const settingsPath = join(app.getPath('userData'), 'app-settings.json')
--  const fallback = join(app.getPath('documents'), 'GenOffice')
-+  const documents =
-+    (process.platform as string) === 'openharmony'
-+      ? join(app.getPath('userData'), 'Documents')
-+      : app.getPath('documents')
-+  const fallback = join(documents, 'GenOffice')
-   return resolveDefaultSaveDir(readDefaultSaveDirSetting(settingsPath), fallback)
- }
+@@ -84,9 +84,17 @@ export function configuredDefaultSaveDir(app: PathProvider): string {
+   return resolveDefaultSaveDir(readDefaultSaveDirSetting(settingsPath), () => {
+     let base: string
+-    try {
+-      base = app.getPath('documents')
+-    } catch {
+-      base = app.getPath('home')
+-    }
++    if ((process.platform as string) === 'openharmony') {
++      // The device reports the shared /storage/Users/<user>/Documents (owner
++      // another uid, mode drwxrws--x): it is not usable for the app and
++      // resolveDefaultSaveDir throws. Keep the folder on the app's own file
++      // system instead.
++      base = join(app.getPath('userData'), 'Documents')
++    } else {
++      try {
++        base = app.getPath('documents')
++      } catch {
++        base = app.getPath('home')
++      }
++    }
+     return join(base, 'GenOffice')
+   })

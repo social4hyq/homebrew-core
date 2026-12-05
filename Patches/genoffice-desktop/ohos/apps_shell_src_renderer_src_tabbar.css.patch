@@ -6,10 +6,13 @@ diff --git a/apps/shell/src/renderer/src/tabbar.css b/apps/shell/src/renderer/sr
 index eae2da6..e2c3b7b 100644
 --- a/apps/shell/src/renderer/src/tabbar.css
 +++ b/apps/shell/src/renderer/src/tabbar.css
-@@ -55,6 +55,55 @@ body.overlay-title-bar .tab-bar-drag-spacer {
-   width: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+@@ -60,9 +60,58 @@
+   flex-shrink: 0;
+   width: calc(
+     (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) / min(var(--ui-scale), 1)
+   );
  }
- 
+
 +/* OpenHarmony: no title bar and no caption overlay, so the strip paints the
 +   window buttons itself at its right end */
 +.window-controls {
