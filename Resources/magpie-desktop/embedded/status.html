@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magpie</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #11141b; color: #e8eaf0;
+    font: 15px/1.6 system-ui, "HarmonyOS Sans SC", sans-serif;
+  }
+  main { width: min(460px, calc(100vw - 48px)); text-align: center; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+  p { margin: 0; color: #aeb6c6; white-space: pre-wrap; }
+  .dot {
+    width: 34px; height: 34px; margin: 0 auto 22px; border-radius: 50%;
+    border: 3px solid #2a3140; border-top-color: #7aa2ff;
+    animation: spin 0.9s linear infinite;
+  }
+  .failed .dot { animation: none; border-color: #5a2a2a; border-top-color: #ff7a7a; }
+  .hint { margin-top: 18px; font-size: 13px; color: #788396; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<main id="main">
+  <div class="dot"></div>
+  <h1 id="title">正在启动 Magpie…</h1>
+  <p id="message">首次启动需要初始化本地数据，请稍候。</p>
+  <p class="hint" id="hint"></p>
+</main>
+<script>
+  const params = new URLSearchParams(location.hash.slice(1));
+  const mode = params.get('mode') || 'starting';
+  const message = params.get('message') || '';
+  if (mode === 'failed') {
+    document.getElementById('main').classList.add('failed');
+    document.getElementById('title').textContent = 'Magpie 启动失败';
+    document.getElementById('message').textContent =
+      message || '请从托盘菜单选择“重启后端”，或重新启动应用。';
+  }
+</script>
+</html>

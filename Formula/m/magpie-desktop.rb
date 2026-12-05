@@ -11,8 +11,9 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5695-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b9533801574ff276789c3c1342a71c8705ca1d313d8156bbdc49ba1c9af6b09b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5695-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "af84806f0d185c08b8f98fb6609a680a99aa6aa5bbced4230413baed48a03187"
   end
 
   depends_on "gnu-tar" => :build
@@ -36,11 +37,14 @@ class MagpieDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/magpie-desktop/app-package.json
     Resources/magpie-desktop/app/config.json
     Resources/magpie-desktop/app/connect.html
     Resources/magpie-desktop/app/main.cjs
     Resources/magpie-desktop/app/package.json
     Resources/magpie-desktop/app/shared-web.cjs
+    Resources/magpie-desktop/embedded/main.cjs
+    Resources/magpie-desktop/embedded/status.html
     Resources/magpie-desktop/personalize/prepare.cjs
     Resources/magpie-desktop/tests/close-handler.test.cjs
     Resources/magpie-desktop/tests/fake-magpie.cjs
@@ -264,6 +268,10 @@ class MagpieDesktop < Formula
     end
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    system "node", "--check", tap_root/"Resources/magpie-desktop/embedded/main.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/magpie-desktop/app-package.json").read)
+    assert_equal "libexec/magpie-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "magpie.bin", package_spec.fetch("cli").first.fetch("name")
     tests = tap_root/"Resources/magpie-desktop/tests"
     system "node", "--test", tests/"close-handler.test.cjs", tests/"shared-web.test.cjs",
            tests/"shell-start.test.cjs"

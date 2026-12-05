@@ -150,5 +150,7 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
 
 - `opencode-desktop`：已接入（`opencode serve` 内嵌启动，匿名 401 / 认证 200
   已在本机验证）。
+- `magpie-desktop`：已接入（静态 `magpie serve` 内嵌启动，HOME/XDG/TMPDIR 全部
+  指向应用沙箱；不依赖宿主 `magpie` 或 bun）。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。
