@@ -1,7 +1,7 @@
 {
   "name": "codex-desktop",
   "productName": "ChatGPT",
-  "version": "26.1123.101703",
+  "version": "26.1201.41126",
   "private": true,
   "main": "main.cjs",
   "scripts": {
