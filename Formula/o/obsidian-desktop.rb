@@ -25,6 +25,7 @@ class ObsidianDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/obsidian-desktop/README.md
+    Resources/obsidian-desktop/app-package.json
     Resources/obsidian-desktop/app/bootstrap.cjs
     Resources/obsidian-desktop/app/import-preload.cjs
     Resources/obsidian-desktop/app/import-renderer.js
@@ -458,6 +459,11 @@ class ObsidianDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/obsidian-desktop/app-package.json").read)
+    assert_equal "libexec/obsidian-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/obsidian-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "Obsidian",
+  "bundle_id": "com.social4hyq.obsidiandesktop",
+  "base_hap": "libexec/obsidian-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "obsidian-desktop",
+    "path": "share/obsidian-desktop/module-acl.json"
+  }
+}
