@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "Magpie",
+  "bundle_id": "com.social4hyq.magpiedesktop",
+  "base_hap": "libexec/magpie-desktop-unsigned.hap",
+  "cli": [
+    {"formula": "magpie", "path": "libexec/bin/magpie", "name": "magpie.bin"}
+  ],
+  "app_files": [
+    {"source": "embedded/main.cjs", "target": "main.cjs"},
+    {"source": "embedded/status.html", "target": "status.html"}
+  ]
+}
