@@ -11,6 +11,7 @@ import { PermissionPlugin } from "@ohos-rs/ability-plugin-permission";
 import { SystemStatePlugin } from "@ohos-rs/ability-plugin-system-state";
 import { UrlPlugin } from "@ohos-rs/ability-plugin-url";
 import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
+import { AudioPlugin } from "../plugins/AudioPlugin";
 import * as nativeModule from "libopenharmony_ability.so";
 
 export default class EntryAbility extends NativeAbility {
@@ -26,6 +27,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new UrlPlugin()),
     new LazyPlugin(() => new WindowPlugin()),
+    new LazyPlugin(() => new AudioPlugin()),
   ];
 
   /**

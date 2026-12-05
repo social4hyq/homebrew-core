@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.18.tar.gz"
   sha256 "0c442fd54231dee2aca661661b50f4177ca04b55966c572f26cf06c629e9e59d"
   license "Apache-2.0"
-  revision 23
+  revision 24
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -96,6 +96,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/entry/oh-package.json5
     Resources/herdr-app-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/herdr-app-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/AudioPlugin.ets
     Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/Index.d.ts
     Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/oh-package.json5
     Resources/herdr-app-desktop/hap/entry/src/main/module.json5
@@ -176,6 +177,16 @@ class HerdrAppDesktop < Formula
     system ndk/"llvm/bin/clang", "--target=aarch64-linux-ohos", "--sysroot=#{ndk}/sysroot",
            "-shared", "-fPIC", "-o", stubs/"libgcc_s.so", stubs/"empty.c"
     ENV.append "RUSTFLAGS", "-L native=#{stubs}", " "
+
+    # libgit2's bottle asks for libllhttp.so.9.4 while Homebrew ships llhttp 9.5,
+    # and cargo needs libgit2 before it can build anything. Give the loader the
+    # missing soname from the installed llhttp, for this build only.
+    if (llhttp = (HOMEBREW_PREFIX/"opt/llhttp/lib").glob("libllhttp.so.*.0").max)
+      shim = buildpath/"target/ohos-libshim"
+      shim.mkpath
+      (shim/"libllhttp.so.9.4").make_symlink(llhttp) unless (shim/"libllhttp.so.9.4").exist?
+      ENV.prepend_path "LD_LIBRARY_PATH", shim.to_s
+    end
 
     retrying do
       system "cargo", "build", "--lib", "--release", "--locked", "--target", "aarch64-unknown-linux-ohos"
@@ -348,6 +359,11 @@ class HerdrAppDesktop < Formula
     ability_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Resources/herdr-app-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
     assert_match "new PermissionPlugin()", ability_source
+    # Attention sounds cannot spawn a player in the HAP sandbox; ArkTS plays them
+    # through an AVPlayer the Rust side feeds over the ability bridge.
+    assert_match "new LazyPlugin(() => new AudioPlugin())", ability_source
+    assert_path_exists Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/AudioPlugin.ets"
     # The native entry points HERDR_APP_HOME at the host config; the ArkTS side
     # hands it the host home through the sandbox at every start.
     assert_match "publishHostHome", ability_source

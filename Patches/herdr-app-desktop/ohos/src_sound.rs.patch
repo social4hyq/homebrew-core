@@ -1,0 +1,73 @@
+diff --git a/src/sound.rs b/src/sound.rs
+index d4cb9b6..c1baca2 100644
+--- a/src/sound.rs
++++ b/src/sound.rs
+@@ -4,16 +4,16 @@
+ //! (Windows plays them itself).
+ 
+ use std::path::{Path, PathBuf};
+-#[cfg(not(windows))]
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ use std::process::Stdio;
+-#[cfg(not(windows))]
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ use std::time::{Duration, Instant};
+ 
+ const DONE: &[u8] = include_bytes!("../assets/sounds/done.mp3");
+ const BLOCKED: &[u8] = include_bytes!("../assets/sounds/request.mp3");
+ 
+ /// Players that decode MP3, tried in order (never bare `aplay`: it plays MP3 bytes as noise).
+-#[cfg(not(windows))]
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ const PLAYERS: &[(&str, &[&str])] = &[
+     #[cfg(target_os = "macos")]
+     ("afplay", &[]),
+@@ -23,7 +23,7 @@ const PLAYERS: &[(&str, &[&str])] = &[
+     ("mpg123", &["-q"]),
+     ("mpv", &["--no-video", "--really-quiet"]),
+ ];
+-#[cfg(not(windows))]
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ const PLAYER_LIMIT: Duration = Duration::from_secs(15);
+ 
+ /// `done`, `blocked`, or a file (absolute, or relative to ~/.config/herdr-app). Off the UI thread.
+@@ -64,7 +64,14 @@ fn custom(sound: &str) -> Option<PathBuf> {
+ /// The bundled sound, written once to a temp file players can open.
+ fn bundled(sound: &str) -> Result<PathBuf, String> {
+     let (name, bytes) = if sound == "done" { ("done", DONE) } else { ("blocked", BLOCKED) };
+-    let path = std::env::temp_dir().join(format!("herdr-app-{}-{name}.mp3", std::process::id()));
++    // The HAP sandbox cannot count on /tmp; keep the file in the app's own folder.
++    #[cfg(target_env = "ohos")]
++    let dir = crate::mods::app_dir().join(".sounds");
++    #[cfg(not(target_env = "ohos"))]
++    let dir = std::env::temp_dir();
++    #[cfg(target_env = "ohos")]
++    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
++    let path = dir.join(format!("herdr-app-{}-{name}.mp3", std::process::id()));
+     if !path.exists() {
+         std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+     }
+@@ -92,7 +99,7 @@ fn play_file(path: &Path) -> Result<(), String> {
+     played
+ }
+ 
+-#[cfg(not(windows))]
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ fn play_file(path: &Path) -> Result<(), String> {
+     let mut errors = Vec::new();
+     for (program, args) in PLAYERS {
+@@ -104,7 +111,13 @@ fn play_file(path: &Path) -> Result<(), String> {
+     Err(format!("no MP3 player worked ({})", errors.join("; ")))
+ }
+ 
+-#[cfg(not(windows))]
++/// The HAP sandbox cannot spawn a player, so ArkTS plays the file through the audio bridge.
++#[cfg(target_env = "ohos")]
++fn play_file(path: &Path) -> Result<(), String> {
++    crate::sound_ohos::play_file(path)
++}
++
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ fn run(program: &str, args: &[&str], path: &Path) -> Result<(), String> {
+     let mut child = crate::spawn::command(program)
+         .args(args)
