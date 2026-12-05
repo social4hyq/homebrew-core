@@ -190,6 +190,20 @@ class SnowShotDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    # TEMP DIAGNOSTIC (diag-snow-rust branch only): reproduce the cargo
+    # metadata probe cmake runs for snow_rust_ffi and surface its stderr.
+    system "bash", "-ec", <<~SH
+      set -x
+      echo "HOME=$HOME"
+      echo "CARGO_HOME=${CARGO_HOME:-<unset>}"
+      echo "RUSTUP_HOME=${RUSTUP_HOME:-<unset>}"
+      command -v cargo
+      cargo -Vv
+      rustc -Vv
+      cd snow_rust_ffi
+      cargo metadata --format-version 1 --filter-platform aarch64-unknown-linux-ohos --no-deps > /dev/null
+    SH
+
     ocr_crate = buildpath/"snow-crates/crates/simd-paddle-ocr-rs"
     resource("jthread").stage buildpath/"jthread"
     mkdir_p ocr_crate
