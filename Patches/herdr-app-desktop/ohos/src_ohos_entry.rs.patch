@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..4bdedac
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,146 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -94,6 +94,8 @@ index 0000000..4bdedac
 +        }
 +        unsafe { std::env::set_var("HERDR_APP_HOME", dir) };
 +    }
++
++    crate::sound_ohos::init(&app);
 +
 +    let fresh = !crate::settings::path().exists();
 +    let person = crate::settings::load_person();
