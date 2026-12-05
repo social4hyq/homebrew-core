@@ -272,6 +272,8 @@ class MagpieDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/magpie-desktop/app-package.json").read)
     assert_equal "libexec/magpie-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "magpie.bin", package_spec.fetch("cli").first.fetch("name")
+    assert_equal "share/magpie-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
     tests = tap_root/"Resources/magpie-desktop/tests"
     system "node", "--test", tests/"close-handler.test.cjs", tests/"shared-web.test.cjs",
            tests/"shell-start.test.cjs"

@@ -18,8 +18,10 @@ Without signing material the tool stops after the unsigned HAP; an unsigned
 .app cannot be installed, so it is not produced.
 """
 import argparse
+import fnmatch
 import hashlib
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -50,6 +52,31 @@ def add_file(archive, name, source, mode, stored=False):
         shutil.copyfileobj(inp, out)
 
 
+HAP_SIGNER_DOT_RULE = (
+    'hap-sign-tool only writes a native-lib code signature for files under '
+    "libs/<abi>/ whose name contains a '.', while OHOS requires a code "
+    'signature for every libs entry at install; rename it (for example '
+    "append '.bin')")
+
+
+def require_signable_libs_entry(name):
+    """Reject a libs entry the HAP signer would silently skip."""
+    if '.' not in name.rsplit('/', 1)[-1]:
+        raise SystemExit(f'libs entry without a dot in its file name: {name}; '
+                         f'{HAP_SIGNER_DOT_RULE}')
+
+
+def check_libs_entries(hap):
+    """Verify every libs entry can carry a code signature (signed or not)."""
+    with ZipFile(hap) as archive:
+        bad = [name for name in archive.namelist()
+               if name.startswith(LIBS_PREFIX) and not name.endswith('/')
+               and '.' not in name.rsplit('/', 1)[-1]]
+    if bad:
+        raise SystemExit('libs entries without a dot in the file name cannot be '
+                         f'code-signed: {", ".join(bad[:5])}; {HAP_SIGNER_DOT_RULE}')
+
+
 def run(argv, *, timeout=None):
     result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input='')
     if result.returncode != 0:
@@ -64,13 +91,35 @@ def resolve_formula_file(formula, relative):
     if not prefix:
         raise SystemExit(f'brew --prefix {formula} returned nothing')
     path = Path(prefix) / relative
-    if not path.is_file():
-        raise SystemExit(f'missing {formula} file: {path}')
+    if not path.exists():
+        raise SystemExit(f'missing {formula} path: {path}')
     return path
+
+
+def resolve_spec_path(spec_dir, item):
+    if isinstance(item, str):
+        path = Path(item)
+        return path if path.is_absolute() else (spec_dir / path).resolve()
+    if item.get('formula'):
+        return resolve_formula_file(item['formula'], item['path'])
+    return (spec_dir / item['path']).resolve()
 
 
 def stage(base, spec, spec_dir, arch, output, version_code=None):
     module = read_hap_json(base, 'module.json')
+    overlay_spec = spec.get('module_overlay')
+    if overlay_spec:
+        overlay_path = resolve_spec_path(spec_dir, overlay_spec)
+        if not overlay_path.is_file():
+            raise SystemExit(f'missing module overlay: {overlay_path}')
+        overlay = json.loads(overlay_path.read_text())
+        if overlay.get('app', {}).get('bundleName') != module.get('app', {}).get('bundleName'):
+            raise SystemExit('module overlay bundle does not match HAP')
+        if overlay.get('module', {}).get('name') != module.get('module', {}).get('name'):
+            raise SystemExit('module overlay module name does not match HAP')
+        if overlay.get('app', {}).get('versionName') != module.get('app', {}).get('versionName'):
+            raise SystemExit('module overlay version does not match HAP')
+        module = overlay
     app = module['app']
     bundle = app['bundleName']
     if spec.get('bundle_id') and spec['bundle_id'] != bundle:
@@ -92,10 +141,27 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
         if not source.is_file():
             raise SystemExit(f'missing CLI: {source}')
         target = f'{LIBS_PREFIX}{arch}/{name}'
+        require_signable_libs_entry(target)
         if target not in seen:
             declared.append({'path': target})
             seen.add(target)
         cli_targets.append((source, target))
+
+    lib_targets = []
+    for item in spec.get('libs', []):
+        name = item['name']
+        if not name or name in ('.', '..') or '/' in name or '\\' in name:
+            raise SystemExit(f'invalid shared library name: {name}')
+        source = resolve_formula_file(item['formula'], item['path']) \
+            if item.get('formula') else (spec_dir / item['path']).resolve()
+        if not source.is_file():
+            raise SystemExit(f'missing shared library: {source}')
+        target = f'{LIBS_PREFIX}{arch}/{name}'
+        require_signable_libs_entry(target)
+        if target in seen:
+            raise SystemExit(f'duplicate library target: {target}')
+        seen.add(target)
+        lib_targets.append((source, target))
 
     app_targets = []
     for item in spec.get('app_files', []):
@@ -108,8 +174,50 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
             raise SystemExit(f'invalid app target: {target}')
         app_targets.append((source, APP_DIR + target))
 
+    tree_targets = []
+    for item in spec.get('trees', []):
+        source_root = resolve_formula_file(item['formula'], item['path']) \
+            if item.get('formula') else (spec_dir / item['path']).resolve()
+        if not source_root.is_dir():
+            raise SystemExit(f'missing tree: {source_root}')
+        target = item['target'].strip('/')
+        if not target or '\\' in target or '..' in Path(target).parts:
+            raise SystemExit(f'invalid tree target: {target}')
+        tree_root = item.get('root', 'libs')
+        if tree_root == 'libs':
+            prefix = f'{LIBS_PREFIX}{arch}/{target}/'
+        elif tree_root == 'app':
+            prefix = APP_DIR + target + '/'
+        else:
+            raise SystemExit(f'unknown tree root: {tree_root}')
+        excludes = item.get('exclude', [])
+        follow = item.get('symlinks') == 'follow'
+        root = Path(source_root)
+        for current, dirs, files in os.walk(root, followlinks=follow):
+            current_path = Path(current)
+            if not follow:
+                dirs[:] = sorted(d for d in dirs if not (current_path / d).is_symlink())
+            else:
+                dirs.sort()
+            for name in sorted(files):
+                source_file = current_path / name
+                if source_file.is_symlink() and not follow:
+                    continue
+                if not source_file.is_file():
+                    continue
+                relative = source_file.relative_to(root).as_posix()
+                if any(fnmatch.fnmatch(relative, pattern) for pattern in excludes):
+                    continue
+                packaged = f'{prefix}{relative}'
+                if tree_root == 'libs':
+                    require_signable_libs_entry(packaged)
+                tree_targets.append((source_file, packaged))
+    if len({target for _, target in tree_targets}) != len(tree_targets):
+        raise SystemExit('duplicate path in trees')
+
     skip = {'module.json', 'pack.info', *[target for _, target in cli_targets],
-            *[target for _, target in app_targets]}
+            *[target for _, target in lib_targets],
+            *[target for _, target in app_targets], *[target for _, target in tree_targets]}
     with ZipFile(base) as source, ZipFile(output, 'x', compression=ZIP_DEFLATED) as dest:
         for entry in source.infolist():
             if entry.is_dir() or entry.filename in skip:
@@ -124,15 +232,21 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
             dest.writestr('pack.info', json.dumps(pack, separators=(',', ':')))
         for source_file, target in app_targets:
             add_file(dest, target, source_file, 0o644)
+        for source_file, target in tree_targets:
+            add_file(dest, target, source_file, 0o644)
         for source_file, target in cli_targets:
             add_file(dest, target, source_file, 0o755, stored=True)
+        for source_file, target in lib_targets:
+            add_file(dest, target, source_file, 0o644)
 
     with ZipFile(output) as archive:
-        for source_file, target in cli_targets + app_targets:
+        for source_file, target in cli_targets + lib_targets + app_targets:
             with archive.open(target) as packaged, source_file.open('rb') as original:
                 if hashlib.file_digest(packaged, 'sha256').digest() != \
                         hashlib.file_digest(original, 'sha256').digest():
                     raise SystemExit(f'packaged file mismatch: {target}')
+    # The base HAP's own libs entries are re-signed too, so check them as well.
+    check_libs_entries(output)
     return module
 
 
@@ -234,6 +348,7 @@ def main():
     ident = spec.get('id') or bundle.split('.')[-1]
 
     if args.wrap_only:
+        check_libs_entries(args.hap)
         app = args.out_dir / f'{ident}-{version}.app'
         app.unlink(missing_ok=True)
         app_manifest = wrap_app(args.hap, module, app, args.distribution_type)
@@ -277,6 +392,7 @@ def main():
             sign_material(unsigned, signing, signed, args.out_dir)
         else:
             raise SystemExit(f'unknown signing mode: {signing.get("mode")}')
+        check_libs_entries(signed)
         app = args.out_dir / f'{ident}-{version}.app'
         app.unlink(missing_ok=True)
         app_manifest = wrap_app(signed, module, app, args.distribution_type)

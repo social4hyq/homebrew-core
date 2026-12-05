@@ -280,6 +280,8 @@ class OpencodeDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
+    assert_equal "share/opencode-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "OPENCODE_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              tap_root/"Resources/opencode-desktop/tests/personalize.test.cjs"

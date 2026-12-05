@@ -41,8 +41,11 @@ class DeepseekHarnessDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/deepseek-harness-desktop/app-package.json
     Resources/deepseek-harness-desktop/app/config.json
     Resources/deepseek-harness-desktop/app/main.cjs
+    Resources/deepseek-harness-desktop/embedded/main.cjs
+    Resources/deepseek-harness-desktop/embedded/waiting.html
     Resources/deepseek-harness-desktop/personalize/prepare.cjs
     Resources/deepseek-harness-desktop/app/package.json
     Resources/deepseek-harness-desktop/app/proxy-preload.cjs
@@ -249,6 +252,14 @@ class DeepseekHarnessDesktop < Formula
 
     assert_match "libs/arm64-v8a/libelectron.so", shell_output("unzip -Z1 #{hap}")
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/embedded/main.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/deepseek-harness-desktop/app-package.json").read)
+    assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal "libpcre2-8.so.0", package_spec.fetch("libs").last.fetch("name")
+    assert_equal "share/deepseek-harness-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
+    assert_equal "dsh", package_spec.fetch("trees").first.fetch("target")
     system "node", "--test", tap_root/"Resources/deepseek-harness-desktop/tests/close-handler.test.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs"
