@@ -104,6 +104,13 @@ profile 的 `bundle-name` 必须与 spec 的 `bundle_id` 一致，否则签名�
 安装会拒绝。CI 对每个 formula 只使用 `APP_SIGN_MATERIAL_JSON` 中同名 key 的
 条目；没有条目的 formula 走未签名路径。
 
+签名在 runner 上由 OpenHarmony `developtools_hapsigner` 的 Java 版
+`hap-sign-tool.jar` 完成（固定 commit，下载后校验 SHA-256）。SDK 里的原生
+`hap-sign-tool` 链接 OHOS 系统库（`libsec_shared.z.so`、`memcpy_s` 等），
+在 Linux 构建容器中无法启动；Java 版与原生版参数一致（`-signCode 1` 同样
+为 HAP 内的 native 库写入代码签名）。`bottle-build.yml` 在打包步骤前用
+`actions/setup-java` 准备 JRE。
+
 ## 本地打包
 
 ```sh

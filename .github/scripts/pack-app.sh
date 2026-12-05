@@ -19,8 +19,10 @@
 # The flat APP_SIGN_KEYSTORE_B64/... variables are accepted as a single-app
 # fallback; an entry in the JSON takes precedence.
 #
-# Signing runs in the OHOS container (hap-sign-tool is an OHOS executable);
-# staging and .app wrapping run on the runner with the host python3.
+# Signing runs on the runner with the upstream Java hap-sign-tool: the SDK's
+# native hap-sign-tool is an OHOS executable and needs OHOS system libraries
+# (libsec_shared.z.so, memcpy_s, ...) that the Linux container does not ship.
+# Staging and .app wrapping also run on the runner with the host python3.
 source "$(dirname "$0")/lib.sh"
 
 : "${FORMULA:?FORMULA is required}"
@@ -39,7 +41,6 @@ fi
 
 cleanup() {
   rm -rf "$WORK/sign"
-  docker exec "$CONTAINER" rm -rf /root/app-sign /root/app-out 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -243,31 +244,42 @@ for pair in "keystore_b64:$KEYSTORE_B64" "keystore_password:$KEYSTORE_PASSWORD" 
   fi
 done
 
-SIGNER=$(cexec "brew --prefix ohos-sdk-toolchains")/lib/hap-sign-tool
-if ! docker exec "$CONTAINER" test -x "$SIGNER"; then
-  echo "::error::hap-sign-tool missing in container: $SIGNER"
+# The Java implementation of hap-sign-tool from the OpenHarmony hapsigner
+# project is platform-neutral; pin both the commit URL and the jar digest.
+SIGNER_JAR_URL="https://raw.githubusercontent.com/openharmony/developtools_hapsigner/24ef0c843d94f68d16975cac42e377f31def48c6/dist/hap-sign-tool.jar"
+SIGNER_JAR_SHA256="9cee965bb292080a0d29fb48450091f5dcc9d010bb18da39175f581ffed7c4f4"
+mkdir -p "$WORK/sign"
+SIGNER_JAR="$WORK/sign/hap-sign-tool.jar"
+if [ ! -f "$SIGNER_JAR" ]; then
+  curl --fail --silent --show-error --location --retry 3 \
+    --output "$SIGNER_JAR" "$SIGNER_JAR_URL"
+fi
+ACTUAL_SHA256=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$SIGNER_JAR")
+if [ "$ACTUAL_SHA256" != "$SIGNER_JAR_SHA256" ]; then
+  echo "::error::hap-sign-tool.jar SHA-256 mismatch: $ACTUAL_SHA256"
   exit 1
 fi
 
-mkdir -p "$WORK/sign"
 printf '%s' "$KEYSTORE_B64" | base64 -d > "$WORK/sign/keystore.p12"
 printf '%s' "$CERT_B64" | base64 -d > "$WORK/sign/app.cer"
 printf '%s' "$PROFILE_B64" | base64 -d > "$WORK/sign/profile.p7b"
 chmod 600 "$WORK/sign"/*
-docker exec "$CONTAINER" rm -rf /root/app-sign /root/app-out
-docker cp "$WORK/sign" "$CONTAINER:/root/app-sign"
-docker exec "$CONTAINER" mkdir -p /root/app-out/verify
-docker cp "$UNSIGNED" "$CONTAINER:/root/app-out/unsigned.hap"
 
-echo "== signing with $SIGNER (alias $KEY_ALIAS, $ALG) =="
-docker exec "$CONTAINER" "$SIGNER" sign-app -mode localSign -compatibleVersion 26 -signCode 1 \
+# bottle-build.yml installs a JRE with actions/setup-java before this step
+# whenever the formula has an app-package spec.
+if ! command -v java >/dev/null; then
+  echo "::error::java not found; actions/setup-java is required for embedded HAP signing"
+  exit 1
+fi
+
+echo "== signing with the Java hap-sign-tool (alias $KEY_ALIAS, $ALG) =="
+java -jar "$SIGNER_JAR" sign-app -mode localSign -compatibleVersion 26 -signCode 1 \
   -keyAlias "$KEY_ALIAS" -keyPwd "$KEY_PASSWORD" -keystorePwd "$KEYSTORE_PASSWORD" \
-  -appCertFile /root/app-sign/app.cer -profileFile /root/app-sign/profile.p7b \
-  -keystoreFile /root/app-sign/keystore.p12 -signAlg "$ALG" \
-  -inFile /root/app-out/unsigned.hap -outFile /root/app-out/signed.hap
-docker exec "$CONTAINER" "$SIGNER" verify-app -inFile /root/app-out/signed.hap \
-  -outCertChain /root/app-out/verify/chain.cer -outProfile /root/app-out/verify/profile.p7b
-docker cp "$CONTAINER:/root/app-out/signed.hap" "$WORK/signed.hap"
+  -appCertFile "$WORK/sign/app.cer" -profileFile "$WORK/sign/profile.p7b" \
+  -keystoreFile "$WORK/sign/keystore.p12" -signAlg "$ALG" \
+  -inFile "$UNSIGNED" -outFile "$WORK/signed.hap"
+java -jar "$SIGNER_JAR" verify-app -inFile "$WORK/signed.hap" \
+  -outCertChain "$WORK/sign/verify-chain.cer" -outProfile "$WORK/sign/verify-profile.p7b"
 
 python3 -I "$PACKAGER" --hap "$WORK/signed.hap" --spec "$WORK/host-spec.json" \
   --out-dir "$WORK/final" --wrap-only | tee "$WORK/final/report.json"
