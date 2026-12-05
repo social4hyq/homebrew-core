@@ -1,8 +1,8 @@
 class MagpieDesktop < Formula
   desc "Desktop shell for the Magpie model gateway"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5606.tar.gz"
-  sha256 "203946fcbe78810f333c4cf3f6aee3e98ff8eb9215ba96bdc306606cd12acb31"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5692.tar.gz"
+  sha256 "a94dc22c6e2109dd1eaae4ec7343e59d9368aa3cb6e19ee20500bab3181a72ac"
   license :cannot_represent
 
   livecheck do
