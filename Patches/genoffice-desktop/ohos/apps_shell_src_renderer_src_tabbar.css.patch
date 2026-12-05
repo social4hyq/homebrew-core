@@ -12,7 +12,7 @@ index eae2da6..e2c3b7b 100644
      (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) / min(var(--ui-scale), 1)
    );
  }
-
+ 
 +/* OpenHarmony: no title bar and no caption overlay, so the strip paints the
 +   window buttons itself at its right end */
 +.window-controls {
