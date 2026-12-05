@@ -149,6 +149,27 @@ jobs:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
         run: .github/scripts/bottle.sh
 
+      # Self-contained desktop deliverable: the formula's HAP with its CLI(s)
+      # staged under libs/<abi>/ plus the embedded entry files. Signing runs
+      # only when APP_SIGN_MATERIAL_JSON contains an entry for this formula;
+      # without it the step still produces the embedded unsigned HAP, but no
+      # .app (an unsigned HAP cannot be installed).
+      - name: Package embedded .hap/.app
+        id: app_package
+        if: success()
+        env:
+          APP_SIGN_MATERIAL_JSON: ${{ secrets.APP_SIGN_MATERIAL_JSON }}
+        run: .github/scripts/pack-app.sh
+
+      - name: Upload embedded app artifacts
+        if: success() && steps.app_package.outputs.packaged == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-${{ inputs.formula }}-run${{ github.run_number }}
+          path: app-out/
+          retention-days: 14
+          if-no-files-found: error
+
       # dotnet source-build also emits the NativeAOT toolchain nupkgs
       # (Microsoft.DotNet.ILCompiler, runtime.*.Microsoft.DotNet.ILCompiler,
       # Microsoft.NETCore.App.Runtime.NativeAOT.*) that never land in the

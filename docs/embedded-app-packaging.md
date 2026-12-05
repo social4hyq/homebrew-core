@@ -1,0 +1,154 @@
+# 内嵌 CLI 的桌面应用打包
+
+本文说明 `.github/scripts/pack_app.py` 与 `.github/scripts/pack-app.sh`
+如何把一个桌面 formula 的 HAP 变成运行时不再依赖 brew 的完整交付物。
+
+## 为什么 CLI 必须放 `libs/<abi>/`
+
+实测（2026-12-05 在鸿蒙 PC 上的对照实验）：同一个 ELF 放在
+`resources/resfile/` 下，安装后即使权限是 755，Electron `spawn` 也会得到
+`EPERM`；放到 `libs/arm64-v8a/` 并在 `module.json` 的
+`module.executableBinaryPaths` 中声明后，安装时会被赋予执行位，可以正常启动。
+
+因此打包器做三件事：
+
+1. 把 formula 依赖的 CLI 从 Cellar 复制到 HAP 的 `libs/arm64-v8a/<name>`，
+   以 stored、0755 写入并校验字节一致；
+2. 强制 `module.extractNativeLibs = true`，追加 `executableBinaryPaths`；
+3. 用 spec 指定的内嵌入口替换 Electron 的 `main.cjs`（及同目录启动文件）。
+
+运行期 CLI 路径由 `path.dirname(process.execPath)` 推导（Electron 自身就在
+`libs/arm64-v8a/`），不要硬编码 `/data/storage/el1/bundle`。
+
+## 产物
+
+| 产物 | 用途 | 产生条件 |
+|---|---|---|
+| `<id>-<ver>-embedded-unsigned.hap` | 供检查/再签名 | 总是 |
+| `<id>-<ver>-signed.hap` | 直接 `hdc install`，或分发给用户 | 配置了签名材料 |
+| `<id>-<ver>.app` | 双击侧载安装（`manifest.json` + `Contents/<bundle>/<bundle>-signed.hap`） | 配置了签名材料 |
+
+没有签名材料时 CI 仍会产出未签名 HAP，但**不会**产出 `.app`：未签名 HAP 安装
+必然失败，产出不可用的 `.app` 会误导用户。签名身份必须是设备信任的华为开发者
+材料；自建 CA/自签名会在安装时报 `9568257 fail to verify pkcs7 file`。
+
+## CI 接入
+
+`bottle-build.yml` 在 Bottle 之后运行 `pack-app.sh`。脚本检查
+`Resources/<formula>/app-package.json` 是否存在：不存在则跳过（非桌面或不需要
+内嵌的 formula 不受影响）；存在则从已安装的 keg 取基础 HAP 与 CLI，产出上述文件
+并作为 `app-<formula>-run<N>` workflow artifact 上传。
+
+`app-out/report.json` 记录 bundle、版本号、各产物 SHA-256 和 `.app` manifest，
+便于核对。
+
+## 签名材料（GitHub Secret）
+
+仓库只配置一个 secret：`APP_SIGN_MATERIAL_JSON`。它是一个按 formula 名索引的
+JSON 对象，每个 bundle 一份签名 profile：
+
+```json
+{
+  "opencode-desktop": {
+    "keystore_b64": "<.p12 的 base64>",
+    "keystore_password": "<keystore 密码>",
+    "key_alias": "<key alias>",
+    "key_password": "<key 密码，缺省等于 keystore_password>",
+    "cert_b64": "<app 证书 .cer 的 base64>",
+    "profile_b64": "<已签名 provision profile .p7b 的 base64>",
+    "sign_alg": "SHA256withECDSA"
+  }
+}
+```
+
+生成命令（在存放 DevEco 签名材料的机器上执行）：
+
+```sh
+python3 - <<'PY'
+import base64, json, pathlib
+entry = {
+    "keystore_b64": base64.b64encode(pathlib.Path("app.p12").read_bytes()).decode(),
+    "keystore_password": "…",
+    "key_alias": "…",
+    "cert_b64": base64.b64encode(pathlib.Path("app.cer").read_bytes()).decode(),
+    "profile_b64": base64.b64encode(pathlib.Path("app.p7b").read_bytes()).decode(),
+}
+pathlib.Path("material.json").write_text(json.dumps({"opencode-desktop": entry}, indent=1))
+PY
+```
+
+把 `material.json` 的完整内容写入 GitHub 仓库 secret `APP_SIGN_MATERIAL_JSON`
+（Settings → Secrets and variables → Actions）。签名材料只存在于 secret 和
+runner 的临时目录，脚本在退出时删除；不得提交到仓库或放进 bottle。
+
+profile 的 `bundle-name` 必须与 spec 的 `bundle_id` 一致，否则签名能成功但设备
+安装会拒绝。CI 对每个 formula 只使用 `APP_SIGN_MATERIAL_JSON` 中同名 key 的
+条目；没有条目的 formula 走未签名路径。
+
+## 本地打包
+
+```sh
+python3 -I .github/scripts/pack_app.py \
+  --hap "$(brew --prefix opencode-desktop)/libexec/opencode-desktop-unsigned.hap" \
+  --spec Resources/opencode-desktop/app-package.json \
+  --out-dir dist \
+  --sign-json sign.json
+```
+
+`sign.json` 支持两种模式：
+
+```json
+{"mode": "ohos-hap", "profile": "opencode-desktop-acl",
+ "signer": "/path/to/hap-sign-tool"}
+```
+
+（使用本机 `ohos-hap` 已配置的签名 profile，含 vendor-debug）或
+
+```json
+{"mode": "material", "signer": "/path/to/hap-sign-tool",
+ "keystore": "/path/to/app.p12", "keystore_password": "…",
+ "key_alias": "…", "key_password": "…",
+ "cert": "/path/to/app.cer", "profile": "/path/to/app.p7b"}
+```
+
+`--version-code` 只用于本地覆盖安装验证（需大于设备上已安装版本）；CI 使用
+formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存、不签名）+
+`--wrap-only --hap <signed.hap>`（只封装 `.app`），签名在容器内由
+`hap-sign-tool` 完成。
+
+## 接入一个新桌面应用
+
+1. 新建 `Resources/<formula>/app-package.json`：
+
+   ```json
+   {
+     "schema_version": 1,
+     "id": "OpenCode",
+     "bundle_id": "com.social4hyq.opencodedesktop",
+     "base_hap": "libexec/opencode-desktop-unsigned.hap",
+     "cli": [{"formula": "opencode", "path": "bin/opencode", "name": "opencode.bin"}],
+     "app_files": [{"source": "embedded/main.cjs", "target": "main.cjs"}]
+   }
+   ```
+
+   `cli[].formula` 用 `brew --prefix` 定位（也允许不写 formula、给 spec 目录内
+   的相对路径）；`app_files[].target` 相对 HAP 的
+   `resources/resfile/resources/app/`。
+
+2. 编写 `embedded/main.cjs`：从 `path.dirname(process.execPath)` 找到内嵌 CLI，
+   启动后端并把 UI 加载进 `BrowserWindow`；所有 HOME/XDG/TMPDIR 指向
+   `app.getPath('userData')` 下的沙箱目录，不要读宿主机路径。
+
+3. 把新文件加入 formula 的 `RESOURCE_FILES`（`check-hap-formulae.py` 会检查
+   `Resources/<formula>/` 下的每个文件都被字面列出），并在 formula 的 `test` 中
+   至少做 `node --check`。
+
+4. 本机用 vendor-debug profile 跑通打包与覆盖安装，再等 CI 用真实开发者材料
+   产出 `.app`。
+
+## 当前状态
+
+- `opencode-desktop`：已接入（`opencode serve` 内嵌启动，匿名 401 / 认证 200
+  已在本机验证）。
+- 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
+  商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。

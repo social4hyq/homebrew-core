@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "OpenCode",
+  "bundle_id": "com.social4hyq.opencodedesktop",
+  "base_hap": "libexec/opencode-desktop-unsigned.hap",
+  "cli": [
+    {
+      "formula": "opencode",
+      "path": "bin/opencode",
+      "name": "opencode.bin"
+    }
+  ],
+  "app_files": [
+    {
+      "source": "embedded/main.cjs",
+      "target": "main.cjs"
+    },
+    {
+      "source": "embedded/backend.cjs",
+      "target": "backend.cjs"
+    }
+  ]
+}

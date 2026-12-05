@@ -1,0 +1,204 @@
+#!/bin/bash
+# Build the self-contained deliverable for a desktop formula that has an
+# app-package spec (Resources/<formula>/app-package.json):
+#
+#   - embedded unsigned HAP: the formula's HAP with its CLI(s) staged under
+#     libs/<abi>/ and the embedded entry files injected. Always produced.
+#   - developer-signed HAP and sideloadable .app: produced when the signing
+#     secrets below are configured. Without them the step succeeds with the
+#     unsigned HAP only; an unsigned HAP cannot be installed.
+#
+# Signing material comes from the APP_SIGN_MATERIAL_JSON secret, a JSON object
+# keyed by formula name (one provisioning profile per bundle):
+#   {"opencode-desktop": {
+#      "keystore_b64": "...", "keystore_password": "...", "key_alias": "...",
+#      "key_password": "...",        # optional, defaults to keystore_password
+#      "cert_b64": "...", "profile_b64": "...",
+#      "sign_alg": "SHA256withECDSA" # optional
+#   }}
+# The flat APP_SIGN_KEYSTORE_B64/... variables are accepted as a single-app
+# fallback; an entry in the JSON takes precedence.
+#
+# Signing runs in the OHOS container (hap-sign-tool is an OHOS executable);
+# staging and .app wrapping run on the runner with the host python3.
+source "$(dirname "$0")/lib.sh"
+
+: "${FORMULA:?FORMULA is required}"
+: "${GITHUB_OUTPUT:=/dev/null}"
+GITHUB_WORKSPACE="${GITHUB_WORKSPACE:-$(git rev-parse --show-toplevel)}"
+SPEC="$GITHUB_WORKSPACE/Resources/$FORMULA/app-package.json"
+OUT=app-out
+WORK=app-work
+mkdir -p "$OUT"
+echo "packaged=false" >> "$GITHUB_OUTPUT"
+
+if [ ! -f "$SPEC" ]; then
+  echo "::notice::$FORMULA has no app-package spec; skipping embedded packaging"
+  exit 0
+fi
+
+cleanup() {
+  rm -rf "$WORK/sign"
+  docker exec "$CONTAINER" rm -rf /root/app-sign /root/app-out 2>/dev/null || true
+}
+trap cleanup EXIT
+
+KEG=$(cbrew "--prefix $FORMULA")
+BASE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("base_hap", ""))' "$SPEC")
+if [ -z "$BASE" ]; then
+  echo "::error::$SPEC does not declare base_hap"
+  exit 1
+fi
+HAP_IN_CONTAINER="$KEG/$BASE"
+if ! docker exec "$CONTAINER" test -f "$HAP_IN_CONTAINER"; then
+  echo "::error::base HAP not found in container: $HAP_IN_CONTAINER"
+  exit 1
+fi
+
+rm -rf "$WORK"
+mkdir -p "$WORK/cli" "$WORK/stage" "$WORK/final"
+echo "== staging $FORMULA from $HAP_IN_CONTAINER =="
+docker cp "$CONTAINER:$HAP_IN_CONTAINER" "$WORK/base.hap"
+
+# Resolve each CLI inside the container (brew --prefix), copy it to the host,
+# and rewrite the spec so the host packager sees only absolute paths.
+jq -r '.cli[]? | [.formula // "", .path, .name] | @tsv' "$SPEC" > "$WORK/clis.tsv"
+: > "$WORK/cli-map.tsv"
+while IFS=$'\t' read -r formula path name; do
+  [ -n "$name" ] || continue
+  if [ -n "$formula" ]; then
+    prefix=$(cbrew "--prefix $formula")
+    src="$prefix/$path"
+    if ! docker exec "$CONTAINER" test -f "$src"; then
+      echo "::error::CLI not found in container: $formula -> $src"
+      exit 1
+    fi
+    docker cp "$CONTAINER:$src" "$WORK/cli/$name"
+    host_path="$GITHUB_WORKSPACE/$WORK/cli/$name"
+  else
+    host_path="$GITHUB_WORKSPACE/Resources/$FORMULA/$path"
+    [ -f "$host_path" ] || { echo "::error::CLI not found: $host_path"; exit 1; }
+  fi
+  printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/cli-map.tsv"
+done < "$WORK/clis.tsv"
+
+python3 - "$SPEC" "$WORK/cli-map.tsv" "$WORK/host-spec.json" <<'PY'
+import json
+import os
+import sys
+
+spec = json.load(open(sys.argv[1]))
+resolved = {}
+for line in open(sys.argv[2]):
+    formula, path, host_path = line.rstrip("\n").split("\t")
+    resolved[(formula, path)] = host_path
+for cli in spec.get("cli", []):
+    key = (cli.get("formula", ""), cli["path"])
+    cli["path"] = resolved[key]
+    cli.pop("formula", None)
+spec_dir = os.path.dirname(os.path.abspath(sys.argv[1]))
+for item in spec.get("app_files", []):
+    item["source"] = os.path.join(spec_dir, item["source"])
+with open(sys.argv[3], "w") as out:
+    json.dump(spec, out, indent=1)
+PY
+
+PACKAGER="$GITHUB_WORKSPACE/.github/scripts/pack_app.py"
+python3 -I "$PACKAGER" --hap "$WORK/base.hap" --spec "$WORK/host-spec.json" \
+  --out-dir "$WORK/stage" ${VERSION_CODE:+--version-code "$VERSION_CODE"} \
+  | tee "$WORK/stage/report.json"
+UNSIGNED=$(jq -r .unsigned_hap "$WORK/stage/report.json")
+[ -f "$UNSIGNED" ] || { echo "::error::staging produced no unsigned HAP"; exit 1; }
+
+SIGN_ENTRY=""
+if [ -n "${APP_SIGN_MATERIAL_JSON:-}" ]; then
+  SIGN_ENTRY=$(printf '%s' "$APP_SIGN_MATERIAL_JSON" | jq -c --arg f "$FORMULA" '.[$f] // empty')
+fi
+if [ -z "$SIGN_ENTRY" ] && [ -n "${APP_SIGN_KEYSTORE_B64:-}" ]; then
+  SIGN_ENTRY=$(jq -cn \
+    --arg keystore_b64 "$APP_SIGN_KEYSTORE_B64" \
+    --arg keystore_password "${APP_SIGN_KEYSTORE_PASSWORD:-}" \
+    --arg key_alias "${APP_SIGN_KEY_ALIAS:-}" \
+    --arg key_password "${APP_SIGN_KEY_PASSWORD:-}" \
+    --arg cert_b64 "${APP_SIGN_CERT_B64:-}" \
+    --arg profile_b64 "${APP_SIGN_PROFILE_B64:-}" \
+    --arg sign_alg "${APP_SIGN_SIGN_ALG:-}" \
+    '{keystore_b64:$keystore_b64, keystore_password:$keystore_password, key_alias:$key_alias,
+      key_password:$key_password, cert_b64:$cert_b64, profile_b64:$profile_b64, sign_alg:$sign_alg}')
+fi
+
+if [ -z "$SIGN_ENTRY" ] || [ "$SIGN_ENTRY" = "null" ]; then
+  echo "::notice::no signing material for $FORMULA; publishing the unsigned embedded HAP only (not installable)"
+  cp "$UNSIGNED" "$OUT/"
+  cp "$WORK/stage/report.json" "$OUT/report.json"
+  {
+    echo "packaged=true"
+    echo "signed=false"
+    echo "unsigned_hap=$(basename "$UNSIGNED")"
+  } >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+
+material() { printf '%s' "$SIGN_ENTRY" | jq -r --arg k "$1" '.[$k] // empty'; }
+KEYSTORE_B64=$(material keystore_b64)
+KEYSTORE_PASSWORD=$(material keystore_password)
+KEY_ALIAS=$(material key_alias)
+KEY_PASSWORD=$(material key_password)
+CERT_B64=$(material cert_b64)
+PROFILE_B64=$(material profile_b64)
+ALG=$(material sign_alg)
+ALG=${ALG:-SHA256withECDSA}
+KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}
+echo "::add-mask::$KEYSTORE_PASSWORD"
+echo "::add-mask::$KEY_PASSWORD"
+for pair in "keystore_b64:$KEYSTORE_B64" "keystore_password:$KEYSTORE_PASSWORD" \
+            "key_alias:$KEY_ALIAS" "cert_b64:$CERT_B64" "profile_b64:$PROFILE_B64"; do
+  if [ -z "${pair#*:}" ]; then
+    echo "::error::signing material for $FORMULA is missing ${pair%%:*}"
+    exit 1
+  fi
+done
+
+SIGNER=$(cexec "brew --prefix ohos-sdk-toolchains")/lib/hap-sign-tool
+if ! docker exec "$CONTAINER" test -x "$SIGNER"; then
+  echo "::error::hap-sign-tool missing in container: $SIGNER"
+  exit 1
+fi
+
+mkdir -p "$WORK/sign"
+printf '%s' "$KEYSTORE_B64" | base64 -d > "$WORK/sign/keystore.p12"
+printf '%s' "$CERT_B64" | base64 -d > "$WORK/sign/app.cer"
+printf '%s' "$PROFILE_B64" | base64 -d > "$WORK/sign/profile.p7b"
+chmod 600 "$WORK/sign"/*
+docker exec "$CONTAINER" rm -rf /root/app-sign /root/app-out
+docker cp "$WORK/sign" "$CONTAINER:/root/app-sign"
+docker exec "$CONTAINER" mkdir -p /root/app-out/verify
+docker cp "$UNSIGNED" "$CONTAINER:/root/app-out/unsigned.hap"
+
+echo "== signing with $SIGNER (alias $KEY_ALIAS, $ALG) =="
+docker exec "$CONTAINER" "$SIGNER" sign-app -mode localSign -compatibleVersion 26 -signCode 1 \
+  -keyAlias "$KEY_ALIAS" -keyPwd "$KEY_PASSWORD" -keystorePwd "$KEYSTORE_PASSWORD" \
+  -appCertFile /root/app-sign/app.cer -profileFile /root/app-sign/profile.p7b \
+  -keystoreFile /root/app-sign/keystore.p12 -signAlg "$ALG" \
+  -inFile /root/app-out/unsigned.hap -outFile /root/app-out/signed.hap
+docker exec "$CONTAINER" "$SIGNER" verify-app -inFile /root/app-out/signed.hap \
+  -outCertChain /root/app-out/verify/chain.cer -outProfile /root/app-out/verify/profile.p7b
+docker cp "$CONTAINER:/root/app-out/signed.hap" "$WORK/signed.hap"
+
+python3 -I "$PACKAGER" --hap "$WORK/signed.hap" --spec "$WORK/host-spec.json" \
+  --out-dir "$WORK/final" --wrap-only | tee "$WORK/final/report.json"
+SIGNED=$(jq -r .signed_hap "$WORK/final/report.json")
+APP=$(jq -r .app "$WORK/final/report.json")
+[ -f "$SIGNED" ] && [ -f "$APP" ] || { echo "::error::signing produced no HAP/.app"; exit 1; }
+
+cp "$SIGNED" "$APP" "$OUT/"
+jq -s '.[0] + {signed_hap: .[1].signed_hap, signed_sha256: .[1].signed_sha256,
+              app: .[1].app, app_sha256: .[1].app_sha256, manifest: .[1].manifest}' \
+  "$WORK/stage/report.json" "$WORK/final/report.json" > "$OUT/report.json"
+{
+  echo "packaged=true"
+  echo "signed=true"
+  echo "signed_hap=$(basename "$SIGNED")"
+  echo "app=$(basename "$APP")"
+} >> "$GITHUB_OUTPUT"
+echo "::notice::embedded deliverables: $(basename "$SIGNED"), $(basename "$APP")"
