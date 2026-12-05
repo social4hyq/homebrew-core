@@ -140,6 +140,7 @@ class SnowShotDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/snow-shot-desktop/app-package.json
     Resources/snow-shot-desktop/ohos-template/AppScope/resources/base/media/app_icon.png
     Resources/snow-shot-desktop/ohos-template/assets/README.md
     Resources/snow-shot-desktop/ohos-template/assets/app-icon.svg
@@ -674,6 +675,10 @@ class SnowShotDesktop < Formula
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "QAbility", descriptor.dig("launch", "ability")
     assert_equal "basic", descriptor.dig("variants", "default")
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/snow-shot-desktop/app-package.json").read)
+    assert_equal "libexec/snow-shot-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
 
     listing = shell_output("unzip -l #{hap}")
     %w[
