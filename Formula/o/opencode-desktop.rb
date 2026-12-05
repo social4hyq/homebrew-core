@@ -14,8 +14,9 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.3-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "08ca9a32d896a6699c12e3680328758f6ba40d5f8986eb1c646c68977d4b99f2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.3-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "85f721f180f10106ef8014a4726dd29204fa5221fd87eddaa8185378c1aa8309"
   end
 
   depends_on "gnu-tar" => :build
