@@ -98,6 +98,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check HAP app formulae
         run: python3 .github/scripts/check-hap-formulae.py
+      - name: Test the app packager
+        run: python3 .github/scripts/test-pack-app.py
       - name: Check desktop standards
         run: python3 .github/scripts/check-desktop-standards.py --strict
       - name: Test desktop standards

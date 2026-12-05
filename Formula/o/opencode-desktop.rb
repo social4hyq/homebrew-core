@@ -31,6 +31,7 @@ class OpencodeDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/opencode-desktop/app-package.json
     Resources/opencode-desktop/app/config.json
     Resources/opencode-desktop/app/main.cjs
     Resources/opencode-desktop/app/personalize.cjs
@@ -39,6 +40,8 @@ class OpencodeDesktop < Formula
     Resources/opencode-desktop/app/waiting.json
     Resources/opencode-desktop/assets/icon.png
     Resources/opencode-desktop/assets/tray-icon.png
+    Resources/opencode-desktop/embedded/backend.cjs
+    Resources/opencode-desktop/embedded/main.cjs
     Resources/opencode-desktop/tests/close-handler.test.cjs
     Resources/opencode-desktop/tests/personalize.test.cjs
     Resources/opencode-desktop/tests/tray.test.cjs
@@ -271,6 +274,11 @@ class OpencodeDesktop < Formula
     assert_match "onQuitRequest", shell_output("unzip -p #{hap} resources/resfile/resources/app/tray.cjs")
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/personalize.cjs"
+    system "node", "--check", tap_root/"Resources/opencode-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/opencode-desktop/embedded/backend.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
+    assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "OPENCODE_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              tap_root/"Resources/opencode-desktop/tests/personalize.test.cjs"
