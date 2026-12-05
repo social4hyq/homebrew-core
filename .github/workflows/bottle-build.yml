@@ -149,6 +149,16 @@ jobs:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
         run: .github/scripts/bottle.sh
 
+      # The native hap-sign-tool from ohos-sdk-toolchains cannot run in the
+      # Linux container (it needs OHOS system libraries), so pack-app.sh signs
+      # on the runner with the upstream Java implementation instead.
+      - name: Set up Java for embedded HAP signing
+        if: hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
       # Self-contained desktop deliverable: the formula's HAP with its CLI(s)
       # staged under libs/<abi>/ plus the embedded entry files. Signing runs
       # only when APP_SIGN_MATERIAL_JSON contains an entry for this formula;

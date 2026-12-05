@@ -45,7 +45,15 @@ class GenofficeDesktop < Formula
     end
   end
 
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/genoffice-desktop/app-package.json
+  ].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
     # The xlsx sidecar comes from the `genoffice` formula (same release); keep
     # the two in sync.
     genoffice_version = Formula["genoffice"].version.to_s
@@ -266,6 +274,11 @@ class GenofficeDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/genoffice-desktop/app-package.json").read)
+    assert_equal "libexec/genoffice-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/genoffice-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
 
     hap = libexec/"genoffice-desktop-unsigned.hap"
     listing = shell_output("unzip -l #{hap}")

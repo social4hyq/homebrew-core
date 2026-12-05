@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "SnowShot",
+  "bundle_id": "com.social4hyq.snowshot",
+  "base_hap": "libexec/snow-shot-desktop-unsigned.hap"
+}

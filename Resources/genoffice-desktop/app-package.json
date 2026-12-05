@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "GenOffice",
+  "bundle_id": "com.social4hyq.genoffice",
+  "base_hap": "libexec/genoffice-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "genoffice-desktop",
+    "path": "share/genoffice-desktop/module-acl.json"
+  }
+}

@@ -104,6 +104,13 @@ profile 的 `bundle-name` 必须与 spec 的 `bundle_id` 一致，否则签名�
 安装会拒绝。CI 对每个 formula 只使用 `APP_SIGN_MATERIAL_JSON` 中同名 key 的
 条目；没有条目的 formula 走未签名路径。
 
+签名在 runner 上由 OpenHarmony `developtools_hapsigner` 的 Java 版
+`hap-sign-tool.jar` 完成（固定 commit，下载后校验 SHA-256）。SDK 里的原生
+`hap-sign-tool` 链接 OHOS 系统库（`libsec_shared.z.so`、`memcpy_s` 等），
+在 Linux 构建容器中无法启动；Java 版与原生版参数一致（`-signCode 1` 同样
+为 HAP 内的 native 库写入代码签名）。`bottle-build.yml` 在打包步骤前用
+`actions/setup-java` 准备 JRE。
+
 ## 本地打包
 
 ```sh
@@ -182,5 +189,11 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   已在本机验证）。
 - `magpie-desktop`：已接入（静态 `magpie serve` 内嵌启动，HOME/XDG/TMPDIR 全部
   指向应用沙箱；不依赖宿主 `magpie` 或 bun）。
+- `obsidian-desktop`：本体自包含（首次运行导入本地 Obsidian 安装包，纯 JS
+  解压）；只加 spec + ACL overlay，无需内嵌 CLI。
+- `genoffice-desktop`：xlsx sidecar 与 CLI 已在构建期入包，运行期用 Electron
+  自带 Node 执行；只加 spec + ACL overlay。
+- `snow-shot-desktop`：Qt 应用，HAP 自带全部 Qt/OpenCV 库，权限已注入基础
+  HAP；只加 spec，无 overlay。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。
