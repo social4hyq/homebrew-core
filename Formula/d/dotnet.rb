@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 6
+  revision 7
   version_scheme 1
   compatibility_version 9
 
@@ -46,6 +46,9 @@ class Dotnet < Formula
       end
       patch do
         file "Patches/dotnet/0011-ohos-enable-nativeaot-packages.patch"
+      end
+      patch do
+        file "Patches/dotnet/0012-ohos-singlefile-native-libraries.patch"
       end
       next
     end

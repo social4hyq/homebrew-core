@@ -1,0 +1,23 @@
+--- a/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
++++ b/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
+@@ -18,6 +18,20 @@
+     <!-- include at least one item. Otherwise there will be no opt-in list and everything will be included -->
+     <SingleFileHostIncludeFilename Include="NONE" />
+ 
++    <!-- OpenHarmony: keep the shared runtime's native libraries in single-file bundles.
++         Without this, RuntimeList.xml marks every native asset DropFromSingleFile and
++         self-contained single-file apps fail to load libSystem.Native at runtime. -->
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libcoreclr.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrjit.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgc.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgcexp.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Globalization.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.IO.Compression.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Security.Cryptography.Native.OpenSsl.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordaccore.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordbi.so" />
++
+     <!-- LINUX -->
+ 
+     <!-- OSX -->
