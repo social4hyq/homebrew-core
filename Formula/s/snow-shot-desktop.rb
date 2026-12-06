@@ -17,6 +17,8 @@ class SnowShotDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "7cb540ad6124d9efb90f179d49910a38c44862138c1c667d23b72dd29f10ff93"
   end
 
+  # libdeflate and openjph are referenced in the CMake args below; declare
+  # them directly instead of relying on libtiff/openjpeg transitively.
   depends_on "brotli" => :build
   depends_on "bzip2" => :build
   depends_on "cmake" => :build
@@ -30,6 +32,7 @@ class SnowShotDesktop < Formula
   depends_on "imath" => :build
   depends_on "jpeg-turbo" => :build
   depends_on "jpeg-xl" => :build
+  depends_on "libdeflate" => :build
   depends_on "libheif" => :build
   depends_on "libpng" => :build
   depends_on "libtiff" => :build
@@ -41,6 +44,7 @@ class SnowShotDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "openexr" => :build
+  depends_on "openjph" => :build
   depends_on "openssl@4" => :build
   depends_on "patchelf" => :build
   depends_on "pkgconf" => :build
