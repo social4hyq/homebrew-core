@@ -9,6 +9,10 @@ class OhosDevice < Formula
   license "MIT"
   revision 5
 
+  livecheck do
+    skip "Source lives in this tap"
+  end
+
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r7"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "c9bb6116834cf66787af84528fd0af755b7eca3b5cf4817746803a5f110d01e3"
