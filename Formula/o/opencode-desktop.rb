@@ -7,6 +7,8 @@ class OpencodeDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     regex(/^v?(\d+(?:\.\d+)+)$/i)
@@ -14,9 +16,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.3-r4"
-    rebuild 3
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "802fdfaa79126031d8dd7a32d9daada9c7cbcd4628444e6585f87cfd3510a002"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.3-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "12e8ac64d17f7c889ad6f23cddb23dffc46b6b35c0434aae96d09baeed2e999c"
   end
 
   depends_on "gnu-tar" => :build

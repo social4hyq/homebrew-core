@@ -109,8 +109,10 @@ function startService() {
     if (host[key]) env[envKey] = host[key];
     else delete env[envKey];
   }
-  // Temp files must stay inside the sandbox; the host TMPDIR may be denied.
-  env.TMPDIR = app.getPath('temp');
+  // Respect the installing host's TMPDIR; fall back to the sandbox's inherited
+  // value (or Electron's temp dir) when the host did not define one.
+  if (typeof host.tmpdir === 'string' && host.tmpdir) env.TMPDIR = host.tmpdir;
+  else if (!env.TMPDIR) env.TMPDIR = app.getPath('temp');
 
   let logFd;
   try {
