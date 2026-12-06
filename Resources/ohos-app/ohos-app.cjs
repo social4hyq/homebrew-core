@@ -214,18 +214,25 @@ function startApp(devBin, doc, device) {
 // XDG_CONFIG_HOME/XDG_CACHE_HOME (/data/storage/el2/base/haps/entry/files) and
 // may use its sandbox cache as TMPDIR. That alias is per-app; in the installed
 // app the same path would resolve to the app's own sandbox, not the host home.
-// Treat sandbox-internal and non-absolute values as unset so personalizers fall
-// back to $HOME/.config, $HOME/.local/share, $HOME/.local/state and the app's
-// own temp directory.
+// TMPDIR under $HOME is also unusable: HiShell starts with TMPDIR=$HOME on the
+// HMDFS user mount, which refuses socket nodes, so tools that bind a Unix
+// socket fail. Treat sandbox-internal, $HOME-rooted and non-absolute values as
+// unset so personalizers fall back to $HOME/.config, $HOME/.local/share,
+// $HOME/.local/state and the app's own temp directory.
 const SANDBOX_ROOTS = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
 const SANDBOX_REAL = /^\/data\/app\/el[0-9]+\/[0-9]+\/(?:base|bundle)\/[^/]+(?:\/|$)/;
 
-function hostEnvPath(name) {
+function hostEnvPath(name, { rejectHome = false } = {}) {
   const value = process.env[name] || "";
   if (!path.posix.isAbsolute(value)) return "";
   const normalized = path.posix.normalize(value);
   if (SANDBOX_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`))) return "";
-  return SANDBOX_REAL.test(normalized) ? "" : value;
+  if (SANDBOX_REAL.test(normalized)) return "";
+  if (rejectHome && process.env.HOME) {
+    const home = path.posix.normalize(process.env.HOME);
+    if (home !== "/" && (normalized === home || normalized.startsWith(`${home}/`))) return "";
+  }
+  return value;
 }
 
 function hostContext() {
@@ -235,7 +242,7 @@ function hostContext() {
     xdg_config: hostEnvPath("XDG_CONFIG_HOME"),
     xdg_data: hostEnvPath("XDG_DATA_HOME"),
     xdg_state: hostEnvPath("XDG_STATE_HOME"),
-    tmpdir: hostEnvPath("TMPDIR"),
+    tmpdir: hostEnvPath("TMPDIR", { rejectHome: true }),
     prefix: prefix(),
   };
 }
