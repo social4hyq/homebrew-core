@@ -1,13 +1,13 @@
-# Brewo desktop patches
+# BrewUI desktop patches
 
 Base: [brewo-app 0.3.9](https://github.com/social4hyq/brewo-app/releases/tag/v0.3.9),
-the tarball pinned by `Formula/b/brewo-desktop.rb`.
+the tarball pinned by `Formula/b/brewui-desktop.rb`.
 
 The series replaces the Harbor HAP IPC client with the terminal-owned Brewo host
 and `brew-services`. Apply the patches to a clean checkout in filename order:
 
 ```sh
-for patch_file in /path/to/homebrew-core/Patches/brewo-desktop/ohos/*.patch; do
+for patch_file in /path/to/homebrew-core/Patches/brewui-desktop/ohos/*.patch; do
   git apply --check "$patch_file" && git apply "$patch_file" || exit 1
 done
 ```

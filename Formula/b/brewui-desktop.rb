@@ -1,9 +1,9 @@
-class BrewoDesktop < Formula
+class BrewuiDesktop < Formula
   desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
-  license "AGPL-3.0-only"
+  license "MIT"
   revision 2
 
   livecheck do
@@ -12,9 +12,8 @@ class BrewoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.9-r5"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7cea80ab28cf186f558e98d99733cb2591773f82912f1ff502bcedaf601bd1db"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2385d9d9c9c4dc43785292fcfeff4f92d8720ee2d005bab19b5bad5c9e2d24b0"
   end
 
   depends_on "node" => :build
@@ -33,13 +32,13 @@ class BrewoDesktop < Formula
 
   patch_root = Pathname(__dir__).parent.parent
 
-  Dir[(patch_root/"Patches/brewo-desktop/ohos/*.patch").to_s].each do |path|
+  Dir[(patch_root/"Patches/brewui-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s
     end
   end
 
-  RESOURCE_FILES = %w[Resources/brewo-desktop/personalize/prepare.cjs].freeze
+  RESOURCE_FILES = %w[Resources/brewui-desktop/personalize/prepare.cjs].freeze
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
@@ -79,37 +78,37 @@ class BrewoDesktop < Formula
 
     hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
 
-    libexec.install hap => "brewo-desktop-unsigned.hap"
+    libexec.install hap => "brewui-desktop-unsigned.hap"
     libexec.install "scripts/brewo-host.py"
     (bin/"brewo-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
                                         [opt_libexec/"brewo-host.py"], {}
     (bin/"brewo-host-up").write <<~SH
       #!/bin/sh
       set -eu
-      exec "#{formula_opt_bin("brew-services")}/brew-services" start brewo-desktop
+      exec "#{formula_opt_bin("brew-services")}/brew-services" start brewui-desktop
     SH
     chmod 0755, bin/"brewo-host-up"
 
     module_json = JSON.parse(
-      Utils.safe_popen_read("unzip", "-p", libexec/"brewo-desktop-unsigned.hap", "module.json"),
+      Utils.safe_popen_read("unzip", "-p", libexec/"brewui-desktop-unsigned.hap", "module.json"),
     )
 
     # The HAP is delivered through app.json; deployment is an explicit
-    # `ohos-app install brewo-desktop`. The host bridge ships separately.
+    # `ohos-app install brewui-desktop`. The host bridge ships separately.
     # Descriptor is written at build time with the real HAP digest and version.
     (pkgshare/"ohos").mkpath
-    hap = libexec/"brewo-desktop-unsigned.hap"
+    hap = libexec/"brewui-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     app_manifest = module_json.fetch("app")
     if app_manifest.fetch("versionName") != version.to_s
-      odie "brewo-desktop: HAP versionName does not match formula"
+      odie "brewui-desktop: HAP versionName does not match formula"
     end
     descriptor = {
       "schema_version"  => 1,
-      "id"              => "social4hyq/core/brewo-desktop",
+      "id"              => "social4hyq/core/brewui-desktop",
       "artifact"        => {
         "format"       => "hap",
-        "path"         => "../../../libexec/brewo-desktop-unsigned.hap",
+        "path"         => "../../../libexec/brewui-desktop-unsigned.hap",
         "sha256"       => hap_sha,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
@@ -139,7 +138,7 @@ class BrewoDesktop < Formula
   def caveats
     <<~EOS
       Install the HAP on a connected device:
-        ohos-app install brewo-desktop --ensure-acl
+        ohos-app install brewui-desktop --ensure-acl
     EOS
   end
 
@@ -149,13 +148,13 @@ class BrewoDesktop < Formula
 
     # brewo-host is the delivered host bridge, not the removed installer CLI.
     assert_match "--pair", shell_output("#{bin}/brewo-host --help")
-    assert_match "start brewo-desktop", (bin/"brewo-host-up").read
+    assert_match "start brewui-desktop", (bin/"brewo-host-up").read
 
     # Descriptor schema, id and digest must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
-    assert_equal "social4hyq/core/brewo-desktop", descriptor["id"]
-    hap = libexec/"brewo-desktop-unsigned.hap"
+    assert_equal "social4hyq/core/brewui-desktop", descriptor["id"]
+    hap = libexec/"brewui-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.brewo", descriptor.dig("artifact", "bundle_id")
     assert_equal "basic", descriptor.dig("variants", "default")
