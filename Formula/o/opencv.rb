@@ -7,7 +7,7 @@ class Opencv < Formula
     "MIT",            # modules/gapi/src/3rdparty/vasot
     "OFL-1.1-no-RFN", # modules/imgproc/fonts/
   ]
-  revision 3
+  revision 4
   compatibility_version 3
 
   stable do
@@ -63,8 +63,7 @@ class Opencv < Formula
   depends_on "openblas"
   depends_on "openexr"
   depends_on "openjpeg"
-  # OpenVINO is not packaged for OpenHarmony yet.
-  depends_on "openvino" unless OS.ohos?
+  depends_on "openvino"
   depends_on "protobuf"
   depends_on "python@3.15"
   depends_on "tbb"
@@ -198,7 +197,7 @@ class Opencv < Formula
       -DWITH_JASPER=OFF
       -DWITH_OPENEXR=ON
       -DWITH_OPENGL=OFF
-      -DWITH_OPENVINO=#{OS.ohos? ? "OFF" : "ON"}
+      -DWITH_OPENVINO=ON
       -DWITH_QT=OFF
       -DWITH_TBB=ON
       -DWITH_VTK=#{OS.ohos? ? "OFF" : "ON"}
