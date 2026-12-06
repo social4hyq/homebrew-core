@@ -3,6 +3,8 @@ class ObsidianDesktop < Formula
   homepage "https://obsidian.md"
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
+  # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
+  # (mixed MIT/BSD/LGPL).
   license :cannot_represent
   revision 23
 
