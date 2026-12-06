@@ -1,0 +1,23 @@
+{
+	"name": "hishell-font",
+	"version": "0.1.0",
+	"description": "Download, install, and wire up Nerd Fonts (nerd-fonts.com) for hishell — HarmonyOS's Alacritty-based terminal, which has no UI for choosing a font family and only resolves fonts via fontconfig.",
+	"type": "module",
+	"license": "MIT",
+	"private": true,
+	"bin": {
+		"hishell-font": "./src/cli.ts"
+	},
+	"scripts": {
+		"build": "bun build --target=bun --outfile dist/hishell-font.js src/cli.ts",
+		"test": "bun test test/",
+		"typecheck": "tsc --noEmit"
+	},
+	"engines": {
+		"bun": ">=1.4.0"
+	},
+	"devDependencies": {
+		"@types/bun": "latest",
+		"typescript": "^5.9.3"
+	}
+}
