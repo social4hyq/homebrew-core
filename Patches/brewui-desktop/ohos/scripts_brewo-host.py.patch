@@ -2,7 +2,7 @@ OHOS: serve brew-services state through the terminal-owned Brewo host
 
 --- a/scripts/brewo-host.py
 +++ b/scripts/brewo-host.py
-@@ -34,8 +34,15 @@
+@@ -34,9 +34,16 @@
  MAX_JOBS = 24
  MAX_OUTPUT = 16 * 1024 * 1024
  HOME = Path.home()
@@ -19,7 +19,9 @@ OHOS: serve brew-services state through the terminal-owned Brewo host
 +BREW_SERVICES = PREFIX / "bin/brew-services"
  # Deploying these HAPs would replace the app or the service host that is
  # running this bridge, so they stay a terminal-only `ohos-app install`.
- SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
+-SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
++SELF_DESKTOP = {"brewui-desktop", "harbor-desktop"}
+ VARIANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 @@ -255,6 +262,11 @@
          if self.command == "GET" and self.path == "/ready":
              self.reply(200, {"ready": True, "harbor": self.server.harbor})
