@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|---|---|---|
 | `antigravity-desktop` | `antigravity-app` | 无上游 CLI；`antigravity-app`=tap 包装器 | 宿主引擎 language-server.bin（无独立公式） | ✓ Google tar.gz ~204MB | electron-ohos-ci | ✓ module-acl.json | 共享 install-lib.sh + 专属脚本 | 厂商装配 / PR 7b |
 | `antigravity-ide-desktop` | `antigravity-ide-app` | 无上游 CLI；包装器 | IDE 树注入 HAP（无独立 daemon） | ✓ Google IDE tar.gz ~194MB | electron-ohos-ci | ✓ module-acl.json | 共享 install-lib.sh + 专属脚本 | 厂商装配 / PR 7b |
-| `brewo-desktop` | `brewo-app` | 无上游 CLI；`brewo-app`=自造安装包装器，**另有 `brewo-host`** | ✓ harbor-app 依赖 + brewo-host.py 桥 | ✗ | electron-ohos-clt 守卫 | 仅权限断言，无 ACL 变体 | formula heredoc（不引共享库） | 宿主/注册 / PR 8b；**唯一有 `service do` 块** |
+| `brewui-desktop` | `brewo-app` | 无上游 CLI；`brewo-app`=自造安装包装器，**另有 `brewo-host`** | ✓ harbor-app 依赖 + brewo-host.py 桥 | ✗ | electron-ohos-clt 守卫 | 仅权限断言，无 ACL 变体 | formula heredoc（不引共享库） | 宿主/注册 / PR 8b；**唯一有 `service do` 块** |
 | `bruno-desktop` | `bruno-app` | 上游有 `bruno` CLI 但 formula 未安装；包装器 | ✗ vendor asar 注入，弱沙箱 | ✓ GitHub .deb ~130MB | electron-ohos-ci | ✓ module-acl.json + 粘贴板权限 | 共享 install-lib.sh | 厂商装配 / PR 7b |
 | `claude-code-desktop` | `claude-code-app` | ✓ `claude`（claude-code.latest） | ✓ claude-launch-bridge.cjs | ✓ Anthropic .deb | electron-ohos-ci | 仅权限断言，无 ACL 变体 | 自带脚本 + 自写 sha256 校验（不引共享库） | 厂商装配+宿主 / PR 7b |
 | `codex-desktop` | `codex-app` | ✓ `codex` | ✓ owl-codex-bridge / owl-pty-host | ✓ OpenAI .deb ~519MB | electron-ohos-ci | ✓ module-acl.json + --no-acl | 共享 install-lib.sh | 厂商装配+宿主 / PR 7b |

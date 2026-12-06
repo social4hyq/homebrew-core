@@ -3,7 +3,11 @@ class SnowShotOpencv < Formula
   homepage "https://opencv.org/"
   url "https://github.com/opencv/opencv/archive/refs/tags/4.14.0.tar.gz"
   sha256 "ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e"
-  license "Apache-2.0"
+  license all_of: [
+    "Apache-2.0",
+    "BSD-3-Clause", # modules/xfeatures2d/src/kaze/, 3rdparty/ittnotify/, ...
+    "MIT",          # modules/gapi/src/3rdparty/vasot
+  ]
   revision 2
 
   livecheck do
@@ -12,9 +16,9 @@ class SnowShotOpencv < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-opencv-v4.14.0-r5"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7a29a82b806b53e3830d568eedbc9ba0ee18ee75e549d441f78bdf02d0c4fcf8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-opencv-v4.14.0-r6"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "13068d8ecefcee75c9ecab047c2ac4c3ace33041af7a404eda1465b1af348ad7"
   end
 
   keg_only :versioned_formula
@@ -38,6 +42,8 @@ class SnowShotOpencv < Formula
     url "https://github.com/WeChatCV/opencv_3rdparty/archive/a8b69ccc738421293254aec5ddb38bd523503252.tar.gz"
     sha256 "7a16ad6ca511c620c2a4cbef2c7cf1ff5c31bd530ac7b43ee2ea8481683df20a"
   end
+
+  deny_network_access!
 
   def install
     resource("contrib").stage buildpath/"opencv_contrib"

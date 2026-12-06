@@ -3,7 +3,9 @@ class BrunoDesktop < Formula
   homepage "https://www.usebruno.com/"
   url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
   sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
-  license "MIT"
+  # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
+  # MIT/BSD/LGPL).
+  license :cannot_represent
   revision 12
 
   bottle do
