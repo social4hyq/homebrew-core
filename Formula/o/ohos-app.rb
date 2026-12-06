@@ -63,56 +63,8 @@ class OhosApp < Formula
 
   def caveats
     <<~EOS
-      ohos-app is the explicit deployment entry point — it never runs from brew
-      post-install. `brew install <name>-desktop` only delivers files; run
-        ohos-app install <name>-desktop
-      to sign and deploy the HAP to a device. It does not launch the app unless
-      --start is passed, and failures are non-zero (no pending queue, no retry).
-
-      ohos-app orchestrates: it reads the desktop formula's app.json descriptor,
-      runs any declared personalization/assembly plugins, then drives ohos-hap
-      (sign) and ohos-device (install/uninstall/lifecycle) through their
-      versioned process contracts. The engine does not implement signing,
-      device I/O, assembly, or host-service management, and never calls an
-      <app> install command — there is no loopback.
-
-      `ohos-app state [<id>]` is the read-only counterpart: for each delivered
-      descriptor it reports the HAP's own version, whether the bundle is on the
-      device, the on-device version, and a summary state of installed /
-      not_installed / update_available / unknown. `pending` counts only the
-      not_installed and update_available entries, so it answers "what did I
-      install with brew but never deploy". It compares the device against the
-      delivered HAP's module.json identity, not the formula version, and it
-      never signs, installs or starts anything. An unreachable device yields
-      unknown rather than not_installed, and an ohos-device without the query
-      command degrades the same way.
-
-      Descriptors are discovered from $HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json
-      (no central registry). Uninstall keeps device data by default; --purge
-      clears only device sandbox data.
-
-      Each desktop needs its own local signing profile. `ohos-app install` uses
-      the descriptor's signing_profile, or the formula name when omitted; it
-      never creates or refreshes signing credentials automatically.
-
-      For apps whose default variant carries ACL permissions (CUSTOM_SANDBOX,
-      READ_WRITE_USER_FILE, etc.), a profile generated against the unsigned base
-      HAP has empty allowed-acls and the device rejects the install with
-      "grant request permissions failed" (9568289). Pass `--ensure-acl` to have
-      ohos-app check the profile with `ohos-hap profile acl-covers` and, when it
-      does not cover the assembled HAP's ACL permissions, refresh that profile
-      against the assembled HAP before signing. This is explicit opt-in: it
-      still never logs in by itself, and the refresh needs an active vendor CLI
-      session. The signing project defaults to $HOME/opencode/<formula>-sign-project
-      and can be overridden with OHOS_APP_SIGN_PROJECT.
-
-      Device-dependent steps tolerate a dropped local-emulator hdc target:
-      install calls `ohos-device reconnect` automatically when no device is
-      visible (it is a no-op when a device is already connected). This restores
-      the local emulator via persist.hdc.port; USB-connected real devices are
-      never touched. It matters most for --ensure-acl, whose profile refresh
-      needs the device UDID. A device that cannot be recovered still fails
-      closed through the normal backend error.
+      Install a desktop app's HAP on a connected device:
+        ohos-app install <name>-desktop --ensure-acl
     EOS
   end
 

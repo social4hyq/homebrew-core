@@ -241,12 +241,8 @@ class AvaloniaOpenharmony < Formula
 
   def caveats
     <<~EOS
-      The package installs an unsigned HAP and an ohos-app descriptor:
-
-        ohos-app install social4hyq/core/avalonia-openharmony
-
-      Signing uses your local OpenHarmony signing profile. The Counter sample
-      exercises the software renderer, window lifecycle and system text input.
+      Install the HAP on a connected device:
+        ohos-app install avalonia-openharmony --ensure-acl
     EOS
   end
 

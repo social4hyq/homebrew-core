@@ -133,11 +133,8 @@ class BrewoDesktop < Formula
 
   def caveats
     <<~EOS
-      Install and pair Brewo with its local host process:
-
-        ohos-app install brewo-desktop
-        #{opt_bin}/brewo-host-up
-        ohos-app start brewo-desktop
+      Install the HAP on a connected device:
+        ohos-app install brewo-desktop --ensure-acl
     EOS
   end
 

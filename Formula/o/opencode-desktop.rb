@@ -249,6 +249,13 @@ class OpencodeDesktop < Formula
     cp res/"app/personalize.cjs", pkgshare/"ohos/personalize.cjs"
   end
 
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install opencode-desktop --ensure-acl
+    EOS
+  end
+
   test do
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"opencode-app"

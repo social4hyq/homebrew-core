@@ -43,39 +43,7 @@ class OhosDevice < Formula
 
   def caveats
     <<~EOS
-      ohos-device is the only component that talks to devices: hdc/bm/aa and the
-      system sideload installer. It never signs, downloads, assembles, reads app
-      descriptors, or manages host services.
-
-      Install consumes the L0 InstallRequest contract; events are NDJSON with
-      exactly one terminal install_result. --method is hdc|sideload|auto:
-        - hdc: explicit, fails if no device; no fallback to sideload
-        - sideload: fail-closed until the official system API is published
-        - auto: prefers sideload only if available, else hdc; auto selection
-          happens BEFORE any install action, never after a user confirmation
-
-      The hdc binary is resolved from $HDC / $OHOS_DEVICE_HDC / PATH. Point $HDC
-      at the ohos-sdk-toolchains hdc for real devices. Wait timeout is a local
-      wait end, NOT an install failure; install-status is unsupported on the hdc
-      backend (no fabricated pending database) — use status --bundle-id.
-
-      query --bundle-id is the read-only bundle inspection used by ohos-app
-      state: it reports installed, the on-device versionName/versionCode and
-      the process state from bm dump + ps. installed is null with a non-zero
-      exit when the answer is ambiguous, so an unreachable device never looks
-      like "not installed". It never installs, signs or starts anything.
-
-      Uninstall keeps user data by default (bm uninstall -k); --purge deletes
-      only device sandbox data, never host config, tokens or CLI data.
-
-      reconnect is a read-mostly convenience for the local emulator: it reads
-      persist.hdc.port from the OHOS system property and runs hdc tconn against
-      127.0.0.1:<port> to restore a dropped target. It is idempotent (an
-      already-connected target is reported as such) and touches only the local
-      emulator target — a USB-connected real device is left untouched. ohos-app
-      calls it automatically before device-dependent steps (e.g. an ACL profile
-      refresh that needs the device UDID). Use $HDC / $OHOS_DEVICE_HDC to point
-      at a different hdc; $OHOS_DEVICE_PARAM overrides the param binary.
+      For a real device, point $HDC at the ohos-sdk-toolchains hdc.
     EOS
   end
 

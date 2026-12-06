@@ -506,16 +506,10 @@ class Dotnet < Formula
   end
 
   def caveats
-    <<~EOS
+    <<~CAVEATS
       For other software to find dotnet you may need to set:
         export DOTNET_ROOT="#{opt_libexec}"
-
-      NativeAOT publishing (`dotnet publish -r openharmony-arm64 -p:PublishAot=true`)
-      additionally needs the OHOS NDK from DevEco CLT: set DEVECO_SDK_HOME or
-      install it to ~/ohos-clt. AOT binaries dlopen ICU at runtime; bundle
-      icu4c@79's libicuuc/libicui18n/libicudata (or another ICU >= 73) with
-      your app, and selfsign the produced executable before running it.
-    EOS
+    CAVEATS
   end
 
   test do

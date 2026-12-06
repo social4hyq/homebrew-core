@@ -268,6 +268,13 @@ class ZcodeDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install zcode-desktop --ensure-acl
+    EOS
+  end
+
   test do
     # Only the HAP and descriptor are delivered; no app-level install command.
     refute_path_exists bin/"zcode-app"

@@ -49,14 +49,8 @@ class Magpie < Formula
 
   def caveats
     <<~EOS
-      `magpie web` records where its page listens and the key of its link in
-      `~/.config/magpie-app/web.json` and `web-key` (removed when it ends), so the
-      Magpie desktop app (magpie-app) opens the same page instead of starting its own.
-      A second `magpie web` with no options prints that page's link.
-
-      The service runs `magpie web --no-open`; manage it with `brew-services
-      start|stop magpie` (the .zshrc autostart line can go once the service
-      is running).
+      The service runs `magpie web --no-open`:
+        brew-services start magpie
     EOS
   end
 
