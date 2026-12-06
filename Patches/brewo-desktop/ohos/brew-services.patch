@@ -2,15 +2,25 @@ OHOS: Read brew-services status through the terminal-owned Brewo host.
 
 --- a/scripts/brewo-host.py
 +++ b/scripts/brewo-host.py
-@@ -36,6 +36,7 @@
+@@ -34,8 +34,15 @@
+ MAX_JOBS = 24
+ MAX_OUTPUT = 16 * 1024 * 1024
  HOME = Path.home()
- BREW = HOME / ".harmonybrew/bin/brew"
- OHOS_APP = HOME / ".harmonybrew/bin/ohos-app"
-+BREW_SERVICES = HOME / ".harmonybrew/bin/brew-services"
+-BREW = HOME / ".harmonybrew/bin/brew"
+-OHOS_APP = HOME / ".harmonybrew/bin/ohos-app"
++# Harmonybrew lives under the user's home today; a future system-wide install
++# uses /opt/harmonybrew. Use whichever prefix actually contains brew.
++PREFIX = Path(os.environ.get("HOMEBREW_PREFIX") or next(
++    (candidate for candidate in (Path("/opt/harmonybrew"), HOME / ".harmonybrew")
++     if (candidate / "bin/brew").exists()),
++    HOME / ".harmonybrew"))
++BREW = PREFIX / "bin/brew"
++OHOS_APP = PREFIX / "bin/ohos-app"
++BREW_SERVICES = PREFIX / "bin/brew-services"
  # Deploying these HAPs would replace the app or the service host that is
  # running this bridge, so they stay a terminal-only `ohos-app install`.
  SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
-@@ -255,6 +256,11 @@
+@@ -255,6 +262,11 @@
          if self.command == "GET" and self.path == "/ready":
              self.reply(200, {"ready": True, "harbor": self.server.harbor})
              return
@@ -22,18 +32,18 @@ OHOS: Read brew-services status through the terminal-owned Brewo host.
          if self.command == "POST" and self.path == "/jobs":
              length = int(self.headers.get("Content-Length", "0"))
              if not 0 < length <= 64 * 1024:
-@@ -282,7 +288,7 @@
+@@ -282,7 +294,7 @@
              self.reply(400, {"error": str(error)})
          except (BrokenPipeError, ConnectionResetError, TimeoutError):
              return
 -        except (OSError, subprocess.TimeoutExpired):
 +        except (OSError, subprocess.SubprocessError):
              self.reply(500, {"error": "Could not run or stop Harmonybrew on the host"})
-
+ 
      do_GET = do_POST = do_DELETE = dispatch
-@@ -292,9 +298,7 @@
-
-
+@@ -292,9 +304,7 @@
+ 
+ 
  def pairing_file():
 -    config = Path(os.environ.get("XDG_CONFIG_HOME") or os.environ.get("HOMEBREW_XDG_CONFIG_HOME")
 -                  or HOME / ".config")
