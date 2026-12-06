@@ -18,6 +18,8 @@ class Genoffice < Formula
   depends_on "rust" => :build
   depends_on "node"
 
+  deny_network_access! :test
+
   def install
     # root `postinstall` runs install-electron; the CLI does not need it
     system "npm", "ci", "--ignore-scripts"
