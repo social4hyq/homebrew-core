@@ -3,6 +3,8 @@ class MagpieDesktop < Formula
   homepage "https://github.com/yetone/magpie"
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5829.tar.gz"
   sha256 "94f82f2591a7d9b51010167b41a30ea3d0252ed7dd6c1bc10e5367557479bd35"
+  # The unsigned HAP combines the MIT-licensed Magpie UI with the
+  # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
   livecheck do
