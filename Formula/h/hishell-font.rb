@@ -12,9 +12,8 @@ class HishellFont < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/hishell-font-v0.1.0-r6"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "efbee3ea1f93332c1b67631307c7b6f8eafdb3ba01ffe2f31427e285aa001203"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/hishell-font-v0.1.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ffb6fcb27f7d5aac0d9dd88ec4f0fa4644ae02dfa16a9f0070cb5646b1f7cfaa"
   end
 
   # hishell (Alacritty OHOS port) resolves fonts via bundled fontconfig — there's no
