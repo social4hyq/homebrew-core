@@ -7,11 +7,11 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
   license "MIT"
-  revision 18
+  revision 19
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r20"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f953a5e16bfd233f6bced3ad6201e69e8843da3b6c6b2ef878607c9a16ca0bba"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r21"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "53a3e4c8056ac5ee62eedac4dc6bfb882433f877d632a33adeda2c84cd9ebdc5"
   end
 
   depends_on "node"
@@ -65,12 +65,15 @@ class OhosApp < Formula
     <<~EOS
       Install a desktop app's HAP on a connected device:
         ohos-app install <name>-desktop --ensure-acl
+      Deploy every installed desktop app that is missing or outdated:
+        ohos-app sync
     EOS
   end
 
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-app --help")
     assert_match "state [<id>]", shell_output("#{bin}/ohos-app --help")
+    assert_match "sync [<id>...]", shell_output("#{bin}/ohos-app --help")
     assert_match "--ensure-acl", shell_output("#{bin}/ohos-app --help")
     # Every installed schema projection must match the shipped contract digest.
     schema_dir = libexec/"ohos-app/schemas/v1"
