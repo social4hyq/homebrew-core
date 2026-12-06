@@ -1,8 +1,9 @@
 class HishellFont < Formula
   desc "Install and configure a Nerd Font (nerd-fonts.com) for hishell's terminal"
   homepage "https://github.com/social4hyq/ohos-hishell-font"
-  url "https://github.com/social4hyq/ohos-hishell-font.git",
-      tag: "v0.1.0", revision: "ab256914f4ae5cb8fed99eddd8cdcdf1af993aa0"
+  url "https://github.com/social4hyq/homebrew-core/archive/97695315840cf9f5598bcb8be779c24125367d88.tar.gz"
+  version "0.1.0"
+  sha256 "8faf9036505fb709d91dfa6ee99748be7b4e6a4c760d7c9c1e9f26eb21b43beb"
   license "MIT"
   revision 3
 
@@ -43,16 +44,16 @@ class HishellFont < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    res = buildpath/"hishell-font"
+    staged = buildpath/"hishell-font"
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      dst = res/Pathname(file).relative_path_from(Pathname("Resources/hishell-font"))
+      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/hishell-font"))
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
 
-    system "bun", "build", "--target=bun", "--outfile", res/"hishell-font.js", res/"src/cli.ts"
-    libexec.install res/"hishell-font.js"
+    system "bun", "build", "--target=bun", "--outfile", staged/"hishell-font.js", staged/"src/cli.ts"
+    libexec.install staged/"hishell-font.js"
 
     bin_paths = [formula_opt_bin("fontconfig"), formula_opt_bin("gnu-tar"), formula_opt_bin("xz")].join(":") +
                 ":$PATH"
