@@ -41,7 +41,8 @@ if (!childProcess.spawn.__owlHostShim) {
       ? cfg.path
       : '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin';
     // The bridge to a shared app-server (see owl-share.cjs) runs under the host Node.
-    const hostNode = [cfg.nodeCli, path.join(hostHome, '.harmonybrew/opt/node/bin/node')]
+    const hostNode = [cfg.nodeCli, '/opt/harmonybrew/opt/node/bin/node',
+      path.join(hostHome, '.harmonybrew/opt/node/bin/node')]
       .find((candidate) => typeof candidate === 'string' && path.isAbsolute(candidate) && fs.existsSync(candidate)) || null;
     const bridge = path.join(__dirname, 'owl-codex-bridge.cjs');
     const endpoint = share.endpointFile(hostHome);
