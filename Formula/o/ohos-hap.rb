@@ -11,6 +11,10 @@ class OhosHap < Formula
   license "MIT"
   revision 9
 
+  livecheck do
+    skip "Version tracks the L0 contract, not the npm package"
+  end
+
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r16"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "fecc3ce6dcf7d699c92e79ebe2fe3151629e38059b9830e92068f8c1b42c4525"
