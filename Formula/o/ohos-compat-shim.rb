@@ -1,6 +1,6 @@
 class OhosCompatShim < Formula
   desc "LD_PRELOAD compat shim for HarmonyOS-sandboxed aarch64/musl binaries"
-  homepage "https://github.com/social4hyq/ohos-compat-shim"
+  homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/4532cab5dea4921ce6b3df9ad4d90a4fb37fe0da.tar.gz"
   version "0.8.4"
   sha256 "cf05490edc7e355d80909cadeaadbbe41ff6c7656f6e12fa0b3c344295f38740"
