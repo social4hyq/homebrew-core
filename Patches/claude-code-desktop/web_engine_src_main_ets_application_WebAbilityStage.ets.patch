@@ -1,0 +1,15 @@
+OHOS: stop logging the accept-want payload
+
+--- a/web_engine/src/main/ets/application/WebAbilityStage.ets
++++ b/web_engine/src/main/ets/application/WebAbilityStage.ets
+@@ -30,9 +30,8 @@
+     this.runTaskAsync();
+   }
+ 
+-  @LogMethod
+   onAcceptWant(want: Want): string {
+-    LogUtil.info(TAG, '[ohoswindow] in WebAbilityStage onAcceptWant, want is ' + JSON.stringify(want));
++    LogUtil.info(TAG, '[ohoswindow] in WebAbilityStage onAcceptWant');
+     let instanceKey = want.parameters?.instanceKey;
+     if (typeof instanceKey === 'string' && /^browser\d+$/.test(instanceKey)) {
+       return AbilityIdController.cacheUniqueId(instanceKey);

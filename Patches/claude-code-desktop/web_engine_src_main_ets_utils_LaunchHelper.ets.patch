@@ -1,0 +1,22 @@
+OHOS: stop logging launch intents
+
+--- a/web_engine/src/main/ets/utils/LaunchHelper.ets
++++ b/web_engine/src/main/ets/utils/LaunchHelper.ets
+@@ -18,7 +18,7 @@
+       let context = uiContext as common.UIAbilityContext ||
+         uiContext as common.UIExtensionContext;
+       if (!context) {
+-        LogUtil.error(TAG, `[ohoswindow] excute failed, want: ${JSON.stringify(want)}, options:  ${JSON.stringify(options)}`);
++        LogUtil.error(TAG, "[ohoswindow] launch failed");
+         return false;
+       }
+       context.startAbility(want, options)
+@@ -62,7 +62,7 @@
+       let context = uiContext as common.UIAbilityContext ||
+         uiContext as common.UIExtensionContext;
+       if (!context) {
+-        LogUtil.error(TAG, `excute failed, want: ${JSON.stringify(want)}, options:  ${JSON.stringify(options)}`);
++        LogUtil.error(TAG, "launch failed");
+         return false;
+       }
+       await context.startAbility(want, options);
