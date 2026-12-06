@@ -14,8 +14,9 @@ class BrewoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.9-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6032deff5036fe5ce767c0359de58cbf8baa428ae705d9c5c3a98a0095430538"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.9-r6"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a14550a1e70f7b70cc3cfb0aec1106df46d98459ceb67a429ed9ccf325796b91"
   end
 
   depends_on "node" => :build
