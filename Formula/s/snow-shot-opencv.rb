@@ -16,9 +16,9 @@ class SnowShotOpencv < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-opencv-v4.14.0-r5"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7a29a82b806b53e3830d568eedbc9ba0ee18ee75e549d441f78bdf02d0c4fcf8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-opencv-v4.14.0-r6"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "13068d8ecefcee75c9ecab047c2ac4c3ace33041af7a404eda1465b1af348ad7"
   end
 
   keg_only :versioned_formula
