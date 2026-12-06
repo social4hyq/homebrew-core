@@ -1,8 +1,9 @@
 class Sshport < Formula
   desc "Forward a remote dev server's ports to identical local ports over SSH"
   homepage "https://github.com/social4hyq/ohos-sshport"
-  url "https://github.com/social4hyq/ohos-sshport.git",
-      tag: "v0.2.1", revision: "33b51319e55186ef85c0add720b2d34797297c62"
+  url "https://github.com/social4hyq/homebrew-core/archive/67640cb32d7b30a9a13b9520f281642a7e890fcd.tar.gz"
+  version "0.2.1"
+  sha256 "6a1a3b2f5740aa22007a8dc334af1ee621dea98a01e0dc1b56cc020d75a122b4"
   license "MIT"
   revision 3
 
@@ -45,16 +46,16 @@ class Sshport < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    res = buildpath/"sshport"
+    staged = buildpath/"sshport"
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      dst = res/Pathname(file).relative_path_from(Pathname("Resources/sshport"))
+      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/sshport"))
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
 
-    system "bun", "build", "--target=bun", "--outfile", res/"sshport.js", res/"src/cli.ts"
-    libexec.install res/"sshport.js"
+    system "bun", "build", "--target=bun", "--outfile", staged/"sshport.js", staged/"src/cli.ts"
+    libexec.install staged/"sshport.js"
 
     (bin/"sshport").write_env_script(formula_opt_bin("bun")/"bun", opt_libexec/"sshport.js", {})
     chmod 0755, bin/"sshport"
