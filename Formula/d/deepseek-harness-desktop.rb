@@ -1,8 +1,8 @@
 class DeepseekHarnessDesktop < Formula
   desc "Desktop shell for the DeepSeek Harness agent (Electron window on local dsh web)"
   homepage "https://github.com/deepseek-ai/deepseek-harness"
-  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.2.3-alpha.3.tar.gz"
-  sha256 "14788b15080419a4e477ccbb2877a69ab89ec4c6b486effa20712c609ad57e58"
+  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.2.3-alpha.4.tar.gz"
+  sha256 "6f42079f17b65b3052fa56ffe2cfa07f262da27318092469324fc2fb8b9d09e9"
   license :cannot_represent
 
   livecheck do
