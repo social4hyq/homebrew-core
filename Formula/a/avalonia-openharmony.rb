@@ -11,9 +11,9 @@ class AvaloniaOpenharmony < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3e6755df6149b59f215a89486e01cb042c6528604920515b3971a3cf9a499ff2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r3"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0aeca03fc00ae714c263ee5d839e5b87fc13e6ec6e28190bc51a5326f2da09b5"
   end
 
   depends_on "dotnet" => :build
