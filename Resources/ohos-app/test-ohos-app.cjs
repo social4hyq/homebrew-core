@@ -462,7 +462,7 @@ test("install: personalizes the basic variant without a module overlay", () => {
   assert.deepEqual(module.module.requestPermissions, []);
 });
 
-test("install: drops XDG paths that point into an app sandbox", () => {
+test("install: drops host paths that point into an app sandbox", () => {
   const app = makeApp("sandbox-xdg-desktop", {
     personalization: { protocol: 1, plugin: "personalizer.cjs" },
     variants: { default: "basic", definitions: { basic: {} } },
@@ -481,6 +481,7 @@ test("install: drops XDG paths that point into an app sandbox", () => {
     XDG_CONFIG_HOME: "/data/storage/el2/base/haps/entry/files",
     XDG_DATA_HOME: "/data/app/el2/100/base/com.huawei.hmos.hishell/files",
     XDG_STATE_HOME: "relative/state",
+    TMPDIR: "/data/storage/el2/base/cache",
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host.json"],
@@ -490,6 +491,7 @@ test("install: drops XDG paths that point into an app sandbox", () => {
   assert.equal(host.xdg_config, "");
   assert.equal(host.xdg_data, "");
   assert.equal(host.xdg_state, "");
+  assert.equal(host.tmpdir, "");
 });
 
 test("install: personalizes and assembles the selected variant before signing", () => {
@@ -524,11 +526,13 @@ test("install: personalizes and assembles the selected variant before signing", 
   `);
   const res = run(["install", "plugin-desktop", "--method", "hdc"], {
     ...env, HOME: "/test/home", XDG_CONFIG_HOME: "/test/config", PATH: process.env.PATH,
+    TMPDIR: "/test/tmp",
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   const personalized = JSON.parse(fs.readFileSync(personalizedLog, "utf8"));
   assert.equal(personalized.home, "/test/home");
   assert.equal(personalized.xdg_config, "/test/config");
+  assert.equal(personalized.tmpdir, "/test/tmp");
   const assembled = JSON.parse(fs.readFileSync(assemblyLog, "utf8"));
   assert.equal(assembled.variant, "acl");
   assert.equal(assembled.variant_definition.module_overlay, overlay);

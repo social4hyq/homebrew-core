@@ -19,7 +19,8 @@
         "path": { "type": "string" },
         "xdg_config": { "type": "string" },
         "xdg_data": { "type": "string" },
-        "xdg_state": { "type": "string" }
+        "xdg_state": { "type": "string" },
+        "tmpdir": { "type": "string", "default": "", "description": "host TMPDIR; empty when unset or not visible to the app" }
       }
     }
   }
