@@ -12,8 +12,8 @@ class OhosCompatShim < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-compat-shim-v0.8.4-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4fbf13700db437cbd6a8672ea8149b84707614744b5521c48e06c40ad728047e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-compat-shim-v0.8.4-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9cf7c6bd2834d96a6153f6741b5ac974222df27abb0a40c06d68dd9de9dec8ad"
   end
 
   # HarmonyOS sandbox seccomp-filters close_range/fchmodat2 and returns unexpected
