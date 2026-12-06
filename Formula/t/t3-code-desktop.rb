@@ -19,9 +19,9 @@ class T3CodeDesktop < Formula
   end
 
   depends_on "gnu-tar" => :build
-  depends_on "node" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "zip" => :build
   depends_on "ohos-app"
   depends_on "ohos-sdk-toolchains"

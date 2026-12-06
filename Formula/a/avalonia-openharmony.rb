@@ -20,7 +20,7 @@ class AvaloniaOpenharmony < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "ohos-app"
 
   # The weekly remove-unused-patches job keeps Resources/ directories only

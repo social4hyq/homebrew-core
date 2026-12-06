@@ -18,7 +18,7 @@ class BrewoDesktop < Formula
 
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "brew-services"
   depends_on "ohos-app"
   depends_on "ohos-sdk-toolchains"

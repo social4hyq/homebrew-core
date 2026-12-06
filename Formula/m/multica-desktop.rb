@@ -19,9 +19,9 @@ class MulticaDesktop < Formula
 
   depends_on "gnu-tar" => :build
   depends_on "go" => :build
-  depends_on "node" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "multica"
   depends_on "ohos-sdk-toolchains"
   depends_on "zip"

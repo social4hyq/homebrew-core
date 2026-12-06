@@ -20,7 +20,7 @@ class AntigravityDesktop < Formula
 
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "glibc"
   depends_on "node"
   depends_on "ohos-sdk-toolchains"

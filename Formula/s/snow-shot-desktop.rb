@@ -49,7 +49,7 @@ class SnowShotDesktop < Formula
   depends_on "rust" => :build
   depends_on "snow-shot-opencv" => :build
   depends_on "tinyxml2" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "webp" => :build
   depends_on "zlib-ng-compat" => :build
   depends_on "zstd" => :build

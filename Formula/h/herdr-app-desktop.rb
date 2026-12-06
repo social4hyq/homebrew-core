@@ -17,11 +17,11 @@ class HerdrAppDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "00dc1f17d35d8a0451176ff44178de3ba46d4dfb50ac89e3bc93617092f9a6a4"
   end
 
-  depends_on "node" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "rust" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
