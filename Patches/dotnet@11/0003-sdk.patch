@@ -1,0 +1,278 @@
+OpenHarmony backport for dotnet/dotnet v11.0.100 (SDK).
+
+Upstream changes adapted from (MIT):
+https://github.com/dotnet/sdk/pull/56732
+https://github.com/dotnet/sdk/pull/56733
+
+--- a/src/sdk/src/Layout/Directory.Build.props
++++ b/src/sdk/src/Layout/Directory.Build.props
+@@ -96,14 +96,15 @@
+        $(TargetRid.StartsWith('solaris')) or
+        $(TargetRid.StartsWith('illumos')) or
+        $(TargetRid.StartsWith('haiku')) or
+-       $(TargetRid.StartsWith('linux-musl'))
++       $(TargetRid.StartsWith('linux-musl')) or
++       $(TargetRid.StartsWith('openharmony'))
+       )">true</SkipBuildingInstallers>
+   </PropertyGroup>
+ 
+   <PropertyGroup>
+     <GenerateSdkBundleOnly Condition="'$(DotNetBuildPass)' == '3' and '$(OS)' == 'Windows_NT'">true</GenerateSdkBundleOnly>
+     <BundleRuntimePacks Condition="'$(BundleRuntimePacks)' == '' and '$(DotNetBuildSourceOnly)' == 'true'">true</BundleRuntimePacks>
+-    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and '$(DotNetBuildUseMonoRuntime)' != 'true' and '$(NativeAotSupported)' == 'true'">true</BundleNativeAotCompiler>
++    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and '$(DotNetBuildUseMonoRuntime)' != 'true' and ('$(NativeAotSupported)' == 'true' or '$(TargetRid)' == 'openharmony-arm64')">true</BundleNativeAotCompiler>
+ 
+     <!-- Crossgen2 is not bundled by default on platforms where Microsoft provides a package on nuget.org,
+          because it is large (100MB+). -->
+@@ -112,7 +113,7 @@
+     <BundleCrossgen2 Condition="'$(BundleCrossgen2)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and '$(DotNetBuildUseMonoRuntime)' != 'true' and '$(_IsCommunityPlatform)' == 'true'">true</BundleCrossgen2>
+ 
+     <!-- Use the portable "linux-x64" Rid when downloading Linux shared framework compressed file. -->
+-    <UsePortableLinuxSharedFramework Condition="'$(UsePortableLinuxSharedFramework)' == '' and '$(IsLinux)' == 'true' and !$(TargetRid.StartsWith('linux-musl'))">true</UsePortableLinuxSharedFramework>
++    <UsePortableLinuxSharedFramework Condition="'$(UsePortableLinuxSharedFramework)' == '' and '$(IsLinux)' == 'true' and !$(TargetRid.StartsWith('linux-musl')) and !$(TargetRid.StartsWith('openharmony'))">true</UsePortableLinuxSharedFramework>
+     <HighEntropyVA>true</HighEntropyVA>
+   </PropertyGroup>
+ 
+@@ -122,7 +123,7 @@
+     <NetRuntimeRid Condition="'$(DotNetBuild)' != 'true' and $(NetRuntimeRid.StartsWith('mariner.2.0'))">$(HostRid.Replace('mariner.2.0', 'cm.2'))</NetRuntimeRid>
+ 
+     <SharedFrameworkRid>$(NetRuntimeRid)</SharedFrameworkRid>
+-    <SharedFrameworkRid Condition="$(ProductMonikerRid.StartsWith('linux-musl'))">$(ProductMonikerRid)</SharedFrameworkRid>
++    <SharedFrameworkRid Condition="$(ProductMonikerRid.StartsWith('linux-musl')) or $(ProductMonikerRid.StartsWith('openharmony'))">$(ProductMonikerRid)</SharedFrameworkRid>
+     <SharedFrameworkRid Condition=" '$(UsePortableLinuxSharedFramework)' == 'true' ">linux-$(TargetArchitecture)</SharedFrameworkRid>
+   </PropertyGroup>
+ 
+--- a/src/sdk/src/Layout/redist/targets/Crossgen.targets
++++ b/src/sdk/src/Layout/redist/targets/Crossgen.targets
+@@ -5,6 +5,7 @@
+     <IsCrossgenSupported Condition="'$(SkipUsingCrossgen)' != 'true' and
+                                     '$(TargetArchitecture)' != 's390x' and
+                                     '$(TargetArchitecture)' != 'ppc64le' and
++                                    '$(TargetOS)' != 'openharmony' and
+                                     '$(DotNetBuildUseMonoRuntime)' != 'true'">true</IsCrossgenSupported>
+ 
+     <RuntimeNETCrossgenPackageName>microsoft.netcore.app.crossgen2.$(NETCoreSdkRuntimeIdentifier)</RuntimeNETCrossgenPackageName>
+--- a/src/sdk/src/Layout/redist/targets/GenerateBundledVersions.targets
++++ b/src/sdk/src/Layout/redist/targets/GenerateBundledVersions.targets
+@@ -268,6 +268,8 @@
+ 
+       <Net110AppHostRids Include="
+         @(Net100AppHostRids);
++        openharmony-arm64;
++        openharmony-x64;
+         haiku-x64;
+         illumos-x64;
+         solaris-x64;
+@@ -277,6 +279,8 @@
+ 
+       <Net110RuntimePackRids Include="
+         @(Net100RuntimePackRids);
++        openharmony-arm64;
++        openharmony-x64;
+         android-arm;
+         ios-arm64;
+         iossimulator-arm64;
+@@ -418,6 +422,8 @@
+ 
+       <Net110Crossgen2SupportedRids Include="
+         @(Net100Crossgen2SupportedRids);
++        openharmony-arm64;
++        openharmony-x64;
+         haiku-x64;
+         illumos-x64;
+         solaris-x64;
+@@ -469,6 +475,8 @@
+ 
+       <Net110ILCompilerSupportedRids Include="
+         @(Net100ILCompilerSupportedRids);
++        openharmony-arm64;
++        openharmony-x64;
+         haiku-x64;
+         illumos-x64;
+         solaris-x64;
+@@ -536,6 +544,8 @@
+ 
+       <Net110NativeAOTRuntimePackRids Include="
+         @(Net100NativeAOTRuntimePackRids);
++        openharmony-arm64;
++        openharmony-x64;
+         haiku-x64;
+         illumos-x64;
+         solaris-x64;
+@@ -555,7 +565,7 @@
+       <AspNetCore80RuntimePackRids Remove="win-arm" />
+       <AspNetCore90RuntimePackRids Include="@(AspNetCore80RuntimePackRids);linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;" />
+       <AspNetCore100RuntimePackRids Include="@(AspNetCore90RuntimePackRids)" />
+-      <AspNetCore110RuntimePackRids Include="@(AspNetCore100RuntimePackRids)" />
++      <AspNetCore110RuntimePackRids Include="@(AspNetCore100RuntimePackRids);openharmony-arm64;openharmony-x64" />
+       <AspNetCoreRuntimePackRids Include="@(AspNetCore110RuntimePackRids)" />
+ 
+       <WindowsDesktop30RuntimePackRids Include="win-x64;win-x86" />
+@@ -563,7 +573,7 @@
+       <WindowsDesktop50RuntimePackRids Include="@(WindowsDesktop31RuntimePackRids);win-arm64" />
+       <WindowsDesktopRuntimePackRids Include="@(WindowsDesktop50RuntimePackRids)" />
+ 
+-      <_KnownRuntimeIdentifierPlatforms Include="any;aot;freebsd;openbsd;illumos;solaris;haiku;unix" />
++      <_KnownRuntimeIdentifierPlatforms Include="any;aot;freebsd;openharmony;openbsd;illumos;solaris;haiku;unix" />
+       <_ExcludedKnownRuntimeIdentifierPlatforms Include="tizen.4.0.0;tizen.5.0.0" Condition="'$(DotNetBuildSourceOnly)' != 'true'" />
+       <_ExcludedKnownRuntimeIdentifierPlatforms Include="tizen.4.0.0" Condition="'$(DotNetBuildSourceOnly)' == 'true' and !$(ProductMonikerRid.StartsWith('tizen.4.0.0-'))" />
+       <_ExcludedKnownRuntimeIdentifierPlatforms Include="tizen.5.0.0" Condition="'$(DotNetBuildSourceOnly)' == 'true' and !$(ProductMonikerRid.StartsWith('tizen.5.0.0-'))" />
+--- a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/ResolveReadyToRunCompilers.cs
++++ b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/ResolveReadyToRunCompilers.cs
+@@ -210,7 +210,7 @@
+             string portablePlatform = NuGetUtils.GetBestMatchingRid(
+                     runtimeGraph,
+                     _targetRuntimeIdentifier,
+-                    ["linux", "android", "osx", "win", "ios", "iossimulator", "tvos", "tvossimulator", "maccatalyst", "freebsd", "openbsd", "illumos", "solaris", "haiku"],
++                    ["linux", "android", "osx", "win", "ios", "iossimulator", "tvos", "tvossimulator", "maccatalyst", "freebsd", "openbsd", "illumos", "solaris", "haiku", "openharmony"],
+                     out _);
+ 
+             targetOS = portablePlatform switch
+@@ -229,6 +229,7 @@
+                 "illumos" => "illumos",
+                 "solaris" => "solaris",
+                 "haiku" => "haiku",
++                "openharmony" => "openharmony",
+                 _ => null
+             };
+ 
+--- a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets
++++ b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets
+@@ -864,6 +864,8 @@
+                    DotNetSearchLocations="$(AppHostDotNetSearch)"
+                    AppRelativeDotNet="$(AppHostRelativeDotNet)"
+                    />
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(AppHostForPublishIntermediatePath)&quot;" />
+   </Target>
+ 
+   <!--
+@@ -1337,6 +1339,9 @@
+     <PropertyGroup>
+       <TraceSingleFileBundler Condition="'$(TraceSingleFileBundler)' == ''">false</TraceSingleFileBundler>
+       <EnableCompressionInSingleFile Condition="'$(EnableCompressionInSingleFile)' == ''">false</EnableCompressionInSingleFile>
++      <EnableOpenHarmonyCodeSign Condition="'$(EnableOpenHarmonyCodeSign)' == '' and
++                                            $(NETCoreSdkRuntimeIdentifier.StartsWith('openharmony')) and
++                                            $(RuntimeIdentifier.StartsWith('openharmony'))">true</EnableOpenHarmonyCodeSign>
+     </PropertyGroup>
+ 
+     <NETSdkError Condition="'$(IncludeAllContentForSelfExtract)' == 'true' And '$(IncludeNativeLibrariesForSelfExtract)' != 'true'"
+@@ -1359,6 +1364,8 @@
+                     EnableMacOSCodeSign="$(_EnableMacOSCodeSign)">
+       <Output TaskParameter="ExcludedFiles" ItemName="_FilesExcludedFromBundleByTask"/>
+     </GenerateBundle>
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(PublishedSingleFilePath)&quot;" />
+ 
+     <!-- Note: We don't add _FilesExcludedFromBundleByTask to ResolvedFileToPublish here because
+          those files should have already been added by _ComputeFilesToBundle.
+--- a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets
++++ b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets
+@@ -827,6 +827,9 @@
+       <_UseWindowsGraphicalUserInterface Condition="($(RuntimeIdentifier.StartsWith('win')) or $(DefaultAppHostRuntimeIdentifier.StartsWith('win'))) and '$(OutputType)'=='WinExe'">true</_UseWindowsGraphicalUserInterface>
+       <_EnableMacOSCodeSign Condition="'$(_EnableMacOSCodeSign)' == '' and
+                                       ($(RuntimeIdentifier.StartsWith('osx')) or $(AppHostRuntimeIdentifier.StartsWith('osx')))">true</_EnableMacOSCodeSign>
++      <EnableOpenHarmonyCodeSign Condition="'$(EnableOpenHarmonyCodeSign)' == '' and
++                                            $(NETCoreSdkRuntimeIdentifier.StartsWith('openharmony')) and
++                                            $(AppHostRuntimeIdentifier.StartsWith('openharmony'))">true</EnableOpenHarmonyCodeSign>
+       <_UseSingleFileHostForPublish Condition="'$(PublishSingleFile)' == 'true' and
+                                                '$(SelfContained)' == 'true' and
+                                                '$(SingleFileHostSourcePath)' != '' and
+@@ -867,6 +870,8 @@
+                    EnableMacOSCodeSign="$(_EnableMacOSCodeSign)"
+                    DisableCetCompat="$(_DisableCetCompat)"
+                    />
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(AppHostIntermediatePath)&quot;" />
+   </Target>
+ 
+   <!--
+--- a/src/sdk/test/Microsoft.NET.Build.Tasks.Tests/GivenAResolveReadyToRunCompilers.cs
++++ b/src/sdk/test/Microsoft.NET.Build.Tasks.Tests/GivenAResolveReadyToRunCompilers.cs
+@@ -0,0 +1,86 @@
++// Licensed to the .NET Foundation under one or more agreements.
++// The .NET Foundation licenses this file to you under the MIT license.
++
++using System.Runtime.InteropServices;
++using Microsoft.Build.Framework;
++using Microsoft.Build.Utilities;
++
++namespace Microsoft.NET.Build.Tasks.UnitTests
++{
++    [TestClass]
++    public class GivenAResolveReadyToRunCompilers
++    {
++        private const string RuntimeGraphContent = """
++            {
++                "runtimes": {
++                    "any": {
++                        "#import": []
++                    },
++                    "openharmony": {
++                        "#import": ["any"]
++                    },
++                    "openharmony-arm64": {
++                        "#import": ["openharmony"]
++                    },
++                    "openharmony-x64": {
++                        "#import": ["openharmony"]
++                    }
++                }
++            }
++            """;
++
++        [TestMethod]
++        [DataRow("openharmony-arm64", "arm64")]
++        [DataRow("openharmony-x64", "x64")]
++        public void It_resolves_crossgen2_metadata_for_openharmony_rids(
++            string runtimeIdentifier,
++            string expectedArchitecture)
++        {
++            string packageDirectory = Path.Combine(Path.GetTempPath(), "r2r-" + Guid.NewGuid().ToString("N"));
++            string runtimeGraphPath = Path.GetTempFileName();
++            Directory.CreateDirectory(Path.Combine(packageDirectory, "tools"));
++
++            try
++            {
++                File.WriteAllText(runtimeGraphPath, RuntimeGraphContent);
++                File.WriteAllText(
++                    Path.Combine(
++                        packageDirectory,
++                        "tools",
++                        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "crossgen2.exe" : "crossgen2"),
++                    string.Empty);
++
++                TaskItem runtimePack = new(packageDirectory);
++                runtimePack.SetMetadata(MetadataKeys.FrameworkName, "Microsoft.NETCore.App");
++                runtimePack.SetMetadata(MetadataKeys.RuntimeIdentifier, runtimeIdentifier);
++                runtimePack.SetMetadata(MetadataKeys.PackageDirectory, packageDirectory);
++
++                TaskItem crossgen2Pack = new(packageDirectory);
++                crossgen2Pack.SetMetadata(MetadataKeys.RuntimeIdentifier, "linux-x64");
++                crossgen2Pack.SetMetadata(MetadataKeys.PackageDirectory, packageDirectory);
++                crossgen2Pack.SetMetadata(MetadataKeys.NuGetPackageVersion, "11.0.0");
++
++                ResolveReadyToRunCompilers task = new()
++                {
++                    BuildEngine = new MockBuildEngine(),
++                    RuntimePacks = new ITaskItem[] { runtimePack },
++                    Crossgen2Packs = new ITaskItem[] { crossgen2Pack },
++                    TargetingPacks = Array.Empty<ITaskItem>(),
++                    RuntimeGraphPath = runtimeGraphPath,
++                    NETCoreSdkRuntimeIdentifier = "linux-x64",
++                    ReadyToRunUseCrossgen2 = true
++                };
++
++                task.Execute().Should().BeTrue();
++                task.Crossgen2Tool.Should().NotBeNull();
++                task.Crossgen2Tool.GetMetadata(MetadataKeys.TargetOS).Should().Be("openharmony");
++                task.Crossgen2Tool.GetMetadata(MetadataKeys.TargetArch).Should().Be(expectedArchitecture);
++            }
++            finally
++            {
++                File.Delete(runtimeGraphPath);
++                Directory.Delete(packageDirectory, recursive: true);
++            }
++        }
++    }
++}
