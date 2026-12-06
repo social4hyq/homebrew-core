@@ -209,17 +209,18 @@ function startApp(devBin, doc, device) {
   return false;
 }
 
-// XDG base directories captured from the installing shell can point into that
+// Host directories captured from the installing shell can point into that
 // shell's own app sandbox: HiShell exports its files directory as
-// XDG_CONFIG_HOME/XDG_CACHE_HOME (/data/storage/el2/base/haps/entry/files).
-// That alias is per-app; in the installed app the same path would resolve to
-// the app's own sandbox, not the host home. Treat sandbox-internal and
-// non-absolute values as unset so personalizers fall back to $HOME/.config,
-// $HOME/.local/share and $HOME/.local/state.
+// XDG_CONFIG_HOME/XDG_CACHE_HOME (/data/storage/el2/base/haps/entry/files) and
+// may use its sandbox cache as TMPDIR. That alias is per-app; in the installed
+// app the same path would resolve to the app's own sandbox, not the host home.
+// Treat sandbox-internal and non-absolute values as unset so personalizers fall
+// back to $HOME/.config, $HOME/.local/share, $HOME/.local/state and the app's
+// own temp directory.
 const SANDBOX_ROOTS = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
 const SANDBOX_REAL = /^\/data\/app\/el[0-9]+\/[0-9]+\/(?:base|bundle)\/[^/]+(?:\/|$)/;
 
-function hostXdg(name) {
+function hostEnvPath(name) {
   const value = process.env[name] || "";
   if (!path.posix.isAbsolute(value)) return "";
   const normalized = path.posix.normalize(value);
@@ -231,9 +232,10 @@ function hostContext() {
   return {
     home: process.env.HOME || "",
     path: process.env.PATH || "",
-    xdg_config: hostXdg("XDG_CONFIG_HOME"),
-    xdg_data: hostXdg("XDG_DATA_HOME"),
-    xdg_state: hostXdg("XDG_STATE_HOME"),
+    xdg_config: hostEnvPath("XDG_CONFIG_HOME"),
+    xdg_data: hostEnvPath("XDG_DATA_HOME"),
+    xdg_state: hostEnvPath("XDG_STATE_HOME"),
+    tmpdir: hostEnvPath("TMPDIR"),
     prefix: prefix(),
   };
 }
