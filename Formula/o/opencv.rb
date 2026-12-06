@@ -208,9 +208,15 @@ class Opencv < Formula
     args << "-Dade_DIR=#{Formula["ade"].opt_pkgshare}" unless OS.ohos?
     args << "-DWITH_KLEIDICV=OFF" if OS.ohos?
 
+    # Requires closed-source, pre-built Intel IPP library
+    args << "-DWITH_IPP=OFF"
+
     args += if OS.mac?
       # Requires closed-source, pre-built Orbbec SDK on macOS
-      ["-DWITH_OBSENSOR=OFF"]
+      %w[
+        -DWITH_OBSENSOR=OFF
+        -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-dead_strip_dylibs
+      ]
     else
       # Disable precompiled headers and force opencv to use brewed libraries on Linux
       %W[
