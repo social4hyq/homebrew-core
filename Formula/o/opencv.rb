@@ -30,9 +30,8 @@ class Opencv < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencv-v5.1.0-r7"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8c815172a49d7bc9b2fda861dd3c3914bdae06727f0e0fc549bfc8e6836faba8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencv-v5.1.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5431e3e48fe382e6bd5d2480e7007572a5447b714cf6c1c17962727c593c119d"
   end
 
   head do
