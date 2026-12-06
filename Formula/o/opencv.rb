@@ -241,7 +241,9 @@ class Opencv < Formula
       args << "-DKLEIDICV_SOURCE_PATH=#{buildpath}/kleidicv"
     end
 
+    # Ref: https://github.com/opencv/opencv/wiki/CPU-optimizations-build-options
     # OpenHarmony does not use runtime CPU detection.
+    ENV.runtime_cpu_detection unless OS.ohos?
 
     system "cmake", "-S", ".", "-B", "build_shared", *args, *std_cmake_args
     inreplace "build_shared/modules/core/version_string.inc", "#{Superenv.shims_path}/", ""
