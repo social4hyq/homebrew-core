@@ -4,6 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
+  revision 1
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -13,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9b1827f679b2b88c8c48e8061ce9affc2a855c5ecfa3b67dabbeb67896274a30"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d2c0c7cd89c328dd082c1c7c15468978571488636643475356c621c520aca6e6"
   end
 
   depends_on "rust" => :build
@@ -66,37 +67,21 @@ class HerdrCore < Formula
   def install
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     system "cargo", "install", *std_cargo_args(path: "crates/herdr-core")
-    # All hc invocations (the control CLI, brew's post_install, and the HAP
-    # bridge service) must resolve the same socket. Two OHOS facts drive this:
-    #  - the user-storage mount holding $HOME refuses socket nodes (bind fails
-    #    with EPERM), and brew-services launches the bridge with TMPDIR=$HOME;
-    #  - /run/user/<uid> does not exist, so XDG_RUNTIME_DIR is often unset.
-    # Strategy: reuse a socket that already exists (TMPDIR, XDG_RUNTIME_DIR,
-    # then /tmp), so a running core is found regardless of the caller's env.
-    # When none exists, prefer $TMPDIR unless it sits under $HOME; on OHOS that
-    # means /tmp, the one location guaranteed to accept socket nodes. The core
-    # creates the directory and binds the socket itself.
+    # `hc` and the HAP bridge are both host processes: the bridge service is
+    # started from the shell (brew services or herdr-bridge), so it inherits
+    # the same TMPDIR and the two only need to derive the same socket path.
+    # An unset TMPDIR, or one under $HOME (that user-storage mount refuses
+    # socket nodes), falls back to /tmp. The core creates the directory and
+    # binds the socket itself.
     (bin/"hc").write <<~SH
       #!/bin/sh
       if [ -z "${HC_SOCKET:-}" ]; then
-        session="${HC_SESSION:-default}"
-        rel="herdr-core/${session}.sock"
-        socket=""
-        for base in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp; do
-          if [ -n "$base" ] && [ -S "$base/$rel" ]; then
-            socket="$base/$rel"
-            break
-          fi
-        done
-        if [ -z "$socket" ]; then
-          base="${TMPDIR:-/tmp}"
-          case "$base" in
-            "$HOME"|"$HOME"/*) base=/tmp ;;
-          esac
-          socket="$base/$rel"
-        fi
-        HC_SOCKET="$socket"
-        export HC_SOCKET
+        : "${TMPDIR:=/tmp}"
+        case "$TMPDIR" in
+          "$HOME"|"$HOME"/*) TMPDIR=/tmp ;;
+        esac
+        HC_SOCKET="${TMPDIR}/herdr-core/${HC_SESSION:-default}.sock"
+        export TMPDIR HC_SOCKET
       fi
       exec "#{bin}/herdr-core" "$@"
     SH
@@ -105,9 +90,12 @@ class HerdrCore < Formula
 
   def caveats
     <<~EOS
-      The core binds its socket under $TMPDIR: on OHOS the user-storage mount
-      holding $HOME cannot hold socket files. `hc` reuses the running core's
-      socket and falls back to $TMPDIR; set HC_SOCKET to override it.
+      The core and `hc` share $TMPDIR. The HAP bridge is a host process and
+      inherits the TMPDIR of the shell that starts it: start `brew services` or
+      `herdr-bridge` from a shell with the same TMPDIR as your terminals, and
+      restart it after changing TMPDIR. An unset $TMPDIR, or one under $HOME
+      (that user-storage mount cannot hold socket files), falls back to /tmp.
+      Set HC_SOCKET to override the socket.
       Terminals keep running after the shell that started them closes;
       `hc server stop` ends them.
     EOS
@@ -129,28 +117,26 @@ class HerdrCore < Formula
     # The core's socket follows $TMPDIR: the OHOS user-storage mount cannot hold
     # socket nodes and /run/user/<uid> does not exist.
     assert_path_exists tmpdir/"herdr-core/brew-test.sock"
-    # A shell that later gets XDG_RUNTIME_DIR must still find the core that was
-    # started without it (brew's post_install has none).
+    # hc derives HC_SOCKET from TMPDIR on every call, so a later
+    # XDG_RUNTIME_DIR must not move it away from the core started above.
     (testpath/"run").mkpath
     ENV["XDG_RUNTIME_DIR"] = (testpath/"run").to_s
     ENV.delete("HC_SOCKET")
     assert_match version.to_s, shell_output("#{bin}/hc server status")
 
-    # OHOS: the user-storage mount holding $HOME refuses socket nodes, and
-    # brew-services launches the HAP bridge with TMPDIR=$HOME. With no live
-    # core, the wrapper must fall back to /tmp when TMPDIR sits under HOME.
-    script = (bin/"hc").read
-    assert_includes script, "base=/tmp"
-    assert_includes script, 'for base in "${TMPDIR:-}" "${XDG_RUNTIME_DIR:-}" /tmp'
-    assert_includes script, '"$HOME"|"$HOME"/*)'
+    # Stop the first core before changing the environment: sessions are
+    # independent cores, and the fallback case below uses its own session.
+    system bin/"hc", "server", "stop"
+
+    # OHOS: the user-storage mount holding $HOME refuses socket nodes. With
+    # no live core, the wrapper must fall back to /tmp when TMPDIR sits under
+    # HOME; refuting the HOME path while the core starts proves it.
     ENV["HOME"] = (testpath/"home2").to_s
     ENV["TMPDIR"] = (testpath/"home2/sub").to_s # under HOME -> must fall back
     ENV["HC_SESSION"] = "brew-test-fallback"
     ENV.delete("XDG_RUNTIME_DIR")
     ENV.delete("HC_SOCKET")
     assert_equal "hi", shell_output("#{bin}/hc run echo hi").strip
-    # Without the fallback the core would bind under HOME; refuting that path
-    # while the core starts proves the socket went to the /tmp fallback.
     refute_path_exists(testpath/"home2/sub/herdr-core/brew-test-fallback.sock")
   ensure
     system bin/"hc", "server", "stop"
