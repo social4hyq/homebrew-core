@@ -13,16 +13,16 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.18-r15"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.18-r16"
     rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1bc4aebd7809de18429bb0a25c6b1261f6911e2933cc32220445a6219f5b28cb"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5a77414e27342258321a027caf89f43f9638efbb247c788e040f68dcaa4da71a"
   end
 
-  depends_on "node" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "rust" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
