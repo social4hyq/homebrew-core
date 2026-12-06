@@ -5,7 +5,9 @@ if [ -z "${HOMEBREW_PREFIX:-}" ]; then
   script=${HERDR_BRIDGE_SCRIPT:?missing HERDR_BRIDGE_SCRIPT}
   HOMEBREW_PREFIX=$(dirname "$(dirname "$(dirname "$(dirname "$script")")")")
 fi
-HOME=$(dirname "$HOMEBREW_PREFIX")
+# HOME belongs to the invoking user, not to the Harmonybrew prefix: the
+# prefix is $HOME/.harmonybrew on today's layout but /opt/harmonybrew in a
+# future system-wide install, whose parent is not a home directory.
 : "${HOME:?HOME is required}"
 export HOME
 : "${HERDR_BRIDGE_PYTHON:?missing HERDR_BRIDGE_PYTHON}"

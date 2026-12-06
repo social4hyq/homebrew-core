@@ -166,7 +166,10 @@ def handle(conn, peer, token, hc, pending, sessions):
 def serve(config):
     host, port, token = read_config(config)
     warn_if_readable(config)
-    hc = os.environ.get("HC_BIN") or os.path.expanduser("~/.harmonybrew/bin/hc")
+    hc = os.environ.get("HC_BIN") or next(
+        (path for path in ("/opt/harmonybrew/bin/hc", os.path.expanduser("~/.harmonybrew/bin/hc"))
+         if os.path.exists(path)),
+        os.path.expanduser("~/.harmonybrew/bin/hc"))
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     server = socket.socket(family, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
