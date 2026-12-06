@@ -52,9 +52,15 @@ class T3CodeCli < Formula
     client.mkpath
     cp_r (buildpath/"apps/web/dist").children, client
 
+    # A hoisted node linker turns every package into a real directory instead
+    # of the symlink farm the isolated linker creates; the deployed tree is
+    # copied into an app package, and symlinks cannot survive that. The legacy
+    # deploy re-resolves the workspace, so the shared workspace's patches that
+    # do not belong to the t3 subgraph must not fail the check.
     staging = buildpath/"t3-deploy"
     system pnpm, "--filter", "t3", "deploy", "--prod", "--ignore-scripts", "--legacy",
-           "--strict-peer-dependencies=false", staging
+           "--strict-peer-dependencies=false", "--node-linker=hoisted",
+           "--config.allow-unused-patches=true", staging
     libexec.mkpath
     cp_r staging.children, libexec
 
@@ -70,5 +76,13 @@ class T3CodeCli < Formula
     assert_path_exists libexec/"dist/client/index.html"
     assert_path_exists libexec/"node_modules/node-pty"
     assert_path_exists libexec/"node_modules/ffi-rs"
+    # The deploy must be symlink-free so it can be copied into an app package;
+    # only the conventional `.bin` shims may stay links (the packer skips them).
+    assert_predicate libexec/"node_modules/node-pty", :directory?
+    refute_predicate libexec/"node_modules/node-pty", :symlink?
+    refute_predicate libexec/"node_modules/ffi-rs", :symlink?
+    links = Pathname.glob("#{libexec}/**/*", File::FNM_DOTMATCH).select(&:symlink?)
+    stray_links = links.reject { |path| path.parent.basename.to_s == ".bin" }
+    assert_empty stray_links
   end
 end
