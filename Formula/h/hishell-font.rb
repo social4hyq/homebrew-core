@@ -4,12 +4,10 @@ class HishellFont < Formula
   url "https://github.com/social4hyq/ohos-hishell-font.git",
       tag: "v0.1.0", revision: "ab256914f4ae5cb8fed99eddd8cdcdf1af993aa0"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
-    url :stable
-    regex(/^v?(\d+(?:\.\d+)+)$/i)
-    strategy :git
+    skip "Source lives in this tap"
   end
 
   bottle do
@@ -27,11 +25,34 @@ class HishellFont < Formula
   depends_on "gnu-tar"
   depends_on "xz"
 
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/hishell-font/LICENSE
+    Resources/hishell-font/package.json
+    Resources/hishell-font/src/cli-args.ts
+    Resources/hishell-font/src/cli.ts
+    Resources/hishell-font/src/doctor.ts
+    Resources/hishell-font/src/download.ts
+    Resources/hishell-font/src/fcconfig.ts
+    Resources/hishell-font/src/fontinstall.ts
+    Resources/hishell-font/src/nerdfonts-release-v3.5.0.json
+    Resources/hishell-font/src/paths.ts
+    Resources/hishell-font/src/release.ts
+    Resources/hishell-font/src/theme.ts
+  ].freeze
+
   def install
-    ENV["BUN_INSTALL_CACHE_DIR"] = (HOMEBREW_CACHE/"bun-install-cache").to_s
-    system "bun", "install", "--frozen-lockfile"
-    system "bun", "build", "--target=bun", "--outfile", "hishell-font.js", "src/cli.ts"
-    libexec.install "hishell-font.js"
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = buildpath/"hishell-font"
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      dst = res/Pathname(file).relative_path_from(Pathname("Resources/hishell-font"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+
+    system "bun", "build", "--target=bun", "--outfile", res/"hishell-font.js", res/"src/cli.ts"
+    libexec.install res/"hishell-font.js"
 
     bin_paths = [formula_opt_bin("fontconfig"), formula_opt_bin("gnu-tar"), formula_opt_bin("xz")].join(":") +
                 ":$PATH"
