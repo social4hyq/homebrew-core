@@ -51,26 +51,28 @@ while IFS= read -r -d '' patch; do
   if ! "$referenced"; then
     UNUSED+=("$rel")
   fi
-done < <(find Patches -type f -print0 | sort -z)
+done < <(find Patches -type f \( -name '*.patch' -o -name '*.diff' \) -print0 | sort -z)
 
 # Resources/ holds tap-authored non-patch files (shell sources, icons, scripts,
 # HAP templates). They are copied by directory or by computed name, so they are
 # kept per directory, not per file: Resources/<formula>/ stays while
-# Formula/*/<formula>.rb exists and mentions the literal "Resources/<formula>";
+# Formula/*/<formula>.rb exists and mentions "Resources/<formula>";
 # Resources/_shared/<name>/ stays while any formula mentions
-# "Resources/_shared/<name>". Anything else is an orphan.
+# "Resources/_shared/<name>". The reference may be a quoted string or a `%w`
+# literal, so match the path without requiring a leading quote. Anything else
+# is an orphan.
 if [ -d Resources ]; then
   while IFS= read -r -d '' dir; do
     name="${dir#Resources/}"
     if [ "$name" = "_shared" ]; then
       while IFS= read -r -d '' sub; do
-        if ! grep -rqF "\"$sub" Formula/ 2>/dev/null; then
+        if ! grep -rqF "$sub" Formula/ 2>/dev/null; then
           while IFS= read -r -d '' f; do UNUSED+=("$f"); done < <(find "$sub" -type f -print0 | sort -z)
         fi
       done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
       continue
     fi
-    if ! grep -qF "\"$dir" Formula/*/"$name".rb 2>/dev/null; then
+    if ! grep -qF "$dir" Formula/*/"$name".rb 2>/dev/null; then
       while IFS= read -r -d '' f; do UNUSED+=("$f"); done < <(find "$dir" -type f -print0 | sort -z)
     fi
   done < <(find Resources -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
