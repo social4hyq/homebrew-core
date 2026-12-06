@@ -8,7 +8,8 @@
     "path": "share/orca-desktop/module-acl.json"
   },
   "cli": [
-    {"formula": "node", "path": "bin/node", "name": "node.bin"}
+    {"formula": "node", "path": "bin/node", "name": "node.bin"},
+    {"formula": "ripgrep", "path": "bin/rg", "name": "rg.bin"}
   ],
   "libs": [
     {
@@ -20,6 +21,11 @@
       "formula": "orca",
       "path": "libexec/orcad/node_modules/@parcel/watcher/build/Release/watcher.node",
       "name": "watcher.node"
+    },
+    {
+      "formula": "pcre2",
+      "path": "lib/libpcre2-8.so.0.16.1",
+      "name": "libpcre2-8.so.0"
     }
   ],
   "trees": [
