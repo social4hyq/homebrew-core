@@ -12,8 +12,9 @@ class BrewoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.9-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6032deff5036fe5ce767c0359de58cbf8baa428ae705d9c5c3a98a0095430538"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewo-desktop-v0.3.9-r5"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7cea80ab28cf186f558e98d99733cb2591773f82912f1ff502bcedaf601bd1db"
   end
 
   depends_on "node" => :build
@@ -30,8 +31,12 @@ class BrewoDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
-  patch do
-    file "Patches/brewo-desktop/ohos/brew-services.patch"
+  patch_root = Pathname(__dir__).parent.parent
+
+  Dir[(patch_root/"Patches/brewo-desktop/ohos/*.patch").to_s].each do |path|
+    patch do
+      file Pathname(path).relative_path_from(patch_root).to_s
+    end
   end
 
   RESOURCE_FILES = %w[Resources/brewo-desktop/personalize/prepare.cjs].freeze
