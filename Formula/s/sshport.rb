@@ -4,12 +4,10 @@ class Sshport < Formula
   url "https://github.com/social4hyq/ohos-sshport.git",
       tag: "v0.2.1", revision: "33b51319e55186ef85c0add720b2d34797297c62"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
-    url :stable
-    regex(/^v?(\d+(?:\.\d+)+)$/i)
-    strategy :git
+    skip "Source lives in this tap"
   end
 
   bottle do
@@ -23,11 +21,40 @@ class Sshport < Formula
   # single JS bundle with no native .so, so nothing to codesign.
   depends_on "bun"
 
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/sshport/LICENSE
+    Resources/sshport/README.md
+    Resources/sshport/package.json
+    Resources/sshport/src/auth.ts
+    Resources/sshport/src/backoff.ts
+    Resources/sshport/src/cli-args.ts
+    Resources/sshport/src/cli.ts
+    Resources/sshport/src/config.ts
+    Resources/sshport/src/portguard.ts
+    Resources/sshport/src/ss-parser.ts
+    Resources/sshport/src/state.ts
+    Resources/sshport/src/statestore.ts
+    Resources/sshport/src/supervisor.ts
+    Resources/sshport/src/theme.ts
+    Resources/sshport/src/tui.ts
+    Resources/sshport/src/tunnel.ts
+    Resources/sshport/src/types.ts
+    Resources/sshport/src/watcher.ts
+  ].freeze
+
   def install
-    ENV["BUN_INSTALL_CACHE_DIR"] = (HOMEBREW_CACHE/"bun-install-cache").to_s
-    system "bun", "install", "--frozen-lockfile"
-    system "bun", "build", "--target=bun", "--outfile", "sshport.js", "src/cli.ts"
-    libexec.install "sshport.js"
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = buildpath/"sshport"
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      dst = res/Pathname(file).relative_path_from(Pathname("Resources/sshport"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+
+    system "bun", "build", "--target=bun", "--outfile", res/"sshport.js", res/"src/cli.ts"
+    libexec.install res/"sshport.js"
 
     (bin/"sshport").write_env_script(formula_opt_bin("bun")/"bun", opt_libexec/"sshport.js", {})
     chmod 0755, bin/"sshport"
