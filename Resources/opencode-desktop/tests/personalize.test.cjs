@@ -30,6 +30,7 @@ const request = {
     xdg_config: '/test/config',
     xdg_data: '/test/data',
     xdg_state: '/test/state',
+    tmpdir: '/test/tmp',
   },
 };
 const requestPath = path.join(tmp, 'request.json');
@@ -48,5 +49,6 @@ const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 assert.equal(config.opencode, cli);
 assert.equal(config.host.home, tmp);
 assert.equal(config.host.xdgConfig, '/test/config');
+assert.equal(config.host.tmpdir, '/test/tmp');
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -7,6 +7,8 @@ class OpencodeDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     regex(/^v?(\d+(?:\.\d+)+)$/i)

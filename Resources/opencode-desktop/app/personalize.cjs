@@ -34,5 +34,6 @@ fs.writeFileSync(path.join(appDir, 'config.json'), JSON.stringify({
     xdgConfig: host.xdg_config,
     xdgData: host.xdg_data,
     xdgState: host.xdg_state,
+    tmpdir: host.tmpdir || "",
   },
 }, null, 2) + '\n', { mode: 0o600 });
