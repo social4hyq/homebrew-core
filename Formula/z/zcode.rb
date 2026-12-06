@@ -1,10 +1,11 @@
 class Zcode < Formula
   desc "AI coding workbench: terminal agent with TUI and web IDE"
   homepage "https://github.com/zai-org/ZCode"
-  # Pin the public main snapshot; its version comes from package.json.
+  # Pin the v4.0.0 release tag and its commit; the version also appears in
+  # package.json.
   url "https://github.com/zai-org/ZCode.git",
+      tag:      "v4.0.0",
       revision: "a4b4445141eb7d3b3e99eada9292775383bfc44e"
-  version "4.0.0"
   license "Apache-2.0"
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
