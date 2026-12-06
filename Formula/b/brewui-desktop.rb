@@ -11,6 +11,11 @@ class BrewuiDesktop < Formula
     regex(/^v?(\d+(?:\.\d+)+)$/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2385d9d9c9c4dc43785292fcfeff4f92d8720ee2d005bab19b5bad5c9e2d24b0"
+  end
+
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "unzip" => :build
