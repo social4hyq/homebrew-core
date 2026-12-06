@@ -8,6 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -15,9 +16,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.287-r3"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d4ef08b4d2b433b301f0d238992f102888620083588a9317a016deaf2677d17"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.287-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "19e098af13eede7b03bccb310bae874f13461f753971ac4d651abb62e7285bb7"
   end
 
   depends_on "gnu-tar" => :build
@@ -273,10 +273,11 @@ class OrcaDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "share/orca-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
-    assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal %w[node.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     # The addons live in the signed libs directory; the preload redirects their
-    # loads there because app resources are mounted noexec.
-    assert_equal %w[pty.node watcher.node],
+    # loads there because app resources are mounted noexec. Ripgrep and its
+    # pcre2 dependency are staged there for the same reason.
+    assert_equal %w[pty.node watcher.node libpcre2-8.so.0],
                  package_spec.fetch("libs").map { |entry| entry.fetch("name") }
     assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
     assert_equal %w[main.cjs native-preload.cjs ready.cjs],

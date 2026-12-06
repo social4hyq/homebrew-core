@@ -7,10 +7,11 @@
 // (Resources/orca-desktop/app-package.json). The runtime starts on a free
 // loopback port inside the app sandbox and the window loads the pairing link
 // it prints: no host `orca` CLI or install-time personalization is used. The
-// host Homebrew bin is only added to the runtime PATH so an installed git is
-// found; everything the runtime needs comes from the HAP.
+// runtime PATH starts with libs and a shim for the bundled ripgrep, then the
+// host Homebrew bin for git and agent CLIs; everything the runtime needs comes
+// from the HAP.
 const { app, BrowserWindow, shell } = require('electron');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -26,27 +27,46 @@ const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
 const webRoot = path.join(__dirname, 'orca', 'web');
 const preloadPath = path.join(__dirname, 'native-preload.cjs');
 // The app sandbox starts with its own PATH and does not see the Homebrew
-// prefix the host installed git into. Link just git into a private shim
-// directory: exposing the whole prefix also made Orca discover the host agent
-// CLIs, whose node needs jitless, so they died inside the sandbox.
-const hostPrefix = '/storage/Users/currentUser/.harmonybrew';
+// prefix the host installed git and other CLIs into, so the host bin dir is
+// added to the runtime PATH and HOMEBREW_PREFIX points brew-installed
+// wrappers at that same prefix. Harmonybrew lives under the user's home
+// today; a future system-wide install uses /opt/harmonybrew, so probe both
+// and use whichever one actually contains brew.
+const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
+  || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
+  || hostPrefixes[hostPrefixes.length - 1];
+const hostBin = path.join(hostPrefix, 'bin');
 const userData = app.getPath('userData');
 const dirs = ready.sandboxDirs(userData);
-const shimDir = path.join(userData, 'host-bin');
-const hostTools = ['git'].filter((name) => fs.existsSync(path.join(hostPrefix, 'bin', name)));
-try {
-  fs.mkdirSync(shimDir, { recursive: true, mode: 0o700 });
-  for (const name of hostTools) {
-    const link = path.join(shimDir, name);
-    if (!fs.existsSync(link)) fs.symlinkSync(path.join(hostPrefix, 'bin', name), link);
-  }
-} catch (error) {
-  console.error('ORCA_DESKTOP host tool shim failed: ' + String(error));
-}
 const home = dirs.HOME;
 const attachStateFile = path.join(userData, 'orca-desktop', 'attach.json');
 const configured = fs.existsSync(runtimePath) && fs.existsSync(cliPath)
   && fs.existsSync(path.join(webRoot, 'web-index.html'));
+
+// Orca resolves its search tool as bare `rg` when no packaged resource is
+// found. App resources are mounted noexec on OHOS, so ripgrep is staged in
+// libs and exposed through a shim directory ahead of the host bin; the host
+// bin remains the fallback for installs that predate the bundled copy.
+const shimDir = path.join(userData, 'bin');
+const rgTarget = path.join(libs, 'rg.bin');
+if (fs.existsSync(rgTarget)) {
+  const link = path.join(shimDir, 'rg');
+  try {
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(rgTarget, link);
+  } catch (error) {
+    console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
+    try {
+      fs.rmSync(link, { force: true });
+      fs.copyFileSync(rgTarget, link);
+      fs.chmodSync(link, 0o755);
+    } catch (copyError) {
+      console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
+    }
+  }
+}
 
 const useTray = process.env.ORCA_DESKTOP_NO_TRAY !== '1';
 let trayReady = false;
@@ -96,7 +116,8 @@ function spawnServer() {
   targetUrl = '';
   runtimeId = '';
   const env = Object.assign({}, process.env, dirs, {
-    PATH: [libs, shimDir, '/system/bin', '/usr/bin', '/bin'].join(':'),
+    PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
+    HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
@@ -108,10 +129,6 @@ function spawnServer() {
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
-  for (const name of hostTools) {
-    const probe = spawnSync(path.join(shimDir, name), ['--version'], { encoding: 'utf8', timeout: 5000 });
-    logServeLine(`host ${name}: ${probe.error ? `error=${probe.error.code || probe.error.message}` : `status=${probe.status} ${(probe.stdout || '').trim()}`}`);
-  }
   let logFd;
   try {
     logFd = fs.openSync(serveLogPath(), 'a');
