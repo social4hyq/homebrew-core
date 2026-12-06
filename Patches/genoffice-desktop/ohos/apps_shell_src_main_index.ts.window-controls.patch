@@ -14,8 +14,7 @@ diff --git a/apps/shell/src/main/index.ts b/apps/shell/src/main/index.ts
 index 719aba8..c9d5c36 100644
 --- a/apps/shell/src/main/index.ts
 +++ b/apps/shell/src/main/index.ts
-@@ -319,6 +319,7 @@
- } from '@genoffice/ui/ai-panel-prefs'
+@@ -348,5 +348,6 @@
  import type { TabKind } from '../shared/tabs-api'
  import { TABS_CHANNELS } from '../shared/tabs-api'
 +import { WINDOW_CHANNELS } from '../shared/window-api'

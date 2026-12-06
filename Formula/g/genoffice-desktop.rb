@@ -1,12 +1,11 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.13.886.tar.gz"
-  sha256 "5099683639c438695c119608095349342938263b2191c000e6b989d24f8d3379"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.96.tar.gz"
+  sha256 "05d281c8557bdeeb279bd88888474ceee190ba8a88e1037c88d61ef38070f9d3"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
 
   livecheck do
     url :stable
@@ -14,9 +13,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.13.886-r6"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6f11e597a7283f332a2b1a1d57fc7171be365e424771d7b3d6483ed83ee5dcb6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.14.96-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "84ea2ce5088aeabadc34f43e7e35b1bf147a42274da21f94ae85f6cb4f793f7a"
   end
 
   depends_on "genoffice" => :build
@@ -60,6 +58,64 @@ class GenofficeDesktop < Formula
     if genoffice_version != version.to_s
       odie "genoffice #{genoffice_version} does not match genoffice-desktop #{version}"
     end
+
+    # OHOS: styles for the caption buttons the tab strip paints itself:
+    # full-height hit areas staying out of the strip's drag region, a
+    # hover/active wash, and the close button's red hover. Applied here rather
+    # than as a tap patch so the build does not depend on how the local patch
+    # implementation parses a blank context line in the hunk.
+    window_controls_css = <<~CSS
+      .window-controls {
+        display: flex;
+        align-self: stretch;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+      }
+
+      .window-control-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--tabstrip-text);
+        cursor: pointer;
+      }
+
+      .window-control-btn:hover {
+        background: rgba(0, 0, 0, 0.08);
+      }
+
+      .window-control-btn:active {
+        background: rgba(0, 0, 0, 0.14);
+      }
+
+      .window-control-close:hover {
+        background: #e81123;
+        color: #fff;
+      }
+
+      .window-control-close:active {
+        background: #c50f1f;
+        color: #fff;
+      }
+
+      [data-theme='dark'] .window-control-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      [data-theme='dark'] .window-control-close:hover,
+      [data-theme='dark'] .window-control-close:active {
+        background: #e81123;
+        color: #fff;
+      }
+
+    CSS
+    tab_app_menu_anchor = ".tab-app-menu-btn {\n  margin-right: 2px;\n}"
+    inreplace "apps/shell/src/renderer/src/tabbar.css",
+              tab_app_menu_anchor, window_controls_css + tab_app_menu_anchor
 
     # Build like `npm run build:all`, skipping the root postinstall (it would
     # download Electron) and using a plain electron-vite build for the shell;
