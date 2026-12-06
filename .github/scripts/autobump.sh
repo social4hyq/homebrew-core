@@ -235,7 +235,10 @@ for line in "${CANDIDATES[@]}"; do
   FORMULA_PATH=$(docker exec "$CONTAINER" bash -lc \
     "ls \"$TAP_IN_CONTAINER\"/Formula/*/\"$FORMULA\".rb 2>/dev/null | head -1")
   FORMULA_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$FORMULA_PATH" | cut -d'"' -f2 || true)
-  for CLI in $(docker exec "$CONTAINER" grep -oE '^  depends_on "[^"/]+"' "$FORMULA_PATH" | cut -d'"' -f2); do
+  for CLI in $(docker exec "$CONTAINER" grep -oE '^  depends_on "[^"]+"' "$FORMULA_PATH" | cut -d'"' -f2); do
+    # `depends_on "social4hyq/core/herdr-core"` still names the local
+    # `herdr-core` formula; use the last path component for the lookup.
+    CLI="${CLI##*/}"
     CLI_PATH="$TAP_IN_CONTAINER/Formula/${CLI:0:1}/$CLI.rb"
     CLI_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$CLI_PATH" 2>/dev/null | cut -d'"' -f2 || true)
     if [ -n "$CLI_URL" ] && [ "$CLI_URL" = "$FORMULA_URL" ] && \

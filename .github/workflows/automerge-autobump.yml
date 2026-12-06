@@ -82,6 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check out formula metadata
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Verify labels + allowlist and merge
         env:
           # BOT_PUSH_TOKEN, deliberately not GITHUB_TOKEN, for the merge
@@ -105,7 +108,22 @@ jobs:
           ALLOWLIST="claude-code claude-code.latest zcode vite-plus magpie multica lunasvg opencv snow-shot-opencv genoffice herdr-core orca"
           BUMP_BRANCH_RE="^bump-($(echo "$ALLOWLIST" | tr ' ' '|'))-"
           # App bumps require real-device review; CLI prefixes also match their app branches.
-          BUMP_MANUAL_RE="^bump-([[:alnum:]-]+-app|multica-desktop|deepseek-harness-desktop)-"
+          BUMP_MANUAL_RE="^bump-([[:alnum:]-]+-app|[[:alnum:]-]+-desktop|[[:alnum:]-]+-openharmony)-"
+
+          # Guard the guard: every desktop HAP branch must be manual. `ohos-app
+          # install` marks the desktop formula class, and a CLI prefix such as
+          # `magpie` also matches `magpie-desktop`, so adding a desktop name to
+          # ALLOWLIST must fail here instead of waiting for the next bump PR to
+          # auto-merge.
+          while IFS= read -r formula; do
+            name=${formula##*/}
+            name=${name%.rb}
+            ref="bump-$name-0.0.0"
+            if grep -qE "$BUMP_BRANCH_RE" <<< "$ref" && ! grep -qE "$BUMP_MANUAL_RE" <<< "$ref"; then
+              echo "::error file=$formula::$name is a desktop HAP but would auto-merge ($ref)"
+              exit 1
+            fi
+          done < <(grep -rl 'ohos-app install' Formula/*/*.rb || true)
 
           merge_pr() {
             local ref="$1" PR LABELS
