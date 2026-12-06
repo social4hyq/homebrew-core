@@ -28,6 +28,9 @@ def make_hap(path, bundle="com.example.testapp", version="1.2.3", code=10203):
         archive.writestr("module.json", json.dumps(module))
         archive.writestr("pack.info", json.dumps(pack))
         archive.writestr("resources/resfile/resources/app/main.cjs", "old main")
+        archive.writestr("resources/resfile/resources/app/package.json",
+                         json.dumps({"name": "testapp", "version": "1.2.3",
+                                     "main": "./out/main/index.js"}))
         archive.writestr("resources/resfile/resources/app/config.json", "{\"keep\":true}")
         archive.writestr("libs/arm64-v8a/libelectron.so", b"ELFX")
 
@@ -70,6 +73,7 @@ def test_stage_and_wrap(work):
         "id": "TestApp",
         "bundle_id": "com.example.testapp",
         "module_overlay": "overlay.json",
+        "main": "main.cjs",
         "cli": [{"path": "cli/opencode.bin", "name": "opencode.bin"}],
         "libs": [{"path": "libpcre2-8.so.0", "name": "libpcre2-8.so.0"}],
         "trees": [
@@ -115,6 +119,9 @@ def test_stage_and_wrap(work):
               "main.cjs not replaced")
         check(archive.read("resources/resfile/resources/app/backend.cjs") == b"backend",
               "backend.cjs not injected")
+        package = json.loads(archive.read("resources/resfile/resources/app/package.json"))
+        check(package["main"] == "main.cjs", "spec main entry not applied to package.json")
+        check(package["version"] == "1.2.3", "package.json rewrite dropped fields")
         check(archive.read("resources/resfile/resources/app/config.json") == b"{\"keep\":true}",
               "unrelated app file was not preserved")
         check(archive.read("libs/arm64-v8a/backend/lib/run.js") == b"run",
@@ -213,6 +220,43 @@ def test_extensionless_libs_entries(work):
           f"unexpected base dot-rule error: {result.stderr}")
 
 
+def test_main_entry_validation(work):
+    hap = work / "main.hap"
+    make_hap(hap)
+
+    bad = work / "bad-main.json"
+    bad.write_text(json.dumps({"schema_version": 1, "main": "../escape.cjs"}))
+    result = run("--hap", str(hap), "--spec", str(bad), "--out-dir", str(work / "bad-main-out"))
+    check(result.returncode != 0, "invalid main entry was accepted")
+    check("invalid app main entry" in result.stderr, f"unexpected main error: {result.stderr}")
+
+    missing = work / "mainless.hap"
+    with zipfile.ZipFile(missing, "w") as archive:
+        archive.writestr("module.json", json.dumps({
+            "app": {"bundleName": "com.example.testapp", "versionCode": 1, "versionName": "1.0"},
+            "module": {"name": "electron"},
+        }))
+        archive.writestr("libs/arm64-v8a/libelectron.so", b"ELFX")
+    spec = work / "mainless.json"
+    spec.write_text(json.dumps({"schema_version": 1, "main": "main.cjs"}))
+    result = run("--hap", str(missing), "--spec", str(spec), "--out-dir", str(work / "mainless-out"))
+    check(result.returncode != 0, "main without package.json was accepted")
+    check("requires an app package.json" in result.stderr,
+          f"unexpected package.json error: {result.stderr}")
+
+    (work / "pkg.json").write_text("{}")
+    conflict = work / "conflict-main.json"
+    conflict.write_text(json.dumps({
+        "schema_version": 1, "main": "main.cjs",
+        "app_files": [{"source": "pkg.json", "target": "package.json"}],
+    }))
+    result = run("--hap", str(hap), "--spec", str(conflict),
+                 "--out-dir", str(work / "conflict-main-out"))
+    check(result.returncode != 0, "app_files package.json override was accepted with main")
+    check("must not target package.json" in result.stderr,
+          f"unexpected app_files conflict error: {result.stderr}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -220,6 +264,7 @@ def main():
         test_overlay_mismatch(work)
         test_bundle_mismatch(work)
         test_extensionless_libs_entries(work)
+        test_main_entry_validation(work)
     if failures:
         print(f"test-pack-app: {len(failures)} failure(s)")
         return 1
