@@ -163,6 +163,15 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
         seen.add(target)
         lib_targets.append((source, target))
 
+    main_entry = spec.get('main')
+    if main_entry is not None:
+        if not isinstance(main_entry, str) or not main_entry or main_entry.startswith('/') \
+                or '\\' in main_entry or '..' in Path(main_entry).parts:
+            raise SystemExit(f'invalid app main entry: {main_entry!r}')
+        with ZipFile(base) as archive:
+            if APP_DIR + 'package.json' not in archive.namelist():
+                raise SystemExit('spec "main" requires an app package.json in the base HAP')
+
     app_targets = []
     for item in spec.get('app_files', []):
         source = (spec_dir / item['source']).resolve()
@@ -172,6 +181,8 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
         if not target or target.startswith('/') or '\\' in target \
                 or '..' in Path(target).parts:
             raise SystemExit(f'invalid app target: {target}')
+        if main_entry is not None and target == 'package.json':
+            raise SystemExit('app_files must not target package.json when spec "main" is set')
         app_targets.append((source, APP_DIR + target))
 
     tree_targets = []
@@ -221,6 +232,11 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
     with ZipFile(base) as source, ZipFile(output, 'x', compression=ZIP_DEFLATED) as dest:
         for entry in source.infolist():
             if entry.is_dir() or entry.filename in skip:
+                continue
+            if main_entry is not None and entry.filename == APP_DIR + 'package.json':
+                package = json.loads(source.read(entry))
+                package['main'] = main_entry
+                dest.writestr(entry, json.dumps(package, separators=(',', ':')))
                 continue
             with source.open(entry) as inp, dest.open(entry, 'w') as out:
                 shutil.copyfileobj(inp, out)

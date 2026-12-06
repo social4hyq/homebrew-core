@@ -168,6 +168,9 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
    `resources/resfile/resources/app/`。`module_overlay` 必须指向 formula 在
    `pkgshare` 中生成的 `module-acl.json`：它带着 bundle/version 校验，并由
    packer 合并进最终 `module.json`（弱沙箱与 JIT 权限就靠它）。
+   上游 `package.json` 的 `main` 不是 `main.cjs` 时（例如已构建的第三方主进程
+   包），在 spec 里写 `"main": "main.cjs"`：packer 会改写 HAP 内 app 的
+   `package.json`，内嵌入口再 `require` 原来的主进程文件。
 
 2. 编写 `embedded/main.cjs`：从 `path.dirname(process.execPath)` 找到内嵌 CLI，
    启动后端并把 UI 加载进 `BrowserWindow`；所有 HOME/XDG/TMPDIR 指向
@@ -203,5 +206,9 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   @parcel/watcher 原生模块由预加载重定向到 libs 下的签名副本，运行期
   `jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA 全部指向应用沙箱；本机覆盖安装、
   启动与工作台加载已验证）。
+- `multica-desktop`：已接入（Go 桌面 bridge 与 multica CLI 随包，内嵌入口在
+  沙箱内启动 bridge，并把上游读取的 `desktop-bridge.json` 重定向到沙箱副本；
+  HOME/XDG/MULTICA_AGENT_TEMP_BASE 全部指向应用沙箱；不再需要宿主
+  `brew services` 或宿主 CLI；本机签名安装、启动与 UI 加载已验证）。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。

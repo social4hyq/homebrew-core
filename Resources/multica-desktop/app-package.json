@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "Multica",
+  "bundle_id": "com.social4hyq.multica",
+  "base_hap": "libexec/multica-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "multica-desktop",
+    "path": "share/multica-desktop/module-acl.json"
+  },
+  "main": "main.cjs",
+  "cli": [
+    {
+      "formula": "multica-desktop",
+      "path": "libexec/multica-desktop-bridge",
+      "name": "multica-desktop-bridge.bin"
+    },
+    {
+      "formula": "multica",
+      "path": "libexec/multica-cli",
+      "name": "multica.bin"
+    }
+  ],
+  "app_files": [
+    {"source": "embedded/main.cjs", "target": "main.cjs"}
+  ]
+}
