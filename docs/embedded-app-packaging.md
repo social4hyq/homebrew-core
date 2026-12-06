@@ -198,5 +198,10 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   自带 Node 执行；只加 spec + ACL overlay。
 - `snow-shot-desktop`：Qt 应用，HAP 自带全部 Qt/OpenCV 库，权限已注入基础
   HAP；只加 spec，无 overlay。
+- `orca-desktop`：已接入（node.bin 与 orca 树随包，内嵌入口解析
+  `orca_server_ready` 记录后加载 web client 的配对链接；node-pty 与
+  @parcel/watcher 原生模块由预加载重定向到 libs 下的签名副本，运行期
+  `jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA 全部指向应用沙箱；本机覆盖安装、
+  启动与工作台加载已验证）。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。

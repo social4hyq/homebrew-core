@@ -15,8 +15,9 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.287-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0e1fbc9e31d083654a33e2359402622838e765ef735d0bd19865bd3176218fc0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.287-r3"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d4ef08b4d2b433b301f0d238992f102888620083588a9317a016deaf2677d17"
   end
 
   depends_on "gnu-tar" => :build
@@ -30,6 +31,7 @@ class OrcaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/orca-desktop/app-package.json
     Resources/orca-desktop/app/attach.cjs
     Resources/orca-desktop/app/config.json
     Resources/orca-desktop/app/main.cjs
@@ -39,9 +41,13 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/app/waiting.html
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
+    Resources/orca-desktop/embedded/main.cjs
+    Resources/orca-desktop/embedded/native-preload.cjs
+    Resources/orca-desktop/embedded/ready.cjs
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
     Resources/orca-desktop/tests/close-handler.test.cjs
+    Resources/orca-desktop/tests/embedded-readiness.test.cjs
     Resources/orca-desktop/tests/fake-orca.cjs
     Resources/orca-desktop/tests/relay.test.cjs
     Resources/orca-desktop/tests/shell-flow.test.cjs
@@ -261,6 +267,20 @@ class OrcaDesktop < Formula
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     system "node", "--check", tap_root/"Resources/orca-desktop/personalize/prepare.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/native-preload.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/ready.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
+    assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/orca-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
+    assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    # The addons live in the signed libs directory; the preload redirects their
+    # loads there because app resources are mounted noexec.
+    assert_equal %w[pty.node watcher.node],
+                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
+    assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
+    assert_equal %w[main.cjs native-preload.cjs ready.cjs],
+                 package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
@@ -291,6 +311,6 @@ class OrcaDesktop < Formula
 
     tests = tap_root/"Resources/orca-desktop/tests"
     system "node", "--test", tests/"attach.test.cjs", tests/"close-handler.test.cjs",
-           tests/"relay.test.cjs", tests/"shell-flow.test.cjs"
+           tests/"embedded-readiness.test.cjs", tests/"relay.test.cjs", tests/"shell-flow.test.cjs"
   end
 end
