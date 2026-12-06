@@ -8,6 +8,10 @@ class OhosHapClt < Formula
   license :cannot_represent
   revision 2
 
+  livecheck do
+    skip "The command-line tools download page is not machine-checkable"
+  end
+
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-clt-v26.0.0.201-r3"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "748b2bd5d2f4db07ad7382f8a30c8ea033b975063d6aab5286150b218de0eca3"
