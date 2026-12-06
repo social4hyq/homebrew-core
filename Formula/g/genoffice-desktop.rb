@@ -54,6 +54,64 @@ class GenofficeDesktop < Formula
       odie "genoffice #{genoffice_version} does not match genoffice-desktop #{version}"
     end
 
+    # OHOS: styles for the caption buttons the tab strip paints itself:
+    # full-height hit areas staying out of the strip's drag region, a
+    # hover/active wash, and the close button's red hover. Applied here rather
+    # than as a tap patch so the build does not depend on how the local patch
+    # implementation parses a blank context line in the hunk.
+    window_controls_css = <<~CSS
+      .window-controls {
+        display: flex;
+        align-self: stretch;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+      }
+
+      .window-control-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--tabstrip-text);
+        cursor: pointer;
+      }
+
+      .window-control-btn:hover {
+        background: rgba(0, 0, 0, 0.08);
+      }
+
+      .window-control-btn:active {
+        background: rgba(0, 0, 0, 0.14);
+      }
+
+      .window-control-close:hover {
+        background: #e81123;
+        color: #fff;
+      }
+
+      .window-control-close:active {
+        background: #c50f1f;
+        color: #fff;
+      }
+
+      [data-theme='dark'] .window-control-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      [data-theme='dark'] .window-control-close:hover,
+      [data-theme='dark'] .window-control-close:active {
+        background: #e81123;
+        color: #fff;
+      }
+
+    CSS
+    tab_app_menu_anchor = ".tab-app-menu-btn {\n  margin-right: 2px;\n}"
+    inreplace "apps/shell/src/renderer/src/tabbar.css",
+              tab_app_menu_anchor, window_controls_css + tab_app_menu_anchor
+
     # Build like `npm run build:all`, skipping the root postinstall (it would
     # download Electron) and using a plain electron-vite build for the shell;
     # the xlsx sidecar is not built here.
