@@ -208,6 +208,14 @@ def make_host_config(home: str, brew_prefix: str, host_path: str, xdg_config: st
     }
 
 
+def default_brew_prefix(home: str) -> str:
+    """Use the system-wide Harmonybrew install when it is present."""
+    for candidate in (Path("/opt/harmonybrew"), Path(home) / ".harmonybrew"):
+        if (candidate / "bin/brew").is_file():
+            return str(candidate)
+    return str(Path(home) / ".harmonybrew")
+
+
 def patch(input_hap: Path, output_hap: Path, host_config: dict | None,
           runtime_dir: Path | None = None, acl: bool = True):
     if input_hap.resolve() == output_hap.resolve() or output_hap.exists():
@@ -326,7 +334,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         home = args.host_home or str(Path.home())
-        prefix = args.brew_prefix or str(Path(home) / ".harmonybrew")
+        prefix = args.brew_prefix or default_brew_prefix(home)
         config = None if args.no_host_config else make_host_config(
             home, prefix, args.host_path,
             xdg_config=os.environ.get("XDG_CONFIG_HOME", ""),
