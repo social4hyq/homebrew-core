@@ -3,9 +3,9 @@ class OhosApp < Formula
   homepage "https://github.com/social4hyq/homebrew-core"
   # Resources-delivered driver: install() copies from the checked-out tap,
   # not the downloaded tarball. The bottle URL pins a fixed commit archive.
-  url "https://github.com/social4hyq/homebrew-core/archive/977e355d9b424e8fa404eacd3cc9ca8427d99161.tar.gz"
+  url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
   version "1.0.0"
-  sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
+  sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
   revision 19
 
