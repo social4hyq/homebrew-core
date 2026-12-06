@@ -7,6 +7,10 @@ class BrewServices < Formula
   license "MIT"
   revision 3
 
+  livecheck do
+    skip "Source lives in this tap"
+  end
+
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r6"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "f614cdae9467c7f2461f1716764181197508ec6d4c6b169c50b6f26dd7cda130"
