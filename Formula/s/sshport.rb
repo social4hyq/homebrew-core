@@ -1,6 +1,6 @@
 class Sshport < Formula
   desc "Forward a remote dev server's ports to identical local ports over SSH"
-  homepage "https://github.com/social4hyq/ohos-sshport"
+  homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/67640cb32d7b30a9a13b9520f281642a7e890fcd.tar.gz"
   version "0.2.1"
   sha256 "6a1a3b2f5740aa22007a8dc334af1ee621dea98a01e0dc1b56cc020d75a122b4"
