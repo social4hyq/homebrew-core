@@ -1,8 +1,10 @@
 'use strict';
 
 // Embedded DeepSeek Harness shell: runs the Node CLI staged in the HAP's libs
-// directory and keeps HOME/XDG/TMPDIR inside the app sandbox. No host node,
-// dsh binary or Homebrew installation is used at runtime.
+// directory and keeps HOME/XDG/TMPDIR inside the app sandbox. No host node or
+// dsh binary is used at runtime; the host Homebrew bin is on the runtime PATH
+// (with HOMEBREW_PREFIX set) so host-installed tools such as git resolve as
+// they do on the host.
 const { app, BrowserWindow, session } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -12,6 +14,15 @@ const tray = require('./tray.cjs');
 const { normalizeProxySettings, toElectronProxyConfig } = require('./proxy.cjs');
 
 const libs = path.dirname(process.execPath);
+// The sandbox does not inherit the desktop PATH; add the host Homebrew bin so
+// host-installed tools (git for the plugin manager) resolve. Harmonybrew
+// lives under the user's home today; a future system-wide install uses
+// /opt/harmonybrew, so probe both and use whichever one contains brew.
+const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
+  || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
+  || hostPrefixes[hostPrefixes.length - 1];
+const hostBin = path.join(hostPrefix, 'bin');
 const runtimePath = path.join(libs, 'node.bin');
 const cliPath = path.join(__dirname, 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
 const userData = app.getPath('userData');
@@ -149,7 +160,8 @@ function spawnServer() {
     // The bundled bash and ripgrep (and their shared libraries) live next to
     // node.bin in the HAP libs directory, which is the only executable
     // location. binDir holds bare-name symlinks to the dotted CLI names.
-    PATH: binDir + ':' + libs + ':/system/bin:/usr/bin:/bin',
+    PATH: binDir + ':' + libs + ':' + hostBin + ':/system/bin:/usr/bin:/bin',
+    HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
     PWD: dirs.HOME,
     NODE_COMPILE_CACHE: path.join(userData, 'node-compile-cache'),
