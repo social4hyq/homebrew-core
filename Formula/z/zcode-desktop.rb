@@ -19,9 +19,9 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r9"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "398fd630653cb146fe3bbfa93406aed89b12aa75bf629c747f6912085133727c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r10"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5ece0b58b79df4490bc8ec25dd77bdf8e40aea2eb02b444888498e5d8be4154e"
   end
 
   depends_on "gnu-tar" => :build
@@ -38,9 +38,12 @@ class ZcodeDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/zcode-desktop/app-package.json
     Resources/zcode-desktop/app/config.json
     Resources/zcode-desktop/app/lifecycle.cjs
     Resources/zcode-desktop/app/main.cjs
+    Resources/zcode-desktop/embedded/main.cjs
+    Resources/zcode-desktop/embedded/startup.cjs
     Resources/zcode-desktop/personalize/prepare.cjs
     Resources/zcode-desktop/scripts/zcode-serve
     Resources/zcode-desktop/app/package.json
@@ -50,6 +53,7 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/assets/icon.png
     Resources/zcode-desktop/assets/tray-icon.png
     Resources/zcode-desktop/tests/close-handler.test.cjs
+    Resources/zcode-desktop/tests/embedded-startup.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
     Resources/zcode-desktop/tests/server-auth.test.cjs
     Resources/zcode-desktop/tests/tray.test.cjs
@@ -311,10 +315,19 @@ class ZcodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/main.cjs"
+    system "node", "--check", tap_root/"Resources/zcode-desktop/embedded/main.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/zcode-desktop/app-package.json").read)
+    assert_equal "libexec/zcode-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/zcode-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
+    assert_equal %w[bun.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal "zcode", package_spec.fetch("trees").first.fetch("target")
+    assert_equal %w[main.cjs startup.cjs],
+                 package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/close-handler.test.cjs"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/embedded-startup.test.cjs"
     system "unzip", "-tq", hap
   end
 end
