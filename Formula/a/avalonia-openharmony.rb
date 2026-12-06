@@ -16,15 +16,15 @@ class AvaloniaOpenharmony < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "0aeca03fc00ae714c263ee5d839e5b87fc13e6ec6e28190bc51a5326f2da09b5"
   end
 
-  # dotnet's native host loads these at build time; declare them directly
-  # instead of relying on dotnet's transitive dependency set.
-  depends_on "openssl@4" => :build
-  depends_on "zlib-ng-compat" => :build
+  # The build loads openssl@4 and zlib-ng-compat for dotnet's native host;
+  # declare them directly instead of relying on dotnet's transitive set.
   depends_on "dotnet" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "openssl@4" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
+  depends_on "zlib-ng-compat" => :build
   depends_on "ohos-app"
 
   # The weekly remove-unused-patches job keeps Resources/ directories only
