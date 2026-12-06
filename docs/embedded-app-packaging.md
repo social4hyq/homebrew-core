@@ -203,5 +203,9 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   @parcel/watcher 原生模块由预加载重定向到 libs 下的签名副本，运行期
   `jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA 全部指向应用沙箱；本机覆盖安装、
   启动与工作台加载已验证）。
+- `t3-code-desktop`：已接入（node.bin 与 t3-code-cli 的 hoisted 部署树随包，
+  内嵌入口以 `node.bin dist/bin.mjs serve` 启动本地服务并加载配对链接；
+  node-pty 与 ffi-rs 由预加载重定向到 libs 下的签名副本，运行期 `jitless`；
+  HOME/XDG/T3CODE_HOME 全部指向应用沙箱；本机签名安装、启动与 UI 加载已验证）。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。
