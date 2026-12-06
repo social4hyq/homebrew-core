@@ -4,9 +4,17 @@ class QtOhosSdk < Formula
   # gitcode serves SPA HTML for HTTP archive URLs; fetch the orphan release
   # branch at a fixed commit and extract the published SDK tarball from it.
   url "https://gitcode.com/ohos-qt/qt-harmonyos-src.git",
+      tag:      "v6.13.0-alpha1",
       revision: "03f4c83c02cee4a578d3caba30af86a9df812967"
-  version "6.13.0-alpha1"
-  license "LGPL-3.0-or-later"
+  # Match the upstream qt license set: the SDK and the qtsvg/qttools builds
+  # mix LGPL-3.0-only modules with GPL-licensed tools and BSD/GFDL components.
+  license all_of: [
+    "BSD-3-Clause",
+    "GFDL-1.3-no-invariants-only",
+    "GPL-2.0-only",
+    { "GPL-3.0-only" => { with: "Qt-GPL-exception-1.0" } },
+    "LGPL-3.0-only",
+  ]
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/qt-ohos-sdk-v6.13.0-alpha1-r1"
