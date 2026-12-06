@@ -28,12 +28,16 @@ class T3CodeCli < Formula
     file "Patches/t3-code-cli/0001-ohos-workspace-dependencies.patch"
   end
 
+  deny_network_access! :test
+
   def install
     ENV["CI"] = "true"
     ENV["npm_config_manage_package_manager_versions"] = "false"
     ENV["T3CODE_WEB_SOURCEMAP"] = "0"
     pnpm = formula_opt_bin("pnpm@10")/"pnpm"
 
+    # The workspace patch swaps packages for OHOS ports, so the checked-in
+    # lockfile no longer matches; let pnpm resolve the patched workspace.
     system pnpm, "install", "--filter", "t3...", "--filter", "@t3tools/web...",
            "--no-frozen-lockfile", "--ignore-scripts", "--strict-peer-dependencies=false",
            "--reporter=append-only", "--store-dir", buildpath/".pnpm-store"
