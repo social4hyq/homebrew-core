@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "ZCode",
+  "bundle_id": "com.social4hyq.zcodedesktop",
+  "base_hap": "libexec/zcode-desktop-unsigned.hap",
+  "module_overlay": {
+    "formula": "zcode-desktop",
+    "path": "share/zcode-desktop/module-acl.json"
+  },
+  "cli": [
+    {"formula": "bun", "path": "bin/bun", "name": "bun.bin"}
+  ],
+  "trees": [
+    {
+      "formula": "zcode",
+      "path": "libexec/zcode",
+      "target": "zcode",
+      "root": "app"
+    }
+  ],
+  "app_files": [
+    {"source": "embedded/main.cjs", "target": "main.cjs"},
+    {"source": "embedded/startup.cjs", "target": "startup.cjs"}
+  ]
+}

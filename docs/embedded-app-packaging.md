@@ -189,6 +189,9 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   已在本机验证）。
 - `magpie-desktop`：已接入（静态 `magpie serve` 内嵌启动，HOME/XDG/TMPDIR 全部
   指向应用沙箱；不依赖宿主 `magpie` 或 bun）。
+- `zcode-desktop`：已接入（bun.bin 与 zcode 树随包，内嵌入口先用应用内生成的
+  token 探测 `/api/server-info`，再加载 `zcode --web` 绑定的本地页面；
+  HOME/XDG/TMPDIR 全部指向应用沙箱；本机覆盖安装、启动与 UI 加载已验证）。
 - `obsidian-desktop`：本体自包含（首次运行导入本地 Obsidian 安装包，纯 JS
   解压）；只加 spec + ACL overlay，无需内嵌 CLI。
 - `genoffice-desktop`：xlsx sidecar 与 CLI 已在构建期入包，运行期用 Electron
