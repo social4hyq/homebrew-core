@@ -494,6 +494,33 @@ test("install: drops host paths that point into an app sandbox", () => {
   assert.equal(host.tmpdir, "");
 });
 
+test("install: drops a host TMPDIR at or under HOME", () => {
+  const app = makeApp("home-tmpdir-desktop", {
+    personalization: { protocol: 1, plugin: "personalizer.cjs" },
+    variants: { default: "basic", definitions: { basic: {} } },
+  });
+  fs.writeFileSync(path.join(app.dir, "personalizer.cjs"), `
+    const fs=require("node:fs"),path=require("node:path");
+    const r=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
+    const dir=path.join(r.output_tree,"resources/resfile/resources/app");
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,"host.json"),JSON.stringify(r.host));
+  `);
+
+  for (const [index, tmpdir] of ["/test/home", "/test/home/.cache/tmp"].entries()) {
+    const signedInput = path.join(tmp, `home-tmpdir-${index}.hap`);
+    const res = run(["install", "home-tmpdir-desktop", "--method", "hdc"], {
+      ...env, FAKE_SIGN_INPUT_COPY: signedInput, HOME: "/test/home", PATH: process.env.PATH,
+      TMPDIR: tmpdir,
+    });
+    assert.equal(res.status, 0, res.stderr + res.stdout);
+    const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host.json"],
+      { encoding: "utf8" }).stdout);
+    assert.equal(host.home, "/test/home");
+    assert.equal(host.tmpdir, "", `TMPDIR=${tmpdir}`);
+  }
+});
+
 test("install: personalizes and assembles the selected variant before signing", () => {
   const personalizedLog = path.join(tmp, "personalizer.json");
   const assemblyLog = path.join(tmp, "assembler.json");
