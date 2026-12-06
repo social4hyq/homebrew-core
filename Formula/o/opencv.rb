@@ -73,7 +73,7 @@ class Opencv < Formula
   depends_on "webp"
 
   on_linux do
-    # GTK+3 (and its stack) is not packaged for OpenHarmony yet; highgui GTK backend is skipped there.
+    # GTK+3 is not packaged for OpenHarmony; the highgui GTK backend and its stack are skipped there.
     unless OS.ohos?
       depends_on "cairo"
       depends_on "gdk-pixbuf"
