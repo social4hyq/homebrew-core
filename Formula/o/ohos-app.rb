@@ -77,11 +77,15 @@ class OhosApp < Formula
     assert_match "--ensure-acl", shell_output("#{bin}/ohos-app --help")
     # Every installed schema projection must match the shipped contract digest.
     schema_dir = libexec/"ohos-app/schemas/v1"
+    # These contract documents are not projected as JSON schemas.
+    unprojected = %w[errors.json framing.md]
     (schema_dir/"CONTRACT.sha256").read.each_line do |line|
       digest, relative = line.chomp.split(/\s+/, 2)
-      projected = schema_dir/File.basename(relative)
-      next unless projected.exist?
+      name = File.basename(relative)
+      next if unprojected.include?(name)
 
+      projected = schema_dir/name
+      assert_path_exists projected, relative
       assert_equal digest, Digest::SHA256.file(projected).hexdigest, relative
     end
     # Orchestration contract tests use fake L3/L4 drivers; no device or signing.
