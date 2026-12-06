@@ -90,14 +90,8 @@ class HerdrCore < Formula
 
   def caveats
     <<~EOS
-      The core and `hc` share $TMPDIR. The HAP bridge is a host process and
-      inherits the TMPDIR of the shell that starts it: start `brew services` or
-      `herdr-bridge` from a shell with the same TMPDIR as your terminals, and
-      restart it after changing TMPDIR. An unset $TMPDIR, or one under $HOME
-      (that user-storage mount cannot hold socket files), falls back to /tmp.
-      Set HC_SOCKET to override the socket.
-      Terminals keep running after the shell that started them closes;
-      `hc server stop` ends them.
+      The core binds its socket under $TMPDIR; set HC_SOCKET to override it.
+      `hc server stop` ends terminals kept alive by the core.
     EOS
   end
 

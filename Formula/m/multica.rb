@@ -33,11 +33,7 @@ class Multica < Formula
 
   def caveats
     <<~EOS
-      The CLI and daemon are available as `multica`.
-
-      The desktop app is a separate formula. Install it with
-      `brew install multica-app`, then run `multica-app install` to sign
-      and install it on a connected device.
+      The HarmonyOS desktop app is in the `multica-desktop` formula.
     EOS
   end
 

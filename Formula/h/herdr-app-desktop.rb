@@ -299,15 +299,8 @@ class HerdrAppDesktop < Formula
 
   def caveats
     <<~EOS
-      `ohos-app install herdr-app-desktop` only creates/reuses the host bridge
-      pairing config and injects it into the HAP; it never starts a service or
-      changes shell configuration.
-
-      Start the bridge explicitly before opening the app (brew services is not
-      available on OpenHarmony). The bridge runs in the background and starts
-      herdr-core on demand:
-
-        herdr-bridge start
+      Install the HAP on a connected device:
+        ohos-app install herdr-app-desktop --ensure-acl
     EOS
   end
 

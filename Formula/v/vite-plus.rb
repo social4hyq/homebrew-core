@@ -146,16 +146,6 @@ class VitePlus < Formula
     (zsh_completion/"_vp").write Utils.safe_popen_read({ "VP_COMPLETE" => "zsh" }, bin/"vp")
   end
 
-  def caveats
-    <<~EOS
-      On OpenHarmony, a managed Node.js is downloaded from the community mirror
-      ohos-node.com, as nodejs.org has no OpenHarmony builds. Downloads are checked
-      against SHASUMS256.txt and its signature when the mirror provides one.
-      To use another mirror:
-        export VP_NODE_DIST_MIRROR=https://example.com/dist
-    EOS
-  end
-
   test do
     # Use Homebrew node and skip the first-run setup prompt, which stops `vp` on the test PTY
     ENV["VP_NODE_MANAGER"] = "no"

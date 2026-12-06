@@ -130,20 +130,10 @@ class OhosHap < Formula
 
   def caveats
     <<~EOS
-      ohos-hap signs/verifies/inspects HAP packages only — it never touches devices,
-      app descriptors, host configs, or performs vendor login implicitly.
+      Sign a HAP with a request file:
+        ohos-hap sign --request request.json
 
-      Signing consumes the L0 SigningRequest contract:
-        ohos-hap sign --request request.json [--result result.json] [--signer PATH]
-      Signing profiles live at $XDG_CONFIG_HOME/ohos-hap/profiles.json (non-secret
-      config); passwords are referenced by env:/file: secret refs, never inlined.
-
-      PASSWORD RESIDUAL RISK (current SDK): hap-sign-tool's -pwdInputMode 1 is
-      TTY-only (pipe/stdin fails with "failed to get keystorePwd"), so the
-      automated path necessarily passes passwords in argv, briefly visible to
-      processes of the same user. This is recorded, not eliminated; see
-      docs/signing-argv-protection-findings.md. Prefer external keystore/profile
-      material you control, and never enable implicit login.
+      Signing profiles live in $XDG_CONFIG_HOME/ohos-hap/profiles.json.
     EOS
   end
 

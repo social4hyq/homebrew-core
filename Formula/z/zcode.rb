@@ -69,15 +69,8 @@ class Zcode < Formula
 
   def caveats
     <<~EOS
-      zcode runs on the bun runtime (full interactive TUI; Node.js cannot
-      run the TUI here because HarmonyOS denies libffi the executable
-      anonymous memory its JS-to-native callbacks need).
-
-      The web IDE's embedded terminal is unavailable because node-pty
-      cannot spawn child processes under bun on OpenHarmony. Browser
-      automation (playwright-core) has no openharmony build in its upstream
-      loader, so browser-use skills are unavailable on this platform. CUA
-      screen capture is disabled (koffi does not build for OHOS arm64).
+      Runs on bun; the web IDE terminal, browser automation and CUA capture
+      are unavailable on OpenHarmony.
     EOS
   end
 

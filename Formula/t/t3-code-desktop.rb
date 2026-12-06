@@ -194,16 +194,8 @@ class T3CodeDesktop < Formula
 
   def caveats
     <<~EOS
-      T3 Code Desktop reuses a running `t3 serve` process or starts one
-      automatically through the ACL variant.
-
-      The default ACL variant requires a signing profile that grants
-      CUSTOM_SANDBOX and READ_WRITE_USER_FILE:
-
-        ohos-app install social4hyq/core/t3-code-desktop --signing-profile <profile>
-
-      Closing the window keeps T3 Code in the system tray. Quitting stops
-      the local server if it was started by the app.
+      Install the HAP on a connected device:
+        ohos-app install t3-code-desktop --ensure-acl
     EOS
   end
 

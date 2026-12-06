@@ -204,19 +204,8 @@ class Orca < Formula
 
   def caveats
     <<~EOS
-      `orca serve` starts the local Orca runtime server and prints the browser
-      client URL (with its pairing code) on stdout:
-
+      Start the local runtime server with:
         orca serve --port 6768 --json
-
-      The desktop shell ships separately as `orca-app`; install it to get the
-      HarmonyOS window that loads this server:
-
-        brew install social4hyq/core/orca-app
-        orca-app install
-
-      Terminals are backed by a node-pty addon compiled for OpenHarmony, and
-      file watching by the community OpenHarmony @parcel/watcher build.
     EOS
   end
 

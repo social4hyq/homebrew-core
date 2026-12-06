@@ -240,6 +240,13 @@ class CodexDesktop < Formula
     (descriptor_dir/"app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install codex-desktop --ensure-acl
+    EOS
+  end
+
   test do
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)

@@ -291,20 +291,8 @@ class MulticaDesktop < Formula
 
   def caveats
     <<~EOS
-      The desktop app reaches the host CLI through an authenticated loopback bridge.
-      Start it explicitly before opening the app:
-
-        brew services start multica-desktop
-
-      Deployment remains explicit:
-
-        ohos-app install multica-desktop
-
-      The bridge stores its pairing file under
-      $XDG_STATE_HOME/ohos-app/integrations/social4hyq_core_multica-desktop
-      (or ~/.local/state/ohos-app/integrations/social4hyq_core_multica-desktop
-      when XDG_STATE_HOME is unset). `ohos-app install` injects that pairing
-      into the HAP; it does not start or stop the bridge.
+      Install the HAP on a connected device:
+        ohos-app install multica-desktop --ensure-acl
     EOS
   end
 

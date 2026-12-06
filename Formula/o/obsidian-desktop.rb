@@ -428,20 +428,8 @@ class ObsidianDesktop < Formula
 
   def caveats
     <<~EOS
-      Vault creation under ~/Documents requires the Documents permission, which
-      OpenHarmony grants at runtime: the first launch shows the vault picker as
-      usual, but creating a vault there fails with EPERM until the permission
-      is granted once (Settings -> Apps -> Obsidian -> Permissions, or accept
-      the system prompt if one appears). Other locations are unaffected.
-
-      Obsidian CLI: enable "Command line interface" under Settings -> General,
-      keep the app running, and use the host-side wrapper:
-        obsidian <command>
-      (for example `obsidian help`, `obsidian daily`, `obsidian search query="..."`).
-      The wrapper talks to the running app over a loopback bridge; when the app
-      is not running it exits with an error. If a vault command reports
-      "Command line interface is not enabled", turn the toggle on once in the
-      app settings.
+      Install the HAP on a connected device:
+        ohos-app install obsidian-desktop --ensure-acl
     EOS
   end
 
