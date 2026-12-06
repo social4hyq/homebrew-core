@@ -1,0 +1,510 @@
+OpenHarmony backport for dotnet/dotnet v11.0.100 (build infrastructure).
+
+Upstream changes adapted from (MIT):
+https://github.com/dotnet/arcade/pull/17608
+https://github.com/dotnet/arcade/pull/17723
+
+--- a/eng/common/cross/toolchain.cmake
++++ b/eng/common/cross/toolchain.cmake
+@@ -6,6 +6,7 @@
+ unset(OPENBSD)
+ unset(ILLUMOS)
+ unset(ANDROID)
++unset(OPENHARMONY)
+ unset(TIZEN)
+ unset(HAIKU)
+ 
+@@ -35,6 +36,8 @@
+   set(TIZEN 1)
+ elseif(EXISTS ${CROSS_ROOTFS}/android_platform)
+   set(ANDROID 1)
++elseif(EXISTS ${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
++  set(OPENHARMONY 1)
+ endif()
+ 
+ if(TARGET_ARCH_NAME STREQUAL "arm")
+@@ -204,6 +207,17 @@
+ 
+     # include official NDK toolchain script
+     include(${CROSS_ROOTFS}/../build/cmake/android.toolchain.cmake)
++elseif(OPENHARMONY)
++    if(TARGET_ARCH_NAME STREQUAL "arm")
++        set(OHOS_ARCH armeabi-v7a)
++    elseif(TARGET_ARCH_NAME STREQUAL "arm64")
++        set(OHOS_ARCH arm64-v8a)
++    elseif(TARGET_ARCH_NAME STREQUAL "x64")
++        set(OHOS_ARCH x86_64)
++    endif()
++
++    # include official OHOS NDK toolchain script
++    include(${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
+ elseif(FREEBSD OR OPENBSD)
+     # we cross-compile by instructing clang
+     set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+@@ -308,7 +322,7 @@
+ 
+ # Specify compile options
+ 
+-if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
++if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT OPENHARMONY AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
+   set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_CXX_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_ASM_COMPILER_TARGET ${TOOLCHAIN})
+--- a/eng/common/native/NativeAotSupported.props
++++ b/eng/common/native/NativeAotSupported.props
+@@ -7,7 +7,8 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris'
++      '$(TargetOS)' != 'solaris' and
++      '$(TargetOS)' != 'openharmony'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+--- a/eng/common/native/init-distro-rid.sh
++++ b/eng/common/native/init-distro-rid.sh
+@@ -41,6 +41,9 @@
+         nonPortableRid="freebsd.$__freebsd_major_version-${targetArch}"
+     elif [ "$targetOs" = "openbsd" ]; then
+         nonPortableRid="openbsd.$(uname -r)-${targetArch}"
++    elif [ "$targetOs" = "openharmony" ] && command -v param >/dev/null && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++        __openharmony_api_version=$(param get const.ohos.apiversion | tr -d '[:space:]')
++        nonPortableRid="openharmony.$__openharmony_api_version-${targetArch}"
+     elif command -v getprop >/dev/null && getprop ro.product.system.model | grep -qi android; then
+         __android_sdk_version=$(getprop ro.build.version.sdk)
+         nonPortableRid="android.$__android_sdk_version-${targetArch}"
+@@ -101,10 +104,14 @@
+             STRINGS="$(command -v llvm-strings || true)"
+         fi
+ 
+-        # Check for musl-based distros (e.g. Alpine Linux, Void Linux).
+-        if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
+-                ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
+-            __PortableTargetOS="linux-musl"
++        # Check for musl-based distros (e.g. Alpine Linux, Void Linux). Only linux targets
++        # have a musl/glibc portable flavor; skip the check for other targets so that a
++        # musl-based build host does not clobber their portable OS (e.g. openharmony).
++        if [ "$targetOs" = "linux" ]; then
++            if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
++                    ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
++                __PortableTargetOS="linux-musl"
++            fi
+         fi
+     fi
+ 
+--- a/eng/common/native/init-os-and-arch.sh
++++ b/eng/common/native/init-os-and-arch.sh
+@@ -7,9 +7,17 @@
+     OSName="android"
+ fi
+ 
++# OpenHarmony/HarmonyOS hosts report `HarmonyOS` (or `Linux` on some devices)
++# from uname, so query the OHOS parameter service as well.
++if command -v param >/dev/null 2>&1 && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++    OSName="openharmony"
++fi
++
+ case "$OSName" in
+ freebsd|linux|netbsd|openbsd|sunos|android|haiku)
+     os="$OSName" ;;
++harmonyos|openharmony)
++    os=openharmony ;;
+ darwin)
+     os=osx ;;
+ *)
+--- a/eng/source-build-toolset-init.sh
++++ b/eng/source-build-toolset-init.sh
+@@ -46,7 +46,8 @@
+       echo "ERROR: Custom SDK '$custom_sdk_dir/dotnet' does not exist or is not executable"
+       exit 1
+     fi
+-    export SDK_VERSION=$("$custom_sdk_dir/dotnet" --version)
++    SDK_VERSION=$(cd "$custom_sdk_dir" && ./dotnet --version)
++    export SDK_VERSION
+     export CLI_ROOT="$custom_sdk_dir"
+     echo "Using custom bootstrap SDK from '$CLI_ROOT', version '$SDK_VERSION'"
+ 
+--- a/prep-source-build.sh
++++ b/prep-source-build.sh
+@@ -344,10 +344,10 @@
+ # Read the eng/Versions.props to get the archives to download and download them
+ if [ "$downloadPsbArtifacts" == true ]; then
+   DownloadArchive "previously source-built artifacts" "PrivateSourceBuiltArtifactsVersion" true "$artifactsRid" "$packagesArchiveDir"
+-
+-  if [ "$buildBootstrap" == true ]; then
+-    BootstrapArtifacts "$packagesArchiveDir"
+-  fi
++fi
++
++if [ "$downloadArtifacts" == true ] && [ "$buildBootstrap" == true ]; then
++  BootstrapArtifacts "$packagesArchiveDir"
+ fi
+ 
+ if [ "$downloadPrebuilts" == true ]; then
+--- a/repo-projects/fsharp.proj
++++ b/repo-projects/fsharp.proj
+@@ -14,6 +14,7 @@
+     <BuildActions Condition="'$(BuildOS)' == 'windows' and '$(ForceDotNetMSBuildEngine)' != 'false'">$(BuildActions) $(FlagParameterPrefix)noVisualStudio</BuildActions>
+ 
+     <BuildArgs>$(BuildArgs) /p:GenerateResourceUsePreserializedResources=true</BuildArgs>
++    <BuildArgs Condition="'$(TargetOS)' == 'openharmony'">$(BuildArgs) /p:EnablePublishReadyToRun=false</BuildArgs>
+     <BuildArgs Condition="'$(DotNetBuildSourceOnly)' == 'true'">$(BuildArgs) $(FlagParameterPrefix)tfm $(NetCurrent)</BuildArgs>
+   </PropertyGroup>
+ 
+--- a/repo-projects/runtime.proj
++++ b/repo-projects/runtime.proj
+@@ -50,6 +50,7 @@
+     <BuildArgs Condition="'$(CppCompilerAndLinker)' != ''">$(BuildArgs) /p:CppCompilerAndLinker=$(CppCompilerAndLinker)</BuildArgs>
+ 
+     <!-- Handle system libraries -->
++    <BuildArgs Condition="'$(TargetOS)' == 'openharmony' and '$(DotNetOhosSystemRoot)' != ''">$(BuildArgs) --cmakeargs -DCMAKE_FIND_ROOT_PATH=$(DotNetOhosSystemRoot) --cmakeargs -DCMAKE_EXECUTABLE_FORMAT=ELF</BuildArgs>
+     <BuildArgs Condition="$(UseSystemLibs.Contains('+brotli')) or $(UseSystemLibs.Contains('+all'))">$(BuildArgs) --cmakeargs -DCLR_CMAKE_USE_SYSTEM_BROTLI=true</BuildArgs>
+     <BuildArgs Condition="$(UseSystemLibs.Contains('+libunwind')) or $(UseSystemLibs.Contains('+all'))">$(BuildArgs) --cmakeargs -DCLR_CMAKE_USE_SYSTEM_LIBUNWIND=true</BuildArgs>
+     <!-- TODO: llvm-libunwind -->
+--- a/src/arcade/eng/common/cross/toolchain.cmake
++++ b/src/arcade/eng/common/cross/toolchain.cmake
+@@ -6,6 +6,7 @@
+ unset(OPENBSD)
+ unset(ILLUMOS)
+ unset(ANDROID)
++unset(OPENHARMONY)
+ unset(TIZEN)
+ unset(HAIKU)
+ 
+@@ -35,6 +36,8 @@
+   set(TIZEN 1)
+ elseif(EXISTS ${CROSS_ROOTFS}/android_platform)
+   set(ANDROID 1)
++elseif(EXISTS ${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
++  set(OPENHARMONY 1)
+ endif()
+ 
+ if(TARGET_ARCH_NAME STREQUAL "arm")
+@@ -204,6 +207,17 @@
+ 
+     # include official NDK toolchain script
+     include(${CROSS_ROOTFS}/../build/cmake/android.toolchain.cmake)
++elseif(OPENHARMONY)
++    if(TARGET_ARCH_NAME STREQUAL "arm")
++        set(OHOS_ARCH armeabi-v7a)
++    elseif(TARGET_ARCH_NAME STREQUAL "arm64")
++        set(OHOS_ARCH arm64-v8a)
++    elseif(TARGET_ARCH_NAME STREQUAL "x64")
++        set(OHOS_ARCH x86_64)
++    endif()
++
++    # include official OHOS NDK toolchain script
++    include(${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
+ elseif(FREEBSD OR OPENBSD)
+     # we cross-compile by instructing clang
+     set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+@@ -308,7 +322,7 @@
+ 
+ # Specify compile options
+ 
+-if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
++if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT OPENHARMONY AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
+   set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_CXX_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_ASM_COMPILER_TARGET ${TOOLCHAIN})
+--- a/src/arcade/eng/common/native/NativeAotSupported.props
++++ b/src/arcade/eng/common/native/NativeAotSupported.props
+@@ -7,7 +7,8 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris'
++      '$(TargetOS)' != 'solaris' and
++      '$(TargetOS)' != 'openharmony'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+--- a/src/arcade/eng/common/native/init-distro-rid.sh
++++ b/src/arcade/eng/common/native/init-distro-rid.sh
+@@ -41,6 +41,9 @@
+         nonPortableRid="freebsd.$__freebsd_major_version-${targetArch}"
+     elif [ "$targetOs" = "openbsd" ]; then
+         nonPortableRid="openbsd.$(uname -r)-${targetArch}"
++    elif [ "$targetOs" = "openharmony" ] && command -v param >/dev/null && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++        __openharmony_api_version=$(param get const.ohos.apiversion | tr -d '[:space:]')
++        nonPortableRid="openharmony.$__openharmony_api_version-${targetArch}"
+     elif command -v getprop >/dev/null && getprop ro.product.system.model | grep -qi android; then
+         __android_sdk_version=$(getprop ro.build.version.sdk)
+         nonPortableRid="android.$__android_sdk_version-${targetArch}"
+@@ -101,10 +104,14 @@
+             STRINGS="$(command -v llvm-strings || true)"
+         fi
+ 
+-        # Check for musl-based distros (e.g. Alpine Linux, Void Linux).
+-        if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
+-                ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
+-            __PortableTargetOS="linux-musl"
++        # Check for musl-based distros (e.g. Alpine Linux, Void Linux). Only linux targets
++        # have a musl/glibc portable flavor; skip the check for other targets so that a
++        # musl-based build host does not clobber their portable OS (e.g. openharmony).
++        if [ "$targetOs" = "linux" ]; then
++            if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
++                    ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
++                __PortableTargetOS="linux-musl"
++            fi
+         fi
+     fi
+ 
+--- a/src/arcade/eng/common/native/init-os-and-arch.sh
++++ b/src/arcade/eng/common/native/init-os-and-arch.sh
+@@ -7,9 +7,17 @@
+     OSName="android"
+ fi
+ 
++# OpenHarmony/HarmonyOS hosts report `HarmonyOS` (or `Linux` on some devices)
++# from uname, so query the OHOS parameter service as well.
++if command -v param >/dev/null 2>&1 && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++    OSName="openharmony"
++fi
++
+ case "$OSName" in
+ freebsd|linux|netbsd|openbsd|sunos|android|haiku)
+     os="$OSName" ;;
++harmonyos|openharmony)
++    os=openharmony ;;
+ darwin)
+     os=osx ;;
+ *)
+--- a/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs
++++ b/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs
+@@ -7,6 +7,7 @@
+ 
+ #if NET5_0_OR_GREATER
+ using System.Globalization;
++using System.Runtime.InteropServices;
+ #endif
+ 
+ namespace NuGet.Packaging.Signing
+@@ -137,7 +138,7 @@
+                 return new NoCertificateBundleX509ChainFactory();
+             }
+ 
+-            if (RuntimeEnvironmentHelper.IsMacOSX)
++            if (RuntimeEnvironmentHelper.IsMacOSX || RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENHARMONY")))
+             {
+                 if (FallbackCertificateBundleX509ChainFactory.TryCreate(
+                     storePurpose,
+--- a/src/runtime/eng/common/cross/toolchain.cmake
++++ b/src/runtime/eng/common/cross/toolchain.cmake
+@@ -6,6 +6,7 @@
+ unset(OPENBSD)
+ unset(ILLUMOS)
+ unset(ANDROID)
++unset(OPENHARMONY)
+ unset(TIZEN)
+ unset(HAIKU)
+ 
+@@ -35,6 +36,8 @@
+   set(TIZEN 1)
+ elseif(EXISTS ${CROSS_ROOTFS}/android_platform)
+   set(ANDROID 1)
++elseif(EXISTS ${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
++  set(OPENHARMONY 1)
+ endif()
+ 
+ if(TARGET_ARCH_NAME STREQUAL "arm")
+@@ -204,6 +207,17 @@
+ 
+     # include official NDK toolchain script
+     include(${CROSS_ROOTFS}/../build/cmake/android.toolchain.cmake)
++elseif(OPENHARMONY)
++    if(TARGET_ARCH_NAME STREQUAL "arm")
++        set(OHOS_ARCH armeabi-v7a)
++    elseif(TARGET_ARCH_NAME STREQUAL "arm64")
++        set(OHOS_ARCH arm64-v8a)
++    elseif(TARGET_ARCH_NAME STREQUAL "x64")
++        set(OHOS_ARCH x86_64)
++    endif()
++
++    # include official OHOS NDK toolchain script
++    include(${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
+ elseif(FREEBSD OR OPENBSD)
+     # we cross-compile by instructing clang
+     set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+@@ -308,7 +322,7 @@
+ 
+ # Specify compile options
+ 
+-if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
++if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT OPENHARMONY AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
+   set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_CXX_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_ASM_COMPILER_TARGET ${TOOLCHAIN})
+--- a/src/runtime/eng/common/native/NativeAotSupported.props
++++ b/src/runtime/eng/common/native/NativeAotSupported.props
+@@ -7,7 +7,8 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris'
++      '$(TargetOS)' != 'solaris' and
++      '$(TargetOS)' != 'openharmony'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+--- a/src/runtime/eng/common/native/init-distro-rid.sh
++++ b/src/runtime/eng/common/native/init-distro-rid.sh
+@@ -41,6 +41,9 @@
+         nonPortableRid="freebsd.$__freebsd_major_version-${targetArch}"
+     elif [ "$targetOs" = "openbsd" ]; then
+         nonPortableRid="openbsd.$(uname -r)-${targetArch}"
++    elif [ "$targetOs" = "openharmony" ] && command -v param >/dev/null && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++        __openharmony_api_version=$(param get const.ohos.apiversion | tr -d '[:space:]')
++        nonPortableRid="openharmony.$__openharmony_api_version-${targetArch}"
+     elif command -v getprop >/dev/null && getprop ro.product.system.model | grep -qi android; then
+         __android_sdk_version=$(getprop ro.build.version.sdk)
+         nonPortableRid="android.$__android_sdk_version-${targetArch}"
+@@ -101,10 +104,14 @@
+             STRINGS="$(command -v llvm-strings || true)"
+         fi
+ 
+-        # Check for musl-based distros (e.g. Alpine Linux, Void Linux).
+-        if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
+-                ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
+-            __PortableTargetOS="linux-musl"
++        # Check for musl-based distros (e.g. Alpine Linux, Void Linux). Only linux targets
++        # have a musl/glibc portable flavor; skip the check for other targets so that a
++        # musl-based build host does not clobber their portable OS (e.g. openharmony).
++        if [ "$targetOs" = "linux" ]; then
++            if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
++                    ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
++                __PortableTargetOS="linux-musl"
++            fi
+         fi
+     fi
+ 
+--- a/src/runtime/eng/common/native/init-os-and-arch.sh
++++ b/src/runtime/eng/common/native/init-os-and-arch.sh
+@@ -7,9 +7,17 @@
+     OSName="android"
+ fi
+ 
++# OpenHarmony/HarmonyOS hosts report `HarmonyOS` (or `Linux` on some devices)
++# from uname, so query the OHOS parameter service as well.
++if command -v param >/dev/null 2>&1 && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++    OSName="openharmony"
++fi
++
+ case "$OSName" in
+ freebsd|linux|netbsd|openbsd|sunos|android|haiku)
+     os="$OSName" ;;
++harmonyos|openharmony)
++    os=openharmony ;;
+ darwin)
+     os=osx ;;
+ *)
+--- a/src/sdk/eng/common/cross/toolchain.cmake
++++ b/src/sdk/eng/common/cross/toolchain.cmake
+@@ -6,6 +6,7 @@
+ unset(OPENBSD)
+ unset(ILLUMOS)
+ unset(ANDROID)
++unset(OPENHARMONY)
+ unset(TIZEN)
+ unset(HAIKU)
+ 
+@@ -35,6 +36,8 @@
+   set(TIZEN 1)
+ elseif(EXISTS ${CROSS_ROOTFS}/android_platform)
+   set(ANDROID 1)
++elseif(EXISTS ${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
++  set(OPENHARMONY 1)
+ endif()
+ 
+ if(TARGET_ARCH_NAME STREQUAL "arm")
+@@ -204,6 +207,17 @@
+ 
+     # include official NDK toolchain script
+     include(${CROSS_ROOTFS}/../build/cmake/android.toolchain.cmake)
++elseif(OPENHARMONY)
++    if(TARGET_ARCH_NAME STREQUAL "arm")
++        set(OHOS_ARCH armeabi-v7a)
++    elseif(TARGET_ARCH_NAME STREQUAL "arm64")
++        set(OHOS_ARCH arm64-v8a)
++    elseif(TARGET_ARCH_NAME STREQUAL "x64")
++        set(OHOS_ARCH x86_64)
++    endif()
++
++    # include official OHOS NDK toolchain script
++    include(${CROSS_ROOTFS}/../build/cmake/ohos.toolchain.cmake)
+ elseif(FREEBSD OR OPENBSD)
+     # we cross-compile by instructing clang
+     set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+@@ -308,7 +322,7 @@
+ 
+ # Specify compile options
+ 
+-if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
++if((TARGET_ARCH_NAME MATCHES "^(arm|arm64|armel|armv6|loongarch64|ppc64le|riscv64|s390x|x64|x86)$" AND NOT ANDROID AND NOT OPENHARMONY AND NOT FREEBSD AND NOT OPENBSD) OR ILLUMOS OR HAIKU)
+   set(CMAKE_C_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_CXX_COMPILER_TARGET ${TOOLCHAIN})
+   set(CMAKE_ASM_COMPILER_TARGET ${TOOLCHAIN})
+--- a/src/sdk/eng/common/native/NativeAotSupported.props
++++ b/src/sdk/eng/common/native/NativeAotSupported.props
+@@ -7,7 +7,8 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris'
++      '$(TargetOS)' != 'solaris' and
++      '$(TargetOS)' != 'openharmony'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+--- a/src/sdk/eng/common/native/init-distro-rid.sh
++++ b/src/sdk/eng/common/native/init-distro-rid.sh
+@@ -41,6 +41,9 @@
+         nonPortableRid="freebsd.$__freebsd_major_version-${targetArch}"
+     elif [ "$targetOs" = "openbsd" ]; then
+         nonPortableRid="openbsd.$(uname -r)-${targetArch}"
++    elif [ "$targetOs" = "openharmony" ] && command -v param >/dev/null && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++        __openharmony_api_version=$(param get const.ohos.apiversion | tr -d '[:space:]')
++        nonPortableRid="openharmony.$__openharmony_api_version-${targetArch}"
+     elif command -v getprop >/dev/null && getprop ro.product.system.model | grep -qi android; then
+         __android_sdk_version=$(getprop ro.build.version.sdk)
+         nonPortableRid="android.$__android_sdk_version-${targetArch}"
+@@ -101,10 +104,14 @@
+             STRINGS="$(command -v llvm-strings || true)"
+         fi
+ 
+-        # Check for musl-based distros (e.g. Alpine Linux, Void Linux).
+-        if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
+-                ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
+-            __PortableTargetOS="linux-musl"
++        # Check for musl-based distros (e.g. Alpine Linux, Void Linux). Only linux targets
++        # have a musl/glibc portable flavor; skip the check for other targets so that a
++        # musl-based build host does not clobber their portable OS (e.g. openharmony).
++        if [ "$targetOs" = "linux" ]; then
++            if "${rootfsDir}/usr/bin/ldd" --version 2>&1 | grep -q musl ||
++                    ( [ -n "$STRINGS" ] && "$STRINGS" "${rootfsDir}/usr/bin/ldd" 2>&1 | grep -q musl ); then
++                __PortableTargetOS="linux-musl"
++            fi
+         fi
+     fi
+ 
+--- a/src/sdk/eng/common/native/init-os-and-arch.sh
++++ b/src/sdk/eng/common/native/init-os-and-arch.sh
+@@ -7,9 +7,17 @@
+     OSName="android"
+ fi
+ 
++# OpenHarmony/HarmonyOS hosts report `HarmonyOS` (or `Linux` on some devices)
++# from uname, so query the OHOS parameter service as well.
++if command -v param >/dev/null 2>&1 && param get const.ohos.fullname 2>/dev/null | grep -qi '^openharmony'; then
++    OSName="openharmony"
++fi
++
+ case "$OSName" in
+ freebsd|linux|netbsd|openbsd|sunos|android|haiku)
+     os="$OSName" ;;
++harmonyos|openharmony)
++    os=openharmony ;;
+ darwin)
+     os=osx ;;
+ *)
