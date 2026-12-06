@@ -5,11 +5,11 @@ class BrewServices < Formula
   version "0.1.0"
   sha256 "8c888f1ca934ace35985b1513b24af5e4ed5dd983ead9b158cf47e19050ede51"
   license "MIT"
-  revision 1
+  revision 2
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bee938211fd296297a75bbd912bd2cb12ea31349caf84056266a43973feb9316"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fec58578f4fb1f3f10f8db0560da99130058eca86d4ebb42b470d63877bbf353"
   end
 
   # The manager is a tap-owned script shipped inline in this single-file
@@ -37,7 +37,7 @@ class BrewServices < Formula
         discover              列出所有会被自动纳入的服务来源
         cleanup [--prune]     清理 brew 已卸载 formula 的失效服务
 
-      服务来源：~/.harmonybrew/opt/*/sh.brew.*.service、~/.config/daemonbox/units/*.service
+      服务来源：<Harmonybrew 前缀>/opt/*/sh.brew.*.service、~/.config/daemonbox/units/*.service
                以及 ~/.config/brew-services/exec.d/*.json
       状态：  ~/.config/brew-services/state.json（禁用清单）、pid/（pidfile）、log/（默认日志）
       迁移：  首次运行自动导入 ~/.config/harbor 的旧状态与 exec.d（Harbor HAP 时代的配置）。
@@ -52,8 +52,13 @@ class BrewServices < Formula
       import time
 
       HOME = os.path.expanduser("~")
-      BREW_OPT = os.path.expanduser("~/.harmonybrew/opt")
-      CELLAR = os.path.expanduser("~/.harmonybrew/Cellar")
+      # Harmonybrew lives under HOME today; a future system-wide install uses
+      # /opt/harmonybrew. Use whichever prefix actually contains brew.
+      PREFIX = os.environ.get("HOMEBREW_PREFIX")
+      if not PREFIX:
+          PREFIX = "/opt/harmonybrew" if os.path.isdir("/opt/harmonybrew/opt") else os.path.join(HOME, ".harmonybrew")
+      BREW_OPT = os.path.join(PREFIX, "opt")
+      CELLAR = os.path.join(PREFIX, "Cellar")
       CONFIG_DIR = os.path.join(HOME, ".config", "brew-services")
       STATE = os.path.join(CONFIG_DIR, "state.json")
       EXEC_DIR = os.path.join(CONFIG_DIR, "exec.d")
