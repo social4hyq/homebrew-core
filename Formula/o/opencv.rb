@@ -7,7 +7,7 @@ class Opencv < Formula
     "MIT",            # modules/gapi/src/3rdparty/vasot
     "OFL-1.1-no-RFN", # modules/imgproc/fonts/
   ]
-  revision 3
+  revision 4
   compatibility_version 3
 
   stable do
@@ -30,8 +30,8 @@ class Opencv < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencv-v5.1.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "79938af5e520d0c9704739673f5fe9774a86db68e92c02589448a897b7e5c638"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencv-v5.1.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5431e3e48fe382e6bd5d2480e7007572a5447b714cf6c1c17962727c593c119d"
   end
 
   head do
@@ -62,8 +62,7 @@ class Opencv < Formula
   depends_on "openblas"
   depends_on "openexr"
   depends_on "openjpeg"
-  # OpenVINO is not packaged for OpenHarmony yet.
-  depends_on "openvino" unless OS.ohos?
+  depends_on "openvino"
   depends_on "protobuf"
   depends_on "python@3.15"
   depends_on "tbb"
@@ -73,7 +72,7 @@ class Opencv < Formula
   depends_on "webp"
 
   on_linux do
-    # GTK+3 (and its stack) is not packaged for OpenHarmony yet; highgui GTK backend is skipped there.
+    # GTK+3 is not packaged for OpenHarmony; the highgui GTK backend and its stack are skipped there.
     unless OS.ohos?
       depends_on "cairo"
       depends_on "gdk-pixbuf"
@@ -197,7 +196,7 @@ class Opencv < Formula
       -DWITH_JASPER=OFF
       -DWITH_OPENEXR=ON
       -DWITH_OPENGL=OFF
-      -DWITH_OPENVINO=#{OS.ohos? ? "OFF" : "ON"}
+      -DWITH_OPENVINO=ON
       -DWITH_QT=OFF
       -DWITH_TBB=ON
       -DWITH_VTK=#{OS.ohos? ? "OFF" : "ON"}
@@ -208,9 +207,15 @@ class Opencv < Formula
     args << "-Dade_DIR=#{Formula["ade"].opt_pkgshare}" unless OS.ohos?
     args << "-DWITH_KLEIDICV=OFF" if OS.ohos?
 
+    # Requires closed-source, pre-built Intel IPP library
+    args << "-DWITH_IPP=OFF"
+
     args += if OS.mac?
       # Requires closed-source, pre-built Orbbec SDK on macOS
-      ["-DWITH_OBSENSOR=OFF"]
+      %w[
+        -DWITH_OBSENSOR=OFF
+        -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-dead_strip_dylibs
+      ]
     else
       # Disable precompiled headers and force opencv to use brewed libraries on Linux
       %W[
@@ -234,7 +239,9 @@ class Opencv < Formula
       args << "-DKLEIDICV_SOURCE_PATH=#{buildpath}/kleidicv"
     end
 
+    # Ref: https://github.com/opencv/opencv/wiki/CPU-optimizations-build-options
     # OpenHarmony does not use runtime CPU detection.
+    ENV.runtime_cpu_detection unless OS.ohos?
 
     system "cmake", "-S", ".", "-B", "build_shared", *args, *std_cmake_args
     inreplace "build_shared/modules/core/version_string.inc", "#{Superenv.shims_path}/", ""
