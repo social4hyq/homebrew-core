@@ -7,9 +7,9 @@ class Lunasvg < Formula
   revision 1
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/lunasvg-v3.5.0-r4"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e37291e13922a0937f50405de5ab6de64ddf4a4913ffac68c64b7dd400534abb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/lunasvg-v3.5.0-r5"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b9709e64704f1def6d6c18949235cea9b3d8940c3a4095f0bea1ddf753f9842"
   end
 
   depends_on "cmake" => :build
