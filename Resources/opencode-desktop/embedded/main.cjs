@@ -3,7 +3,9 @@
 //
 // The opencode CLI ships inside this HAP under libs/arm64-v8a/opencode.bin
 // (declared in module.executableBinaryPaths) and is started on first launch;
-// nothing is read from the host PATH or from a separately installed service.
+// the CLI itself is never looked up on the host PATH or from a separately
+// installed service. The runtime PATH includes the host Homebrew bin (with
+// HOMEBREW_PREFIX set) for the agent's own tool calls.
 // Executables are installed under <bundleCodeDir>/libs/<abi>/, next to the
 // Electron engine binary, so the engine's own directory is the libs dir.
 const { app, BrowserWindow, dialog } = require('electron');

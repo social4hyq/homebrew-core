@@ -12,6 +12,16 @@ TITLE = 'ChatGPT'
 SOURCE = Path(__file__).resolve().parent
 
 
+def default_prefix():
+    configured = os.environ.get('HOMEBREW_PREFIX')
+    if configured:
+        return Path(configured)
+    for candidate in (Path('/opt/harmonybrew'), Path.home() / '.harmonybrew'):
+        if (candidate / 'bin/brew').exists():
+            return candidate
+    return Path.home() / '.harmonybrew'
+
+
 def ignored(directory, names):
     ignored_names = {'build', '.hvigor', '.git', 'local.properties'} & set(names)
     if Path(directory).as_posix().endswith('/resfile/resources'):
@@ -66,7 +76,7 @@ def stage(template, destination):
         tray = SOURCE.parent / '_shared/hap-app/window-tray.cjs'
     shutil.copyfile(tray, app / 'window-tray.cjs')
     shutil.copyfile(SOURCE / 'assets/icon.png', app / 'app-icon.png')
-    prefix = Path(os.environ.get('HOMEBREW_PREFIX') or Path.home() / '.harmonybrew')
+    prefix = default_prefix()
     codex = Path(os.environ.get('CODEX_DESKTOP_CODEX_CLI') or prefix / 'opt/codex/bin/codex')
     if not codex.is_absolute():
         raise ValueError('CODEX_DESKTOP_CODEX_CLI must be an absolute path')

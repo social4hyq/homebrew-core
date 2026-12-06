@@ -12,9 +12,9 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.13.0-r6"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c21573f277803b5fa568ed17882e9232fe63ebafe186c3c110ced98dfbfb73a0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.13.0-r10"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e6f8b608c269c975ff3172a8be750f42e30cfef67e7d1effa6601cb509c712e9"
   end
 
   depends_on "gnu-tar" => :build
@@ -56,7 +56,9 @@ class MulticaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
+    Resources/multica-desktop/embedded/main.cjs
     Resources/multica-desktop/personalize/prepare.cjs
     Resources/multica-desktop/scripts/multica-desktop-bridge-service
     Resources/multica-desktop/tests/close-handler.test.cjs
@@ -378,6 +380,21 @@ class MulticaDesktop < Formula
     assert_equal profile.fetch("module").except("requestPermissions"),
                  acl_module.fetch("module").except("requestPermissions")
     assert_equal %w[@electron-toolkit/utils electron-updater], package.fetch("dependencies").keys.sort
+
+    # The embedded package stages the host bridge and the CLI as executables
+    # and loads the upstream main through a sandboxed shell entry.
+    system "node", "--check", tap_root/"Resources/multica-desktop/embedded/main.cjs"
+    package_spec = JSON.parse((tap_root/"Resources/multica-desktop/app-package.json").read)
+    assert_equal "libexec/multica-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/multica-desktop/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
+    assert_equal "main.cjs", package_spec.fetch("main")
+    assert_equal %w[multica-desktop-bridge.bin multica.bin],
+                 package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal %w[main.cjs], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    assert_path_exists formula_opt_libexec("multica-desktop")/"multica-desktop-bridge"
+    assert_path_exists formula_opt_libexec("multica")/"multica-cli"
+
     system "unzip", "-tq", hap
   end
 end

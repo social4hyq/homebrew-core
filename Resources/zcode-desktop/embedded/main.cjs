@@ -5,8 +5,9 @@
 // app/zcode and the bun runtime under libs/arm64-v8a/bun.bin; both are staged
 // by the app-package packer (Resources/zcode-desktop/app-package.json). The
 // server starts on a free loopback port inside the app sandbox and is loaded
-// directly: no host PATH, no Homebrew installation and no install-time
-// personalization are used.
+// directly, with no install-time personalization; the host Homebrew bin is on
+// the runtime PATH (with HOMEBREW_PREFIX set) so host-installed tools such as
+// git resolve as they do on the host.
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -21,6 +22,15 @@ const startup = require('./startup.cjs');
 // Executables are installed under <bundleCodeDir>/libs/<abi>/, next to the
 // Electron engine binary, so the engine's own directory is the libs dir.
 const libs = path.dirname(process.execPath);
+// The sandbox does not inherit the desktop PATH; add the host Homebrew bin so
+// host-installed tools (git for source control) resolve. Harmonybrew lives
+// under the user's home today; a future system-wide install uses
+// /opt/harmonybrew, so probe both and use whichever one contains brew.
+const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
+  || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
+  || hostPrefixes[hostPrefixes.length - 1];
+const hostBin = path.join(hostPrefix, 'bin');
 const runtimePath = path.join(libs, 'bun.bin');
 const cliPath = path.join(__dirname, 'zcode', 'bin', 'zcode.mjs');
 const userData = app.getPath('userData');
@@ -83,7 +93,8 @@ function spawnService() {
   // A new attempt binds a new port; the previous address is no longer valid.
   origin = '';
   const env = Object.assign({}, process.env, dirs, {
-    PATH: `${libs}:/system/bin:/usr/bin:/bin`,
+    PATH: `${libs}:${hostBin}:/system/bin:/usr/bin:/bin`,
+    HOMEBREW_PREFIX: hostPrefix,
     ZCODE_CREDENTIAL_SECRET_FILE: secretFile,
     ZCODE_SERVER_AUTH_TOKEN: token,
   });
