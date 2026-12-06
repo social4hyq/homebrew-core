@@ -1,6 +1,6 @@
 class HishellFont < Formula
   desc "Install and configure a Nerd Font (nerd-fonts.com) for hishell's terminal"
-  homepage "https://github.com/social4hyq/ohos-hishell-font"
+  homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/97695315840cf9f5598bcb8be779c24125367d88.tar.gz"
   version "0.1.0"
   sha256 "8faf9036505fb709d91dfa6ee99748be7b4e6a4c760d7c9c1e9f26eb21b43beb"
