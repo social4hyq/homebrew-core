@@ -1,0 +1,1317 @@
+OpenHarmony backport for dotnet/dotnet v11.0.100 (runtime).
+
+Upstream changes adapted from (MIT):
+https://github.com/dotnet/runtime/pull/132953
+https://github.com/dotnet/runtime/pull/134670
+https://github.com/dotnet/runtime/pull/135321
+https://github.com/dotnet/runtime/pull/135808
+https://github.com/dotnet/runtime/pull/135838
+https://github.com/dotnet/runtime/pull/135839
+https://github.com/dotnet/runtime/pull/135863
+https://github.com/dotnet/runtime/pull/136131
+https://github.com/dotnet/runtime/pull/136194
+https://github.com/dotnet/runtime/pull/136185
+https://github.com/dotnet/runtime/pull/137328
+
+--- a/src/runtime/Directory.Build.targets
++++ b/src/runtime/Directory.Build.targets
+@@ -197,4 +197,12 @@
+       <Analyzer Remove="@(_targetingPackExcludedAnalyzerReferenceWithProjectName->Metadata('OriginalIdentity'))" />
+     </ItemGroup>
+   </Target>
++
++  <!-- OpenHarmony is a community RID that the upstream Linux bootstrap SDK does not
++       list in KnownAppHostPack. Add it so projects requesting an apphost can restore
++       against the OpenHarmony host pack that this build produces. -->
++  <ItemGroup Condition="'$(TargetsOpenHarmony)' == 'true'">
++    <KnownAppHostPack Update="@(KnownAppHostPack)"
++                      AppHostRuntimeIdentifiers="%(AppHostRuntimeIdentifiers);openharmony-arm64;openharmony-x64" />
++  </ItemGroup>
+ </Project>
+--- a/src/runtime/eng/RuntimeIdentifier.props
++++ b/src/runtime/eng/RuntimeIdentifier.props
+@@ -8,7 +8,9 @@
+   <PropertyGroup Label="CalculatePortableOS">
+     <!-- To determine PortableOS we use TargetOS.
+          TargetOS is not a rid-OS. For example: for Windows it is 'windows' instead of 'win'.
+-         And, for flavors of Linux, like 'linux-musl' and 'linux-bionic', TargetOS is 'linux'. -->
++         And, for flavors of Linux, like 'linux-musl' and 'linux-bionic', TargetOS is 'linux'.
++         openharmony is its own TargetOS ('openharmony'), so PortableOS derives directly from it,
++         and it opts into the Linux family flags explicitly below. -->
+ 
+     <PortableOS>$(TargetOS.ToLowerInvariant())</PortableOS>
+     <PortableOS Condition="'$(PortableOS)' == 'windows'">win</PortableOS>
+@@ -47,10 +49,13 @@
+     <Targetsillumos Condition="'$(TargetOS)' == 'illumos'">true</Targetsillumos>
+     <TargetsSolaris Condition="'$(TargetOS)' == 'solaris'">true</TargetsSolaris>
+     <TargetsHaiku Condition="'$(TargetOS)' == 'haiku'">true</TargetsHaiku>
+-    <TargetsLinux Condition="'$(TargetOS)' == 'linux' or '$(TargetOS)' == 'android'">true</TargetsLinux>
++    <!-- openharmony is its own TargetOS (kernel-agnostic name) but keeps the Linux
++         family flags: its libc and syscall surface are Linux-compatible. -->
++    <TargetsLinux Condition="'$(TargetOS)' == 'linux' or '$(TargetOS)' == 'android' or '$(TargetOS)' == 'openharmony'">true</TargetsLinux>
+     <TargetsLinuxBionic Condition="'$(PortableOS)' == 'linux-bionic'">true</TargetsLinuxBionic>
+     <TargetsLinuxMusl Condition="'$(PortableOS)' == 'linux-musl'">true</TargetsLinuxMusl>
+-    <TargetsLinuxGlibc Condition="'$(TargetsLinux)' == 'true' and '$(TargetsLinuxMusl)' != 'true' and '$(TargetsLinuxBionic)' != 'true'">true</TargetsLinuxGlibc>
++    <TargetsOpenHarmony Condition="'$(PortableOS)' == 'openharmony'">true</TargetsOpenHarmony>
++    <TargetsLinuxGlibc Condition="'$(TargetsLinux)' == 'true' and '$(TargetsLinuxMusl)' != 'true' and '$(TargetsLinuxBionic)' != 'true' and '$(TargetsOpenHarmony)' != 'true'">true</TargetsLinuxGlibc>
+     <TargetsNetBSD Condition="'$(TargetOS)' == 'netbsd'">true</TargetsNetBSD>
+     <TargetsOSX Condition="'$(TargetOS)' == 'osx'">true</TargetsOSX>
+     <TargetsMacCatalyst Condition="'$(TargetOS)' == 'maccatalyst'">true</TargetsMacCatalyst>
+--- a/src/runtime/eng/Subsets.props
++++ b/src/runtime/eng/Subsets.props
+@@ -56,7 +56,7 @@
+     <SdkToolsSupported Condition="'$(_SdkToolsSupportedOS)' == 'true' and '$(_SdkToolsSupportedArch)' == 'true'">true</SdkToolsSupported>
+ 
+     <_UseNativeAotForComponentsCrossOS Condition="'$(CrossBuild)' == 'true' and '$(_hostArchitecture)' == '$(_targetArchitecture)' and '$(_hostOS)' != 'windows'">true</_UseNativeAotForComponentsCrossOS>
+-    <UseNativeAotForComponents Condition="'$(NativeAotSupported)' == 'true' and ('$(TargetOS)' == '$(HostOS)' or '$(_UseNativeAotForComponentsCrossOS)' == 'true') and '$(TargetsLinuxBionic)' != 'true'">true</UseNativeAotForComponents>
++    <UseNativeAotForComponents Condition="'$(NativeAotSupported)' == 'true' and ('$(TargetOS)' == '$(HostOS)' or '$(_UseNativeAotForComponentsCrossOS)' == 'true') and '$(TargetsLinuxBionic)' != 'true' and '$(TargetsOpenHarmony)' != 'true'">true</UseNativeAotForComponents>
+   </PropertyGroup>
+ 
+   <PropertyGroup>
+@@ -77,6 +77,8 @@
+     <DefaultSubsets Condition="'$(TargetsLinuxBionic)' == 'true' and '$(CoreCLRSupported)' == 'true' and '$(MonoSupported)' != 'true'">clr+libs+host+packs</DefaultSubsets>
+     <DefaultSubsets Condition="'$(TargetsLinuxBionic)' == 'true' and '$(CoreCLRSupported)' != 'true' and '$(MonoSupported)' == 'true'">clr.nativeaotruntime+clr.nativeaotlibs+mono+libs+host+packs</DefaultSubsets>
+     <DefaultSubsets Condition="'$(TargetsLinuxBionic)' == 'true' and '$(CoreCLRSupported)' != 'true' and '$(MonoSupported)' != 'true'">clr.nativeaotruntime+clr.nativeaotlibs+libs+packs</DefaultSubsets>
++    <!-- OHOS is CoreCLR + NativeAOT only (no Mono dependency). -->
++    <DefaultSubsets Condition="'$(TargetsOpenHarmony)' == 'true'">clr.nativeaotruntime+clr.nativeaotlibs+clr+libs+host+packs</DefaultSubsets>
+     <DefaultSubsets Condition="'$(TargetsBrowser)' == 'true' and '$(RuntimeFlavor)' == 'CoreCLR'">clr+libs+tools+host+packs</DefaultSubsets>
+     <!-- In source build, mono is only supported as primary runtime flavor. -->
+     <DefaultSubsets Condition="'$(DotNetBuildSourceOnly)' == 'true' and '$(PrimaryRuntimeFlavor)' != 'Mono'">clr+libs+tools+host+packs</DefaultSubsets>
+@@ -163,6 +165,7 @@
+     <BootstrapSubsets>host.native+libs.sfx+libs.pretest</BootstrapSubsets>
+     <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' != 'true'">$(BootstrapSubsets)+clr.runtime+clr.corelib</BootstrapSubsets>
+     <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' == 'true'">$(BootstrapSubsets)+clr.nativeaotlibs+clr.nativeaotruntime+libs.native</BootstrapSubsets>
++    <BootstrapSubsets Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != ''">$(BootstrapSubsets)+libs.native</BootstrapSubsets>
+ 
+     <SwapNativeForIL Condition="$(_subset.Contains('+bootstrap+')) and '$(RuntimeFlavor)' == 'CoreCLR'">true</SwapNativeForIL>
+ 
+@@ -358,7 +361,7 @@
+     <ClrRuntimeBuildSubsets>$(ClrRuntimeBuildSubsets);ClrCdacSubset=true</ClrRuntimeBuildSubsets>
+   </PropertyGroup>
+ 
+-  <PropertyGroup Condition="$(_subset.Contains('+clr.nativeaotruntime+')) and '$(NativeAotSupported)' == 'true'">
++  <PropertyGroup Condition="$(_subset.Contains('+clr.nativeaotruntime+')) and ('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true')">
+     <ClrRuntimeBuildSubsets>$(ClrRuntimeBuildSubsets);ClrNativeAotSubset=true</ClrRuntimeBuildSubsets>
+   </PropertyGroup>
+ 
+@@ -593,7 +596,7 @@
+     <ProjectToBuild Include="$(CoreClrProjectRoot).nuget\coreclr-packages.proj" Category="clr" />
+   </ItemGroup>
+ 
+-  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and '$(NativeAotSupported)' == 'true'">
++  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and ('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true')">
+     <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" />
+   </ItemGroup>
+ 
+@@ -726,7 +729,7 @@
+           </PropertyGroup>
+ 
+           <PropertyGroup Condition="'$(DotNetBuildAllRuntimePacks)' == 'true'">
+-            <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true'">true</_BuildNativeAOTRuntimePack>
++            <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true'">true</_BuildNativeAOTRuntimePack>
+             <_BuildHostPack Condition="'$(TargetsMobile)' != 'true' and !('$(TargetsLinuxBionic)' == 'true' and '$(TargetArchitecture)' == 'arm')">true</_BuildHostPack>
+             <_BuildBundle Condition="'$(TargetsMobile)' != 'true' and !('$(TargetsLinuxBionic)' == 'true' and '$(TargetArchitecture)' == 'arm')">true</_BuildBundle>
+           </PropertyGroup>
+@@ -742,7 +745,7 @@
+             <SharedFrameworkProjectToBuild Condition="'$(MonoCrossAOTTargetOS)' != '' and '$(DotNetBuildSourceOnly)' != 'true'" Include="$(InstallerProjectRoot)pkg\sfx\Microsoft.NETCore.App\monocrossaot.proj" />
+           </ItemGroup>
+           <ItemGroup>
+-            <ProjectToBuild Condition="'$(NativeAotSupported)' == 'true' and '$(RuntimeFlavor)' != 'Mono' and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
++            <ProjectToBuild Condition="('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true') and '$(RuntimeFlavor)' != 'Mono' and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
+             <ProjectToBuild Condition="'$(_BuildCdacPack)' == 'true'" Include="$(InstallerProjectRoot)pkg\projects\cdac-packages.proj" Category="packs" />
+           </ItemGroup>
+           <ItemGroup>
+--- a/src/runtime/eng/build.sh
++++ b/src/runtime/eng/build.sh
+@@ -32,7 +32,7 @@
+   echo "                                  [Default: Debug]"
+   echo "  --os                            Target operating system: windows, linux, freebsd, osx, maccatalyst, tvos,"
+   echo "                                  tvossimulator, ios, iossimulator, android, browser, wasi, netbsd, illumos, solaris"
+-  echo "                                  linux-musl, linux-bionic, tizen, or haiku."
++  echo "                                  linux-musl, linux-bionic, openharmony, tizen, or haiku."
+   echo "                                  [Default: Your machine's OS.]"
+   echo "  --targetrid <rid>               Optional argument that overrides the target rid name."
+   echo "  --projects <value>              Project or solution file(s) to build."
+@@ -146,8 +146,9 @@
+     local isCrossBuild="$3"
+ 
+     # Only pass ROOTFS_DIR if __DoCrossArchBuild is specified and the current platform is not an Apple platform (that doesn't use rootfs)
+-    if [[ $isCrossBuild == 1 && "$targetOs" != "osx" && "$targetOs" != "android" && "$targetOs" != "ios" && "$targetOs" != "iossimulator" && "$targetOs" != "tvos" && "$targetOs" != "tvossimulator" && "$targetOs" != "maccatalyst" ]]; then
+-        passedRootfsDir=${ROOTFS_DIR}
++    # OpenHarmony uses its NDK toolchain, so no rootfs is required either.
++    if [[ $isCrossBuild == 1 && "$targetOs" != "osx" && "$targetOs" != "openharmony" && "$targetOs" != "android" && "$targetOs" != "ios" && "$targetOs" != "iossimulator" && "$targetOs" != "tvos" && "$targetOs" != "tvossimulator" && "$targetOs" != "maccatalyst" ]]; then
++        passedRootfsDir=${ROOTFS_DIR:-}
+     fi
+     initDistroRidGlobal "${targetOs}" "${targetArch}" "${passedRootfsDir}"
+ }
+@@ -310,6 +311,8 @@
+           os="linux"
+           __PortableTargetOS=linux-musl
+           ;;
++        openharmony)
++          os="openharmony" ;;
+         haiku)
+           os="haiku" ;;
+         *)
+--- a/src/runtime/eng/native/build-commons.sh
++++ b/src/runtime/eng/native/build-commons.sh
+@@ -7,7 +7,7 @@
+     local passedRootfsDir=""
+ 
+     # Only pass ROOTFS_DIR if cross is specified and the target platform is not Darwin that doesn't use rootfs
+-    if [[ "$__CrossBuild" == 1 && "$platform" != "darwin" ]]; then
++    if [[ "$__CrossBuild" == 1 && "$platform" != "darwin" && "$__TargetOS" != "openharmony" ]]; then
+         passedRootfsDir="$ROOTFS_DIR"
+     fi
+ 
+@@ -59,6 +59,13 @@
+     target="$5"
+     cmakeArgs="$6"
+     message="$7"
++    local hostCxxFlags=""
++    if [[ "$__TargetOS" == openharmony && "$targetOS" != openharmony ]]; then
++        # The CI CMake cannot find its compiler ID modules. Keep the ABI probe
++        # enabled and select C++17 explicitly because the compiler version is unknown.
++        cmakeArgs="-DCMAKE_C_COMPILER_ID=Clang -DCMAKE_CXX_COMPILER_ID=Clang $cmakeArgs"
++        hostCxxFlags="-std=gnu++17"
++    fi
+ 
+     # When sccache is enabled, use it as the compiler launcher.
+     # On macOS, CMake wraps PCH includes with -Xarch_<arch> which sccache
+@@ -86,7 +93,7 @@
+     # These flags MUST be exported before gen-buildsys.sh runs or cmake will ignore them
+     #
+     export CFLAGS="${CFLAGS} ${EXTRA_CFLAGS}"
+-    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS}"
++    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS} ${hostCxxFlags}"
+     export LDFLAGS="${LDFLAGS} ${EXTRA_LDFLAGS}"
+ 
+     if [[ "$targetOS" == osx || "$targetOS" == maccatalyst ]]; then
+@@ -135,6 +142,38 @@
+             cmakeArgs="-DANDROID_ABI=armeabi-v7a $cmakeArgs"
+         else
+             echo "Error: Unknown Android architecture $hostArch."
++            exit 1
++        fi
++    elif [[ "$targetOS" == openharmony ]]; then
++        # OpenHarmony NDK-style toolchain. The OHOS NDK provides its
++        # own CMake toolchain file (ohos.toolchain.cmake) which sets CMAKE_SYSTEM_NAME=OHOS
++        # and selects the aarch64/arm/x86_64 openharmony clang wrappers + sysroot.
++        if [[ -z "$OHOS_NDK_HOME" ]]; then
++            echo "Error: You need to set the OHOS_NDK_HOME environment variable pointing to the OpenHarmony NDK root."
++            exit 1
++        fi
++
++        local ohosToolchainFile="$__RepoRootDir/eng/native/ohos-harmonybrew.toolchain.cmake"
++        if [[ ! -f "$OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake" ]]; then
++            echo "Error: OHOS CMake toolchain file not found under $OHOS_NDK_HOME. Verify OHOS_NDK_HOME."
++            exit 1
++        fi
++
++        cmakeArgs="-DCMAKE_TOOLCHAIN_FILE=$ohosToolchainFile $cmakeArgs"
++        cmakeArgs="-DOHOS_NDK_HOME=$OHOS_NDK_HOME $cmakeArgs"
++        cmakeArgs="-C $__RepoRootDir/eng/native/tryrun.cmake $cmakeArgs"
++
++        # Don't try to set CC/CXX in init-compiler.sh - it's handled in ohos.toolchain.cmake already
++        __Compiler="default"
++
++        if [[ "$hostArch" == arm64 ]]; then
++            cmakeArgs="-DOHOS_ARCH=arm64-v8a $cmakeArgs"
++        elif [[ "$hostArch" == arm ]]; then
++            cmakeArgs="-DOHOS_ARCH=armeabi-v7a $cmakeArgs"
++        elif [[ "$hostArch" == x64 ]]; then
++            cmakeArgs="-DOHOS_ARCH=x86_64 $cmakeArgs"
++        else
++            echo "Error: Unknown OHOS architecture $hostArch."
+             exit 1
+         fi
+     elif [[ "$targetOS" == iossimulator ]]; then
+@@ -596,6 +635,9 @@
+ elif [[ "$__TargetOS" == android ]]; then
+     # nothing to do here
+     true
++elif [[ "$__TargetOS" == openharmony ]]; then
++    # OpenHarmony uses its NDK toolchain, no rootfs required
++    true
+ else
+     __CMakeArgs="-DFEATURE_DISTRO_AGNOSTIC_SSL=$__PortableBuild $__CMakeArgs"
+ fi
+@@ -604,8 +646,8 @@
+ if [[ "$__CrossBuild" == 1 ]]; then
+     CROSSCOMPILE=1
+     export CROSSCOMPILE
+-    # Darwin that doesn't use rootfs
+-    if [[ -z "$ROOTFS_DIR" && "$platform" != "darwin" ]]; then
++    # Darwin that doesn't use rootfs; OpenHarmony uses its NDK toolchain
++    if [[ -z "$ROOTFS_DIR" && "$platform" != "darwin" && "$__TargetOS" != "openharmony" ]]; then
+         ROOTFS_DIR="$__RepoRootDir/.tools/rootfs/$__TargetArch"
+         export ROOTFS_DIR
+     fi
+--- a/src/runtime/eng/native/configurecompiler.cmake
++++ b/src/runtime/eng/native/configurecompiler.cmake
+@@ -71,6 +71,14 @@
+         CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)
+         add_link_options(LINKER:-ld_classic)
+     endif()
++endif()
++
++if ((CLR_CMAKE_HOST_OPENHARMONY OR CMAKE_HOST_SYSTEM_NAME MATCHES "Harmony") AND
++    CMAKE_CXX_COMPILER_ID MATCHES "Clang")
++    # The OHOS host Clang/lld does not advertise $<LINK_GROUP:RESCAN> support to
++    # CMake. Treat it as a no-op so cross-component JIT linking can proceed.
++    set(CMAKE_LINK_GROUP_USING_RESCAN "" "")
++    set(CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED ON)
+ endif()
+ 
+ if (CMAKE_CONFIGURATION_TYPES) # multi-configuration generator?
+@@ -663,6 +671,20 @@
+     add_compile_options(-fstack-protector-strong)
+   endif()
+ 
++  if(CLR_CMAKE_HOST_OPENHARMONY)
++    # The OHOS NDK toolchain injects --gcc-toolchain (via CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN)
++    # which clang reports as unused; silence it (in CMAKE_C_FLAGS so try_compile checks
++    # inherit it) so -Werror doesn't fail the build. Applies to assembly too.
++    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Qunused-arguments")
++    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Qunused-arguments")
++    set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -Qunused-arguments")
++    # The arm64 asm helpers access t_ThreadStatics/t_runtime_thread_locals via TLS
++    # descriptors; the C++ definitions must use native (non-emulated) TLS to match.
++    # (-fno-emulated-tls already makes the OHOS NDK clang use the global-dynamic
++    # model, so an explicit -ftls-model flag is redundant.)
++    add_compile_options(-fno-emulated-tls)
++  endif()
++
+   # Suppress warnings-as-errors in release branches to reduce servicing churn
+   if (PRERELEASE)
+     add_compile_options(-Werror)
+@@ -854,6 +876,9 @@
+     add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_LINUX>)
+     if(CLR_CMAKE_TARGET_LINUX_MUSL)
+         add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_LINUX_MUSL>)
++    endif()
++    if(CLR_CMAKE_TARGET_OPENHARMONY)
++      add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_OPENHARMONY>)
+     endif()
+     if(CLR_CMAKE_TARGET_ANDROID)
+       add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_ANDROID>)
+--- a/src/runtime/eng/native/configureplatform.cmake
++++ b/src/runtime/eng/native/configureplatform.cmake
+@@ -11,6 +11,14 @@
+ #----------------------------------------
+ set(CLR_CMAKE_HOST_OS ${CMAKE_SYSTEM_NAME})
+ string(TOLOWER ${CLR_CMAKE_HOST_OS} CLR_CMAKE_HOST_OS)
++# OpenHarmony uses the OHOS NDK CMake toolchain which sets
++# CMAKE_SYSTEM_NAME=OHOS. Its libc is musl-based, so treat it as a linux/musl target.
++# NOTE: 'ohos' here is the NDK toolchain's contract name (lowercased CMAKE_SYSTEM_NAME)
++if(CLR_CMAKE_HOST_OS STREQUAL ohos OR CLR_CMAKE_HOST_OS STREQUAL harmonyos)
++    set(CLR_CMAKE_HOST_OS linux)
++    set(CLR_CMAKE_HOST_LINUX_MUSL 1)
++    set(CLR_CMAKE_HOST_OPENHARMONY 1)
++endif()
+ if(CLR_CMAKE_HOST_OS STREQUAL linux)
+     set(CLR_CMAKE_HOST_UNIX 1)
+     if(CLR_CROSS_COMPONENTS_BUILD)
+@@ -27,7 +35,8 @@
+             endif()
+         elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL i686)
+             set(CLR_CMAKE_HOST_UNIX_X86 1)
+-        elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL aarch64)
++        elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL aarch64 OR
++               (CLR_CMAKE_HOST_OPENHARMONY AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "unknown"))
+             set(CLR_CMAKE_HOST_UNIX_ARM64 1)
+         elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL riscv64)
+             set(CLR_CMAKE_HOST_UNIX_RISCV64 1)
+@@ -47,7 +56,8 @@
+             set(CLR_CMAKE_HOST_UNIX_ARM 1)
+         elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL armv6 OR CMAKE_SYSTEM_PROCESSOR STREQUAL armv6l)
+             set(CLR_CMAKE_HOST_UNIX_ARMV6 1)
+-        elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL aarch64 OR CMAKE_SYSTEM_PROCESSOR STREQUAL arm64)
++        elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL aarch64 OR CMAKE_SYSTEM_PROCESSOR STREQUAL arm64 OR
++               (CLR_CMAKE_HOST_OPENHARMONY AND CMAKE_SYSTEM_PROCESSOR STREQUAL "unknown"))
+             if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+                 set(CLR_CMAKE_HOST_UNIX_ARM64 1)
+             else()
+@@ -357,6 +367,10 @@
+     set(CLR_CMAKE_TARGET_LINUX_MUSL 1)
+ endif(CLR_CMAKE_HOST_LINUX_MUSL OR CLR_CMAKE_TARGET_OS STREQUAL alpine)
+ 
++if(CLR_CMAKE_HOST_OPENHARMONY)
++    set(CLR_CMAKE_TARGET_OPENHARMONY 1)
++endif()
++
+ macro(set_cache_value)
+   set(${ARGV0} ${ARGV1} CACHE STRING "Result from TRY_RUN" FORCE)
+   set(${ARGV0}__TRYRUN_OUTPUT "dummy output" CACHE STRING "Output from TRY_RUN" FORCE)
+--- a/src/runtime/eng/native/configuretools.cmake
++++ b/src/runtime/eng/native/configuretools.cmake
+@@ -28,11 +28,22 @@
+       return()
+     endif()
+ 
++    # For NDK-style toolchains (OpenHarmony) the compiler lives outside PATH.
++    # Hint find_program at the compiler's directory so tools like llvm-ar/nm are
++    # located; the hint is empty on other platforms (a no-op), so the lookup
++    # behavior there is unchanged.
++    set(CLR_COMPILER_DIR "")
++    if(CLR_CMAKE_HOST_OPENHARMONY)
++      get_filename_component(CLR_COMPILER_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
++    endif()
++
+     unset(EXEC_LOCATION_${exec} CACHE)
+     find_program(EXEC_LOCATION_${exec}
+       NAMES
+       "${TOOLSET_PREFIX}${exec}${CLR_CMAKE_COMPILER_FILE_NAME_VERSION}"
+-      "${TOOLSET_PREFIX}${exec}")
++      "${TOOLSET_PREFIX}${exec}"
++      HINTS
++      "${CLR_COMPILER_DIR}")
+ 
+     if (required AND EXEC_LOCATION_${exec} STREQUAL "EXEC_LOCATION_${exec}-NOTFOUND")
+       message(FATAL_ERROR "Unable to find toolchain executable. Name: '${exec}', Prefix: '${TOOLSET_PREFIX}'")
+--- a/src/runtime/eng/native/gen-buildsys.sh
++++ b/src/runtime/eng/native/gen-buildsys.sh
+@@ -63,8 +63,8 @@
+ cmake_extra_defines=
+ if [[ "$CROSSCOMPILE" == "1" ]]; then
+     platform="$(uname -s | tr '[:upper:]' '[:lower:]')"
+-    # OSX doesn't use rootfs
+-    if ! [[ -n "$ROOTFS_DIR" || "$platform" == "darwin" ]]; then
++    # OSX doesn't use rootfs; OpenHarmony uses its NDK toolchain
++    if ! [[ -n "$ROOTFS_DIR" || "$platform" == "darwin" || "$target_os" == "openharmony" ]]; then
+         echo "ROOTFS_DIR not set for crosscompile"
+         exit 1
+     fi
+@@ -76,6 +76,9 @@
+ 
+     if [[ "$platform" == "darwin" ]]; then
+         cmake_extra_defines="$cmake_extra_defines -DCMAKE_SYSTEM_NAME=Darwin"
++    elif [[ "$target_os" == "openharmony" ]]; then
++        # OpenHarmony NDK toolchain is injected by build-commons.sh; do not override it.
++        true
+     else
+         cmake_extra_defines="$cmake_extra_defines -DCMAKE_TOOLCHAIN_FILE=$scriptroot/../common/cross/toolchain.cmake"
+     fi
+--- a/src/runtime/eng/native/ohos-harmonybrew.toolchain.cmake
++++ b/src/runtime/eng/native/ohos-harmonybrew.toolchain.cmake
+@@ -0,0 +1,16 @@
++include("$ENV{OHOS_NDK_HOME}/native/build/cmake/ohos.toolchain.cmake")
++
++# The OHOS build container's CMake glob misses its compiler detection modules.
++set(CMAKE_C_COMPILER_ID Clang CACHE INTERNAL "OpenHarmony NDK C compiler ID")
++set(CMAKE_CXX_COMPILER_ID Clang CACHE INTERNAL "OpenHarmony NDK C++ compiler ID")
++
++# The NDK Clang uses its own sysroot and rejects CMake's -gcc-toolchain flag.
++unset(CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN)
++unset(CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN)
++unset(CMAKE_ASM_COMPILER_EXTERNAL_TOOLCHAIN)
++set(CMAKE_C_COMPILER_VERSION "${CMAKE_ASM_COMPILER_VERSION}" CACHE INTERNAL "OpenHarmony NDK C compiler version")
++set(CMAKE_CXX_COMPILER_VERSION "${CMAKE_ASM_COMPILER_VERSION}" CACHE INTERNAL "OpenHarmony NDK C++ compiler version")
++set(CMAKE_C_STANDARD_COMPUTED_DEFAULT 17 CACHE INTERNAL "OpenHarmony NDK C standard")
++set(CMAKE_CXX_STANDARD_COMPUTED_DEFAULT 14 CACHE INTERNAL "OpenHarmony NDK C++ standard")
++set(CMAKE_C_EXTENSIONS_COMPUTED_DEFAULT ON CACHE INTERNAL "OpenHarmony NDK C extensions")
++set(CMAKE_CXX_EXTENSIONS_COMPUTED_DEFAULT ON CACHE INTERNAL "OpenHarmony NDK C++ extensions")
+--- a/src/runtime/eng/targetingpacks.targets
++++ b/src/runtime/eng/targetingpacks.targets
+@@ -32,6 +32,7 @@
+   <PropertyGroup>
+     <UseLocalAppHostPack Condition="'$(UseLocalAppHostPack)' == ''">$(UseLocalTargetingRuntimePack)</UseLocalAppHostPack>
+     <EnableAppHostPackDownload Condition="'$(UseLocalAppHostPack)' == 'true'">false</EnableAppHostPackDownload>
++    <_LocalAppHostRuntimeIdentifiers>linux-arm;linux-arm64;linux-musl-arm64;linux-musl-x64;linux-x64;osx-x64;rhel.6-x64;tizen.4.0.0-armel;tizen.5.0.0-armel;win-arm64;win-x64;win-x86;linux-musl-arm;osx-arm64;maccatalyst-x64;maccatalyst-arm64;linux-s390x;linux-bionic-arm;linux-bionic-arm64;linux-bionic-x64;linux-bionic-x86;openharmony-arm64;openharmony-x64;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;linux-ppc64le;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;browser-wasm;wasi-wasm;ios-arm64;ios-arm;iossimulator-arm64;iossimulator-x64;iossimulator-x86;tvos-arm64;tvossimulator-arm64;tvossimulator-x64;android-arm64;android-arm;android-x64;android-x86</_LocalAppHostRuntimeIdentifiers>
+ 
+     <UseLocalILCompilerPack Condition="'$(UseLocalILCompilerPack)' == ''">$(UseLocalTargetingRuntimePack)</UseLocalILCompilerPack>
+     <UseLocalCrossgen2Pack Condition="'$(UseLocalCrossgen2Pack)' == ''">$(UseLocalTargetingRuntimePack)</UseLocalCrossgen2Pack>
+@@ -45,7 +46,7 @@
+                              LatestRuntimeFrameworkVersion="$(ProductVersion)"
+                              RuntimeFrameworkName="$(LocalFrameworkOverrideName)"
+                              RuntimePackNamePatterns="$(LocalFrameworkOverrideName).Runtime.**RID**"
+-                             RuntimePackRuntimeIdentifiers="linux-arm;linux-arm64;linux-musl-arm64;linux-musl-x64;linux-x64;osx-x64;rhel.6-x64;tizen.4.0.0-armel;tizen.5.0.0-armel;win-arm64;win-x64;win-x86;linux-musl-arm;osx-arm64;maccatalyst-x64;maccatalyst-arm64;linux-s390x;linux-bionic-arm;linux-bionic-arm64;linux-bionic-x64;linux-bionic-x86;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;linux-ppc64le;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64"
++                             RuntimePackRuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
+                              TargetFramework="$(NetCoreAppCurrent)"
+                              TargetingPackName="$(LocalFrameworkOverrideName).Ref"
+                              TargetingPackVersion="$(ProductVersion)"
+@@ -74,7 +75,7 @@
+                          ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler"
+                          TargetFramework="$(NetCoreAppCurrent)"
+                          ILCompilerPackVersion="$(ProductVersion)"
+-                         ILCompilerRuntimeIdentifiers="linux-musl-x64;linux-x64;win-x64;linux-arm;linux-arm64;linux-musl-arm;linux-musl-arm64;osx-arm64;osx-x64;win-arm64;win-x86;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64"
++                         ILCompilerRuntimeIdentifiers="linux-musl-x64;linux-x64;win-x64;linux-arm;linux-arm64;linux-musl-arm;linux-musl-arm64;osx-arm64;osx-x64;win-arm64;win-x86;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;openharmony-arm64;openharmony-x64"
+                          Condition="'$(UseLocalILCompilerPack)' == 'true' and '@(KnownILCompilerPack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
+     <KnownCrossgen2Pack Include="$(LocalFrameworkOverrideName).Crossgen2"
+                         TargetFramework="$(NetCoreAppCurrent)"
+@@ -81,6 +82,6 @@
+                         Crossgen2PackNamePattern="$(LocalFrameworkOverrideName).Crossgen2.**RID**"
+                         Crossgen2PackVersion="$(ProductVersion)"
+-                        Crossgen2RuntimeIdentifiers="linux-musl-x64;linux-x64;win-x64;linux-arm;linux-arm64;linux-musl-arm;linux-musl-arm64;osx-arm64;osx-x64;win-arm64;win-x86;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64"
++                        Crossgen2RuntimeIdentifiers="linux-musl-x64;linux-x64;win-x64;linux-arm;linux-arm64;linux-musl-arm;linux-musl-arm64;osx-arm64;osx-x64;win-arm64;win-x86;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;openharmony-arm64;openharmony-x64"
+                         Condition="'$(UseLocalCrossgen2Pack)' == 'true' and '@(KnownCrossgen2Pack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
+     <KnownAppHostPack Include="$(LocalFrameworkOverrideName)"
+                       ExcludedRuntimeIdentifiers="android"
+@@ -87,6 +88,6 @@
+                       AppHostPackNamePattern="$(LocalFrameworkOverrideName).Host.**RID**"
+                       AppHostPackVersion="$(ProductVersion)"
+-                      AppHostRuntimeIdentifiers="linux-arm;linux-arm64;linux-musl-arm64;linux-musl-x64;linux-x64;osx-x64;rhel.6-x64;tizen.4.0.0-armel;tizen.5.0.0-armel;win-arm64;win-x64;win-x86;linux-musl-arm;osx-arm64;linux-s390x;linux-bionic-arm;linux-bionic-arm64;linux-bionic-x64;linux-bionic-x86;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;linux-ppc64le;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64"
++                      AppHostRuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
+                       TargetFramework="$(NetCoreAppCurrent)"
+                       Condition="'$(UseLocalAppHostPack)' == 'true' and '@(KnownAppHostPack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
+   </ItemGroup>
+--- a/src/runtime/src/coreclr/CMakeLists.txt
++++ b/src/runtime/src/coreclr/CMakeLists.txt
+@@ -80,6 +80,10 @@
+ #---------------------------
+ if(NOT CLR_CROSS_COMPONENTS_BUILD AND NOT CLR_CMAKE_TARGET_APPLE_MOBILE AND NOT CLR_CMAKE_TARGET_ARCH_WASM)
+   set(CLR_SINGLE_FILE_HOST_ONLY 1)
++  if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_RAPIDJSON)
++    find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
++    include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
++  endif()
+   add_subdirectory(${CLR_SRC_NATIVE_DIR}/corehost/apphost/static Corehost.Static)
+   add_dependencies(runtime singlefilehost)
+ endif()
+--- a/src/runtime/src/coreclr/clrfeatures.cmake
++++ b/src/runtime/src/coreclr/clrfeatures.cmake
+@@ -34,10 +34,9 @@
+ 
+ # FEATURE_EVENTSOURCE_XPLAT: Enables the LTTng-based XplatEventLogger path (LTTNG_TRACE_CONTEXT,
+ # XplatEventLogger, XplatEventLoggerController, and the generated FireEtXplat* functions).
+-# Currently Linux-only (excluding Android). Used as the sole guard for all LTTng-related code;
+-# platforms without this flag (Windows, macOS, Browser, WASI) use EventPipe-only eventing.
++# Currently Linux-only (excluding Android and OpenHarmony).
+ if(NOT DEFINED FEATURE_EVENTSOURCE_XPLAT)
+-  if (CLR_CMAKE_TARGET_LINUX AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT (CLR_CROSS_COMPONENTS_BUILD AND CLR_CMAKE_TARGET_ARCH_WASM))
++  if (CLR_CMAKE_TARGET_LINUX AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY AND NOT (CLR_CROSS_COMPONENTS_BUILD AND CLR_CMAKE_TARGET_ARCH_WASM))
+     # To actually disable FEATURE_EVENTSOURCE_XPLAT, also change clr.featuredefines.props
+     set(FEATURE_EVENTSOURCE_XPLAT 1)
+   endif()
+--- a/src/runtime/src/coreclr/crossgen-corelib.proj
++++ b/src/runtime/src/coreclr/crossgen-corelib.proj
+@@ -21,7 +21,7 @@
+ 
+     <PublishReadyToRun>true</PublishReadyToRun>
+     <!-- Disable crossgen on NetBSD, illumos, Solaris and Haiku for now. This can be revisited when we have full support. -->
+-    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
++    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku' or '$(TargetOS)' == 'openharmony'">false</PublishReadyToRun>
+ 
+     <CrossgenTargetName Condition="!$(PublishReadyToRun)">CopyILCoreLib</CrossgenTargetName>
+ 
+--- a/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
++++ b/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
+@@ -41,6 +41,11 @@
+       include_directories(SYSTEM /usr/local/include)
+     elseif (CLR_CMAKE_TARGET_FREEBSD)
+       include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
++    endif()
++
++    if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_LIBUNWIND)
++      find_path(UNWIND_INCLUDE_DIR libunwind.h REQUIRED)
++      include_directories(SYSTEM ${UNWIND_INCLUDE_DIR})
+     endif()
+ 
+     include(configure.cmake)
+--- a/src/runtime/src/coreclr/gc/unix/numasupport.cpp
++++ b/src/runtime/src/coreclr/gc/unix/numasupport.cpp
+@@ -12,7 +12,7 @@
+ #include <limits.h>
+ #include <minipal/utils.h>
+ 
+-#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && !defined(TARGET_OPENHARMONY)
+ #include <sys/syscall.h>
+ #endif
+ 
+@@ -21,7 +21,7 @@
+ // Is numa available
+ bool g_numaAvailable = false;
+ 
+-#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && !defined(TARGET_OPENHARMONY)
+ static int GetNodeNum(const char* path, bool firstOnly)
+ {
+     DIR *dir;
+@@ -56,7 +56,7 @@
+ 
+ void NUMASupportInitialize()
+ {
+-#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && !defined(TARGET_OPENHARMONY)
+     if (syscall(__NR_get_mempolicy, NULL, NULL, 0, 0, 0) < 0)
+         return;
+ 
+@@ -72,7 +72,7 @@
+ 
+ int GetNumaNodeNumByCpu(int cpu)
+ {
+-#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && !defined(TARGET_OPENHARMONY)
+     char path[64];
+     if (snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d", cpu) < 0)
+         return -1;
+@@ -85,7 +85,7 @@
+ 
+ long BindMemoryPolicy(void* start, unsigned long len, const unsigned long* nodemask, unsigned long maxnode)
+ {
+-#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID) && !defined(TARGET_OPENHARMONY)
+     return syscall(__NR_mbind, (long)start, len, 1, (long)nodemask, maxnode, 0);
+ #else
+     return -1;
+--- a/src/runtime/src/coreclr/inc/clrconfigvalues.h
++++ b/src/runtime/src/coreclr/inc/clrconfigvalues.h
+@@ -642,11 +642,13 @@
+ // Executable code
+ //
+ // TODO: https://github.com/dotnet/runtime/issues/103465
+-#ifdef TARGET_RISCV64
++#if defined(TARGET_RISCV64) || defined(TARGET_OPENHARMONY)
++// TARGET_OPENHARMONY: the sandbox denies PROT_EXEC on the file-backed mappings the W^X
++// allocator uses; anonymous executable memory is allowed, so default to the RWX allocator.
+ RETAIL_CONFIG_DWORD_INFO(EXTERNAL_EnableWriteXorExecute, W("EnableWriteXorExecute"), 0, "Enable W^X for executable memory.");
+ #else
+ RETAIL_CONFIG_DWORD_INFO(EXTERNAL_EnableWriteXorExecute, W("EnableWriteXorExecute"), 1, "Enable W^X for executable memory.");
+-#endif // TARGET_RISCV64
++#endif // TARGET_RISCV64 || TARGET_OPENHARMONY
+ 
+ #ifdef FEATURE_GDBJIT
+ ///
+--- a/src/runtime/src/coreclr/nativeaot/BuildIntegration/Microsoft.DotNet.ILCompiler.SingleEntry.targets
++++ b/src/runtime/src/coreclr/nativeaot/BuildIntegration/Microsoft.DotNet.ILCompiler.SingleEntry.targets
+@@ -39,6 +39,7 @@
+     <_linuxToken>linux-</_linuxToken>
+     <_linuxLibcFlavor Condition="$(_targetOS.StartsWith($(_linuxToken)))">$(_targetOS.SubString($(_linuxToken.Length)))</_linuxLibcFlavor>
+     <_linuxLibcFlavor Condition="'$(_targetOS)' == 'android'">bionic</_linuxLibcFlavor>
++    <_linuxLibcFlavor Condition="'$(_targetOS)' == 'openharmony'">musl</_linuxLibcFlavor>
+     <_targetOS Condition="$(_targetOS.StartsWith($(_linuxToken)))">linux</_targetOS>
+ 
+     <!-- linux-bionic on ARM uses armel (softfp) ABI -->
+--- a/src/runtime/src/coreclr/nativeaot/BuildIntegration/Microsoft.NETCore.Native.Unix.targets
++++ b/src/runtime/src/coreclr/nativeaot/BuildIntegration/Microsoft.NETCore.Native.Unix.targets
+@@ -26,6 +26,7 @@
+     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'freebsd'">lld</LinkerFlavor>
+     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'openbsd'">lld</LinkerFlavor>
+     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_linuxLibcFlavor)' == 'bionic'">lld</LinkerFlavor>
++    <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'openharmony'">lld</LinkerFlavor>
+     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'android'">lld</LinkerFlavor>
+     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'linux'">bfd</LinkerFlavor>
+     <IlcDefaultStackSize Condition="'$(IlcDefaultStackSize)' == '' and '$(_linuxLibcFlavor)' == 'musl'">1572864</IlcDefaultStackSize>
+@@ -54,6 +55,7 @@
+       <CrossCompileAbi>gnu</CrossCompileAbi>
+       <CrossCompileAbi Condition="$(CrossCompileRid.StartsWith('linux-bionic-')) or $(CrossCompileRid.StartsWith('android-'))">android24</CrossCompileAbi>
+       <CrossCompileAbi Condition="$(CrossCompileRid.StartsWith('linux-musl-')) or $(CrossCompileRid.StartsWith('alpine-'))">musl</CrossCompileAbi>
++      <CrossCompileAbi Condition="$(CrossCompileRid.StartsWith('openharmony-'))">ohos</CrossCompileAbi>
+       <CrossCompileAbi Condition="'$(CrossCompileRid)' == 'linux-arm'">gnueabihf</CrossCompileAbi>
+       <CrossCompileAbi Condition="'$(CrossCompileRid)' == 'linux-bionic-arm' or '$(CrossCompileRid)' == 'android-arm'">androideabi24</CrossCompileAbi>
+       <CrossCompileAbi Condition="'$(CrossCompileRid)' == 'linux-musl-arm'">musleabihf</CrossCompileAbi>
+@@ -161,7 +163,7 @@
+       <NetCoreAppNativeLibrary Include="System.Native" />
+       <NetCoreAppNativeLibrary Include="System.Globalization.Native" Condition="'$(StaticICULinking)' != 'true' and '$(InvariantGlobalization)' != 'true'" />
+       <NetCoreAppNativeLibrary Include="System.IO.Compression.Native" />
+-      <NetCoreAppNativeLibrary Include="System.Net.Security.Native" Condition="!$(_targetOS.StartsWith('tvos')) and '$(_linuxLibcFlavor)' != 'bionic'" />
++      <NetCoreAppNativeLibrary Include="System.Net.Security.Native" Condition="!$(_targetOS.StartsWith('tvos')) and '$(_linuxLibcFlavor)' != 'bionic' and '$(_targetOS)' != 'openharmony'" />
+       <NetCoreAppNativeLibrary Include="System.Security.Cryptography.Native.Apple" Condition="'$(_IsApplePlatform)' == 'true'" />
+       <!-- No OpenSSL on Apple platforms or Android -->
+       <NetCoreAppNativeLibrary Include="System.Security.Cryptography.Native.OpenSsl" Condition="'$(StaticOpenSslLinking)' != 'true' and '$(_IsApplePlatform)' != 'true' and '$(_targetOS)' != 'android'" />
+--- a/src/runtime/src/coreclr/pal/src/CMakeLists.txt
++++ b/src/runtime/src/coreclr/pal/src/CMakeLists.txt
+@@ -10,6 +10,11 @@
+   include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
+ endif()
+ 
++set(CLR_PAL_USES_OPENHARMONY_LIBC ${CLR_CMAKE_TARGET_OPENHARMONY})
++if(CLR_CROSS_COMPONENTS_BUILD AND CLI_CMAKE_FALLBACK_OS STREQUAL "openharmony")
++  set(CLR_PAL_USES_OPENHARMONY_LIBC ON)
++endif()
++
+ if(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASM)
+   include_directories(${CLR_SRC_NATIVE_DIR}/external/libunwind/include)
+   include_directories(${CLR_SRC_NATIVE_DIR}/external/libunwind/include/tdep)
+@@ -19,6 +24,11 @@
+   add_subdirectory(${CLR_SRC_NATIVE_DIR}/external/libunwind_extras ${CLR_ARTIFACTS_OBJ_DIR}/external/libunwind)
+ elseif(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_HOST_ARCH_WASM)
+   find_unwind_libs(UNWIND_LIBS)
++  if(CLR_PAL_USES_OPENHARMONY_LIBC)
++    find_path(UNWIND_INCLUDE_DIR libunwind.h REQUIRED)
++    include_directories(SYSTEM ${UNWIND_INCLUDE_DIR})
++    list(APPEND CMAKE_REQUIRED_INCLUDES ${UNWIND_INCLUDE_DIR})
++  endif()
+ elseif(CLR_CMAKE_TARGET_APPLE)
+   add_subdirectory(${CLR_SRC_NATIVE_DIR}/external/libunwind_extras ${CLR_ARTIFACTS_OBJ_DIR}/external/libunwind)
+ endif(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASM)
+@@ -311,19 +321,19 @@
+ endif(CLR_CMAKE_TARGET_HAIKU)
+ 
+ if(CLR_CMAKE_TARGET_LINUX)
+-  # On Android, we don't need to link with gcc_s, pthread and rt
+-  if(NOT CLR_CMAKE_TARGET_ANDROID)
++  # On Android and OpenHarmony, we don't need to link with gcc_s, pthread and rt
++  if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_PAL_USES_OPENHARMONY_LIBC)
+     target_link_libraries(coreclrpal
+       PUBLIC
+       gcc_s
+       pthread
+       rt
+     )
+-  else(NOT CLR_CMAKE_TARGET_ANDROID)
++  else()
+     target_link_libraries(coreclrpal
+       PUBLIC
+       ${ANDROID_GLOB})
+-  endif(NOT CLR_CMAKE_TARGET_ANDROID)
++  endif()
+ 
+   target_link_libraries(coreclrpal
+     PUBLIC
+--- a/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs
++++ b/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs
+@@ -64,7 +64,8 @@
+             {
+                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                     return TargetOS.Windows;
+-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
++                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
++                         RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENHARMONY")))
+                     return TargetOS.Linux;
+                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                     return TargetOS.OSX;
+@@ -77,7 +78,7 @@
+ 
+             return token.ToLowerInvariant() switch
+             {
+-                "linux" or "android" => TargetOS.Linux,
++                "linux" or "android" or "openharmony" => TargetOS.Linux,
+                 "win" or "windows" => TargetOS.Windows,
+                 "osx" => TargetOS.OSX,
+                 "freebsd" => TargetOS.FreeBSD,
+--- a/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj
++++ b/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj
+@@ -14,5 +14,10 @@
+     <PublishReadyToRun>true</PublishReadyToRun>
+     <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+   </PropertyGroup>
++  <PropertyGroup Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != '' and '$(UseBootstrap)' == 'true'">
++    <RuntimeIdentifier>$(PortableTargetRid)</RuntimeIdentifier>
++    <UseBootstrapLayout>true</UseBootstrapLayout>
++    <PublishReadyToRun>false</PublishReadyToRun>
++  </PropertyGroup>
+   <Import Project="ILCompiler.props" />
+ </Project>
+--- a/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj
++++ b/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj
+@@ -15,6 +15,12 @@
+     <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+   </PropertyGroup>
+ 
++  <PropertyGroup Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != '' and '$(UseBootstrap)' == 'true'">
++    <RuntimeIdentifier>$(PortableTargetRid)</RuntimeIdentifier>
++    <UseBootstrapLayout>true</UseBootstrapLayout>
++    <PublishReadyToRun>false</PublishReadyToRun>
++  </PropertyGroup>
++
+   <Import Project="crossgen2.props" />
+ 
+ </Project>
+--- a/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
++++ b/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
+@@ -17,6 +17,20 @@
+   <ItemGroup>
+     <!-- include at least one item. Otherwise there will be no opt-in list and everything will be included -->
+     <SingleFileHostIncludeFilename Include="NONE" />
++
++    <!-- OpenHarmony: keep the shared runtime's native libraries in single-file bundles.
++         Without this, RuntimeList.xml marks every native asset DropFromSingleFile and
++         self-contained single-file apps fail to load libSystem.Native at runtime. -->
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libcoreclr.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrjit.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgc.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgcexp.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Globalization.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.IO.Compression.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Security.Cryptography.Native.OpenSsl.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordaccore.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordbi.so" />
+ 
+     <!-- LINUX -->
+ 
+--- a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/PortableRuntimeIdentifierGraph.json
++++ b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/PortableRuntimeIdentifierGraph.json
+@@ -64,6 +64,28 @@
+         "unix-x64"
+       ]
+     },
++    "openharmony": {
++      "#import": [
++        "unix"
++      ]
++    },
++    "openharmony-arm": {
++      "#import": [
++        "openharmony"
++      ]
++    },
++    "openharmony-arm64": {
++      "#import": [
++        "openharmony",
++        "unix-arm64"
++      ]
++    },
++    "openharmony-x64": {
++      "#import": [
++        "openharmony",
++        "unix-x64"
++      ]
++    },
+     "openbsd": {
+       "#import": [
+         "unix"
+--- a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
++++ b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
+@@ -2598,6 +2598,21 @@
+       "#import": [
+         "openindiana",
+         "illumos-x64"
++      ]
++    },
++    "openharmony": {
++      "#import": [
++        "linux"
++      ]
++    },
++    "openharmony-arm64": {
++      "#import": [
++        "openharmony"
++      ]
++    },
++    "openharmony-x64": {
++      "#import": [
++        "openharmony"
+       ]
+     },
+     "opensuse": {
+--- a/src/runtime/src/libraries/Directory.Build.targets
++++ b/src/runtime/src/libraries/Directory.Build.targets
+@@ -1,5 +1,11 @@
+ <Project>
++  <!-- Arcade selects managed implementations using RuntimeIdentifierGraphPath.
++       Use the build graph's Linux fallback for the OpenHarmony runtime libraries. -->
++  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony' and '$(IsInBuildToolProject)' != 'true'">
++    <RuntimeIdentifierGraphPath>$([MSBuild]::NormalizePath('$(LibrariesProjectRoot)', 'Microsoft.NETCore.Platforms', 'src', 'runtime.json'))</RuntimeIdentifierGraphPath>
++  </PropertyGroup>
++
+   <PropertyGroup>
+     <!-- Override strong name key to default to Open for test projects,
+          Tests which wish to control this should set TestStrongNameKeyId. -->
+     <TestStrongNameKeyId Condition="'$(TestStrongNameKeyId)' == '' and $(MSBuildProjectName.StartsWith('Microsoft.Extensions.'))">MicrosoftAspNetCore</TestStrongNameKeyId>
+--- a/src/runtime/src/libraries/System.Net.NetworkInformation/tests/FunctionalTests/NetworkInterfaceBasicTest.cs
++++ b/src/runtime/src/libraries/System.Net.NetworkInformation/tests/FunctionalTests/NetworkInterfaceBasicTest.cs
+@@ -1,6 +1,7 @@
+ // Licensed to the .NET Foundation under one or more agreements.
+ // The .NET Foundation licenses this file to you under the MIT license.
+ 
++using System.IO;
+ using System.Net.Sockets;
+ using System.Net.Test.Common;
+ using System.Threading.Tasks;
+@@ -93,6 +94,48 @@
+                 {
+                     Assert.Equal(6, nic.GetPhysicalAddress().GetAddressBytes().Length);
+                 }
++            }
++        }
++
++        [Fact]
++        [PlatformSpecific(TestPlatforms.Linux|TestPlatforms.Android)]
++        public void BasicTest_SpeedIsNotTruncatedForHighSpeedInterfaces()
++        {
++            // The Android/OpenHarmony PAL reads the full 32-bit ethtool speed. A NIC
++            // reporting more than 65535 Mbps is needed to observe the old truncation;
++            // CI machines do not have one, so this is a hardware-only regression test.
++            foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
++            {
++                string speedFilePath = $"/sys/class/net/{nic.Name}/speed";
++                string speedText;
++                try
++                {
++                    speedText = File.ReadAllText(speedFilePath).Trim();
++                }
++                catch (IOException)
++                {
++                    continue;
++                }
++                catch (UnauthorizedAccessException)
++                {
++                    continue;
++                }
++
++                // Read sysfs first: a truncated value can surface as nic.Speed == 0,
++                // which must fail the assertion rather than be skipped. Negative
++                // values still mean the API does not support reporting speed here.
++                if (!long.TryParse(speedText, out long speedMbps) || speedMbps <= ushort.MaxValue)
++                {
++                    continue;
++                }
++
++                if (nic.Speed < 0)
++                {
++                    continue;
++                }
++
++                _log.WriteLine($"{nic.Name}: sysfs speed {speedMbps} Mbps, NetworkInterface.Speed {nic.Speed} bit/s");
++                Assert.Equal(speedMbps * 1_000_000, nic.Speed);
+             }
+         }
+ 
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems
+@@ -54,6 +54,7 @@
+     <DefineConstants Condition="'$(Targetsillumos)' == 'true'">$(DefineConstants);TARGET_ILLUMOS</DefineConstants>
+     <DefineConstants Condition="'$(TargetsSolaris)' == 'true'">$(DefineConstants);TARGET_SOLARIS</DefineConstants>
+     <DefineConstants Condition="'$(TargetsHaiku)' == 'true'">$(DefineConstants);TARGET_HAIKU</DefineConstants>
++    <DefineConstants Condition="'$(TargetsOpenHarmony)' == 'true'">$(DefineConstants);TARGET_OPENHARMONY</DefineConstants>
+   </PropertyGroup>
+   <PropertyGroup>
+     <DefineConstants Condition="'$(FeatureCrossProcessMutex)' == 'true'">$(DefineConstants);FEATURE_CROSS_PROCESS_MUTEX</DefineConstants>
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System/OperatingSystem.cs
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System/OperatingSystem.cs
+@@ -28,6 +28,8 @@
+         "TVOS"
+ #elif TARGET_ANDROID
+         "ANDROID"
++#elif TARGET_OPENHARMONY
++        "OPENHARMONY"
+ #elif TARGET_LINUX
+         "LINUX"
+ #elif TARGET_FREEBSD
+@@ -221,6 +223,17 @@
+ #endif
+ 
+         /// <summary>
++        /// Indicates whether the current application is running on OpenHarmony.
++        /// </summary>
++        [NonVersionable]
++        internal static bool IsOpenHarmony() =>
++#if TARGET_OPENHARMONY
++            true;
++#else
++            false;
++#endif
++
++        /// <summary>
+         /// Indicates whether the current application is running on Android.
+         /// </summary>
+         [NonVersionable]
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System/Threading/NamedMutex.Unix.cs
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System/Threading/NamedMutex.Unix.cs
+@@ -84,14 +84,14 @@
+         // Until Rosetta 2 is removed, we need to use the non-PThread mutexes on Apple platforms.
+         // On FreeBSD, pthread process-shared robust mutexes cannot be placed in shared memory mapped
+         // independently by the processes involved. See https://github.com/dotnet/runtime/issues/10519.
+-        // On OpenBSD, cross process mutexes are not supported in the pthread implementation. See https://github.com/dotnet/runtime/pull/125089.
++        // On OpenBSD and OpenHarmony, cross process mutexes are not supported in the pthread implementation.
+         // On Haiku, robust mutexes are WIP. See https://github.com/dotnet/runtime/pull/126701#issuecomment-4334338213.
+         // On Linux arm and arm64, we do not use PThread mutex-backed named mutexes for compatibility with previous .NET versions.
+         private static bool UsePThreadMutexes =>
+ #if (TARGET_ARM || TARGET_ARM64)
+             !OperatingSystem.IsLinux() &&
+ #endif
+-            !OperatingSystem.IsApplePlatform() && !OperatingSystem.IsFreeBSD() && !OperatingSystem.IsOpenBSD() && !OperatingSystem.IsHaiku();
++            !OperatingSystem.IsApplePlatform() && !OperatingSystem.IsFreeBSD() && !OperatingSystem.IsOpenBSD() && !OperatingSystem.IsHaiku() && !OperatingSystem.IsOpenHarmony();
+ 
+         private readonly SharedMemoryProcessDataHeader<NamedMutexProcessDataBase> _processDataHeader = header;
+         protected nuint _lockCount;
+--- a/src/runtime/src/libraries/pretest.proj
++++ b/src/runtime/src/libraries/pretest.proj
+@@ -162,6 +162,13 @@
+       <FrameworkListRootAttribute Include="FrameworkName" Value="$(MicrosoftNetCoreAppFrameworkName)" />
+     </ItemGroup>
+ 
++    <ItemGroup>
++      <RuntimePackNativeFile Update="@(RuntimePackNativeFile)"
++                             Condition="'%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostfxr.so' or '%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostpolicy.so'">
++        <DropFromSingleFile>true</DropFromSingleFile>
++      </RuntimePackNativeFile>
++    </ItemGroup>
++
+     <CreateFrameworkListFile Files="@(RuntimePackLibFile);@(RuntimePackNativeFile)"
+                              TargetFile="$(MicrosoftNetCoreAppRuntimePackDir)data\RuntimeList.xml"
+                              TargetFilePrefixes="ref/;runtimes/"
+--- a/src/runtime/src/libraries/shims/System/src/System.cs
++++ b/src/runtime/src/libraries/shims/System/src/System.cs
+@@ -3,6 +3,10 @@
+ 
+ // These types are required for Desktop to Core serialization and are marked as internal.
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Collections.Generic.TreeSet<>))]
++#if !OHOS_NO_DESKTOP_SERIALIZATION_SHIMS
++// OpenHarmony builds the referenced libraries with the platform-less net12.0 TFM, which omits
++// these desktop-serialization-only internal types.
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.IO.Compression.ZLibException))]
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Net.CookieVariant))]
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Net.PathList))]
++#endif
+--- a/src/runtime/src/libraries/shims/System/src/System.csproj
++++ b/src/runtime/src/libraries/shims/System/src/System.csproj
+@@ -2,6 +2,9 @@
+ 
+   <PropertyGroup>
+     <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony'">
++    <DefineConstants>$(DefineConstants);OHOS_NO_DESKTOP_SERIALIZATION_SHIMS</DefineConstants>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+--- a/src/runtime/src/native/corehost/CMakeLists.txt
++++ b/src/runtime/src/native/corehost/CMakeLists.txt
+@@ -90,6 +90,9 @@
+ 
+     if ((NOT DEFINED CLR_CMAKE_USE_SYSTEM_RAPIDJSON) OR (NOT CLR_CMAKE_USE_SYSTEM_RAPIDJSON))
+         include_directories(${CLR_SRC_NATIVE_DIR}/external/)
++    elseif(CLR_CMAKE_TARGET_OPENHARMONY)
++        find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
++        include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
+     endif()
+ 
+     add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
+--- a/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
++++ b/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
+@@ -39,8 +39,7 @@
+     ../../fxr_resolver.h
+ )
+ 
+-# TODO: https://github.com/dotnet/runtime/issues/111523
+-if (NOT CLR_CMAKE_TARGET_ANDROID)
++if (NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
+     add_compile_definitions(NATIVE_LIBS_EMBEDDED)
+ endif()
+ 
+@@ -85,6 +84,16 @@
+ endif()
+ 
+ add_executable(singlefilehost ${SOURCES})
++
++if(CLR_CMAKE_TARGET_OPENHARMONY AND DEFINED ENV{DotNetOhosSystemRoot})
++    # This host is copied into bundles, so keep the system library paths in the ELF.
++    string(REPLACE ":" ";" systemPrefixes "$ENV{CMAKE_PREFIX_PATH}")
++    foreach(prefix IN LISTS systemPrefixes)
++        if(IS_DIRECTORY "${prefix}/lib")
++            target_link_options(singlefilehost PRIVATE "LINKER:-rpath,${prefix}/lib")
++        endif()
++    endforeach()
++endif()
+ 
+ add_sanitizer_runtime_support(singlefilehost)
+ 
+@@ -158,7 +167,9 @@
+     )
+ 
+     if(NOT CLR_CMAKE_TARGET_ANDROID)
+-        list(APPEND NATIVE_LIBS System.Net.Security.Native-Static)
++        if(NOT CLR_CMAKE_TARGET_OPENHARMONY)
++            list(APPEND NATIVE_LIBS System.Net.Security.Native-Static)
++        endif()
+ 
+         if(NOT CLR_CMAKE_TARGET_APPLE)
+             list(APPEND NATIVE_LIBS System.Security.Cryptography.Native.OpenSsl-Static)
+@@ -187,7 +198,7 @@
+     include(${CLR_SRC_NATIVE_DIR}/libs/System.IO.Compression.Native/extra_libs.cmake)
+     append_extra_compression_libs(NATIVE_LIBS)
+ 
+-    if (NOT CLR_CMAKE_TARGET_TVOS AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_BROWSER) # no gssapi on tvOS, see https://developer.apple.com/documentation/gss
++    if (NOT CLR_CMAKE_TARGET_TVOS AND NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
+         # Additional requirements for System.Net.Security.Native
+         include(${CLR_SRC_NATIVE_DIR}/libs/System.Net.Security.Native/extra_libs.cmake)
+         append_extra_security_libs(NATIVE_LIBS)
+@@ -290,9 +301,15 @@
+     singlefilehost
+     PRIVATE
+     ${NATIVE_LIBS}
+-
+-    $<LINK_LIBRARY:WHOLE_ARCHIVE,runtimeinfo>
+ )
++
++# Workaround for missing OpenHarmony WHOLE_ARCHIVE support in CMake. Remove once
++# the minimum required CMake version is 4.5.
++if(CLR_CMAKE_TARGET_OPENHARMONY)
++    target_link_libraries(singlefilehost PRIVATE "-Wl,--whole-archive" runtimeinfo "-Wl,--no-whole-archive")
++else()
++    target_link_libraries(singlefilehost PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,runtimeinfo>)
++endif()
+ 
+ target_link_libraries(singlefilehost PRIVATE hostmisc)
+ 
+--- a/src/runtime/src/native/eventpipe/ds-portable-rid.c
++++ b/src/runtime/src/native/eventpipe/ds-portable-rid.c
+@@ -12,6 +12,8 @@
+ 
+ #if defined(TARGET_ANDROID)
+ #define PORTABLE_RID_OS "linux-bionic"
++#elif defined(TARGET_OPENHARMONY)
++#define PORTABLE_RID_OS "openharmony"
+ #elif defined(TARGET_LINUX_MUSL)
+ #define PORTABLE_RID_OS "linux-musl"
+ #elif defined(TARGET_LINUX)
+--- a/src/runtime/src/native/external/zstd.cmake
++++ b/src/runtime/src/native/external/zstd.cmake
+@@ -43,8 +43,8 @@
+ 
+ set(BUILD_SHARED_LIBS ${__CURRENT_BUILD_SHARED_LIBS})
+ 
+-if (ANDROID)
+-    # qsort_r is not available during android build and zstd's autodetection does not seem
++if (ANDROID OR CLR_CMAKE_TARGET_OPENHARMONY)
++    # qsort_r is not available during android/openharmony build and zstd's autodetection does not seem
+     # to handle this case correctly
+     # This should no longer be needed once we update to zstd 1.5.8 in the future
+     set_property(TARGET libzstd_static APPEND PROPERTY COMPILE_DEFINITIONS "ZSTD_USE_C90_QSORT=1")
+--- a/src/runtime/src/native/libs/CMakeLists.txt
++++ b/src/runtime/src/native/libs/CMakeLists.txt
+@@ -161,7 +161,8 @@
+         add_subdirectory(System.Security.Cryptography.Native.Apple)
+     elseif (CLR_CMAKE_TARGET_ANDROID AND NOT FORCE_ANDROID_OPENSSL)
+         add_subdirectory(System.Security.Cryptography.Native.Android)
+-    elseif (FORCE_ANDROID_OPENSSL)
++    elseif (FORCE_ANDROID_OPENSSL OR CLR_CMAKE_TARGET_OPENHARMONY)
++        # Both paths use the OpenSSL crypto shim and skip System.Net.Security.Native.
+         add_subdirectory(System.Security.Cryptography.Native)
+     else ()
+         add_subdirectory(System.Net.Security.Native)
+--- a/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
++++ b/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
+@@ -22,6 +22,17 @@
+ 
+ if (NOT CLR_CMAKE_USE_SYSTEM_ZSTD)
+     include(${CLR_SRC_NATIVE_DIR}/external/zstd.cmake)
++endif()
++
++if(CLR_CMAKE_TARGET_OPENHARMONY)
++    if(CLR_CMAKE_USE_SYSTEM_BROTLI)
++        find_path(BROTLI_INCLUDE_DIR brotli/decode.h REQUIRED)
++        include_directories(SYSTEM ${BROTLI_INCLUDE_DIR})
++    endif()
++    if(CLR_CMAKE_USE_SYSTEM_ZSTD)
++        find_path(ZSTD_INCLUDE_DIR zstd.h REQUIRED)
++        include_directories(SYSTEM ${ZSTD_INCLUDE_DIR})
++    endif()
+ endif()
+ 
+ if (STATIC_LIBS_ONLY)
+--- a/src/runtime/src/native/libs/System.Native/CMakeLists.txt
++++ b/src/runtime/src/native/libs/System.Native/CMakeLists.txt
+@@ -57,7 +57,7 @@
+     )
+ endif()
+ 
+-if (CLR_CMAKE_TARGET_APPLE OR CLR_CMAKE_TARGET_ANDROID OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI OR CLR_CMAKE_TARGET_OPENBSD OR CLR_CMAKE_TARGET_HAIKU)
++if (CLR_CMAKE_TARGET_APPLE OR CLR_CMAKE_TARGET_ANDROID OR CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI OR CLR_CMAKE_TARGET_OPENBSD OR CLR_CMAKE_TARGET_HAIKU OR CLR_CMAKE_TARGET_OPENHARMONY)
+     # These platforms do not support robust mutexes.
+     # Keep an OS list instead of CMake configure checks since we also need to synchronize this with
+     # the compile-time guards on the managed code side at
+@@ -121,7 +121,7 @@
+ append_extra_system_libs(NATIVE_LIBS_EXTRA)
+ 
+ if (GEN_SHARED_LIB)
+-    add_library(System.Native
++add_library(System.Native
+         SHARED
+         ${NATIVE_SOURCES}
+         ${VERSION_FILE_PATH}
+@@ -155,6 +155,7 @@
+     STATIC
+     ${NATIVE_SOURCES}
+ )
++
+ 
+ set_target_properties(System.Native-Static PROPERTIES OUTPUT_NAME System.Native CLEAN_DIRECT_OUTPUT 1)
+ 
+--- a/src/runtime/src/native/libs/System.Native/pal_interfaceaddresses.c
++++ b/src/runtime/src/native/libs/System.Native/pal_interfaceaddresses.c
+@@ -551,8 +551,10 @@
+                         ecmd.cmd = ETHTOOL_GSET;
+                         if (ioctl(socketfd, SIOCETHTOOL, &ifr) == 0)
+                         {
+-#ifdef TARGET_ANDROID
+-                            nii->Speed = (int64_t)ecmd.speed;
++#if defined(TARGET_ANDROID) || defined(TARGET_OPENHARMONY)
++                            // The Android/OpenHarmony UAPI headers do not provide the inline
++                            // ethtool_cmd_speed helper; inline it so high speeds are not truncated.
++                            nii->Speed = (int64_t)(((uint32_t)ecmd.speed_hi << 16) | ecmd.speed);
+ #else
+                             nii->Speed = (int64_t)ethtool_cmd_speed(&ecmd);
+ #endif
+--- a/src/runtime/src/native/libs/System.Native/pal_process.c
++++ b/src/runtime/src/native/libs/System.Native/pal_process.c
+@@ -23,7 +23,13 @@
+ #endif
+ #include <fcntl.h>
+ 
+-#if defined(__linux__)
++#if defined(TARGET_OPENHARMONY)
++#include <dirent.h>
++#include <stddef.h>
++#include <sys/syscall.h>
++#endif
++
++#if defined(__linux__) && !defined(TARGET_OPENHARMONY)
+ #if !HAVE_CLOSE_RANGE
+ #include <sys/syscall.h>
+ #if !defined(__NR_close_range)
+@@ -39,7 +45,7 @@
+ #endif // !defined(__NR_close_range)
+ #endif // !HAVE_CLOSE_RANGE
+ #endif // defined(__linux__)
+-#if (HAVE_CLOSE_RANGE || defined(__NR_close_range)) && !defined(CLOSE_RANGE_CLOEXEC)
++#if !defined(TARGET_OPENHARMONY) && (HAVE_CLOSE_RANGE || defined(__NR_close_range)) && !defined(CLOSE_RANGE_CLOEXEC)
+ #define CLOSE_RANGE_CLOEXEC (1U << 2)
+ #endif
+ #include <pthread.h>
+@@ -246,6 +252,75 @@
+ }
+ #endif
+ 
++#if defined(TARGET_OPENHARMONY)
++static int SetCloexecForOpenFds(void)
++{
++    // OpenHarmony's app seccomp policy can kill the child on close_range(), rather than returning ENOSYS.
++    // Enumerate only open descriptors. Use getdents64 directly to avoid opendir/readdir allocations
++    // and locks between fork and exec. OpenHarmony's dirent64 matches the kernel's linux_dirent64 layout:
++    // https://man7.org/linux/man-pages/man2/getdents.2.html
++    static_assert(offsetof(struct dirent64, d_name) == 19, "dirent64 must match linux_dirent64");
++
++    int directoryFd;
++    while (CheckInterrupted(directoryFd = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC)));
++    if (directoryFd == -1)
++    {
++        return -1;
++    }
++
++    int result = 0;
++    struct dirent64 buffer[4];
++    while (true)
++    {
++        ssize_t bytesRead;
++        while (CheckInterrupted(bytesRead = syscall(__NR_getdents64, directoryFd, buffer, sizeof(buffer))));
++        if (bytesRead <= 0)
++        {
++            result = (int)bytesRead;
++            break;
++        }
++
++        for (ssize_t offset = 0; offset < bytesRead;)
++        {
++            struct dirent64* entry = (struct dirent64*)((char*)buffer + offset);
++            offset += entry->d_reclen;
++            if (entry->d_name[0] == '.')
++            {
++                continue;
++            }
++
++            // /proc/self/fd names are decimal file descriptors, bounded by INT_MAX.
++            int fd = 0;
++            for (const char* digit = entry->d_name; *digit != '\0'; digit++)
++            {
++                fd = fd * 10 + (*digit - '0');
++            }
++
++            if (fd >= 3)
++            {
++                int flags;
++                while (CheckInterrupted(flags = fcntl(fd, F_GETFD)));
++                if (flags == -1)
++                {
++                    result = -1;
++                    goto done;
++                }
++
++                while (CheckInterrupted(result = fcntl(fd, F_SETFD, flags | FD_CLOEXEC)));
++                if (result == -1)
++                {
++                    goto done;
++                }
++            }
++        }
++    }
++
++done:
++    close(directoryFd);
++    return result;
++}
++#endif // defined(TARGET_OPENHARMONY)
++
+ // Returns 0 on success, or -1 (with errno set to ENOTSUP) if this platform/kernel doesn't provide
+ // a performant native way (close_range()/fdwalk()) to restrict which fds a child process inherits.
+ //
+@@ -264,7 +339,9 @@
+     // Using closefrom() or close_range() with flag 0 (direct close) would destroy this pipe.
+ 
+     int result;
+-#if HAVE_CLOSE_RANGE
++#if defined(TARGET_OPENHARMONY)
++    result = SetCloexecForOpenFds();
++#elif HAVE_CLOSE_RANGE
+     // On systems where close_range() is available as a function (FreeBSD 12.2+, Linux glibc >= 2.34).
+     result = close_range(3, UINT_MAX, CLOSE_RANGE_CLOEXEC);
+ #elif defined(__NR_close_range)
+--- a/src/runtime/src/native/libs/build-native.sh
++++ b/src/runtime/src/native/libs/build-native.sh
+@@ -58,7 +58,7 @@
+     __CMakeArgs="-DFEATURE_DISTRO_AGNOSTIC_SSL=$__PortableBuild $__CMakeArgs"
+     __CMakeArgs="-DCMAKE_STATIC_LIB_LINK=$__StaticLibLink $__CMakeArgs"
+ 
+-    if [[ "$__TargetOS" != linux-bionic && "$__TargetArch" != x86 && "$__TargetArch" != x64 && "$__TargetArch" != "$__HostArch" ]]; then
++    if [[ "$__TargetOS" != linux-bionic && "$__TargetOS" != openharmony && "$__TargetArch" != x86 && "$__TargetArch" != x64 && "$__TargetArch" != "$__HostArch" ]]; then
+         __CrossBuild=1
+         echo "Set CrossBuild for $__TargetArch build"
+     fi
+--- a/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
++++ b/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
+@@ -10,6 +10,12 @@
+ ***********************************************************************************************
+ -->
+ <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
++
++  <PropertyGroup>
++    <!-- OpenHarmony: crossgen2 host tool cannot run in this environment. Skip R2R
++         optimization and ship IL assemblies (same behavior as other community OSes). -->
++    <PublishReadyToRun Condition="'$(TargetOS)' == 'openharmony'">false</PublishReadyToRun>
++  </PropertyGroup>
+ 
+   <!--
+     For ReadyToRun compilation, default to Crossgen for .NET Core 3.x and .NET 5. If PublishReadyToRunUseCrossgen2
+--- a/src/runtime/src/tasks/Crossgen2Tasks/ResolveReadyToRunCompilers.cs
++++ b/src/runtime/src/tasks/Crossgen2Tasks/ResolveReadyToRunCompilers.cs
+@@ -210,7 +210,7 @@
+             string portablePlatform = NuGetUtils.GetBestMatchingRid(
+                     runtimeGraph,
+                     _targetRuntimeIdentifier,
+-                    new[] { "linux", "android", "osx", "win", "freebsd", "illumos" },
++                    new[] { "linux", "android", "osx", "win", "freebsd", "illumos", "openharmony" },
+                     out _);
+ 
+             targetOS = portablePlatform switch
+@@ -221,6 +221,7 @@
+                 "win" => "windows",
+                 "freebsd" => "freebsd",
+                 "illumos" => "illumos",
++                "openharmony" => "openharmony",
+                 _ => null
+             };
+ 
+--- a/src/runtime/src/tools/illink/src/ILLink.Tasks/build/Microsoft.NET.ILLink.targets
++++ b/src/runtime/src/tools/illink/src/ILLink.Tasks/build/Microsoft.NET.ILLink.targets
+@@ -56,6 +56,8 @@
+     <Http3Support Condition="'$(Http3Support)' == ''">false</Http3Support>
+     <!-- Linux Bionic doesn't ship GSSAPI, so enable managed implementation -->
+     <_UseManagedNtlm Condition="'$(_UseManagedNtlm)' == '' and $(RuntimeIdentifier.StartsWith('linux-bionic'))">true</_UseManagedNtlm>
++    <!-- OpenHarmony also lacks GSSAPI/krb5 in its sysroot, so use the managed implementation -->
++    <_UseManagedNtlm Condition="'$(_UseManagedNtlm)' == '' and $(RuntimeIdentifier.StartsWith('openharmony'))">true</_UseManagedNtlm>
+     <!-- Trim managed NTLM on Linux when it's not explicitly requested -->
+     <_UseManagedNtlm Condition="'$(_UseManagedNtlm)' == '' and $(RuntimeIdentifier.StartsWith('linux'))">false</_UseManagedNtlm>
+     <_ComObjectDescriptorSupport Condition="'$(_ComObjectDescriptorSupport)' == ''">false</_ComObjectDescriptorSupport>
+--- a/src/runtime/Directory.Build.targets
++++ b/src/runtime/Directory.Build.targets
+@@ -1,5 +1,6 @@
+ <Project InitialTargets="ValidateTargetOSLowercase">
+   <PropertyGroup>
++    <UseAppHost Condition="'$(SelfContained)' != 'true'">false</UseAppHost>
+     <!--
+     For non-SDK projects that import this file and then import Microsoft.Common.targets,
+     tell Microsoft.Common.targets not to import Directory.Build.targets again

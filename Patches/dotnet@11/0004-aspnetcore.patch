@@ -1,0 +1,101 @@
+OpenHarmony backport for dotnet/dotnet v11.0.100 (ASP.NET Core).
+
+Upstream changes adapted from (MIT):
+https://github.com/dotnet/aspnetcore/pull/69952
+
+--- a/src/aspnetcore/Directory.Build.props
++++ b/src/aspnetcore/Directory.Build.props
+@@ -2,6 +2,7 @@
+ 
+   <PropertyGroup>
+     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
++    <CrossgenOutput Condition="'$(TargetOS)' == 'openharmony' and '$(DotNetBuildSourceOnly)' == 'true'">false</CrossgenOutput>
+   </PropertyGroup>
+ 
+   <PropertyGroup>
+@@ -174,7 +175,7 @@
+ 
+     <!-- This defines the list of RIDs supported by the ASP.NET Core shared framework.
+          The list is a semicolon separated list of RIDs. Whitespace may not be added to the property. -->
+-    <SupportedRuntimeIdentifiers>win-x64;win-x86;win-arm;win-arm64;osx-x64;osx-arm64;linux-musl-x64;linux-musl-arm;linux-musl-arm64;linux-x64;linux-arm;linux-arm64;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;</SupportedRuntimeIdentifiers>
++    <SupportedRuntimeIdentifiers>win-x64;win-x86;win-arm;win-arm64;osx-x64;osx-arm64;linux-musl-x64;linux-musl-arm;linux-musl-arm64;linux-x64;linux-arm;linux-arm64;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;openharmony-x64;openharmony-arm64;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;</SupportedRuntimeIdentifiers>
+     <SupportedRuntimeIdentifiers Condition=" '$(DotNetBuildSourceOnly)' == 'true' ">$(SupportedRuntimeIdentifiers);$(TargetRuntimeIdentifier)</SupportedRuntimeIdentifiers>
+ 
+     <!-- Playwright provides binaries for Windows (x86 and x64), macOS (x64) and Linux (x64, non musl). We can't use it on other architectures. -->
+--- a/src/aspnetcore/src/Components/Testing/testassets/Directory.Build.props
++++ b/src/aspnetcore/src/Components/Testing/testassets/Directory.Build.props
+@@ -1,5 +1,6 @@
+ <Project>
+   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
++  <Import Project="$(RepositoryEngineeringDir)common\native\NativeAotSupported.props" />
+ 
+   <PropertyGroup Condition=" $(IsTestProject) ">
+     <GenerateLoggingTestingAssemblyAttributes>false</GenerateLoggingTestingAssemblyAttributes>
+--- a/src/aspnetcore/src/Components/Testing/testassets/NativeAotTestApp.E2E.Tests/NativeAotTestApp.E2E.Tests.csproj
++++ b/src/aspnetcore/src/Components/Testing/testassets/NativeAotTestApp.E2E.Tests/NativeAotTestApp.E2E.Tests.csproj
+@@ -1,6 +1,11 @@
+ <Project Sdk="Microsoft.NET.Sdk">
+ 
+   <Import Project="../../eng/targets/Microsoft.AspNetCore.Components.Testing.props" />
++
++  <PropertyGroup>
++    <!-- The E2E harness requires NativeAOT; skip it when the target does not support NativeAOT. -->
++    <ExcludeFromBuild Condition="'$(NativeAotSupported)' != 'true'">true</ExcludeFromBuild>
++  </PropertyGroup>
+ 
+   <PropertyGroup>
+     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+--- a/src/aspnetcore/src/Components/Testing/testassets/NativeAotTestApp/NativeAotTestApp.csproj
++++ b/src/aspnetcore/src/Components/Testing/testassets/NativeAotTestApp/NativeAotTestApp.csproj
+@@ -15,8 +15,14 @@
+     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2057;IL2062;IL2065;IL2067;IL2072;IL2080;IL2101;IL2110;IL3050</WarningsNotAsErrors>
+   </PropertyGroup>
+ 
++  <PropertyGroup>
++    <!-- The project only serves the NativeAOT E2E harness; skip it when NativeAOT is unsupported. -->
++    <ExcludeFromBuild Condition="'$(NativeAotSupported)' != 'true'">true</ExcludeFromBuild>
++  </PropertyGroup>
++
+   <PropertyGroup Condition="'$(E2ECompileTestHarness)' == 'true'">
+-    <PublishAot>true</PublishAot>
++    <!-- E2E NativeAOT harness follows the repo-wide NativeAOT support switch. -->
++    <PublishAot Condition="'$(NativeAotSupported)' == 'true'">true</PublishAot>
+     <SelfContained>true</SelfContained>
+   </PropertyGroup>
+ 
+--- a/src/aspnetcore/src/Components/Testing/testassets/PackageConsumer/App/PackageConsumer.App.csproj
++++ b/src/aspnetcore/src/Components/Testing/testassets/PackageConsumer/App/PackageConsumer.App.csproj
+@@ -8,8 +8,14 @@
+     <CompilerGeneratedFilesOutputPath Condition="'$(E2ECompileTestHarness)' != 'true'">$(BaseIntermediateOutputPath)generated-normal</CompilerGeneratedFilesOutputPath>
+   </PropertyGroup>
+ 
++  <PropertyGroup>
++    <!-- The app is also used by non-AOT package tests; only skip the AOT harness variant. -->
++    <ExcludeFromBuild Condition="'$(E2ECompileTestHarness)' == 'true' and '$(NativeAotSupported)' != 'true'">true</ExcludeFromBuild>
++  </PropertyGroup>
++
+   <PropertyGroup Condition="'$(E2ECompileTestHarness)' == 'true'">
+-    <PublishAot>true</PublishAot>
++    <!-- E2E NativeAOT harness follows the repo-wide NativeAOT support switch. -->
++    <PublishAot Condition="'$(NativeAotSupported)' == 'true'">true</PublishAot>
+     <SelfContained>true</SelfContained>
+     <RuntimeIdentifiers>$(PackageConsumerRuntimeIdentifiers)</RuntimeIdentifiers>
+   </PropertyGroup>
+--- a/src/aspnetcore/src/Tools/Directory.Build.props
++++ b/src/aspnetcore/src/Tools/Directory.Build.props
+@@ -5,6 +5,15 @@
+     <BundledToolTargetRuntimeIdentifiers>linux-x64;linux-arm;linux-arm64;linux-musl-x64;linux-musl-arm;linux-musl-arm64;win-x64;win-x86;win-arm64;osx-x64;osx-arm64</BundledToolTargetRuntimeIdentifiers>
+   </PropertyGroup>
+ 
++  <PropertyGroup Condition="
++      '$(DotNetBuildSourceOnly)' == 'true' and
++      '$(TargetOS)' == 'openharmony' and
++      ('$(MSBuildProjectName)' == 'dotnet-dev-certs' or
++       '$(MSBuildProjectName)' == 'dotnet-user-jwts' or
++       '$(MSBuildProjectName)' == 'dotnet-user-secrets')">
++    <RuntimeIdentifiers>$(TargetRuntimeIdentifier)</RuntimeIdentifiers>
++  </PropertyGroup>
++
+   <Import Project="$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory)..\, Directory.Build.props))\Directory.Build.props" />
+   <Import Project="$(RepositoryEngineeringDir)common\native\NativeAotSupported.props" />
+ 
