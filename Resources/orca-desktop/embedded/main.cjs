@@ -26,16 +26,23 @@ const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
 const webRoot = path.join(__dirname, 'orca', 'web');
 const preloadPath = path.join(__dirname, 'native-preload.cjs');
 // The app sandbox starts with its own PATH and does not see the Homebrew
-// prefix the host installed git into; expose that bin directory when reachable.
-const hostBinDirs = ['/storage/Users/currentUser/.harmonybrew/bin'].filter((dir) => {
-  try {
-    return fs.existsSync(path.join(dir, 'git'));
-  } catch {
-    return false;
-  }
-});
+// prefix the host installed git into. Link just git into a private shim
+// directory: exposing the whole prefix also made Orca discover the host agent
+// CLIs, whose node needs jitless, so they died inside the sandbox.
+const hostPrefix = '/storage/Users/currentUser/.harmonybrew';
 const userData = app.getPath('userData');
 const dirs = ready.sandboxDirs(userData);
+const shimDir = path.join(userData, 'host-bin');
+const hostTools = ['git'].filter((name) => fs.existsSync(path.join(hostPrefix, 'bin', name)));
+try {
+  fs.mkdirSync(shimDir, { recursive: true, mode: 0o700 });
+  for (const name of hostTools) {
+    const link = path.join(shimDir, name);
+    if (!fs.existsSync(link)) fs.symlinkSync(path.join(hostPrefix, 'bin', name), link);
+  }
+} catch (error) {
+  console.error('ORCA_DESKTOP host tool shim failed: ' + String(error));
+}
 const home = dirs.HOME;
 const attachStateFile = path.join(userData, 'orca-desktop', 'attach.json');
 const configured = fs.existsSync(runtimePath) && fs.existsSync(cliPath)
@@ -89,7 +96,7 @@ function spawnServer() {
   targetUrl = '';
   runtimeId = '';
   const env = Object.assign({}, process.env, dirs, {
-    PATH: [libs, ...hostBinDirs, '/system/bin', '/usr/bin', '/bin'].join(':'),
+    PATH: [libs, shimDir, '/system/bin', '/usr/bin', '/bin'].join(':'),
     LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
@@ -101,9 +108,9 @@ function spawnServer() {
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
-  for (const dir of hostBinDirs) {
-    const probe = spawnSync(path.join(dir, 'git'), ['--version'], { encoding: 'utf8', timeout: 5000 });
-    logServeLine(`host git ${dir}: ${probe.error ? `error=${probe.error.code || probe.error.message}` : `status=${probe.status} ${(probe.stdout || '').trim()}`}`);
+  for (const name of hostTools) {
+    const probe = spawnSync(path.join(shimDir, name), ['--version'], { encoding: 'utf8', timeout: 5000 });
+    logServeLine(`host ${name}: ${probe.error ? `error=${probe.error.code || probe.error.message}` : `status=${probe.status} ${(probe.stdout || '').trim()}`}`);
   }
   let logFd;
   try {
