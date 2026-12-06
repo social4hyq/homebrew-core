@@ -3,7 +3,9 @@ class BrewoDesktop < Formula
   homepage "https://github.com/social4hyq/brewo-app"
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
-  license "AGPL-3.0-only"
+  # Upstream does not ship a LICENSE file; restore AGPL-3.0-only here once it
+  # adds one.
+  license :cannot_represent
   revision 2
 
   livecheck do
