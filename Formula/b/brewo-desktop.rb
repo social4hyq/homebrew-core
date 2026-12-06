@@ -30,8 +30,12 @@ class BrewoDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
-  patch do
-    file "Patches/brewo-desktop/ohos/brew-services.patch"
+  patch_root = Pathname(__dir__).parent.parent
+
+  Dir[(patch_root/"Patches/brewo-desktop/ohos/*.patch").to_s].each do |path|
+    patch do
+      file Pathname(path).relative_path_from(patch_root).to_s
+    end
   end
 
   RESOURCE_FILES = %w[Resources/brewo-desktop/personalize/prepare.cjs].freeze
