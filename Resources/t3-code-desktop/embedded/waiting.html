@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; form-action 'none'; base-uri 'none'">
+<title>T3 Code</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--surface:#fff;--ink:#1c2230;--muted:#737d8f;--line:#e4e8ef;--accent:#7557d8;--wash:#eee8ff;--shadow:0 18px 46px #18243c0c}
+*{box-sizing:border-box}html,body{min-height:100%;margin:0}body{font:15px/1.6 "HarmonyOS Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 39%,var(--wash),transparent 56%);opacity:.65}
+header{position:absolute;top:28px;left:32px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650}header img{width:28px;height:28px;object-fit:contain;border-radius:7px}
+main{position:relative;min-height:100vh;display:grid;place-items:center;padding:72px 22px}.card{width:520px;max-width:100%;padding:34px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.mark{width:64px;height:64px;object-fit:contain;margin-bottom:22px}h1{font-size:26px;line-height:1.25;letter-spacing:-.5px;margin:0 0 10px}.intro{margin:0 0 26px;color:var(--muted)}.steps{margin:0 0 24px;padding-left:22px}.steps li+li{margin-top:8px}code{font:13px/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace;background:var(--bg);padding:2px 6px;border-radius:5px}
+label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:13px/1.5 ui-monospace,"SFMono-Regular",Consolas,monospace}input:focus{outline:2px solid var(--accent);outline-offset:2px}button{width:100%;min-height:46px;margin-top:12px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer}button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}.note{min-height:1.5em;margin:12px 0 0;color:var(--muted);font-size:12px}.note[data-error="true"]{color:#c34b52}.privacy{margin:18px 0 0;color:var(--muted);font-size:12px}
+@media(prefers-color-scheme:dark){:root{--bg:#11141b;--surface:#1a1e28;--ink:#edf0f5;--muted:#9aa4b6;--line:#2b3140;--wash:#25203d;--shadow:0 22px 60px #0004}}
+@media(max-width:520px){header{top:18px;left:20px}.card{padding:25px 20px}h1{font-size:23px}}
+</style>
+</head>
+<body>
+<header><img src="app-icon.png" alt=""><span>T3 Code</span></header>
+<main>
+<section class="card" aria-labelledby="title">
+<img class="mark" src="app-icon.png" alt="">
+<h1 id="title">启动内置 T3 Code</h1>
+<p class="intro">桌面端使用随应用打包的 T3 运行时，数据保存在应用沙箱内。</p>
+<ol class="steps">
+<li>首次启动需要几秒初始化本地服务。</li>
+<li>若自动启动失败，可在终端运行 <code>t3 serve</code>，再粘贴 Pairing URL。</li>
+</ol>
+<form id="connect-form">
+<label for="pairing-url">Pairing URL</label>
+<input id="pairing-url" name="pairing-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://127.0.0.1:3773/pair#token=…" required>
+<button type="submit">连接</button>
+<p class="note" id="message" role="status" aria-live="polite"></p>
+</form>
+<p class="privacy">仅接受本机回环地址。配对令牌只用于本次连接，不会由此页面保存。</p>
+</section>
+</main>
+<script src="pairing.cjs"></script>
+</body>
+</html>

@@ -207,6 +207,10 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
   pcre2 也随包，入口在沙箱内建 `rg` 别名并放在宿主 bin 之前；运行期
   `jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA 全部指向应用沙箱；本机覆盖安装、
   启动与工作台加载已验证）。
+- `t3-code-desktop`：已接入（node.bin 与 t3-code-cli 的 hoisted 部署树随包，
+  内嵌入口以 `node.bin dist/bin.mjs serve` 启动本地服务并加载配对链接；
+  node-pty 与 ffi-rs 由预加载重定向到 libs 下的签名副本，运行期 `jitless`；
+  HOME/XDG/T3CODE_HOME 全部指向应用沙箱；本机签名安装、启动与 UI 加载已验证）。
 - `multica-desktop`：已接入（Go 桌面 bridge 与 multica CLI 随包，内嵌入口在
   沙箱内启动 bridge，并把上游读取的 `desktop-bridge.json` 重定向到沙箱副本；
   HOME/XDG/MULTICA_AGENT_TEMP_BASE 全部指向应用沙箱；不再需要宿主

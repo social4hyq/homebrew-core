@@ -168,6 +168,64 @@ test('reuses a live server through its persisted origin and direct pairing comma
   controller.stopOwnedServer();
 });
 
+test('prepends the packaged CLI script to the pairing command', async () => {
+  const calls = [];
+  const deps = liveDeps({
+    spawn: (_path, args, options) => {
+      calls.push({ args, options });
+      const child = childProcess();
+      queueMicrotask(() => {
+        child.stdout.end(JSON.stringify({ pairUrl: pairedUrl }));
+        child.exitCode = 0;
+        child.emit('close', 0, null);
+      });
+      return child;
+    },
+  });
+  const packaged = config();
+  packaged.cliPath = '/data/app/libs/arm64-v8a/node.bin';
+  packaged.cliArgs = ['/data/app/resources/app/t3/dist/bin.mjs'];
+  const controller = createBackendController(packaged, deps);
+
+  const result = await controller.connect();
+
+  assert.equal(result.pairingUrl, pairedUrl);
+  assert.deepEqual(calls[0].args.slice(0, 3),
+                   ['/data/app/resources/app/t3/dist/bin.mjs', 'auth', 'pairing']);
+  controller.stopOwnedServer();
+});
+
+test('prepends the packaged CLI script when starting the server', async () => {
+  const calls = [];
+  const deps = liveDeps({
+    readFile: noState(),
+    spawn: (_path, args) => {
+      calls.push(args);
+      const child = childProcess();
+      if (args[1] === 'serve') {
+        queueMicrotask(() => child.stdout.write(`Pairing URL: ${pairedUrl}\n`));
+      }
+      return child;
+    },
+  });
+  const packaged = config();
+  packaged.cliPath = '/data/app/libs/arm64-v8a/node.bin';
+  packaged.cliArgs = ['/data/app/resources/app/t3/dist/bin.mjs'];
+  const controller = createBackendController(packaged, deps);
+
+  const result = await controller.connect();
+
+  assert.equal(result.startedByApp, true);
+  assert.equal(calls[0][0], '/data/app/resources/app/t3/dist/bin.mjs');
+  assert.equal(calls[0][1], 'serve');
+  controller.stopOwnedServer();
+});
+
+test('rejects a malformed packaged CLI script prefix', async () => {
+  const controller = createBackendController({ ...config(), cliArgs: [42] }, liveDeps());
+  await assert.rejects(controller.connect(), (error) => error.code === 'CLI_ARGS_NOT_CONFIGURED');
+});
+
 test('fails closed when the live server cannot mint a pairing URL', async () => {
   const deps = liveDeps({
     spawn: () => {

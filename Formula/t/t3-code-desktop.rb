@@ -13,8 +13,9 @@ class T3CodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.13-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c4067ffd5207823f96b9cb837562bda17081c6abd792aa74a8e5f9a4aa5366d9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.13-r7"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "137eb51e25106fcd88f387785eb1139f5060a61d1dff9367bf5047142b4ffe81"
   end
 
   depends_on "gnu-tar" => :build
@@ -31,11 +32,15 @@ class T3CodeDesktop < Formula
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
+    Resources/t3-code-desktop/app-package.json
     Resources/t3-code-desktop/app/backend.cjs
     Resources/t3-code-desktop/app/main.cjs
     Resources/t3-code-desktop/app/package.json
     Resources/t3-code-desktop/app/pairing.cjs
     Resources/t3-code-desktop/app/waiting.html
+    Resources/t3-code-desktop/embedded/main.cjs
+    Resources/t3-code-desktop/embedded/native-preload.cjs
+    Resources/t3-code-desktop/embedded/waiting.html
     Resources/t3-code-desktop/personalize/prepare.cjs
     Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
@@ -242,6 +247,8 @@ class T3CodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/main.cjs"
+    system "node", "--check", tap_root/"Resources/t3-code-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/t3-code-desktop/embedded/native-preload.cjs"
     system "unzip", "-q", hap, "resources/resfile/resources/app/window-tray.cjs"
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
            testpath/"resources/resfile/resources/app/window-tray.cjs"
@@ -250,6 +257,25 @@ class T3CodeDesktop < Formula
       system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
     end
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+
+    # The embedded package stages the hoisted CLI tree from the dependency keg
+    # and copies the two native addons into the signed libs directory; make
+    # sure those packer inputs exist in the installed keg.
+    package_spec = JSON.parse((tap_root/"Resources/t3-code-desktop/app-package.json").read)
+    assert_equal "libexec/t3-code-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_equal "share/t3-code-desktop/ohos/module-acl.json",
+                 package_spec.dig("module_overlay", "path")
+    assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal %w[pty.node ffi-rs.openharmony-arm64.node],
+                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
+    assert_equal "t3", package_spec.fetch("trees").first.fetch("target")
+    assert_equal %w[backend.cjs main.cjs native-preload.cjs waiting.html],
+                 package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    cli_prefix = formula_opt_prefix("t3-code-cli")
+    package_spec.fetch("libs").each do |entry|
+      assert_path_exists cli_prefix/entry.fetch("path")
+    end
+
     system "unzip", "-tq", hap
   end
 end

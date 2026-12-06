@@ -191,6 +191,13 @@ function createBackendController(config, dependencies = {}) {
     if (typeof config.home !== 'string' || !config.home.startsWith('/')) {
       throw codedError('The host home directory is not configured', 'HOME_NOT_CONFIGURED');
     }
+    // A packaged runtime is a bare node binary plus the CLI script path that
+    // has to be prepended to every invocation; a host installation sets no
+    // prefix and spawns its launcher directly.
+    const cliArgs = config.cliArgs === undefined ? [] : config.cliArgs;
+    if (!Array.isArray(cliArgs) || !cliArgs.every((arg) => typeof arg === 'string')) {
+      throw codedError('The CLI arguments are not configured', 'CLI_ARGS_NOT_CONFIGURED');
+    }
 
     const t3codeHome = config.env && config.env.T3CODE_HOME
       ? config.env.T3CODE_HOME
@@ -214,6 +221,7 @@ function createBackendController(config, dependencies = {}) {
     const state = readServerState(t3codeHome, readFile);
     if (state && await probeServer(state.origin, PROBE_TIMEOUT_MS, httpGet)) {
       const result = await runCommand(config.cliPath, [
+        ...cliArgs,
         'auth', 'pairing', 'create', '--base-dir', t3codeHome,
         '--base-url', state.origin, '--ttl', '5m',
         '--label', 'T3-Code-Desktop', '--json',
@@ -236,6 +244,7 @@ function createBackendController(config, dependencies = {}) {
 
     // No live server: start our own. Only this child is owned by the app.
     const child = spawnProcess(config.cliPath, [
+      ...cliArgs,
       'serve', '--mode', 'desktop', '--base-dir', t3codeHome,
       '--host', '127.0.0.1', '--no-browser',
     ], {
