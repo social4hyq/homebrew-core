@@ -4,8 +4,8 @@ class ZcodeDesktop < Formula
   # Same upstream pin as `zcode`: the shell only provides the window, the
   # workbench comes from the installed CLI.
   url "https://github.com/zai-org/ZCode.git",
+      tag:      "v4.0.0",
       revision: "a4b4445141eb7d3b3e99eada9292775383bfc44e"
-  version "4.0.0"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
@@ -19,9 +19,9 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r12"
-    rebuild 3
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "80e0e08d57432a49ac33fd305d68d4274fad65632e52fce943a6cebb08bbe2ef"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r13"
+    rebuild 4
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1dc724ae82c8c09a65912d1122b8a60ce5f783bf58658f60e200a2b28771e81c"
   end
 
   depends_on "gnu-tar" => :build
