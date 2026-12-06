@@ -14,16 +14,26 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 
+// sync is human-facing by default, like `brew upgrade`. Other commands keep
+// their JSON-only contract; `sync --json` switches back to JSON lines.
+let humanOutput = false;
+
 function fail(code, msg) {
+  if (humanOutput) {
+    process.stderr.write(`Error: ${msg}\n`);
+    process.exit(1);
+  }
   process.stdout.write(JSON.stringify({ protocol_version: 1, type: "error", error: { code, detail: msg } }) + "\n");
   process.exit(1);
 }
 function out(obj) { process.stdout.write(JSON.stringify(obj) + "\n"); }
+function progress(msg) { process.stdout.write(`${msg}\n`); }
 function usage() {
   process.stdout.write(`Usage:
   ohos-app list [--json]
   ohos-app info <id> [--json]
   ohos-app state [<id>] [--device SEL] [--json]
+  ohos-app sync [<id>...] [--device SEL] [--dry-run] [--json]
   ohos-app configure <id>
   ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
                  [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json]
@@ -40,7 +50,7 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const k = args[i];
     if (k === "--help" || k === "-h") { o.help = true; continue; }
-    if (["--start", "--purge", "--json", "--ensure-acl"].includes(k)) { o[k.slice(2).replaceAll("-", "_")] = true; continue; }
+    if (["--start", "--purge", "--json", "--ensure-acl", "--dry-run"].includes(k)) { o[k.slice(2).replaceAll("-", "_")] = true; continue; }
     if (k.startsWith("--")) {
       const v = args[++i];
       if (!v) fail("ERR_INVALID_REQUEST", `missing value for ${k}`);
@@ -307,7 +317,7 @@ function lastNdjson(stdout) {
 // SDK's PermissionDefinitions and the profile's p7b) — ohos-app does not read
 // p7b internals itself. If the profile is missing or insufficient, refresh it
 // against the assembled HAP, which carries the ACL permissions in its module.json.
-function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc) {
+function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { onRefresh, capture } = {}) {
   const env = { ...process.env };
   const covered = () => {
     const r = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--hap", assembledHap], {
@@ -322,10 +332,15 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc) {
   const formula = doc.id.split("/").pop();
   const projectDir = process.env.OHOS_APP_SIGN_PROJECT ||
     path.join(process.env.HOME || "", "opencode", `${formula}-sign-project`);
+  if (onRefresh) onRefresh();
   const rr = spawnSync(hapBin, ["profile", "refresh", profileName, "--hap", assembledHap,
-    "--bundle-id", bundleId, "--project", projectDir], {
-    stdio: "inherit", timeout: 600000, env,
-  });
+    "--bundle-id", bundleId, "--project", projectDir],
+    capture ? { encoding: "utf8", timeout: 600000, env }
+      : { stdio: "inherit", timeout: 600000, env });
+  if (capture && rr.status !== 0) {
+    if (rr.stdout) process.stdout.write(rr.stdout);
+    if (rr.stderr) process.stderr.write(rr.stderr);
+  }
   if (rr.status !== 0) fail("ERR_SIGN_FAILED", `ohos-hap profile refresh failed for ACL permissions (${profileName})`);
 
   verdict = covered();
@@ -387,35 +402,167 @@ function deviceQuery(devBin, bundle, device) {
 // actually runs. The device version is compared with the delivered HAP's own
 // module.json identity, NOT the descriptor's formula version — a HAP's
 // versionName/versionCode is independent of the formula version.
+function deploymentState(doc, dir, devBin, device) {
+  const bundle = doc.artifact.bundle_id;
+  const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
+  const query = deviceQuery(devBin, bundle, device);
+  const deviceVersion = query.installed === true
+    ? { version_name: query.version_name, version_code: query.version_code } : null;
+  let state = "unknown";
+  if (query.installed === false) state = "not_installed";
+  else if (query.installed === true) {
+    state = "installed";
+    if (delivered && deviceVersion && deviceVersion.version_code !== null &&
+        (deviceVersion.version_code !== delivered.version_code ||
+         deviceVersion.version_name !== delivered.version_name)) state = "update_available";
+  }
+  return { id: doc.id, bundle_id: bundle,
+    delivered: delivered ? { version_name: delivered.version_name, version_code: delivered.version_code } : null,
+    installed: query.installed, device: deviceVersion,
+    running: typeof query.running === "boolean" ? query.running : null,
+    variant: doc.variants ? doc.variants.default : null,
+    state, error: query.error || null };
+}
+
 function cmdState(o) {
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   const requested = o._[1];
   const entries = requested ? [loadDescriptor(shortToId(requested))]
     : enumerateDescriptors().map(readDescriptorEntry);
-  const apps = entries.map(({ doc, dir }) => {
-    const bundle = doc.artifact.bundle_id;
-    const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
-    const query = deviceQuery(devBin, bundle, o.device);
-    const device = query.installed === true
-      ? { version_name: query.version_name, version_code: query.version_code } : null;
-    let state = "unknown";
-    if (query.installed === false) state = "not_installed";
-    else if (query.installed === true) {
-      state = "installed";
-      if (delivered && device && device.version_code !== null &&
-          (device.version_code !== delivered.version_code ||
-           device.version_name !== delivered.version_name)) state = "update_available";
-    }
-    return { id: doc.id, bundle_id: bundle,
-      delivered: delivered ? { version_name: delivered.version_name, version_code: delivered.version_code } : null,
-      installed: query.installed, device,
-      running: typeof query.running === "boolean" ? query.running : null,
-      variant: doc.variants ? doc.variants.default : null,
-      state, error: query.error || null };
-  });
+  const apps = entries.map(({ doc, dir }) => deploymentState(doc, dir, devBin, o.device));
   const pending = apps.filter((a) => a.state === "not_installed" || a.state === "update_available").length;
   out({ protocol_version: 1, command: "state", apps, pending });
 }
+
+// Batch deployment for installed desktop formulae. It compares each delivered
+// HAP with the device and installs only what is missing or outdated. Device
+// selection is explicit: a missing or ambiguous target fails instead of
+// guessing "local". --dry-run reports the plan without signing or installing.
+function cmdSync(o) {
+  const requested = o._.slice(1);
+  const entries = requested.length
+    ? requested.map((id) => loadDescriptor(shortToId(id)))
+    : enumerateDescriptors().map(readDescriptorEntry);
+  if (entries.length === 0) {
+    if (!o.json) {
+      progress("==> No installed desktop apps");
+      return;
+    }
+    const empty = { protocol_version: 1, command: "sync", dry_run: o.dry_run === true,
+      device: o.device || null, apps: [], pending: 0 };
+    if (!o.dry_run) Object.assign(empty, { installed: 0, skipped: 0 });
+    out(empty);
+    return;
+  }
+
+  const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
+  if (!fs.existsSync(devBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-device not found: ${devBin}`);
+  // Restore a dropped local-emulator target before listing devices. An
+  // explicit --device is left untouched, matching install.
+  if (!o.json) progress("==> Checking for a connected device...");
+  ensureDeviceConnected(devBin);
+
+  let device = o.device;
+  if (!device) {
+    const devices = deviceList(devBin);
+    if (devices.length === 0) {
+      fail("ERR_DEVICE_UNAVAILABLE", "no device connected; connect one or pass --device");
+    }
+    if (devices.length > 1) {
+      fail("ERR_INVALID_REQUEST", `multiple devices connected; pass --device (found ${devices.length})`);
+    }
+    device = devices[0];
+  }
+  if (!o.json) progress(`==> Using device ${device}`);
+
+  const apps = [];
+  const seen = new Set();
+  for (const { doc, dir } of entries) {
+    if (seen.has(doc.id)) continue;
+    seen.add(doc.id);
+    const app = deploymentState(doc, dir, devBin, device);
+    if (!app.delivered) fail("ERR_INVALID_REQUEST", `cannot read delivered HAP for ${app.id}`);
+    if (app.installed === null) {
+      const detail = app.error?.detail || "device query failed";
+      fail("ERR_BACKEND_UNAVAILABLE", `cannot query device state for ${app.id}: ${detail}`);
+    }
+    const action = (app.state === "not_installed" || app.state === "update_available")
+      ? "install" : "skip";
+    apps.push({ id: app.id, state: app.state, action, delivered: app.delivered, device: app.device });
+  }
+
+  const pending = apps.filter((app) => app.action === "install").length;
+  const pendingApps = apps.filter((app) => app.action === "install");
+  const short = (id) => id.split("/").pop();
+  const detail = (app) => {
+    if (app.state === "update_available") {
+      const from = app.device?.version_name || "?";
+      const to = app.delivered?.version_name || "?";
+      return ` (${from} -> ${to})`;
+    }
+    if (app.state === "not_installed") return " (not installed)";
+    return "";
+  };
+
+  if (!o.json) {
+    const noun = apps.length === 1 ? "app" : "apps";
+    if (o.dry_run) {
+      progress(`==> Syncing ${apps.length} installed desktop ${noun} (dry run)`);
+      progress(`==> ${pending} pending, ${apps.length - pending} up to date`);
+      if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
+      if (pending === 0) progress("==> Everything is up to date");
+      let index = 0;
+      for (const app of apps) {
+        if (app.action !== "install") continue;
+        index += 1;
+        const verb = app.state === "update_available" ? "Would update" : "Would install";
+        progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
+      }
+      progress(`==> Dry run: ${pending} pending, ${apps.length - pending} up to date`);
+      return;
+    }
+
+    progress(`==> Syncing ${apps.length} installed desktop ${noun}`);
+    progress(`==> ${pending} pending, ${apps.length - pending} up to date`);
+    if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
+    if (pending === 0) {
+      progress("==> Everything is up to date");
+    } else {
+      let index = 0;
+      for (const app of apps) {
+        if (app.action !== "install") continue;
+        index += 1;
+        const verb = app.state === "update_available" ? "Updating" : "Installing";
+        progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
+        cmdInstall({ _: ["install", app.id], device, ensure_acl: true,
+          human: true, progress_prefix: `[${index}/${pending}]` });
+        app.action = "installed";
+      }
+    }
+    const installed = apps.filter((app) => app.action === "installed").length;
+    const skipped = apps.filter((app) => app.action === "skip").length;
+    progress(`==> Summary: ${installed} installed, ${skipped} skipped`);
+    return;
+  }
+
+  if (o.dry_run) {
+    out({ protocol_version: 1, command: "sync", dry_run: true, device, apps, pending });
+    return;
+  }
+
+  for (const app of apps) {
+    if (app.action !== "install") continue;
+    // sync is the ACL path: refresh the profile against the assembled HAP when
+    // needed. Basic variants carry no module overlay, so this is a no-op.
+    cmdInstall({ _: ["install", app.id], device, ensure_acl: true });
+    app.action = "installed";
+  }
+  const installed = apps.filter((app) => app.action === "installed").length;
+  const skipped = apps.filter((app) => app.action === "skip").length;
+  out({ protocol_version: 1, command: "sync", dry_run: false, device, apps,
+    installed, skipped, pending: 0 });
+}
+
 function cmdConfigure(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "configure needs <id>");
   const { doc, dir } = loadDescriptor(shortToId(id));
@@ -430,6 +577,9 @@ function cmdConfigure(o) {
 function cmdInstall(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "install needs <id>");
   const { doc, dir } = loadDescriptor(shortToId(id));
+  const human = o.human === true;
+  const label = o.progress_prefix ? `==> ${o.progress_prefix} ` : "==> ";
+  const status = (msg) => { if (human) progress(`${label}${msg}`); };
 
   // variant selection: default unless --variant; must be declared
   const variant = o.variant || doc.variants?.default || "basic";
@@ -521,7 +671,10 @@ function cmdInstall(o) {
   // refresh it against the assembled HAP (which carries the ACL permissions).
   const signingProfileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
   if (o.ensure_acl && moduleOverlay) {
-    ensureAclProfile(hapBin, signingProfileName, toSign, identity.bundle_id, doc);
+    ensureAclProfile(hapBin, signingProfileName, toSign, identity.bundle_id, doc, {
+      onRefresh: () => status("Refreshing ACL signing profile"),
+      capture: human,
+    });
   }
 
   // L3 sign: build SigningRequest, call ohos-hap.
@@ -538,9 +691,14 @@ function cmdInstall(o) {
     for (const file of ephemeralFiles) { try { fs.rmSync(file, { force: true }); } catch {} }
   });
   fs.writeFileSync(signReqFile, JSON.stringify(signReq), { mode: 0o600 });
-  const sr = spawnSync(hapBin, ["sign", "--request", signReqFile, "--result", signResFile], {
-    stdio: "inherit", timeout: 300000, env: hapSigningEnv(hapBin, signingProfileName),
-  });
+  status("Signing HAP");
+  const sr = spawnSync(hapBin, ["sign", "--request", signReqFile, "--result", signResFile],
+    human ? { encoding: "utf8", timeout: 300000, env: hapSigningEnv(hapBin, signingProfileName) }
+      : { stdio: "inherit", timeout: 300000, env: hapSigningEnv(hapBin, signingProfileName) });
+  if (human && sr.status !== 0) {
+    if (sr.stdout) process.stdout.write(sr.stdout);
+    if (sr.stderr) process.stderr.write(sr.stderr);
+  }
   if (sr.status !== 0) fail("ERR_SIGN_FAILED", "ohos-hap sign failed");
   if (!fs.existsSync(signedOut)) fail("ERR_SIGN_FAILED", "no signed HAP from ohos-hap");
 
@@ -549,25 +707,35 @@ function cmdInstall(o) {
     hap_path: signedOut, hap_sha256: sha256File(signedOut),
     expected: identity, wait: true };
   fs.writeFileSync(instReqFile, JSON.stringify(instReq), { mode: 0o600 });
+  status(`Installing on ${selectedDevice}`);
   const ir = spawnSync(devBin, ["install", "--request", instReqFile], { encoding: "utf8", timeout: 600000 });
-  if (ir.stdout) process.stdout.write(ir.stdout);
-  if (ir.stderr) process.stderr.write(ir.stderr);
+  if (human) {
+    if (ir.status !== 0) {
+      if (ir.stdout) process.stdout.write(ir.stdout);
+      if (ir.stderr) process.stderr.write(ir.stderr);
+    }
+  } else {
+    if (ir.stdout) process.stdout.write(ir.stdout);
+    if (ir.stderr) process.stderr.write(ir.stderr);
+  }
   if (ir.status !== 0) fail("ERR_INSTALL_FAILED", "ohos-device install failed");
 
   const terminal = (ir.stdout || "").trim().split("\n").filter(Boolean).map((l) => {
     try { return JSON.parse(l); } catch { return null; }
   }).filter((x) => x && x.type === "install_result").pop();
   if (!terminal || terminal.state !== "installed") fail("ERR_INSTALL_FAILED", "no successful install_result from device");
+  status("Installed");
 
   // optional --start: device aa start only, after success
   if (o.start && !startApp(devBin, doc, selectedDevice)) {
     fail("ERR_INSTALL_FAILED", "device start did not leave the app running (install succeeded)");
   }
+  if (o.start) status("Started");
   // cleanup temp artifacts (no persistent state)
   for (const f of [signReqFile, signResFile, instReqFile]) { try { fs.unlinkSync(f); } catch {} }
   try { fs.unlinkSync(signedOut); } catch {}
   try { fs.rmSync(stage, { recursive: true, force: true }); } catch {}
-  out({ protocol_version: 1, command: "install", id: doc.id, variant, state: "installed" });
+  if (!human) out({ protocol_version: 1, command: "install", id: doc.id, variant, state: "installed" });
 }
 function cmdUninstall(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "uninstall needs <id>");
@@ -616,10 +784,13 @@ function main() {
   if (cmd === "help" || cmd === "--help" || cmd === "-h") { usage(); return; }
   const o = parseArgs(argv.slice(1));
   o._ = [cmd, ...o._];
+  // sync is human-facing unless --json is passed; other commands stay JSON.
+  if (cmd === "sync") humanOutput = !o.json;
   switch (cmd) {
     case "list": return cmdList();
     case "info": return cmdInfo(o);
     case "state": return cmdState(o);
+    case "sync": return cmdSync(o);
     case "configure": return cmdConfigure(o);
     case "install": return cmdInstall(o);
     case "uninstall": return cmdUninstall(o);
