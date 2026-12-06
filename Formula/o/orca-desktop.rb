@@ -41,6 +41,7 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
     Resources/orca-desktop/embedded/main.cjs
+    Resources/orca-desktop/embedded/native-preload.cjs
     Resources/orca-desktop/embedded/ready.cjs
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
@@ -266,13 +267,18 @@ class OrcaDesktop < Formula
 
     system "node", "--check", tap_root/"Resources/orca-desktop/personalize/prepare.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/native-preload.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/embedded/ready.cjs"
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "share/orca-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
     assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    # The addons live in the signed libs directory; the preload redirects their
+    # loads there because app resources are mounted noexec.
+    assert_equal %w[pty.node watcher.node],
+                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
     assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
-    assert_equal %w[main.cjs ready.cjs],
+    assert_equal %w[main.cjs native-preload.cjs ready.cjs],
                  package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
 
     listing = shell_output("unzip -Z1 #{hap}")

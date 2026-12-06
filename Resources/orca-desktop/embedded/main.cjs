@@ -23,6 +23,7 @@ const libs = path.dirname(process.execPath);
 const runtimePath = path.join(libs, 'node.bin');
 const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
 const webRoot = path.join(__dirname, 'orca', 'web');
+const preloadPath = path.join(__dirname, 'native-preload.cjs');
 const userData = app.getPath('userData');
 const dirs = ready.sandboxDirs(userData);
 const home = dirs.HOME;
@@ -39,6 +40,7 @@ let runtimeId = '';
 let shellLoaded = false;
 let serveChild = null;
 let serveFailure = '';
+let serveDetail = '';
 let lastSpawn = 0;
 let spawnDelay = 5000;
 
@@ -71,25 +73,35 @@ function serverUp(timeoutMs) {
 function spawnServer() {
   if (serveChild || !configured) return;
   serveFailure = '';
+  serveDetail = '';
   // A new attempt binds a new port; the previous address is no longer valid.
   origin = '';
   targetUrl = '';
   runtimeId = '';
   const env = Object.assign({}, process.env, dirs, {
     PATH: `${libs}:/system/bin:/usr/bin:/bin`,
+    LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
+    // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
+    // upstream V8 in the Harmonybrew node build does not pass; --jitless keeps
+    // V8 on its interpreter. The variable makes the same choice for the
+    // runtime's own node subprocesses. The preload redirects the node-pty and
+    // @parcel/watcher addon loads to the copies staged in libs.
+    OPENSSL_armcap: '0',
+    NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
+  delete env.ELECTRON_RUN_AS_NODE;
   let logFd;
   try {
     logFd = fs.openSync(serveLogPath(), 'a');
-    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${runtimePath} ${cliPath} ` +
+    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${runtimePath} --jitless ${cliPath} ` +
       `HOME=${home} ORCA_USER_DATA=${dirs.ORCA_USER_DATA}\n`);
   } catch (error) {
     console.error('ORCA_DESKTOP cannot open serve log: ' + String(error));
   }
   let child;
   try {
-    child = spawn(runtimePath, [cliPath, '--bind', '127.0.0.1', '--web-client-root', webRoot,
+    child = spawn(runtimePath, ['--jitless', cliPath, '--bind', '127.0.0.1', '--web-client-root', webRoot,
       '--port', '0', '--json'], {
       env, cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -106,17 +118,22 @@ function spawnServer() {
     runtimeId = found.runtimeId;
     logServeLine(`ready ${origin} runtime=${runtimeId}`);
   });
-  const forward = (stream) => stream.on('data', (chunk) => {
+  // The last lines the runtime wrote are the only clue when it dies before the
+  // readiness record; keep a bounded tail for the exit log.
+  let stderrTail = '';
+  const forward = (stream, tail) => stream.on('data', (chunk) => {
     if (logFd !== undefined) {
       try { fs.writeSync(logFd, chunk); } catch {}
     }
+    if (tail) stderrTail = (stderrTail + chunk).slice(-4096);
     collect(chunk);
   });
-  forward(child.stdout);
-  forward(child.stderr);
+  forward(child.stdout, false);
+  forward(child.stderr, true);
   child.on('error', (error) => {
     serveChild = null;
     serveFailure = 'cannot start the bundled runtime: ' + String(error);
+    console.error('ORCA_DESKTOP spawn error: ' + serveFailure);
     logServeLine(serveFailure);
   });
   child.on('exit', (code, signal) => {
@@ -127,6 +144,8 @@ function spawnServer() {
     }
     if (code !== 0 || !shellLoaded) {
       serveFailure = `orcad exited with ${code === null ? signal : code}`;
+      serveDetail = stderrTail.slice(-4000);
+      console.error('ORCA_DESKTOP_ORCAD_EXIT ' + serveFailure + ' stderr: ' + serveDetail.slice(-2000));
       logServeLine(serveFailure);
     }
   });
@@ -215,6 +234,26 @@ function showWaiting(win, state) {
   });
 }
 
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (character) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]
+  ));
+}
+
+// The runtime's last words are more useful than a static "failed" splash: keep
+// the reason visible in the window when it dies before the readiness record.
+function showFailure(win) {
+  const detail = `${serveFailure}\n\n${serveDetail}`.trim().slice(0, 8000);
+  const html = `<!doctype html><meta charset="utf-8"><title>Orca</title>
+<body style="margin:0;background:#0f1115;color:#e5e7eb;font:14px/1.5 monospace">
+<div style="padding:24px">
+<h2 style="font:600 18px sans-serif;margin:0 0 12px">Orca 运行时启动失败</h2>
+<p style="font-family:sans-serif;color:#9ca3af;margin:0 0 16px">应用内置的本地运行时没有启动。诊断信息如下：</p>
+<pre style="white-space:pre-wrap;word-break:break-all;background:#161a22;padding:16px;border-radius:8px">${escapeHtml(detail)}</pre>
+</div></body>`;
+  return win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+}
+
 async function drive(win) {
   if (!configured) {
     await showWaiting(win, 'not-configured');
@@ -234,7 +273,8 @@ async function drive(win) {
     const state = serveFailure ? 'spawn-failed' : 'waiting';
     if (state !== shown) {
       shown = state;
-      await showWaiting(win, state);
+      if (state === 'spawn-failed') await showFailure(win);
+      else await showWaiting(win, state);
     }
     await new Promise((resolve) => setTimeout(resolve, serveChild ? 250 : 3000));
   }

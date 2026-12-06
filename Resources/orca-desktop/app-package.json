@@ -10,6 +10,18 @@
   "cli": [
     {"formula": "node", "path": "bin/node", "name": "node.bin"}
   ],
+  "libs": [
+    {
+      "formula": "orca",
+      "path": "libexec/orcad/node_modules/node-pty/build/orca-napi-openharmony-arm64/pty.node",
+      "name": "pty.node"
+    },
+    {
+      "formula": "orca",
+      "path": "libexec/orcad/node_modules/@parcel/watcher/build/Release/watcher.node",
+      "name": "watcher.node"
+    }
+  ],
   "trees": [
     {
       "formula": "orca",
@@ -20,6 +32,7 @@
   ],
   "app_files": [
     {"source": "embedded/main.cjs", "target": "main.cjs"},
+    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"},
     {"source": "embedded/ready.cjs", "target": "ready.cjs"}
   ]
 }
