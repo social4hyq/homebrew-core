@@ -1,10 +1,20 @@
 'use strict';
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { mkdirSync } = require('node:fs');
+const { existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 
-// For the pilot only: launch the packaged CLI, never look on the host PATH.
+// Launch the packaged CLI itself (never looked up on the host PATH). The host
+// Homebrew bin is only on the runtime PATH so the agent's own tool calls (git)
+// resolve as they do on the host. Harmonybrew lives under the user's home
+// today; a future system-wide install uses /opt/harmonybrew, so probe both
+// and use whichever one actually contains brew.
+const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+const hostPrefix = hostPrefixes.find((prefix) => existsSync(path.join(prefix, 'bin', 'brew')))
+  || hostPrefixes.find((prefix) => existsSync(path.join(prefix, 'bin')))
+  || hostPrefixes[hostPrefixes.length - 1];
+const hostBin = path.join(hostPrefix, 'bin');
+
 function startBackend(binary, root, { timeout = 15000 } = {}) {
   const dirs = Object.fromEntries(Object.entries({ HOME: 'home', TMPDIR: 'tmp',
     XDG_CONFIG_HOME: 'config', XDG_CACHE_HOME: 'cache', XDG_DATA_HOME: 'data',
@@ -13,7 +23,8 @@ function startBackend(binary, root, { timeout = 15000 } = {}) {
   const password = randomBytes(32).toString('hex');
   const child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
     cwd: dirs.HOME, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...dirs, PATH: '/system/bin:/usr/bin:/bin', OPENCODE_DISABLE_AUTOUPDATE: '1',
+    env: { ...dirs, PATH: [hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
+      HOMEBREW_PREFIX: hostPrefix, OPENCODE_DISABLE_AUTOUPDATE: '1',
       OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_SERVER_PASSWORD: password },
   });
   let closed = false;
