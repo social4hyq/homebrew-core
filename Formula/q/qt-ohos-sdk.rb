@@ -17,8 +17,9 @@ class QtOhosSdk < Formula
   ]
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/qt-ohos-sdk-v6.13.0-alpha1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6b28f69769f5fabb415a66b9d8e79058be7323c120c91f6ea876735c45ef794c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/qt-ohos-sdk-v6.13.0-alpha1-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6cc64981427e0935c7048fc93b6b717dac5d7c1c0e1bb83095cc928269d107a0"
   end
 
   depends_on "cmake" => :build
