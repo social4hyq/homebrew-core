@@ -4,10 +4,10 @@ class OhosCompatShim < Formula
   url "https://github.com/social4hyq/ohos-compat-shim.git",
       tag: "v0.8.4", revision: "e2b2be53c1347b73040c3bd00bf106a201d31f6d"
   license "0BSD"
+  revision 3
 
   livecheck do
-    url :stable
-    strategy :github_latest
+    skip "Source lives in this tap"
   end
 
   bottle do
@@ -21,37 +21,56 @@ class OhosCompatShim < Formula
   # falls back only on the documented symptom (safe no-op elsewhere).
   depends_on "ohos-sdk" => :build
 
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/ohos-compat-shim/LICENSE
+    Resources/ohos-compat-shim/README.md
+    Resources/ohos-compat-shim/bin/ohos-shim
+    Resources/ohos-compat-shim/src/checkdep.c
+    Resources/ohos-compat-shim/src/ohos_compat_check.c
+    Resources/ohos-compat-shim/src/ohos_compat_shim.c
+  ].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = buildpath/"ohos-compat-shim"
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      dst = res/Pathname(file).relative_path_from(Pathname("Resources/ohos-compat-shim"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+
     # Bypass superenv cc shim (injects DT_RUNPATH making bottle non-relocatable);
     # this .so only needs libc/libdl from the preloading host.
     clang = formula_opt_bin("ohos-sdk")/"clang"
     system clang, "-shared", "-fPIC",
-           "-o", "libohos_compat.so",
-           "src/ohos_compat_shim.c",
+           "-o", res/"libohos_compat.so",
+           res/"src/ohos_compat_shim.c",
            "-O2", "-Wall", "-Wextra", "-ldl"
-    lib.install "libohos_compat.so"
+    lib.install res/"libohos_compat.so"
 
     # Companion .so for ohos-compat-check's dlopen/.dynsym probe (see src/checkdep.c).
     system clang, "-shared", "-fPIC",
-           "-o", "libohos_compat_checkdep.so",
-           "src/checkdep.c",
+           "-o", res/"libohos_compat_checkdep.so",
+           res/"src/checkdep.c",
            "-O2", "-Wall", "-Wextra", "-ldl"
-    lib.install "libohos_compat_checkdep.so"
+    lib.install res/"libohos_compat_checkdep.so"
 
     # `ohos-shim check` probes whether each symptom is still reproducible on this device,
     # so HarmonyOS 7.0+ can discover which OHOS_COMPAT_SHIM_DISABLE entries are safe.
     system clang, "-rdynamic", "-pthread",
-           "-o", "ohos-compat-check",
-           "src/ohos_compat_check.c",
+           "-o", res/"ohos-compat-check",
+           res/"src/ohos_compat_check.c",
            "-O2", "-Wall", "-Wextra", "-ldl"
-    libexec.install "ohos-compat-check"
+    libexec.install res/"ohos-compat-check"
 
     # Launcher: `ohos-shim <cmd>` preloads the shim; `ohos-shim check` runs the probe.
     # Resolves .so/check binary via ../lib/../libexec relative to itself.
-    bin.install "bin/ohos-shim"
+    bin.install res/"bin/ohos-shim"
 
     # Source-only install so check sources can be built on machines without harmonybrew.
-    pkgshare.install "src/ohos_compat_check.c", "src/checkdep.c"
+    pkgshare.install res/"src/ohos_compat_check.c", res/"src/checkdep.c"
   end
 
   test do
