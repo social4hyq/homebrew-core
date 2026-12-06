@@ -3,15 +3,20 @@ class OhosDevice < Formula
   homepage "https://github.com/social4hyq/homebrew-core"
   # Resources-delivered driver: install() copies from the checked-out tap,
   # not the downloaded tarball. The bottle URL pins a fixed commit archive.
-  url "https://github.com/social4hyq/homebrew-core/archive/342331101ee41e2ed5d40b6f3f7773fbf7cd5f6f.tar.gz"
+  url "https://github.com/social4hyq/homebrew-core/archive/39438dbb76ed1eb14369657a91cb68f6f18b324a.tar.gz"
   version "1.0.0"
-  sha256 "0197591a69264f82f0757fa6ff08754d2911dffb295f709dbedaa50a5d290b3d"
+  sha256 "110172bfa6840fe87338df06bb8da474d0962025723dab791006d67675be2466"
   license "MIT"
   revision 5
 
+  livecheck do
+    skip "Source lives in this tap"
+  end
+
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c9bb6116834cf66787af84528fd0af755b7eca3b5cf4817746803a5f110d01e3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r8"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "30a4e50022f09344e139b9fd2772d70928a84089754948c9c2249b9d5e989c4e"
   end
 
   depends_on "node"
