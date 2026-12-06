@@ -462,6 +462,36 @@ test("install: personalizes the basic variant without a module overlay", () => {
   assert.deepEqual(module.module.requestPermissions, []);
 });
 
+test("install: drops XDG paths that point into an app sandbox", () => {
+  const app = makeApp("sandbox-xdg-desktop", {
+    personalization: { protocol: 1, plugin: "personalizer.cjs" },
+    variants: { default: "basic", definitions: { basic: {} } },
+  });
+  fs.writeFileSync(path.join(app.dir, "personalizer.cjs"), `
+    const fs=require("node:fs"),path=require("node:path");
+    const r=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
+    const dir=path.join(r.output_tree,"resources/resfile/resources/app");
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,"host.json"),JSON.stringify(r.host));
+  `);
+
+  const signedInput = path.join(tmp, "sandbox-xdg.hap");
+  const res = run(["install", "sandbox-xdg-desktop", "--method", "hdc"], {
+    ...env, FAKE_SIGN_INPUT_COPY: signedInput, HOME: "/test/home", PATH: process.env.PATH,
+    XDG_CONFIG_HOME: "/data/storage/el2/base/haps/entry/files",
+    XDG_DATA_HOME: "/data/app/el2/100/base/com.huawei.hmos.hishell/files",
+    XDG_STATE_HOME: "relative/state",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host.json"],
+    { encoding: "utf8" }).stdout);
+  assert.equal(host.home, "/test/home");
+  assert.equal(host.path, process.env.PATH);
+  assert.equal(host.xdg_config, "");
+  assert.equal(host.xdg_data, "");
+  assert.equal(host.xdg_state, "");
+});
+
 test("install: personalizes and assembles the selected variant before signing", () => {
   const personalizedLog = path.join(tmp, "personalizer.json");
   const assemblyLog = path.join(tmp, "assembler.json");
