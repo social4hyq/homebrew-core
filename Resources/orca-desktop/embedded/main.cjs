@@ -6,10 +6,11 @@
 // libs/arm64-v8a/node.bin; both are staged by the app-package packer
 // (Resources/orca-desktop/app-package.json). The runtime starts on a free
 // loopback port inside the app sandbox and the window loads the pairing link
-// it prints: no host `orca` CLI, Homebrew installation or install-time
-// personalization is used.
+// it prints: no host `orca` CLI or install-time personalization is used. The
+// host Homebrew bin is only added to the runtime PATH so an installed git is
+// found; everything the runtime needs comes from the HAP.
 const { app, BrowserWindow, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -24,6 +25,15 @@ const runtimePath = path.join(libs, 'node.bin');
 const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
 const webRoot = path.join(__dirname, 'orca', 'web');
 const preloadPath = path.join(__dirname, 'native-preload.cjs');
+// The app sandbox starts with its own PATH and does not see the Homebrew
+// prefix the host installed git into; expose that bin directory when reachable.
+const hostBinDirs = ['/storage/Users/currentUser/.harmonybrew/bin'].filter((dir) => {
+  try {
+    return fs.existsSync(path.join(dir, 'git'));
+  } catch {
+    return false;
+  }
+});
 const userData = app.getPath('userData');
 const dirs = ready.sandboxDirs(userData);
 const home = dirs.HOME;
@@ -79,7 +89,7 @@ function spawnServer() {
   targetUrl = '';
   runtimeId = '';
   const env = Object.assign({}, process.env, dirs, {
-    PATH: `${libs}:/system/bin:/usr/bin:/bin`,
+    PATH: [libs, ...hostBinDirs, '/system/bin', '/usr/bin', '/bin'].join(':'),
     LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
@@ -91,6 +101,10 @@ function spawnServer() {
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
+  for (const dir of hostBinDirs) {
+    const probe = spawnSync(path.join(dir, 'git'), ['--version'], { encoding: 'utf8', timeout: 5000 });
+    logServeLine(`host git ${dir}: ${probe.error ? `error=${probe.error.code || probe.error.message}` : `status=${probe.status} ${(probe.stdout || '').trim()}`}`);
+  }
   let logFd;
   try {
     logFd = fs.openSync(serveLogPath(), 'a');
