@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
-<title>Hybrora for OSD</title>
+<title>Hybrora for OBS</title>
 <style>
   body { margin: 32px; font: 16px system-ui; color: #202a35; background: #f4f7fa; }
   h1 { margin: 0 0 6px; font-size: 28px; }
@@ -11,16 +11,21 @@
   p { margin: 6px 0 12px; line-height: 1.55; }
   button { padding: 8px 12px; font: inherit; }
   output { display: block; margin-top: 14px; overflow-wrap: anywhere; }
+  progress { width: 100%; height: 10px; margin-top: 12px; }
+  #stage { display: block; margin-top: 6px; color: #52606d; font-size: 14px; }
   .note { color: #52606d; font-size: 14px; }
 </style>
-<h1>Hybrora for OSD</h1>
+<h1>Hybrora for OBS</h1>
 <p class="note">独立第三方兼容工具，不是 Obsidian 官方产品，未获得 Obsidian 赞助或背书。</p>
 <section>
   <h2>导入桌面组件</h2>
-  <p>选择官方 <code>.asar.gz</code> 安装包 <strong id="version"></strong>。Hybrora for OSD 只在本机校验并适配，安装包不会由本工具重新分发。导入完成后，重新打开应用即可继续。</p>
+  <p>选择官方 <code>.asar.gz</code> 安装包 <strong id="version"></strong>。Hybrora for OBS 只在本机校验并适配，安装包不会由本工具重新分发。系统文件选择器支持从左侧的"最近"中选取下载完成的安装包。导入完成后点击"重启应用"即可继续使用。</p>
   <button id="choose">选择安装包</button>
   <button id="download">官方下载</button>
   <button id="retry" hidden>退出并重试</button>
+  <button id="restart" hidden>重启应用</button>
+  <progress id="bar" max="100" value="0" hidden></progress>
+  <span id="stage" hidden></span>
   <output id="status" aria-live="polite"></output>
 </section>
 <section>
