@@ -12,11 +12,13 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.7.1-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7ded4a0c53aa72451ca6d106a608750a026434fc3f1f11fc1faadfafd7403fb3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.7.1-r5"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5b4f7cd30025b546bc6da212de4bd67175539ebbc584707158581bb09449006b"
   end
 
+  # libdeflate and openjph are referenced in the CMake args below; declare
+  # them directly instead of relying on libtiff/openjpeg transitively.
   depends_on "brotli" => :build
   depends_on "bzip2" => :build
   depends_on "cmake" => :build
@@ -30,6 +32,7 @@ class SnowShotDesktop < Formula
   depends_on "imath" => :build
   depends_on "jpeg-turbo" => :build
   depends_on "jpeg-xl" => :build
+  depends_on "libdeflate" => :build
   depends_on "libheif" => :build
   depends_on "libpng" => :build
   depends_on "libtiff" => :build
@@ -41,6 +44,7 @@ class SnowShotDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "openexr" => :build
+  depends_on "openjph" => :build
   depends_on "openssl@4" => :build
   depends_on "patchelf" => :build
   depends_on "pkgconf" => :build
@@ -49,7 +53,7 @@ class SnowShotDesktop < Formula
   depends_on "rust" => :build
   depends_on "snow-shot-opencv" => :build
   depends_on "tinyxml2" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "webp" => :build
   depends_on "zlib-ng-compat" => :build
   depends_on "zstd" => :build

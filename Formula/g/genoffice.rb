@@ -11,12 +11,15 @@ class Genoffice < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.14.96-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0eb3529e93245da1dd47fc61f1f3947187ebc5d4f15a922bf77c616a7f333ac2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.14.96-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "98704ad26a0642e0157a4ad2607bbe7841b14ca4e610b196962157d45aee6648"
   end
 
   depends_on "rust" => :build
   depends_on "node"
+
+  deny_network_access! :test
 
   def install
     # root `postinstall` runs install-electron; the CLI does not need it

@@ -11,9 +11,9 @@ class T3CodeCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.13-r3"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8b8b9f7dd7934a1a33dd924b843d307fd5c2c5e7c2cc23f576186e54ebb90e7e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.13-r4"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "82b4c3c6ad491400d4b837703f8a51efb3d6b6875db95d3f953ce0a099a1c4fe"
   end
 
   depends_on "pnpm@10" => :build
@@ -28,12 +28,16 @@ class T3CodeCli < Formula
     file "Patches/t3-code-cli/0001-ohos-workspace-dependencies.patch"
   end
 
+  deny_network_access! :test
+
   def install
     ENV["CI"] = "true"
     ENV["npm_config_manage_package_manager_versions"] = "false"
     ENV["T3CODE_WEB_SOURCEMAP"] = "0"
     pnpm = formula_opt_bin("pnpm@10")/"pnpm"
 
+    # The workspace patch swaps packages for OHOS ports, so the checked-in
+    # lockfile no longer matches; let pnpm resolve the patched workspace.
     system pnpm, "install", "--filter", "t3...", "--filter", "@t3tools/web...",
            "--no-frozen-lockfile", "--ignore-scripts", "--strict-peer-dependencies=false",
            "--reporter=append-only", "--store-dir", buildpath/".pnpm-store"

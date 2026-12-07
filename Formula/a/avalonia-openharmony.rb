@@ -11,16 +11,20 @@ class AvaloniaOpenharmony < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3e6755df6149b59f215a89486e01cb042c6528604920515b3971a3cf9a499ff2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r4"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3a09df895095a1b6ee95f1eb1d249ce6b5cecf10ed90ebf102893e656cabc42c"
   end
 
+  # The build loads openssl@4 and zlib-ng-compat for dotnet's native host;
+  # declare them directly instead of relying on dotnet's transitive set.
   depends_on "dotnet" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "openssl@4" => :build
   depends_on "python@3.15" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
+  depends_on "zlib-ng-compat" => :build
   depends_on "ohos-app"
 
   # The weekly remove-unused-patches job keeps Resources/ directories only

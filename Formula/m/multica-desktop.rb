@@ -1,10 +1,9 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.13.0.tar.gz"
-  sha256 "8a2e69492f1640b33213105cb3aa0d7e633d77993cdf15d7d847cd54d8859817"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.14.1.tar.gz"
+  sha256 "11e3a40e293993463323c05d6ea2862dd487049a97f6cb598c857205a7632824"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 5
 
   livecheck do
     url :stable
@@ -12,16 +11,15 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.13.0-r10"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e6f8b608c269c975ff3172a8be750f42e30cfef67e7d1effa6601cb509c712e9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.14.1-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d2fadbc5104097cb22397296616aaaaa7b783d1adfd9a30994edeac93a0fc512"
   end
 
   depends_on "gnu-tar" => :build
   depends_on "go" => :build
-  depends_on "node" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "multica"
   depends_on "ohos-sdk-toolchains"
   depends_on "zip"

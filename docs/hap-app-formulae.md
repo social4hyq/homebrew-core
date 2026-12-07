@@ -291,7 +291,7 @@ Electron 壳启动时先显示的等待页，由一份模板加每个 app 的文
 `pr-validate` 的 `hap-checks` job 不依赖 `detect`，在构建之前几秒内跑完，失败时不进入构建：
 
 - `.github/scripts/check-hap-formulae.py`：有 `Resources/<name>/` 的 formula 必须有字面 `RESOURCE_FILES`，清单与目录文件逐项一致、路径都存在，并有 `odie "missing tap resource"` 检查；所有 `resource "electron-ohos"` 的版本（url 与 sha256）一致；从 tap 取文件不能用 `.install`（只能 `cp`）。
-- `.github/scripts/check-desktop-standards.py`：稳定 `url` 不是 Electron zip；`resource "command-line-tools"` 与 `ohos-hap-clt` 一致；`VERSION_PINS` 列出的文件携带 formula 的版本。**目前只告警**，存量 formula 整改完后改 workflow 那一行加 `--strict`。
+- `.github/scripts/check-desktop-standards.py`：稳定 `url` 不是 Electron zip；`resource "command-line-tools"` 与 `ohos-hap-clt` 一致；`VERSION_PINS` 列出的文件携带 formula 的版本。在 `hap-checks` 中以 `--strict` 运行，0 findings 才会通过。
 - `.github/scripts/test-detect-changes.sh`：变更检测的单元测试。
 - `.github/scripts/test-waiting-page.sh`：渲染每个用到共享等待页的 app，并检查渲染器严格性。
 

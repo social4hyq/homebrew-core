@@ -1,10 +1,10 @@
 OHOS: lockfile changes matching the package.json and workspace changes.
 
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 918aba1..97145ef 100644
+index 94c5040..3033210 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -223,6 +223,8 @@
+@@ -223,6 +223,8 @@ overrides:
    minimatch@9>brace-expansion: 2.1.4
    minimatch@10>brace-expansion: 5.0.9
    builder-util-runtime: 9.7.0
@@ -12,8 +12,8 @@ index 918aba1..97145ef 100644
 +  lightningcss: npm:@ohos-npm-ports/lightningcss@1.32.0-4
  
  patchedDependencies:
-   '@tiptap/y-tiptap@3.3.1':
-@@ -251,6 +253,9 @@
+   '@tiptap/react@3.31.3':
+@@ -257,6 +259,9 @@ importers:
        knip:
          specifier: ^6.32.2
          version: 6.32.2
@@ -23,43 +23,7 @@ index 918aba1..97145ef 100644
        pg:
          specifier: ^8.20.0
          version: 8.20.0
-@@ -783,7 +788,7 @@
-         version: typescript@7.0.2
-       '@vitejs/plugin-react':
-         specifier: 'catalog:'
--        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-+        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-       storybook:
-         specifier: ^10.6.7
-         version: 10.6.7(@types/react@19.2.14)(react@19.2.3)
-@@ -871,7 +876,7 @@
-         version: typescript@7.0.2
-       '@vitejs/plugin-react':
-         specifier: 'catalog:'
--        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-+        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-       jsdom:
-         specifier: 'catalog:'
-         version: 29.0.1(@noble/hashes@1.8.0)
-@@ -1023,7 +1028,7 @@
-         version: typescript@7.0.2
-       '@vitejs/plugin-react':
-         specifier: 'catalog:'
--        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-+        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-       eslint:
-         specifier: 'catalog:'
-         version: 9.39.4(jiti@2.7.0)
-@@ -1215,7 +1220,7 @@
-         version: typescript@7.0.2
-       '@vitejs/plugin-react':
-         specifier: 'catalog:'
--        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-+        version: 6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))
-       esbuild:
-         specifier: ^0.25.12
-         version: 0.25.12
-@@ -3180,6 +3185,20 @@
+@@ -3186,6 +3191,20 @@ packages:
        react: ^18 || ^19
        react-dom: ^18 || ^19
  
@@ -80,7 +44,7 @@ index 918aba1..97145ef 100644
    '@open-draft/deferred-promise@2.2.0':
      resolution: {integrity: sha512-CecwLWx3rhxVQF6V4bAgPS5t+So2sTbPgAzafKkVizyi7tlwpcFpdFqq+wqF2OwNBmqFuu6tOyouTuxgpMfzmA==}
  
-@@ -5053,8 +5072,8 @@
+@@ -5059,66 +5078,66 @@ packages:
    '@tailwindcss/node@4.2.2':
      resolution: {integrity: sha512-pXS+wJ2gZpVXqFaUEjojq7jzMpTGf8rU6ipJz5ovJV6PUGmlJ+jvIwGrzdHdQ80Sg+wmQxUFuoW1UAAwHNEdFA==}
  
@@ -91,7 +55,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm64]
      os: [android]
-@@ -5061,6 +5080,6 @@
  
 -  '@tailwindcss/oxide-darwin-arm64@4.2.2':
 -    resolution: {integrity: sha512-iq9Qjr6knfMpZHj55/37ouZeykwbDqF21gPFtfnhCCKGDcPI/21FKC9XdMO/XyBM7qKORx6UIhGgg6jLl7BZlg==}
@@ -100,7 +63,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm64]
      os: [darwin]
-@@ -5067,6 +5086,6 @@
  
 -  '@tailwindcss/oxide-darwin-x64@4.2.2':
 -    resolution: {integrity: sha512-BlR+2c3nzc8f2G639LpL89YY4bdcIdUmiOOkv2GQv4/4M0vJlpXEa0JXNHhCHU7VWOKWT/CjqHdTP8aUuDJkuw==}
@@ -109,7 +71,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [x64]
      os: [darwin]
-@@ -5073,6 +5092,6 @@
  
 -  '@tailwindcss/oxide-freebsd-x64@4.2.2':
 -    resolution: {integrity: sha512-YUqUgrGMSu2CDO82hzlQ5qSb5xmx3RUrke/QgnoEx7KvmRJHQuZHZmZTLSuuHwFf0DJPybFMXMYf+WJdxHy/nQ==}
@@ -118,7 +79,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [x64]
      os: [freebsd]
-@@ -5079,6 +5098,6 @@
  
 -  '@tailwindcss/oxide-linux-arm-gnueabihf@4.2.2':
 -    resolution: {integrity: sha512-FPdhvsW6g06T9BWT0qTwiVZYE2WIFo2dY5aCSpjG/S/u1tby+wXoslXS0kl3/KXnULlLr1E3NPRRw0g7t2kgaQ==}
@@ -127,7 +87,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm]
      os: [linux]
-@@ -5085,6 +5104,6 @@
  
 -  '@tailwindcss/oxide-linux-arm64-gnu@4.2.2':
 -    resolution: {integrity: sha512-4og1V+ftEPXGttOO7eCmW7VICmzzJWgMx+QXAJRAhjrSjumCwWqMfkDrNu1LXEQzNAwz28NCUpucgQPrR4S2yw==}
@@ -136,7 +95,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm64]
      os: [linux]
-@@ -5091,7 +5110,7 @@
      libc: [glibc]
  
 -  '@tailwindcss/oxide-linux-arm64-musl@4.2.2':
@@ -146,7 +104,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm64]
      os: [linux]
-@@ -5098,7 +5117,7 @@
      libc: [musl]
  
 -  '@tailwindcss/oxide-linux-x64-gnu@4.2.2':
@@ -156,7 +113,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [x64]
      os: [linux]
-@@ -5105,7 +5124,7 @@
      libc: [glibc]
  
 -  '@tailwindcss/oxide-linux-x64-musl@4.2.2':
@@ -166,7 +122,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [x64]
      os: [linux]
-@@ -5112,7 +5131,7 @@
      libc: [musl]
  
 -  '@tailwindcss/oxide-wasm32-wasi@4.2.2':
@@ -176,7 +131,7 @@ index 918aba1..97145ef 100644
      engines: {node: '>=14.0.0'}
      cpu: [wasm32]
      bundledDependencies:
-@@ -5123,8 +5142,8 @@
+@@ -5129,22 +5148,18 @@ packages:
        - '@emnapi/wasi-threads'
        - tslib
  
@@ -187,7 +142,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [arm64]
      os: [win32]
-@@ -5131,6 +5150,6 @@
  
 -  '@tailwindcss/oxide-win32-x64-msvc@4.2.2':
 -    resolution: {integrity: sha512-1T/37VvI7WyH66b+vqHj/cLwnCxt7Qt3WFu5Q8hk65aOvlwAhs7rAp1VkulBJw/N4tMirXjVnylTR72uI0HGcA==}
@@ -196,7 +150,6 @@ index 918aba1..97145ef 100644
      engines: {node: '>= 20'}
      cpu: [x64]
      os: [win32]
-@@ -5137,8 +5156,4 @@
  
 -  '@tailwindcss/oxide@4.2.2':
 -    resolution: {integrity: sha512-qEUA07+E5kehxYp9BVMpq9E8vnJuBHfJEC0vPC5e7iL/hw7HR61aDKoVoKzrG+QKp56vhNZe4qwkRmMC0zDLvg==}
@@ -205,7 +158,7 @@ index 918aba1..97145ef 100644
    '@tailwindcss/postcss@4.2.2':
      resolution: {integrity: sha512-n4goKQbW8RVXIbNKRB/45LzyUqN451deQK0nzIeauVEqjlI49slUlgKYJM2QyUzap/PcpnS7kzSUmPb1sCRvYQ==}
  
-@@ -7265,11 +7280,6 @@
+@@ -7271,11 +7286,6 @@ packages:
      resolution: {integrity: sha512-2sJGJTaXIIaR1w4iJSNoN0hnMY7Gpc/n8D4qSCJw8QqFWXf7cuAgnEHxBpweaVcPevC2l3KpjYCx3NypQQgaJg==}
      engines: {node: '>= 0.8', npm: 1.2.8000 || >= 1.4.16}
  
@@ -217,7 +170,7 @@ index 918aba1..97145ef 100644
    detect-libc@2.1.2:
      resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
      engines: {node: '>=8'}
-@@ -9154,12 +9164,6 @@
+@@ -9160,61 +9170,30 @@ packages:
      cpu: [arm64]
      os: [android]
  
@@ -230,7 +183,6 @@ index 918aba1..97145ef 100644
    lightningcss-darwin-arm64@1.32.0:
      resolution: {integrity: sha512-RzeG9Ju5bag2Bv1/lwlVJvBE3q6TtXskdZLLCyfg5pt+HLz9BqlICO7LZM7VHNTTn/5PRhHFBSjk5lc4cmscPQ==}
      engines: {node: '>= 12.0.0'}
-@@ -9166,12 +9170,6 @@
      cpu: [arm64]
      os: [darwin]
  
@@ -243,7 +195,6 @@ index 918aba1..97145ef 100644
    lightningcss-darwin-x64@1.32.0:
      resolution: {integrity: sha512-U+QsBp2m/s2wqpUYT/6wnlagdZbtZdndSmut/NJqlCcMLTWp5muCrID+K5UJ6jqD2BFshejCYXniPDbNh73V8w==}
      engines: {node: '>= 12.0.0'}
-@@ -9178,12 +9176,6 @@
      cpu: [x64]
      os: [darwin]
  
@@ -256,7 +207,6 @@ index 918aba1..97145ef 100644
    lightningcss-freebsd-x64@1.32.0:
      resolution: {integrity: sha512-JCTigedEksZk3tHTTthnMdVfGf61Fky8Ji2E4YjUTEQX14xiy/lTzXnu1vwiZe3bYe0q+SpsSH/CTeDXK6WHig==}
      engines: {node: '>= 12.0.0'}
-@@ -9190,12 +9182,6 @@
      cpu: [x64]
      os: [freebsd]
  
@@ -269,7 +219,6 @@ index 918aba1..97145ef 100644
    lightningcss-linux-arm-gnueabihf@1.32.0:
      resolution: {integrity: sha512-x6rnnpRa2GL0zQOkt6rts3YDPzduLpWvwAF6EMhXFVZXD4tPrBkEFqzGowzCsIWsPjqSK+tyNEODUBXeeVHSkw==}
      engines: {node: '>= 12.0.0'}
-@@ -9202,13 +9188,6 @@
      cpu: [arm]
      os: [linux]
  
@@ -283,7 +232,7 @@ index 918aba1..97145ef 100644
    lightningcss-linux-arm64-gnu@1.32.0:
      resolution: {integrity: sha512-0nnMyoyOLRJXfbMOilaSRcLH3Jw5z9HDNGfT/gwCPgaDjnx0i8w7vBzFLFR1f6CMLKF8gVbebmkUN3fa/kQJpQ==}
      engines: {node: '>= 12.0.0'}
-@@ -9216,13 +9195,6 @@
+@@ -9222,13 +9201,6 @@ packages:
      os: [linux]
      libc: [glibc]
  
@@ -297,7 +246,7 @@ index 918aba1..97145ef 100644
    lightningcss-linux-arm64-musl@1.32.0:
      resolution: {integrity: sha512-UpQkoenr4UJEzgVIYpI80lDFvRmPVg6oqboNHfoH4CQIfNA+HOrZ7Mo7KZP02dC6LjghPQJeBsvXhJod/wnIBg==}
      engines: {node: '>= 12.0.0'}
-@@ -9230,13 +9202,6 @@
+@@ -9236,13 +9208,6 @@ packages:
      os: [linux]
      libc: [musl]
  
@@ -311,7 +260,7 @@ index 918aba1..97145ef 100644
    lightningcss-linux-x64-gnu@1.32.0:
      resolution: {integrity: sha512-V7Qr52IhZmdKPVr+Vtw8o+WLsQJYCTd8loIfpDaMRWGUZfBOYEJeyJIkqGIDMZPwPx24pUMfwSxxI8phr/MbOA==}
      engines: {node: '>= 12.0.0'}
-@@ -9244,13 +9209,6 @@
+@@ -9250,13 +9215,6 @@ packages:
      os: [linux]
      libc: [glibc]
  
@@ -325,7 +274,7 @@ index 918aba1..97145ef 100644
    lightningcss-linux-x64-musl@1.32.0:
      resolution: {integrity: sha512-bYcLp+Vb0awsiXg/80uCRezCYHNg1/l3mt0gzHnWV9XP1W5sKa5/TCdGWaR/zBM2PeF/HbsQv/j2URNOiVuxWg==}
      engines: {node: '>= 12.0.0'}
-@@ -9258,12 +9216,6 @@
+@@ -9264,38 +9222,18 @@ packages:
      os: [linux]
      libc: [musl]
  
@@ -338,7 +287,6 @@ index 918aba1..97145ef 100644
    lightningcss-win32-arm64-msvc@1.32.0:
      resolution: {integrity: sha512-8SbC8BR40pS6baCM8sbtYDSwEVQd4JlFTOlaD3gWGHfThTcABnNDBda6eTZeqbofalIJhFx0qKzgHJmcPTnGdw==}
      engines: {node: '>= 12.0.0'}
-@@ -9270,12 +9222,6 @@
      cpu: [arm64]
      os: [win32]
  
@@ -351,7 +299,6 @@ index 918aba1..97145ef 100644
    lightningcss-win32-x64-msvc@1.32.0:
      resolution: {integrity: sha512-Amq9B/SoZYdDi1kFrojnoqPLxYhQ4Wo5XiL8EVJrVsB8ARoC1PWW6VGtT0WKCemjy8aC+louJnjS7U18x3b06Q==}
      engines: {node: '>= 12.0.0'}
-@@ -9282,14 +9228,6 @@
      cpu: [x64]
      os: [win32]
  
@@ -366,7 +313,7 @@ index 918aba1..97145ef 100644
    lilconfig@3.1.3:
      resolution: {integrity: sha512-/vlFKAoH5Cgt3Ie+JLhRbwOsCQePABiU3tJ1egGvyQ+33R/vcwM2Zl2QR/LzjsBeItPt3oSVXapn+m4nQDvpzw==}
      engines: {node: '>=14'}
-@@ -10159,6 +10097,10 @@
+@@ -10165,6 +10103,10 @@ packages:
    obug@2.1.1:
      resolution: {integrity: sha512-uTqF9MuPraAQ+IsnPf366RG4cP9RtUi7MLO1N3KEc+wb0a6yKpeL0lmk2IB1jY5KHPAlTc6T/JRdC/YqxHNwkQ==}
  
@@ -377,7 +324,7 @@ index 918aba1..97145ef 100644
    on-finished@2.3.0:
      resolution: {integrity: sha512-ikqdkGAAyf/X/gPhXGvfgAytDZtDbr+bkNUJ0N9h5MI/dmdgCs3l6hoHrcUv41sRKew3jIwrp4qQDXiK99Utww==}
      engines: {node: '>= 0.8'}
-@@ -13794,7 +13736,7 @@
+@@ -13800,7 +13742,7 @@ snapshots:
        glob: 13.0.6
        hermes-parser: 0.36.1
        jsc-safe-url: 0.2.4
@@ -386,7 +333,7 @@ index 918aba1..97145ef 100644
        picomatch: 4.0.7
        postcss: 8.5.26
        resolve-from: 5.0.0
-@@ -14427,6 +14369,41 @@
+@@ -14433,6 +14375,41 @@ snapshots:
        react: 19.2.3
        react-dom: 19.2.3(react@19.2.3)
  
@@ -428,7 +375,7 @@ index 918aba1..97145ef 100644
    '@open-draft/deferred-promise@2.2.0': {}
  
    '@open-draft/logger@0.3.0':
-@@ -16080,7 +16057,7 @@
+@@ -16088,74 +16065,59 @@ snapshots:
        '@jridgewell/remapping': 2.3.5
        enhanced-resolve: 5.20.1
        jiti: 2.6.1
@@ -437,7 +384,6 @@ index 918aba1..97145ef 100644
        magic-string: 0.30.21
        source-map-js: 1.2.1
        tailwindcss: 4.2.2
-@@ -16087,55 +16064,40 @@
  
 -  '@tailwindcss/oxide-android-arm64@4.2.2':
 +  '@tailwindcss/oxide-android-arm64@4.3.3':
@@ -505,14 +451,12 @@ index 918aba1..97145ef 100644
    '@tailwindcss/postcss@4.2.2':
      dependencies:
        '@alloc/quick-lru': 5.2.0
-@@ -16142,5 +16104,5 @@
        '@tailwindcss/node': 4.2.2
 -      '@tailwindcss/oxide': 4.2.2
 +      '@tailwindcss/oxide': '@ohos-npm-ports/tailwindcss-oxide@4.3.3-4'
        postcss: 8.5.26
        tailwindcss: 4.2.2
  
-@@ -16147,7 +16109,7 @@
    '@tailwindcss/vite@4.2.2(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))':
      dependencies:
        '@tailwindcss/node': 4.2.2
@@ -521,30 +465,7 @@ index 918aba1..97145ef 100644
        tailwindcss: 4.2.2
        vite: 8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1)
  
-@@ -17157,10 +17119,10 @@
-     transitivePeerDependencies:
-       - supports-color
- 
--  '@vitejs/plugin-react@6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.0))':
-+  '@vitejs/plugin-react@6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))':
-     dependencies:
-       '@rolldown/pluginutils': 1.0.0-rc.7
--      vite: 8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.0)
-+      vite: 8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1)
-     optionalDependencies:
-       babel-plugin-react-compiler: 1.0.0
- 
-@@ -17167,7 +17129,7 @@
--  '@vitejs/plugin-react@6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1))':
-+  '@vitejs/plugin-react@6.0.1(babel-plugin-react-compiler@1.0.0)(vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.0))':
-     dependencies:
-       '@rolldown/pluginutils': 1.0.0-rc.7
--      vite: 8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1)
-+      vite: 8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.0)
-     optionalDependencies:
-       babel-plugin-react-compiler: 1.0.0
- 
-@@ -18466,8 +18428,6 @@
+@@ -18474,8 +18436,6 @@ snapshots:
  
    destroy@1.2.0: {}
  
@@ -553,7 +474,7 @@ index 918aba1..97145ef 100644
    detect-libc@2.1.2: {}
  
    detect-node-es@1.1.0: {}
-@@ -20929,9 +20889,6 @@
+@@ -20937,97 +20897,36 @@ snapshots:
    lightningcss-android-arm64@1.32.0:
      optional: true
  
@@ -563,70 +484,60 @@ index 918aba1..97145ef 100644
    lightningcss-darwin-arm64@1.32.0:
      optional: true
  
-@@ -20938,6 +20895,3 @@
 -  lightningcss-darwin-x64@1.27.0:
 -    optional: true
 -
    lightningcss-darwin-x64@1.32.0:
      optional: true
  
-@@ -20944,6 +20898,3 @@
 -  lightningcss-freebsd-x64@1.27.0:
 -    optional: true
 -
    lightningcss-freebsd-x64@1.32.0:
      optional: true
  
-@@ -20950,6 +20901,3 @@
 -  lightningcss-linux-arm-gnueabihf@1.27.0:
 -    optional: true
 -
    lightningcss-linux-arm-gnueabihf@1.32.0:
      optional: true
  
-@@ -20956,6 +20904,3 @@
 -  lightningcss-linux-arm64-gnu@1.27.0:
 -    optional: true
 -
    lightningcss-linux-arm64-gnu@1.32.0:
      optional: true
  
-@@ -20962,6 +20907,3 @@
 -  lightningcss-linux-arm64-musl@1.27.0:
 -    optional: true
 -
    lightningcss-linux-arm64-musl@1.32.0:
      optional: true
  
-@@ -20968,6 +20910,3 @@
 -  lightningcss-linux-x64-gnu@1.27.0:
 -    optional: true
 -
    lightningcss-linux-x64-gnu@1.32.0:
      optional: true
  
-@@ -20974,6 +20913,3 @@
 -  lightningcss-linux-x64-musl@1.27.0:
 -    optional: true
 -
    lightningcss-linux-x64-musl@1.32.0:
      optional: true
  
-@@ -20980,6 +20916,3 @@
 -  lightningcss-win32-arm64-msvc@1.27.0:
 -    optional: true
 -
    lightningcss-win32-arm64-msvc@1.32.0:
      optional: true
  
-@@ -20986,6 +20919,3 @@
 -  lightningcss-win32-x64-msvc@1.27.0:
 -    optional: true
 -
    lightningcss-win32-x64-msvc@1.32.0:
      optional: true
  
-@@ -20992,34 +20922,3 @@
 -  lightningcss@1.27.0:
 -    dependencies:
 -      detect-libc: 1.0.3
@@ -661,7 +572,7 @@ index 918aba1..97145ef 100644
    lilconfig@3.1.3: {}
  
    lines-and-columns@1.2.4: {}
-@@ -22476,6 +22375,8 @@
+@@ -22484,6 +22383,8 @@ snapshots:
  
    obug@2.1.1: {}
  
@@ -670,7 +581,7 @@ index 918aba1..97145ef 100644
    on-finished@2.3.0:
      dependencies:
        ee-first: 1.1.1
-@@ -23226,7 +23127,7 @@
+@@ -23234,7 +23135,7 @@ snapshots:
        '@babel/traverse': 7.29.0
        '@babel/types': 7.29.0
        debug: 4.4.3
@@ -679,7 +590,7 @@ index 918aba1..97145ef 100644
        react: 19.2.3
        react-native: 0.86.3(@babel/core@7.29.0)(@react-native/metro-config@0.86.3(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.3)
        react-native-reanimated: 4.5.1(react-native-worklets@0.10.1(@babel/core@7.29.0)(@react-native/metro-config@0.86.3(@babel/core@7.29.0))(react-native@0.86.3(@babel/core@7.29.0)(@react-native/metro-config@0.86.3(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.0)(@react-native/metro-config@0.86.3(@babel/core@7.29.0))(@types/react@19.2.14)(react@19.2.3))(react@19.2.3)
-@@ -24988,7 +24889,7 @@
+@@ -24996,7 +24897,7 @@ snapshots:
  
    vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(esbuild@0.25.12)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1):
      dependencies:
@@ -688,7 +599,7 @@ index 918aba1..97145ef 100644
        picomatch: 4.0.7
        postcss: 8.5.26
        rolldown: 1.0.0-rc.10(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)
-@@ -25007,7 +24908,7 @@
+@@ -25015,7 +24916,7 @@ snapshots:
  
    vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@1.21.7)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.1):
      dependencies:
@@ -697,7 +608,7 @@ index 918aba1..97145ef 100644
        picomatch: 4.0.7
        postcss: 8.5.26
        rolldown: 1.0.0-rc.10(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)
-@@ -25025,7 +24926,7 @@
+@@ -25033,7 +24934,7 @@ snapshots:
  
    vite@8.0.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@25.5.0)(jiti@2.7.0)(terser@5.47.1)(tsx@4.23.15)(yaml@2.9.0):
      dependencies:

@@ -1,11 +1,10 @@
 class AntigravityDesktop < Formula
   desc "Google Antigravity desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://antigravity.google/download"
-  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.34.0-5887025308631040/linux-arm/Antigravity.tar.gz",
+  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.38.0-4725664708952064/linux-arm/Antigravity.tar.gz",
       using: :nounzip
-  sha256 "91f31ce50c795e0571e7922511119ff3e7afc2ee4f640a97d69dbad2063c1866"
+  sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 21
 
   livecheck do
     url :homepage
@@ -13,14 +12,13 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.34.0-r14"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bfb09d0aafc94e136d33c0237a9cd035f93085c49344f23ab06184dfb3f4e901"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0ffd5082f6a2f4beabac7876a763f008e16142d7f995c475931d63279e75a925"
   end
 
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "glibc"
   depends_on "node"
   depends_on "ohos-sdk-toolchains"

@@ -88,6 +88,8 @@ const logf=process.env.FAKE_DEV_LOG||"/dev/null";
 fs.appendFileSync(logf, process.argv.slice(2).join(" ")+"\\n");
 const cmd=process.argv[2];
 if(cmd==="list") {
+  if(process.env.FAKE_DEVICES_NONE){ console.log(JSON.stringify({protocol_version:1,devices:[]})); process.exit(0); }
+  if(process.env.FAKE_DEVICES_MULTI){ console.log(JSON.stringify({protocol_version:1,devices:["device-1","device-2"]})); process.exit(0); }
   // Simulate a dropped local-emulator target: empty until reconnect writes a marker.
   if(process.env.FAKE_DEVICES_DROPPED && !(process.env.FAKE_RECONNECTED_MARKER && fs.existsSync(process.env.FAKE_RECONNECTED_MARKER))) {
     console.log(JSON.stringify({protocol_version:1,devices:[]})); process.exit(0);
@@ -702,6 +704,122 @@ test("install: no reconnect when a device is already connected", () => {
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.equal(fs.existsSync(rlog), false, "reconnect must not be invoked when a device is present");
+});
+
+test("sync: dry-run plans a missing app without signing or installing", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["sync", "demo-desktop", "--dry-run", "--json"], { ...env, FAKE_QUERY_MODE: "absent" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(report.command, "sync");
+  assert.equal(report.dry_run, true);
+  assert.equal(report.pending, 1);
+  assert.equal(report.apps.length, 1);
+  assert.equal(report.apps[0].id, "social4hyq/core/demo-desktop");
+  assert.equal(report.apps[0].state, "not_installed");
+  assert.equal(report.apps[0].action, "install");
+  const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
+  assert.match(devlog, /query --bundle-id com\.example\.app/);
+  assert.doesNotMatch(devlog, /(^|\n)install /);
+});
+
+test("sync: dry-run flags an outdated app for update", () => {
+  const res = run(["sync", "demo-desktop", "--dry-run", "--json"], { ...env, FAKE_QUERY_MODE: "stale" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(report.apps[0].state, "update_available");
+  assert.equal(report.apps[0].action, "install");
+  assert.equal(report.pending, 1);
+});
+
+test("sync: installs a missing app and refreshes ACL coverage", () => {
+  makeOverlayAclApp("sync-acl");
+  const refreshLog = path.join(tmp, "sync-acl-refresh.log");
+  const res = run(["sync", "sync-acl", "--json"], {
+    ...env, FAKE_QUERY_MODE: "absent", FAKE_ACL_COVERS: "0",
+    FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_ACL_REFRESHED: path.join(tmp, "sync-acl-refreshed"),
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const events = res.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const summary = events[events.length - 1];
+  assert.equal(summary.command, "sync");
+  assert.equal(summary.dry_run, false);
+  assert.equal(summary.installed, 1);
+  assert.equal(summary.skipped, 0);
+  assert.equal(summary.pending, 0);
+  assert.equal(summary.apps[0].action, "installed");
+  assert.match(fs.readFileSync(refreshLog, "utf8"), /--hap/);
+});
+
+test("sync: skips an app already at the delivered version", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["sync", "demo-desktop", "--json"], env);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const summary = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(summary.command, "sync");
+  assert.equal(summary.installed, 0);
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.pending, 0);
+  assert.equal(summary.apps[0].action, "skip");
+  assert.doesNotMatch(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /(^|\n)install /);
+});
+
+test("sync: without ids enumerates every installed desktop formula", () => {
+  const res = run(["sync", "--dry-run", "--json"], { ...env, FAKE_QUERY_MODE: "absent" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.ok(report.apps.length > 1);
+  assert.ok(report.apps.some((app) => app.id === "social4hyq/core/demo-desktop"));
+});
+
+test("sync: fails closed when no device is connected", () => {
+  const res = run(["sync", "demo-desktop", "--dry-run", "--json"], { ...env, FAKE_DEVICES_NONE: "1" });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /ERR_DEVICE_UNAVAILABLE/);
+});
+
+test("sync: requires --device when multiple devices are connected", () => {
+  const res = run(["sync", "demo-desktop", "--dry-run", "--json"], { ...env, FAKE_DEVICES_MULTI: "1" });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /multiple devices connected/);
+});
+
+test("sync: human dry-run shows overall and per-app progress", () => {
+  const res = run(["sync", "demo-desktop", "--dry-run"], { ...env, FAKE_QUERY_MODE: "absent" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /==> Checking for a connected device\.\.\./);
+  assert.match(res.stdout, /==> Using device device-1/);
+  assert.match(res.stdout, /==> Syncing 1 installed desktop app \(dry run\)/);
+  assert.match(res.stdout, /==> 1 pending, 0 up to date/);
+  assert.match(res.stdout, /==> Pending: demo-desktop/);
+  assert.match(res.stdout, /==> \[1\/1\] Would install demo-desktop \(not installed\)/);
+  assert.match(res.stdout, /==> Dry run: 1 pending, 0 up to date/);
+});
+
+test("sync: human output shows signing, device install, and summary", () => {
+  makeOverlayAclApp("sync-human");
+  const res = run(["sync", "sync-human"], {
+    ...env, FAKE_QUERY_MODE: "absent", FAKE_ACL_COVERS: "0",
+    FAKE_ACL_REFRESH_LOG: path.join(tmp, "sync-human-refresh.log"),
+    FAKE_ACL_REFRESHED: path.join(tmp, "sync-human-refreshed"),
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /==> Syncing 1 installed desktop app/);
+  assert.match(res.stdout, /==> 1 pending, 0 up to date/);
+  assert.match(res.stdout, /==> Pending: sync-human/);
+  assert.match(res.stdout, /==> \[1\/1\] Installing sync-human \(not installed\)/);
+  assert.match(res.stdout, /==> \[1\/1\] Refreshing ACL signing profile/);
+  assert.match(res.stdout, /==> \[1\/1\] Signing HAP/);
+  assert.match(res.stdout, /==> \[1\/1\] Installing on device-1/);
+  assert.match(res.stdout, /==> \[1\/1\] Installed/);
+  assert.match(res.stdout, /==> Summary: 1 installed, 0 skipped/);
+});
+
+test("sync: human mode reports a plain error when no device is connected", () => {
+  const res = run(["sync", "demo-desktop", "--dry-run"], { ...env, FAKE_DEVICES_NONE: "1" });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /Error: no device connected; connect one or pass --device/);
+  assert.doesNotMatch(res.stdout, /protocol_version/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

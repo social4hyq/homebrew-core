@@ -3,18 +3,20 @@ class BrunoDesktop < Formula
   homepage "https://www.usebruno.com/"
   url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
   sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
-  license "MIT"
+  # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
+  # MIT/BSD/LGPL).
+  license :cannot_represent
   revision 12
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r15"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8868f3e2826bac5bcdbeac5d2518caddfce83aaa275f37c700c5a25ef3d6d2ae"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r19"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b4efed5598fadc68320e6f26434013433651e74c833f164e87c27cc82cae7854"
   end
 
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"

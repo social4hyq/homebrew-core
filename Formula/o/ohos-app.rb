@@ -3,15 +3,20 @@ class OhosApp < Formula
   homepage "https://github.com/social4hyq/homebrew-core"
   # Resources-delivered driver: install() copies from the checked-out tap,
   # not the downloaded tarball. The bottle URL pins a fixed commit archive.
-  url "https://github.com/social4hyq/homebrew-core/archive/977e355d9b424e8fa404eacd3cc9ca8427d99161.tar.gz"
+  url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
   version "1.0.0"
-  sha256 "0f37124f93b2431ebba47ba7f8f91ceb8ec2324c02ae6689399aa5359e9b3a7e"
+  sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 18
+  revision 19
+
+  livecheck do
+    skip "Source lives in this tap"
+  end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r20"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f953a5e16bfd233f6bced3ad6201e69e8843da3b6c6b2ef878607c9a16ca0bba"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-app-v1.0.0-r22"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6b84abee557d5d6b4f37e0479acb4306336189bac3ed24fb719edb1b29199e1c"
   end
 
   depends_on "node"
@@ -65,20 +70,27 @@ class OhosApp < Formula
     <<~EOS
       Install a desktop app's HAP on a connected device:
         ohos-app install <name>-desktop --ensure-acl
+      Deploy every installed desktop app that is missing or outdated:
+        ohos-app sync
     EOS
   end
 
   test do
     assert_match "Usage:", shell_output("#{bin}/ohos-app --help")
     assert_match "state [<id>]", shell_output("#{bin}/ohos-app --help")
+    assert_match "sync [<id>...]", shell_output("#{bin}/ohos-app --help")
     assert_match "--ensure-acl", shell_output("#{bin}/ohos-app --help")
     # Every installed schema projection must match the shipped contract digest.
     schema_dir = libexec/"ohos-app/schemas/v1"
+    # These contract documents are not projected as JSON schemas.
+    unprojected = %w[errors.json framing.md]
     (schema_dir/"CONTRACT.sha256").read.each_line do |line|
       digest, relative = line.chomp.split(/\s+/, 2)
-      projected = schema_dir/File.basename(relative)
-      next unless projected.exist?
+      name = File.basename(relative)
+      next if unprojected.include?(name)
 
+      projected = schema_dir/name
+      assert_path_exists projected, relative
       assert_equal digest, Digest::SHA256.file(projected).hexdigest, relative
     end
     # Orchestration contract tests use fake L3/L4 drivers; no device or signing.

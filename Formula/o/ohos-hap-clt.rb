@@ -3,12 +3,19 @@ class OhosHapClt < Formula
   homepage "https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos"
   url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
   sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  # Huawei's HarmonyOS command-line tools are distributed under the
+  # HarmonyOS SDK license; there is no SPDX identifier.
   license :cannot_represent
   revision 2
 
+  livecheck do
+    skip "The command-line tools download page is not machine-checkable"
+  end
+
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-clt-v26.0.0.201-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "748b2bd5d2f4db07ad7382f8a30c8ea033b975063d6aab5286150b218de0eca3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-clt-v26.0.0.201-r4"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b531d3071f7f9374b8458ef4ab1736d69dbd3b50bd5d0eecfd23a490c5ab5107"
   end
 
   depends_on "ohos-sdk" => :build if OS.ohos?

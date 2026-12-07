@@ -1,10 +1,11 @@
 class Zcode < Formula
   desc "AI coding workbench: terminal agent with TUI and web IDE"
   homepage "https://github.com/zai-org/ZCode"
-  # Pin the public main snapshot; its version comes from package.json.
+  # Pin the v4.0.0 release tag and its commit; the version also appears in
+  # package.json.
   url "https://github.com/zai-org/ZCode.git",
+      tag:      "v4.0.0",
       revision: "a4b4445141eb7d3b3e99eada9292775383bfc44e"
-  version "4.0.0"
   license "Apache-2.0"
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -14,8 +15,9 @@ class Zcode < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.0.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cd6fcd51f7a3cc04da1d59971f18626debc2105a68f2ceb149833a7b7650b671"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.0.0-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c8c1fba870f6e44c4fff4d65cd8250601d8d4e176dbf0461275679daf77229ee"
   end
 
   depends_on "node" => :build

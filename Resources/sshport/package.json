@@ -1,0 +1,25 @@
+{
+	"name": "sshport",
+	"version": "0.2.1",
+	"description": "Auto-forward and auto-manage SSH local port tunnels to a remote Linux dev box — remote localhost:PORT shows up as the same localhost:PORT on this machine, automatically, as dev servers start and stop.",
+	"type": "module",
+	"license": "MIT",
+	"private": true,
+	"bin": {
+		"sshport": "./src/cli.ts"
+	},
+	"scripts": {
+		"build": "bun build --target=bun --outfile dist/sshport.js src/cli.ts",
+		"test": "bun test test/",
+		"test:unit": "bun test test/ --test-name-pattern '^(?!.*integration).*$'",
+		"test:integration": "SSHPORT_IT_HOST=user@172.16.105.2 bun test test/integration",
+		"typecheck": "tsc --noEmit"
+	},
+	"engines": {
+		"bun": ">=1.4.0"
+	},
+	"devDependencies": {
+		"@types/bun": "latest",
+		"typescript": "^5.9.3"
+	}
+}

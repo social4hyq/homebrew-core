@@ -91,7 +91,8 @@ class VitePlus < Formula
     # Apply Vite+'s branding and config patches to the staged Vite source, as upstream `sync-remote` does
     system "node", "packages/tools/src/index.ts", "brand-vite"
 
-    # Any Node.js may load the binding, so on OHOS sqlite stays bundled in it
+    # The binding is dlopen'ed by whichever Node.js runs vp, which may not
+    # search Homebrew's lib directory; on OHOS sqlite stays bundled in it.
     ENV["LIBSQLITE3_SYS_USE_PKG_CONFIG"] = "1" unless OS.ohos?
     ENV["RUSTC_BOOTSTRAP"] = "1" # workaround to build with stable rust
 
@@ -114,11 +115,13 @@ class VitePlus < Formula
       # @napi-rs/cli builds the ohos linker/cc/ar paths from this.
       ENV["OHOS_SDK_NATIVE"] = formula_opt_prefix("ohos-sdk-native").to_s
 
-      # Patch 0005 points fspy at this checkout, at ../vite-task.
+      # The Cargo.toml patch points fspy at this checkout, at ../vite-task.
       resource("vite-task-src").stage buildpath.parent/"vite-task"
     end
 
     system "just", "build"
+    # The OHOS patch series touches these two crates; run their unit tests
+    # before installing so a broken patch fails the build.
     system "cargo", "test", "-p", "vp_js_runtime", "-p", "vp_pm_cli" if OS.ohos?
     system "cargo", "install", *std_cargo_args(path: "crates/vp_global_cli")
 

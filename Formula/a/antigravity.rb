@@ -2,11 +2,10 @@ class Antigravity < Formula
   desc "Google Antigravity CLI"
   homepage "https://antigravity.google/product/antigravity-cli"
   url "https://storage.googleapis.com/antigravity-public/antigravity-cli/" \
-      "1.5.15-5514532022517760/linux-arm/cli_linux_arm64.tar.gz"
-  version "1.5.15"
-  sha256 "e5b5d7ca1dda2cfdc0b09c72931320c3ef5c481a14dbda137304107ce6e776b1"
+      "1.5.25-4542227695927296/linux-arm/cli_linux_arm64.tar.gz"
+  version "1.5.25"
+  sha256 "b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
-  revision 1
 
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
@@ -14,8 +13,8 @@ class Antigravity < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-v1.5.15-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "84ab492052d3816a1fecd5c45c6371858d7bb0c15a0d2214cf7390fd29ef7286"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-v1.5.25-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0829ce8c908bda237c0b98e0b9120c5f4c5e6a56e020b73a924bd5ff0895e4c2"
   end
 
   depends_on "glibc"
