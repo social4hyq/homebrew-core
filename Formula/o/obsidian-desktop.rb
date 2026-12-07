@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 28
+  revision 29
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r27"
@@ -98,7 +98,7 @@ class ObsidianDesktop < Formula
     cp_r res/"app/node_modules", app/"node_modules"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
-                                          '"bundleName": "com.social4hyq.hybrora.osd"'
+                                          '"bundleName": "com.social4hyq.hybrora.obs"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     # The shared Electron template ships version 1.0.1/1000001. Write the real
     # formula version into the HAP so device status and upgrades are meaningful.
@@ -403,7 +403,7 @@ class ObsidianDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/obsidian-desktop",
-      "signing_profile" => "hybrora-osd",
+      "signing_profile" => "hybrora-obs",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/obsidian-desktop-unsigned.hap",
@@ -418,7 +418,7 @@ class ObsidianDesktop < Formula
       "migration"       => {
         "mode"                 => "guided",
         "legacy_bundle_ids"    => ["com.social4hyq.obsidiandesktop", "com.social4hyq.hybrora.a3",
-                                   "com.social4hyq.hybrora.forosd"],
+                                   "com.social4hyq.hybrora.forosd", "com.social4hyq.hybrora.osd"],
         "preserve_legacy_data" => true,
         "reimport_vendor"      => true,
       },
@@ -449,16 +449,16 @@ class ObsidianDesktop < Formula
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/obsidian-desktop", descriptor["id"]
-    assert_equal "hybrora-osd", descriptor["signing_profile"]
+    assert_equal "hybrora-obs", descriptor["signing_profile"]
     hap = libexec/"obsidian-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.hybrora.osd", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.obs", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "guided", descriptor.dig("migration", "mode")
     assert_equal ["com.social4hyq.obsidiandesktop", "com.social4hyq.hybrora.a3",
-                  "com.social4hyq.hybrora.forosd"],
+                  "com.social4hyq.hybrora.forosd", "com.social4hyq.hybrora.osd"],
                  descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
@@ -502,7 +502,7 @@ class ObsidianDesktop < Formula
     assert_match "cli.json", (libexec/"obsidian-cli.js").read
     assert_match "obsidian-cli.js", (bin/"obsidian").read
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.hybrora.osd", profile.dig("app", "bundleName")
+    assert_equal "com.social4hyq.hybrora.obs", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
