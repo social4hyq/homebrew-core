@@ -1,11 +1,11 @@
 class AntigravityDesktop < Formula
-  desc "Hybrora A4 compatibility shell for user-imported Antigravity"
+  desc "Hybrora for AGY compatibility shell for user-imported Antigravity"
   homepage "https://antigravity.google/download"
   url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.38.0-4725664708952064/linux-arm/Antigravity.tar.gz",
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 1
+  revision 2
 
   livecheck do
     url :homepage
@@ -64,7 +64,7 @@ class AntigravityDesktop < Formula
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
 
-    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.a4"'
+    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.foragy"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -120,7 +120,7 @@ class AntigravityDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora A4"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora for AGY"
         end
       end
       rm file
@@ -137,7 +137,7 @@ class AntigravityDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
-    (app/"package.json").write JSON.generate("name" => "hybrora-a4-shell", "productName" => "Hybrora A4",
+    (app/"package.json").write JSON.generate("name" => "hybrora-foragy-shell", "productName" => "Hybrora for AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
@@ -230,7 +230,7 @@ class AntigravityDesktop < Formula
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "migration"       => {
         "mode"                 => "guided",
-        "legacy_bundle_ids"    => ["com.social4hyq.antigravity"],
+        "legacy_bundle_ids"    => ["com.social4hyq.antigravity", "com.social4hyq.hybrora.a4"],
         "preserve_legacy_data" => true,
         "reimport_vendor"      => true,
       },
@@ -277,12 +277,13 @@ class AntigravityDesktop < Formula
     assert_equal "hybrora-a4", descriptor["signing_profile"]
     hap = libexec/"antigravity-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.hybrora.a4", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.foragy", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "guided", descriptor.dig("migration", "mode")
-    assert_equal ["com.social4hyq.antigravity"], descriptor.dig("migration", "legacy_bundle_ids")
+    assert_equal ["com.social4hyq.antigravity", "com.social4hyq.hybrora.a4"],
+                 descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
 
@@ -295,7 +296,7 @@ class AntigravityDesktop < Formula
     cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "Hybrora A4", package["productName"]
+    assert_equal "Hybrora for AGY", package["productName"]
     assert_equal version.to_s, package["version"]
     assert_equal "antigravity-bootstrap.cjs", package["main"]
     icon = testpath/"hybrora-a4-icon.png"
@@ -303,7 +304,7 @@ class AntigravityDesktop < Formula
     assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
                  Digest::SHA256.file(icon).hexdigest
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.hybrora.a4", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.hybrora.foragy", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
