@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 4
+  revision 5
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1201.41126-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0ef6f376f5926ff199cdf8bb09dba115dda1d478eb3a1bb6f1ee2e6d1c0336fe"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1201.41126-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3a65389202dda8f6e52601b2c723939882603340fff5bf024fc78c683d0d1b44"
   end
 
   depends_on "gnu-tar" => :build
@@ -213,7 +213,7 @@ class CodexDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/codex-desktop",
-      "signing_profile" => "hybrora-a2",
+      "signing_profile" => "hybrora-forgpt",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
@@ -260,7 +260,7 @@ class CodexDesktop < Formula
     hap = libexec/"codex-desktop-unsigned.hap"
     assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
-    assert_equal "hybrora-a2", descriptor.fetch("signing_profile")
+    assert_equal "hybrora-forgpt", descriptor.fetch("signing_profile")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.forgpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
