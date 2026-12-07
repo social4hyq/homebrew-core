@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 25
+  revision 26
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r24"
@@ -481,7 +481,7 @@ class ObsidianDesktop < Formula
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a3-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
+    assert_equal "16469dc045d868636e7683b8bd22f9b5fbfb5cbd445792fb0a3bcd2eaf4be47f",
                  Digest::SHA256.file(icon).hexdigest
 
     # The shell asks for the Documents permission from the Content-ready
