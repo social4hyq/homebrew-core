@@ -1,0 +1,37 @@
+OHOS: the NDK libc++ has no ranges algorithms (std::__n1::ranges::all_of,
+max_element and sort are missing), so use the classic iterator forms. The
+max_element comparison and the sort key apply the same extent projection and
+angle remainder as the ranges overloads.
+diff --git a/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp b/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
+--- a/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
+@@ -81,7 +81,7 @@
+ }
+
+ bool hasFiniteQuad(const QPolygonF& quad) {
+-    return quad.size() == 4 && std::ranges::all_of(quad, [](const QPointF& point) {
++    return quad.size() == 4 && std::all_of(quad.cbegin(), quad.cend(), [](const QPointF& point) {
+                return std::isfinite(point.x()) && std::isfinite(point.y());
+            });
+ }
+@@ -100,10 +100,16 @@
+             return 0;
+         // Sort around the strongest sample so angles on either side of 180° stay adjacent.
+         const qreal reference =
+-            std::ranges::max_element(samples, {}, &ParagraphBaseline::extent)->angle;
+-        std::ranges::sort(samples, {}, [reference](const ParagraphBaseline& sample) {
+-            return std::remainder(sample.angle - reference, 2 * std::numbers::pi_v<qreal>);
+-        });
++            std::max_element(samples.cbegin(), samples.cend(),
++                             [](const ParagraphBaseline& lhs, const ParagraphBaseline& rhs) {
++                                 return lhs.extent < rhs.extent;
++                             })
++                ->angle;
++        std::sort(samples.begin(), samples.end(),
++                  [reference](const ParagraphBaseline& lhs, const ParagraphBaseline& rhs) {
++                      return std::remainder(lhs.angle - reference, 2 * std::numbers::pi_v<qreal>) <
++                             std::remainder(rhs.angle - reference, 2 * std::numbers::pi_v<qreal>);
++                  });
+         qreal remaining = totalExtent / 2;
+         for (const auto& sample : samples) {
+             remaining -= sample.extent;
