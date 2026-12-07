@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 4
+  revision 5
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -213,7 +213,7 @@ class CodexDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/codex-desktop",
-      "signing_profile" => "hybrora-a2",
+      "signing_profile" => "hybrora-forgpt",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
@@ -260,7 +260,7 @@ class CodexDesktop < Formula
     hap = libexec/"codex-desktop-unsigned.hap"
     assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
-    assert_equal "hybrora-a2", descriptor.fetch("signing_profile")
+    assert_equal "hybrora-forgpt", descriptor.fetch("signing_profile")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.forgpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
