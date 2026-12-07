@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 7
+  revision 8
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,9 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r13"
-    rebuild 4
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1dc724ae82c8c09a65912d1122b8a60ce5f783bf58658f60e200a2b28771e81c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "811ff1c059a80a91824b7be3ec615fbbc80da1030c64cf42f88b0dd89619b67e"
   end
 
   depends_on "gnu-tar" => :build
@@ -94,7 +93,7 @@ class ZcodeDesktop < Formula
     cp res/"assets/tray-icon.png", app/"tray-icon.png"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
-                                          '"bundleName": "com.social4hyq.zcodedesktop"'
+                                          '"bundleName": "com.social4hyq.zcode"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -285,7 +284,7 @@ class ZcodeDesktop < Formula
     assert_equal "social4hyq/core/zcode-desktop", descriptor["id"]
     hap = libexec/"zcode-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.zcodedesktop", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.zcode", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
