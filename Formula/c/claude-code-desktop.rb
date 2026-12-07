@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 5
+  revision 6
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "242dd1262785d4cc5f852230237943fb99e4acb939c1199205ebde6e07470e81"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "886cebd829d484748df555c72b6ab1a9ee5018eb78bdd3608eca311246a52b65"
   end
 
   depends_on "gnu-tar" => :build
@@ -109,7 +109,7 @@ class ClaudeCodeDesktop < Formula
 
     shell = buildpath/"libelectron/ohos_hap"
 
-    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.forcc"'
+    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.cc"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -243,7 +243,7 @@ class ClaudeCodeDesktop < Formula
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
     # The Electron entry points at the shell via package.json.
-    (app/"package.json").write JSON.generate("name" => "hybrora-forcc-shell", "main" => "shell.cjs") + "\n"
+    (app/"package.json").write JSON.generate("name" => "hybrora-cc-shell", "main" => "shell.cjs") + "\n"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -304,7 +304,7 @@ class ClaudeCodeDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/claude-code-desktop",
-      "signing_profile" => "hybrora-forcc",
+      "signing_profile" => "hybrora-cc",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/claude-code-desktop-unsigned.hap",
@@ -319,7 +319,8 @@ class ClaudeCodeDesktop < Formula
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "migration"       => {
         "mode"                 => "guided",
-        "legacy_bundle_ids"    => ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1"],
+        "legacy_bundle_ids"    => ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1",
+                                   "com.social4hyq.hybrora.forcc"],
         "preserve_legacy_data" => true,
         "reimport_vendor"      => true,
       },
@@ -353,16 +354,17 @@ class ClaudeCodeDesktop < Formula
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/claude-code-desktop", descriptor["id"]
-    assert_equal "hybrora-forcc", descriptor["signing_profile"]
+    assert_equal "hybrora-cc", descriptor["signing_profile"]
     hap = libexec/"claude-code-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.hybrora.forcc", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.cc", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_equal "guided", descriptor.dig("migration", "mode")
-    assert_equal ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1"],
+    assert_equal ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1",
+                  "com.social4hyq.hybrora.forcc"],
                  descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
@@ -382,7 +384,7 @@ class ClaudeCodeDesktop < Formula
     system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.hybrora.forcc", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.hybrora.cc", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
