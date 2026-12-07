@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -157,7 +157,7 @@ class BrewuiDesktop < Formula
     assert_equal "social4hyq/core/brewui-desktop", descriptor["id"]
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.brewo", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.brewui", descriptor.dig("artifact", "bundle_id")
     assert_equal "basic", descriptor.dig("variants", "default")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
@@ -165,7 +165,7 @@ class BrewuiDesktop < Formula
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal ["ohos.permission.INTERNET"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
-    assert_equal "com.social4hyq.brewo", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.brewui", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
