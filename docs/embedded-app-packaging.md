@@ -150,7 +150,7 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
    {
      "schema_version": 1,
      "id": "OpenCode",
-     "bundle_id": "com.social4hyq.opencodedesktop",
+     "bundle_id": "com.social4hyq.opencode",
      "base_hap": "libexec/opencode-desktop-unsigned.hap",
      "module_overlay": {
        "formula": "opencode-desktop",

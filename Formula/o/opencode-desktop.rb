@@ -6,6 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -14,8 +15,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.5-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3d15bdd8d5d376cd225ec875e4ff2f008a1db632e01ec2ce3f95de3e39c1922b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.5-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7f7907c38e56ee0326448480fed3f8b6d8b755179a91208bcf2a9d5eea3f2b78"
   end
 
   depends_on "gnu-tar" => :build
@@ -85,7 +86,7 @@ class OpencodeDesktop < Formula
     cp res/"assets/tray-icon.png", app/"tray-icon.png"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
-                                          '"bundleName": "com.social4hyq.opencodedesktop"'
+                                          '"bundleName": "com.social4hyq.opencode"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -264,7 +265,7 @@ class OpencodeDesktop < Formula
     assert_equal "social4hyq/core/opencode-desktop", descriptor["id"]
     hap = libexec/"opencode-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.opencodedesktop", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.opencode", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal "opencode-desktop-acl", descriptor["signing_profile"]
     assert_equal "personalize.cjs", descriptor.dig("personalization", "plugin")
