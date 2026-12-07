@@ -1,11 +1,11 @@
 class CodexDesktop < Formula
-  desc "Import and run the ChatGPT desktop app on HarmonyOS PC"
+  desc "Hybrora A2 compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
   url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1201.41126_arm64.deb"
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 1
+  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -213,18 +213,25 @@ class CodexDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/codex-desktop",
+      "signing_profile" => "hybrora-a2",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
         "sha256"       => Digest::SHA256.file(hap).hexdigest,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.chatgpt",
+        "bundle_id"    => "com.social4hyq.hybrora.a2",
         "version_name" => manifest.fetch("versionName"),
         "version_code" => manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
+      "migration"       => {
+        "mode"                 => "guided",
+        "legacy_bundle_ids"    => ["com.social4hyq.chatgpt"],
+        "preserve_legacy_data" => true,
+        "reimport_vendor"      => true,
+      },
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
@@ -253,8 +260,9 @@ class CodexDesktop < Formula
     hap = libexec/"codex-desktop-unsigned.hap"
     assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
+    assert_equal "hybrora-a2", descriptor.fetch("signing_profile")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.chatgpt", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.a2", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     major, minor, build = version.to_s.split(".").map(&:to_i)
     code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000)
@@ -265,6 +273,10 @@ class CodexDesktop < Formula
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_equal "guided", descriptor.dig("migration", "mode")
+    assert_equal ["com.social4hyq.chatgpt"], descriptor.dig("migration", "legacy_bundle_ids")
+    assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
+    assert_equal true, descriptor.dig("migration", "reimport_vendor")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     pins = JSON.parse((tap_root/"Resources/codex-desktop/vendor.json").read)
@@ -278,10 +290,15 @@ class CodexDesktop < Formula
     system "unzip", "-q", hap, "resources/resfile/resources/app/*"
     app = testpath/"resources/resfile/resources/app"
     package = JSON.parse((app/"package.json").read)
-    assert_equal "ChatGPT", package.fetch("productName")
+    assert_equal "Hybrora A2", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
-    assert_path_exists app/"app-icon.png"
+    importer = (app/"index.html").read
+    assert_match "Hybrora A2", importer
+    assert_match "独立第三方兼容工具", importer
+    assert_match "不会自动读取、覆盖或删除旧版数据", importer
+    assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
+                 Digest::SHA256.file(app/"app-icon.png").hexdigest
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs", app/"window-tray.cjs"
 
     (app/"test").mkpath

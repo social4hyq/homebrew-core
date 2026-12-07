@@ -14,14 +14,14 @@ function showImport({ result, error }) {
   launch.hidden = !result;
   launch.textContent = result?.recovering ? '退出并重试' : '退出应用';
   const message = !result ? '尚未导入组件。' : result.recovering
-    ? `上次启动未完成。可以重新导入，或退出后重试 ChatGPT ${result.version}。`
-    : `已导入 ChatGPT ${result.version}，下次打开将直接进入 ChatGPT。`;
+    ? `上次启动未完成。可以重新导入，或退出后重试 Hybrora A2（组件 ${result.version}）。`
+    : `已导入 ChatGPT 桌面组件 ${result.version}，下次打开 Hybrora A2 将直接运行它。`;
   show(packageStatus, message);
 }
 
 launch.onclick = async () => {
   const { result, error } = await window.codexImport.launch();
-  show(packageStatus, result ? '请重新打开 ChatGPT。' : error, !result);
+  show(packageStatus, result ? '请重新打开 Hybrora A2。' : error, !result);
 };
 
 window.codexImport.status().then(showImport);
