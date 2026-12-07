@@ -59,6 +59,7 @@ function makeVendorCli() {
     'process.exit(1);',
     'const DecipherUtil = class {',
     '  static decryptPwd(configDir, enc, label) {',
+    '    fs.mkdirSync(configDir, { recursive: true });',
     '    const p = path.resolve(configDir, label);',
     '    const c = crypto.createDecipheriv("aes-256-cbc", Buffer.alloc(32), Buffer.alloc(16));',
     '    const names = fs.readdirSync(configDir);',
@@ -105,6 +106,8 @@ test("refresh: generates vendor-debug profile with secret file ref", () => {
   const profiles = JSON.parse(fs.readFileSync(path.join(cfg, "ohos-hap/profiles.json"), "utf8"));
   const p = profiles.profiles.mydebug;
   assert.equal(p.kind, "vendor-debug");
+  const appConfig = JSON.parse(fs.readFileSync(path.join(project, "AppScope/app.json5"), "utf8"));
+  assert.equal(appConfig.bundleName, "com.social4hyq.demo");
   assert.match(p.store_password_ref, /^file:/);
   const storeSecret = p.store_password_ref.slice(5);
   const keySecret = p.key_password_ref.slice(5);

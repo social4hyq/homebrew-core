@@ -312,12 +312,12 @@ function makeAclHap(name, perms) {
   fs.writeFileSync(hap, makeInlineZip("module.json", JSON.stringify(module)));
   return hap;
 }
-function makeAclProfile(name, allowed) {
+function makeAclProfile(name, allowed, bundleId = "com.example.app") {
   const p7b = path.join(tmp, `acl-${name}.p7b`);
-  fs.writeFileSync(p7b, JSON.stringify({ acls: { "allowed-acls": allowed } }));
+  fs.writeFileSync(p7b, JSON.stringify({ "bundle-name": bundleId, acls: { "allowed-acls": allowed } }));
   writeProfiles({ profiles: { [name]: {
     kind: "external-material", keystore_path: store, certificate_path: cert, p7b_path: p7b,
-    key_alias: "k", sign_alg: "SHA256withECDSA",
+    key_alias: "k", sign_alg: "SHA256withECDSA", bundle_id: "com.example.app",
     store_password_ref: "env:TEST_STORE_PWD", key_password_ref: "env:TEST_KEY_PWD",
   } } });
 }
@@ -345,6 +345,8 @@ test("profile acl-covers: normal-only HAP covers even with empty allowed-acls", 
   assert.equal(res.status, 0, res.stderr);
   const doc = JSON.parse(res.stdout.trim().split("\n").pop());
   assert.equal(doc.covers, true);
+  assert.equal(doc.bundle_matches, true);
+  assert.equal(doc.profile_bundle_id, "com.example.app");
   assert.deepEqual(doc.acl_required, []);
   assert.deepEqual(doc.missing_acls, []);
 });
@@ -378,6 +380,19 @@ test("profile acl-covers: partial allow lists only the missing ACL", () => {
   const doc = JSON.parse(res.stdout.trim().split("\n").pop());
   assert.equal(doc.covers, false);
   assert.deepEqual(doc.missing_acls, [ACL2]);
+});
+
+test("profile acl-covers: p7b bundle mismatch fails even when ACLs match", () => {
+  makeAclProfile("aclwrongbundle", [ACL1, ACL2], "com.example.old");
+  const hap = makeAclHap("wrongbundle", [NORMAL, ACL1, ACL2]);
+  const res = run(["profile", "acl-covers", "aclwrongbundle", "--hap", hap], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, false);
+  assert.equal(doc.bundle_matches, false);
+  assert.equal(doc.bundle_id, "com.example.app");
+  assert.equal(doc.profile_bundle_id, "com.example.old");
+  assert.deepEqual(doc.missing_acls, []);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
