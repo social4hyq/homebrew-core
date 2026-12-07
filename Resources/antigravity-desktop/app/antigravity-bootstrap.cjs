@@ -118,7 +118,7 @@ function openWindow(port) {
     callback(host === '127.0.0.1' || host === 'localhost' ? 0 : -3);
   });
   const win = new BrowserWindow({
-    title: 'Hybrora A4',
+    title: 'Hybrora for AGY',
     width: 1440,
     height: 900,
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
