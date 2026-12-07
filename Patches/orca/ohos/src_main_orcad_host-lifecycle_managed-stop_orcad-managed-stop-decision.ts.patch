@@ -10,12 +10,14 @@ index 59bcbcba..a60b6744 100644
  import { randomUUID } from 'node:crypto'
  import { writeDurableSecureJsonFile } from '../../../../shared/secure-storage/secure-file'
  import {
-@@ -37,7 +38,7 @@ export function claimOrcadManagedStopDecision(
-     throw new Error('orcad_managed_stop_decision_permissions_unconfirmed')
-   }
-   try {
--    linkSync(staged, path)
-+    publishStagedFileExclusively(staged, path)
-     return decision
-   } catch (error) {
-     if (!hasErrorCode(error, 'EEXIST')) {
+@@ -50,9 +51,9 @@ export function claimOrcadManagedStopDecision(
+     const canClaim = mayClaim?.() ?? true
+     if (canClaim) {
+       try {
+-        linkSync(staged, path)
++        publishStagedFileExclusively(staged, path)
+         return decision
+       } catch (error) {
+         if (!hasErrorCode(error, 'EEXIST')) {
+           throw error
+         }

@@ -1,20 +1,55 @@
 diff --git a/src/main/filesystem/atomic-file-publication.ts b/src/main/filesystem/atomic-file-publication.ts
+index 37d7af3..6f64b9f 100644
 --- a/src/main/filesystem/atomic-file-publication.ts
 +++ b/src/main/filesystem/atomic-file-publication.ts
-@@ -11,6 +11,7 @@
+@@ -1,25 +1,26 @@
+ import {
+   digestFileContent,
+   observedExistsSync as existsSync,
+   invalidateFileObservation,
+   observeFilePublication
+ } from './file-content-observation'
+ import { createHash, randomUUID } from 'node:crypto'
+-import { linkSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
++import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+ import { dirname } from 'node:path'
+ import { grantDirAcl } from '../windows/windows-directory-acl'
  import { isPermissionError } from './permission-errors'
+ import { isHardLinkUnsupported } from './hard-link-unsupported-error'
+ import { isDefinitiveAbsence } from '../../shared/errors/definitive-filesystem-absence'
  import { nodeFileContentsEqualSync } from '../../shared/file-content/node-file-content-equality'
  import { renameFileWithWindowsRetry } from '../../shared/file-write/windows-retry-file-operations'
 +import { publishStagedFileExclusively } from '../../shared/file-write/publish-staged-file'
  import { assertGuardedFileCurrent, recordGuardedPublication } from './concurrent-file-edit-guard'
  
  export function writeFileAtomically(
-@@ -190,7 +191,7 @@
+   targetPath: string,
+   contents: string | Uint8Array,
+   options?: { mode?: number }
+ ): void {
+   // Rechecked before every rename attempt: a Windows retry waits, and another writer can save meanwhile.
+   const stillCurrent = (): boolean => {
+     assertGuardedFileCurrent(targetPath)
+@@ -319,21 +320,21 @@ function publishHeldFile(sourcePath: string, targetPath: string): boolean {
+ }
  
- export function publishFileWithoutOverwrite(sourcePath: string, targetPath: string): boolean {
-   try {
--    linkSync(sourcePath, targetPath)
-+    publishStagedFileExclusively(sourcePath, targetPath)
-     return true
-   } catch (error) {
-     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+ export function publishFileWithoutOverwrite(
+   sourcePath: string,
+   targetPath: string,
+   options?: { repairWindowsAcl?: boolean }
+ ): boolean {
+   let repairWindowsAcl = options?.repairWindowsAcl !== false && process.platform === 'win32'
+   for (;;) {
+     try {
+-      linkSync(sourcePath, targetPath)
++      publishStagedFileExclusively(sourcePath, targetPath)
+       return true
+     } catch (error) {
+       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+         return false
+       }
+       if (!repairWindowsAcl || !isPermissionError(error)) {
+         throw error
+       }
+       grantDirAcl(dirname(targetPath))
+       repairWindowsAcl = false
