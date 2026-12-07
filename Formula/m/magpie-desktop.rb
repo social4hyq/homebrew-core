@@ -1,8 +1,8 @@
 class MagpieDesktop < Formula
   desc "Desktop shell for the Magpie model gateway"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5829.tar.gz"
-  sha256 "94f82f2591a7d9b51010167b41a30ea3d0252ed7dd6c1bc10e5367557479bd35"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.5860.tar.gz"
+  sha256 "f2f962eba9705c7aa2d85e93e993f937215921cc29c92b6b6479b6d0acb05d53"
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
@@ -13,8 +13,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5829-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "16408a6d60cabb21e78733c03e6ef8ea2485863ca79efa6f40fb71afef572b0f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5860-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bbbc96aaf7b954d5f16b389809ebeade331cfcbc08910b30dbd3501afd6e05f9"
   end
 
   depends_on "gnu-tar" => :build
