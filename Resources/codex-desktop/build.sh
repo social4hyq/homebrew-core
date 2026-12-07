@@ -39,7 +39,7 @@ import zipfile
 with zipfile.ZipFile(sys.argv[1]) as package:
     manifest = json.loads(package.read('module.json'))
     root = 'resources/resfile/resources/app/'
-    assert manifest['app']['bundleName'] == 'com.social4hyq.hybrora.forgpt', 'unexpected bundle ID'
+    assert manifest['app']['bundleName'] == 'com.social4hyq.hybrora.gpt', 'unexpected bundle ID'
     assert json.loads(package.read(root + 'package.json'))['main'] == 'main.cjs', 'incorrect HAP boot entry'
     assert not any(name.endswith(('.asar', '.deb')) for name in package.namelist()), 'vendor payload in HAP'
     dependencies = root + 'node_modules/'

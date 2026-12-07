@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-BUNDLE = 'com.social4hyq.hybrora.forgpt'
+BUNDLE = 'com.social4hyq.hybrora.gpt'
 TITLE = 'Hybrora for GPT'
 SOURCE = Path(__file__).resolve().parent
 
