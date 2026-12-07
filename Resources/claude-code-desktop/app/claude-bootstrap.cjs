@@ -153,8 +153,8 @@ function showFailure(detail) {
   failureDialogShown = true;
   app.whenReady().then(() => dialog.showMessageBox({
     type: 'warning',
-    title: 'Claude Code 无法启动',
-    message: 'Claude Code 子进程未能正常启动。',
+    title: 'Hybrora A1 无法启动',
+    message: 'Hybrora A1 无法启动 Claude Code 子进程。',
     detail: `${detail}\n请确认本机 Homebrew Claude Code 已安装，并在安装时授予的 ACL 权限仍有效。脱敏诊断保存在应用私有数据目录。`,
     buttons: ['关闭'], defaultId: 0, cancelId: 0,
   })).catch(() => {});
@@ -258,7 +258,7 @@ Tray.prototype.setToolTip = function (text) {
     mainTrays.add(this);
     this.on('click', () => app.emit('activate', {}, false));
   }
-  return setTrayToolTip.call(this, 'Claude Code');
+  return setTrayToolTip.call(this, 'Hybrora A1');
 };
 require('./claude-launch-bridge.cjs').startClaudeLaunchBridge();
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));

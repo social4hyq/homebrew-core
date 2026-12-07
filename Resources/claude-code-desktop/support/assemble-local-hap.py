@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-APP_BUNDLE_ID = 'com.social4hyq.claudecode'
+APP_BUNDLE_ID = 'com.social4hyq.hybrora.a1'
 VENDOR = 'usr/lib/claude-desktop/resources/'
 HAP = 'resources/resfile/resources/'
 ASSETS = {'app.asar', 'ion-dist.asar', 'icon.png', 'TrayIconLinux.png', 'TrayIconLinux-Dark.png'}
