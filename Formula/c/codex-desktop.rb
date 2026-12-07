@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 6
+  revision 7
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"

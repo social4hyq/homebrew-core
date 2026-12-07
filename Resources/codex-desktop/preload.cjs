@@ -6,4 +6,6 @@ contextBridge.exposeInMainWorld('codexImport', {
   import: () => ipcRenderer.invoke('import'),
   probe: () => ipcRenderer.invoke('probe'),
   launch: () => ipcRenderer.invoke('launch'),
+  restart: () => ipcRenderer.invoke('restart'),
+  onProgress: (callback) => ipcRenderer.on('progress', (_event, payload) => callback(payload)),
 });

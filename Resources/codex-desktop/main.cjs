@@ -56,6 +56,13 @@ function handle(channel, action) {
 
 handle('status', checkImported);
 handle('download', () => shell.openExternal(pins[0].url));
+let lastProgress = 0;
+function sendProgress(pct, stage) {
+  const now = Date.now();
+  if (pct !== null && pct < 100 && now - lastProgress < 200) return;
+  lastProgress = now;
+  if (window && !window.webContents.isDestroyed()) window.webContents.send('progress', { pct, stage });
+}
 handle('import', async () => {
   if (importing) return null;
   importing = true;
@@ -65,12 +72,19 @@ handle('import', async () => {
       filters: [{ name: 'Debian 安装包', extensions: ['deb'] }],
     });
     if (result.canceled) return null;
-    await importPackage(result.filePaths[0], runtime, pins);
+    sendProgress(0, '准备导入');
+    await importPackage(result.filePaths[0], runtime, pins, sendProgress);
     fs.rmSync(desktopPending, { force: true });
     return checkImported();
   } finally {
     importing = false;
   }
+});
+handle('restart', () => {
+  if (importing) return false;
+  app.relaunch();
+  app.exit(0);
+  return true;
 });
 handle('probe', () => probeCodex(host.codex, path.join(root, 'isolated-cli-probe'), host.path));
 handle('launch', async () => {
