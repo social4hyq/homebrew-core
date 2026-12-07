@@ -16,3 +16,5 @@ Select the `.deb` in Hybrora A2. After the import finishes, exit and reopen Hybr
 The formula builds an unsigned HAP from the Electron-OHOS template and the importer sources. Deployment through `ohos-app` uses the ACL variant so the app can read the selected package and run the Harmonybrew Codex CLI. The prototype bundle ID is `com.social4hyq.hybrora.a2`; the previous `com.social4hyq.chatgpt` installation is treated as a separate legacy app.
 
 Migration is user-guided. Hybrora A2 does not read, overwrite, or delete the legacy sandbox. Re-import the official package, verify the new app, and uninstall the legacy app manually only after confirming that anything you need has been preserved.
+
+Both bundles register the `codex://` OAuth callback while they coexist. If the system asks which app should open the callback, choose **Hybrora A2**. Uninstall the legacy bundle after migration to remove the chooser.
