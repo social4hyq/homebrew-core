@@ -1,10 +1,9 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.13.0.tar.gz"
-  sha256 "8a2e69492f1640b33213105cb3aa0d7e633d77993cdf15d7d847cd54d8859817"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.14.1.tar.gz"
+  sha256 "11e3a40e293993463323c05d6ea2862dd487049a97f6cb598c857205a7632824"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 5
 
   livecheck do
     url :stable
