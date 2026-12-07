@@ -115,18 +115,26 @@ try {
   }
   if (project) {
     const json5 = createRequire(process.env.DEVECO_CLI_JS)("json5");
+    const writeJson5 = (file, config) => {
+      const temporary = file + ".tmp";
+      try {
+        fs.writeFileSync(temporary, JSON.stringify(config, null, 2) + "\n");
+        fs.renameSync(temporary, file);
+      } finally {
+        fs.rmSync(temporary, { force: true });
+      }
+    };
+    const appFile = path.join(project, "AppScope/app.json5");
+    const appConfig = json5.parse(fs.readFileSync(appFile, "utf8"));
+    appConfig.bundleName = bundle;
+    writeJson5(appFile, appConfig);
+
     const file = path.join(project, "entry/src/main/module.json5");
     const config = json5.parse(fs.readFileSync(file, "utf8"));
     // Only names are needed for profile generation. Resource references and
     // ability names in the HAP belong to its project, not this signing stub.
     config.module.requestPermissions = [...new Set(requests.map(p => p.name))].map(name => ({ name }));
-    const temporary = file + ".tmp";
-    try {
-      fs.writeFileSync(temporary, JSON.stringify(config, null, 2) + "\n");
-      fs.renameSync(temporary, file);
-    } finally {
-      fs.rmSync(temporary, { force: true });
-    }
+    writeJson5(file, config);
   }
 } catch (error) {
   console.error(`ohos-hap: ${error.message}`);

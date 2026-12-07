@@ -9,16 +9,15 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 9
+  revision 10
 
   livecheck do
     skip "Version tracks the L0 contract, not the npm package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r17"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1b33b8dc4f15df0f2a76fa3a87fc3f1fc2863fed381edfa119c6c6c52bee5a0b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r19"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f6f810285f16b0941fda2101719337defaf3c6af8771c1c060db844cad5b416d"
   end
 
   depends_on "bash" # auth/profile run bash
@@ -146,5 +145,6 @@ class OhosHap < Formula
     assert_match "Usage:", shell_output("#{bin}/ohos-hap --help")
     # Contract tests use a fake signer; no real DevEco CLI or device needed.
     system formula_opt_bin("node")/"node", libexec/"ohos-hap/test-ohos-hap.cjs"
+    system formula_opt_bin("node")/"node", libexec/"ohos-hap/test-profile-refresh.cjs"
   end
 end

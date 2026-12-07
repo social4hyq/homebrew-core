@@ -287,10 +287,12 @@ function cmdProfileAclCovers(o) {
   const profile = loadProfile(name);
   const p7bPath = profileMaterialPath(profile);
   let allowed = [];
+  let profileBundleId = null;
   try {
     const raw = fs.readFileSync(p7bPath, "utf8");
     const m = /"allowed-acls"\s*:\s*\[([^\]]*)\]/.exec(raw);
     if (m) allowed = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    profileBundleId = /"bundle-name"\s*:\s*"([^"]+)"/.exec(raw)?.[1] || null;
   } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read profile p7b: ${e.message}`); }
 
   let moduleJson;
@@ -304,9 +306,13 @@ function cmdProfileAclCovers(o) {
   const aclRequired = requested.filter((n) => (levels[n] || "normal") !== "normal");
   const allowedSet = new Set(allowed);
   const missing = aclRequired.filter((n) => !allowedSet.has(n));
+  const expectedBundleId = profile.bundle_id || null;
+  const bundleMatches = !expectedBundleId || profileBundleId === expectedBundleId;
   out({ protocol_version: 1, profile: name, requested_permissions: requested,
-    acl_required: aclRequired, allowed_acls: allowed, missing_acls: missing,
-    covers: missing.length === 0 });
+    bundle_id: expectedBundleId, profile_bundle_id: profileBundleId,
+    bundle_matches: bundleMatches, acl_required: aclRequired,
+    allowed_acls: allowed, missing_acls: missing,
+    covers: missing.length === 0 && bundleMatches });
 }
 
 function cmdProfile(o) {
