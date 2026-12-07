@@ -125,14 +125,18 @@ class VitePlus < Formula
     system "cargo", "test", "-p", "vp_js_runtime", "-p", "vp_pm_cli" if OS.ohos?
     system "cargo", "install", *std_cargo_args(path: "crates/vp_global_cli")
 
-    deploy_args = %w[--prod --legacy]
+    # pnpm 12's legacy deploy cannot rebuild the shared workspace lockfile: it
+    # rejects the `vite`/`rolldown` workspace links inside registry snapshots
+    # (ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED). The current deploy implementation
+    # handles the shared lockfile and verifies it.
+    deploy_args = %w[--prod]
     # --no-optional would drop the oxfmt and oxlint openharmony bindings
     deploy_args << "--no-optional" unless OS.ohos?
     system "pnpm", "--filter=vite-plus", "deploy", *deploy_args,
            prefix/"node_modules/vite-plus"
     node_modules = prefix/"node_modules/vite-plus/node_modules"
-    # Remove incompatible pre-built `bare-*` binaries. Recurse as `deploy --legacy` writes
-    # both the legacy `<name>@<version>` and the current `@/<name>/<version>/<hash>` layouts
+    # Remove incompatible pre-built `bare-*` binaries. Recurse so both the
+    # older nested and the current flat `.pnpm` layouts are handled
     os = OS.kernel_name.downcase
     arch = Hardware::CPU.intel? ? "x64" : Hardware::CPU.arch.to_s
     node_modules.glob(".pnpm/**/prebuilds/*")
