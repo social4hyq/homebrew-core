@@ -1,18 +1,17 @@
-OHOS: the SDK's Clang 15 cannot capture a structured binding directly in a
-lambda; rewrite as `firstIndex = firstIndex` / `lastIndex = lastIndex`
-init-captures instead, dropping the extra intermediate variables and renames
-an earlier revision introduced for the same workaround.
+OHOS: the SDK Clang 15 cannot capture a structured binding directly in a
+lambda; rebuildPage grid page provider uses an init-capture for
+firstIndex instead.
 
 diff --git a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
-index b07fe90..ed1f9df 100644
+index 721b5ba..73d7b97 100644
 --- a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
 +++ b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
-@@ -1419,7 +1419,7 @@ void ScreenshotHistoryPageWidget::rebuildEntries() {
-             focusedRow = static_cast<int>(m_pageRecordIds.indexOf(it.key()));
-     const auto wantedRows = m_entryViewport->wantedRows(lastIndex - firstIndex, focusedRow);
- 
--    auto requestUnresolvedAssets = [this, firstIndex, lastIndex, &wantedRows]() {
-+    auto requestUnresolvedAssets = [this, firstIndex = firstIndex, lastIndex = lastIndex, &wantedRows]() {
-         if (m_dataSource == nullptr || !m_dataSource->supportsAsyncDisplayAssets() ||
-             firstIndex >= lastIndex) {
-             return;
+@@ -1579,7 +1579,7 @@
+     for (int index = firstIndex; index < lastIndex; ++index)
+         m_pageRecordIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
+-        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&](int index) {
++        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&, firstIndex = firstIndex](int index) {
+             const auto& record = m_filteredRecords[firstIndex + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(menu, [&](EntryActionId action) {

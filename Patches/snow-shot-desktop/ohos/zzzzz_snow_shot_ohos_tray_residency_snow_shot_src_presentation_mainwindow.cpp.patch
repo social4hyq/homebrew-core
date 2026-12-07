@@ -1,17 +1,13 @@
 --- a/snow_shot/src/presentation/mainwindow.cpp
 +++ b/snow_shot/src/presentation/mainwindow.cpp
-@@ -19,6 +19,14 @@
- #include "theme/theme_manager.h"
- #include "widgets/message.h"
- 
-+#include <QApplication>
+@@ -31,4 +31,10 @@
+ #include <QApplication>
 +#include <QVariant>
 +#ifdef Q_OS_HARMONY
 +#include "../platform/ohos/trayclose_p.h"
 +#include "../platform/ohos/traystate_p.h"
 +#include <QShortcut>
 +#endif
-+
  #include <QCloseEvent>
  #include <QEvent>
  #include <QFont>

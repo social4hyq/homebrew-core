@@ -6,14 +6,15 @@ diff --git a/snow_shot/src/presentation/recording/recordingtrimsession.h b/snow_
 index 5b5a787..1d49f7f 100644
 --- a/snow_shot/src/presentation/recording/recordingtrimsession.h
 +++ b/snow_shot/src/presentation/recording/recordingtrimsession.h
-@@ -37,6 +37,7 @@ class RecordingTrimSession final : public QObject {
+@@ -37,7 +37,8 @@ class RecordingTrimSession final : public QObject {
+     [[nodiscard]] QString sourcePath() const;
      [[nodiscard]] QString outputPath() const;
      [[nodiscard]] bool ready() const;
      [[nodiscard]] QString phase() const;
 +    [[nodiscard]] bool copyExport() const { return m_copy; }
      std::function<void(const QString&)> reportError;
      std::function<void(const QString&)> exported;
- 
+     std::function<void()> presentationChanged;
 @@ -122,6 +123,7 @@ class RecordingTrimSession final : public QObject {
      snow_shot::storage::ScreenshotExportContext m_exportContext;
      std::optional<CachedClip> m_cachedClip;

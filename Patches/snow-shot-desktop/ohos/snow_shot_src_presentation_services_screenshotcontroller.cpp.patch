@@ -79,14 +79,14 @@ index 2e2499874b..53b6d080fb 100644
  constexpr auto kCopyMessageKey = "screenshot-copy";
  constexpr auto kSaveMessageKey = "screenshot-save";
  constexpr auto kImageEditingMessageKey = "screenshot-image-editing";
-@@ -760,6 +788,7 @@
+@@ -909,6 +909,7 @@
      ScreenshotExportJobHandle m_documentSaveJob;
  #endif
      std::vector<std::weak_ptr<ScreenshotExportArtifact>> m_saveArtifacts;
 +    QString m_pendingUserFileSaveUri;
-     std::vector<ScreenshotExportJobHandle> m_exportJobs;
+     QHash<quint64, ScreenshotExportJobHandle> m_recognitionSaveJobs;
+     quint64 m_nextRecognitionSaveId = 0;
      ScreenshotClipboardCommitScope m_clipboardScope;
-     ScreenshotExportJobHandle m_clipboardPinJob;
 @@ -809,6 +838,9 @@
      std::optional<snow_shot::presentation::AppPermissionSnapshot> m_recordingPreviewPermissions;
  #endif

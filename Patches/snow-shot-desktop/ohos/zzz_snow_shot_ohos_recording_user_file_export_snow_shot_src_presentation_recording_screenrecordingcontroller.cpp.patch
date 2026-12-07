@@ -25,7 +25,7 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
 +#endif
      }
  
-     bool followCaptureActive() const {
+     RecordingInputs inputs() const {
 @@ -1944,8 +1958,20 @@ struct ScreenRecordingController::Impl {
          trimSession->exported =
              [this, session = trimSession, autoExit = sessionOutputSettings.autoExitAfterExport,
@@ -109,6 +109,6 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
 +    m_impl->userFileExporter = std::move(exporter);
 +}
 +
- void ScreenRecordingController::open(const QRect& recordingRegion) {
-     m_impl->open(recordingRegion);
+ void ScreenRecordingController::openAudioRecorder() {
+     m_impl->open(audioRecorderPlacement());
  }

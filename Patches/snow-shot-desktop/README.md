@@ -1,12 +1,12 @@
 # Snow Shot desktop patches
 
-Base: [snow-shot 1.7.1](https://github.com/mg-chao/snow-shot/releases/tag/v1.7.1_snow-shot),
+Base: [snow-shot 1.7.9](https://github.com/mg-chao/snow-shot/releases/tag/v1.7.9_snow-shot),
 the tarball pinned by `Formula/s/snow-shot-desktop.rb`.
 
 | Directory | Source tree |
 | --- | --- |
 | `ohos/` | snow-shot itself |
-| `ocr/` | `simd-paddle-ocr-rs` commit `b0d8bf38c6e83e3bfe8b58a3dad6ac24a743df7f`, staged by the `snow-shot-ocr-rs` resource |
+| `ocr/` | `simd-paddle-ocr-rs` commit `3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3`, staged by the `snow-shot-ocr-rs` resource |
 
 Apply `ohos/` in filename order:
 

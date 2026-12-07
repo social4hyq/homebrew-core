@@ -86,11 +86,27 @@ class StageOhosOcrAssetsTests(unittest.TestCase):
                 "dictionary": "ppocrv6_dict.txt",
                 "files": [],
             },
+            {
+                "type": "russian_v5",
+                "id": "ppocrv5-eslav-bdfaaff",
+                "detector": "PP-OCRv5_det_eslav.onnx",
+                "recognizer": "PP-OCRv5_rec_eslav.onnx",
+                "dictionary": "ppocrv5_eslav_dict.txt",
+                "files": [],
+            },
+            {
+                "type": "korean_v5",
+                "id": "ppocrv5-korean-6ec2f5c",
+                "detector": "PP-OCRv5_det_korean.onnx",
+                "recognizer": "PP-OCRv5_rec_korean.onnx",
+                "dictionary": "ppocrv5_korean_dict.txt",
+                "files": [],
+            },
         ]
         manifest = {
             "schema": 2,
             "default_model": "small",
-            "runtime": {"version": "1.5.3", "platform": "windows-arm64"},
+            "runtime": {"version": "1.5.5", "platform": "windows-arm64"},
             "models": model_descriptors,
             "paragraph_model": {
                 "id": self.paragraph_id,
@@ -115,7 +131,7 @@ class StageOhosOcrAssetsTests(unittest.TestCase):
         self.assertEqual(staged["runtime"]["platform"], "openharmony-arm64")
         self.assertEqual(staged["runtime"]["delivery"], "bundled")
         self.assertEqual(staged["runtime"]["executable"], "libsnow_ocr_inprocess.so")
-        self.assertEqual(staged["runtime"]["version"], "1.5.3")
+        self.assertEqual(staged["runtime"]["version"], "1.5.5")
         self.assertEqual(staged["runtime"]["protocol"], 8)
         self.assertEqual(staged["runtime"]["files"][0]["sha256"],
                          hashlib.sha256(self.runtime_bytes).hexdigest())

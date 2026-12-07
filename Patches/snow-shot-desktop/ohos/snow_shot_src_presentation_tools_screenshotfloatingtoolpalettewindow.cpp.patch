@@ -6,10 +6,10 @@ tool window, not a floating-window permission grant; a misleading source
 comment from an earlier revision is corrected without changing behavior.
 
 diff --git a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
-index f945e42..138b8c1 100644
+index cf92e6e..21758b9 100644
 --- a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
 +++ b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
-@@ -56,6 +56,10 @@ ScreenshotFloatingToolPaletteWindow::ScreenshotFloatingToolPaletteWindow(
+@@ -56,6 +56,10 @@
      const ScreenshotToolPalette::Options& options, QWidget* parent,
      [[maybe_unused]] bool attachToMacOwner)
      : QWidget(parent, native::windowFlags()) {
@@ -18,5 +18,5 @@ index f945e42..138b8c1 100644
 +    setProperty("_q_platform_ohos_floatWindow", false);
 +#endif
  #ifdef Q_OS_MACOS
-     snow_shot::platform::configureControlledWindowDragging(this);
+     snow_shot::platform::configureControlledWindowGeometry(this);
      // Qt's transient parent alone cannot keep equal-level Cocoa tools above
