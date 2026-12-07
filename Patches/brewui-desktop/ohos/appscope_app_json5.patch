@@ -1,0 +1,12 @@
+OHOS: rename the bundle to com.social4hyq.brewui
+
+--- a/AppScope/app.json5
++++ b/AppScope/app.json5
+@@ -1,6 +1,6 @@
+ {
+   "app": {
+-    "bundleName": "com.social4hyq.brewo",
++    "bundleName": "com.social4hyq.brewui",
+     "vendor": "social4hyq",
+     "versionCode": 1000000,
+     "versionName": "1.0.0",

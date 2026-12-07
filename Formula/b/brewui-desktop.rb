@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -12,9 +12,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "aec73d60b2e5ee494a59375c10c9e4573e951d2ea4d24a66de542c217a77e4a6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "678c181a248046e2dea507127b9bab57a68495a025e32e7914f2b4483706c619"
   end
 
   depends_on "node" => :build
@@ -157,7 +156,7 @@ class BrewuiDesktop < Formula
     assert_equal "social4hyq/core/brewui-desktop", descriptor["id"]
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.brewo", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.brewui", descriptor.dig("artifact", "bundle_id")
     assert_equal "basic", descriptor.dig("variants", "default")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
@@ -165,7 +164,7 @@ class BrewuiDesktop < Formula
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal ["ohos.permission.INTERNET"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
-    assert_equal "com.social4hyq.brewo", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.brewui", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
