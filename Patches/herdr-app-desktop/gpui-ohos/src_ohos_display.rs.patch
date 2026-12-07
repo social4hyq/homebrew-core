@@ -1,23 +1,23 @@
 diff --git a/src/ohos/display.rs b/src/ohos/display.rs
-index b74ee25..363efaa 100644
+index b74ee25..382cfc2 100644
 --- a/src/ohos/display.rs
 +++ b/src/ohos/display.rs
 @@ -6,9 +6,9 @@ use std::{
  use uuid::Uuid;
-
+ 
  use super::platform::system_state_plugin::{AvailableArea, DisplaySnapshot};
 -use openharmony_ability::{OpenHarmonyApp, display::DisplayInfo as NativeDisplayInfo};
 +use openharmony_ability::{display::DisplayInfo as NativeDisplayInfo, OpenHarmonyApp};
-
+ 
 -use crate::{Bounds, DisplayId, Pixels, PlatformDisplay, Result, point, px, size};
 +use crate::{point, px, size, Bounds, DisplayId, Pixels, PlatformDisplay, Result};
-
+ 
  #[derive(Clone)]
  pub(crate) struct OhosDisplay {
-@@ -135,21 +135,6 @@ impl PlatformDisplay for OhosDisplay {
+@@ -135,27 +135,18 @@ impl PlatformDisplay for OhosDisplay {
          }
      }
-
+ 
 -    fn refresh_interval(&self) -> Option<Duration> {
 -        let snapshot = match self.snapshot.lock() {
 -            Ok(snapshot) => snapshot,
@@ -36,3 +36,15 @@ index b74ee25..363efaa 100644
      fn visible_bounds(&self) -> Bounds<Pixels> {
          self.available_area
              .lock()
+             .unwrap()
+             .unwrap_or_else(|| self.bounds())
+     }
++
++    fn refresh_interval(&self) -> Option<Duration> {
++        // OpenHarmony reports the frame rate through the display manager, but
++        // the ability bindings have no query for it yet.
++        None
++    }
+ }
+ 
+ pub(crate) fn seed_native_displays(app: &OpenHarmonyApp) -> (OhosDisplay, Vec<OhosDisplay>) {
