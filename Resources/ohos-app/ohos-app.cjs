@@ -329,9 +329,8 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { on
   let verdict = covered();
   if (verdict && verdict.covers === true) return;
 
-  const formula = doc.id.split("/").pop();
   const projectDir = process.env.OHOS_APP_SIGN_PROJECT ||
-    path.join(process.env.HOME || "", "opencode", `${formula}-sign-project`);
+    path.join(process.env.HOME || "", "opencode", `${profileName}-sign-project`);
   if (onRefresh) onRefresh();
   const rr = spawnSync(hapBin, ["profile", "refresh", profileName, "--hap", assembledHap,
     "--bundle-id", bundleId, "--project", projectDir],
