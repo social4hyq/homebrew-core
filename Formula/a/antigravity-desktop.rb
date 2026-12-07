@@ -255,6 +255,10 @@ class AntigravityDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install antigravity-desktop --ensure-acl
+
+      While the legacy Antigravity bundle is still installed, the OAuth callback
+      may ask which app to open. Choose Hybrora A4; uninstall the legacy bundle
+      after migration to remove the chooser.
     EOS
   end
 
