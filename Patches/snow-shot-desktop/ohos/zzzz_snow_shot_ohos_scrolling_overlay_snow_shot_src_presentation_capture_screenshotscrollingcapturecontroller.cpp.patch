@@ -23,7 +23,7 @@ index 8de38bb..0a4df29 100644
 +            // Use the independent preview as the visible owner so the auto-scroll
 +            // button survives hiding the frozen overlay; stop() restores the overlay.
 +            auto* preview = static_cast<ScreenshotScrollingThumbnailWidget*>(
-+                anchorOverlay->scrollingThumbnailWindow());
++                thumbnailHost->scrollingThumbnailWindow());
 +            toolbar->presentForScrollingCapture(preview);
 +            if (preview != nullptr) {
 +                const QPointer<ScreenshotToolbarWindow> guardedToolbar = toolbar;
