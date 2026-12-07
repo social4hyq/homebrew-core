@@ -57,6 +57,11 @@ async function bundle(entryPoint, outfile) {
     '--legal-comments=eof',
     '--log-level=error',
     '--define:import.meta.url=__orcadModuleUrl',
+    // Shipped orcad builds answer import.meta.env.MODE with the build mode, like
+    // upstream's ORCAD_COMMONJS_MODULE_OPTIONS; CJS output has no import.meta, so
+    // leaving it undefined crashes the first module that reads the mode.
+    '--define:import.meta.env.MODE="production"',
+    '--log-override:empty-import-meta=error',
     '--define:process.env.NODE_ENV="production"',
     `--banner:js=${banner}`,
     `--alias:jsonc-parser=${jsoncParserEsm}`,
