@@ -1,11 +1,11 @@
 class ClaudeCodeDesktop < Formula
-  desc "Hybrora A1 compatibility shell for user-imported Claude Desktop"
+  desc "Hybrora for CC compatibility shell for user-imported Claude Desktop"
   homepage "https://code.claude.com/docs/en/desktop-linux"
   url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_18.35363.2_arm64.deb"
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 2
+  revision 3
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -109,7 +109,7 @@ class ClaudeCodeDesktop < Formula
 
     shell = buildpath/"libelectron/ohos_hap"
 
-    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.a1"'
+    inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.forcc"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -173,7 +173,7 @@ class ClaudeCodeDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora A1"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora for CC"
         end
       end
       rm file
@@ -243,7 +243,7 @@ class ClaudeCodeDesktop < Formula
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
     # The Electron entry points at the shell via package.json.
-    (app/"package.json").write JSON.generate("name" => "hybrora-a1-shell", "main" => "shell.cjs") + "\n"
+    (app/"package.json").write JSON.generate("name" => "hybrora-forcc-shell", "main" => "shell.cjs") + "\n"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -319,7 +319,7 @@ class ClaudeCodeDesktop < Formula
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "migration"       => {
         "mode"                 => "guided",
-        "legacy_bundle_ids"    => ["com.social4hyq.claudecode"],
+        "legacy_bundle_ids"    => ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1"],
         "preserve_legacy_data" => true,
         "reimport_vendor"      => true,
       },
@@ -356,13 +356,14 @@ class ClaudeCodeDesktop < Formula
     assert_equal "hybrora-a1", descriptor["signing_profile"]
     hap = libexec/"claude-code-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.hybrora.a1", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.forcc", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_equal "guided", descriptor.dig("migration", "mode")
-    assert_equal ["com.social4hyq.claudecode"], descriptor.dig("migration", "legacy_bundle_ids")
+    assert_equal ["com.social4hyq.claudecode", "com.social4hyq.hybrora.a1"],
+                 descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
@@ -381,7 +382,7 @@ class ClaudeCodeDesktop < Formula
     system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.hybrora.a1", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.hybrora.forcc", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -397,12 +398,12 @@ class ClaudeCodeDesktop < Formula
     assert_empty module_json.dig("module", "executableBinaryPaths") || []
 
     resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
-    assert_match "Hybrora A1", resource_strings
+    assert_match "Hybrora for CC", resource_strings
     refute_match "Claude Code", resource_strings
     refute_match "Claude PoC", resource_strings
     system "unzip", "-q", hap, "resources/resfile/resources/app/import.html"
     importer = (testpath/"resources/resfile/resources/app/import.html").read
-    assert_match "Hybrora A1", importer
+    assert_match "Hybrora for CC", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a1-icon.png"

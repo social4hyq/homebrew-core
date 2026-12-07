@@ -139,7 +139,7 @@ test('labels the main tray and routes its click to Claude activation once', () =
   artifactTray.setToolTip('Artifact');
   artifactTray.emit('click');
   mainTray.emit('click');
-  assert.equal(mainTray.tooltip, 'Hybrora A1');
+  assert.equal(mainTray.tooltip, 'Hybrora for CC');
   assert.equal(artifactTray.tooltip, 'Artifact');
   assert.deepEqual(activations, [false]);
 });
