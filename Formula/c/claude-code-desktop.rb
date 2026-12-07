@@ -342,6 +342,10 @@ class ClaudeCodeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install claude-code-desktop --ensure-acl
+
+      While the legacy Claude bundle is still installed, the OAuth callback may
+      ask which app to open. Choose Hybrora A1; uninstall the legacy bundle after
+      migration to remove the chooser.
     EOS
   end
 
