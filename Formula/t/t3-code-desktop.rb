@@ -5,6 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "3b78f8ec837a03802d86c1c38987a1b0d5e5f9c8c6ca88b6c159123b2cd82f6a"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -82,7 +83,7 @@ class T3CodeDesktop < Formula
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
-                                          '"bundleName": "com.social4hyq.t3codedesktop"'
+                                          '"bundleName": "com.social4hyq.t3code"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -213,7 +214,7 @@ class T3CodeDesktop < Formula
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.t3codedesktop", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.t3code", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal "electron", descriptor.dig("launch", "module")
