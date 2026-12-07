@@ -1,6 +1,6 @@
 {
   "name": "codex-desktop",
-  "productName": "Hybrora A2",
+  "productName": "Hybrora ChatGPT",
   "version": "26.1201.41126",
   "private": true,
   "main": "main.cjs",

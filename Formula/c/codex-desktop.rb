@@ -1,11 +1,11 @@
 class CodexDesktop < Formula
-  desc "Hybrora A2 compatibility shell for user-imported ChatGPT Desktop"
+  desc "Hybrora ChatGPT compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
   url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1201.41126_arm64.deb"
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
+  revision 3
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -290,14 +290,14 @@ class CodexDesktop < Formula
     system "unzip", "-q", hap, "resources/resfile/resources/app/*"
     app = testpath/"resources/resfile/resources/app"
     package = JSON.parse((app/"package.json").read)
-    assert_equal "Hybrora A2", package.fetch("productName")
+    assert_equal "Hybrora ChatGPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
     importer = (app/"index.html").read
-    assert_match "Hybrora A2", importer
+    assert_match "Hybrora ChatGPT", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
-    assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
+    assert_equal "f27475e1a40c92f1b94020124c611ac0a2c1f6447433c96ba920cb4cb5d91c27",
                  Digest::SHA256.file(app/"app-icon.png").hexdigest
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs", app/"window-tray.cjs"
 

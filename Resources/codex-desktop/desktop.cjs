@@ -142,7 +142,7 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
       if (!contents.getURL().startsWith('app://')) return;
       if (!trayWindow || trayWindow.isDestroyed()) {
         trayWindow = window;
-        require('./window-tray.cjs').attachWindowTray(window, 'Hybrora A2');
+        require('./window-tray.cjs').attachWindowTray(window, 'Hybrora ChatGPT');
       }
       onWindowReady();
     });
