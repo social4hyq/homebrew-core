@@ -1,8 +1,8 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.7.1_snow-shot.tar.gz"
-  sha256 "3e82679f151545b5275616ad36a1dca7acbe7e94a4354f8d1946f7a7a3f32bc0"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.7.9_snow-shot.tar.gz"
+  sha256 "cbc182206c30265f843d775ad5fb4883456830507f1526fd8bdcc17d6cdb2d54"
   license "GPL-3.0-or-later"
 
   livecheck do
@@ -87,10 +87,10 @@ class SnowShotDesktop < Formula
 
   resource "snow-shot-ocr-rs" do
     # Keep the crate in sync with the upstream git submodule pinned by this
-    # Snow Shot release (v1.6.9 -> b0d8bf3): v1.6.9's engine.rs calls
-    # OcrBuilder#detector_resize_policy, which only this snapshot provides.
-    url "https://github.com/mg-chao/simd-paddle-ocr-rs/archive/b0d8bf38c6e83e3bfe8b58a3dad6ac24a743df7f.tar.gz"
-    sha256 "8745a950231d3a166a8b70e73378a31d4c917c235dbc03d08dd6d22a27289010"
+    # Snow Shot release (v1.7.9 -> 3a9d921): snow-ocr-process builds the
+    # in-process engine against the builder API of this exact snapshot.
+    url "https://github.com/mg-chao/simd-paddle-ocr-rs/archive/3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3.tar.gz"
+    sha256 "0583ad90bc691d5a608cb81bae5d844ba171bf2bf67c6c3b1334176b604df7bc"
 
     patch do
       file "Patches/snow-shot-desktop/ocr/src_runtime.rs.patch"

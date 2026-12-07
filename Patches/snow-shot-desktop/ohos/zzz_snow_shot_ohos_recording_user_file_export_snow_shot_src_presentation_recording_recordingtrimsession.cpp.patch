@@ -1,25 +1,25 @@
 diff --git a/snow_shot/src/presentation/recording/recordingtrimsession.cpp b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
-index 942c491..f5d60ec 100644
+index 543a7b0..b31a8f8 100644
 --- a/snow_shot/src/presentation/recording/recordingtrimsession.cpp
 +++ b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
-@@ -318,7 +318,14 @@ void RecordingTrimSession::exportClip(bool save) {
+@@ -381,7 +381,14 @@
          return;
-     seek(static_cast<int>(m_first), false);
+     }
      if (save)
 +#ifdef Q_OS_HARMONY
 +        // The OHOS QFileDialog returns a document URI that QSaveFile cannot
 +        // write. The sandbox destination is chosen at publish time, after the
 +        // staging path exists, so the two names cannot collide.
-+        beginExport(ExportKind::Save, {});
++        beginExport(ExportKind::Save, edits, {});
 +#else
-         chooseSavePath();
+         chooseSavePath(edits);
 +#endif
      else
-         beginExport(ExportKind::Copy);
+         beginExport(ExportKind::Copy, edits);
  }
-@@ -346,10 +353,13 @@ void RecordingTrimSession::chooseSavePath() {
- 
- void RecordingTrimSession::beginExport(ExportKind kind, QString destination) {
+@@ -448,10 +455,13 @@
+ void RecordingTrimSession::beginExport(ExportKind kind, const Selection& selection,
+                                        QString destination) {
      if (kind == ExportKind::Save) {
 +#ifndef Q_OS_HARMONY
          if (destination.isEmpty())
@@ -33,13 +33,13 @@ index 942c491..f5d60ec 100644
              if (reportError)
                  reportError(trimText(QT_TRANSLATE_NOOP(
                      "RecordingTrimSession",
-@@ -443,6 +453,15 @@ void RecordingTrimSession::publish(const ExportFile& input) {
-         request.destination = nextOutput(m_outputPath, m_exportContext);
+@@ -545,6 +555,15 @@
+         request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
          retireOnCopy = std::move(m_cachedClip->file.temporaryDirectory);
      }
 +#ifdef Q_OS_HARMONY
 +    if (request.destination.isEmpty()) {
-+        request.destination = nextOutput(m_outputPath, m_exportContext);
++        request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
 +        if (request.destination.isEmpty()) {
 +            finishExport(false, QStringLiteral("No writable recording directory"));
 +            return;
@@ -49,7 +49,7 @@ index 942c491..f5d60ec 100644
      m_publication = std::make_shared<Publication>();
      m_publishFuture =
          std::async(std::launch::async,
-@@ -514,6 +533,9 @@ void RecordingTrimSession::finishExport(bool ok, const QString& error, bool canc
+@@ -616,6 +635,9 @@
                 : error,
             !ok && !canceled ? QtWarningMsg : QtInfoMsg);
      const auto kind = m_request->kind;

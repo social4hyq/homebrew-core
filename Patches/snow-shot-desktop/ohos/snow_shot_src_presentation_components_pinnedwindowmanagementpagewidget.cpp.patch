@@ -1,0 +1,17 @@
+OHOS: the SDK Clang 15 cannot capture a structured binding directly in a
+lambda; rebuildPage grid page provider uses an init-capture for first
+instead.
+
+diff --git a/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp b/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
+index 63e4e22..1e56c14 100644
+--- a/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
++++ b/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
+@@ -1179,7 +1179,7 @@
+     for (int index = first; index < last; ++index)
+         m_pageIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
+-        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&](int index) {
++        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&, first = first](int index) {
+             const auto& record = m_filteredRecords[first + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(

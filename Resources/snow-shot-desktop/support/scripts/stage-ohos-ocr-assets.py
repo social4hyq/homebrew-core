@@ -11,7 +11,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-RUNTIME_VERSION = "1.5.3"
+RUNTIME_VERSION = "1.5.5"
 RUNTIME_PROTOCOL = 8
 PLATFORM = "openharmony-arm64"
 RUNTIME_NAME = "libsnow_ocr_inprocess.so"
@@ -55,8 +55,8 @@ def verify_models(source_manifest: Path, model_root: Path):
     if version != RUNTIME_VERSION:
         raise ValueError(f"source OCR runtime version {version!r} differs from bundled version {RUNTIME_VERSION}")
     models = manifest.get("models")
-    if not isinstance(models, list) or len(models) != 3:
-        raise ValueError("source manifest must retain all three OCR model descriptors")
+    if not isinstance(models, list) or len(models) != 5:
+        raise ValueError("source manifest must retain all five OCR model descriptors")
     small_models = [item for item in models if item.get("type") == DEFAULT_MODEL]
     if len(small_models) != 1:
         raise ValueError("source manifest must contain exactly one default Small model")

@@ -10,9 +10,10 @@ diff --git a/snow_shot/src/storage/settingsadapters.cpp b/snow_shot/src/storage/
 index 3bfc866..c5aad62 100644
 --- a/snow_shot/src/storage/settingsadapters.cpp
 +++ b/snow_shot/src/storage/settingsadapters.cpp
-@@ -17,6 +17,7 @@
+@@ -17,7 +17,8 @@
  #include <QJsonObject>
  #include <QKeySequence>
+ #include <QSaveFile>
  #include <QSet>
 +#include <QStringView>
  
