@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 2
+  revision 3
 
   livecheck do
     url :homepage
@@ -301,7 +301,7 @@ class AntigravityDesktop < Formula
     assert_equal "antigravity-bootstrap.cjs", package["main"]
     icon = testpath/"hybrora-a4-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
+    assert_equal "57339aa5969458c8d238f91fc1f41402288def26f03d9e5975150ca1efe06d82",
                  Digest::SHA256.file(icon).hexdigest
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.hybrora.foragy", module_json.dig("app", "bundleName")
