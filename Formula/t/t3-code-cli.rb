@@ -1,8 +1,8 @@
 class T3CodeCli < Formula
   desc "CLI and local server for the T3 Code coding agent"
   homepage "https://github.com/pingdotgg/t3code"
-  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.13.tar.gz"
-  sha256 "4a4de056c9f9dd4424a5cf6e7914e62ae76c5dbfa0cbeef117f6ea5a185a0b95"
+  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.14.tar.gz"
+  sha256 "3b78f8ec837a03802d86c1c38987a1b0d5e5f9c8c6ca88b6c159123b2cd82f6a"
   license "MIT"
 
   livecheck do
@@ -22,6 +22,14 @@ class T3CodeCli < Formula
   resource "vite-plus-ohos" do
     url "https://registry.npmjs.org/@ohos-npm-ports/vite-plus/-/vite-plus-1.6.0-1.tgz"
     sha256 "12a059ca4a84ffe49cfc86f4ab7ad718cff6bf6e2e90a430377f807ca8b3de16"
+  end
+
+  # vite-plus-core bundles rolldown 1.2.19, while the workspace also installs
+  # rc.17/1.3.4 for other apps, so package resolution finds a mismatched OHOS
+  # binding. Stage the matching binding next to the loader.
+  resource "rolldown-ohos" do
+    url "https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.2.19.tgz"
+    sha256 "4d1579cfc81cdb8c0f652fdc1c5d7f98339ef5d1882c64a01d39d2ab5ace6ce7"
   end
 
   patch do
@@ -46,6 +54,14 @@ class T3CodeCli < Formula
       vite_plus = Pathname(Utils.safe_popen_read("node", "-p", "require.resolve('vite-plus/package.json')")).dirname
       resource("vite-plus-ohos").stage do
         cp "binding/vite-plus.openharmony-arm64.node", vite_plus/"binding/vite-plus.openharmony-arm64.node"
+      end
+
+      # The bundled rolldown loader tries this path before resolving the
+      # package from node_modules, which points at another rolldown version.
+      vite_core = Pathname(Utils.safe_popen_read("node", "-p", "require.resolve('vite/package.json')")).dirname
+      resource("rolldown-ohos").stage do
+        cp "rolldown-binding.openharmony-arm64.node",
+           vite_core/"dist/rolldown/shared/rolldown-binding.openharmony-arm64.node"
       end
     end
 
