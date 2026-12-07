@@ -19,9 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r13"
-    rebuild 4
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1dc724ae82c8c09a65912d1122b8a60ce5f783bf58658f60e200a2b28771e81c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "811ff1c059a80a91824b7be3ec615fbbc80da1030c64cf42f88b0dd89619b67e"
   end
 
   depends_on "gnu-tar" => :build
