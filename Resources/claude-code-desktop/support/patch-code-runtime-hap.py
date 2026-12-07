@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-APP_BUNDLE_ID = "com.social4hyq.hybrora.a1"
+APP_BUNDLE_ID = "com.social4hyq.hybrora.forcc"
 CLI_SHA256 = "7b6e484b1989a5a14a4b354709ccc8672518a3ec5b9ccd7981fc6254327fde67"
 APP = "resources/resfile/resources/app/"
 RUNTIME = "libs/arm64-v8a/"
