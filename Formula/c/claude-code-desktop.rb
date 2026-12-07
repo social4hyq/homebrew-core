@@ -1,11 +1,11 @@
 class ClaudeCodeDesktop < Formula
-  desc "Hybrora A1 compatibility shell for user-imported Claude Desktop"
+  desc "Hybrora Claude compatibility shell for user-imported Claude Desktop"
   homepage "https://code.claude.com/docs/en/desktop-linux"
   url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_18.35363.2_arm64.deb"
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 2
+  revision 3
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -173,7 +173,7 @@ class ClaudeCodeDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora A1"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora Claude"
         end
       end
       rm file
@@ -397,17 +397,17 @@ class ClaudeCodeDesktop < Formula
     assert_empty module_json.dig("module", "executableBinaryPaths") || []
 
     resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
-    assert_match "Hybrora A1", resource_strings
+    assert_match "Hybrora Claude", resource_strings
     refute_match "Claude Code", resource_strings
     refute_match "Claude PoC", resource_strings
     system "unzip", "-q", hap, "resources/resfile/resources/app/import.html"
     importer = (testpath/"resources/resfile/resources/app/import.html").read
-    assert_match "Hybrora A1", importer
+    assert_match "Hybrora Claude", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a1-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "31c7ab494c40466cbf1f288857039c8ce92c3e4ea5d450d5a7827f52c54dcdcd",
+    assert_equal "5aea890ecbedb977759946405f7b9c30a348df7075ef1f45b2888587069a21f1",
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")

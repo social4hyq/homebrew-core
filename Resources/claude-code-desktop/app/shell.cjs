@@ -64,7 +64,7 @@ if (imported && !fs.existsSync(pending)) {
 } else {
   app.whenReady().then(() => {
     const window = new BrowserWindow({
-      width: 640, height: 420, title: 'Hybrora A1',
+      width: 640, height: 420, title: 'Hybrora Claude',
       webPreferences: { preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true },
     });
     let importing = false;
