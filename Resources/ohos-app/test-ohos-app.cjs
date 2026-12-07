@@ -631,12 +631,11 @@ test("missing descriptor fails closed", () => {
 });
 
 // ---- --ensure-acl: refresh the signing profile against the assembled HAP ----
-function makeOverlayAclApp(formula) {
+function makeOverlayAclApp(formula, over = {}) {
   // makeApp already created a valid unsigned HAP (with module.json) at the
   // descriptor's artifact path; the overlay assembler rewrites permissions.
-  const doc = makeApp(formula, {
-    variants: { default: "acl", definitions: { basic: {}, acl: { module_overlay: "module-acl.json", sha256: "" } } },
-  });
+  const doc = makeApp(formula, over);
+  doc.doc.variants = { default: "acl", definitions: { basic: {}, acl: { module_overlay: "module-acl.json", sha256: "" } } };
   const overlay = {
     app: { bundleName: "com.example.app" },
     module: { name: "entry", requestPermissions: [
@@ -673,6 +672,19 @@ test("install --ensure-acl: no refresh when profile already covers ACLs", () => 
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.equal(fs.existsSync(refreshLog), false, "refresh must not be called when covered");
+});
+
+test("install --ensure-acl: signing profile selects its own project", () => {
+  makeOverlayAclApp("ensureacl4", { signing_profile: "hybrora-a1" });
+  const refreshLog = path.join(tmp, "acl-refresh4.log");
+  const refreshedMarker = path.join(tmp, "acl-refreshed4");
+  const res = run(["install", "ensureacl4", "--ensure-acl", "--method", "hdc"], {
+    ...env, FAKE_ACL_COVERS: "0", FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_ACL_REFRESHED: refreshedMarker,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const log = fs.readFileSync(refreshLog, "utf8");
+  assert.match(log, /hybrora-a1-sign-project/);
+  assert.doesNotMatch(log, /ensureacl4-sign-project/);
 });
 
 test("install without --ensure-acl never calls acl-covers or refresh", () => {
