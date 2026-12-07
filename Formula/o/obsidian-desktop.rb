@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 26
+  revision 27
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r25"
@@ -403,7 +403,7 @@ class ObsidianDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/obsidian-desktop",
-      "signing_profile" => "hybrora-a3",
+      "signing_profile" => "hybrora-forosd",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/obsidian-desktop-unsigned.hap",
@@ -448,7 +448,7 @@ class ObsidianDesktop < Formula
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/obsidian-desktop", descriptor["id"]
-    assert_equal "hybrora-a3", descriptor["signing_profile"]
+    assert_equal "hybrora-forosd", descriptor["signing_profile"]
     hap = libexec/"obsidian-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.forosd", descriptor.dig("artifact", "bundle_id")
