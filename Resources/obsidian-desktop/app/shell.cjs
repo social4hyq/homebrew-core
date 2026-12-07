@@ -26,7 +26,7 @@ if (raw.existsSync(archive) && !raw.existsSync(pending)) {
   require('./bootstrap.cjs');
 } else {
   app.whenReady().then(() => {
-    const window = new BrowserWindow({ width: 640, height: 360, title: 'Obsidian', webPreferences: {
+    const window = new BrowserWindow({ width: 640, height: 420, title: 'Hybrora A3', webPreferences: {
       preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true,
     } });
     let importing = false;

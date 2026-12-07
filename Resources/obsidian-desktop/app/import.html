@@ -2,17 +2,30 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
-<title>Obsidian</title>
+<title>Hybrora A3</title>
 <style>
-  body { margin: 36px; font: 16px system-ui; color: #29231e; background: #faf4eb; }
+  body { margin: 32px; font: 16px system-ui; color: #202a35; background: #f4f7fa; }
+  h1 { margin: 0 0 6px; font-size: 28px; }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  section { margin-top: 18px; padding: 16px; background: #fff; border: 1px solid #d8e1e8; border-radius: 12px; }
+  p { margin: 6px 0 12px; line-height: 1.55; }
   button { padding: 8px 12px; font: inherit; }
-  output { display: block; margin-top: 16px; overflow-wrap: anywhere; }
+  output { display: block; margin-top: 14px; overflow-wrap: anywhere; }
+  .note { color: #52606d; font-size: 14px; }
 </style>
-<h1>导入 Obsidian</h1>
-<p>选择官方 <code>.asar.gz</code> 安装包 <strong id="version"></strong>。导入完成后，重新打开应用即可进入 Obsidian。</p>
-<button id="choose">选择安装包</button>
-<button id="download">官方下载</button>
-<button id="retry" hidden>退出并重试</button>
-<output id="status" aria-live="polite"></output>
+<h1>Hybrora A3</h1>
+<p class="note">独立第三方兼容工具，不是 Obsidian 官方产品，未获得 Obsidian 赞助或背书。</p>
+<section>
+  <h2>导入桌面组件</h2>
+  <p>选择官方 <code>.asar.gz</code> 安装包 <strong id="version"></strong>。Hybrora A3 只在本机校验并适配，安装包不会由本工具重新分发。导入完成后，重新打开应用即可继续。</p>
+  <button id="choose">选择安装包</button>
+  <button id="download">官方下载</button>
+  <button id="retry" hidden>退出并重试</button>
+  <output id="status" aria-live="polite"></output>
+</section>
+<section>
+  <h2>从旧版迁移</h2>
+  <p>新版使用独立应用身份，不会自动读取、覆盖或删除旧版数据。请先确认需要保留的内容，再完成导入；确认新版可用后，由你自行卸载旧版。</p>
+</section>
 <script src="import-renderer.js"></script>
 </html>

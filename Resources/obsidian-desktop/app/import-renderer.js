@@ -20,7 +20,7 @@ choose.onclick = async () => {
   status.textContent = '正在选择、校验并导入安装包…';
   try {
     const { result, error } = await api.import();
-    status.textContent = error || (result ? '导入完成。请重新打开 Obsidian。' : '');
+    status.textContent = error || (result ? '导入完成。请重新打开 Hybrora A3。' : '');
   } finally {
     choose.disabled = false;
     retry.disabled = false;
