@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "T3Code",
-  "bundle_id": "com.social4hyq.t3codedesktop",
+  "bundle_id": "com.social4hyq.t3code",
   "base_hap": "libexec/t3-code-desktop-unsigned.hap",
   "module_overlay": {
     "formula": "t3-code-desktop",
