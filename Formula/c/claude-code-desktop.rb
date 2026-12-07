@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 4
+  revision 5
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "48cdc42fecaf946b1aeafef2fde705da86b33def6b41a9e7cc41b872b5c7b68d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "242dd1262785d4cc5f852230237943fb99e4acb939c1199205ebde6e07470e81"
   end
 
   depends_on "gnu-tar" => :build
@@ -304,7 +304,7 @@ class ClaudeCodeDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/claude-code-desktop",
-      "signing_profile" => "hybrora-a1",
+      "signing_profile" => "hybrora-forcc",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/claude-code-desktop-unsigned.hap",
@@ -353,7 +353,7 @@ class ClaudeCodeDesktop < Formula
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/claude-code-desktop", descriptor["id"]
-    assert_equal "hybrora-a1", descriptor["signing_profile"]
+    assert_equal "hybrora-forcc", descriptor["signing_profile"]
     hap = libexec/"claude-code-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.forcc", descriptor.dig("artifact", "bundle_id")
