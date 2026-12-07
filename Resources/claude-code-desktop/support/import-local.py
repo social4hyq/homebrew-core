@@ -3,10 +3,16 @@ import argparse
 import importlib.util
 import json
 import os
-import shutil
 import stat
+import sys
 import tempfile
+import time
 from pathlib import Path
+
+
+def progress(pct, stage):
+    sys.stdout.write(f'PROGRESS {pct if pct is not None else "-"} {stage}\n')
+    sys.stdout.flush()
 
 
 def prepare(source, output, pin):
@@ -20,9 +26,24 @@ def prepare(source, output, pin):
             info = os.fstat(original.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 ** 3:
                 raise ValueError('Expected a regular Debian package of at most 1 GiB')
-            shutil.copyfileobj(original, target)
+            total = info.st_size
+            copied = 0
+            last = 0.0
+            progress(0, '复制安装包')
+            while True:
+                chunk = original.read(1024 * 1024)
+                if not chunk:
+                    break
+                target.write(chunk)
+                copied += len(chunk)
+                now = time.monotonic()
+                if now - last >= 0.2:
+                    last = now
+                    progress(min(49, int(copied / total * 49)), '复制安装包')
+        progress(50, '校验并解包安装包')
         selected = payload.selected_payload(snapshot, work, (pin['version'], pin['sha256']))
         snapshot.unlink()
+        progress(80, '适配桌面组件')
         archive = selected['app.asar'][0]
         payload.read_app_package(archive, pin['version'])
         staged = work / 'payload'
@@ -35,6 +56,7 @@ def prepare(source, output, pin):
             else:
                 member.rename(destination)
             destination.chmod(0o700 if mode & 0o111 else 0o600)
+        progress(95, '写入组件')
         staged.rename(output)
 
 

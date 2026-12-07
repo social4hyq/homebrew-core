@@ -1,7 +1,6 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences } = require('electron');
-const { execFile } = require('node:child_process');
 
 // Apply the OHOS system HTTP proxy to this application via the ArkTS bridge.
 // connection.setAppHttpProxy() routes all WebEngine/socket traffic through the
@@ -26,7 +25,6 @@ function applySystemProxy() {
 const { randomUUID } = require('node:crypto');
 const fs = require('original-fs');
 const path = require('node:path');
-const { promisify } = require('node:util');
 const pin = require('./vendor.json');
 
 // The webapp picks its onboarding/auth flow from the browser UA. Without a
@@ -75,6 +73,13 @@ if (imported && !fs.existsSync(pending)) {
         catch (error) { return { error: error.message }; }
       });
     }
+    let lastProgress = 0;
+    function sendProgress(pct, stage) {
+      const now = Date.now();
+      if (pct !== null && pct < 100 && now - lastProgress < 200) return;
+      lastProgress = now;
+      if (!window.webContents.isDestroyed()) window.webContents.send('vendor-progress', { pct, stage });
+    }
     handle('vendor-status', () => ({
       version: pin.version, retry: imported && fs.existsSync(pending),
     }));
@@ -84,6 +89,11 @@ if (imported && !fs.existsSync(pending)) {
       fs.rmSync(pending, { force: true });
       setTimeout(() => app.exit(0), 300);
     });
+    handle('vendor-restart', () => {
+      if (importing) return;
+      app.relaunch();
+      app.exit(0);
+    });
     handle('vendor-import', async () => {
       if (importing) return;
       importing = true;
@@ -92,14 +102,33 @@ if (imported && !fs.existsSync(pending)) {
           properties: ['openFile'], filters: [{ name: 'Debian 安装包', extensions: ['deb'] }],
         });
         if (selection.canceled) return;
+        sendProgress(0, '准备导入');
         const host = require('./claude-host-config.json');
         fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const staged = fs.mkdtempSync(path.join(root, '.prepare-'));
         try {
           const output = path.join(staged, 'payload');
-          await promisify(execFile)(path.join(host.brewPrefix, 'opt/python@3.15/bin/python3.15'), [
-            '-B', path.join(__dirname, 'import-local.py'), selection.filePaths[0], output, path.join(__dirname, 'vendor.json'),
-          ], { env: { ...process.env, PATH: host.path, TMPDIR: staged } });
+          await new Promise((resolve, reject) => {
+            const child = require('node:child_process').spawn(
+              path.join(host.brewPrefix, 'opt/python@3.15/bin/python3.15'),
+              ['-B', path.join(__dirname, 'import-local.py'), selection.filePaths[0], output, path.join(__dirname, 'vendor.json')],
+              { env: { ...process.env, PATH: host.path, TMPDIR: staged } },
+            );
+            let stdout = '';
+            child.stdout.on('data', (chunk) => {
+              stdout += String(chunk);
+              let newline;
+              while ((newline = stdout.indexOf('\n')) >= 0) {
+                const line = stdout.slice(0, newline);
+                stdout = stdout.slice(newline + 1);
+                const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
+                if (match) sendProgress(match[1] === '-' ? null : Number(match[1]), match[2]);
+              }
+            });
+            child.stderr.on('data', () => {});
+            child.once('error', reject);
+            child.once('close', (code) => code === 0 ? resolve() : reject(new Error('导入失败，请确认选择的是官方 Claude Desktop ARM64 安装包。')));
+          });
           const generation = randomUUID();
           const installed = path.join(root, generation);
           const pointer = path.join(staged, 'active');
@@ -112,7 +141,7 @@ if (imported && !fs.existsSync(pending)) {
           }
           fs.rmSync(pending, { force: true });
           if (payload) fs.rmSync(payload, { recursive: true, force: true });
-          setTimeout(() => app.exit(0), 600);
+          sendProgress(100, '导入完成');
           return true;
         } finally {
           fs.rmSync(staged, { recursive: true, force: true });
