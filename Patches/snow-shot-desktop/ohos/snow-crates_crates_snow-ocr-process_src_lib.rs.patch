@@ -9,15 +9,14 @@ Drops only worker_event, a structured-log helper copied in from the
 out-of-process worker's acceleration.rs while adapting it to this in-process
 bridge: that file is not part of this bridge's module tree (it defines its
 own stub acceleration::Context instead), so worker_event has no caller here.
-Config and TextDetectionProcessing::recognition_width are NOT dropped even
-though lib.rs itself never constructs or calls them directly: engine.rs is
-pulled in via mod engine and still imports Config by name and calls
-recognition_width() inside make_engine_for_models, so both must keep
-compiling here, matching the upstream out-of-process worker's definitions.
+Config is NOT dropped even though lib.rs itself never constructs it:
+engine.rs is pulled in via mod engine and imports Config by name, so its
+definition must keep compiling here, matching the upstream out-of-process
+worker's Config.
 
 diff --git a/snow-crates/crates/snow-ocr-process/src/lib.rs b/snow-crates/crates/snow-ocr-process/src/lib.rs
 new file mode 100644
-index 0000000..0a15849
+index 0000000..c3f44a5
 --- /dev/null
 +++ b/snow-crates/crates/snow-ocr-process/src/lib.rs
 @@ -0,0 +1,350 @@
@@ -48,12 +47,10 @@ index 0000000..0a15849
 +#[derive(Clone, PartialEq, Eq)]
 +#[allow(dead_code)]
 +struct Config {
-+    detector_resize_policy: DetectorResizePolicy,
 +    text_detection_processing: TextDetectionProcessing,
 +    hardware_acceleration: bool,
 +    detector_model: PathBuf,
 +    recognizer_model: PathBuf,
-+    dictionary: PathBuf,
 +}
 +
 +#[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,9 +108,10 @@ index 0000000..0a15849
 +
 +/// Creates an OCR engine from already-installed local model files.
 +///
-+/// `resize_policy` is 0 for max/accuracy and 1 for min/speed. `processing` is
-+/// 0 for accuracy-first recognition and 1 for speed-first. Returns null on
-+/// failure and writes a caller-owned error string when `error_out` is non-null.
++/// `resize_policy` is the historical 0/1 resize field: both values are
++/// accepted and ignored, matching the upstream worker. `processing` is 0 for
++/// accuracy-first recognition and 1 for speed-first. Returns null on failure
++/// and writes a caller-owned error string when `error_out` is non-null.
 +///
 +/// # Safety
 +///
@@ -138,8 +136,10 @@ index 0000000..0a15849
 +        let detector = unsafe { path_from_c(detector, "detector")? };
 +        // SAFETY: each C string is validated and consumed synchronously.
 +        let recognizer = unsafe { path_from_c(recognizer, "recognizer")? };
++        // The protocol still carries the historical dictionary path; the
++        // recognizer model supplies the dictionary upstream now.
 +        // SAFETY: each C string is validated and consumed synchronously.
-+        let dictionary = unsafe { path_from_c(dictionary, "dictionary")? };
++        let _dictionary = unsafe { path_from_c(dictionary, "dictionary")? };
 +        let _policy = match resize_policy {
 +            0 => DetectorResizePolicy::Max,
 +            1 => DetectorResizePolicy::Min,
@@ -153,7 +153,6 @@ index 0000000..0a15849
 +        let engine = make_engine_for_models(
 +            Path::new(&detector),
 +            Path::new(&recognizer),
-+            Path::new(&dictionary),
 +            thread_budget.max(1) as usize,
 +            processing,
 +            None,
