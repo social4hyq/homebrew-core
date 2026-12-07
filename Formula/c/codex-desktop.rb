@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1201.41126"
   sha256 "d7bb5810b4f79c50b9cb6af1e7841ab6b202ea8593f80f02e103d68a86604c5b"
   license :cannot_represent # OpenAI service and software terms
-  revision 5
+  revision 6
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -213,14 +213,14 @@ class CodexDesktop < Formula
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/codex-desktop",
-      "signing_profile" => "hybrora-forgpt",
+      "signing_profile" => "hybrora-gpt",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/codex-desktop-unsigned.hap",
         "sha256"       => Digest::SHA256.file(hap).hexdigest,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
-        "bundle_id"    => "com.social4hyq.hybrora.forgpt",
+        "bundle_id"    => "com.social4hyq.hybrora.gpt",
         "version_name" => manifest.fetch("versionName"),
         "version_code" => manifest.fetch("versionCode"),
       },
@@ -228,7 +228,8 @@ class CodexDesktop < Formula
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "migration"       => {
         "mode"                 => "guided",
-        "legacy_bundle_ids"    => ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2"],
+        "legacy_bundle_ids"    => ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2",
+                                   "com.social4hyq.hybrora.forgpt"],
         "preserve_legacy_data" => true,
         "reimport_vendor"      => true,
       },
@@ -260,9 +261,9 @@ class CodexDesktop < Formula
     hap = libexec/"codex-desktop-unsigned.hap"
     assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
-    assert_equal "hybrora-forgpt", descriptor.fetch("signing_profile")
+    assert_equal "hybrora-gpt", descriptor.fetch("signing_profile")
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.hybrora.forgpt", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.hybrora.gpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     major, minor, build = version.to_s.split(".").map(&:to_i)
     code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000)
@@ -274,7 +275,8 @@ class CodexDesktop < Formula
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_equal "guided", descriptor.dig("migration", "mode")
-    assert_equal ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2"],
+    assert_equal ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2",
+                  "com.social4hyq.hybrora.forgpt"],
                  descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
