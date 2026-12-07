@@ -124,7 +124,7 @@ index 0000000..4bdedac
 +    crate::telemetry::start(crate::settings::telemetry_setting(&person));
 +    crate::bench::start();
 +    let application = Application::with_platform(gpui_ohos::current_platform(app, false))
-+        .with_assets(gpui_shell::AppAssets::new(crate::mods::app_dir()).following_links());
++        .with_assets(herdr_shell::AppAssets::new(crate::mods::app_dir()).following_links());
 +    let handle = application.run_embedded(move |cx| {
 +        // Mods load from the workspace, and the first window needs the core.
 +        match writing {

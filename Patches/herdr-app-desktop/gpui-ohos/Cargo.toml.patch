@@ -15,7 +15,7 @@ index b3e2bd2..c17410f 100644
 
  [dependencies.gpui]
 -version = "0.3.11"
-+version = "=0.3.8"
++version = "=0.3.14"
 +path = "../gpui-pre"
  default-features = false
  package = "gpui-pre"

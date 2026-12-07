@@ -1,6 +1,6 @@
 # Herdr desktop patches
 
-Base: [herdr-app 0.1.18](https://github.com/herdrdev/herdr-app/releases/tag/v0.1.18), the
+Base: [herdr-app 0.1.20](https://github.com/herdrdev/herdr-app/releases/tag/v0.1.20), the
 tarball pinned by `Formula/h/herdr-app-desktop.rb`.
 
 Each directory applies to a different source tree staged by the formula:
@@ -25,6 +25,6 @@ touch, and the `zz_` prefix keeps them after their prerequisites in filename ord
 The formula adds the generated `quickjs-jit/sys/src/bindings/aarch64-unknown-linux-ohos.rs`
 binding itself; it is not part of this series.
 
-The series targets the 0.1.18 interfaces. For an upstream update, replay it onto the next
+The series targets the 0.1.20 interfaces. For an upstream update, replay it onto the next
 tag and rebuild the HAP. Device acceptance covers startup, opening and closing tabs,
 window resize, system IME input, audio and the host CLI bridge.

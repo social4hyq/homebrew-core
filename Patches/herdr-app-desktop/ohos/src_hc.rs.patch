@@ -1,8 +1,8 @@
 diff --git a/src/hc.rs b/src/hc.rs
-index 41668be..109b6c6 100644
+index 6f55ef4..2a8ef1d 100644
 --- a/src/hc.rs
 +++ b/src/hc.rs
-@@ -270,7 +270,7 @@ pub struct Core {
+@@ -304,7 +304,7 @@ pub struct Core {
      writer: mpsc::Sender<Vec<u8>>,
      routes: Arc<Mutex<Routes>>,
      next_id: AtomicU64,
@@ -11,7 +11,7 @@ index 41668be..109b6c6 100644
      /// Closes when the connection to the core drops.
      lost: async_channel::Receiver<()>,
  }
-@@ -322,7 +322,16 @@ fn connect_error(stderr: &str) -> Option<ConnectError> {
+@@ -363,7 +363,16 @@ fn read_hello(stdin: &mut impl Write, stdout: &mut impl BufRead) -> Result<Value
  
  impl Core {
      /// Connects to the user's core (starting it if needed) and switches to framed mode.
@@ -25,10 +25,10 @@ index 41668be..109b6c6 100644
 +        if let Some(endpoint) = std::env::var_os("HERDR_CORE_TCP") {
 +            return Self::connect_bridge(&endpoint.to_string_lossy());
 +        }
-         let mut child = crate::spawn::command(crate::core_bin::path())
+         let mut child = crate::core_bin::command()
              .arg("connect")
              .stdin(Stdio::piped())
-@@ -363,6 +372,56 @@ impl Core {
+@@ -418,6 +427,56 @@ impl Core {
              bail!("core refused hello: {err}");
          }
  
@@ -85,7 +85,7 @@ index 41668be..109b6c6 100644
          let (writer, frames) = mpsc::channel::<Vec<u8>>();
          std::thread::Builder::new().name("hc-writer".into()).spawn(move || {
              while let Ok(frame) = frames.recv() {
-@@ -555,8 +614,10 @@ impl Core {
+@@ -611,8 +670,10 @@ impl Core {
  impl Drop for Core {
      fn drop(&mut self) {
          if let Ok(mut child) = self.child.lock() {
@@ -98,7 +98,7 @@ index 41668be..109b6c6 100644
          }
      }
  }
-@@ -575,7 +636,7 @@ pub fn offline() -> Arc<Core> {
+@@ -631,7 +692,7 @@ pub fn offline() -> Arc<Core> {
          writer,
          routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
          next_id: AtomicU64::new(1),
@@ -107,7 +107,16 @@ index 41668be..109b6c6 100644
          lost,
      })
  }
-@@ -716,7 +777,7 @@ mod tests {
+@@ -785,7 +846,7 @@ mod tests {
+             writer,
+             routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
+             next_id: AtomicU64::new(1),
+-            child: Mutex::new(child),
++            child: Mutex::new(Some(child)),
+             lost,
+         };
+         let start = std::time::Instant::now();
+@@ -801,7 +862,7 @@ mod tests {
          let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
          let core = Core {
              hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),
@@ -116,7 +125,7 @@ index 41668be..109b6c6 100644
          };
          let routes = core.routes.clone();
          let display = json!({"fg": "#25272c", "bg": "#ffffff", "cursor": "#25272c", "cell": [9, 18]});
-@@ -741,7 +802,7 @@ mod tests {
+@@ -826,7 +887,7 @@ mod tests {
          let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
          let core = Core {
              hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),

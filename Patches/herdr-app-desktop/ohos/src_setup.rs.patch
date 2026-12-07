@@ -1,21 +1,15 @@
 diff --git a/src/setup.rs b/src/setup.rs
-index 1ae9ed5..b877c97 100644
+index 8219fbf..fdca610 100644
 --- a/src/setup.rs
 +++ b/src/setup.rs
-@@ -104,7 +104,15 @@ impl Setup {
-                 }
-             },
-             Err(e) => {
--                self.need = Need::connection(e);
-+                // On OHOS a failed connection is the bridge being down: never offer to install a core.
-+                #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+                {
-+                    self.need = Need::Connect(crate::ohos_exec::unreachable_message(&e));
-+                }
-+                #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
-+                {
-+                    self.need = Need::connection(e);
-+                }
-                 self.state = State::Ready;
-             }
-         }
+@@ -225,6 +225,10 @@ fn connect(bin: Option<PathBuf>) -> Result<Arc<Core>, Need> {
+             .map_err(Need::Connect)?.ok_or(Need::Install)?;
+         crate::core_bin::use_core(bin);
+     }
++    // On OHOS a failed connection is the bridge being down: never offer to install a core.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    let core = Core::connect().map_err(|e| Need::Connect(crate::ohos_exec::unreachable_message(&e)))?;
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
+     let core = Core::connect().map_err(Need::connection)?;
+     crate::hc::check(&core.hello).map_err(Need::Fix)?;
+     Ok(core)

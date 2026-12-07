@@ -1,7 +1,7 @@
-diff --git a/vendor/gpui-kit/crates/shell/src/host.rs b/vendor/gpui-kit/crates/shell/src/host.rs
+diff --git a/crates/herdr-shell/src/host.rs b/crates/herdr-shell/src/host.rs
 index bd780f6..496f4b7 100644
---- a/vendor/gpui-kit/crates/shell/src/host.rs
-+++ b/vendor/gpui-kit/crates/shell/src/host.rs
+--- a/crates/herdr-shell/src/host.rs
++++ b/crates/herdr-shell/src/host.rs
 @@ -39,6 +39,7 @@ const ENTRY: &str = "main.js";
  const EXIT_USAGE: i32 = 2;
  

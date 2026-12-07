@@ -1,8 +1,8 @@
 diff --git a/src/mods.rs b/src/mods.rs
-index 03a518c..a35ae53 100644
+index fcbe5c5..ed475df 100644
 --- a/src/mods.rs
 +++ b/src/mods.rs
-@@ -845,6 +845,13 @@ fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
+@@ -1098,6 +1098,13 @@ fn exec_output(bytes: &[u8], wsl_list: bool) -> String {
  }
  
  pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, limit: Duration) -> Result<(i32, String, String), String> {
@@ -14,5 +14,5 @@ index 03a518c..a35ae53 100644
 +            .map(|(code, out, err)| (code, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()));
 +    }
      use std::io::Read;
+     let wsl_host = cfg!(windows) && (command.eq_ignore_ascii_case("wsl.exe") || command.eq_ignore_ascii_case("wsl"));
      // The core may have no `hc` link beside it (a Windows zip has only herdr-core.exe).
-     let program = if command == "hc" { crate::core_bin::path() } else { PathBuf::from(command) };
