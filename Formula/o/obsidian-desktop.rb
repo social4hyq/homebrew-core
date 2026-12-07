@@ -437,6 +437,10 @@ class ObsidianDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install obsidian-desktop --ensure-acl
+
+      While the legacy Obsidian bundle is still installed, an `obsidian://`
+      callback may ask which app to open. Choose Hybrora A3; uninstall the legacy
+      bundle after migration to remove the chooser.
     EOS
   end
 
