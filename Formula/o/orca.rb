@@ -11,8 +11,8 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.293-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "da3839ed01e231b0a5f5b97b7a89c1e553504179a318b33572f78990481b82ce"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.294-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bb8ad82fb9538d8de143f38aca1a9f1e7e17495ec4f0d47d3e654c25a65af24f"
   end
 
   depends_on "bun" => :build
