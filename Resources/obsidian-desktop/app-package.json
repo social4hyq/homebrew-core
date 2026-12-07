@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "id": "Hybrora A3",
-  "bundle_id": "com.social4hyq.hybrora.a3",
+  "id": "Hybrora for OSD",
+  "bundle_id": "com.social4hyq.hybrora.forosd",
   "base_hap": "libexec/obsidian-desktop-unsigned.hap",
   "module_overlay": {
     "formula": "obsidian-desktop",

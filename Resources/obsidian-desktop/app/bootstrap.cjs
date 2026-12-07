@@ -386,6 +386,6 @@ try {
 } catch (error) {
   log('BOOT FAILED: ' + (error && error.stack ? error.stack : String(error)));
   app.whenReady().then(() => {
-    dialog.showErrorBox('Hybrora A3 failed to start', String(error && error.stack ? error.stack : error));
+    dialog.showErrorBox('Hybrora for OSD failed to start', String(error && error.stack ? error.stack : error));
   });
 }

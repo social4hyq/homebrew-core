@@ -1,6 +1,6 @@
 {
   "name": "obsidian-desktop",
-  "productName": "Hybrora A3",
+  "productName": "Hybrora for OSD",
   "version": "1.15.1",
   "private": true,
   "main": "shell.cjs"
