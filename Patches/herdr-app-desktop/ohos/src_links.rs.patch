@@ -1,8 +1,8 @@
 diff --git a/src/links.rs b/src/links.rs
-index 65999da..36291e8 100644
+index a8bfd68..5203a3f 100644
 --- a/src/links.rs
 +++ b/src/links.rs
-@@ -182,7 +182,38 @@ fn open_system(arg: &std::ffi::OsStr) {
+@@ -500,7 +500,38 @@ fn open_system(arg: &std::ffi::OsStr) {
      });
  }
  
@@ -42,7 +42,7 @@ index 65999da..36291e8 100644
  fn open_system(arg: &std::ffi::OsStr) {
      let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
      let spawned = std::process::Command::new(opener)
-@@ -202,6 +233,25 @@ fn open_system(arg: &std::ffi::OsStr) {
+@@ -520,6 +551,25 @@ fn open_system(arg: &std::ffi::OsStr) {
  mod tests {
      use super::*;
  
@@ -65,6 +65,6 @@ index 65999da..36291e8 100644
 +        }
 +    }
 +
-     fn first(text: &str) -> Option<&str> {
-         PATTERN.find(text).unwrap().map(|m| m.as_str())
-     }
+     #[test]
+     fn guest_file_urls_convert_decoded_paths_before_opening() {
+         let file = std::env::temp_dir().join(format!("herdr-guest-url-{}", std::process::id()));

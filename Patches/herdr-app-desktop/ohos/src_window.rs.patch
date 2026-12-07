@@ -1,10 +1,10 @@
 OHOS: confirm closing, clipboard permission toast with Settings action
 
 diff --git a/src/window.rs b/src/window.rs
-index c7e896b..d22e0d5 100644
+index 6ee39e0..05608e7 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -621,6 +621,13 @@
+@@ -708,6 +708,13 @@ impl AppWindow {
                  cx.hide();
                  return false;
              }
@@ -18,7 +18,7 @@ index c7e896b..d22e0d5 100644
              let _ = closing.update(cx, |this, cx| {
                  this.drain_documents(window, cx);
                  this.close_mods_now(std::time::Instant::now() + Duration::from_millis(250), window, cx);
-@@ -1587,7 +1594,14 @@
+@@ -1794,7 +1801,14 @@ impl AppWindow {
                  TerminalEvent::ContextMenu(at) => {
                      this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
                  }
@@ -34,7 +34,7 @@ index c7e896b..d22e0d5 100644
              });
              let focus = view.read(cx).focus_handle().clone();
              if let Some(previous) = self.terms.insert(id, Term { view, address, focus, _sub: sub }) {
-@@ -3692,6 +3706,18 @@
+@@ -3965,6 +3979,18 @@ impl AppWindow {
                  self.open_overlay(mods::new_overlay_id(), spec, window, cx);
                  return;
              }
@@ -53,7 +53,7 @@ index c7e896b..d22e0d5 100644
              "app.settings" => {
                  // Once: a second press doesn't stack another; asking for a section opens it there.
                  let section = Self::owned(a, "section");
-@@ -3746,7 +3772,13 @@
+@@ -4019,7 +4045,13 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -65,11 +65,11 @@ index c7e896b..d22e0d5 100644
 +                }
 +                cx.quit()
 +            }
-             "app.update" => {
-                 match crate::update::apply() {
-                     Ok(true) => {}
-@@ -3760,7 +3792,13 @@
-                 crate::update::relaunch();
+             "app.update" | "app.restart" => {
+                 let updating = name == "app.update";
+                 if updating {
+@@ -4038,7 +4070,13 @@ impl AppWindow {
+                 }
                  cx.quit();
              }
 -            "window.close" | "window.minimize" | "window.maximize" => return self.window_command(name, window, cx),
@@ -83,7 +83,7 @@ index c7e896b..d22e0d5 100644
              // Hiding apps is macOS's (bound natively there).
              "app.hide" | "app.hide_others" | "app.show_all" => return,
              other => {
-@@ -3909,6 +3947,24 @@
+@@ -4187,6 +4225,24 @@ impl AppWindow {
  
      // ---- overlays ----------------------------------------------------------
  
@@ -108,7 +108,7 @@ index c7e896b..d22e0d5 100644
      fn confirm(&mut self, title: &str, detail: &str, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
          let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 380,
              "props": { "title": title, "detail": detail, "command": { "name": command, "args": args } } });
-@@ -5232,6 +5288,11 @@
+@@ -5756,6 +5812,11 @@ fn busy(rec: &Value) -> bool {
      rec["status"] == "working" || !(program("shell") || program("agent"))
  }
  
@@ -120,10 +120,11 @@ index c7e896b..d22e0d5 100644
  /// Whether to ask a terminal's folder for its repo and branch again: only when
  /// the answer could have changed. It moved, a command or an agent's turn just
  /// ended there (a checkout, a commit), or a repo's fallback is due.
-@@ -7956,6 +8017,20 @@
+@@ -9933,6 +9994,20 @@ export default class Probe extends View { render() { return div().child("probe")
+         assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
      }
  
-     #[test]
++    #[test]
 +    fn quit_confirmation_counts_agents_and_foreground_programs() {
 +        let rec = |status: &str, shell: bool, agent: bool| {
 +            serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } })
@@ -137,7 +138,6 @@ index c7e896b..d22e0d5 100644
 +        assert_eq!(super::active_terminal_count(&live), 2);
 +    }
 +
-+    #[test]
+     #[test]
      fn shipped_layouts_parse_and_show_what_they_promise() {
          let main = super::default_layout("main");
-         assert!(main.find("main").is_some() && main.find("sidebar").is_some());

@@ -1,0 +1,28 @@
+diff --git a/crates/herdr-shell/Cargo.toml b/crates/herdr-shell/Cargo.toml
+index f13d095..e9f590d 100644
+--- a/crates/herdr-shell/Cargo.toml
++++ b/crates/herdr-shell/Cargo.toml
+@@ -28,7 +28,6 @@ quickjs = [
+ 
+ [dependencies]
+ gpui = { package = "gpui-pre", version = "=0.3.14" }
+-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+ gpui-base = { path = "../../vendor/gpui-kit/crates/base", version = "0.11.0", features = ["inspector"] }
+ gpui-fps = { path = "../../vendor/gpui-kit/crates/fps", version = "0.11.0" }
+ 
+@@ -38,7 +37,7 @@ rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github
+     "loader",
+     "jit-abi",
+ ], optional = true }
+-rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"], optional = true }
++rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", optional = true }
+ # The stdlib facade pins LLRT modules and shares our VM through rquickjs-compat.
+ quickjs-jit-stdlib = { version = "0.12.7", git = "https://github.com/longbridge/quickjs-jit", rev = "605da483611a3548edb8c33fdff602e3f5f42076", optional = true }
+ # The date type `gpui_base::Date` is built from, for the calendar binding. Same
+@@ -122,3 +121,6 @@ type_complexity = "allow"
+ # Temporarily allow this until we can migrate to the new APIs.
+ # https://github.com/longbridge/gpui-kit/pull/2149
+ useless_conversion = "allow"
++
++[target.'cfg(not(all(target_os = "linux", target_env = "ohos")))'.dependencies]
++gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }

@@ -2,18 +2,18 @@ OHOS: add confirmed arguments to the quit commands and an OS permissions shortcu
 
 --- a/src/commands.rs
 +++ b/src/commands.rs
-@@ -93,6 +93,7 @@ pub const COMMANDS: &[Command] = &[
+@@ -97,6 +97,7 @@ pub const COMMANDS: &[Command] = &[
      cmd("app.feedback", &[opt("message"), opt("from")], "Draft feedback for the person to review and send (from: person or agent)."),
      cmd("app.palette", &[], "Toggle the command palette: every command by name, with its key; calling again closes it."),
-     cmd("app.settings", &[opt("section")], "Open the settings (section: look, alerts, updates)."),
+     cmd("app.settings", &[opt("section")], "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only)."),
 +    cmd("app.open_permissions", &[], "Open the OS app-info settings for Herdr (OHOS)."),
      cmd("app.check_updates", &[], "Look for a newer Herdr and herdr-core now."),
      cmd("app.update_core", &[], "Update herdr-core to its latest release of this generation; terminals keep running."),
      cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
-@@ -101,11 +102,11 @@ pub const COMMANDS: &[Command] = &[
-     cmd("app.zoom_out", &[], "Make everything smaller."),
+@@ -106,11 +107,11 @@ pub const COMMANDS: &[Command] = &[
      cmd("app.zoom_reset", &[], "Back to normal size."),
      cmd("app.update", &[], "Restart into the update Herdr downloaded (your terminals keep running)."),
+     cmd("app.restart", &[], "Restart Herdr without requiring a downloaded update (your terminals keep running)."),
 -    cmd("app.quit", &[], "Quit (macOS)."),
 +    cmd("app.quit", &[opt("confirmed")], "Quit (macOS); OHOS asks while agents or foreground programs are busy unless confirmed."),
      cmd("app.hide", &[], "Hide the app (macOS)."),
@@ -24,7 +24,7 @@ OHOS: add confirmed arguments to the quit commands and an OS permissions shortcu
      cmd("window.minimize", &[], "Minimize the window."),
      cmd("window.maximize", &[], "Maximize the window, or back."),
  ];
-@@ -215,6 +216,15 @@ mod tests {
+@@ -220,6 +221,15 @@ mod tests {
          }
      }
  

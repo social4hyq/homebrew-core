@@ -1,10 +1,10 @@
 OHOS: IME cursor, clipboard OSC52 read + guidance, Ctrl+V system paste
 
 diff --git a/src/terminal.rs b/src/terminal.rs
-index d480e5d..768562c 100644
+index 0bcc60e..7872ad4 100644
 --- a/src/terminal.rs
 +++ b/src/terminal.rs
-@@ -77,8 +77,9 @@ pub enum TerminalEvent {
+@@ -111,8 +111,9 @@ pub enum TerminalEvent {
      Ended,
      /// Right-click where the program doesn't take the mouse: the pane menu.
      ContextMenu(Point<Pixels>),
@@ -16,7 +16,7 @@ index d480e5d..768562c 100644
  }
  
  /// Rows of scrollback history as Ghostty's scrollbar reports them. `from_bottom`
-@@ -136,6 +137,10 @@ struct Grid {
+@@ -178,6 +179,10 @@ struct Grid {
      /// The cursor's cell in window coordinates, from the last paint: where the
      /// input method puts its candidate window.
      cursor_at: Option<Bounds<Pixels>>,
@@ -27,7 +27,7 @@ index d480e5d..768562c 100644
      /// The scroll thumb's grabbable lane from the last paint, in window
      /// coordinates (wider than the few px drawn).
      thumb: Option<Bounds<Pixels>>,
-@@ -329,6 +334,7 @@ impl TerminalView {
+@@ -405,6 +410,7 @@ impl TerminalView {
                  link_spans: Vec::new(),
                  marked: None,
                  cursor_at: None,
@@ -35,7 +35,7 @@ index d480e5d..768562c 100644
                  thumb: None,
                  track: None,
                  painted: Vec::new(),
-@@ -753,7 +759,7 @@ impl TerminalView {
+@@ -902,7 +908,7 @@ impl TerminalView {
                      this.paste_paths(there);
                  }
                  if let Some((title, body)) = refusal_notice(&refused) {
@@ -44,7 +44,7 @@ index d480e5d..768562c 100644
                  }
              });
          })
-@@ -763,14 +769,52 @@ impl TerminalView {
+@@ -912,14 +918,52 @@ impl TerminalView {
      /// Text as a paste; copied files (Finder, a clipboard manager's image) as
      /// if dropped; an image alone (a screenshot) as Ctrl+V pastes it.
      pub fn paste(&mut self, cx: &mut Context<Self>) {
@@ -101,10 +101,10 @@ index d480e5d..768562c 100644
          }
      }
  
-@@ -2307,6 +2351,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
+@@ -3066,6 +3110,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
      {
          let mut g = grid.borrow_mut();
-         g.cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(x as usize, y as usize), cell));
+         g.cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(visual_column(x, y), y as usize), cell));
 +        // Tell the input method when the cursor moves (or focus returns), so its
 +        // candidate window follows the cursor. Only on change: it costs a frame.
 +        let report = if focused { g.cursor_at } else { None };
