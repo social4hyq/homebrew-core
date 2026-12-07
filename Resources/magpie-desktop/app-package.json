@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "Magpie",
-  "bundle_id": "com.social4hyq.magpiedesktop",
+  "bundle_id": "com.social4hyq.magpie",
   "base_hap": "libexec/magpie-desktop-unsigned.hap",
   "module_overlay": {
     "formula": "magpie-desktop",

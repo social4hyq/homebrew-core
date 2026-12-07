@@ -6,6 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -13,8 +14,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5860-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bbbc96aaf7b954d5f16b389809ebeade331cfcbc08910b30dbd3501afd6e05f9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.5860-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e67bf5b5882a279696ac12c8b131a7434c54a18ade0c5017864600bb80cbee7"
   end
 
   depends_on "gnu-tar" => :build
@@ -77,7 +78,7 @@ class MagpieDesktop < Formula
     icon = buildpath/"internal/gui/icon-256.png"
     cp icon, app/"tray-icon.png"
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
-                                           '"bundleName": "com.social4hyq.magpiedesktop"'
+                                           '"bundleName": "com.social4hyq.magpie"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     # The Electron template version is not useful on a device: write the
     # upstream tag version and a monotonic versionCode into the HAP.
@@ -242,7 +243,7 @@ class MagpieDesktop < Formula
     assert_equal "social4hyq/core/magpie-desktop", descriptor["id"]
     hap = libexec/"magpie-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.magpiedesktop", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.magpie", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
@@ -257,7 +258,7 @@ class MagpieDesktop < Formula
     assert_equal version.to_s, package.fetch("version")
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.magpiedesktop", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.magpie", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
