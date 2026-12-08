@@ -13,8 +13,11 @@ const GOOGLE_AUTH_PATHS = ['/o/oauth2/v2/auth', '/gsi/'];
 
 let pendingPopups = 0;
 let pendingAuthUrls = new Set();
+let pendingOpenerIds = [];
 let popupIds = new Set();
 let sessionPatched = false;
+let electronWebContents = null;
+let cleanupDelayMs = 4000;
 
 function parseUrl(raw) {
   try {
@@ -62,6 +65,7 @@ function wrapOpenHandler(contents, handler) {
     if (!/^https:\/\/(?:claude\.ai|claude\.com)(?:\/|$)/.test(opener)) return handler(details);
     pendingPopups += 1;
     pendingAuthUrls.add(details.url);
+    if (typeof contents.id === 'number') pendingOpenerIds.push(contents.id);
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
@@ -136,6 +140,7 @@ function patchSessionRequests(session) {
 
 function markPopup(win) {
   if (!win || !win.webContents || win.__hybroraGooglePopup) return;
+  const openerId = pendingOpenerIds.shift();
   win.__hybroraGooglePopup = true;
   const id = win.webContents.id;
   popupIds.add(id);
@@ -171,10 +176,27 @@ function markPopup(win) {
 
   win.once('closed', () => {
     popupIds.delete(id);
+    void cleanupStaleLogin(openerId);
   });
 }
 
+async function cleanupStaleLogin(openerId) {
+  if (openerId === undefined) return;
+  await new Promise(resolve => setTimeout(resolve, cleanupDelayMs));
+  const opener = electronWebContents && typeof electronWebContents.fromId === 'function'
+    ? electronWebContents.fromId(openerId)
+    : null;
+  if (!opener || opener.isDestroyed()) return;
+  if (!/^https:\/\/claude\.ai\/login(?:\?|$)/.test(opener.getURL())) return;
+  try {
+    const cookies = await opener.session.cookies.get({ url: 'https://claude.ai', name: 'sessionKeyLC' });
+    if (Array.isArray(cookies) && cookies.length > 0) return;
+    await opener.executeJavaScript('(() => { try { sessionStorage.clear(); } catch {} })()');
+  } catch {}
+}
+
 function installBeforeVendorLoad({ app, session, webContents }) {
+  electronWebContents = webContents || null;
   if (app && typeof app.on === 'function') {
     app.on('web-contents-created', (_event, contents) => {
       patchWindowOpenPrototype(Object.getPrototypeOf(contents));
@@ -216,8 +238,10 @@ function installAfterVendorLoad({ app, webContents }) {
 function __resetForTests() {
   pendingPopups = 0;
   pendingAuthUrls = new Set();
+  pendingOpenerIds = [];
   popupIds = new Set();
   sessionPatched = false;
+  cleanupDelayMs = 4000;
 }
 
 module.exports = {
@@ -229,5 +253,7 @@ module.exports = {
   allowedPopupRequest,
   isGoogleAuthUrl,
   isAllowedPopupUrl,
+  cleanupStaleLogin,
   __resetForTests,
+  __setCleanupDelayForTests: ms => { cleanupDelayMs = ms; },
 };

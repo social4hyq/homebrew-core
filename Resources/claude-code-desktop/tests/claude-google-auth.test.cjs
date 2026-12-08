@@ -255,3 +255,38 @@ test('patches the window-open handler when the main webContents is created later
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   assert.equal(wc.handler({ url: AUTH_URL }).action, 'allow');
 });
+
+test('clears stale login state after the popup closes without a session', async () => {
+  google.__resetForTests();
+  google.__setCleanupDelayForTests(0);
+  const cleared = [];
+  const opener = {
+    isDestroyed: () => false,
+    getURL: () => 'https://claude.ai/login?from=logout',
+    session: { cookies: { get: async () => [] } },
+    executeJavaScript: async code => { cleared.push(code); },
+  };
+  const webContents = {
+    getAllWebContents: () => [],
+    fromId: id => (id === 7 ? opener : null),
+  };
+  google.installBeforeVendorLoad({
+    app: { on() {}, whenReady: () => Promise.resolve() },
+    session: { defaultSession: {} },
+    webContents,
+  });
+  await google.cleanupStaleLogin(7);
+  assert.equal(cleared.length, 1);
+  assert.match(cleared[0], /sessionStorage\.clear/);
+
+  cleared.length = 0;
+  opener.session.cookies.get = async () => [{ name: 'sessionKeyLC' }];
+  await google.cleanupStaleLogin(7);
+  assert.equal(cleared.length, 0);
+
+  cleared.length = 0;
+  opener.session.cookies.get = async () => [];
+  opener.getURL = () => 'https://claude.ai/new';
+  await google.cleanupStaleLogin(7);
+  assert.equal(cleared.length, 0);
+});
