@@ -3,8 +3,10 @@
 Base: [brewo-app 0.3.9](https://github.com/social4hyq/brewo-app/releases/tag/v0.3.9),
 the tarball pinned by `Formula/b/brewui-desktop.rb`.
 
-The series replaces the Harbor HAP IPC client with the terminal-owned Brewo host
-and `brew-services`. Apply the patches to a clean checkout in filename order:
+The series rebrands the displayed app as BrewUI, then replaces the Harbor HAP
+IPC client with the terminal-owned Brewo host and `brew-services`. The upstream
+`brewo-app` project, `brewo-host` bridge and `brewo-host-py` internals keep their
+names. Apply the patches to a clean checkout in filename order:
 
 ```sh
 for patch_file in /path/to/homebrew-core/Patches/brewui-desktop/ohos/*.patch; do
@@ -16,5 +18,6 @@ Each patch changes one file; the name is the target path with `/` replaced by `_
 `entry_src_main_ets_data_HarborIpc.ets.patch` deletes the old IPC client.
 
 For an upstream update, replay the series onto the next tag and rebuild the HAP.
-Device acceptance covers the Services page listing and starting/stopping a
-service, plus the terminal-owned host pairing flow.
+Device acceptance covers the BrewUI launcher label and window title, the
+Services page listing and starting/stopping a service, plus the terminal-owned
+host pairing flow.

@@ -1,10 +1,10 @@
 class BrewuiDesktop < Formula
-  desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
+  desc "BrewUI Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -169,5 +169,9 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+
+    resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
+    assert_match "BrewUI", resource_strings
+    refute_match "Brewo", resource_strings
   end
 end

@@ -1,4 +1,4 @@
-OHOS: query brew-services through the Brewo host
+OHOS: query brew-services through the Brewo host and use BrewUI branding
 
 --- a/entry/src/main/ets/data/BrewHost.ets
 +++ b/entry/src/main/ets/data/BrewHost.ets
@@ -8,7 +8,7 @@ OHOS: query brew-services through the Brewo host
  const BASE_URL = 'http://127.0.0.1:19877';
 -const UNAVAILABLE = '无法连接 Brewo 执行端。请确认 Harbor 及其 brewo-app 服务已启动，然后刷新。';
 -let tokenPath = '';
-+const UNAVAILABLE = '无法连接 Brewo 执行端。请在终端运行 brewo-host-up，然后刷新。';
++const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brewo-host-up，然后刷新。';
 +let tokenPaths: string[] = [];
 
 -export function configureBrewHost(filesDir: string): void {
@@ -24,7 +24,7 @@ OHOS: query brew-services through the Brewo host
 +      if (/^[0-9a-f]{64}$/.test(token)) return token;
 +    } catch (error) { /* Try the legacy pairing file. */ }
 +  }
-+  throw new Error('Brewo 尚未与本机宿主配对。');
++  throw new Error('BrewUI 尚未与本机宿主配对。');
 +}
 +
  interface StartRequest { arguments: string[]; }
