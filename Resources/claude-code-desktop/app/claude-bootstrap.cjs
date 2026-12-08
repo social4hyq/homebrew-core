@@ -4,7 +4,7 @@
 // into the signed HAP (see claude-host-config.json). With the local ACL profile
 // the Electron process can spawn the stable Homebrew opt launcher directly;
 // there is no separately started daemon and no manually exchanged token.
-const { app, dialog, Tray } = require('electron');
+const { app, dialog, session, Tray, webContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const pin = require('./vendor.json');
@@ -261,4 +261,7 @@ Tray.prototype.setToolTip = function (text) {
   return setTrayToolTip.call(this, 'Hybrora for CC');
 };
 require('./claude-launch-bridge.cjs').startClaudeLaunchBridge();
+const googleAuth = require('./claude-google-auth.cjs');
+googleAuth.installBeforeVendorLoad({ app, session, webContents });
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));
+googleAuth.installAfterVendorLoad({ app, webContents });
