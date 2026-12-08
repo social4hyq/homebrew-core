@@ -1,0 +1,12 @@
+OHOS: display the app as BrewUI
+--- a/AppScope/resources/base/element/string.json
++++ b/AppScope/resources/base/element/string.json
+@@ -2,7 +2,7 @@
+   "string": [
+     {
+       "name": "app_name",
+-      "value": "Brewo"
++      "value": "BrewUI"
+     }
+   ]
+ }

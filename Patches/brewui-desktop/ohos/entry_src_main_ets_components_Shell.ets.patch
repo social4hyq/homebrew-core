@@ -1,0 +1,12 @@
+OHOS: display the app as BrewUI
+--- a/entry/src/main/ets/components/Shell.ets
++++ b/entry/src/main/ets/components/Shell.ets
+@@ -32,7 +32,7 @@
+           .width(34).height(34).textAlign(TextAlign.Center).borderRadius(9)
+           .linearGradient({ angle: 135, colors: [[C.ctaBlue, 0], [C.brandGradient, 1]] })
+         Column({ space: 1 }) {
+-          Text('Brewo').fontSize(19).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
++          Text('BrewUI').fontSize(19).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+           Text('Harmonybrew').fontSize(F.caption2).fontColor(C.textTertiary)
+         }.alignItems(HorizontalAlign.Start)
+       }.width('100%').padding({ left: L.xs, top: L.md, bottom: L.xl })

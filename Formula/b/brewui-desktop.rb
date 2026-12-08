@@ -1,10 +1,10 @@
 class BrewuiDesktop < Formula
-  desc "BrewUI-faithful Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
+  desc "BrewUI Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
   homepage "https://github.com/social4hyq/brewo-app"
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "678c181a248046e2dea507127b9bab57a68495a025e32e7914f2b4483706c619"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f7e67b2f8aeab15e2bde3bc47f702031b5ad4e8b9a1ea5669b24745dd31b94ce"
   end
 
   depends_on "node" => :build
@@ -169,5 +169,9 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+
+    resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
+    assert_match "BrewUI", resource_strings
+    refute_match "Brewo", resource_strings
   end
 end

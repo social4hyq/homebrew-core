@@ -1,5 +1,4 @@
-OHOS: show brew-services state on the Services page
-
+OHOS: show brew-services state on the Services page and use BrewUI branding
 --- a/entry/src/main/ets/components/OtherPages.ets
 +++ b/entry/src/main/ets/components/OtherPages.ets
 @@ -1,7 +1,7 @@
@@ -20,7 +19,7 @@ OHOS: show brew-services state on the Services page
    return '未启动';
  }
 @@ -16,9 +17,10 @@
-
+ 
 -// ============ Services 页（由 Harbor HAP 托管，经回环 IPC 读真实状态）============
 +// ============ Services 页 ============
  @Component
@@ -35,7 +34,7 @@ OHOS: show brew-services state on the Services page
 @@ -25,9 +27,9 @@
    @State filter: string = '全部';
    @State showDetails: boolean = false;
-
+ 
 -  private visibleServices(): HarborService[] {
 +  private visibleServices(): BrewService[] {
      if (this.filter === '全部') return this.services;
@@ -43,7 +42,7 @@ OHOS: show brew-services state on the Services page
 +    return this.services.filter((service: BrewService) => this.filter === '运行中' ?
        service.status === 'started' : service.status !== 'started');
    }
-
+ 
 @@ -34,6 +36,6 @@
 -  private active(): HarborService | undefined {
 +  private active(): BrewService | undefined {
@@ -51,7 +50,7 @@ OHOS: show brew-services state on the Services page
 -    return services.find((item: HarborService) => item.name === this.selected) ?? services[0];
 +    return services.find((item: BrewService) => item.name === this.selected) ?? services[0];
    }
-
+ 
    @Builder
 @@ -40,9 +42,10 @@
    ServiceList() {
@@ -110,3 +109,23 @@ OHOS: show brew-services state on the Services page
            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
            Button('刷新', { type: ButtonType.Normal }).fontSize(F.callout).fontColor(C.textLink)
              .backgroundColor(C.surfaceRecessed).borderRadius(L.radiusSm).height(30)
+@@ -288,8 +284,8 @@
+     if (!this.validTrustTarget()) return;
+     this.getUIContext().showAlertDialog({
+       title: (grant ? '信任 ' : '撤销信任 ') + target + '？',
+-      message: grant ? 'Harmonybrew 将允许加载此来源的代码。请先核对来源。此选择适用于 Harbor 托管的 Brewo。' :
+-        '撤销后，Brewo 将按 Harmonybrew 的信任规则重新检查这个来源。',
++      message: grant ? 'Harmonybrew 将允许加载此来源的代码。请先核对来源。此选择适用于 Harbor 托管的 BrewUI。' :
++        '撤销后，BrewUI 将按 Harmonybrew 的信任规则重新检查这个来源。',
+       primaryButton: { value: '取消', action: () => {} },
+       secondaryButton: { value: grant ? '确认信任' : '撤销信任', action: () => { this.onTrust(target, grant); } }
+     });
+@@ -337,7 +333,7 @@
+        .backgroundColor(C.surface).border({ width: { bottom: 1 }, color: C.borderSeparator })
+       Scroll() {
+         Column({ space: L.sm }) {
+-          Text('Brewo 通过 Harbor 运行 Harmonybrew。这里的报告与 Tap 信任均来自 Harbor 的运行环境。')
++          Text('BrewUI 通过 Harbor 运行 Harmonybrew。这里的报告与 Tap 信任均来自 Harbor 的运行环境。')
+             .fontSize(F.callout).fontColor(C.textLink).padding(L.md).width('100%')
+             .backgroundColor(C.brandTint).borderRadius(L.radiusMd)
+           Column({ space: L.sm }) {
