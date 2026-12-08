@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 7
+  revision 8
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b740eb4f2d7a3d70ba90b6be8223151e35a5d355b842cdd170a774a60b7e74d4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "261d113b0e469fa4eeeadfd2871025c6272cf2dfd19c20717a530d11c939d27c"
   end
 
   depends_on "gnu-tar" => :build
@@ -79,6 +79,7 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/support/import-local.py
     Resources/claude-code-desktop/support/patch-code-runtime-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
+    Resources/claude-code-desktop/app/claude-google-auth.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
     Resources/claude-code-desktop/app/claude-ohos-config.cjs
@@ -91,6 +92,7 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/tests/claude-bootstrap.test.cjs
     Resources/claude-code-desktop/tests/close-handler.test.cjs
     Resources/claude-code-desktop/tests/claude-code-platform-patch.test.cjs
+    Resources/claude-code-desktop/tests/claude-google-auth.test.cjs
     Resources/claude-code-desktop/tests/claude-launch-bridge.test.cjs
     Resources/claude-code-desktop/tests/claude-ohos-config.test.cjs
   ].freeze
