@@ -20,5 +20,5 @@ Each patch changes one file; the name is the target path with `/` replaced by `_
 
 For an upstream update, replay the series onto the next tag and rebuild the HAP.
 Device acceptance covers the BrewUI launcher label and window title, the
-Services page listing and starting/stopping a service, and `brew services start
-brewui-desktop` bringing up `brewui-host.log`.
+Services page listing and starting/stopping a service, and `brew-services start brewui-desktop`
+bringing up `brewui-host.log`.
