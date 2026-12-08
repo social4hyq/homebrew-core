@@ -7,7 +7,7 @@ OHOS: query brew-services through the brewui-host service and use BrewUI brandin
  const BASE_URL = 'http://127.0.0.1:19877';
 -const UNAVAILABLE = '无法连接 Brewo 执行端。请确认 Harbor 及其 brewo-app 服务已启动，然后刷新。';
 -let tokenPath = '';
-+const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brew services start brewui-desktop，然后刷新。';
++const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brew-services start brewui-desktop，然后刷新。';
 +let tokenPaths: string[] = [];
  
 -export function configureBrewHost(filesDir: string): void {

@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1e40bfa4dfad1fdc73cfc7ad566ed00966c45c586ac961fa704931ccbdfdc951"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "69f508b2f76c63d64b8bfbd6f5336329a6886bd2ae03c02456d1751342f61eb0"
   end
 
   depends_on "node" => :build
@@ -135,7 +135,7 @@ class BrewuiDesktop < Formula
         ohos-app install brewui-desktop --ensure-acl
 
       Start the host bridge as a Homebrew service:
-        brew services start brewui-desktop
+        brew-services start brewui-desktop
     EOS
   end
 
