@@ -1,0 +1,11 @@
+OHOS: log under the BrewUI tag
+--- a/entry/src/main/ets/data/BrewRunner.ets
++++ b/entry/src/main/ets/data/BrewRunner.ets
+@@ -1,6 +1,6 @@
+ import hilog from '@ohos.hilog';
+ 
+-const TAG = 'BrewoBrew';
++const TAG = 'BrewUIBrew';
+ 
+ // ---- brew info --json=v2 解析（最小字段）----
+ interface InstRaw { version?: string; time?: number; poured_from_bottle?: boolean; installed_on_request?: boolean; }

@@ -1,0 +1,18 @@
+OHOS: use BrewUI settings keys
+--- a/entry/src/main/ets/theme/Appearance.ets
++++ b/entry/src/main/ets/theme/Appearance.ets
+@@ -4,7 +4,7 @@
+ 
+ export enum Appearance { System = 'system', Light = 'light', Dark = 'dark' }
+ 
+-export const APPEARANCE_STORAGE = 'brewoAppearance';
++export const APPEARANCE_STORAGE = 'brewuiAppearance';
+ const KEY = 'appearance';
+ 
+ function settings(context: common.UIAbilityContext): preferences.Preferences {
+@@ -11,4 +11,4 @@
+-  return preferences.getPreferencesSync(context, { name: 'brewo_settings' });
++  return preferences.getPreferencesSync(context, { name: 'brewui_settings' });
+ }
+ 
+ export function loadAppearance(context: common.UIAbilityContext): Appearance {

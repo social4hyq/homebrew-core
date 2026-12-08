@@ -1,4 +1,4 @@
-OHOS: run the Brewo UI without the Harbor background service
+OHOS: run the BrewUI UI without the Harbor background service
 
 --- a/entry/src/main/module.json5
 +++ b/entry/src/main/module.json5

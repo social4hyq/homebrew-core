@@ -1,5 +1,4 @@
-OHOS: rely on the terminal-owned Brewo host
-
+OHOS: rely on the terminal-owned brewui-host service
 --- a/entry/src/main/ets/entryability/EntryAbility.ets
 +++ b/entry/src/main/ets/entryability/EntryAbility.ets
 @@ -1,7 +1,6 @@
@@ -12,18 +11,19 @@ OHOS: rely on the terminal-owned Brewo host
  import { configureBrewHost } from '../data/BrewHost';
 @@ -8,11 +7,5 @@
 -import brewoBridge from 'libbrewo_bridge.so';
-
- const TAG = 'Brewo';
+ 
+-const TAG = 'Brewo';
 -const HOST = '/storage/Users/currentUser/.harmonybrew/bin/brewo-host';
 -const HOST_HOME = '/storage/Users/currentUser';
 -const HOST_PATH = '/storage/Users/currentUser/.harmonybrew/bin:/usr/bin:/bin:/vendor/bin';
 -const HOST_LOG = '/data/storage/el2/base/cache/brewo-host.log';
 -const HOST_PID = '/data/storage/el2/base/cache/brewo-host.pid';
-
++const TAG = 'BrewUI';
+ 
  export default class EntryAbility extends UIAbility {
    private appearance: Appearance = Appearance.System;
 @@ -19,56 +12,6 @@
-
+ 
 -  private startHost(): void {
 -    const env: Record<string, string> = {
 -      'HOME': HOST_HOME,
@@ -80,3 +80,12 @@ OHOS: rely on the terminal-owned Brewo host
      try {
        this.appearance = loadAppearance(this.context);
      } catch (error) {
+@@ -75,7 +18,7 @@
+       hilog.warn(0x0000, TAG, 'Could not read saved appearance');
+     }
+     AppStorage.setOrCreate(APPEARANCE_STORAGE, this.appearance);
+-    hilog.info(0x0000, TAG, 'Brewo onCreate');
++    hilog.info(0x0000, TAG, 'BrewUI onCreate');
+   }
+ 
+   onWindowStageCreate(windowStage: window.WindowStage): void {

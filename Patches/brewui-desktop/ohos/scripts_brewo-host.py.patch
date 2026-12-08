@@ -1,9 +1,30 @@
-OHOS: serve brew-services state through the terminal-owned Brewo host
-
+OHOS: serve brew-services state through the brewui-host service
 --- a/scripts/brewo-host.py
 +++ b/scripts/brewo-host.py
-@@ -34,9 +34,16 @@
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Run Brewo's fixed Homebrew and ohos-app operations in the terminal's configuration context.
++"""Run BrewUI's fixed Homebrew and ohos-app operations in the terminal's configuration context.
+ 
+ Two allowlisted command families share one job model: Homebrew package
+ operations, and the desktop HAP deployment subset of ohos-app (state / install).
+@@ -24,11 +24,11 @@
+ 
+ 
+ PORT = 19877
+-BUNDLE = "com.social4hyq.brewo"
++BUNDLE = "com.social4hyq.brewui"
+ HARBOR_BUNDLE = "com.social4hyq.harbor"
+-SERVICE = "brewo-app"
+-HARBOR_TOKEN = "/data/storage/el2/base/haps/entry/files/brewo-host-token"
+-HARBOR_CONFIG_HOME = "/data/storage/el2/base/files/brewo-host"
++SERVICE = "brewui-app"
++HARBOR_TOKEN = "/data/storage/el2/base/haps/entry/files/brewui-host-token"
++HARBOR_CONFIG_HOME = "/data/storage/el2/base/files/brewui-host"
+ READ_COMMANDS = (("info", "--installed", "--json=v2"), ("doctor", "--json"), ("config",))
+ PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.@-]*(?:/[A-Za-z0-9][A-Za-z0-9+_.@-]*){0,2}")
  MAX_JOBS = 24
+@@ -35,10 +35,17 @@
  MAX_OUTPUT = 16 * 1024 * 1024
  HOME = Path.home()
 -BREW = HOME / ".harmonybrew/bin/brew"
@@ -22,9 +43,47 @@ OHOS: serve brew-services state through the terminal-owned Brewo host
 -SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
 +SELF_DESKTOP = {"brewui-desktop", "harbor-desktop"}
  VARIANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
-@@ -255,6 +262,11 @@
+ 
+ 
+@@ -67,8 +74,8 @@
+             names = arguments[len(prefix):]
+             if names and all(PACKAGE.fullmatch(name) for name in names):
+                 if prefix[0] != "uninstall" or len(names) == 1:
+-                    if kind == "write" and any(name.split("/")[-1] in ("brewo-app", "harbor-app") for name in names):
+-                        raise ValueError("Update or uninstall Brewo and Harbor from the Harmonybrew terminal")
++                    if kind == "write" and any(name.split("/")[-1] in ("brewui-app", "harbor-app") for name in names):
++                        raise ValueError("Update or uninstall BrewUI and Harbor from the Harmonybrew terminal")
+                     return kind
+     raise ValueError("Unsupported Homebrew operation")
+ 
+@@ -103,7 +110,7 @@
+         if not rest or not valid_desktop_id(rest[0]):
+             raise ValueError("Unsupported ohos-app operation")
+         if rest[0].split("/")[-1] in SELF_DESKTOP:
+-            raise ValueError("Deploy the Brewo and Harbor HAPs from the Harmonybrew terminal")
++            raise ValueError("Deploy the BrewUI and Harbor HAPs from the Harmonybrew terminal")
+         options = rest[1:]
+         index = 0
+         while index < len(options):
+@@ -159,7 +166,7 @@
+         self.kind = kind
+         self.cancelled = False
+         self.lock = threading.Lock()
+-        self.directory = tempfile.TemporaryDirectory(prefix="brewo-job-")
++        self.directory = tempfile.TemporaryDirectory(prefix="brewui-job-")
+         self.stdout = Path(self.directory.name) / "stdout"
+         self.stderr = Path(self.directory.name) / "stderr"
+         try:
+@@ -250,7 +257,7 @@
+     def handle_request(self):
+         header = self.headers.get("Authorization", "")
+         if not hmac.compare_digest(header.encode(), f"Bearer {self.server.token}".encode()):
+-            self.reply(401, {"error": "Brewo host pairing token did not match"})
++            self.reply(401, {"error": "BrewUI host pairing token did not match"})
+             return
          if self.command == "GET" and self.path == "/ready":
              self.reply(200, {"ready": True, "harbor": self.server.harbor})
+@@ -257,4 +264,9 @@
              return
 +        if self.command == "GET" and self.path == "/services":
 +            result = subprocess.run([BREW_SERVICES, "list", "--json"], env=brew_environment(), cwd=HOME,
@@ -50,7 +109,144 @@ OHOS: serve brew-services state through the terminal-owned Brewo host
 -    config = Path(os.environ.get("XDG_CONFIG_HOME") or os.environ.get("HOMEBREW_XDG_CONFIG_HOME")
 -                  or HOME / ".config")
 -    path = config / "brewo-host" / "token"
-+    path = HOME / ".config" / "brewo-host" / "token"
++    path = HOME / ".config" / "brewui-host" / "token"
      path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
      try:
          with path.open("x") as stream:
+@@ -303,7 +313,7 @@
+         pass
+     token = path.read_text().strip()
+     if not re.fullmatch(r"[0-9a-f]{64}", token):
+-        raise ValueError("Invalid local Brewo pairing file")
++        raise ValueError("Invalid local BrewUI pairing file")
+     return path, token
+ 
+ 
+@@ -315,7 +325,7 @@
+     hdc = ["hdc", "-t", local[0]]
+     harbor = HOME / ".harmonybrew/bin/harbor"
+     if not harbor.is_file():
+-        raise ValueError("Harbor must be installed before registering Brewo")
++        raise ValueError("Harbor must be installed before registering BrewUI")
+     try:
+         subprocess.run([harbor, "ping"], check=True, capture_output=True, timeout=3)
+     except (subprocess.SubprocessError, OSError):
+@@ -328,7 +338,7 @@
+         else:
+             raise ValueError("Harbor did not start")
+ 
+-    with tempfile.TemporaryDirectory(prefix="brewo-pair-") as scratch:
++    with tempfile.TemporaryDirectory(prefix="brewui-pair-") as scratch:
+         token_file = Path(scratch) / "token"
+         token_file.write_text(secrets.token_hex(32) + "\n")
+         new_token = token_file.read_text().strip()
+@@ -345,7 +355,7 @@
+ 
+     config_path = HOME / ".config/harbor/apps.json"
+     config = json.loads(config_path.read_text())
+-    unit = development_unit or HOME / ".harmonybrew/opt/brewo-app/sh.brew.brewo-app.service"
++    unit = development_unit or HOME / ".harmonybrew/opt/brewui-app/sh.brew.brewui-app.service"
+     if not unit.is_file():
+         raise ValueError(f"Homebrew service unit not found: {unit}")
+     registered = next((app for app in config["apps"] if app["name"] == SERVICE), None)
+@@ -353,10 +363,10 @@
+         subprocess.run([harbor, "discover", "--add", SERVICE], check=True, timeout=10)
+     elif registered is None or registered.get("unit") != str(unit):
+         if registered is None:
+-            registered = {"name": SERVICE, "pidfile": "/data/storage/el2/base/cache/harbor/brewo-app.pid"}
++            registered = {"name": SERVICE, "pidfile": "/data/storage/el2/base/cache/harbor/brewui-app.pid"}
+             config["apps"].append(registered)
+-        elif registered.get("type") != "unit" or not str(registered.get("unit", "")).endswith("sh.brew.brewo-app.service"):
+-            raise ValueError("Harbor already has a different service named brewo-app")
++        elif registered.get("type") != "unit" or not str(registered.get("unit", "")).endswith("sh.brew.brewui-app.service"):
++            raise ValueError("Harbor already has a different service named brewui-app")
+         registered.update(type="unit", unit=str(unit))
+         with tempfile.NamedTemporaryFile(mode="w", dir=config_path.parent, delete=False) as output:
+             pending = Path(output.name)
+@@ -367,7 +377,7 @@
+         finally:
+             pending.unlink(missing_ok=True)
+     if registered is not None and registered.get("enabled") is False:
+-        raise ValueError("Harbor service brewo-app is disabled")
++        raise ValueError("Harbor service brewui-app is disabled")
+     subprocess.run([harbor, "reload"], check=True, timeout=10)
+     subprocess.run([harbor, "start", SERVICE], check=True, timeout=10)
+     opener = build_opener(ProxyHandler({}))
+@@ -376,7 +386,7 @@
+         try:
+             with opener.open(ready, timeout=1) as response:
+                 if json.load(response).get("harbor") is True:
+-                    print("Brewo paired with the Harbor service", flush=True)
++                    print("BrewUI paired with the Harbor service", flush=True)
+                     if launch_app:
+                         subprocess.run([*hdc, "shell", "aa", "start", "-a", "EntryAbility", "-b", BUNDLE,
+                                         "-m", "entry"], check=True, timeout=10)
+@@ -384,7 +394,7 @@
+         except (URLError, TimeoutError):
+             pass
+         time.sleep(0.4)
+-    raise ValueError("The Harbor-managed Brewo service did not become ready")
++    raise ValueError("The Harbor-managed BrewUI service did not become ready")
+ 
+ 
+ def send_pairing(hdc, bundle, remote, token_file):
+@@ -399,7 +409,7 @@
+     parser.add_argument("--harbor", action="store_true", help="run under Harbor with its private configuration")
+     parser.add_argument("--register-harbor", action="store_true", help="pair and register the Homebrew unit")
+     parser.add_argument("--development-unit", type=Path, help="register a local development unit instead")
+-    parser.add_argument("--launch-app", action="store_true", help="open Brewo when Harbor is ready")
++    parser.add_argument("--launch-app", action="store_true", help="open BrewUI when Harbor is ready")
+     args = parser.parse_args()
+     os.umask(0o077)
+     if args.register_harbor:
+@@ -413,8 +423,8 @@
+     else:
+         path, token = pairing_file()
+     if args.pair:
+-        remote = "/data/storage/el2/base/haps/entry/files/brewo-host-token"
+-        hap_files = os.environ.get("BREWO_HAP_FILES_DIR")
++        remote = "/data/storage/el2/base/haps/entry/files/brewui-host-token"
++        hap_files = os.environ.get("BREWUI_HAP_FILES_DIR")
+         if hap_files:
+             # Spawned by the HAP itself: write straight into its private files
+             # dir. HDC cannot enumerate the local target from this sandbox.
+@@ -421,4 +431,4 @@
+-            target = Path(hap_files) / "brewo-host-token"
++            target = Path(hap_files) / "brewui-host-token"
+             shutil.copyfile(path, target)
+             target.chmod(0o600)
+             if not hmac.compare_digest(target.read_bytes(), path.read_bytes()):
+@@ -425,4 +435,4 @@
+-                parser.error("Brewo pairing could not be verified")
++                parser.error("BrewUI pairing could not be verified")
+         else:
+             targets = subprocess.check_output(["hdc", "list", "targets"], text=True).splitlines()
+             local = [target.strip() for target in targets if re.fullmatch(r"127\.0\.0\.1:\d+", target.strip())]
+@@ -431,8 +441,8 @@
+             command = ["hdc", "-t", local[0], "file"]
+             sent = subprocess.check_output([*command, "send", "-b", BUNDLE, str(path), remote], text=True)
+             if "FileTransfer finish" not in sent:
+-                parser.error("could not pair the Brewo HAP")
+-            with tempfile.TemporaryDirectory(prefix="brewo-pair-") as scratch:
++                parser.error("could not pair the BrewUI HAP")
++            with tempfile.TemporaryDirectory(prefix="brewui-pair-") as scratch:
+                 copy = Path(scratch) / "token"
+                 subprocess.run([*command, "recv", "-b", BUNDLE, remote, str(copy)], check=True, stdout=subprocess.DEVNULL)
+                 if not copy.is_file() or not hmac.compare_digest(copy.read_bytes(), path.read_bytes()):
+@@ -439,5 +449,5 @@
+-                    parser.error("Brewo pairing could not be verified")
+-        print("Brewo paired with the local host", flush=True)
++                    parser.error("BrewUI pairing could not be verified")
++        print("BrewUI paired with the local host", flush=True)
+         return
+     def terminate(*_):
+         raise KeyboardInterrupt
+@@ -445,7 +455,7 @@
+     signal.signal(signal.SIGTERM, terminate)
+     with Server(token) as server:
+         server.harbor = args.harbor
+-        print(f"Brewo host listening on 127.0.0.1:{PORT}", flush=True)
++        print(f"BrewUI host listening on 127.0.0.1:{PORT}", flush=True)
+         try:
+             server.serve_forever()
+         except KeyboardInterrupt:

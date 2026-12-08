@@ -1,4 +1,4 @@
-OHOS: load services from the Brewo host instead of Harbor
+OHOS: load services from the brewui-host service instead of Harbor
 
 --- a/entry/src/main/ets/pages/Index.ets
 +++ b/entry/src/main/ets/pages/Index.ets

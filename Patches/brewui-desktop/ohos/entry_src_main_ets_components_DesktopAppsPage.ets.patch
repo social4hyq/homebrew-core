@@ -1,0 +1,12 @@
+OHOS: treat brewui-desktop as terminal-managed
+--- a/entry/src/main/ets/components/DesktopAppsPage.ets
++++ b/entry/src/main/ets/components/DesktopAppsPage.ets
+@@ -78,7 +78,7 @@
+ 
+ function terminalManaged(id: string): boolean {
+   const name = id.split('/').pop() ?? '';
+-  return name === 'brewo-desktop' || name === 'harbor-desktop';
++  return name === 'brewui-desktop' || name === 'harbor-desktop';
+ }
+ 
+ function formatVersion(version: DesktopAppVersion | null): string {
