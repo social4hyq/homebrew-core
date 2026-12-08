@@ -15,8 +15,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.293-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c792688ecd86a1683e7f1e38129f7f2cde16394aac5856b5dec35f9fa9352081"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.298-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6dd0baf2f020fe754ca10fc659bec599f4ee5a741e26632300e3defdfdb3d711"
   end
 
   depends_on "gnu-tar" => :build
