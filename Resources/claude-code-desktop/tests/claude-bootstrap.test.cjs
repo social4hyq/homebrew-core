@@ -97,6 +97,7 @@ function runLaunch(api = 'spawn', {
     if (name === './claude-host-config.json') return hostConfig;
     if (name === './claude-launch-bridge.cjs') return { startClaudeLaunchBridge() {} };
     if (name === './claude-google-auth.cjs') return { installBeforeVendorLoad() {}, installAfterVendorLoad() {} };
+    if (name === './claude-desktop-signin.cjs') return { installDesktopSignin() {} };
     if (name === './vendor.json') return { sha256: 'test', version: '1.2.3' };
     const vendor = path.join(userData, 'desktop-components/test/vendor.asar');
     if (name === path.join(vendor, 'package.json')) return { main: 'main.cjs' };
