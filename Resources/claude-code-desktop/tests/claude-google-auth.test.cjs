@@ -290,3 +290,27 @@ test('clears stale login state after the popup closes without a session', async 
   await google.cleanupStaleLogin(7);
   assert.equal(cleared.length, 0);
 });
+
+test('installs and removes the GIS opener probe on the popup', async () => {
+  google.__resetForTests();
+  const calls = [];
+  const wc = fakeWebContents(21);
+  let attached = false;
+  wc.debugger = {
+    isAttached: () => attached,
+    attach: version => { attached = true; calls.push(['attach', version]); },
+    sendCommand: (command, params) => {
+      calls.push([command, params]);
+      return Promise.resolve();
+    },
+    detach: () => { attached = false; calls.push(['detach']); },
+  };
+  google.installOpenerProbe(wc);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls[0], ['attach', '1.3']);
+  assert.equal(calls[1][0], 'Page.enable');
+  assert.equal(calls[2][0], 'Page.addScriptToEvaluateOnNewDocument');
+  assert.match(calls[2][1].source, /__hybrora_gis_opener_probe__/);
+  google.removeOpenerProbe(wc);
+  assert.deepEqual(calls.at(-1), ['detach']);
+});
