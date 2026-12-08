@@ -19,6 +19,41 @@ let sessionPatched = false;
 let electronWebContents = null;
 let cleanupDelayMs = 4000;
 
+// Google's GIS transform page posts its auth result to window.opener. In an
+// Electron popup that reference can be torn down by COOP before the transform
+// page runs, so the result is silently lost. Touching the opener from a probe
+// installed at document start keeps the relationship alive.
+const OPENER_PROBE = `(() => {
+  try {
+    if (window.opener) window.opener.postMessage('__hybrora_gis_opener_probe__', '*');
+  } catch {}
+  try {
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        if (window.opener) window.opener.postMessage('__hybrora_gis_opener_probe__', '*');
+      } catch {}
+    }, { once: true });
+  } catch {}
+})();`;
+
+function installOpenerProbe(webContents) {
+  try {
+    const debugger_ = webContents.debugger;
+    if (!debugger_ || debugger_.isAttached()) return;
+    debugger_.attach('1.3');
+    debugger_.sendCommand('Page.enable')
+      .then(() => debugger_.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: OPENER_PROBE }))
+      .catch(() => {});
+  } catch {}
+}
+
+function removeOpenerProbe(webContents) {
+  try {
+    const debugger_ = webContents.debugger;
+    if (debugger_ && debugger_.isAttached()) debugger_.detach();
+  } catch {}
+}
+
 function parseUrl(raw) {
   try {
     return new URL(raw);
@@ -148,6 +183,7 @@ function markPopup(win) {
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' +
     'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36',
   );
+  installOpenerProbe(win.webContents);
   // The vendor's global browser-window-created handler opens unknown windows in
   // the system browser and closes them on navigation. Remove those listeners
   // for this popup, then install a narrow navigation allowlist.
@@ -176,6 +212,7 @@ function markPopup(win) {
 
   win.once('closed', () => {
     popupIds.delete(id);
+    removeOpenerProbe(win.webContents);
     void cleanupStaleLogin(openerId);
   });
 }
@@ -254,6 +291,8 @@ module.exports = {
   isGoogleAuthUrl,
   isAllowedPopupUrl,
   cleanupStaleLogin,
+  installOpenerProbe,
+  removeOpenerProbe,
   __resetForTests,
   __setCleanupDelayForTests: ms => { cleanupDelayMs = ms; },
 };
