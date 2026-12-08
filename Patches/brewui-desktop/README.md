@@ -4,9 +4,10 @@ Base: [brewo-app 0.3.9](https://github.com/social4hyq/brewo-app/releases/tag/v0.
 the tarball pinned by `Formula/b/brewui-desktop.rb`.
 
 The series rebrands the displayed app as BrewUI, then replaces the Harbor HAP
-IPC client with the terminal-owned Brewo host and `brew-services`. The upstream
-`brewo-app` project, `brewo-host` bridge and `brewo-host-py` internals keep their
-names. Apply the patches to a clean checkout in filename order:
+IPC client with the terminal-owned `brewui-host` service and `brew-services`.
+The upstream tarball still names the bridge `scripts/brewo-host.py`; the
+installed command, service, token and logs are `brewui-host`. Apply the patches
+to a clean checkout in filename order:
 
 ```sh
 for patch_file in /path/to/homebrew-core/Patches/brewui-desktop/ohos/*.patch; do
@@ -19,5 +20,5 @@ Each patch changes one file; the name is the target path with `/` replaced by `_
 
 For an upstream update, replay the series onto the next tag and rebuild the HAP.
 Device acceptance covers the BrewUI launcher label and window title, the
-Services page listing and starting/stopping a service, plus the terminal-owned
-host pairing flow.
+Services page listing and starting/stopping a service, and `brew services start
+brewui-desktop` bringing up `brewui-host.log`.

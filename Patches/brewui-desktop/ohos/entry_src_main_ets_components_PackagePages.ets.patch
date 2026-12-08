@@ -1,0 +1,12 @@
+OHOS: treat brewui-desktop as terminal-managed
+--- a/entry/src/main/ets/components/PackagePages.ets
++++ b/entry/src/main/ets/components/PackagePages.ets
+@@ -13,7 +13,7 @@
+ 
+ function packageKey(p: LivePkg): string { return p.fullName || p.name; }
+ 
+-function isManagedByTerminal(p: LivePkg): boolean { return p.name === 'brewo-app' || p.name === 'harbor-app'; }
++function isManagedByTerminal(p: LivePkg): boolean { return p.name === 'brewui-desktop' || p.name === 'harbor-app'; }
+ 
+ function resolveDependency(name: string, packages: LivePkg[]): LivePkg | undefined {
+   if (name.includes('/')) return packages.find((p: LivePkg) => p.fullName === name);

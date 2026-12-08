@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f7e67b2f8aeab15e2bde3bc47f702031b5ad4e8b9a1ea5669b24745dd31b94ce"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1e40bfa4dfad1fdc73cfc7ad566ed00966c45c586ac961fa704931ccbdfdc951"
   end
 
   depends_on "node" => :build
@@ -79,15 +79,9 @@ class BrewuiDesktop < Formula
     hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
 
     libexec.install hap => "brewui-desktop-unsigned.hap"
-    libexec.install "scripts/brewo-host.py"
-    (bin/"brewo-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
-                                        [opt_libexec/"brewo-host.py"], {}
-    (bin/"brewo-host-up").write <<~SH
-      #!/bin/sh
-      set -eu
-      exec "#{formula_opt_bin("brew-services")}/brew-services" start brewui-desktop
-    SH
-    chmod 0755, bin/"brewo-host-up"
+    libexec.install "scripts/brewo-host.py" => "brewui-host.py"
+    (bin/"brewui-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
+                                         [opt_libexec/"brewui-host.py"], {}
 
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"brewui-desktop-unsigned.hap", "module.json"),
@@ -129,26 +123,29 @@ class BrewuiDesktop < Formula
   end
 
   service do
-    run [opt_bin/"brewo-host"]
+    run [opt_bin/"brewui-host"]
     environment_variables TMPDIR: "/data/storage/el2/base/cache"
-    log_path var/"log/brewo-host.log"
-    error_log_path var/"log/brewo-host.log"
+    log_path var/"log/brewui-host.log"
+    error_log_path var/"log/brewui-host.log"
   end
 
   def caveats
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install brewui-desktop --ensure-acl
+
+      Start the host bridge as a Homebrew service:
+        brew services start brewui-desktop
     EOS
   end
 
   test do
-    # Only the HAP, descriptor, host bridge and its launcher are delivered.
-    refute_path_exists bin/"brewo-app"
+    # Only the HAP, descriptor and the brewui-host service are delivered.
+    refute_path_exists bin/"brewui-app"
+    refute_path_exists bin/"brewui-host-up"
 
-    # brewo-host is the delivered host bridge, not the removed installer CLI.
-    assert_match "--pair", shell_output("#{bin}/brewo-host --help")
-    assert_match "start brewui-desktop", (bin/"brewo-host-up").read
+    # brewui-host is the service-run host bridge, not the removed installer CLI.
+    assert_match "--pair", shell_output("#{bin}/brewui-host --help")
 
     # Descriptor schema, id and digest must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)

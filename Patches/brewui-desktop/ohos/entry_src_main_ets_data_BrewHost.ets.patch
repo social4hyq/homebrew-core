@@ -1,22 +1,21 @@
-OHOS: query brew-services through the Brewo host and use BrewUI branding
-
+OHOS: query brew-services through the brewui-host service and use BrewUI branding
 --- a/entry/src/main/ets/data/BrewHost.ets
 +++ b/entry/src/main/ets/data/BrewHost.ets
 @@ -2,13 +2,23 @@
  import fileIo from '@ohos.file.fs';
-
+ 
  const BASE_URL = 'http://127.0.0.1:19877';
 -const UNAVAILABLE = '无法连接 Brewo 执行端。请确认 Harbor 及其 brewo-app 服务已启动，然后刷新。';
 -let tokenPath = '';
-+const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brewo-host-up，然后刷新。';
++const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brew services start brewui-desktop，然后刷新。';
 +let tokenPaths: string[] = [];
-
+ 
 -export function configureBrewHost(filesDir: string): void {
 -  tokenPath = filesDir + '/brewo-host-token';
 +export function configureBrewHost(filesDir: string, resourceDir: string): void {
-+  tokenPaths = [`${resourceDir}/resources/app/brewo-host-token`, `${filesDir}/brewo-host-token`];
++  tokenPaths = [`${resourceDir}/resources/app/brewui-host-token`, `${filesDir}/brewui-host-token`];
  }
-
+ 
 +function readToken(): string {
 +  for (const file of tokenPaths) {
 +    try {
@@ -32,7 +31,7 @@ OHOS: query brew-services through the Brewo host and use BrewUI branding
  export interface BrewJobStatus { exitCode: number | null; output: string; cancelled: boolean; }
 @@ -15,11 +25,7 @@
 +export interface BrewService { name: string; pid: number; status: string; }
-
+ 
  async function request(path: string, method: http.RequestMethod, body?: StartRequest): Promise<string> {
 -  let token: string;
 -  try {
@@ -47,7 +46,7 @@ OHOS: query brew-services through the Brewo host and use BrewUI branding
 @@ -50,6 +56,10 @@
    return reply.id;
  }
-
+ 
 +export async function queryServices(): Promise<BrewService[]> {
 +  return JSON.parse(await request('/services', http.RequestMethod.GET)) as BrewService[];
 +}
