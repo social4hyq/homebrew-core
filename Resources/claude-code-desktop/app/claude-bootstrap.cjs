@@ -22,6 +22,18 @@ fs.mkdirSync(privateDataBase, { recursive: true, mode: 0o700 });
 app.setPath('appData', privateDataBase);
 const vendor = path.join(process.resourcesPath, 'vendor.asar');
 app.setVersion(pin.version);
+// shell.cjs builds the fallback before the vendor version is known, so the UA
+// carried the Electron version (40.1.0). claude.ai selects the desktop sign-in
+// document from the Claude version, not the Electron version.
+if (typeof app.userAgentFallback === 'string') {
+  const chromium = process.versions.chrome || '130.0.0.0';
+  const electron = String(process.versions.electron || '40.0.0')
+    .replace(/^v/, '')
+    .replace(/-.*$/, '');
+  app.userAgentFallback = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' +
+    `AppleWebKit/537.36 (KHTML, like Gecko) Claude/${pin.version} ` +
+    `Chrome/${chromium} Electron/${electron} Safari/537.36`;
+}
 
 function requireAbsolute(value, label) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
@@ -263,5 +275,7 @@ Tray.prototype.setToolTip = function (text) {
 require('./claude-launch-bridge.cjs').startClaudeLaunchBridge();
 const googleAuth = require('./claude-google-auth.cjs');
 googleAuth.installBeforeVendorLoad({ app, session, webContents });
+const desktopSignin = require('./claude-desktop-signin.cjs');
+desktopSignin.installDesktopSignin({ app, session, webContents });
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));
 googleAuth.installAfterVendorLoad({ app, webContents });
