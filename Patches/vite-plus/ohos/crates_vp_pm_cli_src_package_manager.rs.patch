@@ -1,10 +1,10 @@
 OHOS: download native pnpm/bun from the @ohos-npm-ports ports (platform package names and `<upstream>-<N>` versions).
 
 diff --git a/crates/vp_pm_cli/src/package_manager.rs b/crates/vp_pm_cli/src/package_manager.rs
-index b62003f..4eb421b 100644
+index 1851ca6..605a29b 100644
 --- a/crates/vp_pm_cli/src/package_manager.rs
 +++ b/crates/vp_pm_cli/src/package_manager.rs
-@@ -1372,16 +1372,54 @@ async fn fetch_dist_tag_version(
+@@ -1473,6 +1473,47 @@
      })
  }
  
@@ -42,7 +42,7 @@ index b62003f..4eb421b 100644
 +            Error::PackageManagerVersionNotFound {
 +                name: package_manager_type.to_string().into(),
 +                version: tag.into(),
-+                url: npm_config.package_metadata_url(package).into(),
++                url: vp_shared::RedactedUrl::new(&npm_config.package_metadata_url(package)),
 +            }
 +        });
 +    }
@@ -52,6 +52,7 @@ index b62003f..4eb421b 100644
  async fn resolve_dist_tag(
      package_manager_type: PackageManagerType,
      tag: &str,
+@@ -1479,10 +1520,7 @@
      npm_config: &NpmConfig,
  ) -> Result<Str, Error> {
      ensure_managed_package_manager_allowed(package_manager_type)?;
@@ -63,7 +64,7 @@ index b62003f..4eb421b 100644
  
      // A persisted response authenticated as one user must not be reused by
      // another user of the same registry URL. Avoid storing credential-derived
-@@ -1389,7 +1427,7 @@ async fn resolve_dist_tag(
+@@ -1490,7 +1528,7 @@
      // Package managers are public on the default registry, so its responses do
      // not depend on the credential and keep the cache and offline fallback.
      if urls.iter().any(|url| !is_default_registry(url) && npm_config.has_auth_for_origin(url)) {
@@ -72,7 +73,7 @@ index b62003f..4eb421b 100644
      }
  
      let cache_path = dist_tag_cache_path(package_manager_type, &urls);
-@@ -1397,7 +1435,7 @@ async fn resolve_dist_tag(
+@@ -1498,7 +1536,7 @@
      if let Some((version, true)) = &cached {
          return Ok(version.clone());
      }
@@ -81,10 +82,13 @@ index b62003f..4eb421b 100644
          Ok(version) => {
              let _ = write_dist_tag_cache(&cache_path, &version);
              Ok(version)
-@@ -1566,6 +1604,14 @@ async fn resolve_latest_satisfying_version(
-     if matches!(package_manager_type, PackageManagerType::Yarn) {
-         versions.extend(fetch_registry_versions("@yarnpkg/cli-dist", npm_config).await?);
-     }
+@@ -1668,8 +1706,16 @@
+     npm_config: &NpmConfig,
+ ) -> Result<Str, Error> {
+     let package_name = package_manager_type.to_string();
+-    let versions =
++    let mut versions =
+         fetch_package_manager_versions_with_config(package_manager_type, npm_config).await?;
 +    // Only versions ported to OHOS can be installed; pnpm < 12 is plain JS and needs no port.
 +    #[cfg(target_env = "ohos")]
 +    if let Some(ported) = fetch_ported_versions(package_manager_type, npm_config).await? {
@@ -96,8 +100,16 @@ index b62003f..4eb421b 100644
  
      let best = versions
          .iter()
-@@ -1955,13 +2001,102 @@ fn open_lock_file(lock_path: &Path) -> io::Result<File> {
-     fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path)
+@@ -1752,7 +1798,6 @@
+         tracing::debug!("Found cached {package_manager_type} {cached} satisfying {version_req}");
+         return Ok(cached);
+     }
+-
+     // `*` (any version) resolves to the registry's latest stable
+     if version_req == "*" {
+         return resolve_dist_tag(package_manager_type, "latest", npm_config).await;
+@@ -2050,6 +2095,93 @@
+     }))
  }
  
 +/// OHOS has no official native bun/pnpm binaries. ohos-npm-ports republishes them as
@@ -190,6 +202,7 @@ index b62003f..4eb421b 100644
  fn get_bun_platform_package_name() -> Result<String, Error> {
      let name = match (env::consts::OS, env::consts::ARCH) {
          ("macos", "aarch64") => "@oven/bun-darwin-aarch64",
+@@ -2056,7 +2188,9 @@
          ("macos", "x86_64") => "@oven/bun-darwin-x64",
          #[cfg(target_env = "musl")]
          ("linux", "aarch64") => "@oven/bun-linux-aarch64-musl",
@@ -200,7 +213,7 @@ index b62003f..4eb421b 100644
          ("linux", "aarch64") => "@oven/bun-linux-aarch64",
          #[cfg(target_env = "musl")]
          ("linux", "x86_64") => "@oven/bun-linux-x64-musl",
-@@ -2029,7 +2164,7 @@ async fn download_native_package_manager(
+@@ -2124,7 +2258,7 @@
          return Ok((install_dir, package_name, version.clone()));
      }
  
@@ -209,7 +222,7 @@ index b62003f..4eb421b 100644
          package_manager_type,
          &platform_package_name,
          version,
-@@ -2046,7 +2181,7 @@ async fn download_native_package_manager(
+@@ -2141,7 +2275,7 @@
      tokio::fs::create_dir_all(manager_dir).await?;
  
      // Download the platform-specific package directly
@@ -218,7 +231,7 @@ index b62003f..4eb421b 100644
      // Keep the TempDir guard alive so a failure path cleans up the temp dir.
      let tmp_dir = tempfile::tempdir_in(manager_dir)?;
      let target_dir_tmp = tmp_dir.path().to_path_buf();
-@@ -2138,7 +2273,9 @@ fn get_pnpm_platform_package_name() -> Result<&'static str, Error> {
+@@ -2232,7 +2366,9 @@
          ("macos", "x86_64") => "@pnpm/exe.darwin-x64",
          #[cfg(target_env = "musl")]
          ("linux", "aarch64") => "@pnpm/exe.linux-arm64-musl",
@@ -229,7 +242,7 @@ index b62003f..4eb421b 100644
          ("linux", "aarch64") => "@pnpm/exe.linux-arm64",
          #[cfg(target_env = "musl")]
          ("linux", "x86_64") => "@pnpm/exe.linux-x64-musl",
-@@ -2197,7 +2334,7 @@ async fn verify_pin_and_fetch_platform_integrity(
+@@ -2291,7 +2427,7 @@
      version: &Str,
      expected_hash: Option<&str>,
      npm_config: &NpmConfig,
@@ -238,7 +251,7 @@ index b62003f..4eb421b 100644
      if let Some(expected_hash) = expected_hash {
          let main_tgz_url = npm_config.package_tgz_url(&package_manager_type.to_string(), version);
          let verify_dir = tempfile::tempdir()?;
-@@ -2215,14 +2352,22 @@ async fn verify_pin_and_fetch_platform_integrity(
+@@ -2309,10 +2445,17 @@
          .await
          .map_err(|error| name_hashed_artifact(error, package_manager_type, version))?;
      }
@@ -258,13 +271,14 @@ index b62003f..4eb421b 100644
          PLATFORM_PACKAGE_HINT,
          npm_config,
      )
+@@ -2319,4 +2462,5 @@
 -    .await
 +    .await?;
 +    Ok((platform_version, platform_hash))
  }
  
  /// Fetch the registry `dist.integrity` (SRI) of a package version.
-@@ -2427,7 +2572,7 @@ mod tests {
+@@ -2527,7 +2671,7 @@
          let bin_dir = cwd.join("bin");
          fs::create_dir(&bin_dir).unwrap();
          let npm = bin_dir.join("npm");
@@ -273,7 +287,7 @@ index b62003f..4eb421b 100644
          fs::set_permissions(&npm, fs::Permissions::from_mode(0o755)).unwrap();
  
          EnvConfig::with_vars_async([("PATH", "./bin")], |_| async {
-@@ -2564,9 +2709,40 @@ mod tests {
+@@ -2776,9 +2920,40 @@
          archive.into_inner().unwrap().finish().unwrap()
      }
  
@@ -317,21 +331,22 @@ index b62003f..4eb421b 100644
      fn mount_platform_registry(
          server: &httpmock::MockServer,
          package_manager_type: PackageManagerType,
-@@ -2578,6 +2754,13 @@ mod tests {
+@@ -2790,7 +2965,14 @@
          use httpmock::prelude::*;
          let bin = package_manager_type.to_string();
          let platform_package = get_platform_package_name(package_manager_type).unwrap();
 +        let platform_version = test_platform_version(version);
 +        #[cfg(target_env = "ohos")]
-+        server.mock(|when, then| {
+         server.mock(|when, then| {
 +            when.method(GET).path(format!("/{platform_package}"));
 +            then.status(200)
 +                .json_body(serde_json::json!({"versions": {platform_version.clone(): {}}}));
 +        });
-         server.mock(|when, then| {
++        server.mock(|when, then| {
              when.method(GET).path(format!("/{bin}/-/{bin}-{version}.tgz"));
              then.status(200).body(main_tgz);
-@@ -2585,7 +2768,7 @@ mod tests {
+         });
+@@ -2797,7 +2979,7 @@
          mount_package_with_integrity(
              server,
              &platform_package,
@@ -340,7 +355,7 @@ index b62003f..4eb421b 100644
              platform_tgz,
              platform_integrity,
          );
-@@ -2815,10 +2998,18 @@ mod tests {
+@@ -3027,6 +3209,7 @@
              format!("registry={registry}\n{authority}/:_authToken=SECRET\n"),
          )
          .unwrap();
@@ -348,6 +363,7 @@ index b62003f..4eb421b 100644
          let metadata = server.mock(|when, then| {
              when.method(GET).path("/pnpm/latest").header("authorization", "Bearer SECRET");
              then.status(200).json_body(serde_json::json!({ "version": "10.0.0" }));
+@@ -3033,4 +3216,11 @@
          });
 +        #[cfg(target_env = "ohos")]
 +        let metadata = server.mock(|when, then| {
@@ -359,7 +375,7 @@ index b62003f..4eb421b 100644
  
          let vp_home = create_temp_dir();
          EnvConfig::with_vars_async([(env_vars::VP_HOME, vp_home.path().as_os_str())], |_| async {
-@@ -2977,6 +3168,8 @@ mod tests {
+@@ -3207,6 +3397,8 @@
                  then.status(200).json_body(serde_json::json!({ "version": version }));
              });
          }
@@ -368,7 +384,7 @@ index b62003f..4eb421b 100644
          build_with_registry(builder, &server, vp_home.path()).await
      }
  
-@@ -3103,10 +3296,7 @@ mod tests {
+@@ -3333,10 +3525,7 @@
          let temp_dir = create_temp_dir();
          let vp_home = AbsolutePathBuf::new(temp_dir.path().to_path_buf()).unwrap();
          let server = MockServer::start();
@@ -380,7 +396,7 @@ index b62003f..4eb421b 100644
          let registry = server.base_url();
          EnvConfig::with_vars_async(
              [
-@@ -3128,9 +3318,12 @@ mod tests {
+@@ -3358,9 +3547,12 @@
                  );
                  first.assert_hits(1);
  
@@ -394,7 +410,7 @@ index b62003f..4eb421b 100644
                  );
                  let expire_cache = || {
                      fs::File::options()
-@@ -3143,10 +3336,8 @@ mod tests {
+@@ -3373,10 +3565,8 @@
                  expire_cache();
                  first.delete();
  
@@ -407,7 +423,7 @@ index b62003f..4eb421b 100644
                  assert_eq!(
                      resolve_package_manager_version(PackageManagerType::Bun, "latest")
                          .await
-@@ -3173,10 +3364,7 @@ mod tests {
+@@ -3403,10 +3593,7 @@
          use httpmock::prelude::*;
  
          let server = MockServer::start();
@@ -419,7 +435,7 @@ index b62003f..4eb421b 100644
          let config =
              NpmConfig { values: HashMap::from([("registry".to_string(), server.base_url())]) };
          let vp_home = create_temp_dir();
-@@ -3197,7 +3385,7 @@ mod tests {
+@@ -3427,7 +3614,7 @@
  
              let cache_path = dist_tag_cache_path(
                  PackageManagerType::Pnpm,
@@ -428,7 +444,7 @@ index b62003f..4eb421b 100644
              );
              fs::File::options()
                  .write(true)
-@@ -3220,14 +3408,10 @@ mod tests {
+@@ -3450,14 +3637,10 @@
  
          let first_registry = MockServer::start();
          let second_registry = MockServer::start();
@@ -447,7 +463,7 @@ index b62003f..4eb421b 100644
          let first_config = NpmConfig {
              values: HashMap::from([("registry".to_string(), first_registry.base_url())]),
          };
-@@ -3308,6 +3492,8 @@ mod tests {
+@@ -3538,6 +3721,8 @@
          .await;
      }
  
@@ -456,7 +472,7 @@ index b62003f..4eb421b 100644
      #[tokio::test(flavor = "current_thread")]
      async fn dist_tag_resolution_rejects_a_non_semver_version() {
          use httpmock::prelude::*;
-@@ -3461,14 +3647,32 @@ mod tests {
+@@ -3691,14 +3876,32 @@
          let registry = MockServer::start();
          let registry_url = registry.base_url();
          let authority = registry_url.strip_prefix("http:").unwrap();
@@ -497,7 +513,7 @@ index b62003f..4eb421b 100644
          let config = |token: &str| NpmConfig {
              values: HashMap::from([
                  ("registry".to_string(), registry_url.clone()),
-@@ -3507,18 +3711,44 @@ mod tests {
+@@ -3737,18 +3940,44 @@
          use httpmock::prelude::*;
  
          let registry = MockServer::start();
@@ -554,7 +570,7 @@ index b62003f..4eb421b 100644
          let registry_url = registry.base_url();
          let authority = registry_url.strip_prefix("http:").unwrap();
          let config = |token: &str| NpmConfig {
-@@ -3562,7 +3792,7 @@ mod tests {
+@@ -3792,7 +4021,7 @@
          EnvConfig::with_vars_async([(env_vars::VP_HOME, vp_home.path().as_os_str())], |_| async {
              let cache_path = dist_tag_cache_path(
                  PackageManagerType::Pnpm,
@@ -563,7 +579,7 @@ index b62003f..4eb421b 100644
              );
              write_dist_tag_cache(&cache_path, "10.1.0").unwrap();
              assert_eq!(
-@@ -4660,7 +4890,7 @@ mod tests {
+@@ -4925,7 +5154,7 @@
          [
              (
                  PackageManagerType::Pnpm,
@@ -572,7 +588,7 @@ index b62003f..4eb421b 100644
                  get_pnpm_platform_package_name().unwrap().to_string(),
                  create_tgz(&[(pnpm_native, b"mock pnpm executable")]),
              ),
-@@ -4764,15 +4994,29 @@ mod tests {
+@@ -5029,6 +5258,20 @@
          }
          for ((kind, version, package, tgz), version_doc, package_doc) in cases {
              let server = httpmock::MockServer::start();
@@ -593,18 +609,20 @@ index b62003f..4eb421b 100644
              let package_mock = mount_registry_documents(
                  &server,
                  &package,
+@@ -5035,4 +5278,4 @@
 -                version,
 +                &mock_version,
                  &tgz,
                  version_doc,
                  package_doc,
+@@ -5039,5 +5282,5 @@
              );
 -            let tarball = mount_tarball(&server, &package, version, tgz);
 +            let tarball = mount_tarball(&server, &package, &mock_version, tgz);
              let vp_home = create_temp_dir();
-             let result = EnvConfig::with_vars_async(
-                 [
-@@ -4786,7 +5030,12 @@ mod tests {
+             // Credentials in the registry URL must not appear in errors.
+             let registry = format!("http://user:secret@{}", server.address());
+@@ -5053,7 +5296,12 @@
              let case = format!("{kind}@{version} version={version_doc:?} package={package_doc:?}");
              // vp reads the package document only when the version document gives no integrity.
              if let Some(package_mock) = package_mock {
@@ -618,7 +636,7 @@ index b62003f..4eb421b 100644
              }
              match version_doc.matches().or(package_doc.matches()) {
                  Some(true) => {
-@@ -4841,18 +5090,28 @@ mod tests {
+@@ -5111,8 +5359,18 @@
                  [(Doc::Missing, Doc::Missing), (Doc::NoIntegrity, Doc::NoIntegrity)]
              {
                  let server = httpmock::MockServer::start();
@@ -637,11 +655,13 @@ index b62003f..4eb421b 100644
                  mount_registry_documents(
                      &server,
                      &platform_package,
+@@ -5119,4 +5377,4 @@
 -                    version,
 +                    &platform_version,
                      &platform_tgz,
                      version_doc,
                      package_doc,
+@@ -5123,6 +5381,6 @@
                  );
                  let platform_tarball =
 -                    mount_tarball(&server, &platform_package, version, platform_tgz.clone());
@@ -649,7 +669,7 @@ index b62003f..4eb421b 100644
                  let vp_home = create_temp_dir();
                  let (result, verified_entries) = EnvConfig::with_vars_async(
                      [
-@@ -4944,13 +5203,26 @@ mod tests {
+@@ -5214,6 +5472,19 @@
          ] {
              let vp_home = create_temp_dir();
              let server = MockServer::start();
@@ -669,6 +689,7 @@ index b62003f..4eb421b 100644
              let tarball = create_tgz(
                  &entries
                      .iter()
+@@ -5220,7 +5491,7 @@
                      .map(|path| (*path, b"mock executable".as_slice()))
                      .collect::<Vec<_>>(),
              );
@@ -677,7 +698,27 @@ index b62003f..4eb421b 100644
  
              EnvConfig::with_vars_async(
                  [
-@@ -5011,15 +5283,27 @@ mod tests {
+@@ -5342,7 +5613,18 @@
+                     .map(|path| (*path, b"mock executable".as_slice()))
+                     .collect::<Vec<_>>(),
+             );
+-            mount_package(&server, package, version, tarball);
++            mount_package(&server, package, version, tarball.clone());
++            #[cfg(target_env = "ohos")]
++            if kind == PackageManagerType::Pnpm {
++                let ported = format!("{version}-1");
++                let mut versions = serde_json::Map::new();
++                versions.insert(ported.clone(), serde_json::Value::Object(serde_json::Map::new()));
++                server.mock(|when, then| {
++                    when.method(GET).path(format!("/{package}"));
++                    then.status(200).json_body(serde_json::json!({"versions": versions}));
++                });
++                mount_package(&server, package, &ported, tarball);
++            }
+             let runtime =
+                 tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+             runtime.block_on(EnvConfig::with_vars_async(
+@@ -5388,10 +5670,22 @@
          )]);
          let integrity = sri(&tarball);
          let platform_package = get_pnpm_platform_package_name().unwrap();
@@ -702,13 +743,14 @@ index b62003f..4eb421b 100644
              then.status(200).json_body(serde_json::json!({"dist": {"integrity": integrity}}));
          });
          let platform_tarball = server.mock(|when, then| {
+@@ -5398,5 +5692,5 @@
              when.method(GET)
 -                .path(format!("/{platform_package}/-/{platform_basename}-12.0.0-beta.0.tgz"));
 +                .path(format!("/{platform_package}/-/{platform_basename}-{platform_version}.tgz"));
              then.status(200).body(tarball);
          });
  
-@@ -5032,7 +5316,7 @@ mod tests {
+@@ -5409,7 +5703,7 @@
              |_| async {
                  for _ in 0..2 {
                      let (target_dir, package_name, version) =
@@ -717,7 +759,7 @@ index b62003f..4eb421b 100644
                              .await
                              .unwrap();
                      // native binary plus pnpm/pnpx shims, no JS entrypoint
-@@ -5043,9 +5327,11 @@ mod tests {
+@@ -5420,9 +5714,11 @@
                      assert!(is_exists_file(target_dir.join("bin/pnpm.cmd")).unwrap());
                      assert!(is_exists_file(target_dir.join("bin/pnpx")).unwrap());
                      assert_eq!(package_name, "pnpm");
@@ -730,7 +772,7 @@ index b62003f..4eb421b 100644
                  metadata.assert_hits(1);
                  platform_tarball.assert_hits(1);
              },
-@@ -5074,7 +5360,7 @@ mod tests {
+@@ -5451,7 +5747,7 @@
          mount_platform_registry(
              &other_registry,
              PackageManagerType::Pnpm,
@@ -739,7 +781,7 @@ index b62003f..4eb421b 100644
              main_tgz.clone(),
              other_platform,
              &other_integrity,
-@@ -5083,7 +5369,7 @@ mod tests {
+@@ -5460,7 +5756,7 @@
          mount_platform_registry(
              &trusted,
              PackageManagerType::Pnpm,
@@ -748,7 +790,7 @@ index b62003f..4eb421b 100644
              main_tgz,
              genuine_platform,
              &genuine_integrity,
-@@ -5098,7 +5384,7 @@ mod tests {
+@@ -5475,7 +5771,7 @@
              |_| async {
                  download_package_manager(
                      PackageManagerType::Pnpm,
@@ -757,7 +799,7 @@ index b62003f..4eb421b 100644
                      Some(main_pin.as_str()),
                  )
                  .await
-@@ -5115,7 +5401,7 @@ mod tests {
+@@ -5492,7 +5788,7 @@
              |_| async {
                  let (install_dir, _, _) = download_package_manager(
                      PackageManagerType::Pnpm,
@@ -766,7 +808,7 @@ index b62003f..4eb421b 100644
                      Some(main_pin.as_str()),
                  )
                  .await
-@@ -5547,6 +5833,9 @@ mod tests {
+@@ -5959,6 +6255,9 @@
          let result = get_bun_platform_package_name();
          assert!(result.is_ok(), "Should return a platform package name");
          let name = result.unwrap();
@@ -776,7 +818,7 @@ index b62003f..4eb421b 100644
          assert!(
              name.starts_with("@oven/bun-"),
              "Package name should start with @oven/bun-, got: {name}"
-@@ -5587,7 +5876,8 @@ mod tests {
+@@ -5999,7 +6298,8 @@
          let platform_integrity = sri(&platform_tgz);
          let wrong_integrity = sri(b"other");
          let platform_package = get_bun_platform_package_name().unwrap();
@@ -786,7 +828,7 @@ index b62003f..4eb421b 100644
          // Keep other tests from borrowing this server while its connections use this runtime.
          let server = MockServer::start();
  
-@@ -5603,13 +5893,20 @@ mod tests {
+@@ -6015,8 +6315,14 @@
                  when.method(GET).path("/bun/-/bun-1.2.0.tgz");
                  then.status(200).body(main_tgz.clone());
              });
@@ -802,6 +844,7 @@ index b62003f..4eb421b 100644
                  then.status(200).json_body(serde_json::json!({"dist": {"integrity": integrity}}));
              });
              let platform_tarball = server.mock(|when, then| {
+@@ -6023,5 +6329,6 @@
 -                when.method(GET)
 -                    .path(format!("/{platform_package}/-/{platform_basename}-1.2.0.tgz"));
 +                when.method(GET).path(format!(
@@ -810,7 +853,7 @@ index b62003f..4eb421b 100644
                  then.status(200).body(platform_tgz.clone());
              });
  
-@@ -5887,6 +6184,9 @@ mod tests {
+@@ -6299,6 +6606,9 @@
          let result = get_pnpm_platform_package_name();
          assert!(result.is_ok(), "Should return a platform package name");
          let name = result.unwrap();
@@ -820,7 +863,7 @@ index b62003f..4eb421b 100644
          assert!(
              name.starts_with("@pnpm/exe."),
              "Package name should start with @pnpm/exe., got: {name}"
-@@ -6265,7 +6565,7 @@ mod tests {
+@@ -6646,7 +6956,7 @@
          mount_platform_registry(
              &registry,
              PackageManagerType::Pnpm,
@@ -829,7 +872,7 @@ index b62003f..4eb421b 100644
              main_tgz,
              platform_tgz,
              &platform_integrity,
-@@ -6276,7 +6576,7 @@ mod tests {
+@@ -6657,7 +6967,7 @@
                  (env_vars::NPM_CONFIG_REGISTRY, std::ffi::OsStr::new(&registry.base_url())),
              ],
              |_| async {
