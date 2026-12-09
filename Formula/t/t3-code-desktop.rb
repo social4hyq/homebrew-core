@@ -13,8 +13,8 @@ class T3CodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.14-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a7e26177198593bcfb2dec361297cfec738173fccce14294ced5e7c112d3055a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.14-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e61cf838a8ad4065e6a3f0175dc5654dcb54e76e76dbace6227ad9549d1efde2"
   end
 
   depends_on "gnu-tar" => :build
