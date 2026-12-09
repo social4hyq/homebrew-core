@@ -126,7 +126,12 @@ try {
     };
     const appFile = path.join(project, "AppScope/app.json5");
     const appConfig = json5.parse(fs.readFileSync(appFile, "utf8"));
-    appConfig.bundleName = bundle;
+    if (appConfig.app && typeof appConfig.app === "object") {
+      appConfig.app.bundleName = bundle;
+      delete appConfig.bundleName; // drop a stray top-level key from older refreshes
+    } else {
+      appConfig.bundleName = bundle;
+    }
     writeJson5(appFile, appConfig);
 
     const file = path.join(project, "entry/src/main/module.json5");
