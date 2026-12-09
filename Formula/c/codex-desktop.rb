@@ -5,6 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
+  revision 1
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -120,6 +121,7 @@ class CodexDesktop < Formula
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).file? }
     source = buildpath/"chatgpt"
     cp_r tap_root/"Resources/codex-desktop", source
+    inreplace source/"index.html", "__VENDOR_VERSION__", version.to_s
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", source
 
     node_pty = libexec/"node-pty"
