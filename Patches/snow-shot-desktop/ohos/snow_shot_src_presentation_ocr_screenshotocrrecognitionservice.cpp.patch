@@ -8,10 +8,10 @@ in-flight-inference engine alive past service teardown rather than forcing
 OCR onto the UI thread.
 
 diff --git a/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
-index bd975150a8..f0afe8d946 100644
+index 7d31745..2f17293 100644
 --- a/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
-@@ -11,9 +11,13 @@
+@@ -11,6 +11,9 @@
  
  #include <QCoreApplication>
  #include <QDebug>
@@ -21,8 +21,9 @@ index bd975150a8..f0afe8d946 100644
  #include <QDir>
  #include <QElapsedTimer>
  #include <QFileInfo>
+@@ -17,3 +20,4 @@
 +#include <QJsonArray>
- #include <QJsonDocument>
+ #include <QJsonObject>
  #include <QMetaObject>
  #include <QProcess>
 @@ -37,6 +41,106 @@
@@ -132,7 +133,7 @@ index bd975150a8..f0afe8d946 100644
  QImage renderFilteredImage(QImage source, const QRectF& canvasRect,
                             const std::shared_ptr<ScreenshotOcrPresentation>& presentation,
                             const QColor& backgroundColor, SnowCanvasRegionFilterScratch* scratch,
-@@ -99,6 +203,7 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -99,6 +203,7 @@
                                              : options.offlineRoot;
              m_modelAssetOptions = {offlineRoot, options.cacheRoot, options.proxyUrl,
                                     options.modelType};
@@ -140,7 +141,7 @@ index bd975150a8..f0afe8d946 100644
              m_assetManager = std::make_unique<ScreenshotOcrAssets>(m_modelAssetOptions, owner);
              connect(m_assetManager.get(), &ScreenshotOcrAssets::statusChanged, owner,
                      [this](const ScreenshotOcrAssetStatus& status) {
-@@ -346,6 +451,10 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -346,6 +451,10 @@
              m_staged.reset();
          }
          if (job->processSubmitted) {
@@ -151,15 +152,15 @@ index bd975150a8..f0afe8d946 100644
              sendFrame(makeFrame(kCancel, token));
              if (!m_configuration.residentProcess && !job->residentSubmission && m_pending.empty()) {
                  m_processState = ProcessState::Stopping;
-@@ -356,6 +465,7 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -354,6 +463,7 @@
                  job->running = job->processSubmitted = false;
-                 stopTransport(true);
+                 stopTransport(ScreenshotOcrTransport::StopReason::Cancelled);
              }
 +#endif
          }
          QObject::disconnect(job->receiverDestroyed);
          if (!job->request.renderOnly) {
-@@ -437,8 +547,10 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -436,8 +546,10 @@
              (!configuration.modelHotStart || !configuration.residentProcess))
              m_invalidateWarmSession = true;
          m_configuration = configuration;
@@ -170,7 +171,7 @@ index bd975150a8..f0afe8d946 100644
          if (!configuration.hardwareAcceleration)
              m_accelerationReadyPending = false;
          m_modelType = configuration.modelType;
-@@ -594,6 +706,9 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -592,6 +704,9 @@
      }
  
      bool ensureProcess() {
@@ -180,7 +181,7 @@ index bd975150a8..f0afe8d946 100644
          if ((!assetsReady() && !m_paragraphAssets.valid()) || m_stopping)
              return false;
          if (m_transport != nullptr)
-@@ -695,6 +810,7 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -665,6 +780,7 @@
                  processFailed("ready_timeout");
          });
          return true;
@@ -188,7 +189,7 @@ index bd975150a8..f0afe8d946 100644
      }
  
      void sendFrame(const QByteArray& frame) {
-@@ -785,6 +901,165 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -727,6 +843,165 @@
      bool processStopping() const {
          return m_processState == ProcessState::Stopping;
      }
@@ -354,9 +355,9 @@ index bd975150a8..f0afe8d946 100644
      bool residentEffective() const {
          return m_configuration.residentProcess && !m_residentSuspended;
      }
-@@ -902,6 +1177,11 @@ class ScreenshotOcrRecognitionService::Impl final {
-                 m_processStopReason = ProcessStopReason::Shutdown;
-                 stopTransport(false);
+@@ -842,6 +1117,11 @@
+                 m_processState = ProcessState::Stopping;
+                 stopTransport(ScreenshotOcrTransport::StopReason::Shutdown);
              }
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +            m_ocrInprocessHandle.reset();
@@ -366,7 +367,7 @@ index bd975150a8..f0afe8d946 100644
              return;
          }
          const bool undelivered =
-@@ -932,6 +1212,10 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -872,6 +1152,10 @@
          }
          if (!ensureProcess() || !processReady())
              return;
@@ -377,15 +378,15 @@ index bd975150a8..f0afe8d946 100644
  
          // Only one transfer may own the mapping, and only one copied image waits ahead.
          std::shared_ptr<Job> nextImage;
-@@ -1470,6 +1754,7 @@ class ScreenshotOcrRecognitionService::Impl final {
+@@ -1409,6 +1693,7 @@
      }
  
-     void processFailed(const char* stage = "process_exit", const QString& error = {}) {
+     void processFailed(const char* stage, const QString& error = {}, QJsonObject fields = {}) {
 +        qWarning() << "SNOW_OCR_PROCESS_FAILED" << stage << error << m_assets.processPath;
          if (m_transport == nullptr || m_stopping || processStopping())
              return;
-         QJsonObject fields{{QStringLiteral("stage"), QString::fromLatin1(stage)},
-@@ -1646,6 +1931,10 @@ class ScreenshotOcrRecognitionService::Impl final {
+         fields.insert(QStringLiteral("stage"), QString::fromLatin1(stage));
+@@ -1582,6 +1867,10 @@
      QThread* m_transportThread = nullptr;
      std::vector<QPointer<QThread>> m_transportThreads;
      ScreenshotOcrTransport* m_transport = nullptr;
@@ -393,6 +394,6 @@ index bd975150a8..f0afe8d946 100644
 +    std::shared_ptr<SnowOcrHandle> m_ocrInprocessHandle;
 +    bool m_ocrInprocessStarting = false;
 +#endif
-     ProcessStopReason m_processStopReason = ProcessStopReason::None;
      qsizetype m_slotBytes = 0;
      int m_runningCount = 0, m_localRenderingCount = 0, m_processContinuations = 0;
+     QByteArray m_readBuffer;

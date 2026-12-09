@@ -8,10 +8,10 @@ document URI through the user-file export queue, keeping error handling,
 thread hand-off, cleanup and history-completion behavior unchanged.
 
 diff --git a/snow_shot/src/presentation/services/screenshotcontroller.cpp b/snow_shot/src/presentation/services/screenshotcontroller.cpp
-index 2e2499874b..53b6d080fb 100644
+index 1b032b6..1ae7798 100644
 --- a/snow_shot/src/presentation/services/screenshotcontroller.cpp
 +++ b/snow_shot/src/presentation/services/screenshotcontroller.cpp
-@@ -35,7 +35,12 @@
+@@ -37,7 +37,12 @@
  #include "snow_shot/app/mcp/screenshotmcpselection.h"
  #include "snow_shot/app/mcp/mcpstylepatch.h"
  #include "snow_shot/platform/screenshotnative.h"
@@ -24,7 +24,7 @@ index 2e2499874b..53b6d080fb 100644
  #include <QThread>
  #include <QSysInfo>
  #include <cmath>
-@@ -83,6 +88,10 @@
+@@ -85,6 +90,10 @@
  #include "snow_shot/presentation/screenshothidpiimagescaling.h"
  #include "snow_shot/presentation/screenshotclouduploadservice.h"
  #include "snow_shot/presentation/screenshotexportcoordinator.h"
@@ -35,7 +35,7 @@ index 2e2499874b..53b6d080fb 100644
  #include "snow_shot/presentation/screenshotimagefileservice.h"
  #include "snow_shot/presentation/screenshotrecognitionfileexport.h"
  #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
-@@ -137,10 +146,12 @@
+@@ -144,6 +153,7 @@
  #include <QApplication>
  #include <QClipboard>
  #include <QCoreApplication>
@@ -43,12 +43,13 @@ index 2e2499874b..53b6d080fb 100644
  #include <QCursor>
  #include <QDir>
  #include <QElapsedTimer>
+@@ -150,4 +160,5 @@
  #include <QFileDialog>
 +#include <QFile>
  #include <QFileInfo>
  #include <QGuiApplication>
  #include <QProcessEnvironment>
-@@ -153,6 +164,7 @@
+@@ -160,6 +171,7 @@
  #include <QUrl>
  #include <QMimeData>
  #include <QTimer>
@@ -56,7 +57,7 @@ index 2e2499874b..53b6d080fb 100644
  #include <QWindow>
  
  #include <algorithm>
-@@ -172,6 +184,22 @@
+@@ -179,6 +191,22 @@
  #endif
  
  namespace {
@@ -79,7 +80,7 @@ index 2e2499874b..53b6d080fb 100644
  constexpr auto kCopyMessageKey = "screenshot-copy";
  constexpr auto kSaveMessageKey = "screenshot-save";
  constexpr auto kImageEditingMessageKey = "screenshot-image-editing";
-@@ -909,6 +909,7 @@
+@@ -914,6 +942,7 @@
      ScreenshotExportJobHandle m_documentSaveJob;
  #endif
      std::vector<std::weak_ptr<ScreenshotExportArtifact>> m_saveArtifacts;
@@ -87,7 +88,7 @@ index 2e2499874b..53b6d080fb 100644
      QHash<quint64, ScreenshotExportJobHandle> m_recognitionSaveJobs;
      quint64 m_nextRecognitionSaveId = 0;
      ScreenshotClipboardCommitScope m_clipboardScope;
-@@ -809,6 +838,9 @@
+@@ -963,6 +992,9 @@
      std::optional<snow_shot::presentation::AppPermissionSnapshot> m_recordingPreviewPermissions;
  #endif
      std::unique_ptr<ScreenRecordingController> m_screenRecordingController;
@@ -97,7 +98,7 @@ index 2e2499874b..53b6d080fb 100644
      bool m_constructingRecognitionFeature = false;
      bool m_constructingScrollingFeature = false;
      bool m_constructingRecordingFeature = false;
-@@ -1440,6 +1472,18 @@
+@@ -1647,6 +1679,18 @@
              .toString());
      ocrOptions.offlineRoot =
          QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
@@ -116,7 +117,7 @@ index 2e2499874b..53b6d080fb 100644
      if (applicationStorage.isInitialized() &&
          !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
          ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1455,8 +1499,23 @@
+@@ -1662,8 +1706,23 @@
      }
  #if SNOW_SHOT_ENABLE_QR_RECOGNITION
      if (!m_qrRecognition)
@@ -140,7 +141,7 @@ index 2e2499874b..53b6d080fb 100644
  #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                    \
      SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_TEXT_TRANSLATION
      if (m_tableRecognition == nullptr) {
-@@ -5304,8 +5363,14 @@
+@@ -5735,8 +5794,14 @@
          return;
      }
  #endif
@@ -157,17 +158,38 @@ index 2e2499874b..53b6d080fb 100644
          saveSelectionWithSnowDialog();
          return;
      }
-@@ -5356,6 +5421,64 @@
+@@ -5790,27 +5855,6 @@
      }
      const QPointer<ScreenshotController> receiver(&owner);
      const auto epoch = m_captureEpoch;
-+    const snow_shot::storage::ScreenshotSettings outputSettings;
-+    const ScreenshotPdfOptions pdf{screenshot_pdf::pageSizeForKey(outputSettings.pdfPageSize())};
-+    const auto names = captureExportContext(outputSettings.imageSaveDirectory(),
-+                                            outputSettings.manualSaveFilenameFormat());
-+    const auto encoding = snow_shot::presentation::screenshotEncodingOptions(outputSettings);
-+    const auto defaults = screenshotManualSaveDefaults(QDateTime::currentDateTime(), names);
-+    QString selectedFilter = defaults.selectedFilter;
+-    const bool scrolling = m_scrollingCaptureController && m_scrollingCaptureController->active();
+-    if (scrolling)
+-        m_scrollingCaptureController->setExportPaused(true);
+-    rememberKeyboardOwner(QApplication::focusWidget());
+-    QPointer<ScreenshotOverlayWindow> dialogOwner(keyboardOwnerOverlay());
+-    const snow_shot::presentation::WindowShortcutManager::InputSuspensionHandle suspension =
+-        m_windowShortcutManager != nullptr ? m_windowShortcutManager->suspendInput() : 0;
+-    owner.setProperty("saveDialogOpen", true);
+-    [[maybe_unused]] const auto interactionGuard =
+-        makeScopeExit([this, receiver, dialogOwner, suspension, epoch, scrolling]() {
+-            if (!receiver)
+-                return;
+-            owner.setProperty("saveDialogOpen", false);
+-            if (m_windowShortcutManager != nullptr && suspension != 0) {
+-                m_windowShortcutManager->resumeInput(suspension);
+-            }
+-            if (scrolling && m_captureEpoch == epoch && m_scrollingCaptureController)
+-                m_scrollingCaptureController->setExportPaused(false);
+-            restoreKeyboardOwnerQueued(dialogOwner.data());
+-        });
+-
+     const snow_shot::storage::ScreenshotSettings outputSettings;
+     const ScreenshotPdfOptions pdf{screenshot_pdf::pageSizeForKey(outputSettings.pdfPageSize())};
+     const auto names = captureExportContext(outputSettings.imageSaveDirectory(),
+@@ -5832,6 +5876,78 @@
+     const auto defaults =
+         screenshotManualSaveDefaults(QDateTime::currentDateTime(), names, formatOverride);
+     QString selectedFilter = defaults.selectedFilter;
 +#ifdef Q_OS_HARMONY
 +    QString selectedPath = std::exchange(m_pendingUserFileSaveUri, QString());
 +    if (selectedPath.isEmpty()) {
@@ -219,29 +241,39 @@ index 2e2499874b..53b6d080fb 100644
 +    }
 +    selectedFilter.clear();
 +#else
-     const bool scrolling = m_scrollingCaptureController && m_scrollingCaptureController->active();
-     if (scrolling)
-         m_scrollingCaptureController->setExportPaused(true);
-@@ -5376,17 +5499,10 @@
-                 m_scrollingCaptureController->setExportPaused(false);
-             restoreKeyboardOwnerQueued(dialogOwner.data());
-         });
--
--    const snow_shot::storage::ScreenshotSettings outputSettings;
--    const ScreenshotPdfOptions pdf{screenshot_pdf::pageSizeForKey(outputSettings.pdfPageSize())};
--    const auto names = captureExportContext(outputSettings.imageSaveDirectory(),
--                                            outputSettings.manualSaveFilenameFormat());
--    const auto encoding = snow_shot::presentation::screenshotEncodingOptions(outputSettings);
--    const auto defaults = screenshotManualSaveDefaults(QDateTime::currentDateTime(), names);
--    QString selectedFilter = defaults.selectedFilter;
-     const QString selectedPath = QFileDialog::getSaveFileName(
-         dialogOwner.data(), QCoreApplication::translate("ScreenshotController", "Save screenshot"),
-         defaults.initialPath, ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
++    const bool scrolling = m_scrollingCaptureController && m_scrollingCaptureController->active();
++    if (scrolling)
++        m_scrollingCaptureController->setExportPaused(true);
++    rememberKeyboardOwner(QApplication::focusWidget());
++    QPointer<ScreenshotOverlayWindow> dialogOwner(keyboardOwnerOverlay());
++    const snow_shot::presentation::WindowShortcutManager::InputSuspensionHandle suspension =
++        m_windowShortcutManager != nullptr ? m_windowShortcutManager->suspendInput() : 0;
++    owner.setProperty("saveDialogOpen", true);
++    [[maybe_unused]] const auto interactionGuard =
++        makeScopeExit([this, receiver, dialogOwner, suspension, epoch, scrolling]() {
++            if (!receiver)
++                return;
++            owner.setProperty("saveDialogOpen", false);
++            if (m_windowShortcutManager != nullptr && suspension != 0) {
++                m_windowShortcutManager->resumeInput(suspension);
++            }
++            if (scrolling && m_captureEpoch == epoch && m_scrollingCaptureController)
++                m_scrollingCaptureController->setExportPaused(false);
++            restoreKeyboardOwnerQueued(dialogOwner.data());
++        });
++
+     const QString selectedPath = [&] {
+ #ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
+         if (m_manualSaveDialogForTest)
+@@ -5842,6 +5958,7 @@
+             QCoreApplication::translate("ScreenshotController", "Save screenshot"),
+             defaults.initialPath, ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
+     }();
 +#endif
      if (!receiver || m_captureEpoch != epoch || selectedPath.isEmpty()) {
          return;
      }
-@@ -5451,6 +5567,186 @@
+@@ -5912,6 +6029,186 @@
          ScreenshotImageFileService::suggestedBaseName(settings.manualSaveFilenameFormat(),
                                                        timestamp, names),
          QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(snapshot.kind)));
@@ -428,7 +460,7 @@ index 2e2499874b..53b6d080fb 100644
      QString selectedFilter;
      QString selectedPath = QFileDialog::getSaveFileName(
          dialogOwner.data(),
-@@ -5487,6 +5783,7 @@
+@@ -5948,6 +6245,7 @@
      static_cast<void>(settings.setLastManualSaveDirectory(QFileInfo(result.path).absolutePath()));
      detachCaptureForExport(ExportDetachMode::Immediate,
                             ScreenshotCaptureFocusDisposition::RestorePrevious);
@@ -436,7 +468,7 @@ index 2e2499874b..53b6d080fb 100644
  #else
      Q_UNUSED(snapshot)
  #endif
-@@ -5676,6 +5973,28 @@
+@@ -6124,6 +6422,28 @@
      ScreenshotPdfOptions pdf, ScreenshotImageEncodingOptions encoding, quint64 generation,
      std::shared_ptr<std::optional<ScreenshotHistoryEntry>> historyCandidate, qreal outputScale,
      ScreenshotExportTasks tasks) {
@@ -465,7 +497,7 @@ index 2e2499874b..53b6d080fb 100644
      auto artifact = scaledExport(std::move(source), outputScale, tasks);
      const QPointer<ScreenshotController> receiver(&owner);
      std::erase_if(m_saveArtifacts, [](const auto& weak) { return weak.expired(); });
-@@ -5691,8 +6010,67 @@
+@@ -6139,8 +6459,67 @@
                  std::move(result), generation, historyCandidate,
                  snow_shot::storage::CaptureHistorySource::SavedToFile, artifact);
      };
@@ -535,7 +567,7 @@ index 2e2499874b..53b6d080fb 100644
          complete(ScreenshotExportTaskResult::failure(
              ScreenshotExportFailureStage::Queue,
              QCoreApplication::translate("ScreenshotController",
-@@ -5722,9 +6100,17 @@
+@@ -6170,9 +6549,17 @@
      }
      if (result.succeeded()) {
          const snow_shot::storage::ScreenshotSettings settings;
@@ -556,7 +588,7 @@ index 2e2499874b..53b6d080fb 100644
          publishHistoryResult(std::move(historyCandidate), historySource, std::move(artifact));
      }
  }
-@@ -6792,7 +7178,22 @@
+@@ -7418,7 +7805,22 @@
      cancelScheduledAutomaticQrRecognition();
      m_qrScannedSession = m_captureState.sessionId;
      if (!m_qrRecognition)
@@ -579,7 +611,7 @@ index 2e2499874b..53b6d080fb 100644
      if (!m_qrController) {
          m_qrController = std::make_unique<ScreenshotQrController>(
              *m_qrRecognition, ScreenshotQrController::Actions{{}, [this] { cancelCapture(); }},
-@@ -7388,6 +7789,33 @@
+@@ -8041,6 +8443,33 @@
      }
  }
  
