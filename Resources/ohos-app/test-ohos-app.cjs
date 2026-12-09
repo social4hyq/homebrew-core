@@ -12,6 +12,9 @@ const { spawnSync } = require("node:child_process");
 const CLI = path.join(__dirname, "ohos-app.cjs");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ohos-app-test-"));
 const prefix = path.join(tmp, "prefix");
+const config = path.join(tmp, "config");
+const deployedPath = path.join(config, "ohos-app", "deployed.json");
+process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 let passed = 0, failed = 0;
 function test(name, fn) {
   try { fn(); passed += 1; console.log("PASS", name); }
@@ -19,9 +22,10 @@ function test(name, fn) {
 }
 function run(args, env = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
-    encoding: "utf8", env: { ...process.env, HOMEBREW_PREFIX: prefix, ...env },
+    encoding: "utf8", env: { ...process.env, HOMEBREW_PREFIX: prefix, XDG_CONFIG_HOME: config, ...env },
   });
 }
+function readLedger(file = deployedPath) { return JSON.parse(fs.readFileSync(file, "utf8")); }
 function sha(b) { return crypto.createHash("sha256").update(b).digest("hex"); }
 function makeApp(formula, over = {}) {
   const dir = path.join(prefix, "opt", formula, "share", formula, "ohos");
@@ -112,6 +116,7 @@ if(cmd==="install"){
   const req=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--request")+1],"utf8"));
   if(process.env.FAKE_INSTALL_EXPECTED_LOG) fs.writeFileSync(process.env.FAKE_INSTALL_EXPECTED_LOG,JSON.stringify(req.expected));
   console.log(JSON.stringify({protocol_version:1,type:"install_state",operation_id:"op",backend:req.method||"auto",state:"installing",observed_at:"2026-11-27T00:00:00Z"}));
+  if(process.env.FAKE_INSTALL_INCOMPLETE) process.exit(0);
   console.log(JSON.stringify({protocol_version:1,type:"install_result",operation_id:"op",backend:req.method||"auto",state:"installed",bundle:{bundle_id:req.expected.bundle_id},verification:{bundle_matched:true,version_matched:true},error:null}));
   process.exit(0);
 }
@@ -129,7 +134,8 @@ if(cmd==="query"){
   console.log(JSON.stringify({...base,installed:true,version_name:"1.0",version_code:1,running:true}));
   process.exit(0);
 }
-if(cmd==="uninstall"||cmd==="start"||cmd==="stop"||cmd==="status"||cmd==="logs") process.exit(0);
+if(cmd==="uninstall") process.exit(process.env.FAKE_UNINSTALL_FAIL ? 1 : 0);
+if(cmd==="start"||cmd==="stop"||cmd==="status"||cmd==="logs") process.exit(0);
 `);
 const env = { OHOS_APP_HAP_BIN: fakeHap, OHOS_APP_DEVICE_BIN: fakeDev, FAKE_DEV_LOG: path.join(tmp, "dev.log"),
   OHOS_APP_START_TIMEOUT_MS: "400", OHOS_APP_START_RETRY_DELAY_MS: "100" };
@@ -165,6 +171,8 @@ test("state: an installed app matches the HAP manifest version and is not pendin
   assert.deepEqual(app.delivered, { version_name: "1.0", version_code: 1 });
   assert.deepEqual(app.device, { version_name: "1.0", version_code: 1 });
   assert.equal(app.state, "installed");
+  assert.equal(app.reason, null);
+  assert.equal(app.artifact_matched, null);
   assert.equal(report.pending, 0);
 });
 
@@ -186,6 +194,8 @@ test("state: an older on-device version is update_available", () => {
   assert.equal(res.status, 0, res.stderr + res.stdout);
   const report = JSON.parse(res.stdout);
   assert.equal(report.apps[0].state, "update_available");
+  assert.equal(report.apps[0].reason, "version_changed");
+  assert.equal(report.apps[0].artifact_matched, null);
   assert.deepEqual(report.apps[0].device, { version_name: "0.9", version_code: 1 });
   assert.equal(report.pending, 1);
 });
@@ -212,7 +222,7 @@ test("state: compares against the HAP manifest, not the descriptor version", () 
   assert.equal(app.state, "installed");
 });
 
-test("install: drives sign then device, streams events, no loopback", () => {
+test("install: drives sign then device, streams events, and records the deployment", () => {
   fs.writeFileSync(env.FAKE_DEV_LOG, "");
   const res = run(["install", "demo-desktop", "--method", "hdc"], env);
   assert.equal(res.status, 0, res.stderr);
@@ -225,6 +235,25 @@ test("install: drives sign then device, streams events, no loopback", () => {
   const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
   assert.ok(devlog.includes("install"), "device install called");
   assert.ok(!devlog.includes("demo-desktop install"), "no <app> install loopback");
+  const { installed_at, ...record } = readLedger()[app.doc.id];
+  assert.equal(new Date(installed_at).toISOString(), installed_at);
+  assert.deepEqual(record, {
+    artifact_sha256: app.doc.artifact.sha256, bundle_id: "com.example.app",
+    version_name: "1.0", version_code: 1, variant: "basic",
+  });
+});
+
+test("install: only records confirmed deployments under ~/.config when XDG_CONFIG_HOME is unset", () => {
+  const home = path.join(tmp, "fallback-home");
+  const ledger = path.join(home, ".config", "ohos-app", "deployed.json");
+  const opts = { ...env, HOME: home, XDG_CONFIG_HOME: undefined };
+  const incomplete = run(["install", "demo-desktop"], { ...opts, FAKE_INSTALL_INCOMPLETE: "1" });
+  assert.notEqual(incomplete.status, 0);
+  assert.match(incomplete.stdout, /no successful install_result/);
+  assert.equal(fs.existsSync(ledger), false);
+  const installed = run(["install", "demo-desktop"], opts);
+  assert.equal(installed.status, 0, installed.stderr + installed.stdout);
+  assert.equal(readLedger(ledger)[app.doc.id].artifact_sha256, app.doc.artifact.sha256);
 });
 
 test("install: discovers the SDK HAP signer when HAP_SIGN_TOOL is unset", () => {
@@ -486,13 +515,15 @@ test("install: drops host paths that point into an app sandbox", () => {
 
   const signedInput = path.join(tmp, "sandbox-xdg.hap");
   const res = run(["install", "sandbox-xdg-desktop", "--method", "hdc"], {
-    ...env, FAKE_SIGN_INPUT_COPY: signedInput, HOME: "/test/home", PATH: process.env.PATH,
+    ...env, FAKE_SIGN_INPUT_COPY: signedInput, FAKE_INSTALL_INCOMPLETE: "1", HOME: "/test/home", PATH: process.env.PATH,
     XDG_CONFIG_HOME: "/data/storage/el2/base/haps/entry/files",
     XDG_DATA_HOME: "/data/app/el2/100/base/com.huawei.hmos.hishell/files",
     XDG_STATE_HOME: "relative/state",
     TMPDIR: "/data/storage/el2/base/cache",
   });
-  assert.equal(res.status, 0, res.stderr + res.stdout);
+  // Stop before the ledger write so the sandbox config path is only used as plugin input.
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /no successful install_result/);
   const host = JSON.parse(spawnSync("unzip", ["-p", signedInput, "resources/resfile/resources/app/host.json"],
     { encoding: "utf8" }).stdout);
   assert.equal(host.home, "/test/home");
@@ -562,9 +593,11 @@ test("install: personalizes and assembles the selected variant before signing", 
   `);
   const res = run(["install", "plugin-desktop", "--method", "hdc"], {
     ...env, HOME: "/test/home", XDG_CONFIG_HOME: "/test/config", PATH: process.env.PATH,
-    TMPDIR: "/test/tmp",
+    TMPDIR: "/test/tmp", FAKE_INSTALL_INCOMPLETE: "1",
   });
-  assert.equal(res.status, 0, res.stderr + res.stdout);
+  // A synthetic host config path should reach the plugin without a ledger write.
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /no successful install_result/);
   const personalized = JSON.parse(fs.readFileSync(personalizedLog, "utf8"));
   assert.equal(personalized.home, "/test/home");
   assert.equal(personalized.xdg_config, "/test/config");
@@ -616,11 +649,18 @@ test("install: no pending state after run", () => {
   assert.equal(after, before);
 });
 
-test("uninstall: forwards bundle id to device", () => {
+test("uninstall: forwards bundle id and only removes its ledger entry on success", () => {
   fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const before = readLedger();
+  assert.ok(before[app.doc.id]);
+  const rejected = run(["uninstall", "demo-desktop"], { ...env, FAKE_UNINSTALL_FAIL: "1" });
+  assert.notEqual(rejected.status, 0);
+  assert.deepEqual(readLedger(), before);
   const res = run(["uninstall", "demo-desktop"], env);
   assert.equal(res.status, 0, res.stderr);
   assert.match(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /uninstall --bundle-id com\.example\.app/);
+  delete before[app.doc.id];
+  assert.deepEqual(readLedger(), before);
 });
 
 test("doctor: reports component availability", () => {
@@ -762,7 +802,79 @@ test("sync: dry-run flags an outdated app for update", () => {
   const report = JSON.parse(res.stdout.trim().split("\n").pop());
   assert.equal(report.apps[0].state, "update_available");
   assert.equal(report.apps[0].action, "install");
+  assert.equal(report.apps[0].reason, "version_changed");
+  assert.equal(report.apps[0].artifact_matched, true);
   assert.equal(report.pending, 1);
+});
+
+test("sync: reinstalls same-version HAP when the delivered artifact changes", () => {
+  const formula = "revision-desktop";
+  const { doc, dir, hap } = makeApp(formula);
+  const installed = run(["install", formula], env);
+  assert.equal(installed.status, 0, installed.stderr + installed.stdout);
+  const previous = readLedger()[doc.id];
+
+  // Simulate a new keg whose HAP payload changed but module.json did not.
+  fs.writeFileSync(path.join(tmp, "revision-payload.txt"), "new revision\n");
+  const zipped = spawnSync("zip", ["-q", hap, "revision-payload.txt"], { cwd: tmp });
+  assert.equal(zipped.status, 0, zipped.stderr?.toString());
+  doc.artifact.sha256 = sha(fs.readFileSync(hap));
+  assert.notEqual(doc.artifact.sha256, previous.artifact_sha256);
+  fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify(doc));
+
+  const state = run(["state", formula], env);
+  assert.equal(state.status, 0, state.stderr + state.stdout);
+  const [reported] = JSON.parse(state.stdout).apps;
+  assert.equal(reported.state, "update_available");
+  assert.equal(reported.reason, "artifact_changed");
+  assert.equal(reported.artifact_matched, false);
+  assert.deepEqual(reported.delivered, reported.device);
+  const stale = run(["state", formula], { ...env, FAKE_QUERY_MODE: "stale" });
+  assert.equal(stale.status, 0, stale.stderr + stale.stdout);
+  assert.equal(JSON.parse(stale.stdout).apps[0].reason, "version_changed");
+
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const dryRun = run(["sync", formula, "--dry-run"], env);
+  assert.equal(dryRun.status, 0, dryRun.stderr + dryRun.stdout);
+  assert.match(dryRun.stdout, /Would update revision-desktop \(artifact_changed\)/);
+  const plan = run(["sync", formula, "--dry-run", "--json"], env);
+  assert.equal(plan.status, 0, plan.stderr + plan.stdout);
+  const [planned] = JSON.parse(plan.stdout).apps;
+  assert.equal(planned.action, "install");
+  assert.equal(planned.reason, "artifact_changed");
+  assert.equal(planned.artifact_matched, false);
+  assert.doesNotMatch(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /(^|\n)install /);
+  assert.deepEqual(readLedger()[doc.id], previous);
+
+  const updated = run(["sync", formula], env);
+  assert.equal(updated.status, 0, updated.stderr + updated.stdout);
+  assert.match(updated.stdout, /Updating revision-desktop \(artifact_changed\)/);
+  assert.match(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /(^|\n)install --request /);
+  assert.equal(readLedger()[doc.id].artifact_sha256, doc.artifact.sha256);
+  const current = run(["sync", formula, "--dry-run", "--json"], env);
+  assert.equal(current.status, 0, current.stderr + current.stdout);
+  const [upToDate] = JSON.parse(current.stdout).apps;
+  assert.equal(upToDate.action, "skip");
+  assert.equal(upToDate.artifact_matched, true);
+});
+
+test("sync: without a ledger falls back to the device version", () => {
+  const config = path.join(tmp, "legacy-config");
+  const opts = { ...env, XDG_CONFIG_HOME: config };
+  const current = run(["sync", "demo-desktop", "--json"], opts);
+  assert.equal(current.status, 0, current.stderr + current.stdout);
+  const [skipped] = JSON.parse(current.stdout).apps;
+  assert.equal(skipped.action, "skip");
+  assert.equal(skipped.artifact_matched, null);
+  assert.equal(fs.existsSync(config), false);
+
+  const stale = run(["sync", "demo-desktop", "--json"], { ...opts, FAKE_QUERY_MODE: "stale" });
+  assert.equal(stale.status, 0, stale.stderr + stale.stdout);
+  const summary = JSON.parse(stale.stdout.trim().split("\n").pop());
+  assert.equal(summary.installed, 1);
+  assert.equal(summary.apps[0].action, "installed");
+  assert.equal(summary.apps[0].reason, "version_changed");
+  assert.equal(summary.apps[0].artifact_matched, null);
 });
 
 test("sync: installs a missing app and refreshes ACL coverage", () => {

@@ -11,6 +11,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 
@@ -104,6 +105,62 @@ function resolvePath(base, rel) {
 function sha256File(p) {
   if (!fs.existsSync(p) || !fs.statSync(p).isFile()) fail("ERR_INVALID_REQUEST", `file not found: ${p}`);
   return crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+}
+
+function deploymentLedgerPath() {
+  const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return path.join(config, "ohos-app", "deployed.json");
+}
+
+function readDeploymentLedger(file) {
+  let ledger;
+  try { ledger = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (err) {
+    if (err.code === "ENOENT") return {};
+    throw err;
+  }
+  if (!ledger || typeof ledger !== "object" || Array.isArray(ledger)) {
+    throw new Error("expected an object keyed by formula id");
+  }
+  return ledger;
+}
+
+function loadDeploymentLedger() {
+  const file = deploymentLedgerPath();
+  try { return readDeploymentLedger(file); }
+  catch (err) { fail("ERR_INVALID_REQUEST", `cannot read deployment ledger ${file}: ${err.message}`); }
+}
+
+function updateDeploymentLedger(id, record, operation) {
+  const file = deploymentLedgerPath();
+  const lock = `${file}.lock`;
+  const temporary = `${file}.${process.pid}-${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    if (!record && !fs.existsSync(path.dirname(file))) return;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    // Serialize read-modify-write so parallel commands preserve other entries.
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try { fs.mkdirSync(lock, { mode: 0o700 }); break; }
+      catch (err) {
+        if (err.code !== "EEXIST" || Date.now() >= deadline) throw err;
+        sleep(25);
+      }
+    }
+    try {
+      const ledger = readDeploymentLedger(file);
+      if (record) ledger[id] = record;
+      else if (Object.hasOwn(ledger, id)) delete ledger[id];
+      else return;
+      fs.writeFileSync(temporary, `${JSON.stringify(ledger, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+      fs.renameSync(temporary, file);
+    } finally {
+      try { fs.rmSync(temporary, { force: true }); }
+      finally { fs.rmdirSync(lock); }
+    }
+  } catch (err) {
+    fail("ERR_INVALID_REQUEST", `device ${operation} succeeded, but cannot update deployment ledger ${file}: ${err.message}`);
+  }
 }
 
 function hapIdentity(hapPath, expectedBundleId) {
@@ -410,26 +467,34 @@ function deviceQuery(devBin, bundle, device) {
 // actually runs. The device version is compared with the delivered HAP's own
 // module.json identity, NOT the descriptor's formula version — a HAP's
 // versionName/versionCode is independent of the formula version.
-function deploymentState(doc, dir, devBin, device) {
+function deploymentState(doc, dir, devBin, device, deployed) {
   const bundle = doc.artifact.bundle_id;
   const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
   const query = deviceQuery(devBin, bundle, device);
   const deviceVersion = query.installed === true
     ? { version_name: query.version_name, version_code: query.version_code } : null;
+  const recordedSha = deployed?.artifact_sha256;
+  const artifactMatched = typeof recordedSha === "string" ? doc.artifact.sha256 === recordedSha : null;
   let state = "unknown";
-  if (query.installed === false) state = "not_installed";
-  else if (query.installed === true) {
+  let reason = null;
+  if (query.installed === false) {
+    state = "not_installed";
+    reason = "not_installed";
+  } else if (query.installed === true) {
     state = "installed";
-    if (delivered && deviceVersion && deviceVersion.version_code !== null &&
-        (deviceVersion.version_code !== delivered.version_code ||
-         deviceVersion.version_name !== delivered.version_name)) state = "update_available";
+    if (delivered && deviceVersion.version_code !== null) {
+      if (deviceVersion.version_code !== delivered.version_code ||
+          deviceVersion.version_name !== delivered.version_name) reason = "version_changed";
+      else if (artifactMatched === false) reason = "artifact_changed";
+      if (reason) state = "update_available";
+    }
   }
   return { id: doc.id, bundle_id: bundle,
     delivered: delivered ? { version_name: delivered.version_name, version_code: delivered.version_code } : null,
     installed: query.installed, device: deviceVersion,
     running: typeof query.running === "boolean" ? query.running : null,
     variant: doc.variants ? doc.variants.default : null,
-    state, error: query.error || null };
+    state, reason, artifact_matched: artifactMatched, error: query.error || null };
 }
 
 function cmdState(o) {
@@ -437,7 +502,8 @@ function cmdState(o) {
   const requested = o._[1];
   const entries = requested ? [loadDescriptor(shortToId(requested))]
     : enumerateDescriptors().map(readDescriptorEntry);
-  const apps = entries.map(({ doc, dir }) => deploymentState(doc, dir, devBin, o.device));
+  const ledger = entries.length ? loadDeploymentLedger() : {};
+  const apps = entries.map(({ doc, dir }) => deploymentState(doc, dir, devBin, o.device, ledger[doc.id]));
   const pending = apps.filter((a) => a.state === "not_installed" || a.state === "update_available").length;
   out({ protocol_version: 1, command: "state", apps, pending });
 }
@@ -463,6 +529,7 @@ function cmdSync(o) {
     return;
   }
 
+  const ledger = loadDeploymentLedger();
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   if (!fs.existsSync(devBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-device not found: ${devBin}`);
   // Restore a dropped local-emulator target before listing devices. An
@@ -488,7 +555,7 @@ function cmdSync(o) {
   for (const { doc, dir } of entries) {
     if (seen.has(doc.id)) continue;
     seen.add(doc.id);
-    const app = deploymentState(doc, dir, devBin, device);
+    const app = deploymentState(doc, dir, devBin, device, ledger[doc.id]);
     if (!app.delivered) fail("ERR_INVALID_REQUEST", `cannot read delivered HAP for ${app.id}`);
     if (app.installed === null) {
       const detail = app.error?.detail || "device query failed";
@@ -496,17 +563,19 @@ function cmdSync(o) {
     }
     const action = (app.state === "not_installed" || app.state === "update_available")
       ? "install" : "skip";
-    apps.push({ id: app.id, state: app.state, action, delivered: app.delivered, device: app.device });
+    apps.push({ id: app.id, state: app.state, action, reason: app.reason,
+      artifact_matched: app.artifact_matched, delivered: app.delivered, device: app.device });
   }
 
   const pending = apps.filter((app) => app.action === "install").length;
   const pendingApps = apps.filter((app) => app.action === "install");
   const short = (id) => id.split("/").pop();
   const detail = (app) => {
-    if (app.state === "update_available") {
+    if (app.reason === "artifact_changed") return " (artifact_changed)";
+    if (app.reason === "version_changed") {
       const from = app.device?.version_name || "?";
       const to = app.delivered?.version_name || "?";
-      return ` (${from} -> ${to})`;
+      return ` (${from} -> ${to}, version_changed)`;
     }
     if (app.state === "not_installed") return " (not installed)";
     return "";
@@ -732,6 +801,12 @@ function cmdInstall(o) {
     try { return JSON.parse(l); } catch { return null; }
   }).filter((x) => x && x.type === "install_result").pop();
   if (!terminal || terminal.state !== "installed") fail("ERR_INSTALL_FAILED", "no successful install_result from device");
+  updateDeploymentLedger(doc.id, {
+    artifact_sha256: doc.artifact.sha256,
+    ...identity,
+    variant,
+    installed_at: new Date().toISOString(),
+  }, "install");
   status("Installed");
 
   // optional --start: device aa start only, after success
@@ -739,7 +814,7 @@ function cmdInstall(o) {
     fail("ERR_INSTALL_FAILED", "device start did not leave the app running (install succeeded)");
   }
   if (o.start) status("Started");
-  // cleanup temp artifacts (no persistent state)
+  // cleanup temp artifacts
   for (const f of [signReqFile, signResFile, instReqFile]) { try { fs.unlinkSync(f); } catch {} }
   try { fs.unlinkSync(signedOut); } catch {}
   try { fs.rmSync(stage, { recursive: true, force: true }); } catch {}
@@ -754,6 +829,7 @@ function cmdUninstall(o) {
   if (o.purge) args.push("--purge");
   const r = spawnSync(devBin, args, { stdio: "inherit" });
   if (r.status !== 0) fail("ERR_INSTALL_FAILED", "device uninstall failed");
+  updateDeploymentLedger(doc.id, null, "uninstall");
   out({ protocol_version: 1, command: "uninstall", id: doc.id, ok: true });
 }
 function cmdLifecycle(o, cmd) {
