@@ -6,6 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -26,8 +27,8 @@ class MagpieDesktop < Formula
   depends_on "zip"
 
   resource "electron-ohos" do
-    url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
-    sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+    url "https://github.com/social4hyq/homebrew-core/releases/download/electron-ohos-v37.2.1-20260429.5/v37.2.1-openharmony-arm64.zip"
+    sha256 "2a1421f6219ac760092aecb4a82bf5ab49b19918f23edec5a9420d1b41eea9e8"
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -62,8 +63,25 @@ class MagpieDesktop < Formula
 
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
-    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    system "tar", "-xzf", buildpath/"libelectron_138.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
+
+    # CPF-Electron 37.2.1 dispatches child processes through
+    # TryStartNativeChildProcess; that native-child sandbox rejects
+    # dlopen(libadapter.so) with EACCES. Retarget the call to
+    # StartLegacyChildProcess, which takes the same first two arguments.
+    adapter = shell/"electron/libs/arm64-v8a/libadapter.so"
+    case adapter.binread(4, 0x1fc2d4)
+    when "\xEC\x01\x00\x94".b
+      # already patched
+    when "\xAF\xDB\x01\x94".b
+      adapter.open("r+b") do |f|
+        f.seek(0x1fc2d4)
+        f.write("\xEC\x01\x00\x94".b)
+      end
+    else
+      odie "unexpected libadapter.so build; refresh the legacy-childprocess patch"
+    end
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
