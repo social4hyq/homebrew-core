@@ -2,7 +2,7 @@ diff --git a/src/main.rs b/src/main.rs
 index 59d36d3..39ed520 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -1,285 +1,3 @@
+@@ -1,286 +1,3 @@
 -// Windows: a window app, but tests inherit Cargo's console for their child processes.
 -#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 -
@@ -168,15 +168,16 @@ index 59d36d3..39ed520 100644
 -        .init();
 -
 -    update::leave_install_folder();
+-    // A first start sizes the app to the screen and the system's text size.
+-    let fresh = !settings::path().exists();
+-    let person = settings::load_person();
+-    update::set_mode(settings::updates_setting(&person).unwrap_or_default());
 -    if update::apply_on_startup() {
 -        return;
 -    }
 -
 -    telemetry::clock();
--    // A first start sizes the app to the screen and the system's text size.
--    let fresh = !settings::path().exists();
 -    // The core people installed; without one, the setup screen installs it.
--    let person = settings::load_person();
 -    let choices = settings::load_connection_choices().unwrap_or_default();
 -    wsl::init(choices.wsl);
 -    let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::find(choices.core.as_deref()) {
@@ -237,7 +238,7 @@ index 59d36d3..39ed520 100644
 -                }
 -                mods::finish_shared();
 -                telemetry::quit();
--                let _ = update::apply();
+-                let _ = update::apply(update::Apply::Automatic);
 -                async {}
 -            })
 -            .detach();
@@ -259,7 +260,8 @@ index 59d36d3..39ed520 100644
 -                Err(need) => setup::open(need, requests, cx),
 -            }
 -        });
--}
++    herdr_app::main_entry();
+ }
 -
 -/// The main window, on a connected core.
 -pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiver<mods::Request>, cx: &mut App) {
@@ -287,5 +289,4 @@ index 59d36d3..39ed520 100644
 -            cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
 -                .expect("cannot open the Herdr window");
 -            cx.activate(true);
-+    herdr_app::main_entry();
- }
+-}
