@@ -325,9 +325,18 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { on
     });
     return r.status === 0 ? lastNdjson(r.stdout) : null;
   };
+  // A profile generated for another bundle can still cover every ACL while
+  // failing the signature check ("bundle_id does not match signing profile").
+  const profileBundle = () => {
+    const r = spawnSync(hapBin, ["profile", "show", profileName], {
+      encoding: "utf8", timeout: 30000, env,
+    });
+    if (r.status !== 0) return null;
+    try { return JSON.parse(r.stdout || "null")?.bundle_id ?? null; } catch { return null; }
+  };
 
   let verdict = covered();
-  if (verdict && verdict.covers === true) return;
+  if (verdict && verdict.covers === true && profileBundle() === bundleId) return;
 
   const projectDir = process.env.OHOS_APP_SIGN_PROJECT ||
     path.join(process.env.HOME || "", "opencode", `${profileName}-sign-project`);
@@ -343,8 +352,8 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { on
   if (rr.status !== 0) fail("ERR_SIGN_FAILED", `ohos-hap profile refresh failed for ACL permissions (${profileName})`);
 
   verdict = covered();
-  if (!verdict || verdict.covers !== true) {
-    fail("ERR_SIGN_FAILED", `signing profile ${profileName} still does not cover the HAP's ACL permissions after refresh`);
+  if (!verdict || verdict.covers !== true || profileBundle() !== bundleId) {
+    fail("ERR_SIGN_FAILED", `signing profile ${profileName} still does not match ${bundleId} after refresh`);
   }
 }
 

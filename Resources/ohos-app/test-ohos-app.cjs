@@ -58,7 +58,10 @@ function fakeBin(name, body) {
 const fakeHap = fakeBin("fake-ohos-hap.cjs", `
 const fs=require("fs");
 if(process.argv[2]==="profile" && process.argv[3]==="show") {
-  console.log(JSON.stringify(process.env.FAKE_PROFILE_SIGNER ? {signer_path:process.env.FAKE_PROFILE_SIGNER} : {}));
+  const state = process.env.FAKE_PROFILE_STATE;
+  let bundle = process.env.FAKE_PROFILE_BUNDLE || "com.example.app";
+  if (state && fs.existsSync(state)) bundle = fs.readFileSync(state, "utf8").trim();
+  console.log(JSON.stringify({bundle_id: bundle, ...(process.env.FAKE_PROFILE_SIGNER ? {signer_path:process.env.FAKE_PROFILE_SIGNER} : {})}));
   process.exit(0);
 }
 if(process.argv[2]==="profile" && process.argv[3]==="acl-covers") {
@@ -71,6 +74,10 @@ if(process.argv[2]==="profile" && process.argv[3]==="acl-covers") {
 }
 if(process.argv[2]==="profile" && process.argv[3]==="refresh") {
   if(process.env.FAKE_ACL_REFRESH_LOG) fs.appendFileSync(process.env.FAKE_ACL_REFRESH_LOG, process.argv.slice(4).join(" ")+"\\n");
+  if(process.env.FAKE_PROFILE_STATE) {
+    const i = process.argv.indexOf("--bundle-id");
+    if (i >= 0) fs.writeFileSync(process.env.FAKE_PROFILE_STATE, process.argv[i+1]);
+  }
   if(process.env.FAKE_ACL_REFRESHED) fs.writeFileSync(process.env.FAKE_ACL_REFRESHED, "1");
   process.exit(0);
 }
@@ -685,6 +692,20 @@ test("install --ensure-acl: signing profile selects its own project", () => {
   const log = fs.readFileSync(refreshLog, "utf8");
   assert.match(log, /hybrora-a1-sign-project/);
   assert.doesNotMatch(log, /ensureacl4-sign-project/);
+});
+
+test("install --ensure-acl: refreshes when the profile bundle differs", () => {
+  makeOverlayAclApp("ensureacl5");
+  const refreshLog = path.join(tmp, "acl-refresh5.log");
+  const state = path.join(tmp, "profile-bundle5");
+  fs.writeFileSync(state, "com.other.app\n");
+  const res = run(["install", "ensureacl5", "--ensure-acl", "--method", "hdc"], {
+    ...env, FAKE_ACL_COVERS: "1", FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_PROFILE_STATE: state,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const log = fs.readFileSync(refreshLog, "utf8");
+  assert.match(log, /--bundle-id com\.example\.app/);
+  assert.equal(fs.readFileSync(state, "utf8").trim(), "com.example.app");
 });
 
 test("install without --ensure-acl never calls acl-covers or refresh", () => {

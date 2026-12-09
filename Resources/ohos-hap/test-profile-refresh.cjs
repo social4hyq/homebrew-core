@@ -42,7 +42,7 @@ function makeVendorCli() {
     '  const p = process.argv[process.argv.indexOf("--project-path") + 1];',
     '  fs.mkdirSync(path.join(p, "AppScope"), { recursive: true });',
     '  fs.mkdirSync(path.join(p, "entry/src/main"), { recursive: true });',
-    '  fs.writeFileSync(path.join(p, "AppScope/app.json5"), "{}");',
+    '  fs.writeFileSync(path.join(p, "AppScope/app.json5"), "{\\"app\\":{}}");',
     '  fs.writeFileSync(path.join(p, "entry/src/main/module.json5"), JSON.stringify({ module: {} }));',
     '  process.exit(0);',
     '}',
@@ -107,7 +107,7 @@ test("refresh: generates vendor-debug profile with secret file ref", () => {
   const p = profiles.profiles.mydebug;
   assert.equal(p.kind, "vendor-debug");
   const appConfig = JSON.parse(fs.readFileSync(path.join(project, "AppScope/app.json5"), "utf8"));
-  assert.equal(appConfig.bundleName, "com.social4hyq.demo");
+  assert.equal(appConfig.app.bundleName, "com.social4hyq.demo");
   assert.match(p.store_password_ref, /^file:/);
   const storeSecret = p.store_password_ref.slice(5);
   const keySecret = p.key_password_ref.slice(5);

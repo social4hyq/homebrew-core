@@ -65,7 +65,7 @@ runner=()
 if command -v timeout >/dev/null 2>&1; then
   runner=(timeout "$TIMEOUT")
 fi
-profile_output="$(cd "$PROJECT" && "${runner[@]}" "$CLI" signature generate --product default 2>&1)" || {
+profile_output="$(cd "$PROJECT" && "${runner[@]}" "$CLI" signature generate --product default --force 2>&1)" || {
   printf '%s\n' "$profile_output" >&2
   printf 'profile-refresh: devecocli signature generate failed\n' >&2
   exit 1
