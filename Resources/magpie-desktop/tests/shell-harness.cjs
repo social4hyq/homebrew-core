@@ -15,7 +15,11 @@ const registration = () => {
 };
 // What quitting the app does, so a backend the shell started goes with it.
 const quit = () => {
-  if (handlers['before-quit']) handlers['before-quit']();
+  const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  handlers['before-quit']?.(event);
+  if (!event.defaultPrevented) exit();
+};
+const exit = () => {
   process.stdout.write('@@AFTER@@' + JSON.stringify({ registration: registration() }) + '\n');
   process.exit(0);
 };
@@ -53,7 +57,7 @@ const electron = {
     on: (event, handler) => { handlers[event] = handler; },
     whenReady: () => Promise.resolve(),
     getPath: () => process.env.TMPDIR || '/tmp',
-    quit() {}, exit() {},
+    quit, exit,
   },
   BrowserWindow: Window,
   Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({}) },

@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 6
+  revision 7
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1e93b4263a9fc7f0ada8d34cf03200f234ee3029031cb03a40b19d86524f8d8c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8be73f46812886775b7a1390709a7e15a773eb15d4cb16dba3dadaed1d98102"
   end
 
   depends_on "gnu-tar" => :build
@@ -44,6 +44,7 @@ class AntigravityDesktop < Formula
 
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/enable-cookie-encryption.py
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/app/system-proxy.cjs
@@ -137,6 +138,7 @@ class AntigravityDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora for AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
@@ -292,7 +294,8 @@ class AntigravityDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/antigravity-bootstrap.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-proxy.cjs"
-    system "unzip", "-q", hap, "resources/resfile/resources/app/system-proxy.cjs"
+    app_files = %w[antigravity-bootstrap.cjs quit-confirmation.cjs system-proxy.cjs]
+    system "unzip", "-q", hap, *app_files.map { |name| "resources/resfile/resources/app/#{name}" }
     app = testpath/"resources/resfile/resources/app"
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app

@@ -8,6 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -15,8 +16,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.300-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "232f9451ca57bbbd707b3016331e0c151735640d6605adf13b59754b4dad140c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.300-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5a31720679fb46356f252de4e74f78cfcfd5b785bd0358049b1aacc49fb92a67"
   end
 
   depends_on "gnu-tar" => :build
@@ -30,6 +31,7 @@ class OrcaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/orca-desktop/app-package.json
     Resources/orca-desktop/app/attach.cjs
     Resources/orca-desktop/app/config.json
@@ -80,6 +82,7 @@ class OrcaDesktop < Formula
     %w[main.cjs attach.cjs relay.cjs tray.cjs package.json config.json waiting.html].each do |name|
       cp res/"app"/name, app/name
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
 
     cp res/"assets/icon.png", app/"app-icon.png"
     cp res/"assets/tray-icon.png", app/"tray-icon.png"
@@ -292,6 +295,7 @@ class OrcaDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
     assert_match "resources/resfile/resources/app/attach.cjs", listing
+    assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
     assert_equal 0, placeholder.fetch("port")

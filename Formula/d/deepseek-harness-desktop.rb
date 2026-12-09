@@ -6,6 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -13,8 +14,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.2.3-alpha.4-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3eaacf2ef46f76930010696feea257c3099f5ecfd7e1ed69a906a112f07c8166"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.2.3-alpha.4-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f926244025bf9ebb1c67efc3e34b75842c37a1e7df9f9ee59141618cac8328f6"
   end
 
   depends_on "gnu-tar" => :build
@@ -41,6 +42,7 @@ class DeepseekHarnessDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/deepseek-harness-desktop/app-package.json
@@ -86,6 +88,7 @@ class DeepseekHarnessDesktop < Formula
     cp res/"app/tray.cjs", app
     cp res/"app/package.json", app
     cp res/"app/config.json", app
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
@@ -273,6 +276,8 @@ class DeepseekHarnessDesktop < Formula
            tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")
+    assert_match "createQuitConfirmation",
+                 shell_output("unzip -p #{hap} resources/resfile/resources/app/quit-confirmation.cjs")
     assert_match "ohos-app install deepseek-harness-desktop", waiting_source
     refute_match "{{", waiting_source
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))

@@ -6,6 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -13,8 +14,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6009-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a32b9fc08c9d232450edce80d1425136ce5b51571b9e4e49b0f3f53850fb6af5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6009-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "375bce3095667645b326399e5e99c5e5b01b6e002069b3ce71edf2aca59bb4e6"
   end
 
   depends_on "gnu-tar" => :build
@@ -38,7 +39,9 @@ class MagpieDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/magpie-desktop/app-package.json
+    Resources/magpie-desktop/app/active-sessions.cjs
     Resources/magpie-desktop/app/config.json
     Resources/magpie-desktop/app/connect.html
     Resources/magpie-desktop/app/main.cjs
@@ -68,9 +71,10 @@ class MagpieDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs config.json connect.html shared-web.cjs].each do |name|
+    %w[active-sessions.cjs main.cjs config.json connect.html shared-web.cjs].each do |name|
       cp res/"app"/name, app/name
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
@@ -253,6 +257,8 @@ class MagpieDesktop < Formula
     entry = "resources/resfile/resources/app"
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
+    assert_match "#{entry}/active-sessions.cjs", listing
+    assert_match "#{entry}/quit-confirmation.cjs", listing
     package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
     assert_equal version.to_s, package.fetch("version")
 

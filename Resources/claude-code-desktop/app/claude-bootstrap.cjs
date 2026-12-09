@@ -4,7 +4,7 @@
 // into the signed HAP (see claude-host-config.json). With the local ACL profile
 // the Electron process can spawn the stable Homebrew opt launcher directly;
 // there is no separately started daemon and no manually exchanged token.
-const { app, dialog, session, Tray, webContents } = require('electron');
+const { app, BrowserWindow, dialog, session, Tray, webContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const pin = require('./vendor.json');
@@ -209,7 +209,19 @@ for (const [name, original] of [['spawn', originalSpawn], ['execFile', originalE
   };
 }
 
-app.on('before-quit', () => {
+function quitWindow() {
+  return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+}
+
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Hybrora for CC',
+  // The vendor keeps CLI children alive across turns. Their presence indicates
+  // ownership, but does not tell us how many tasks are currently running.
+  running: () => [...activeChildren].some(child => child.pid && child.exitCode === null && child.signalCode === null),
+  getWindow: quitWindow,
+  showWindow: () => quitWindow()?.show(),
+});
+app.on('will-quit', () => {
   for (const child of activeChildren) {
     if (child.exitCode === null && child.signalCode === null) {
       try { child.kill('SIGTERM'); } catch {}
@@ -271,6 +283,20 @@ Tray.prototype.setToolTip = function (text) {
     this.on('click', () => app.emit('activate', {}, false));
   }
   return setTrayToolTip.call(this, 'Hybrora for CC');
+};
+const setTrayMenu = Tray.prototype.setContextMenu;
+const guardedQuitItems = new WeakSet();
+Tray.prototype.setContextMenu = function (menu) {
+  // The pinned vendor builds its localized Quit command as the last item in
+  // the main tray menu. Ask before calling it so its own shutdown handlers
+  // do not start closing sessions or hiding windows while our dialog is open.
+  const item = mainTrays.has(this) && menu?.items?.at(-1);
+  if (item && typeof item.click === 'function' && !guardedQuitItems.has(item)) {
+    const click = item.click;
+    guardedQuitItems.add(item);
+    item.click = function (...args) { void quit.confirmQuit(() => click.apply(this, args)); };
+  }
+  return setTrayMenu.call(this, menu);
 };
 require('./claude-launch-bridge.cjs').startClaudeLaunchBridge();
 const googleAuth = require('./claude-google-auth.cjs');

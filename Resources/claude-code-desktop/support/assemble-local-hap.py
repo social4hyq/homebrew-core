@@ -202,6 +202,7 @@ def assemble(shell, deb, output):
                     with src.open(entry) as inp, dst.open(entry, 'w') as target:
                         shutil.copyfileobj(inp, target)
                 dst.writestr(HAP+'app/package.json', json.dumps(package))
+                dst.writestr(HAP+'app/quit-confirmation.cjs', src.read(HAP+'app/quit-confirmation.cjs'))
                 for name, source in [('bootstrap.cjs', 'claude-bootstrap.cjs'),
                                      ('claude-launch-bridge.cjs', 'claude-launch-bridge.cjs'),
                                      ('claude-ohos-config.cjs', 'claude-ohos-config.cjs'),

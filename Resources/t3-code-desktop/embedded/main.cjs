@@ -12,7 +12,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const { createBackendController } = require('./backend.cjs');
 const { attachWindowTray } = require('./window-tray.cjs');
 
@@ -170,14 +170,22 @@ app.whenReady().then(() => {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   window.setWindowButtonVisibility(true);
-  attachWindowTray(window, 'T3 Code');
+  const backendController = backendConfig && createBackendController(backendConfig, { spawn: spawnLogged });
+  const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+    dialog, name: 'T3 Code', getWindow: () => window,
+    running: () => backendController?.ownsRunningServer(),
+    quit: () => app.quit(),
+  });
+  const hasTray = attachWindowTray(window, 'T3 Code', () => void quit.confirmQuit());
+  if (!hasTray) window.on('close', quit.guard);
 
   if (!backendConfig) {
     showFailure(window, '打包内容不完整：缺少内置 node、t3 CLI 或预加载脚本。').catch(() => {});
     return;
   }
-  const backendController = createBackendController(backendConfig, { spawn: spawnLogged });
-  app.on('before-quit', () => backendController.stopOwnedServer());
+  app.on('before-quit', (event) => {
+    if (!event.defaultPrevented && !quit.guard(event)) backendController.stopOwnedServer();
+  });
 
   window.webContents.once('did-finish-load', async () => {
     let phase = 'pair-or-start';

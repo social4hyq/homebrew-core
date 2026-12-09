@@ -126,6 +126,29 @@ function processAlive(pid) {
   }
 }
 
+const ownershipPrefix = 'owned-app-server-';
+
+// The vendor can spawn the server from a utility process. Record ownership in
+// the app's private directory, scoped to this run to ignore old registrations.
+function markOwnedAppServer(directory, run, child, fs) {
+  if (!run || !child.pid) return () => {};
+  const marker = path.join(directory, `${ownershipPrefix}${run}-${child.pid}`);
+  const remove = () => { try { fs.unlinkSync(marker); } catch {} };
+  try { fs.writeFileSync(marker, '', { mode: 0o600 }); } catch {}
+  child.once('error', remove);
+  child.once('exit', remove);
+  return remove;
+}
+
+function hasOwnedAppServer(directory, run, fs, isAlive = processAlive) {
+  const prefix = `${ownershipPrefix}${run}-`;
+  return fs.readdirSync(directory).some(name => {
+    if (!name.startsWith(prefix)) return false;
+    const pid = Number(name.slice(prefix.length));
+    return Number.isSafeInteger(pid) && pid > 0 && isAlive(pid);
+  });
+}
+
 // Replacement spawn for an app-server start, or null to keep the original one.
 //   args       the arguments of the spawn
 //   hostNode   absolute path of the host node, or null
@@ -254,5 +277,5 @@ async function startSharedServer({ codex, args, endpoint, defaultPort }, deps) {
 
 module.exports = {
   appOwnedServer, dropStaleEndpoint, endpointFile, ensureToken, isDesktopAppServerArgs, isListeningServer, listenArgs, planRedirect,
-  processAlive, readEndpoint, releaseAppServer, startSharedServer,
+  hasOwnedAppServer, markOwnedAppServer, processAlive, readEndpoint, releaseAppServer, startSharedServer,
 };

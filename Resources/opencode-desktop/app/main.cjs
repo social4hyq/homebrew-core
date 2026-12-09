@@ -147,9 +147,11 @@ function activeSessionCount(service) {
     const req = http.get({
       host: service.hostname, port: service.port, path: '/api/session/active',
       headers: { Authorization: service.authHeader }, timeout: 2000, agent: false,
+      signal: AbortSignal.timeout(2000),
     }, (res) => {
       let body = '';
       res.setEncoding('utf8');
+      res.on('error', () => resolve(null));
       res.on('data', (chunk) => { body += chunk; });
       res.on('end', () => {
         try {
@@ -168,47 +170,16 @@ function activeSessionCount(service) {
   });
 }
 
-// Tray "退出应用". A service this shell started ends with the app (it lives in
-// the app's cgroup), so ask first when it is running tasks. Anything that goes
-// wrong while asking (no service, no answer, no dialog) quits as before.
-let confirming = false;
-async function confirmQuit() {
-  // A second click while the question is still open means "quit anyway"; it
-  // also keeps the menu from getting stuck if the dialog never shows.
-  if (confirming) {
-    app.exit(0);
-    return;
-  }
-  confirming = true;
-  try {
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'OpenCode', manualCommand: 'opencode-app serve',
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  running: () => {
     const service = startedService ? readService() : null;
-    const active = service ? await activeSessionCount(service) : null;
-    if (active && active > 0) {
-      let proceed = true;
-      try {
-        tray.showWindow();
-        const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : undefined;
-        const { response } = await dialog.showMessageBox(parent, {
-          type: 'warning',
-          title: '退出 OpenCode',
-          message: `有 ${active} 个任务正在运行`,
-          detail: '退出应用会同时结束由本应用启动的后台服务，运行中的任务会被中断。' +
-            '要让任务在退出后继续，请先在终端运行 opencode-app serve。',
-          buttons: ['取消', '仍然退出'], defaultId: 0, cancelId: 0,
-        });
-        proceed = response === 1;
-      } catch (error) {
-        console.error('OPENCODE_DESKTOP quit dialog failed: ' + String(error));
-      }
-      if (!proceed) return;
-    }
-    // The shell's ArkTS windowStageClose handler refuses to close the window,
-    // so a regular app.quit() would be vetoed; exit the process directly.
-    app.exit(0);
-  } finally {
-    confirming = false;
-  }
-}
+    return service ? activeSessionCount(service) : null;
+  },
+  // Bypass the ArkTS close-to-tray handler after explicit approval.
+  quit: () => app.exit(0),
+});
 
 // The service address can change between runs, so the auth hook follows it.
 let hookedOrigin = null;
@@ -273,7 +244,7 @@ app.whenReady().then(() => {
         iconPath: path.join(__dirname, 'tray-icon.png'),
         restartLabel: '重新连接后端',
         onRestartBackend: startDrive,
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -293,6 +264,7 @@ app.whenReady().then(() => {
     console.error('OPENCODE_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', quit.guard);
   startDrive();
 }).catch((error) => {
   console.error(error);
@@ -307,6 +279,7 @@ app.on('before-quit', (event) => {
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
     return;
   }
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {

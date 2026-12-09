@@ -10,8 +10,8 @@
 // runtime PATH starts with libs and a shim for the bundled ripgrep, then the
 // host Homebrew bin for git and agent CLIs; everything the runtime needs comes
 // from the HAP.
-const { app, BrowserWindow, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { app, BrowserWindow, dialog, shell } = require('electron');
+const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -24,6 +24,7 @@ const tray = require('./tray.cjs');
 const libs = path.dirname(process.execPath);
 const runtimePath = path.join(libs, 'node.bin');
 const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
+const terminalCli = path.join(__dirname, 'orca', 'out', 'cli', 'index.js');
 const webRoot = path.join(__dirname, 'orca', 'web');
 const preloadPath = path.join(__dirname, 'native-preload.cjs');
 // The app sandbox starts with its own PATH and does not see the Homebrew
@@ -107,14 +108,7 @@ function serverUp(timeoutMs) {
   });
 }
 
-function spawnServer() {
-  if (serveChild || !configured) return;
-  serveFailure = '';
-  serveDetail = '';
-  // A new attempt binds a new port; the previous address is no longer valid.
-  origin = '';
-  targetUrl = '';
-  runtimeId = '';
+function childEnv() {
   const env = Object.assign({}, process.env, dirs, {
     PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
@@ -129,6 +123,18 @@ function spawnServer() {
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
+function spawnServer() {
+  if (serveChild || !configured) return;
+  serveFailure = '';
+  serveDetail = '';
+  // A new attempt binds a new port; the previous address is no longer valid.
+  origin = '';
+  targetUrl = '';
+  runtimeId = '';
+  const env = childEnv();
   let logFd;
   try {
     logFd = fs.openSync(serveLogPath(), 'a');
@@ -318,14 +324,22 @@ async function drive(win) {
   }
 }
 
-// Tray "退出应用". The runtime this shell started ends with the app, so exit
-// directly; a second click while the process is shutting down also exits.
-function confirmQuit() {
-  stopServer();
-  // The shell's ArkTS windowStageClose handler refuses to close the window, so
-  // a regular app.quit() would be vetoed; exit the process directly.
-  app.exit(0);
+function terminalCount() {
+  if (!serveChild || !runtimeId) return null;
+  const env = { ...childEnv(), ORCA_USER_DATA_PATH: dirs.ORCA_USER_DATA };
+  return new Promise((resolve, reject) => {
+    execFile(runtimePath, [terminalCli, 'terminal', 'list', '--json'], { env, cwd: home, timeout: 5000 }, (error, stdout) => {
+      if (error) return reject(error);
+      try { resolve(JSON.parse(stdout).result.totalCount); } catch (error) { reject(error); }
+    });
+  });
 }
+
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Orca', running: terminalCount,
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  quit: () => { stopServer(); app.exit(0); },
+});
 
 app.whenReady().then(() => {
   // The status bar item has to exist before the first window: electron-ohos
@@ -336,7 +350,7 @@ app.whenReady().then(() => {
       tray.create({
         tooltip: 'Orca',
         iconPath: path.join(__dirname, 'tray-icon.png'),
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -365,6 +379,7 @@ app.whenReady().then(() => {
     console.error('ORCA_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', quit.guard);
   drive(shellWindow).catch((error) => console.error('ORCA_DESKTOP drive failed: ' + String(error)));
 }).catch((error) => {
   console.error(error);
@@ -377,13 +392,14 @@ app.on('before-quit', (event) => {
   if (trayReady && !tray.isQuitting()) {
     event.preventDefault();
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
+    return;
   }
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {
   // With a tray the window is only hidden, never closed.
   if (trayReady) return;
-  stopServer();
   app.quit();
 });
 

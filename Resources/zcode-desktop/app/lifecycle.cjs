@@ -14,26 +14,9 @@ function shouldConfirmQuit({ startedService, serviceUp }) {
   return Boolean(startedService && serviceUp);
 }
 
-function quitDialog() {
-  return {
-    type: 'warning',
-    title: '退出 ZCode',
-    message: '退出应用会同时结束由本应用启动的后台服务',
-    detail: '正在进行的任务会被中断。要让服务在退出后继续运行，请先在终端运行 zcode --web。',
-    buttons: ['取消', '仍然退出'],
-    defaultId: 0,
-    cancelId: 0,
-  };
-}
-
-// Index of the "quit anyway" button.
-function confirmedQuit(response) {
-  return response === 1;
-}
-
 // Diagnostic line for the serve log; it never carries credentials.
 function attachLine({ startedService }) {
   return startedService ? 'kind=own reason=started-by-shell' : 'kind=existing reason=already-serving';
 }
 
-module.exports = { attachLine, confirmedQuit, quitDialog, shouldConfirmQuit };
+module.exports = { attachLine, shouldConfirmQuit };

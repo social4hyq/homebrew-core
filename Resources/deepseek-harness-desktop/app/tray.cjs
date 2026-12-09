@@ -38,6 +38,7 @@ function create(options = {}) {
   items.push({
     label: options.quitLabel || '退出应用',
     click: () => {
+      if (typeof options.onQuitRequest === 'function') return options.onQuitRequest();
       quitting = true;
       if (typeof options.onQuit === 'function') {
         try {

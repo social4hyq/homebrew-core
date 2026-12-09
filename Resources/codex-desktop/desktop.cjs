@@ -1,5 +1,6 @@
-const { app, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, systemPreferences } = require('electron');
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const raw = require('original-fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -100,6 +101,7 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
     nodeCli: absolute('nodeCli', hostEnv.nodeCli),
     nodePtyDir: absolute('nodePtyDir', hostEnv.nodePtyDir),
     path: hostEnv.path,
+    quitRun: randomUUID(),
   };
   raw.writeFileSync(path.join(shims, 'chatgpt-host-config.json'), JSON.stringify(config), { mode: 0o600 });
   const proxyFile = path.join(shims, 'system-proxy.json');
@@ -135,6 +137,14 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   // Electron initialized the version from the importer before handing off to this archive.
   app.setVersion(version);
   let trayWindow;
+  const share = require(path.join(shims, 'owl-share.cjs'));
+  const quitWindow = () => BrowserWindow.getFocusedWindow() ?? trayWindow;
+  const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+    dialog, name: 'Hybrora for GPT', manualCommand: 'codex-app serve',
+    getWindow: quitWindow,
+    running: () => share.hasOwnedAppServer(shims, config.quitRun, raw),
+    quit: () => app.quit(),
+  });
   app.on('browser-window-created', (_event, window) => {
     const contents = window.webContents;
     contents.on('preload-error', (_event, _file, error) => console.error('[codex-import] desktop preload:', error.message));
@@ -142,7 +152,8 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
       if (!contents.getURL().startsWith('app://')) return;
       if (!trayWindow || trayWindow.isDestroyed()) {
         trayWindow = window;
-        require('./window-tray.cjs').attachWindowTray(window, 'Hybrora for GPT');
+        const hasTray = require('./window-tray.cjs').attachWindowTray(window, 'Hybrora for GPT', () => void quit.confirmQuit());
+        if (!hasTray) window.on('close', quit.guard);
       }
       onWindowReady();
     });

@@ -19,7 +19,9 @@ function childProcess() {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
+  child.pid = 4242;
   child.exitCode = null;
+  child.signalCode = null;
   child.killed = false;
   child.kill = () => {
     child.killed = true;
@@ -156,6 +158,7 @@ test('reuses a live server through its persisted origin and direct pairing comma
   const result = await controller.connect();
 
   assert.equal(result.startedByApp, false);
+  assert.equal(controller.ownsRunningServer(), false);
   assert.equal(result.pairingUrl, pairedUrl);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].args.slice(0, 4), ['auth', 'pairing', 'create', '--base-dir']);
@@ -271,7 +274,9 @@ test('starts and owns a server only when no live server is reachable', async () 
     '--host', '127.0.0.1', '--no-browser',
   ]);
   assert.equal(result.startedByApp, true);
+  assert.equal(controller.ownsRunningServer(), true);
   controller.stopOwnedServer();
+  assert.equal(controller.ownsRunningServer(), false);
   assert.equal(server.killed, true);
 });
 

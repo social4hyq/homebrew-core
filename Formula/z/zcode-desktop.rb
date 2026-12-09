@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 8
+  revision 9
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,8 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r14"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "811ff1c059a80a91824b7be3ec615fbbc80da1030c64cf42f88b0dd89619b67e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.0.0-r15"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3cd1c2530743d19fcf0956689394401caf6cf68effd3f6dadb3a8394ad94bd70"
   end
 
   depends_on "gnu-tar" => :build
@@ -35,6 +35,7 @@ class ZcodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/zcode-desktop/app-package.json
@@ -85,6 +86,7 @@ class ZcodeDesktop < Formula
     %w[main.cjs lifecycle.cjs server-auth.cjs tray.cjs package.json config.json].each do |name|
       cp res/"app"/name, app/name
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
@@ -296,6 +298,7 @@ class ZcodeDesktop < Formula
       resources/resfile/resources/app/server-auth.cjs
     ].each { |entry| assert_match entry, listing }
     assert_match "onQuitRequest", shell_output("unzip -p #{hap} resources/resfile/resources/app/tray.cjs")
+    assert_includes listing, "resources/resfile/resources/app/quit-confirmation.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")
     assert_match "ohos-app install zcode-desktop", waiting_source
     refute_match "{{", waiting_source

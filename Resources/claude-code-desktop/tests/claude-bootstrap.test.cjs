@@ -14,6 +14,7 @@ const HOST_CLAUDE = `${BREW_PREFIX}/opt/claude-code.latest/bin/claude`;
 function runLaunch(api = 'spawn', {
   exitCode = 0, stderrText = '', denyWorkspace = false, keepOpen = false,
   preflightCli = false, secondChildActive = false,
+  quitResponse = 0,
   claudeConfigDir = `${HOST_HOME}/.claude`, childEnv = { KEEP_ME: 'yes' },
 } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-bootstrap-test-'));
@@ -21,6 +22,7 @@ function runLaunch(api = 'spawn', {
   const makeChild = () => {
     const result = new EventEmitter();
     result.stderr = new EventEmitter();
+    result.pid = 4242;
     result.exitCode = null;
     result.signalCode = null;
     result.kill = signal => { result.signalCode = signal; };
@@ -41,6 +43,7 @@ function runLaunch(api = 'spawn', {
   app.whenReady = () => Promise.resolve();
   class Tray extends EventEmitter {
     setToolTip(text) { this.tooltip = text; }
+    setContextMenu(menu) { this.menu = menu; }
   }
 
   function baseSpawn(command, ...args) {
@@ -61,7 +64,10 @@ function runLaunch(api = 'spawn', {
     return index === 0 ? child : secondChild;
   }
   const childProcess = { spawn: baseSpawn, execFile: baseSpawn, fork: baseSpawn };
-  const electron = { app, Tray, dialog: { showMessageBox: async options => { warnings.push(options); return { response: 0 }; } } };
+  const electron = {
+    app, Tray, BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] },
+    dialog: { showMessageBox: async options => { warnings.push(options); return { response: quitResponse }; } },
+  };
   const fakeFs = new Proxy(fs, { get(target, property) {
     if (property === 'accessSync') return (targetPath, mode) => {
       if (denyWorkspace && targetPath === workspace && (mode === fs.constants.R_OK || mode === fs.constants.W_OK)) {
@@ -84,6 +90,8 @@ function runLaunch(api = 'spawn', {
     if (name === 'node:path') return path;
     if (name === 'node:fs') return fakeFs;
     if (name === 'node:child_process') return childProcess;
+    if (name === './quit-confirmation.cjs') return require(fs.existsSync(path.join(__dirname, name))
+      ? name : '../../_shared/hap-app/quit-confirmation.cjs');
     if (name === './claude-ohos-config.cjs') return {
       configureClaudeConfigDir(target, env, options) {
         configCalls.push({ env, options });
@@ -203,10 +211,28 @@ test('still shows a fatal dialog for exit 143 when no replacement Claude child i
 
 test('terminates active host CLI children when the shell quits', () => {
   const state = runLaunch('spawn', { keepOpen: true });
-  state.app.emit('before-quit');
+  state.app.emit('will-quit');
   assert.equal(state.child.signalCode, 'SIGTERM');
   fs.rmSync(state.userData, { recursive: true, force: true });
   fs.rmSync(state.workspace, { recursive: true, force: true });
+});
+
+test('the main tray confirms before running the vendor quit handler', async (t) => {
+  for (const quitResponse of [0, 1]) {
+    const state = runLaunch('spawn', { keepOpen: true, quitResponse });
+    t.after(() => {
+      fs.rmSync(state.userData, { recursive: true, force: true });
+      fs.rmSync(state.workspace, { recursive: true, force: true });
+    });
+    const tray = new state.Tray();
+    tray.setToolTip(state.app.getName());
+    const item = { label: 'Quit', click: () => state.app.emit('will-quit') };
+    tray.setContextMenu({ items: [item] });
+    item.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.warnings[0].title, '退出 Hybrora for CC');
+    assert.equal(state.child.signalCode, quitResponse === 1 ? 'SIGTERM' : null);
+  }
 });
 
 test('runs an optional side-effect-free host CLI version preflight and redacts output to the version', async () => {

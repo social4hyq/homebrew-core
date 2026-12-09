@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { activeSessionCount } = require('../app/active-sessions.cjs');
 
 const appFiles = path.join(__dirname, '..', 'app');
 const harness = path.join(__dirname, 'shell-harness.cjs');
@@ -20,6 +21,7 @@ function setup(t, { backend = true } = {}) {
   const app = path.join(dir, 'app');
   fs.mkdirSync(app);
   for (const name of fs.readdirSync(appFiles)) fs.copyFileSync(path.join(appFiles, name), path.join(app, name));
+  fs.copyFileSync(path.join(__dirname, '../../_shared/hap-app/quit-confirmation.cjs'), path.join(app, 'quit-confirmation.cjs'));
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   const bin = path.join(dir, 'magpie');
@@ -83,6 +85,27 @@ test('opens the registered magpie web and starts no backend of its own', async (
   const result = await ctx.run();
   assert.equal(result.loaded.at(-1), `http://127.0.0.1:${port}/?k=${KEY}`);
   assert.deepEqual(ctx.starts(), []);
+});
+
+test('reads authenticated live routes, counts each running session once and ignores a different gateway', async (t) => {
+  let relay = false;
+  const server = http.createServer((request, response) => {
+    assert.equal(request.url, '/api/gateway/trace');
+    assert.equal(request.headers.cookie, `magpie_web_${server.address().port}=${KEY}`);
+    response.end(JSON.stringify({ mine: true, by: relay ? { pid: 43 } : undefined, routes: [
+      { id: 10, agent: 'code', session: 'one', done: false },
+      { id: 11, agent: 'code', session: 'one', done: false },
+      { id: 12, agent: 'code', session: 'closed', done: true },
+      { id: 13, done: false },
+    ] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const readyUrl = new URL(`http://127.0.0.1:${server.address().port}/?k=${KEY}`);
+  assert.equal(await activeSessionCount(readyUrl, 42), 2);
+  relay = true;
+  assert.equal(await activeSessionCount(readyUrl, 42), null);
+  assert.equal(await activeSessionCount(readyUrl, undefined), null);
 });
 
 async function freePort() {

@@ -78,10 +78,14 @@ if (!childProcess.spawn.__owlHostShim) {
           });
           if (plan) {
             env.CODEX_DESKTOP_PROXY_FILE = path.join(__dirname, 'system-proxy.json');
+            if (cfg.quitRun) env.CODEX_DESKTOP_QUIT_RUN = cfg.quitRun;
             log('OWL_SHARE app-server spawn goes through the bridge endpoint=' + endpoint);
             result = original.call(this, plan.command, plan.args, ...forwarded.slice(1));
           } else {
             result = original.call(this, codexCli, ...forwarded);
+            if (name === 'spawn' && share.isDesktopAppServerArgs(forwarded[0])) {
+              share.markOwnedAppServer(__dirname, cfg.quitRun, result, fs);
+            }
           }
         } catch (e) {
           log('OWL_HOST ' + name + ' threw ' + (e && e.code) + ' ' + (e && e.message));

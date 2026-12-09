@@ -4,6 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.14.2.tar.gz"
   sha256 "e435111bad066a636c8d9f7492208195efbcf0785943e392cd875a56207cf135"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.14.2-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "05b9897e078dded42ad13fa89ae7d35d7498bd387cd7271c89e9090cbf962eff"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.14.2-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4bf9cc4a99f4c21c7b3bd9b70652c6e1d1360d02b12e9ba9f431b194bcc03ea7"
   end
 
   depends_on "gnu-tar" => :build
@@ -54,6 +55,7 @@ class MulticaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
     Resources/multica-desktop/embedded/main.cjs
@@ -162,6 +164,8 @@ class MulticaDesktop < Formula
       system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "run", "postinstall"
     end
     cd "apps/desktop" do
+      inreplace "src/main/ohos-tray.ts", "            quitting = true;",
+                "            if (app.emit(\"multica-shell-quit-request\")) return;\n            quitting = true;"
       ENV["VITE_API_URL"] = "https://api.multica.ai"
       ENV["VITE_WS_URL"] = "wss://api.multica.ai/ws"
       ENV["VITE_APP_URL"] = "https://multica.ai"
@@ -174,6 +178,7 @@ class MulticaDesktop < Formula
     end
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     rm_r app/"out" if (app/"out").exist?
     cp_r buildpath/"apps/desktop/out", app/"out"
     cp tap_root/"Resources/multica-desktop/assets/tray-icon.png", app/"out/main/tray-icon.png"
@@ -325,6 +330,9 @@ class MulticaDesktop < Formula
              tap_root/"Resources/multica-desktop/tests/personalize.test.cjs"
     end
     assert_match "resources/resfile/resources/app/out/main/index.js", listing
+    assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
+    assert_match "multica-shell-quit-request",
+                 shell_output("unzip -p #{hap} resources/resfile/resources/app/out/main/index.js")
     refute_match "node_modules/typescript/", listing
     refute_match "node_modules/@multica/eslint-config/", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))

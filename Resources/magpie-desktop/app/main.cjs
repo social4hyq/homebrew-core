@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { readFileSync } = require("node:fs");
@@ -6,11 +6,13 @@ const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { pathToFileURL } = require("node:url");
 const { ensureKey, preferredPort, probe, readTarget, register, unregister } = require("./shared-web.cjs");
+const { activeSessionCount } = require("./active-sessions.cjs");
 
 const config = JSON.parse(readFileSync(join(__dirname, "config.json"), "utf8"));
 const connect = pathToFileURL(join(__dirname, "connect.html")).href;
 let backend;
 let origin;
+let ownedUrl;
 let tray;
 
 function showWindow(win) {
@@ -95,6 +97,7 @@ function startOwn(win, port) {
     unavailable = true;
     clearTimeout(timer);
     origin = undefined;
+    ownedUrl = undefined;
     show(win, "failed");
   };
   const exited = () => {
@@ -118,6 +121,7 @@ function startOwn(win, port) {
     clearTimeout(timer);
     ready = true;
     origin = url.origin;
+    ownedUrl = url;
     if (port) {
       try { register(home, Number(url.port), child.pid); } catch { /* The page still works unregistered. */ }
     }
@@ -129,6 +133,12 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let win;
+  const quit = require("./quit-confirmation.cjs").createQuitConfirmation({
+    dialog, name: "Magpie", manualCommand: "magpie-app web",
+    getWindow: () => win, showWindow: () => showWindow(win),
+    running: () => activeSessionCount(ownedUrl, backend?.pid),
+    quit: () => { stopBackend(); app.exit(0); },
+  });
   app.on("second-instance", () => showWindow(win));
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
@@ -139,7 +149,7 @@ if (!app.requestSingleInstanceLock()) {
       tray.on("click", () => showWindow(win));
       tray.setContextMenu(Menu.buildFromTemplate([
         { label: "显示窗口", click: () => showWindow(win) },
-        { label: "退出应用", click: () => { stopBackend(); app.exit(0); } },
+        { label: "退出应用", click: () => void quit.confirmQuit() },
       ]));
     } catch (error) {
       tray?.destroy();
@@ -153,7 +163,7 @@ if (!app.requestSingleInstanceLock()) {
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
     win.on("close", event => {
-      if (!tray) return;
+      if (!tray) return quit.guard(event);
       event.preventDefault();
       win.hide();
     });
@@ -181,5 +191,5 @@ if (!app.requestSingleInstanceLock()) {
     start(win);
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", stopBackend);
+  app.on("before-quit", quit.guard);
 }

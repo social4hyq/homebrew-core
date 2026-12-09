@@ -201,36 +201,12 @@ async function drive(win) {
   }
 }
 
-// Tray "退出应用". Quitting ends a service this shell started, so ask first. A
-// second click while the question is open quits anyway, and anything that goes
-// wrong while asking (dialog failure) quits as before.
-let confirming = false;
-async function confirmQuit() {
-  if (confirming) {
-    app.exit(0);
-    return;
-  }
-  confirming = true;
-  try {
-    if (lifecycle.shouldConfirmQuit({ startedService, serviceUp: await serverUp(2000) })) {
-      let proceed = true;
-      try {
-        tray.showWindow();
-        const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : undefined;
-        const { response } = await dialog.showMessageBox(parent, lifecycle.quitDialog());
-        proceed = lifecycle.confirmedQuit(response);
-      } catch (error) {
-        console.error('ZCODE_DESKTOP quit dialog failed: ' + String(error));
-      }
-      if (!proceed) return;
-    }
-    // The shell's ArkTS windowStageClose handler refuses to close the window, so
-    // a regular app.quit() would be vetoed; exit the process directly.
-    app.exit(0);
-  } finally {
-    confirming = false;
-  }
-}
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'ZCode', manualCommand: 'zcode --web',
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  running: async () => lifecycle.shouldConfirmQuit({ startedService, serviceUp: startedService && await serverUp(2000) }),
+  quit: () => app.exit(0),
+});
 
 // Only one drive loop at a time.
 function startDrive() {
@@ -252,7 +228,7 @@ app.whenReady().then(() => {
       tray.create({
         tooltip: 'ZCode',
         iconPath: path.join(__dirname, 'tray-icon.png'),
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -282,6 +258,7 @@ app.whenReady().then(() => {
     console.error('ZCODE_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', quit.guard);
   startDrive();
 }).catch((error) => {
   console.error(error);
@@ -296,7 +273,9 @@ app.on('before-quit', (event) => {
   if (trayReady && !tray.isQuitting()) {
     event.preventDefault();
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
+    return;
   }
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {

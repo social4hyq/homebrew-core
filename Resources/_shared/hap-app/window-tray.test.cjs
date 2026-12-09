@@ -35,11 +35,15 @@ test('tray reopens its own window and quits through Electron lifecycle hooks', (
   vm.runInNewContext(fs.readFileSync(source, 'utf8'), {
     module, __dirname, require: (name) => name === 'electron' ? electron : require(name),
   });
-  module.exports.attachWindowTray(window, 'T3 Code');
+  assert.equal(module.exports.attachWindowTray(window, 'T3 Code'), true);
   assert.equal(tray.tooltip, 'T3 Code');
   tray.emit('click');
   tray.menu[0].click();
   tray.menu[2].click();
   window.emit('closed');
   assert.deepEqual(actions, ['restore', 'show', 'focus', 'restore', 'show', 'focus', 'quit', 'destroy']);
+
+  assert.equal(module.exports.attachWindowTray(window, 'Hybrora for GPT', () => actions.push('confirm')), true);
+  tray.menu[2].click();
+  assert.equal(actions.at(-1), 'confirm');
 });

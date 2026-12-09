@@ -332,48 +332,11 @@ function terminalCount() {
   });
 }
 
-// Tray "退出应用". The runtime this shell started ends with the app (it lives in
-// the app's cgroup), so ask first when it holds terminals. Anything that goes wrong
-// while asking (no answer, no dialog) quits as before.
-let confirming = false;
-async function confirmQuit() {
-  // A second click while the question is still open means "quit anyway"; it also
-  // keeps the menu from getting stuck if the dialog never shows.
-  if (confirming) {
-    stopServer();
-    app.exit(0);
-    return;
-  }
-  confirming = true;
-  try {
-    const count = await terminalCount();
-    if (count && count > 0) {
-      let proceed = true;
-      try {
-        tray.showWindow();
-        const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : undefined;
-        const { response } = await dialog.showMessageBox(parent, {
-          type: 'warning',
-          title: '退出 Orca',
-          message: `有 ${count} 个终端正在运行`,
-          detail: '退出应用会同时结束由本应用启动的 Orca 运行时，其中的终端会被关闭。' +
-            '要让它们在退出后继续，请先在终端里运行 orca serve --port 6768 --json。',
-          buttons: ['取消', '仍然退出'], defaultId: 0, cancelId: 0,
-        });
-        proceed = response === 1;
-      } catch (error) {
-        console.error('ORCA_DESKTOP quit dialog failed: ' + String(error));
-      }
-      if (!proceed) return;
-    }
-    stopServer();
-    // The shell's ArkTS windowStageClose handler refuses to close the window, so a
-    // regular app.quit() would be vetoed; exit the process directly.
-    app.exit(0);
-  } finally {
-    confirming = false;
-  }
-}
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Orca', manualCommand: 'orca serve --port 6768 --json', running: terminalCount,
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  quit: () => { stopServer(); app.exit(0); },
+});
 
 function showWaiting(win, state) {
   return win.loadFile(path.join(__dirname, 'waiting.html'), {
@@ -446,7 +409,7 @@ app.whenReady().then(() => {
       tray.create({
         tooltip: 'Orca',
         iconPath: path.join(__dirname, 'tray-icon.png'),
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -475,6 +438,7 @@ app.whenReady().then(() => {
     console.error('ORCA_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', quit.guard);
   startDrive();
 }).catch((error) => {
   console.error(error);
@@ -488,13 +452,14 @@ app.on('before-quit', (event) => {
   if (trayReady && !tray.isQuitting()) {
     event.preventDefault();
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
+    return;
   }
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {
   // With a tray the window is only hidden, never closed.
   if (trayReady) return;
-  stopServer();
   app.quit();
 });
 
