@@ -53,6 +53,39 @@ ohos-app install <name>-desktop                # 显式签名并部署到设备
 - 不自动重装或降级设备上的应用：是否用新 HAP 覆盖由用户通过 `ohos-app install` 决定。
 - 旧资产与旧 release 暂不清理；若新体系发现问题，以新方式修复或增加 `revision` 重发。
 
+## 本机调试签名的 ACL 要求（Electron 桌面应用）
+
+Electron 桌面应用的运行时固定为 CPF-Electron 40.0.1（Chromium 144 / Node 24）。
+40 的子进程走 `TryStartNativeChildProcess`，需要 `ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION`
+等 ACL 才能加载 `libadapter.so` 和包内原生程序。`developer_id` 的 release Profile
+`allowed-acls` 为空，release 签名会以 `Network service crashed` 或 `libadapter.so: Permission denied`
+失败。
+
+本机调试请使用 **与 HAP 相同 bundle 名** 的 debug Profile，并保证 Profile 的
+`allowed-acls` 至少包含：
+
+- `ohos.permission.CUSTOM_SANDBOX`
+- `ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY`
+- `ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION`
+- 需要访问用户文件或剪贴板时：`READ_WRITE_USER_FILE`、`READ_PASTEBOARD`
+
+注意：
+
+- 不要为了迁就已有 debug Profile 去改 HAP 的 `bundleName`。ArkTS 的 normalized OHM URL
+  内含 bundle 名，改名后应用会以 `Cannot find module 'ets/Application/AbilityStage'` 启动失败。
+- debug Profile 绑定设备 UDID，只用于本机调试，不能分发。
+- 签名步骤：
+
+  ```
+  # 1. 准备与 HAP 同 bundle 的签名工程，并在 module.json5 的 requestPermissions 里声明上述 ACL
+  # 2. 在工程目录生成 debug 签名材料
+  devecocli signature generate
+  # 3. 用工程产出的 p12/cer/p7b 签 HAP
+  hap-sign-tool sign-app -mode localSign -signCode 1 ...
+  # 4. 安装
+  hdc install <signed.hap>
+  ```
+
 ## 发布状态
 
 bottle 在 PR 合入时由 CI 构建并发布到公开 atomgit release，formula 的 `bottle do root_url` 指向对应 tag，`brew install` 直接 pour，无需本机源码构建。17 个 `*-desktop` formula 与三个命令组件均已发布 bottle。

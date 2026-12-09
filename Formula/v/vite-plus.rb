@@ -1,14 +1,14 @@
 class VitePlus < Formula
   desc "Unified toolchain and entry point for web development"
   homepage "https://viteplus.dev"
-  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.9.0.tar.gz"
-  sha256 "238a181c6fd13a076c209e0ed670f8f083d5dbd109fe6f53a675ea4f2bc1ad61"
+  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.10.0.tar.gz"
+  sha256 "39ff25aff396993cc6976dc77b31ee7d9a32bf686f3275d5219314be5f644ccd"
   license "MIT"
   head "https://github.com/voidzero-dev/vite-plus.git", branch: "main"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.9.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2fa3c87029763bb43178fa7c80d14bacbf2f0fa1adc42175f45fd05d9eea8dd1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.10.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f68658ed32bd5213f9c174bdaa1a7c9e388d4a8d8709f3e0eb646c4f1524ebfc"
   end
 
   depends_on "cmake" => :build
@@ -21,8 +21,8 @@ class VitePlus < Formula
 
   resource "rolldown" do
     url "https://github.com/rolldown/rolldown.git",
-        revision: "7b6091df36258c6c908243ec15549872275e4413"
-    version "7b6091df36258c6c908243ec15549872275e4413"
+        revision: "ba05c3458789d3912127f8e8cf183130a67ced7f"
+    version "ba05c3458789d3912127f8e8cf183130a67ced7f"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -34,8 +34,8 @@ class VitePlus < Formula
 
   resource "vite" do
     url "https://github.com/vitejs/vite.git",
-        revision: "841132ea38d02036bf436375357779af51a68ce5"
-    version "841132ea38d02036bf436375357779af51a68ce5"
+        revision: "e6dcf986d63006cf31fdaa3dc31fdfa4237f11b6"
+    version "e6dcf986d63006cf31fdaa3dc31fdfa4237f11b6"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -66,8 +66,8 @@ class VitePlus < Formula
 
     resource "vite-task-src" do
       url "https://github.com/voidzero-dev/vite-task.git",
-          revision: "69ff9fcbde1bff9ec05b733dddcd86972cbc9eb9"
-      version "69ff9fcbde1bff9ec05b733dddcd86972cbc9eb9"
+          revision: "ddfa02ff8ea7eaf535b215db7f3e1b622201943f"
+      version "ddfa02ff8ea7eaf535b215db7f3e1b622201943f"
 
       Dir[(patch_root/"Patches/vite-plus/vite-task/*.patch").to_s].each do |path|
         patch :p1 do
@@ -159,8 +159,11 @@ class VitePlus < Formula
 
     assert_match version.to_s, shell_output("#{bin}/vp --version")
 
-    # `vp` calls `tcsetattr` on a tty stdin, which stops it with SIGTTOU on the test PTY
-    system "#{bin}/vp create vite:application --no-interactive --directory test-app < /dev/null"
+    # `vp` calls `tcsetattr` on a tty stdin, which stops it with SIGTTOU on the test PTY.
+    # The scaffold's generated `prepare: vp config` also exits 1 on OHOS (Git hooks cannot
+    # be installed in the test image), but `vp create` still writes the project files.
+    # Use `popen_read` so that non-zero prepare status does not fail the smoke test.
+    Utils.popen_read(bin/"vp", "create", "vite:application", "--no-interactive", "--directory", "test-app")
     assert_path_exists testpath/"test-app/package.json"
 
     if OS.ohos?

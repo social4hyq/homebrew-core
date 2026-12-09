@@ -1,10 +1,8 @@
-OHOS: point native packages at the OpenHarmony ports; re-check the pinned versions on every bump.
-
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
-index 49768fe..61bc2c3 100644
+index 353b518..abf194b 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
-@@ -26,7 +26,7 @@ catalog:
+@@ -26,7 +26,7 @@
    '@types/cross-spawn': ^6.0.6
    '@types/node': 24.10.3
    '@types/validate-npm-package-name': ^4.0.2
@@ -13,16 +11,16 @@ index 49768fe..61bc2c3 100644
    '@vitest/browser': 5.1.2
    '@vitest/browser-playwright': 5.1.2
    '@vitest/browser-preview': 5.1.2
-@@ -69,7 +69,7 @@ catalog:
+@@ -69,7 +69,7 @@
    tinyglobby: ^0.2.15
-   tsdown: =0.23.8
-   tsrs: =7.1.0-beta.tsrs7
+   tsdown: =0.23.9
+   tsrs: =7.1.0-rc.1
 -  typescript: ~7.0.2
 +  typescript: npm:@ohos-npm-ports/typescript@7.0.2-5
    valibot: 1.5.0
    validate-npm-package-name: ^8.0.0
    verkit: ^0.5.0
-@@ -82,6 +82,8 @@ ignoreScripts: true
+@@ -82,6 +82,8 @@
  minimumReleaseAge: 1440
  minimumReleaseAgeExcludePrune: true
  minimumReleaseAgeExclude:
@@ -31,9 +29,9 @@ index 49768fe..61bc2c3 100644
    - '@babel/*'
    - '@cloudflare/oxlint-config@0.2.0'
    - '@devframes/*'
-@@ -132,15 +134,36 @@ minimumReleaseAgeExclude:
-   - resolve.exports@2.0.4
-   - napi-windows-process-start-time@0.1.0
+@@ -139,8 +141,17 @@
+   - '@yuku-toolchain/win32-arm64@0.30.1'
+   - '@yuku-toolchain/win32-x64@0.30.1'
  overrides:
 -  # tsrs provides the type-aware backend for Oxlint, including the vendored Vite workspace.
 -  oxlint-tsgolint: '-'
@@ -51,6 +49,7 @@ index 49768fe..61bc2c3 100644
    rolldown: workspace:rolldown@*
    vite: workspace:@voidzero-dev/vite-plus-core@*
    vite-plus: workspace:vite-plus@*
+@@ -147,4 +158,7 @@
    rolldown>typescript: ^6.0.0
 +  # The deploy step rejects an ambiguous typescript peer on the core package;
 +  # pin the dev-only @arethetypeswrong/core copy to the same 6.0.3.
@@ -58,6 +57,7 @@ index 49768fe..61bc2c3 100644
    '@volar/typescript>typescript@>=7': '-'
    '@volar/language-service>typescript@>=7': '-'
  packageExtensions:
+@@ -151,3 +165,12 @@
 +  '@napi-rs/wasm-tools@1.1.0':
 +    optionalDependencies:
 +      '@napi-rs/wasm-tools-openharmony-arm64': 1.1.0
