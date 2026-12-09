@@ -4,8 +4,9 @@
 #
 # `brew bump-formula-pr` does the valuable part (resolve the new version,
 # fetch the release to compute its checksum, edit the formula, commit).
-# Use its local-only mode so we can check patches against that commit
-# before pushing the branch and opening the GitHub PR.
+# Use its local-only mode so patch application can be probed against that
+# commit. A probe failure is advisory: it is logged, but the branch and PR
+# are still opened so pr-validate remains the authoritative build/test gate.
 #
 # Uses GITHUB_TOKEN (github-actions[bot]), not a personal PAT: this only
 # ever pushes a fresh bump-<formula>-<version> branch and opens/labels a PR
@@ -84,11 +85,12 @@ publish_checked_branch() {
     return 1
   fi
 
+  # Patch application is probed for log context only; a failure must not block
+  # the PR. pr-validate builds from source and is the authoritative gate.
   if ! timeout 240 docker exec "$CONTAINER" bash -lc \
     "$BREW_ENV brew ruby '$TAP_IN_CONTAINER/.github/scripts/autobump-patch-preflight.rb' '$TAP/$FORMULA'"; then
-    echo "::warning::$FORMULA $LATEST: patch preflight failed; see log for the source or patch error"
-    echo "- ⚠️ $FORMULA $LATEST: patch preflight failed; branch and PR skipped" >> "$GITHUB_STEP_SUMMARY"
-    return 1
+    echo "::warning::$FORMULA $LATEST: patch preflight failed; opening PR for CI validation"
+    echo "- ⚠️ $FORMULA $LATEST: patch preflight failed; PR opened for CI validation" >> "$GITHUB_STEP_SUMMARY"
   fi
 
   # Keep credentials scoped to tap operations; patch downloads can use
@@ -202,7 +204,7 @@ for line in "${CANDIDATES[@]}"; do
     PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
       --head "$BRANCH" --base main \
       --title "$FORMULA $LATEST" \
-      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. Patch preflight passed before opening this PR.") \
+      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. Patch preflight is advisory; pr-validate is the build gate.") \
       || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
     PR_NUM="${PR_URL##*/}"
     gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
@@ -228,25 +230,6 @@ for line in "${CANDIDATES[@]}"; do
       fi
       ;;
   esac
-
-  # An app that depends on a CLI built from the same upstream tarball copies
-  # from the matching CLI bottle: wait until the CLI formula is at this
-  # version, or the app's build fails on every run until it is.
-  FORMULA_PATH=$(docker exec "$CONTAINER" bash -lc \
-    "ls \"$TAP_IN_CONTAINER\"/Formula/*/\"$FORMULA\".rb 2>/dev/null | head -1")
-  FORMULA_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$FORMULA_PATH" | cut -d'"' -f2 || true)
-  for CLI in $(docker exec "$CONTAINER" grep -oE '^  depends_on "[^"]+"' "$FORMULA_PATH" | cut -d'"' -f2); do
-    # `depends_on "social4hyq/core/herdr-core"` still names the local
-    # `herdr-core` formula; use the last path component for the lookup.
-    CLI="${CLI##*/}"
-    CLI_PATH="$TAP_IN_CONTAINER/Formula/${CLI:0:1}/$CLI.rb"
-    CLI_URL=$(docker exec "$CONTAINER" grep -m1 -oE '^  url "[^"]+"' "$CLI_PATH" 2>/dev/null | cut -d'"' -f2 || true)
-    if [ -n "$CLI_URL" ] && [ "$CLI_URL" = "$FORMULA_URL" ] && \
-      [ "$(cbrew "info --json=v2 $TAP/$CLI" | jq -r '.formulae[0].versions.stable')" != "$LATEST" ]; then
-      echo "- ⏭️ $FORMULA $LATEST: waiting for the matching $CLI formula" >> "$GITHUB_STEP_SUMMARY"
-      continue 2
-    fi
-  done
 
   # Git-revision formulae (stable url is a .git URL with a `revision:` pin,
   # bun.rb pattern) can't use bump-formula-pr: its version comparison
@@ -474,7 +457,7 @@ for line in "${CANDIDATES[@]}"; do
   PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
     --head "$BRANCH" --base main \
     --title "$FORMULA $LATEST" \
-    --body "Automated version bump via \`brew bump-formula-pr\`. Homebrew computed the new checksum and the patch preflight passed before opening this PR.") \
+    --body "Automated version bump via \`brew bump-formula-pr\`. Homebrew computed the new checksum. Patch preflight is advisory; pr-validate is the build gate.") \
     || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
 
   PR_NUM="${PR_URL##*/}"
