@@ -30,14 +30,20 @@ ohos-app install <name>-desktop
 ```
 ohos-app list [--json]
 ohos-app info <id> [--json]
+ohos-app state [<id>] [--device SEL] [--json]
+ohos-app sync [<id>...] [--device SEL] [--dry-run] [--json]
 ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
-               [--method hdc|sideload|auto] [--start] [--json]
+               [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json]
 ohos-app uninstall <id> [--device SEL] [--purge]
 ohos-app start|stop|status <id> [--device SEL] [--json]
 ohos-app logs <id> [--device SEL]
 ```
 
 descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中央注册表。`uninstall` 默认保留设备数据，`--purge` 只清设备沙箱数据。
+
+桌面 formula 经 `brew upgrade` 更新后，运行 `ohos-app sync` 即可部署需要更新的 HAP，可先用 `ohos-app sync --dry-run` 查看计划。设备版本与交付 HAP 的版本名或版本码不同时，更新原因为 `version_changed`。两项版本都相同、但交付 HAP 的 SHA-256 与上次部署记录不同时，更新原因为 `artifact_changed`，包括只递增 formula `revision` 就交付了新 HAP 的情况。
+
+部署账本位于 `$XDG_CONFIG_HOME/ohos-app/deployed.json`，未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/ohos-app/deployed.json`。JSON 以完整 formula ID 为键，安装成功后记录 descriptor 的 `artifact_sha256`、HAP 的 `bundle_id`、`version_name`、`version_code`、所选 `variant` 和 ISO 8601 时间戳 `installed_at`。卸载成功后删除对应条目。账本记录每个 formula 最近一次由 `ohos-app` 确认的部署，供同一配置目录下的命令使用。旧安装没有记录时只按版本比较，`state` 和 `sync --json` 的 `artifact_matched` 为 `null`。
 
 ## 版本模型
 
