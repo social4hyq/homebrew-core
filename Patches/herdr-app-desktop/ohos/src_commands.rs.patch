@@ -2,15 +2,15 @@ OHOS: add confirmed arguments to the quit commands and an OS permissions shortcu
 
 --- a/src/commands.rs
 +++ b/src/commands.rs
-@@ -97,6 +97,7 @@ pub const COMMANDS: &[Command] = &[
+@@ -97,6 +97,7 @@
      cmd("app.feedback", &[opt("message"), opt("from")], "Draft feedback for the person to review and send (from: person or agent)."),
      cmd("app.palette", &[], "Toggle the command palette: every command by name, with its key; calling again closes it."),
      cmd("app.settings", &[opt("section")], "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only)."),
 +    cmd("app.open_permissions", &[], "Open the OS app-info settings for Herdr (OHOS)."),
-     cmd("app.check_updates", &[], "Look for a newer Herdr and herdr-core now."),
+     cmd("app.check_updates", &[], "Look for a newer Herdr and herdr-core now, even when automatic checks are off."),
+     cmd("app.download_update", &[], "Download an available Herdr update and stage it for restart."),
      cmd("app.update_core", &[], "Update herdr-core to its latest release of this generation; terminals keep running."),
-     cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
-@@ -106,11 +107,11 @@ pub const COMMANDS: &[Command] = &[
+@@ -107,7 +108,7 @@
      cmd("app.zoom_reset", &[], "Back to normal size."),
      cmd("app.update", &[], "Restart into the update Herdr downloaded (your terminals keep running)."),
      cmd("app.restart", &[], "Restart Herdr without requiring a downloaded update (your terminals keep running)."),
@@ -19,16 +19,16 @@ OHOS: add confirmed arguments to the quit commands and an OS permissions shortcu
      cmd("app.hide", &[], "Hide the app (macOS)."),
      cmd("app.hide_others", &[], "Hide other apps (macOS)."),
      cmd("app.show_all", &[], "Show all apps (macOS)."),
+@@ -114,4 +115,4 @@
 -    cmd("window.close", &[], "Close the window (on Linux, quits)."),
 +    cmd("window.close", &[opt("confirmed")], "Close the window (on Linux, quits); OHOS asks while agents or foreground programs are busy unless confirmed."),
      cmd("window.minimize", &[], "Minimize the window."),
      cmd("window.maximize", &[], "Maximize the window, or back."),
  ];
-@@ -220,6 +221,15 @@ mod tests {
-         }
+@@ -222,6 +223,15 @@
      }
  
-+    #[test]
+     #[test]
 +    fn quit_commands_accept_confirmation() {
 +        for name in ["app.quit", "window.close"] {
 +            let command = find(name).unwrap();
@@ -37,6 +37,7 @@ OHOS: add confirmed arguments to the quit commands and an OS permissions shortcu
 +        }
 +    }
 +
-     #[test]
++    #[test]
      fn names_are_unique_and_shorthand_fills_the_first_argument() {
          let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+         names.sort();

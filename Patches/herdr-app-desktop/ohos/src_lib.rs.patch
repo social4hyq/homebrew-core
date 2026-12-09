@@ -260,7 +260,7 @@ index 0000000..6fc24cc
 +        }
 +        mods::finish_shared();
 +        telemetry::quit();
-+        let _ = update::apply();
++        let _ = update::apply(update::Apply::Automatic);
 +        async {}
 +    })
 +    .detach();
