@@ -7,8 +7,8 @@ class VitePlus < Formula
   head "https://github.com/voidzero-dev/vite-plus.git", branch: "main"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.9.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2fa3c87029763bb43178fa7c80d14bacbf2f0fa1adc42175f45fd05d9eea8dd1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.10.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f68658ed32bd5213f9c174bdaa1a7c9e388d4a8d8709f3e0eb646c4f1524ebfc"
   end
 
   depends_on "cmake" => :build
