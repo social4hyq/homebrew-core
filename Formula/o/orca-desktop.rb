@@ -3,8 +3,8 @@ class OrcaDesktop < Formula
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
   # and the host runtime comes from the `orca` formula (same upstream tag).
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.298.tar.gz"
-  sha256 "392a8f84efd26772ee476f88c67dc4401dafb875ea19d0fb4c022b22300297d7"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.300.tar.gz"
+  sha256 "aaca49d5467b759fc348f008347ea30661cb4134a686b7a87c19a906bb33041b"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
