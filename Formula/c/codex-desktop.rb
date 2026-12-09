@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 1
+  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -56,6 +56,7 @@ class CodexDesktop < Formula
 
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
@@ -122,7 +123,7 @@ class CodexDesktop < Formula
     source = buildpath/"chatgpt"
     cp_r tap_root/"Resources/codex-desktop", source
     inreplace source/"index.html", "__VENDOR_VERSION__", version.to_s
-    cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", source
+    %w[quit-confirmation.cjs window-tray.cjs].each { |name| cp tap_root/"Resources/_shared/hap-app"/name, source }
 
     node_pty = libexec/"node-pty"
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
@@ -297,6 +298,7 @@ class CodexDesktop < Formula
     assert_equal "Hybrora for GPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
+    system "node", "--check", app/"quit-confirmation.cjs"
     importer = (app/"index.html").read
     assert_match "Hybrora for GPT", importer
     assert_match "独立第三方兼容工具", importer

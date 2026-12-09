@@ -3,13 +3,14 @@
 // Embedded shell: starts the Magpie binary staged in the HAP's libs directory
 // and keeps all of its state in the app sandbox, so the app does not need a
 // Homebrew installation (or any host service) at runtime.
-const { app, BrowserWindow, Menu, Tray, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
 const { pathToFileURL } = require('node:url');
+const { activeSessionCount } = require('./active-sessions.cjs');
 
 const libs = path.dirname(process.execPath);
 const backendPath = path.join(libs, 'magpie.bin');
@@ -28,6 +29,7 @@ for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
 
 let backend;
 let origin;
+let ownedUrl;
 let tray;
 let win;
 let runId = 0;
@@ -51,6 +53,7 @@ function stopBackend() {
   if (!backend) return;
   const child = backend;
   backend = undefined;
+  ownedUrl = undefined;
   try { child.kill(); } catch {}
 }
 
@@ -96,6 +99,7 @@ async function start() {
     failedShown = true;
     clearTimeout(timer);
     origin = undefined;
+    ownedUrl = undefined;
     void showStatus('failed', message);
   };
   const timer = setTimeout(() => {
@@ -105,6 +109,7 @@ async function start() {
   child.once('error', error => failed('无法启动 Magpie：' + String(error)));
   child.once('exit', code => {
     if (id !== runId) return;
+    ownedUrl = undefined;
     if (!ready) failed('Magpie 已退出（code ' + code + '）');
     else void showStatus('failed', 'Magpie 后端已退出（code ' + code + '）');
   });
@@ -117,6 +122,7 @@ async function start() {
       ready = true;
       clearTimeout(timer);
       origin = url.origin;
+      ownedUrl = url;
       void win.loadURL(url.href).catch(error => {
         failed('无法打开 Magpie 页面：' + String(error));
       });
@@ -130,6 +136,12 @@ function restartBackend() {
   void start();
 }
 
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Magpie', getWindow: () => win, showWindow,
+  running: () => activeSessionCount(ownedUrl, backend?.pid),
+  quit: () => { stopBackend(); app.exit(0); },
+});
+
 function createTray() {
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray-icon.png')));
@@ -138,7 +150,7 @@ function createTray() {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示窗口', click: showWindow },
       { label: '重启后端', click: restartBackend },
-      { label: '退出应用', click: () => { stopBackend(); app.exit(0); } },
+      { label: '退出应用', click: () => void quit.confirmQuit() },
     ]));
   } catch (error) {
     tray?.destroy();
@@ -161,7 +173,7 @@ if (!app.requestSingleInstanceLock()) {
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
     win.on('close', event => {
-      if (!tray) return;
+      if (!tray) return quit.guard(event);
       event.preventDefault();
       win.hide();
     });
@@ -182,5 +194,5 @@ if (!app.requestSingleInstanceLock()) {
     void start();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', stopBackend);
+  app.on('before-quit', quit.guard);
 }

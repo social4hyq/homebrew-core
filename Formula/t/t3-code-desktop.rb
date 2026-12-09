@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "3b78f8ec837a03802d86c1c38987a1b0d5e5f9c8c6ca88b6c159123b2cd82f6a"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -29,6 +29,7 @@ class T3CodeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/t3-code-desktop/app-package.json
@@ -81,6 +82,7 @@ class T3CodeDesktop < Formula
     package_file.write JSON.generate(package.merge("version" => version.to_s))
     cp buildpath/"apps/web/public/icon-512x512.png", app/"app-icon.png"
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.t3code"'
@@ -229,6 +231,7 @@ class T3CodeDesktop < Formula
       resources/resfile/resources/app/waiting.html
       resources/resfile/resources/app/app-icon.png
       resources/resfile/resources/app/window-tray.cjs
+      resources/resfile/resources/app/quit-confirmation.cjs
     ].each { |entry| assert_match entry, listing }
     module_data = module_json.fetch("module")
     permissions = module_data.fetch("requestPermissions").map do |permission|

@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 11
+  revision 12
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -72,6 +72,7 @@ class ClaudeCodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/personalize/prepare.cjs
@@ -246,6 +247,7 @@ class ClaudeCodeDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     # The Electron entry points at the shell via package.json.
     (app/"package.json").write JSON.generate("name" => "hybrora-cc-shell", "main" => "shell.cjs") + "\n"
 
@@ -379,6 +381,7 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.grep(%r{/app/|/tests/}).each do |file|
       cp tap_root/file, test_sources/File.basename(file)
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", test_sources
     # The close handler test executes the block the formula injects into
     # WebAbility.ets; the staged ArkTS only exists inside the HAP.
     (test_sources/"close-handler.ets").write CLOSE_HANDLER
@@ -418,6 +421,7 @@ class ClaudeCodeDesktop < Formula
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")
+    assert_includes listing, "resources/resfile/resources/app/quit-confirmation.cjs"
     assert_match "import-local.py", listing
     assert_match "import.html", listing
     refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)

@@ -22,7 +22,6 @@ let backendOrigin = null;
 let backendAuthorization = null;
 let win = null;
 let trayReady = false;
-let confirming = false;
 
 function probe(origin, authorization) {
   return new Promise((resolve, reject) => {
@@ -42,9 +41,11 @@ function activeSessionCount() {
       host: '127.0.0.1', port: Number(new URL(backendOrigin).port),
       path: '/api/session/active', headers: { Authorization: backendAuthorization },
       timeout: 2000, agent: false,
+      signal: AbortSignal.timeout(2000),
     }, (res) => {
       let body = '';
       res.setEncoding('utf8');
+      res.on('error', () => resolve(null));
       res.on('data', (chunk) => { body += chunk; });
       res.on('end', () => {
         try {
@@ -105,39 +106,11 @@ function stopBackend() {
   backendAuthorization = null;
 }
 
-async function confirmQuit() {
-  // A second click while the question is open means "quit anyway"; it also
-  // keeps the menu from getting stuck if the dialog never shows.
-  if (confirming) {
-    app.exit(0);
-    return;
-  }
-  confirming = true;
-  try {
-    const active = await activeSessionCount();
-    if (active && active > 0) {
-      let proceed = true;
-      try {
-        tray.showWindow();
-        const parent = win && !win.isDestroyed() ? win : undefined;
-        const { response } = await dialog.showMessageBox(parent, {
-          type: 'warning',
-          title: '退出 OpenCode',
-          message: `有 ${active} 个任务正在运行`,
-          detail: '退出应用会同时结束内置的 OpenCode 服务，运行中的任务会被中断。',
-          buttons: ['取消', '仍然退出'], defaultId: 0, cancelId: 0,
-        });
-        proceed = response === 1;
-      } catch (error) {
-        console.error('OPENCODE_DESKTOP quit dialog failed: ' + String(error));
-      }
-      if (!proceed) return;
-    }
-    app.exit(0);
-  } finally {
-    confirming = false;
-  }
-}
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'OpenCode', running: activeSessionCount,
+  getWindow: () => win, showWindow: tray.showWindow,
+  quit: () => { stopBackend(); app.exit(0); },
+});
 
 app.whenReady().then(async () => {
   // The status bar item has to exist before the first window: electron-ohos
@@ -149,7 +122,7 @@ app.whenReady().then(async () => {
         tooltip: 'OpenCode',
         iconPath: path.join(__dirname, 'tray-icon.png'),
         quitLabel: '退出应用',
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -168,6 +141,7 @@ app.whenReady().then(async () => {
     console.error('OPENCODE_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(win);
+  else win.on('close', quit.guard);
   try {
     await load();
   } catch (error) {
@@ -187,7 +161,7 @@ app.on('before-quit', (event) => {
     if (win && !win.isDestroyed()) win.hide();
     return;
   }
-  stopBackend();
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {

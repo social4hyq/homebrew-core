@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -30,6 +30,8 @@ class OpencodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/hap-app/quit-confirmation.test.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/opencode-desktop/app-package.json
@@ -76,6 +78,7 @@ class OpencodeDesktop < Formula
     %w[main.cjs tray.cjs config.json].each do |name|
       cp res/"app"/name, app/name
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
@@ -280,6 +283,8 @@ class OpencodeDesktop < Formula
 
     assert_match "libs/arm64-v8a/libelectron.so", shell_output("unzip -Z1 #{hap}")
     assert_match "onQuitRequest", shell_output("unzip -p #{hap} resources/resfile/resources/app/tray.cjs")
+    assert_match "createQuitConfirmation",
+                 shell_output("unzip -p #{hap} resources/resfile/resources/app/quit-confirmation.cjs")
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/personalize.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/embedded/main.cjs"
@@ -295,6 +300,7 @@ class OpencodeDesktop < Formula
     end
     system "node", "--test", tap_root/"Resources/opencode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/opencode-desktop/tests/close-handler.test.cjs"
+    system "node", "--test", tap_root/"Resources/_shared/hap-app/quit-confirmation.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal version.to_s, package.fetch("version")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))

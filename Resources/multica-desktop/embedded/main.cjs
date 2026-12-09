@@ -12,7 +12,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 
 // Executables live next to the Electron engine binary (libs/<abi>/).
 const libs = path.dirname(process.execPath);
@@ -74,6 +74,22 @@ function tail(bytes) {
 }
 
 let bridge = null;
+
+function stopBridge() {
+  if (bridge && !bridge.killed) bridge.kill();
+}
+
+const quitWindow = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Multica', getWindow: quitWindow,
+  showWindow: () => quitWindow()?.show(),
+  running: () => Boolean(bridge?.pid && bridge.exitCode === null && bridge.signalCode === null && !bridge.killed),
+  quit: () => app.quit(),
+});
+app.on('multica-shell-quit-request', () => void quit.confirmQuit(() => {
+  stopBridge();
+  app.exit(0);
+}));
 
 function startBridge() {
   const env = {
@@ -163,6 +179,6 @@ const complete = fs.existsSync(bridgePath) && fs.existsSync(cliPath) && fs.exist
   app.exit(1);
 });
 
-app.on('before-quit', () => {
-  if (bridge && !bridge.killed) bridge.kill('SIGTERM');
+app.on('will-quit', (event) => {
+  if (!event.defaultPrevented && !quit.guard(event)) stopBridge();
 });

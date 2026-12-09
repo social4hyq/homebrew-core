@@ -1,12 +1,19 @@
 'use strict';
 
 const fs = require('node:fs');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const path = require('node:path');
 const { createBackendController } = require('./backend.cjs');
 const { attachWindowTray } = require('./window-tray.cjs');
 
 let backendController;
+let mainWindow;
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'T3 Code', manualCommand: 't3 serve',
+  getWindow: () => mainWindow,
+  running: () => backendController?.ownsRunningServer(),
+  quit: () => app.quit(),
+});
 
 function readHostConfig() {
   try {
@@ -36,11 +43,13 @@ app.whenReady().then(() => {
       nodeIntegration: false,
     },
   });
+  mainWindow = window;
   const hostConfig = readHostConfig();
   if (hostConfig) backendController = createBackendController(hostConfig);
 
   window.setWindowButtonVisibility(true);
-  attachWindowTray(window, 'T3 Code');
+  const hasTray = attachWindowTray(window, 'T3 Code', () => void quit.confirmQuit());
+  if (!hasTray) window.on('close', quit.guard);
   window.webContents.once('did-finish-load', async () => {
     if (!backendController) return;
     let phase = 'pair-or-start';
@@ -70,7 +79,8 @@ app.whenReady().then(() => {
   app.exit(1);
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (event.defaultPrevented || quit.guard(event)) return;
   if (backendController) backendController.stopOwnedServer();
 });
 app.on('window-all-closed', () => app.quit());

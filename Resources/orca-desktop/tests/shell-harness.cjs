@@ -11,6 +11,7 @@ const readline = require('node:readline');
 const appDir = process.argv[2];
 const emit = (event) => process.stdout.write('@@EVENT@@' + JSON.stringify(event) + '\n');
 const handlers = {};
+const windowHandlers = {};
 let menuItems = [];
 
 class Window {
@@ -20,7 +21,7 @@ class Window {
       executeJavaScript: async (code) => { emit({ type: 'js', code }); return true; },
     };
   }
-  on() {}
+  on(event, fn) { windowHandlers[event] = fn; }
   isDestroyed() { return false; }
   isMinimized() { return false; }
   restore() {}
@@ -70,6 +71,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (line === 'quit') {
     const item = menuItems.find((entry) => entry.label === '退出应用');
     if (item) item.click();
+  } else if (line === 'close') {
+    windowHandlers.close?.({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
   } else if (line === 'end') {
     if (handlers['will-quit']) handlers['will-quit']();
     process.exit(0);

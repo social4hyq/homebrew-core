@@ -17,6 +17,8 @@ const http = require('node:http');
 const net = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const share = require('./owl-share.cjs');
+const quitRun = process.env.CODEX_DESKTOP_QUIT_RUN;
+delete process.env.CODEX_DESKTOP_QUIT_RUN;
 
 const CONNECT_TIMEOUT_MS = 2000;
 
@@ -38,6 +40,7 @@ function parse(argv) {
 function runOwn(codex, args, reason) {
   say(reason + '; starting codex itself');
   const child = childProcess.spawn(codex, args, { stdio: 'inherit', env: process.env });
+  removeOwner = share.markOwnedAppServer(__dirname, quitRun, child, fs);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     process.on(signal, () => { try { child.kill(signal); } catch {} });
   }
@@ -63,7 +66,10 @@ function connect(url, token) {
 
 // A server this bridge started goes away with it.
 let owned = null;
+let removeOwner;
 function release() {
+  removeOwner?.();
+  removeOwner = undefined;
   if (owned) owned.stop();
   owned = null;
 }
@@ -156,6 +162,7 @@ async function main() {
     if (owned) {
       try {
         socket = await attach(owned);
+        removeOwner = share.markOwnedAppServer(__dirname, quitRun, owned.child, fs);
         say('started the shared server on port ' + owned.port);
       } catch (error) {
         reason = 'the server this app started does not answer (' + error.message + ')';

@@ -14,7 +14,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const lifecycle = require('./lifecycle.cjs');
 const serverAuth = require('./server-auth.cjs');
 const tray = require('./tray.cjs');
 const startup = require('./startup.cjs');
@@ -54,8 +53,6 @@ let shellLoaded = false;
 let serveChild = null;
 let serveError = '';
 let lastAttempt = 0;
-let startedService = false;
-let confirming = false;
 
 function serveLogPath() {
   return path.join(userData, 'zcode-serve.log');
@@ -88,7 +85,6 @@ function serverUp(timeoutMs) {
 
 function spawnService() {
   if (serveChild || !configured) return;
-  startedService = true;
   serveError = '';
   // A new attempt binds a new port; the previous address is no longer valid.
   origin = '';
@@ -205,35 +201,12 @@ async function drive(win) {
   }
 }
 
-// Tray "退出应用". Quitting ends the service this shell started, so ask first.
-// A second click while the question is open quits anyway, and anything that
-// goes wrong while asking (dialog failure) quits as before.
-async function confirmQuit() {
-  if (confirming) {
-    app.exit(0);
-    return;
-  }
-  confirming = true;
-  try {
-    if (lifecycle.shouldConfirmQuit({ startedService, serviceUp: await serverUp(2000) })) {
-      let proceed = true;
-      try {
-        tray.showWindow();
-        const parent = shellWindow && !shellWindow.isDestroyed() ? shellWindow : undefined;
-        const { response } = await dialog.showMessageBox(parent, lifecycle.quitDialog());
-        proceed = lifecycle.confirmedQuit(response);
-      } catch (error) {
-        console.error('ZCODE_DESKTOP quit dialog failed: ' + String(error));
-      }
-      if (!proceed) return;
-    }
-    // The shell's ArkTS windowStageClose handler refuses to close the window, so
-    // a regular app.quit() would be vetoed; exit the process directly.
-    app.exit(0);
-  } finally {
-    confirming = false;
-  }
-}
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'ZCode',
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  running: () => Boolean(serveChild?.pid),
+  quit: () => app.exit(0),
+});
 
 function focusShellWindow() {
   if (trayReady) {
@@ -263,7 +236,7 @@ app.whenReady().then(() => {
       tray.create({
         tooltip: 'ZCode',
         iconPath: path.join(__dirname, 'tray-icon.png'),
-        onQuitRequest: confirmQuit,
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -292,6 +265,7 @@ app.whenReady().then(() => {
     console.error('ZCODE_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', quit.guard);
   drive(shellWindow).catch((error) => console.error('ZCODE_DESKTOP drive failed: ' + String(error)));
 }).catch((error) => {
   console.error(error);
@@ -304,7 +278,9 @@ app.on('before-quit', (event) => {
   if (trayReady && !tray.isQuitting()) {
     event.preventDefault();
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
+    return;
   }
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {

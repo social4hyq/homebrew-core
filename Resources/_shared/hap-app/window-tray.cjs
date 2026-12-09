@@ -3,7 +3,7 @@
 const { app, Menu, Tray, nativeImage } = require('electron');
 const path = require('node:path');
 
-function attachWindowTray(window, name) {
+function attachWindowTray(window, name, onQuitRequest = () => app.quit()) {
   let tray;
   try {
     const image = nativeImage.createFromPath(path.join(__dirname, 'app-icon.png'));
@@ -20,12 +20,14 @@ function attachWindowTray(window, name) {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示窗口', click: show },
       { type: 'separator' },
-      { label: '退出应用', click: () => app.quit() },
+      { label: '退出应用', click: () => onQuitRequest() },
     ]));
     window.once('closed', () => tray.destroy());
+    return true;
   } catch (error) {
     tray?.destroy();
     console.error(`[tray] ${name}: ${error.message}`);
+    return false;
   }
 }
 

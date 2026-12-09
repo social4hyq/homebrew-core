@@ -71,10 +71,11 @@ def stage(template, destination):
     for name in ('main.cjs', 'preload.cjs', 'probe.cjs', 'import.cjs', 'desktop.cjs',
                  'vendor.json', 'index.html', 'renderer.js', 'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
-    tray = SOURCE / 'window-tray.cjs'
-    if not tray.is_file():
-        tray = SOURCE.parent / '_shared/hap-app/window-tray.cjs'
-    shutil.copyfile(tray, app / 'window-tray.cjs')
+    for name in ('window-tray.cjs', 'quit-confirmation.cjs'):
+        shared = SOURCE / name
+        if not shared.is_file():
+            shared = SOURCE.parent / '_shared/hap-app' / name
+        shutil.copyfile(shared, app / name)
     shutil.copyfile(SOURCE / 'assets/icon.png', app / 'app-icon.png')
     prefix = default_prefix()
     codex = Path(os.environ.get('CODEX_DESKTOP_CODEX_CLI') or prefix / 'opt/codex/bin/codex')

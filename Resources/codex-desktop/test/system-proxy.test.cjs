@@ -2,6 +2,9 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
@@ -27,4 +30,19 @@ test('retains the explicit proxy and handles a disabled system proxy', () => {
   assert.equal(proxyEnvironment(undefined, disabled), null);
   assert.equal(proxyEnvironment(undefined, null), null);
   assert.equal(proxyEnvironment('http://localhost:3128', disabled).HTTP_PROXY, 'http://localhost:3128');
+});
+
+test('tracks a live app-owned server from another process and ignores old runs', (t) => {
+  const worktreeShare = path.join(__dirname, '../app/owl-share.cjs');
+  const { hasOwnedAppServer, markOwnedAppServer } = require(fs.existsSync(worktreeShare)
+    ? worktreeShare : '../compat/owl-share.cjs');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-ownership-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const child = Object.assign(new EventEmitter(), { pid: 42 });
+  markOwnedAppServer(directory, 'current', child, fs);
+  assert.equal(hasOwnedAppServer(directory, 'current', fs, pid => pid === 42), true);
+  assert.equal(hasOwnedAppServer(directory, 'old', fs, () => true), false);
+  assert.equal(hasOwnedAppServer(directory, 'current', fs, () => false), false);
+  child.emit('exit');
+  assert.equal(hasOwnedAppServer(directory, 'current', fs, () => true), false);
 });

@@ -6,6 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -38,7 +39,9 @@ class MagpieDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/magpie-desktop/app-package.json
+    Resources/magpie-desktop/app/active-sessions.cjs
     Resources/magpie-desktop/app/config.json
     Resources/magpie-desktop/app/connect.html
     Resources/magpie-desktop/app/main.cjs
@@ -68,9 +71,10 @@ class MagpieDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs config.json connect.html shared-web.cjs].each do |name|
+    %w[active-sessions.cjs main.cjs config.json connect.html shared-web.cjs].each do |name|
       cp res/"app"/name, app/name
     end
+    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
@@ -253,6 +257,8 @@ class MagpieDesktop < Formula
     entry = "resources/resfile/resources/app"
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
+    assert_match "#{entry}/active-sessions.cjs", listing
+    assert_match "#{entry}/quit-confirmation.cjs", listing
     package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
     assert_equal version.to_s, package.fetch("version")
 

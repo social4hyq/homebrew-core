@@ -6,9 +6,11 @@
 // session and kills the app. The ArkTS is only compiled in CI, so this test takes
 // the injected lines out of the formula and runs them against stubs.
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const formula = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'Formula', 'm', 'multica-desktop.rb'), 'utf8');
 
@@ -64,4 +66,47 @@ test('the only return false is the guard for a window without an id', () => {
   assert.equal((body.match(/return false;/g) || []).length, 1);
   assert.ok(body.indexOf('return false;') < body.indexOf('hideWindow('));
   assert.ok(body.lastIndexOf('return true;') > body.indexOf('hideWindow('));
+});
+
+test('the tray defers exit and bridge cleanup until confirmation', async () => {
+  assert.match(formula, /app\.emit\(\\"multica-shell-quit-request\\"\)/);
+  const app = new EventEmitter();
+  app.getPath = () => '/app/data';
+  app.getAppPath = () => '/app';
+  let exitCode;
+  app.exit = code => { exitCode = code; };
+  const bridge = Object.assign(new EventEmitter(), { pid: 42, exitCode: null, signalCode: null });
+  bridge.kill = () => { bridge.killed = true; };
+  let response = 0;
+  const dialogs = [];
+  const electron = {
+    app, BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] },
+    dialog: { showMessageBox: async options => { dialogs.push(options); return { response }; } },
+  };
+  const filename = path.join(__dirname, '../embedded/main.cjs');
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    require(name) {
+      if (name === 'electron') return electron;
+      if (name === 'node:child_process') return { spawn: () => bridge };
+      if (name === 'node:fs') return {
+        existsSync: () => true, mkdirSync() {}, appendFileSync() {},
+        readFileSync: () => JSON.stringify({ port: 4242, secret: 'a'.repeat(32) }),
+      };
+      if (name === './quit-confirmation.cjs') return require('../../_shared/hap-app/quit-confirmation.cjs');
+      if (name === '/app/out/main/index.js') return {};
+      return require(name);
+    },
+    __dirname: '/app', process: { execPath: '/app/node', env: {} }, console,
+  });
+  const later = () => new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.emit('multica-shell-quit-request'), true);
+  await later();
+  assert.equal(dialogs[0].title, '退出 Multica');
+  assert.equal(bridge.killed, undefined);
+  assert.equal(exitCode, undefined);
+  response = 1;
+  app.emit('multica-shell-quit-request');
+  await later();
+  assert.equal(bridge.killed, true);
+  assert.equal(exitCode, 0);
 });

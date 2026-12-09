@@ -5,7 +5,7 @@
 // dsh binary is used at runtime; the host Homebrew bin is on the runtime PATH
 // (with HOMEBREW_PREFIX set) so host-installed tools such as git resolve as
 // they do on the host.
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, dialog, session } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -227,6 +227,13 @@ function stopServer() {
   serveChild = null;
 }
 
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'DeepSeek Harness',
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  running: () => Boolean(serveChild?.pid && serveChild.exitCode === null && !serveChild.killed),
+  quit: () => { stopServer(); app.exit(0); },
+});
+
 async function drive(win) {
   if (!configured) {
     await win.loadFile(path.join(__dirname, 'waiting.html'), { hash: 'not-configured' });
@@ -302,6 +309,7 @@ app.whenReady().then(async () => {
           startDrive();
         },
         onNetworkSettings: () => openNetworkSettings(),
+        onQuitRequest: () => void quit.confirmQuit(),
       });
       trayReady = true;
     } catch (error) {
@@ -321,6 +329,7 @@ app.whenReady().then(async () => {
     console.error('DSH_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   if (trayReady) tray.attach(shellWindow);
+  else shellWindow.on('close', (event) => { if (!settingsWindow) quit.guard(event); });
   startDrive();
 }).catch((error) => {
   console.error(error);
@@ -333,11 +342,10 @@ app.on('before-quit', (event) => {
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
     return;
   }
-  stopServer();
+  quit.guard(event);
 });
 
 app.on('window-all-closed', () => {
   if (trayReady) return;
-  stopServer();
   app.quit();
 });

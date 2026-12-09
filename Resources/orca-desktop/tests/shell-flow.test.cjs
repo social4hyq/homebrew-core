@@ -34,6 +34,7 @@ async function setup(t) {
   const app = path.join(dir, 'app');
   fs.mkdirSync(app);
   for (const name of fs.readdirSync(appFiles)) fs.copyFileSync(path.join(appFiles, name), path.join(app, name));
+  fs.copyFileSync(path.join(__dirname, '../../_shared/hap-app/quit-confirmation.cjs'), path.join(app, 'quit-confirmation.cjs'));
   const home = path.join(dir, 'home');
   fs.mkdirSync(path.join(home, '.config/orca-app'), { recursive: true });
   const bin = path.join(dir, 'orca');
@@ -232,13 +233,23 @@ test('quitting asks first when the shell\'s own runtime holds terminals; cancel 
   await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
   run.send('quit');
   const dialog = await until(() => run.events.find((event) => event.type === 'dialog'), 'the question');
-  assert.match(dialog.options.message, /2 个终端/);
+  assert.equal(dialog.options.message, '有 2 个任务正在运行');
   assert.deepEqual(dialog.options.buttons, ['取消', '仍然退出']);
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(run.events.some((event) => event.type === 'exit'), false);
   assert.equal(fs.existsSync(ctx.profileFile), true);
   run.send('end');
   await run.exited;
+});
+
+test('closing the window with the tray disabled also checks for running terminals', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start({ ORCA_DESKTOP_NO_TRAY: '1', FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  run.send('close');
+  const dialog = await until(() => run.events.find(event => event.type === 'dialog'), 'the question');
+  assert.equal(dialog.options.message, '有 2 个任务正在运行');
+  assert.equal(await run.exited, 0);
 });
 
 test('confirming the question quits and ends the runtime', async (t) => {

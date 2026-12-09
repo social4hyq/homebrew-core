@@ -2,7 +2,7 @@
 // loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
-const { app, BrowserWindow, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, session, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
@@ -23,6 +23,12 @@ app.commandLine.appendSwitch('ignore-certificate-errors');
 const CONFIG = path.join(__dirname, 'antigravity-host-config.json');
 
 let server = null;
+let window;
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Hybrora for AGY', getWindow: () => window,
+  running: () => Boolean(server?.pid && server.exitCode === null && server.signalCode === null && !server.killed),
+  quit: () => app.quit(),
+});
 
 console.log('AGY shell: bootstrap entered');
 const cfg = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
@@ -123,6 +129,7 @@ function openWindow(port) {
     height: 900,
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
   });
+  win.on('close', quit.guard);
   win.loadURL(`https://127.0.0.1:${port}/`);
   dlog('loaded window at port ' + port);
   return win;
@@ -131,13 +138,14 @@ function openWindow(port) {
 app.whenReady().then(async () => {
   try {
     const port = await startServer();
-    openWindow(port);
+    window = openWindow(port);
   } catch (error) {
     dlog('startup failed: ' + (error && error.message ? error.message : error));
     app.exit(2);
   }
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (event.defaultPrevented || quit.guard(event)) return;
   if (server && !server.killed) server.kill();
 });

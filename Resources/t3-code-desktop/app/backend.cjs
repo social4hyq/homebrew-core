@@ -270,7 +270,11 @@ function createBackendController(config, dependencies = {}) {
     if (child && child.exitCode === null && !child.killed) child.kill();
   }
 
-  return { connect, stopOwnedServer };
+  function ownsRunningServer() {
+    return Boolean(ownedServer?.pid && ownedServer.exitCode === null && ownedServer.signalCode === null && !ownedServer.killed);
+  }
+
+  return { connect, ownsRunningServer, stopOwnedServer };
 }
 
 const backend = { pairingUrlFromOutput, readServerState, probeServer, createBackendController };

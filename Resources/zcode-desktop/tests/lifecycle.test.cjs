@@ -17,20 +17,6 @@ test('treats missing flags as "do not ask"', () => {
   assert.equal(lifecycle.shouldConfirmQuit({ startedService: true }), false);
 });
 
-test('the dialog defaults to cancel and names the way to keep the service', () => {
-  const dialog = lifecycle.quitDialog();
-  assert.deepEqual(dialog.buttons, ['取消', '仍然退出']);
-  assert.equal(dialog.defaultId, 0);
-  assert.equal(dialog.cancelId, 0);
-  assert.match(dialog.detail, /zcode --web/);
-});
-
-test('only the second button quits', () => {
-  assert.equal(lifecycle.confirmedQuit(1), true);
-  assert.equal(lifecycle.confirmedQuit(0), false);
-  assert.equal(lifecycle.confirmedQuit(undefined), false);
-});
-
 test('the diagnostic line says who started the service and carries nothing else', () => {
   assert.equal(lifecycle.attachLine({ startedService: true }), 'kind=own reason=started-by-shell');
   assert.equal(lifecycle.attachLine({ startedService: false }), 'kind=existing reason=already-serving');
