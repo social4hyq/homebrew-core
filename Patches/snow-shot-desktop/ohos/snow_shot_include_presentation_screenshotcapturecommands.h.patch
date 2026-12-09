@@ -1,0 +1,24 @@
+OHOS: Use the classic any_of algorithm for libc++ compatibility.
+
+diff --git a/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h b/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
+index 11e2ef8..21be505 100644
+--- a/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
+@@ -7,6 +7,7 @@
+ #include <QAnyStringView>
+ #include <QStringView>
+ #include <algorithm>
++#include <iterator>
+ #include <optional>
+ 
+ namespace snow_shot::presentation {
+@@ -160,7 +161,8 @@ inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
+ };
+ 
+ [[nodiscard]] inline bool captureActionRequiresInteractiveImage(QAnyStringView item) {
+-    return std::ranges::any_of(screenshotCaptureCommands, [item](const auto& command) {
++    return std::any_of(std::begin(screenshotCaptureCommands), std::end(screenshotCaptureCommands),
++                       [item](const auto& command) {
+         return command.requiresInteractiveImage && QAnyStringView(command.item) == item;
+     });
+ }

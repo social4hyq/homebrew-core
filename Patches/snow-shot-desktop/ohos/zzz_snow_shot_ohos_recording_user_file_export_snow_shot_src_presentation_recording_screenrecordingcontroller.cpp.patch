@@ -1,7 +1,8 @@
 diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
+index 426b72f..714fccc 100644
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -634,10 +634,24 @@ struct ScreenRecordingController::Impl {
+@@ -648,6 +648,19 @@
      }
  
      void showRecordingControls() {
@@ -21,12 +22,13 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
          toolbarWindow->showWithoutActivating();
          if (!areaWindow->activateInput()) {
              toolbarWindow->showAndActivate();
+@@ -654,4 +667,5 @@
          }
 +#endif
      }
  
      RecordingInputs inputs() const {
-@@ -1944,8 +1958,20 @@ struct ScreenRecordingController::Impl {
+@@ -1942,8 +1956,20 @@
          trimSession->exported =
              [this, session = trimSession, autoExit = sessionOutputSettings.autoExitAfterExport,
               notify = sessionOutputSettings.notifyAfterExport](const QString& path) {
@@ -47,18 +49,18 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
                  notifyExportCompleted(path, notify);
              };
      }
-@@ -2110,6 +2136,10 @@ struct ScreenRecordingController::Impl {
-         // Finalized observers can destroy the controller or start a new session.
-         // Keep the original Copy intent and its path independent of that callback.
+@@ -2112,6 +2138,10 @@
+         finalizedOutputPath = completedPath;
+         automationRevision = snow_shot::presentation::nextAutomationRevision();
          const QPointer<ScreenRecordingController> guard(&owner);
 +        // A copy-only finish keeps the clipboard payload private; other finishes
 +        // offer the user a public destination through the picker.
 +        if (!shouldCopy)
 +            offerUserFileExport(completedPath);
-         notifyExportCompleted(completedPath, notify);
-         if (guard)
-             emit guard->finalized();
-@@ -2122,6 +2152,21 @@ struct ScreenRecordingController::Impl {
+         if (shouldCopy)
+             copyFileToClipboard(completedPath);
+         if (!guard)
+@@ -2129,6 +2159,21 @@
              emit owner.exportNotificationRequested(path);
      }
  
@@ -80,7 +82,7 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
      void autoExitAfterRecordingEnds(bool enabled) {
          if (enabled)
              destroyUi();
-@@ -2222,6 +2267,12 @@ struct ScreenRecordingController::Impl {
+@@ -2225,6 +2270,12 @@
                      snow_shot::storage::RecordingSettings().notifyAfterExportCompletes();
                  trimSession->exported = [this, marker, record, notify](const QString& path) {
                      static_cast<void>(clearRecovery(marker, record));
@@ -93,7 +95,7 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
                      notifyExportCompleted(path, notify);
                  };
                  trimSession->open(record.sourcePath, pendingOutputPath, {}, true, false, {});
-@@ -3058,6 +3109,7 @@ struct ScreenRecordingController::Impl {
+@@ -3105,6 +3156,7 @@
      }
  
      PermissionCheck permissionCheck;
@@ -101,7 +103,7 @@ diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp 
      bool sessionEnding = false;
      bool recoveryOffered = false;
      QJsonObject automationOptions;
-@@ -3284,6 +3336,10 @@ void ScreenRecordingController::setPreviewPermissionSnapshot(
+@@ -3329,6 +3381,10 @@
  }
  #endif
  

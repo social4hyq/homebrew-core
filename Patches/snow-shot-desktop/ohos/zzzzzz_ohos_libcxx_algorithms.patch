@@ -1,0 +1,84 @@
+OHOS: Use classic algorithms for libc++ compatibility.
+
+diff --git a/snow_shot/src/presentation/ocr/screenshotocrassets.cpp b/snow_shot/src/presentation/ocr/screenshotocrassets.cpp
+index 2df8083..dffe068 100644
+--- a/snow_shot/src/presentation/ocr/screenshotocrassets.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrassets.cpp
+@@ -261,10 +261,11 @@ std::optional<Descriptor> loadDescriptor(const QString& root, QString* error) {
+     const bool legacyRuntime =
+         !result.bundled &&
+         (result.runtimeVersion == QLatin1StringView(protocol::kWindowsV6OnlyRuntimeVersion) ||
+-         std::ranges::any_of(protocol::kWindowsLegacyFullModelRuntimeVersions,
+-                             [&result](const char* version) {
+-                                 return result.runtimeVersion == QLatin1StringView(version);
+-                             }));
++         std::any_of(std::begin(protocol::kWindowsLegacyFullModelRuntimeVersions),
++                     std::end(protocol::kWindowsLegacyFullModelRuntimeVersions),
++                     [&result](const char* version) {
++                         return result.runtimeVersion == QLatin1StringView(version);
++                     }));
+     if (rootObject.value(QStringLiteral("schema")).toInt() != (result.bundled ? 3 : 2) ||
+         (!currentRuntime && !legacyRuntime) || result.platform != QString::fromLatin1(kPlatform) ||
+         rootObject.value(QStringLiteral("default_model")).toString() != QStringLiteral("small")) {
+diff --git a/snow_shot/src/presentation/recording/recordingtrimsession.cpp b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
+index db58167..3a6307f 100644
+--- a/snow_shot/src/presentation/recording/recordingtrimsession.cpp
++++ b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
+@@ -499,9 +499,11 @@ void RecordingTrimSession::beginExport(ExportKind kind, const Selection& selecti
+         snow_recording_clip_export_plan_is_preset_upgrade(selection.plan.get());
+     const bool keptOriginal =
+         request.upgradingOriginal &&
+-        std::ranges::any_of(m_plansKeepingOriginal, [&](const auto& plan) {
+-            return snow_recording_clip_export_plan_matches(plan.get(), selection.plan.get());
+-        });
++        std::any_of(m_plansKeepingOriginal.cbegin(), m_plansKeepingOriginal.cend(),
++                    [&](const auto& plan) {
++                        return snow_recording_clip_export_plan_matches(
++                            plan.get(), selection.plan.get());
++                    });
+     request.cacheHit = reuseSource || published || keptOriginal;
+     report(QStringLiteral("recording.trim_export_started"));
+     if (reuseSource) {
+diff --git a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
+index 1dc4648..f82c904 100644
+--- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
++++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
+@@ -2528,9 +2528,10 @@ void ScreenshotToolPalette::setScrollingFileOnly(bool fileOnly) {
+     setCloudUploadBusy(m_cloudUploadBusy);
+     updateScrollingRecognitionButtons();
+     const bool saveInLayout =
+-        std::ranges::any_of(m_actionToolsLayout.positions, [](const auto& items) {
+-            return items.contains(QStringLiteral("save-as-file"));
+-        });
++        std::any_of(m_actionToolsLayout.positions.cbegin(), m_actionToolsLayout.positions.cend(),
++                    [](const auto& items) {
++                        return items.contains(QStringLiteral("save-as-file"));
++                    });
+     if (m_saveButton && !saveInLayout)
+         applyMainToolbarLayout(true);
+     else
+@@ -6297,9 +6298,10 @@ void ScreenshotToolPalette::refreshActionToolGroup(int groupIndex) {
+         if (group.itemIds.contains(save)) {
+             entryItemId = save;
+         } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
+-            const auto enabled = std::ranges::find_if(
+-                group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
+-            if (enabled != group.itemIds.end())
++            const auto enabled = std::find_if(
++                group.itemIds.cbegin(), group.itemIds.cend(),
++                [this](const QString& id) { return actionToolState(id).enabled; });
++            if (enabled != group.itemIds.cend())
+                 entryItemId = *enabled;
+         }
+     }
+@@ -6730,8 +6732,8 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
+     auto actionPositions = m_actionToolsLayout.positions;
+     const QString save = QStringLiteral("save-as-file");
+     if (m_scrollingFileOnly && m_saveButton &&
+-        std::ranges::none_of(actionPositions,
+-                             [&save](const auto& items) { return items.contains(save); }))
++        std::none_of(actionPositions.cbegin(), actionPositions.cend(),
++                     [&save](const auto& items) { return items.contains(save); }))
+         actionPositions.push_back({save});
+     if (m_pinButton && m_options.actionToolsLayoutKind ==
+                            snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {

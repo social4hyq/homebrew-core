@@ -1,8 +1,8 @@
 diff --git a/snow_shot/src/presentation/recording/recordingtrimsession.cpp b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
-index 543a7b0..b31a8f8 100644
+index db58167..1efa002 100644
 --- a/snow_shot/src/presentation/recording/recordingtrimsession.cpp
 +++ b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
-@@ -381,7 +381,14 @@
+@@ -397,7 +397,14 @@
          return;
      }
      if (save)
@@ -17,25 +17,26 @@ index 543a7b0..b31a8f8 100644
      else
          beginExport(ExportKind::Copy, edits);
  }
-@@ -448,10 +455,13 @@
+@@ -464,8 +471,10 @@
  void RecordingTrimSession::beginExport(ExportKind kind, const Selection& selection,
                                         QString destination) {
      if (kind == ExportKind::Save) {
 +#ifndef Q_OS_HARMONY
          if (destination.isEmpty())
              return;
--        if (QFileInfo(destination).canonicalFilePath() ==
--            QFileInfo(m_sourcePath).canonicalFilePath()) {
 +#endif
-+        if (!destination.isEmpty() &&
-+            QFileInfo(destination).canonicalFilePath() ==
-+                QFileInfo(m_sourcePath).canonicalFilePath()) {
+         const QFileInfo target(destination);
+         const QFileInfo source(m_sourcePath);
+         const QString canonicalDestination = target.canonicalFilePath();
+@@ -472,4 +481,4 @@
+-        if (target.absoluteFilePath() == source.absoluteFilePath() ||
++        if ((!destination.isEmpty() && target.absoluteFilePath() == source.absoluteFilePath()) ||
+             (!canonicalDestination.isEmpty() &&
+              canonicalDestination == source.canonicalFilePath())) {
              if (reportError)
-                 reportError(trimText(QT_TRANSLATE_NOOP(
-                     "RecordingTrimSession",
-@@ -545,6 +555,15 @@
+@@ -557,6 +566,15 @@
+         }
          request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
-         retireOnCopy = std::move(m_cachedClip->file.temporaryDirectory);
      }
 +#ifdef Q_OS_HARMONY
 +    if (request.destination.isEmpty()) {
@@ -47,9 +48,9 @@ index 543a7b0..b31a8f8 100644
 +    }
 +#endif
      m_publication = std::make_shared<Publication>();
-     m_publishFuture =
-         std::async(std::launch::async,
-@@ -616,6 +635,9 @@
+     m_publishFuture = std::async(
+         std::launch::async,
+@@ -652,6 +670,9 @@
                 : error,
             !ok && !canceled ? QtWarningMsg : QtInfoMsg);
      const auto kind = m_request->kind;
@@ -57,5 +58,5 @@ index 543a7b0..b31a8f8 100644
 +    m_copy = kind == ExportKind::Copy;
 +#endif
      const QString completedPath = m_request->destination;
-     if (ok && kind == ExportKind::Copy)
-         copyRecording(completedPath);
+     if (!ok && m_request->upgradingOriginal && !m_detached &&
+         (!m_request->usingOriginal || sourceChanged)) {
