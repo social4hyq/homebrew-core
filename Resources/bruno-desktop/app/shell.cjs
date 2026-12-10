@@ -1,11 +1,9 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
-const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const fs = require('original-fs');
 const path = require('node:path');
-const { promisify } = require('node:util');
 const pin = require('./vendor.json');
 
 const root = path.join(app.getPath('userData'), 'desktop-components');
@@ -60,14 +58,11 @@ if (imported && !fs.existsSync(pending)) {
           properties: ['openFile'], filters: [{ name: 'Debian 安装包', extensions: ['deb'] }],
         });
         if (selection.canceled) return;
-        const host = require('./host-config.json');
         fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const staged = fs.mkdtempSync(path.join(root, '.prepare-'));
         try {
           const output = path.join(staged, 'payload');
-          await promisify(execFile)(host.pythonCli, [
-            '-B', path.join(__dirname, 'import-local.py'), selection.filePaths[0], output, path.join(__dirname, 'vendor.json'),
-          ], { env: { ...process.env, TMPDIR: staged } });
+          await require('./importer/import-deb.cjs').importDeb(selection.filePaths[0], output, pin);
           const generation = randomUUID();
           const installed = path.join(root, generation);
           const pointer = path.join(staged, 'active');
