@@ -1,6 +1,6 @@
 {
   "name": "codex-desktop",
-  "productName": "Hybrora for GPT",
+  "productName": "Hybrora GPT",
   "version": "26.1204.51411",
   "private": true,
   "main": "main.cjs",

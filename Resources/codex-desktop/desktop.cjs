@@ -140,7 +140,7 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   const share = require(path.join(shims, 'owl-share.cjs'));
   const quitWindow = () => BrowserWindow.getFocusedWindow() ?? trayWindow;
   const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-    dialog, name: 'Hybrora for GPT', manualCommand: 'codex-app serve',
+    dialog, name: 'Hybrora GPT', manualCommand: 'codex-app serve',
     getWindow: quitWindow,
     running: () => share.hasOwnedAppServer(shims, config.quitRun, raw),
     quit: () => app.quit(),
@@ -152,7 +152,7 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
       if (!contents.getURL().startsWith('app://')) return;
       if (!trayWindow || trayWindow.isDestroyed()) {
         trayWindow = window;
-        const hasTray = require('./window-tray.cjs').attachWindowTray(window, 'Hybrora for GPT', () => void quit.confirmQuit());
+        const hasTray = require('./window-tray.cjs').attachWindowTray(window, 'Hybrora GPT', () => void quit.confirmQuit());
         if (!hasTray) window.on('close', quit.guard);
       }
       onWindowReady();

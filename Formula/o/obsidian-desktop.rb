@@ -1,16 +1,16 @@
 class ObsidianDesktop < Formula
-  desc "Hybrora for OBS compatibility shell for user-imported Obsidian"
+  desc "Hybrora OBS compatibility shell for user-imported Obsidian"
   homepage "https://obsidian.md"
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 31
+  revision 32
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r31"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b6c38a1fbbda2f224074a17a7d8aae5867487d071cd9331cd6163a155914ec30"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r32"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fac1af36c4516c083c5ccc6524b85802c089bca1bde4139453a4ff9518d6fc4c"
   end
 
   depends_on "gnu-tar" => :build
@@ -115,7 +115,7 @@ class ObsidianDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora for OBS"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora OBS"
         end
       end
       rm file
@@ -476,9 +476,9 @@ class ObsidianDesktop < Formula
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "Hybrora for OBS", package.fetch("productName")
+    assert_equal "Hybrora OBS", package.fetch("productName")
     importer = shell_output("unzip -p #{hap} resources/resfile/resources/app/import.html")
-    assert_match "Hybrora for OBS", importer
+    assert_match "Hybrora OBS", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a3-icon.png"

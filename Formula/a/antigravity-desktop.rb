@@ -1,11 +1,11 @@
 class AntigravityDesktop < Formula
-  desc "Hybrora for AGY compatibility shell for user-imported Antigravity"
+  desc "Hybrora AGY compatibility shell for user-imported Antigravity"
   homepage "https://antigravity.google/download"
   url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.38.0-4725664708952064/linux-arm/Antigravity.tar.gz",
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 7
+  revision 8
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8be73f46812886775b7a1390709a7e15a773eb15d4cb16dba3dadaed1d98102"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e70a6dfa4e5a2254217a42154573a87d93d420004953746933db62e67cd47231"
   end
 
   depends_on "gnu-tar" => :build
@@ -121,7 +121,7 @@ class AntigravityDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora for AGY"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora AGY"
         end
       end
       rm file
@@ -139,7 +139,7 @@ class AntigravityDesktop < Formula
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
-    (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora for AGY",
+    (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
@@ -301,7 +301,7 @@ class AntigravityDesktop < Formula
     cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "Hybrora for AGY", package["productName"]
+    assert_equal "Hybrora AGY", package["productName"]
     assert_equal version.to_s, package["version"]
     assert_equal "antigravity-bootstrap.cjs", package["main"]
     icon = testpath/"hybrora-a4-icon.png"

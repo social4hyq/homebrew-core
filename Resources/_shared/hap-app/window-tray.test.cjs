@@ -43,7 +43,7 @@ test('tray reopens its own window and quits through Electron lifecycle hooks', (
   window.emit('closed');
   assert.deepEqual(actions, ['restore', 'show', 'focus', 'restore', 'show', 'focus', 'quit', 'destroy']);
 
-  assert.equal(module.exports.attachWindowTray(window, 'Hybrora for GPT', () => actions.push('confirm')), true);
+  assert.equal(module.exports.attachWindowTray(window, 'Hybrora GPT', () => actions.push('confirm')), true);
   tray.menu[2].click();
   assert.equal(actions.at(-1), 'confirm');
 });

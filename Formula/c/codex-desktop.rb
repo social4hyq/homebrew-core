@@ -1,11 +1,11 @@
 class CodexDesktop < Formula
-  desc "Hybrora for GPT compatibility shell for user-imported ChatGPT Desktop"
+  desc "Hybrora GPT compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
   url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1204.51411_arm64.deb"
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
+  revision 3
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e047ec0c825e6565d2f828baee89eb9e6bdf3be91647eb60aa163139cbaeffa"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "84fb5364bb8c17ff4cdf462ee77fbf7a0011bfa654e7cabc2bb3bdc1a0ac1309"
   end
 
   depends_on "gnu-tar" => :build
@@ -295,12 +295,12 @@ class CodexDesktop < Formula
     system "unzip", "-q", hap, "resources/resfile/resources/app/*"
     app = testpath/"resources/resfile/resources/app"
     package = JSON.parse((app/"package.json").read)
-    assert_equal "Hybrora for GPT", package.fetch("productName")
+    assert_equal "Hybrora GPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
     system "node", "--check", app/"quit-confirmation.cjs"
     importer = (app/"index.html").read
-    assert_match "Hybrora for GPT", importer
+    assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     assert_equal "a34ae6994204ba3cdb4995af546d7fed09d3e516b712afcaa7c847100cded4da",

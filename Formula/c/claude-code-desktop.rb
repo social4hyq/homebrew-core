@@ -1,11 +1,11 @@
 class ClaudeCodeDesktop < Formula
-  desc "Hybrora for CC compatibility shell for user-imported Claude Desktop"
+  desc "Hybrora CC compatibility shell for user-imported Claude Desktop"
   homepage "https://code.claude.com/docs/en/desktop-linux"
   url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_18.35363.2_arm64.deb"
   version "18.35363.2"
   sha256 "78c94bee0a4a305dccc7eaef58f746c52f2d3db9631105e335d509a6973915c9"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 12
+  revision 13
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r17"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd391e91a3f86d4b28242f2d816c85862a7060551fe99b59449e1eba40948ff9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.35363.2-r18"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ee90db69b1c727d0846251efca65d2b06d52bfa79b7e9ed24dc999f62b3a73fc"
   end
 
   depends_on "gnu-tar" => :build
@@ -178,7 +178,7 @@ class ClaudeCodeDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora for CC"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora CC"
         end
       end
       rm file
@@ -407,12 +407,12 @@ class ClaudeCodeDesktop < Formula
     assert_empty module_json.dig("module", "executableBinaryPaths") || []
 
     resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
-    assert_match "Hybrora for CC", resource_strings
+    assert_match "Hybrora CC", resource_strings
     refute_match "Claude Code", resource_strings
     refute_match "Claude PoC", resource_strings
     system "unzip", "-q", hap, "resources/resfile/resources/app/import.html"
     importer = (testpath/"resources/resfile/resources/app/import.html").read
-    assert_match "Hybrora for CC", importer
+    assert_match "Hybrora CC", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a1-icon.png"

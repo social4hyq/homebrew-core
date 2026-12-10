@@ -165,8 +165,8 @@ function showFailure(detail) {
   failureDialogShown = true;
   app.whenReady().then(() => dialog.showMessageBox({
     type: 'warning',
-    title: 'Hybrora for CC 无法启动',
-    message: 'Hybrora for CC 无法启动 Claude Code 子进程。',
+    title: 'Hybrora CC 无法启动',
+    message: 'Hybrora CC 无法启动 Claude Code 子进程。',
     detail: `${detail}\n请确认本机 Homebrew Claude Code 已安装，并在安装时授予的 ACL 权限仍有效。脱敏诊断保存在应用私有数据目录。`,
     buttons: ['关闭'], defaultId: 0, cancelId: 0,
   })).catch(() => {});
@@ -214,7 +214,7 @@ function quitWindow() {
 }
 
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'Hybrora for CC',
+  dialog, name: 'Hybrora CC',
   // The vendor keeps CLI children alive across turns. Their presence indicates
   // ownership, but does not tell us how many tasks are currently running.
   running: () => [...activeChildren].some(child => child.pid && child.exitCode === null && child.signalCode === null),
@@ -282,7 +282,7 @@ Tray.prototype.setToolTip = function (text) {
     mainTrays.add(this);
     this.on('click', () => app.emit('activate', {}, false));
   }
-  return setTrayToolTip.call(this, 'Hybrora for CC');
+  return setTrayToolTip.call(this, 'Hybrora CC');
 };
 const setTrayMenu = Tray.prototype.setContextMenu;
 const guardedQuitItems = new WeakSet();

@@ -29,16 +29,16 @@ function showImport({ result, error }, justImported = false) {
   restart.hidden = !justImported;
   launch.textContent = result?.recovering ? '退出并重试' : '退出应用';
   const message = !result ? '尚未导入组件。' : result.recovering
-    ? `上次启动未完成。可以重新导入，或退出后重试 Hybrora for GPT（组件 ${result.version}）。`
+    ? `上次启动未完成。可以重新导入，或退出后重试 Hybrora GPT（组件 ${result.version}）。`
     : justImported
       ? `组件 ${result.version} 导入完成。点击"重启应用"继续。`
-      : `已导入 ChatGPT 桌面组件 ${result.version}，下次打开 Hybrora for GPT 将直接运行它。`;
+      : `已导入 ChatGPT 桌面组件 ${result.version}，下次打开 Hybrora GPT 将直接运行它。`;
   show(packageStatus, message);
 }
 
 launch.onclick = async () => {
   const { result, error } = await window.codexImport.launch();
-  show(packageStatus, result ? '请重新打开 Hybrora for GPT。' : error, !result);
+  show(packageStatus, result ? '请重新打开 Hybrora GPT。' : error, !result);
 };
 restart.onclick = () => window.codexImport.restart();
 

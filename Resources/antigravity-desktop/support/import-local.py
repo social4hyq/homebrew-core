@@ -76,5 +76,5 @@ with tempfile.TemporaryDirectory(dir=root, prefix='.import-') as directory:
     progress(95, '写入组件')
     binary.replace(root / f'{pin["sha256"]}.bin')
     finish_stage('写入组件')
-print('Import complete. Restart Hybrora for AGY to use the new language server:')
+print('Import complete. Restart Hybrora AGY to use the new language server:')
 print('  ohos-app install antigravity-desktop --start')

@@ -25,7 +25,7 @@ const CONFIG = path.join(__dirname, 'antigravity-host-config.json');
 let server = null;
 let window;
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'Hybrora for AGY', getWindow: () => window,
+  dialog, name: 'Hybrora AGY', getWindow: () => window,
   running: () => Boolean(server?.pid && server.exitCode === null && server.signalCode === null && !server.killed),
   quit: () => app.quit(),
 });
@@ -124,7 +124,7 @@ function openWindow(port) {
     callback(host === '127.0.0.1' || host === 'localhost' ? 0 : -3);
   });
   const win = new BrowserWindow({
-    title: 'Hybrora for AGY',
+    title: 'Hybrora AGY',
     width: 1440,
     height: 900,
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
