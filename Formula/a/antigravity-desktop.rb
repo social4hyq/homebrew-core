@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 8
+  revision 9
 
   livecheck do
     url :homepage
@@ -43,10 +43,12 @@ class AntigravityDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/antigravity-desktop/app-package.json
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
+    Resources/antigravity-desktop/app/sideload-waiting.html
     Resources/antigravity-desktop/app/system-proxy.cjs
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
@@ -138,6 +140,7 @@ class AntigravityDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
+    cp tap_root/"Resources/antigravity-desktop/support/vendor.json", app/"engine-pin.json"
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
