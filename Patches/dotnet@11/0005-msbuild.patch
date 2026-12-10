@@ -1,0 +1,12 @@
+--- a/src/msbuild/src/Framework/NativeMethods.cs
++++ b/src/msbuild/src/Framework/NativeMethods.cs
+@@ -446,7 +446,8 @@
+     /// <summary>
+     /// Cached value for IsUnixLike (this method is called frequently during evaluation).
+     /// </summary>
+-    private static readonly bool s_isUnixLike = IsLinux || IsOSX || IsBSD || IsHaiku;
++    private static readonly bool s_isUnixLike = IsLinux || IsOSX || IsBSD || IsHaiku ||
++                                               RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENHARMONY"));
+ 
+     /// <summary>
+     /// Gets a flag indicating if we are running under a Unix-like system (Mac, Linux, etc.)
