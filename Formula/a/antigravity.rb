@@ -79,12 +79,21 @@ class Antigravity < Formula
 
   def caveats
     <<~EOS
-      On HarmonyOS, Antigravity's terminal sandbox may invoke Linux namespace
-      syscalls that the system blocks with SIGSYS. To try shell commands, open
-      /config and disable the terminal sandbox while keeping terminal command
-      execution set to Require Review. Approved commands then run with the host
-      user's permissions and without Antigravity's OS-level terminal isolation.
-      This workaround has not been verified end to end on HarmonyOS.
+      On HarmonyOS, Antigravity's terminal sandbox is unavailable because the
+      system blocks Linux namespace syscalls (SIGSYS), so `auto` mode is not
+      offered.
+
+      To run commands without sandbox errors and reduce confirmation prompts,
+      configure ~/.gemini/antigravity-cli/settings.json (or /config and
+      /permissions in the TUI):
+        - Set "enableTerminalSandbox": false and "agentMode": "accept-edits".
+        - Keep "toolPermission": "request-review" with `permissions.allow`
+          rules for routine commands, or set "toolPermission": "always-proceed"
+          paired with `permissions.deny` and `permissions.ask` guardrails
+          (rule precedence: deny > ask > allow).
+
+      Commands executed this way run with the host user's permissions and
+      without Antigravity's OS-level terminal isolation.
     EOS
   end
 
