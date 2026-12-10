@@ -3,6 +3,11 @@
   "id": "Orca",
   "bundle_id": "com.social4hyq.orca",
   "base_hap": "libexec/orca-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.MICROPHONE"
+  ],
   "module_overlay": {
     "formula": "orca-desktop",
     "path": "share/orca-desktop/module-acl.json"
