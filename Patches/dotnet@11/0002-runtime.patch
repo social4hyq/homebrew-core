@@ -447,14 +447,32 @@ https://github.com/dotnet/runtime/pull/137328
                          Condition="'$(UseLocalCrossgen2Pack)' == 'true' and '@(KnownCrossgen2Pack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
      <KnownAppHostPack Include="$(LocalFrameworkOverrideName)"
                        ExcludedRuntimeIdentifiers="android"
-@@ -87,6 +88,6 @@
+@@ -87,8 +88,24 @@
                        AppHostPackNamePattern="$(LocalFrameworkOverrideName).Host.**RID**"
                        AppHostPackVersion="$(ProductVersion)"
 -                      AppHostRuntimeIdentifiers="linux-arm;linux-arm64;linux-musl-arm64;linux-musl-x64;linux-x64;osx-x64;rhel.6-x64;tizen.4.0.0-armel;tizen.5.0.0-armel;win-arm64;win-x64;win-x86;linux-musl-arm;osx-arm64;linux-s390x;linux-bionic-arm;linux-bionic-arm64;linux-bionic-x64;linux-bionic-x86;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;linux-ppc64le;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64"
 +                      AppHostRuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
                        TargetFramework="$(NetCoreAppCurrent)"
                        Condition="'$(UseLocalAppHostPack)' == 'true' and '@(KnownAppHostPack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
++    <!-- Ensure OpenHarmony RIDs are present even when the bootstrap SDK already defines NetCoreAppCurrent without them. -->
++    <KnownFrameworkReference Update="@(KnownFrameworkReference->WithMetadataValue('Identity', '$(LocalFrameworkOverrideName)')->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                             RuntimePackRuntimeIdentifiers="%(RuntimePackRuntimeIdentifiers);openharmony-arm64;openharmony-x64"
++                             Condition="'$(UseLocalTargetingRuntimePack)' == 'true'" />
++    <KnownRuntimePack Update="@(KnownRuntimePack->WithMetadataValue('Identity', '$(LocalFrameworkOverrideName)')->WithMetadataValue('RuntimePackLabels', 'NativeAOT')->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                      RuntimePackRuntimeIdentifiers="%(RuntimePackRuntimeIdentifiers);openharmony-arm64;openharmony-x64"
++                      Condition="'$(UseLocalTargetingRuntimePack)' == 'true'" />
++    <KnownILCompilerPack Update="@(KnownILCompilerPack->WithMetadataValue('Identity', 'Microsoft.DotNet.ILCompiler')->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                         ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);openharmony-arm64;openharmony-x64"
++                         Condition="'$(UseLocalILCompilerPack)' == 'true'" />
++    <KnownCrossgen2Pack Update="@(KnownCrossgen2Pack->WithMetadataValue('Identity', '$(LocalFrameworkOverrideName).Crossgen2')->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                        Crossgen2RuntimeIdentifiers="%(Crossgen2RuntimeIdentifiers);openharmony-arm64;openharmony-x64"
++                        Condition="'$(UseLocalCrossgen2Pack)' == 'true'" />
++    <KnownAppHostPack Update="@(KnownAppHostPack->WithMetadataValue('Identity', '$(LocalFrameworkOverrideName)')->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                      AppHostRuntimeIdentifiers="%(AppHostRuntimeIdentifiers);openharmony-arm64;openharmony-x64"
++                      Condition="'$(UseLocalAppHostPack)' == 'true'" />
    </ItemGroup>
+ 
+   <!-- Use local targeting/runtime pack for NetCoreAppCurrent. -->
 --- a/src/runtime/src/coreclr/CMakeLists.txt
 +++ b/src/runtime/src/coreclr/CMakeLists.txt
 @@ -80,6 +80,10 @@
@@ -1315,3 +1333,63 @@ https://github.com/dotnet/runtime/pull/137328
      <!--
      For non-SDK projects that import this file and then import Microsoft.Common.targets,
      tell Microsoft.Common.targets not to import Directory.Build.targets again
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs
+@@ -458,7 +458,7 @@
+                     return path;
+                 }
+             }
+-            else if (OperatingSystem.IsLinux())
++            else if (OperatingSystem.IsLinux() || OperatingSystem.IsOpenHarmony())
+             {
+                 // XDG_RUNTIME_DIR is the user-specific, cleared on reboot, runtime files directory for systems
+                 // that follow the XDG Base Directory Specification
+@@ -469,6 +469,16 @@
+                 {
+                     return xdgRuntimeDir;
+                 }
++
++                if (OperatingSystem.IsOpenHarmony())
++                {
++                    // Prefer the app sandbox's private TMPDIR over shared storage under HOME.
++                    string? tmpDir = Environment.GetEnvironmentVariable("TMPDIR");
++                    if (!string.IsNullOrEmpty(tmpDir))
++                    {
++                        return tmpDir;
++                    }
++                }
+             }
+ 
+             // Fallback to storing data in the home directory.
+@@ -521,6 +531,8 @@
+                     //
+                     // If the directory is being used for user-scoped shared memory data, also ensure that either it has the sticky bit or
+                     // it's owned by the current user and without write access for other users.
++                    // On OpenHarmony, shared user storage (/storage/Users/currentUser) is owned by file_manager
++                    // with group-writable setgid permissions (02771) rather than the caller's UID.
+                     if ((fileStatus.Mode & (int)PermissionsMask_OwnerUser_ReadWriteExecute) == (int)PermissionsMask_OwnerUser_ReadWriteExecute
+                         && (
+                             !id.IsUserScope ||
+@@ -527,3 +539,4 @@
++                            OperatingSystem.IsOpenHarmony() ||
+                             (fileStatus.Mode & (int)PermissionsMask_Sticky) == (int)PermissionsMask_Sticky ||
+                             (fileStatus.Uid == id.Uid && (fileStatus.Mode & (int)PermissionsMask_NonOwnerUsers_Write) == 0)
+                         ))
+@@ -587,7 +600,7 @@
+                 Interop.ErrorInfo error = Interop.Sys.GetLastErrorInfo();
+                 if (!fd.IsInvalid)
+                 {
+-                    if (id.IsUserScope)
++                    if (id.IsUserScope && !OperatingSystem.IsOpenHarmony())
+                     {
+                         if (Interop.Sys.FStat(fd, out Interop.Sys.FileStatus fileStatus) != 0)
+                         {
+@@ -816,7 +829,7 @@
+             // require the sufficient permissions, so that shared memory files may be shared according to its scope.
+ 
+             // For user-scoped directories, verify the owner UID.
+-            if (id.IsUserScope && fileStatus.Uid != id.Uid)
++            if (id.IsUserScope && !OperatingSystem.IsOpenHarmony() && fileStatus.Uid != id.Uid)
+             {
+                 if (RetryOnTransientPermissionFailure(ref transientRetryCount))
+                 {
