@@ -3,6 +3,10 @@
   "id": "Multica",
   "bundle_id": "com.social4hyq.multica",
   "base_hap": "libexec/multica-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO"
+  ],
   "module_overlay": {
     "formula": "multica-desktop",
     "path": "share/multica-desktop/module-acl.json"
