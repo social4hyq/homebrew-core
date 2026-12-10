@@ -103,7 +103,7 @@ if (imported && !fs.existsSync(pending)) {
         });
         if (selection.canceled) return;
         sendProgress(0, '准备导入');
-        const host = require('./claude-host-config.json');
+        const host = require('./claude-host-config.cjs')(app, __dirname);
         fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const staged = fs.mkdtempSync(path.join(root, '.prepare-'));
         try {

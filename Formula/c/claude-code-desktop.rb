@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.57950.2"
   sha256 "31e3682f1c9a5ec2eb8f299c0ea2c36787c7522f10679a0d7f8e354abb4e215f"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -71,6 +72,7 @@ class ClaudeCodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/claude-code-desktop/app-package.json
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
@@ -79,6 +81,8 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/support/import-local.py
     Resources/claude-code-desktop/support/patch-code-runtime-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
+    Resources/claude-code-desktop/app/claude-host-config.cjs
+    Resources/claude-code-desktop/support/prepare-cli.sh
     Resources/claude-code-desktop/app/claude-google-auth.cjs
     Resources/claude-code-desktop/app/claude-desktop-signin.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs

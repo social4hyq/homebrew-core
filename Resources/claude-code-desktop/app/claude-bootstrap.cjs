@@ -9,7 +9,13 @@ const path = require('node:path');
 const fs = require('node:fs');
 const pin = require('./vendor.json');
 const claudeConfig = require('./claude-ohos-config.cjs');
-const hostConfig = require('./claude-host-config.json');
+let hostConfig;
+try {
+  hostConfig = require('./claude-host-config.json');
+} catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  hostConfig = require('./claude-host-config.cjs')(app, __dirname);
+}
 
 // The OHOS Electron shell exposes appData as an unsupported path. The official
 // main process reads it during startup, so map it to the app's private userData
