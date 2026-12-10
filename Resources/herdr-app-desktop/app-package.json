@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "Herdr",
+  "bundle_id": "com.social4hyq.herdrapp",
+  "base_hap": "libexec/herdr-app-desktop-unsigned.hap"
+}

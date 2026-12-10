@@ -85,6 +85,7 @@ class HerdrAppDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/herdr-app-desktop/app-package.json
     Resources/herdr-app-desktop/hap/AppScope/app.json5
     Resources/herdr-app-desktop/hap/AppScope/resources/base/element/string.json
     Resources/herdr-app-desktop/hap/AppScope/resources/base/media/example_icon.png
