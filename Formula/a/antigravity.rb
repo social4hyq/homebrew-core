@@ -77,6 +77,17 @@ class Antigravity < Formula
         writable_paths: ["{{var}}/{{formula_name}}", "{{temp}}"], network_access: true
   end
 
+  def caveats
+    <<~EOS
+      On HarmonyOS, Antigravity's terminal sandbox may invoke Linux namespace
+      syscalls that the system blocks with SIGSYS. To try shell commands, open
+      /config and disable the terminal sandbox while keeping terminal command
+      execution set to Require Review. Approved commands then run with the host
+      user's permissions and without Antigravity's OS-level terminal isolation.
+      This workaround has not been verified end to end on HarmonyOS.
+    EOS
+  end
+
   test do
     system "/usr/bin/sh", libexec/"install-agy.sh", HOMEBREW_PREFIX, testpath, testpath/"runtime"
     assert_match version.to_s, shell_output("#{testpath}/runtime/agy --version")
