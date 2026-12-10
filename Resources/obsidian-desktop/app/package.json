@@ -1,6 +1,6 @@
 {
   "name": "obsidian-desktop",
-  "productName": "Hybrora for OBS",
+  "productName": "Hybrora OBS",
   "version": "1.15.1",
   "private": true,
   "main": "shell.cjs"

@@ -38,7 +38,7 @@ choose.onclick = async () => {
     } else if (result) {
       bar.value = 100;
       stage.textContent = '导入完成';
-      status.textContent = '导入完成。点击"重启应用"继续使用 Hybrora for CC。';
+      status.textContent = '导入完成。点击"重启应用"继续使用 Hybrora CC。';
       choose.hidden = true;
       restart.hidden = false;
     }

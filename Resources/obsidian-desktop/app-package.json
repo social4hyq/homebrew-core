@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "id": "Hybrora for OBS",
+  "id": "Hybrora OBS",
   "bundle_id": "com.social4hyq.hybrora.obs",
   "base_hap": "libexec/obsidian-desktop-unsigned.hap",
   "module_overlay": {

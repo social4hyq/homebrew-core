@@ -149,7 +149,7 @@ test('labels the main tray and routes its click to Claude activation once', () =
   artifactTray.setToolTip('Artifact');
   artifactTray.emit('click');
   mainTray.emit('click');
-  assert.equal(mainTray.tooltip, 'Hybrora for CC');
+  assert.equal(mainTray.tooltip, 'Hybrora CC');
   assert.equal(artifactTray.tooltip, 'Artifact');
   assert.deepEqual(activations, [false]);
 });
@@ -230,7 +230,7 @@ test('the main tray confirms before running the vendor quit handler', async (t) 
     tray.setContextMenu({ items: [item] });
     item.click();
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(state.warnings[0].title, '退出 Hybrora for CC');
+    assert.equal(state.warnings[0].title, '退出 Hybrora CC');
     assert.equal(state.child.signalCode, quitResponse === 1 ? 'SIGTERM' : null);
   }
 });

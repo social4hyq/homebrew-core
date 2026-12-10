@@ -20,7 +20,7 @@ if (!recovering && fs.existsSync(path.join(runtime, 'active.json'))) {
   } catch (error) {
     console.error('[codex-import] desktop startup:', error.stack);
     app.whenReady().then(() => {
-      dialog.showErrorBox('Hybrora for GPT 桌面组件启动失败', `${error.message}\n重新打开 Hybrora for GPT 可查看或重新导入组件。`);
+      dialog.showErrorBox('Hybrora GPT 桌面组件启动失败', `${error.message}\n重新打开 Hybrora GPT 可查看或重新导入组件。`);
       app.exit(1);
     });
   }
@@ -96,7 +96,7 @@ handle('launch', async () => {
 
 app.whenReady().then(() => {
   window = new BrowserWindow({
-    title: 'Hybrora for GPT', width: 730, height: 620, minWidth: 580, minHeight: 470,
+    title: 'Hybrora GPT', width: 730, height: 620, minWidth: 580, minHeight: 470,
     backgroundColor: '#eef2ef', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true },
   });

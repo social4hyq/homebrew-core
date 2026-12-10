@@ -76,7 +76,7 @@ test('closing the Antigravity window asks before terminating its engine', async 
   await later();
   assert.equal(close.defaultPrevented, true);
   assert.equal(server.killed, undefined);
-  assert.equal(dialogs[0].title, '退出 Hybrora for AGY');
+  assert.equal(dialogs[0].title, '退出 Hybrora AGY');
   response = 1;
   window.emit('close', makeEvent());
   await later();
