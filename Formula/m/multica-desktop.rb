@@ -1,10 +1,9 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.14.2.tar.gz"
-  sha256 "e435111bad066a636c8d9f7492208195efbcf0785943e392cd875a56207cf135"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.14.3.tar.gz"
+  sha256 "d8b94d71f11d7d9b8ef2e01a84c8821719d264efc0ad58e06013811dff73de10"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 1
 
   livecheck do
     url :stable
@@ -12,9 +11,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.14.2-r3"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7d5435a179baa76223559442b0a299b88d540aea364baffa57c4c62bbbf9e88d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.14.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6c41a4a8b2bc6815c33868096e6073227d9947e0898ed597a0312b5454771185"
   end
 
   depends_on "gnu-tar" => :build
