@@ -413,14 +413,14 @@ index f5fea41..e248079 100644
    if (logTailWatcher) {
      unwatchFile(logTailWatcher.path, logTailWatcher.listener);
      logTailWatcher = null;
-@@ -1477,6 +1659,7 @@
- ): void {
+@@ -1504,6 +1686,7 @@
+ ): DaemonManagerController {
    getMainWindow = windowGetter;
    getStatusWindows = statusWindowsGetter;
 +  configureHost(join(app.getAppPath(), "desktop-bridge.json"));
+   onDaemonStatusChange = options.onStatusChange ?? null;
  
-   ipcMain.handle("daemon:set-target-api-url", async (_e, url: string) => {
-     const normalized = url || null;
+   const requestStart = () => {
 @@ -1549,6 +1732,7 @@
      // cached version string so the next check re-reads the binary.
      cachedCliBinaryVersion = undefined;
