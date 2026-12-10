@@ -38,7 +38,10 @@ class BrewuiDesktop < Formula
     end
   end
 
-  RESOURCE_FILES = %w[Resources/brewui-desktop/personalize/prepare.cjs].freeze
+  RESOURCE_FILES = %w[
+    Resources/brewui-desktop/app-package.json
+    Resources/brewui-desktop/personalize/prepare.cjs
+  ].freeze
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent

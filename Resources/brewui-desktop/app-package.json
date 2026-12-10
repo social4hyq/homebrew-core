@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "BrewUI",
+  "bundle_id": "com.social4hyq.brewui",
+  "base_hap": "libexec/brewui-desktop-unsigned.hap"
+}
