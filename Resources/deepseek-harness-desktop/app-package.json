@@ -3,6 +3,10 @@
   "id": "DeepSeekHarness",
   "bundle_id": "com.social4hyq.deepseekharness",
   "base_hap": "libexec/deepseek-harness-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO"
+  ],
   "module_overlay": {
     "formula": "deepseek-harness-desktop",
     "path": "share/deepseek-harness-desktop/module-acl.json"
