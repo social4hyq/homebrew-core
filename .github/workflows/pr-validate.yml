@@ -100,6 +100,8 @@ jobs:
         run: python3 .github/scripts/check-hap-formulae.py
       - name: Test the app packager
         run: python3 .github/scripts/test-pack-app.py
+      - name: Test version-scoped bottle mirror tags
+        run: python3 .github/scripts/test-bottle-mirror-tags.py
       - name: Check desktop standards
         run: python3 .github/scripts/check-desktop-standards.py --strict
       - name: Test desktop standards

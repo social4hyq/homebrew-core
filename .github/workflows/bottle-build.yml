@@ -10,8 +10,9 @@ run-name: "bottle-build: ${{ inputs.formula }} (upload=${{ inputs.upload }})"
 #
 # Manual: Actions → bottle-build → Run workflow
 #   upload=false (default): build + bottle + workflow artifact (no repo changes)
-#   upload=true: upload to atomgit release (tag <formula>-v<ver>-rN), merge the
-#     bottle block back, push to push_ref (default main) + atomgit main,
+#   upload=true: upload to atomgit release (tag <formula>-v<ver>-rN), mirror it
+#     to GitHub release <formula>-v<ver>, merge the bottle block back, push to
+#     push_ref (default main) + atomgit main,
 #     verify poured_from_bottle
 #   reason (optional): freeform note for a rebottle-only run (no version
 #     bump — bottle.sh's -rN auto-increment already handles that case, this
