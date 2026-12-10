@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 3
+  revision 4
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "84fb5364bb8c17ff4cdf462ee77fbf7a0011bfa654e7cabc2bb3bdc1a0ac1309"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "acc20dd8e36e4266b00a69e691f588b51fe53ce637fcf909b4557aced5c89444"
   end
 
   depends_on "gnu-tar" => :build
@@ -60,6 +60,7 @@ class CodexDesktop < Formula
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
+    Resources/codex-desktop/app-package.json
     Resources/codex-desktop/app/owl-codex-bridge.cjs
     Resources/codex-desktop/app/owl-compat.cjs
     Resources/codex-desktop/app/owl-host-shim.cjs
@@ -74,6 +75,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/import.cjs
     Resources/codex-desktop/index.html
     Resources/codex-desktop/main.cjs
+    Resources/codex-desktop/runtime-paths.cjs
     Resources/codex-desktop/personalize/prepare.cjs
     Resources/codex-desktop/package-lock.json
     Resources/codex-desktop/package.json
@@ -129,6 +131,10 @@ class CodexDesktop < Formula
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
     node_pty.mkpath
     cp_r (buildpath/"node-pty").children, node_pty
+
+    # Keep a stripped copy of Codex for the DeveloperID app artifact.
+    system formula_opt_prefix("ohos-sdk-native")/"llvm/bin/llvm-strip", "--strip-debug",
+           "-o", libexec/"codex-embedded", formula_opt_bin("codex")/"codex"
 
     shell = buildpath/"libelectron/ohos_hap"
 

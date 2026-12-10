@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "Hybrora GPT",
+  "bundle_id": "com.social4hyq.hybrora.gpt",
+  "base_hap": "libexec/codex-desktop-unsigned.hap",
+  "sideload_permissions": ["ohos.permission.INTERNET", "ohos.permission.GET_NETWORK_INFO"],
+  "module_overlay": {
+    "formula": "codex-desktop",
+    "path": "share/codex-desktop/ohos/module-acl.json"
+  },
+  "cli": [
+    {"formula": "codex-desktop", "path": "libexec/codex-embedded", "name": "codex.bin"},
+    {"formula": "node", "path": "bin/node", "name": "node.bin"}
+  ],
+  "libs": [
+    {"formula": "openssl@3", "path": "lib/libssl.so.3", "name": "libssl.so.3"},
+    {"formula": "openssl@3", "path": "lib/libcrypto.so.3", "name": "libcrypto.so.3"},
+    {"formula": "bzip2", "path": "lib/libbz2.so.1.0.8", "name": "libbz2.so.1.0"}
+  ],
+  "trees": [
+    {"formula": "codex-desktop", "path": "libexec/node-pty", "target": "embedded-node-pty", "root": "app", "symlinks": "skip"}
+  ],
+  "app_files": [
+    {"source": "main.cjs", "target": "main.cjs"},
+    {"source": "desktop.cjs", "target": "desktop.cjs"},
+    {"source": "runtime-paths.cjs", "target": "runtime-paths.cjs"}
+  ]
+}

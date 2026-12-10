@@ -72,8 +72,8 @@ function proxyEnvironment(explicit, system) {
 }
 
 function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
-  const installed = JSON.parse(fs.readFileSync(path.join(__dirname, 'host-install.json'), 'utf8'));
-  const hostEnv = { ...host, ...installed };
+  const installed = require('./runtime-paths.cjs')(root);
+  const hostEnv = { ...host, ...installed, codex: installed.codexCli || host.codex };
   const { directory, archive, version } = desktopPayload(runtime, pins);
   // The vendor resolves its renderer ASAR next to the main ASAR.
   prepareRendererArchive(directory);
