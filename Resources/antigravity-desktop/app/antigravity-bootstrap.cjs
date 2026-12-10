@@ -21,6 +21,7 @@ const VERSION = '2.34.0';
 // allow invalid certs for this shell (it only ever loads 127.0.0.1).
 app.commandLine.appendSwitch('ignore-certificate-errors');
 const CONFIG = path.join(__dirname, 'antigravity-host-config.json');
+let hasHostConfig = true;
 
 let server = null;
 let window;
@@ -31,7 +32,21 @@ const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
 });
 
 console.log('AGY shell: bootstrap entered');
-const cfg = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+let cfg;
+try {
+  cfg = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  hasHostConfig = false;
+  const home = process.env.HOME && !process.env.HOME.startsWith('/data/') ?
+    process.env.HOME : app.getPath('home');
+  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
+  cfg = {
+    home,
+    engine: path.join(home, '.local/share/antigravity-desktop', `${pin.sha256}.bin`),
+    path: process.env.PATH,
+  };
+}
 const absolute = (name, value) => {
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
     throw new Error(`invalid host config: ${name}`);
@@ -141,6 +156,12 @@ app.whenReady().then(async () => {
     window = openWindow(port);
   } catch (error) {
     dlog('startup failed: ' + (error && error.message ? error.message : error));
+    if (!hasHostConfig && /language server missing/.test(String(error && error.message))) {
+      window = new BrowserWindow({ title: 'Hybrora AGY', width: 720, height: 420,
+        webPreferences: { nodeIntegration: false, contextIsolation: true } });
+      window.loadFile(path.join(__dirname, 'sideload-waiting.html'));
+      return;
+    }
     app.exit(2);
   }
 });

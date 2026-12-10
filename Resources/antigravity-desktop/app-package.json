@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "Hybrora AGY",
+  "bundle_id": "com.social4hyq.hybrora.agy",
+  "base_hap": "libexec/antigravity-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO"
+  ],
+  "module_overlay": {
+    "formula": "antigravity-desktop",
+    "path": "share/antigravity-desktop/module-acl.json"
+  },
+  "app_files": [
+    {"source": "app/antigravity-bootstrap.cjs", "target": "antigravity-bootstrap.cjs"},
+    {"source": "app/sideload-waiting.html", "target": "sideload-waiting.html"},
+    {"source": "support/vendor.json", "target": "engine-pin.json"}
+  ]
+}
