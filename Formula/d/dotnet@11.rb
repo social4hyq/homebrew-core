@@ -124,6 +124,11 @@ class DotnetAT11 < Formula
     end
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "64ae1b60e51984d367eee02fdc4f5c50154f5259d48d1551da5e4af8505bdf44"
+  end
+
   if OS.ohos?
     livecheck do
       skip "OpenHarmony uses a pinned .NET 11.0.100 source tag"
