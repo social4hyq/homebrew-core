@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -15,9 +15,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.5-r4"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f28db5312709caecf2afa3f154f6484ffadb70e7fd74fdd59d5ae8fb4cfb19b9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.4.5-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "93a81fdabe3b0b11738c56e7a41bfe2b48e4c7f13fa649e53a93a7a96f581720"
   end
 
   depends_on "gnu-tar" => :build
@@ -295,6 +294,8 @@ class OpencodeDesktop < Formula
     assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
     assert_equal "share/opencode-desktop/module-acl.json",
                  package_spec.dig("module_overlay", "path")
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "OPENCODE_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              tap_root/"Resources/opencode-desktop/tests/personalize.test.cjs"
