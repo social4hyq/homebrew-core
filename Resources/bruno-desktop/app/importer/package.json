@@ -1,0 +1,9 @@
+{
+  "name": "bruno-desktop-importer",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "tar-stream": "3.2.0",
+    "xz-compat": "1.2.11"
+  }
+}

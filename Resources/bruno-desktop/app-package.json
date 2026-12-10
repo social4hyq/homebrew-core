@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "Bruno",
+  "bundle_id": "com.social4hyq.bruno",
+  "base_hap": "libexec/bruno-desktop-unsigned.hap",
+  "sideload_permissions": ["ohos.permission.INTERNET", "ohos.permission.GET_NETWORK_INFO"]
+}

@@ -6,12 +6,11 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 12
+  revision 13
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r21"
-    rebuild 5
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8f1581f0670b0837d7b3d9096b000b73a07bdf872741e4447e9bb83ab0359ac3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7dcad041b943dfd1eea1556796b36cd62d343a1385dc9142cc2110fd8618e2ad"
   end
 
   depends_on "gnu-tar" => :build
@@ -38,6 +37,7 @@ class BrunoDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/bruno-desktop/app-package.json
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/bruno-desktop/app/bruno-bootstrap.cjs
     Resources/bruno-desktop/app/import-preload.cjs
@@ -48,6 +48,9 @@ class BrunoDesktop < Formula
     Resources/bruno-desktop/assets/icon.png
     Resources/bruno-desktop/support/assemble-local-hap.py
     Resources/bruno-desktop/support/import-local.py
+    Resources/bruno-desktop/app/importer/import-deb.cjs
+    Resources/bruno-desktop/app/importer/package.json
+    Resources/bruno-desktop/app/importer/package-lock.json
     Resources/bruno-desktop/tests/assemble-local-hap.test.py
     Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs
   ].freeze
@@ -135,11 +138,21 @@ class BrunoDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
+    RESOURCE_FILES.grep(%r{/app/|/support/}).reject { |file| file.include?("/app/importer/") }
+                  .each { |file| cp tap_root/file, app/File.basename(file) }
+    importer = app/"importer"
+    importer.mkpath
+    cp tap_root/"Resources/bruno-desktop/app/importer/import-deb.cjs", importer/"import-deb.cjs"
+    %w[package.json package-lock.json].each do |name|
+      cp tap_root/"Resources/bruno-desktop/app/importer"/name, importer/name
+    end
+    cd importer do
+      system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
+    end
     pin = JSON.parse((app/"vendor.json").read)
     (app/"package.json").write JSON.generate("name" => "bruno-desktop", "productName" => "Bruno",
                                             "version" => version.to_s, "main" => "shell.cjs")
-    (app/"host-config.json").write JSON.generate("pythonCli" => (formula_opt_bin("python@3.15")/"python3.15").to_s)
+    rm app/"host-config.json", force: true
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
