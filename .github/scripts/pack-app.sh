@@ -298,11 +298,42 @@ if ! command -v java >/dev/null; then
 fi
 
 echo "== signing with the Java hap-sign-tool =="
+SIGN_INPUT="$UNSIGNED"
+if jq -e '.sideload_permissions | type == "array"' "$WORK/host-spec.json" >/dev/null; then
+  echo "== preparing the DeveloperID HAP with the configured permission set =="
+  SIGN_INPUT="$WORK/sign/sideload-unsigned.hap"
+  python3 -I - "$UNSIGNED" "$SIGN_INPUT" "$WORK/host-spec.json" <<'PY'
+import json
+import sys
+from zipfile import ZipFile
+
+source, destination, spec_path = sys.argv[1:]
+spec = json.load(open(spec_path, encoding="utf-8"))
+permission_names = spec["sideload_permissions"]
+if not permission_names or not all(isinstance(name, str) for name in permission_names):
+    raise SystemExit("sideload_permissions must be a non-empty array of names")
+allowed = set(permission_names)
+with ZipFile(source) as original, ZipFile(destination, "w", allowZip64=True) as output:
+    for entry in original.infolist():
+        data = original.read(entry.filename)
+        if entry.filename == "module.json":
+            module = json.loads(data)
+            module["module"]["requestPermissions"] = [
+                permission for permission in module["module"].get("requestPermissions", [])
+                if permission["name"] in allowed
+            ]
+            actual = {permission["name"] for permission in module["module"]["requestPermissions"]}
+            if actual != allowed:
+                raise SystemExit(f"sideload permissions differ from the configured set: {sorted(actual)}")
+            data = json.dumps(module, separators=(",", ":")).encode()
+        output.writestr(entry, data)
+PY
+fi
 java -jar "$SIGNER_JAR" sign-app -mode localSign -compatibleVersion 26 -signCode 1 \
   -keyAlias "$KEY_ALIAS" -keyPwd "$KEY_PASSWORD" -keystorePwd "$KEYSTORE_PASSWORD" \
   -appCertFile "$WORK/sign/app.cer" -profileFile "$WORK/sign/profile.p7b" \
   -keystoreFile "$WORK/sign/keystore.p12" -signAlg "$ALG" \
-  -inFile "$UNSIGNED" -outFile "$WORK/signed.hap"
+  -inFile "$SIGN_INPUT" -outFile "$WORK/signed.hap"
 java -jar "$SIGNER_JAR" verify-app -inFile "$WORK/signed.hap" \
   -outCertChain "$WORK/sign/verify-chain.cer" -outProfile "$WORK/sign/verify-profile.p7b"
 
@@ -312,9 +343,20 @@ SIGNED=$(jq -r .signed_hap "$WORK/final/report.json")
 APP=$(jq -r .app "$WORK/final/report.json")
 [ -f "$SIGNED" ] && [ -f "$APP" ] || { echo "::error::signing produced no HAP/.app"; exit 1; }
 
-cp "$UNSIGNED" "$APP" "$OUT/"
-jq -s '(.[0] | del(.signed_hap)) + {signed_sha256: .[1].signed_sha256,
-                                   app: .[1].app, app_sha256: .[1].app_sha256,
+echo "== signing the outer .app for the system installer =="
+OUTER_APP="$WORK/sign/$(basename "$APP")"
+java -jar "$SIGNER_JAR" sign-app -mode localSign -compatibleVersion 26 -signCode 0 \
+  -keyAlias "$KEY_ALIAS" -keyPwd "$KEY_PASSWORD" -keystorePwd "$KEYSTORE_PASSWORD" \
+  -appCertFile "$WORK/sign/app.cer" -profileFile "$WORK/sign/profile.p7b" \
+  -keystoreFile "$WORK/sign/keystore.p12" -signAlg "$ALG" \
+  -inFile "$APP" -outFile "$OUTER_APP"
+java -jar "$SIGNER_JAR" verify-app -inFile "$OUTER_APP" \
+  -outCertChain "$WORK/sign/verify-app-chain.cer" -outProfile "$WORK/sign/verify-app-profile.p7b"
+APP_SHA256=$(sha256sum "$OUTER_APP" | cut -d ' ' -f 1)
+
+cp "$UNSIGNED" "$OUTER_APP" "$OUT/"
+jq -s --arg app_sha256 "$APP_SHA256" '(.[0] | del(.signed_hap)) + {signed_sha256: .[1].signed_sha256,
+                                   app: .[1].app, app_sha256: $app_sha256,
                                    manifest: .[1].manifest}' \
   "$WORK/stage/report.json" "$WORK/final/report.json" > "$OUT/report.json"
 {

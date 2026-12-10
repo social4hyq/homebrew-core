@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -295,6 +295,8 @@ class OpencodeDesktop < Formula
     assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
     assert_equal "share/opencode-desktop/module-acl.json",
                  package_spec.dig("module_overlay", "path")
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "OPENCODE_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              tap_root/"Resources/opencode-desktop/tests/personalize.test.cjs"

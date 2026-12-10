@@ -27,7 +27,8 @@ def check(condition, message):
 def make_hap(path, bundle="com.example.testapp", version="1.2.3", code=10203):
     module = {
         "app": {"bundleName": bundle, "versionCode": code, "versionName": version, "minAPIVersion": 12},
-        "module": {"name": "electron", "extractNativeLibs": False},
+        "module": {"name": "electron", "extractNativeLibs": False,
+                   "requestPermissions": [{"name": "ohos.permission.INTERNET"}]},
     }
     pack = {"summary": {"app": {"version": {"code": code, "name": version}}}}
     with zipfile.ZipFile(path, "w") as archive:
@@ -299,6 +300,7 @@ def test_ci_signing_secret(work):
     spec_dir.mkdir(parents=True)
     (spec_dir / "app-package.json").write_text(json.dumps({
         "schema_version": 1, "id": "TestApp", "base_hap": "base.hap",
+        "sideload_permissions": ["ohos.permission.INTERNET"],
     }))
     bin_dir = work / "bin"
     bin_dir.mkdir()
@@ -323,6 +325,14 @@ elif tool == "curl":
     Path(args[args.index("--output") + 1]).write_bytes(b"FAKE")
 elif tool == "java" and args[2] == "sign-app":
     assert args[args.index("-keyAlias") + 1] == "FAKE"
+    sign_code = args[args.index("-signCode") + 1]
+    if sign_code == "1":
+        with zipfile.ZipFile(args[args.index("-inFile") + 1]) as archive:
+            module = __import__("json").loads(archive.read("module.json"))
+        assert [p["name"] for p in module["module"]["requestPermissions"]] == [
+            "ohos.permission.INTERNET"]
+    else:
+        assert sign_code == "0", "outer .app must use signing mode 0"
     for flag in ("-keystoreFile", "-appCertFile", "-profileFile"):
         assert Path(args[args.index(flag) + 1]).read_bytes() == b"FAKE"
     signed = args[args.index("-outFile") + 1]

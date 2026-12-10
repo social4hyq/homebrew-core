@@ -7,6 +7,11 @@
     "formula": "opencode-desktop",
     "path": "share/opencode-desktop/module-acl.json"
   },
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.MICROPHONE"
+  ],
   "cli": [
     {
       "formula": "opencode",
