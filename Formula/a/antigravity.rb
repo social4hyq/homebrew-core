@@ -80,11 +80,38 @@ class Antigravity < Formula
   def caveats
     <<~EOS
       On HarmonyOS, Antigravity's terminal sandbox may invoke Linux namespace
-      syscalls that the system blocks with SIGSYS. To try shell commands, open
-      /config and disable the terminal sandbox while keeping terminal command
-      execution set to Require Review. Approved commands then run with the host
-      user's permissions and without Antigravity's OS-level terminal isolation.
-      This workaround has not been verified end to end on HarmonyOS.
+      syscalls that the system blocks with SIGSYS. To try shell commands, merge
+      these settings into ~/.gemini/antigravity-cli/settings.json, or change
+      them in /config:
+
+      python3 - <<'PY'
+      import json
+      import os
+      import pathlib
+      import tempfile
+
+      path = pathlib.Path.home() / ".gemini/antigravity-cli/settings.json"
+      settings = json.loads(path.read_text()) if path.exists() else {}
+      path.parent.mkdir(parents=True, exist_ok=True)
+      settings.update(
+          agentMode="",
+          enableTerminalSandbox=False,
+          toolPermission="strict",
+      )
+      fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".settings.json.")
+      with os.fdopen(fd, "w") as stream:
+          json.dump(settings, stream, indent=2)
+          stream.write("\\n")
+          stream.flush()
+          os.fsync(stream.fileno())
+      os.replace(temporary, path)
+      PY
+
+      agentMode must be empty because the CLI otherwise defaults to auto, which
+      requires the terminal sandbox. Strict tool permission keeps approval
+      prompts, but approved commands run with the host user's permissions and
+      without Antigravity's OS-level terminal isolation. This workaround has
+      not been verified end to end on HarmonyOS.
     EOS
   end
 
