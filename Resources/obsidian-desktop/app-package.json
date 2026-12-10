@@ -3,6 +3,11 @@
   "id": "Hybrora OBS",
   "bundle_id": "com.social4hyq.hybrora.obs",
   "base_hap": "libexec/obsidian-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.MICROPHONE"
+  ],
   "module_overlay": {
     "formula": "obsidian-desktop",
     "path": "share/obsidian-desktop/module-acl.json"
