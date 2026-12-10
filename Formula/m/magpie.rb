@@ -1,8 +1,8 @@
 class Magpie < Formula
   desc "Pick the model each AI coding agent on your machine uses"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6009.tar.gz"
-  sha256 "6c41c67f6db3886cbefa756a11693879edd00254a877d7040ef503c9793b7604"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6108.tar.gz"
+  sha256 "2b15b014dd5fbb339fa4575583b22383e816d2e66e57abfe7c69700a743bfa16"
   license "MIT"
 
   livecheck do
@@ -11,8 +11,8 @@ class Magpie < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6009-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3d9447e4cefa6800b001653a7bf7e19e6b27c123665d6626cd648536a7bc7cf3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6108-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "dafec97eca876b5636ff1082e03bc9accdc4970399cd192f57abf399624b36b5"
   end
 
   depends_on "go" => :build
