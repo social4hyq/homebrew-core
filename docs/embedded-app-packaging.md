@@ -41,11 +41,10 @@ block 中找到签名，数量不一致就报 `enable code signature failed: 851
 
 ## 产物
 
-| 产物 | 用途 | 产生条件 |
+| CI 产物路径 | 用途 | 产生条件 |
 |---|---|---|
-| `<id>-<ver>-embedded-unsigned.hap` | 供检查/再签名 | 总是 |
-| `<id>-<ver>-signed.hap` | 直接 `hdc install`，或分发给用户 | 配置了签名材料 |
-| `<id>-<ver>.app` | 双击侧载安装（`manifest.json` + `Contents/<bundle>/<bundle>-signed.hap`） | 配置了签名材料 |
+| `app-out/<id>-<ver>-embedded-unsigned.hap` | 使用者在本地用自己账号申请的 debug 证书及包含目标设备 UDID、带 ACL 的调试 profile 签名 | 每次成功打包 |
+| `app-out/<id>-<ver>.app` | CI 用 `APP_SIGN_MATERIAL_JSON` 中的开发者证书签名，供全新 PC 双击侧载安装 | 配置了签名材料且签名成功 |
 
 没有签名材料时 CI 仍会产出未签名 HAP，但**不会**产出 `.app`：未签名 HAP 安装
 必然失败，产出不可用的 `.app` 会误导用户。签名身份必须是设备信任的华为开发者
@@ -55,11 +54,13 @@ block 中找到签名，数量不一致就报 `enable code signature failed: 851
 
 `bottle-build.yml` 在 Bottle 之后运行 `pack-app.sh`。脚本检查
 `Resources/<formula>/app-package.json` 是否存在：不存在则跳过（非桌面或不需要
-内嵌的 formula 不受影响）；存在则从已安装的 keg 取基础 HAP 与 CLI，产出上述文件
-并作为 `app-<formula>-run<N>` workflow artifact 上传。
-
-`app-out/report.json` 记录 bundle、版本号、各产物 SHA-256 和 `.app` manifest，
-便于核对。
+内嵌的 formula 不受影响）；存在则从已安装的 keg 取基础 HAP 与 CLI。有签名材料且
+签名成功时，同一次运行会将未签名 HAP 和可侧载 `.app` 一起上传至
+`app-<formula>-run<N>` workflow artifact。开发者签名 HAP 封装在 `.app` 的
+`Contents/<bundle>/<bundle>-signed.hap` 中。随附的 `report.json` 包含 bundle、版本号、
+两件产物的 SHA-256（`unsigned_sha256`、`app_sha256`）和 `.app` manifest。
+`signed_sha256` 是 `.app` 内嵌 HAP 的 SHA-256，可用来校验解包后的内容。
+打包步骤通过 `unsigned_hap` 和 `app` 输出两件产物的文件名。
 
 ## 签名材料（GitHub Secret）
 
@@ -96,9 +97,18 @@ pathlib.Path("material.json").write_text(json.dumps({"opencode-desktop": entry},
 PY
 ```
 
-把 `material.json` 的完整内容写入 GitHub 仓库 secret `APP_SIGN_MATERIAL_JSON`
-（Settings → Secrets and variables → Actions）。签名材料只存在于 secret 和
-runner 的临时目录，脚本在退出时删除；不得提交到仓库或放进 bottle。
+推荐对整个 `material.json` 先做 gzip 压缩，再做 Base64 编码，将结果写入 GitHub
+仓库 secret `APP_SIGN_MATERIAL_JSON`。GitHub Actions 单个 secret 上限为 48 KB，
+10 个应用的原始 JSON 实测约 105.5 KB，整体压缩编码后约 16.5 KB。
+以下命令在本地生成编码值，并通过标准输入直接交给 GitHub CLI。
+
+```sh
+python3 -c 'import base64, gzip, sys; sys.stdout.buffer.write(base64.b64encode(gzip.compress(sys.stdin.buffer.read())))' \
+  < material.json | gh secret set APP_SIGN_MATERIAL_JSON --repo social4hyq/homebrew-core
+```
+
+原有纯 JSON 值仍可使用。CI 在 runner 内存中解码和解析 secret，随后按 formula 名取条目。
+供签名工具使用的材料文件由脚本在退出时删除。原始 JSON 和编码后的值均应按签名材料保管。
 
 profile 的 `bundle-name` 必须与 spec 的 `bundle_id` 一致，否则签名能成功但设备
 安装会拒绝。CI 对每个 formula 只使用 `APP_SIGN_MATERIAL_JSON` 中同名 key 的

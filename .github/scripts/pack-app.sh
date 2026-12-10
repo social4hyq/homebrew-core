@@ -8,8 +8,8 @@
 #     secrets below are configured. Without them the step succeeds with the
 #     unsigned HAP only; an unsigned HAP cannot be installed.
 #
-# Signing material comes from the APP_SIGN_MATERIAL_JSON secret, a JSON object
-# keyed by formula name (one provisioning profile per bundle):
+# Signing material comes from the APP_SIGN_MATERIAL_JSON secret as gzip+base64
+# or plain JSON. The object is keyed by formula name (one profile per bundle):
 #   {"opencode-desktop": {
 #      "keystore_b64": "...", "keystore_password": "...", "key_alias": "...",
 #      "key_password": "...",        # optional, defaults to keystore_password
@@ -197,7 +197,32 @@ UNSIGNED=$(jq -r .unsigned_hap "$WORK/stage/report.json")
 
 SIGN_ENTRY=""
 if [ -n "${APP_SIGN_MATERIAL_JSON:-}" ]; then
-  SIGN_ENTRY=$(printf '%s' "$APP_SIGN_MATERIAL_JSON" | jq -c --arg f "$FORMULA" '.[$f] // empty')
+  SIGN_ENTRY=$(python3 -I - "$FORMULA" <<'PY'
+import base64
+import gzip
+import json
+import os
+import sys
+import zlib
+
+raw = os.environ["APP_SIGN_MATERIAL_JSON"]
+try:
+    payload = gzip.decompress(base64.b64decode("".join(raw.split()), validate=True))
+except (ValueError, OSError, EOFError, zlib.error):
+    payload = raw
+
+try:
+    entries = json.loads(payload)
+except ValueError:
+    sys.exit("::error::APP_SIGN_MATERIAL_JSON must be valid JSON or gzip+base64 JSON")
+if not isinstance(entries, dict):
+    sys.exit("::error::APP_SIGN_MATERIAL_JSON must contain a JSON object keyed by formula name")
+
+entry = entries.get(sys.argv[1])
+if entry is not None and entry is not False:
+    print(json.dumps(entry, separators=(",", ":")))
+PY
+  )
 fi
 if [ -z "$SIGN_ENTRY" ] && [ -n "${APP_SIGN_KEYSTORE_B64:-}" ]; then
   SIGN_ENTRY=$(jq -cn \
@@ -215,7 +240,7 @@ fi
 if [ -z "$SIGN_ENTRY" ] || [ "$SIGN_ENTRY" = "null" ]; then
   echo "::notice::no signing material for $FORMULA; publishing the unsigned embedded HAP only (not installable)"
   cp "$UNSIGNED" "$OUT/"
-  cp "$WORK/stage/report.json" "$OUT/report.json"
+  jq 'del(.signed_hap)' "$WORK/stage/report.json" > "$OUT/report.json"
   {
     echo "packaged=true"
     echo "signed=false"
@@ -272,7 +297,7 @@ if ! command -v java >/dev/null; then
   exit 1
 fi
 
-echo "== signing with the Java hap-sign-tool (alias $KEY_ALIAS, $ALG) =="
+echo "== signing with the Java hap-sign-tool =="
 java -jar "$SIGNER_JAR" sign-app -mode localSign -compatibleVersion 26 -signCode 1 \
   -keyAlias "$KEY_ALIAS" -keyPwd "$KEY_PASSWORD" -keystorePwd "$KEYSTORE_PASSWORD" \
   -appCertFile "$WORK/sign/app.cer" -profileFile "$WORK/sign/profile.p7b" \
@@ -287,14 +312,15 @@ SIGNED=$(jq -r .signed_hap "$WORK/final/report.json")
 APP=$(jq -r .app "$WORK/final/report.json")
 [ -f "$SIGNED" ] && [ -f "$APP" ] || { echo "::error::signing produced no HAP/.app"; exit 1; }
 
-cp "$SIGNED" "$APP" "$OUT/"
-jq -s '.[0] + {signed_hap: .[1].signed_hap, signed_sha256: .[1].signed_sha256,
-              app: .[1].app, app_sha256: .[1].app_sha256, manifest: .[1].manifest}' \
+cp "$UNSIGNED" "$APP" "$OUT/"
+jq -s '(.[0] | del(.signed_hap)) + {signed_sha256: .[1].signed_sha256,
+                                   app: .[1].app, app_sha256: .[1].app_sha256,
+                                   manifest: .[1].manifest}' \
   "$WORK/stage/report.json" "$WORK/final/report.json" > "$OUT/report.json"
 {
   echo "packaged=true"
   echo "signed=true"
-  echo "signed_hap=$(basename "$SIGNED")"
+  echo "unsigned_hap=$(basename "$UNSIGNED")"
   echo "app=$(basename "$APP")"
 } >> "$GITHUB_OUTPUT"
-echo "::notice::embedded deliverables: $(basename "$SIGNED"), $(basename "$APP")"
+echo "::notice::embedded deliverables: $(basename "$UNSIGNED"), $(basename "$APP")"

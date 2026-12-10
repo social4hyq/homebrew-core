@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Tests for .github/scripts/pack_app.py (no brew/network)."""
+"""Tests for pack_app.py and pack-app.sh (no brew, network or real signer)."""
+import base64
+import gzip
+import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,6 +102,9 @@ def test_stage_and_wrap(work):
     report = json.loads(staged.stdout)
     unsigned = Path(report["unsigned_hap"])
     check(unsigned.is_file(), "stage did not report the unsigned HAP")
+    check(unsigned.name == "TestApp-1.2.3-embedded-unsigned.hap", "unexpected unsigned HAP name")
+    check(report["unsigned_sha256"] == hashlib.sha256(unsigned.read_bytes()).hexdigest(),
+          "unsigned HAP SHA-256 differs from the report")
     check(report["version_code"] == 20004002, "version_code override not applied")
 
     with zipfile.ZipFile(unsigned) as archive:
@@ -134,7 +143,11 @@ def test_stage_and_wrap(work):
               "app-rooted tree not staged")
         check(pack["summary"]["app"]["version"]["code"] == 20004002, "pack.info version not updated")
 
-    wrapped = run("--hap", str(unsigned), "--spec", str(spec_dir / "app-package.json"),
+    signed = work / "signed.hap"
+    shutil.copyfile(unsigned, signed)
+    with zipfile.ZipFile(signed, "a") as archive:
+        archive.comment = b"fake signed HAP fixture"
+    wrapped = run("--hap", str(signed), "--spec", str(spec_dir / "app-package.json"),
                   "--out-dir", str(work / "wrapped"), "--wrap-only")
     check(wrapped.returncode == 0, f"wrap-only failed: {wrapped.stderr}")
     if wrapped.returncode:
@@ -142,6 +155,9 @@ def test_stage_and_wrap(work):
     wrap_report = json.loads(wrapped.stdout)
     app = Path(wrap_report["app"])
     check(app.is_file(), "wrap-only did not produce a .app")
+    check(app.name == "TestApp-1.2.3.app", "unexpected .app name")
+    check(wrap_report["app_sha256"] == hashlib.sha256(app.read_bytes()).hexdigest(),
+          ".app SHA-256 differs from the report")
     with zipfile.ZipFile(app) as archive:
         names = archive.namelist()
         inner = "Contents/com.example.testapp/com.example.testapp-signed.hap"
@@ -149,7 +165,10 @@ def test_stage_and_wrap(work):
         manifest = json.loads(archive.read("manifest.json"))
         check(manifest["distributionType"] == "developer_id", "wrong distributionType")
         check(manifest["apps"][0]["bundleName"] == "com.example.testapp", "wrong manifest bundle")
-        check(archive.read(inner) == unsigned.read_bytes(), ".app embedded HAP differs")
+        embedded = archive.read(inner)
+        check(embedded == signed.read_bytes(), ".app embedded HAP differs")
+        check(wrap_report["signed_sha256"] == hashlib.sha256(embedded).hexdigest(),
+              ".app embedded HAP SHA-256 differs from the report")
 
 
 def test_overlay_mismatch(work):
@@ -257,6 +276,115 @@ def test_main_entry_validation(work):
           f"unexpected app_files conflict error: {result.stderr}")
 
 
+def test_ci_signing_secret(work):
+    scripts = work / ".github/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("pack_app.py", "lib.sh"):
+        shutil.copyfile(PACKER.with_name(name), scripts / name)
+    script = scripts / "pack-app.sh"
+    fake = b"FAKE"
+    fake_digest = hashlib.sha256(fake).hexdigest()
+    # Pin the stub's bytes in the sandbox copy so the checksum step still runs.
+    source, count = re.subn(r'^SIGNER_JAR_SHA256="[0-9a-f]{64}"$',
+                            f'SIGNER_JAR_SHA256="{fake_digest}"',
+                            PACKER.with_name(script.name).read_text(), flags=re.M)
+    check(count == 1, "could not set the expected fake signer digest")
+    if count != 1:
+        return
+    script.write_text(source)
+
+    base = work / "base.hap"
+    make_hap(base)
+    spec_dir = work / "Resources/test-desktop"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "app-package.json").write_text(json.dumps({
+        "schema_version": 1, "id": "TestApp", "base_hap": "base.hap",
+    }))
+    bin_dir = work / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "stub"
+    stub.write_text(f"#!{sys.executable}\n" + '''
+import os
+from pathlib import Path
+import shutil
+import sys
+import zipfile
+
+tool = Path(sys.argv[0]).name
+args = sys.argv[1:]
+if tool == "docker" and args[0] == "exec":
+    if args[2] == "bash":
+        print("/fake/keg")
+    else:
+        assert args[2:] == ["test", "-f", "/fake/keg/base.hap"]
+elif tool == "docker" and args[0] == "cp":
+    shutil.copyfile(os.environ["FAKE_BASE_HAP"], args[-1])
+elif tool == "curl":
+    Path(args[args.index("--output") + 1]).write_bytes(b"FAKE")
+elif tool == "java" and args[2] == "sign-app":
+    assert args[args.index("-keyAlias") + 1] == "FAKE"
+    for flag in ("-keystoreFile", "-appCertFile", "-profileFile"):
+        assert Path(args[args.index(flag) + 1]).read_bytes() == b"FAKE"
+    signed = args[args.index("-outFile") + 1]
+    shutil.copyfile(args[args.index("-inFile") + 1], signed)
+    with zipfile.ZipFile(signed, "a") as archive:
+        archive.comment = b"fake signed HAP"
+elif tool == "java" and args[2] == "verify-app":
+    with zipfile.ZipFile(args[args.index("-inFile") + 1]) as archive:
+        assert archive.comment == b"fake signed HAP"
+else:
+    sys.exit(1)
+''')
+    stub.chmod(0o700)
+    for name in ("docker", "curl", "java"):
+        (bin_dir / name).symlink_to(stub)
+
+    fake_b64 = base64.b64encode(fake).decode("ascii")
+    plain = json.dumps({"other-desktop": {}, "test-desktop": {
+        "keystore_b64": fake_b64, "cert_b64": fake_b64, "profile_b64": fake_b64,
+        "keystore_password": fake.decode("ascii"), "key_alias": fake.decode("ascii"),
+    }})
+    cases = (
+        ("plain JSON", plain, None),
+        ("gzip+base64 JSON", base64.b64encode(gzip.compress(plain.encode())).decode(), None),
+        ("wrong compressed structure", base64.b64encode(gzip.compress(b"[]")).decode(),
+         "must contain a JSON object"),
+        ("invalid JSON", "{FAKE", "must be valid JSON or gzip+base64 JSON"),
+    )
+    for index, (name, secret, expected_error) in enumerate(cases):
+        run_dir = work / str(index)
+        run_dir.mkdir()
+        output = run_dir / "github-output"
+        result = subprocess.run(["bash", str(script)], cwd=run_dir, capture_output=True, text=True,
+                                env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                                     "GITHUB_WORKSPACE": str(work), "FORMULA": "test-desktop",
+                                     "GITHUB_OUTPUT": str(output), "FAKE_BASE_HAP": str(base),
+                                     "APP_SIGN_MATERIAL_JSON": secret})
+        check(not (run_dir / "app-work/sign").exists(), f"{name} left a signing directory")
+        check(secret not in result.stdout and secret not in result.stderr,
+              f"{name} exposed the secret in script output")
+        check(fake_b64 not in result.stdout and fake_b64 not in result.stderr,
+              f"{name} exposed decoded signing material in script output")
+        if expected_error:
+            check(result.returncode != 0 and expected_error in result.stderr,
+                  f"{name} did not report the expected validation error")
+            continue
+        check(result.returncode == 0, f"{name} signing run failed (exit {result.returncode})")
+        if result.returncode:
+            continue
+        check(dict(line.split("=", 1) for line in output.read_text().splitlines()) == {
+            "packaged": "true", "signed": "true",
+            "unsigned_hap": "TestApp-1.2.3-embedded-unsigned.hap", "app": "TestApp-1.2.3.app",
+        }, f"{name} reported unexpected CI outputs")
+        out = run_dir / "app-out"
+        check({path.name for path in out.iterdir()} == {
+            "TestApp-1.2.3-embedded-unsigned.hap", "TestApp-1.2.3.app", "report.json",
+        }, f"{name} produced unexpected upload files")
+        report = (out / "report.json").read_text()
+        check(secret not in report and fake_b64 not in report,
+              f"{name} exposed signing material in the upload report")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -265,6 +393,7 @@ def main():
         test_bundle_mismatch(work)
         test_extensionless_libs_entries(work)
         test_main_entry_validation(work)
+        test_ci_signing_secret(work / "ci")
     if failures:
         print(f"test-pack-app: {len(failures)} failure(s)")
         return 1
