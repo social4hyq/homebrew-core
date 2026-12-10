@@ -3,6 +3,10 @@
   "id": "T3Code",
   "bundle_id": "com.social4hyq.t3code",
   "base_hap": "libexec/t3-code-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO"
+  ],
   "module_overlay": {
     "formula": "t3-code-desktop",
     "path": "share/t3-code-desktop/ohos/module-acl.json"
