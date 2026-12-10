@@ -86,7 +86,10 @@ handle('restart', () => {
   app.exit(0);
   return true;
 });
-handle('probe', () => probeCodex(host.codex, path.join(root, 'isolated-cli-probe'), host.path));
+handle('probe', () => {
+  const config = require('./runtime-paths.cjs')(root);
+  return probeCodex(config.codexCli || host.codex, path.join(root, 'isolated-cli-probe'), config.path || host.path);
+});
 handle('launch', async () => {
   if (importing || !await checkImported()) throw new Error('请先完成桌面组件导入。');
   fs.rmSync(desktopPending, { force: true });
