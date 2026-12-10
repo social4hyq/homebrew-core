@@ -11,8 +11,8 @@ class Multica < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-v0.14.2-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "634f05c7c99963220eb4ce166d058b4f4dc830a871fcacaaba27b029bd955cef"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-v0.14.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7183c0dec3b7ed3781da55345627f276bc29621606e94a3222f3090ce8dfb91a"
   end
 
   depends_on "go" => :build
