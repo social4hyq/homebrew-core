@@ -1,8 +1,8 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.559.tar.gz"
-  sha256 "ec36eb9f739be18f1bbc6eb8a533a69c0a65d554e69cbd2c66b06e09f47633a9"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.625.tar.gz"
+  sha256 "8ef439869f1d0c907793ba65f6cea070cca2ea4022eb63905ad2431600ceab2c"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
