@@ -1,6 +1,6 @@
-# Harmonybrew 第三方 tap · 鸿蒙 PC 工具链
+# Harmonybrew 第三方 tap · 鸿蒙 PC 应用与工具
 
-致力于补齐鸿蒙 PC 工具链，`brew install` 即装即用。[Harmonybrew](https://harmonybrew.atomgit.com) 是 Homebrew 的鸿蒙移植。npm 包的鸿蒙适配在社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)，npm 包装不上或跑不起来时先去那里找。
+为鸿蒙 PC 提供 CLI、桌面应用与开发工具。[Harmonybrew](https://harmonybrew.atomgit.com) 是 Homebrew 的鸿蒙移植。npm 包的鸿蒙适配在社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)，npm 包装不上或跑不起来时先去那里找。
 
 ## 快速开始
 
@@ -8,19 +8,64 @@
 brew tap social4hyq/core https://atomgit.com/social4hyq/homebrew-core.git
 brew trust social4hyq/core   # 显式信任第三方 tap
 
-brew install social4hyq/core/claude-code # 本 tap：Claude Code CLI
-brew install vite-plus                  # 本 tap：前端工具链（vp 命令）
-brew install zcode                      # 本 tap：智谱 AI 编程工具
-brew install hishell-font               # 本 tap：终端图标字体
+# CLI
+brew install social4hyq/core/t3-code-cli
+
+# 桌面应用：先交付 HAP，再显式签名并部署到设备
+brew install social4hyq/core/ohos-app social4hyq/core/obsidian-desktop
+ohos-app install obsidian-desktop
 ```
 
-`zcode` 默认进入终端交互界面，`zcode --web` 启动浏览器界面；鸿蒙版的 Web 内嵌终端、浏览器自动化和屏幕捕获暂不可用。
+`brew install <name>-desktop` 只交付 HAP 和描述文件，不会自动安装到设备。应用安装、升级与卸载方式见[桌面应用部署说明](docs/desktop-app-release-notes.md)。
 
-`claude-code` 与 `claude-code.latest` 分别跟随 stable、latest 频道，两者不能同时安装。安装时可能需要联网下载官方程序，具体以对应 [Formula](Formula/c/) 为准。
+## 桌面应用
 
-## 从本 tap 到官方 core
+| 应用 | Formula | 说明 |
+|---|---|---|
+| Antigravity | [`antigravity-desktop`](Formula/a/antigravity-desktop.rb) | Google AI 编程桌面应用 |
+| BrewUI | [`brewui-desktop`](Formula/b/brewui-desktop.rb) | HarmonyOS PC 上的 Homebrew 图形界面 |
+| Bruno | [`bruno-desktop`](Formula/b/bruno-desktop.rb) | API 开发与测试客户端 |
+| ChatGPT | [`codex-desktop`](Formula/c/codex-desktop.rb) | ChatGPT 桌面应用 |
+| Claude Code | [`claude-code-desktop`](Formula/c/claude-code-desktop.rb) | Claude Code 桌面应用 |
+| DeepSeek Harness | [`deepseek-harness-desktop`](Formula/d/deepseek-harness-desktop.rb) | DeepSeek Harness 桌面应用 |
+| GenOffice | [`genoffice-desktop`](Formula/g/genoffice-desktop.rb) | AI 办公套件 |
+| Herdr | [`herdr-app-desktop`](Formula/h/herdr-app-desktop.rb) | Agent 会话管理桌面应用 |
+| Magpie | [`magpie-desktop`](Formula/m/magpie-desktop.rb) | AI 模型网关桌面应用 |
+| Multica | [`multica-desktop`](Formula/m/multica-desktop.rb) | AI Agent 工作区 |
+| Obsidian | [`obsidian-desktop`](Formula/o/obsidian-desktop.rb) | 知识管理与笔记 |
+| OpenCode | [`opencode-desktop`](Formula/o/opencode-desktop.rb) | OpenCode 桌面客户端 |
+| Orca | [`orca-desktop`](Formula/o/orca-desktop.rb) | 编程 Agent 工作区 |
+| Snow Shot | [`snow-shot-desktop`](Formula/s/snow-shot-desktop.rb) | 截图与标注工具 |
+| T3 Code | [`t3-code-desktop`](Formula/t/t3-code-desktop.rb) | T3 Code 桌面客户端 |
+| ZCode | [`zcode-desktop`](Formula/z/zcode-desktop.rb) | 智谱 AI 编程桌面应用 |
 
-formula 成熟后合入 [Harmonybrew 官方 core](https://atomgit.com/Harmonybrew/homebrew-core)，本 tap 随之下线自有版本。
+`chatgpt-desktop` 是 `codex-desktop` 的别名。桌面应用的交付模型、命名约定与维护规范见 [HAP 桌面应用 formula 规范](docs/hap-app-formulae.md)。
+
+## CLI 应用
+
+| 用途 | Formula | 说明 |
+|---|---|---|
+| AI 编程 | [`antigravity`](Formula/a/antigravity.rb)、[`claude-code`](Formula/c/claude-code.rb)、[`claude-code.latest`](Formula/c/claude-code.latest.rb)、[`magpie`](Formula/m/magpie.rb)、[`multica`](Formula/m/multica.rb)、[`orca`](Formula/o/orca.rb)、[`t3-code-cli`](Formula/t/t3-code-cli.rb)、[`zcode`](Formula/z/zcode.rb) | AI 编程 CLI、Agent 工作区与模型工具 |
+| 办公 | [`genoffice`](Formula/g/genoffice.rb) | 文档、表格、演示文稿与 PDF 命令行工具 |
+| 前端开发 | [`vite-plus`](Formula/v/vite-plus.rb) | 统一前端工具链，使用 `vp` 命令 |
+| 终端与服务 | [`brew-services`](Formula/b/brew-services.rb)、[`herdr-core`](Formula/h/herdr-core.rb)、[`sshport`](Formula/s/sshport.rb) | 服务管理、Agent 会话管理与 SSH 端口转发 |
+| 系统与鸿蒙开发 | [`dotnet`](Formula/d/dotnet.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | .NET SDK 与 HarmonyOS HAP 构建命令行工具 |
+
+`claude-code` 与 `claude-code.latest` 分别跟随 stable、latest 频道，两者不能同时安装。`zcode` 默认进入终端交互界面，`zcode --web` 启动浏览器界面；鸿蒙版的 Web 内嵌终端、浏览器自动化和屏幕捕获暂不可用。部分工具安装时可能需要联网下载官方程序，具体以对应 Formula 为准。
+
+## 开发与部署工具
+
+| Formula | 用途 |
+|---|---|
+| [`ohos-app`](Formula/o/ohos-app.rb) | 发现桌面应用并编排签名、部署与设备同步 |
+| [`ohos-device`](Formula/o/ohos-device.rb) | 通过 hdc 或 sideload 管理设备上的应用 |
+| [`ohos-hap`](Formula/o/ohos-hap.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | HAP 签名、验证、检查与构建工具 |
+| [`ohos-compat-shim`](Formula/o/ohos-compat-shim.rb) | 部分鸿蒙系统调用与运行库差异的兼容层 |
+| [`avalonia-openharmony`](Formula/a/avalonia-openharmony.rb)、[`qt-ohos-sdk`](Formula/q/qt-ohos-sdk.rb) | Avalonia 与 Qt 的 OpenHarmony 开发支持 |
+| [`opencv`](Formula/o/opencv.rb)、[`lunasvg`](Formula/l/lunasvg.rb)、[`snow-shot-opencv`](Formula/s/snow-shot-opencv.rb) | 图像处理与桌面应用构建依赖 |
+| [`hishell-font`](Formula/h/hishell-font.rb) | 为 HiShell 终端安装与配置 Nerd Font |
+
+## 官方 core 迁移
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/upstream-roadmap-dark.svg">
