@@ -3,6 +3,11 @@
   "id": "ZCode",
   "bundle_id": "com.social4hyq.zcode",
   "base_hap": "libexec/zcode-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.MICROPHONE"
+  ],
   "module_overlay": {
     "formula": "zcode-desktop",
     "path": "share/zcode-desktop/module-acl.json"
