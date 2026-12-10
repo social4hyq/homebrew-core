@@ -165,11 +165,18 @@ jobs:
       # only when APP_SIGN_MATERIAL_JSON contains an entry for this formula;
       # without it the step still produces the embedded unsigned HAP, but no
       # .app (an unsigned HAP cannot be installed).
+      - name: Resolve per-formula signing secret
+        id: app_signing_secret
+        if: hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        run: |
+          name=$(printf '%s' "$FORMULA" | LC_ALL=C tr '[:lower:]' '[:upper:]' | LC_ALL=C sed 's/[^A-Z0-9]/_/g')
+          echo "name=APP_SIGN_MATERIAL_${name}" >> "$GITHUB_OUTPUT"
+
       - name: Package embedded .hap/.app
         id: app_package
         if: success()
         env:
-          APP_SIGN_MATERIAL_JSON: ${{ secrets.APP_SIGN_MATERIAL_JSON }}
+          APP_SIGN_MATERIAL_JSON: ${{ secrets[steps.app_signing_secret.outputs.name] || secrets.APP_SIGN_MATERIAL_JSON }}
         run: .github/scripts/pack-app.sh
 
       - name: Upload embedded app artifacts
