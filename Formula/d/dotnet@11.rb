@@ -125,8 +125,8 @@ class DotnetAT11 < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "64ae1b60e51984d367eee02fdc4f5c50154f5259d48d1551da5e4af8505bdf44"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "696756d1678d40689d7be2a15b45e261bedd76651f5531f7aad0c951311a2297"
   end
 
   if OS.ohos?
