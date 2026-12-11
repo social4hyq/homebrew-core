@@ -144,6 +144,10 @@ function openWindow(port) {
     height: 900,
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
   });
+  win.on('page-title-updated', (event) => {
+    event.preventDefault();
+    win.setTitle('Hybrora AGY');
+  });
   win.on('close', quit.guard);
   win.loadURL(`https://127.0.0.1:${port}/`);
   dlog('loaded window at port ' + port);
