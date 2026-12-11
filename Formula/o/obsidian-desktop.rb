@@ -6,11 +6,11 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 36
+  revision 37
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r37"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b1d8dcdc8b045e60dd18145fa5ceb20ffc5014e016e789889f02bdf09179d438"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r38"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd55e8cb2e56dc51e1c3324b473cb85da4f6b7a8b3d0d53946ddd905cd51dee2"
   end
 
   depends_on "gnu-tar" => :build
@@ -483,7 +483,7 @@ class ObsidianDesktop < Formula
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a3-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "7a545630ee44e6c72a80772da02fa57825ecd4f620da87c5a9db8a112e47ed13",
+    assert_equal "f62df52921b3ee811401c5ec44651d0d1c81c1a400c2023e2cd98126686ea88d",
                  Digest::SHA256.file(icon).hexdigest
 
     # The shell asks for the Documents permission from the Content-ready
