@@ -237,8 +237,25 @@ function markWindowReady(win) {
   win.__hybroraReady = true;
 }
 
+function applyOfficialWindowIcon(win) {
+  try {
+    const dir = path.dirname(asarPath);
+    const iconPath = path.join(dir, 'official-icon.png');
+    if (!fs.existsSync(iconPath)) {
+      const data = fs.readFileSync(path.join(asarPath, 'icon.png'));
+      fs.writeFileSync(iconPath, data, { mode: 0o644 });
+    }
+    if (fs.existsSync(iconPath) && typeof win.setIcon === 'function') {
+      win.setIcon(iconPath);
+    }
+  } catch (error) {
+    log('setIcon failed: ' + String((error && error.message) || error));
+  }
+}
+
 app.on('browser-window-created', (_event, win) => {
   setupFramelessControls(win);
+  applyOfficialWindowIcon(win);
   win.__hybroraReady = false;
   win.once('ready-to-show', () => markWindowReady(win));
   win.once('show', () => markWindowReady(win));
