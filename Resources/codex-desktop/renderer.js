@@ -1,10 +1,8 @@
 'use strict';
 
 const packageStatus = document.querySelector('#package-status');
-const probeStatus = document.querySelector('#probe-status');
 const choose = document.querySelector('#choose');
 const download = document.querySelector('#download');
-const probe = document.querySelector('#probe');
 const launch = document.querySelector('#launch');
 const restart = document.querySelector('#restart');
 const readyBanner = document.querySelector('#ready-banner');
@@ -111,17 +109,4 @@ choose.onclick = async () => {
 download.onclick = async () => {
   const { error } = await window.codexImport.download();
   if (error) show(packageStatus, error, true);
-};
-
-probe.onclick = async () => {
-  probe.disabled = true;
-  show(probeStatus, '正在握手…');
-  try {
-    const { result, error } = await window.codexImport.probe();
-    show(probeStatus, error || `握手成功。${result}`, Boolean(error), error ? '' : 'done');
-  } catch (error) {
-    show(probeStatus, error.message, true);
-  } finally {
-    probe.disabled = false;
-  }
 };

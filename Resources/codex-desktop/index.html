@@ -172,24 +172,6 @@
       </div>
       <button id="restart" class="btn-success" hidden>重启应用</button>
     </section>
-
-    <section class="card card-muted">
-      <div class="card-head">
-        <h2>从旧版迁移</h2>
-      </div>
-      <p>新版使用独立应用身份，不会自动读取、覆盖或删除旧版数据。请先确认需要保留的内容，再完成导入；确认新版可用后，由你自行卸载旧版。</p>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>检查宿主 Codex</h2>
-      </div>
-      <p>直接启动本机已安装的 Codex，在独立目录检查 app-server 握手。此检查无需登录。</p>
-      <div class="btn-row">
-        <button id="probe" class="btn-secondary">检查运行时</button>
-      </div>
-      <output id="probe-status" aria-live="polite"></output>
-    </section>
   </main>
   <script src="renderer.js" defer></script>
 </body>
