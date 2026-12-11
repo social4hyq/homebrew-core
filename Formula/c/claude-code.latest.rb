@@ -1,8 +1,8 @@
 class ClaudeCodeLatest < Formula
   desc "Anthropic Claude Code CLI (latest release channel)"
   homepage "https://code.claude.com/docs/en/overview"
-  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.341.tgz"
-  sha256 "6386f33ac327ef169e6b3e080aeffcca1629654a944515cd8641c62396ed8418"
+  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.345.tgz"
+  sha256 "7c448751ce7e666b9fa7b5f5584d6691b3133a4563839b407d8332a96c953ba3"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
 
   livecheck do
@@ -11,8 +11,8 @@ class ClaudeCodeLatest < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code.latest-v2.1.341-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "651fe9acba95da14a762016eb73f67973d3427b08badfba73ebe4965349b9941"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code.latest-v2.1.345-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2b5df0e4d067efbd42282c0e75336f2716beba6cdce97f088681595327ebbbc1"
   end
 
   depends_on "ohos-compat-shim"
