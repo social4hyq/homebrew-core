@@ -146,8 +146,17 @@ function openWindow(port) {
     ...(fs.existsSync(officialIcon) ? { icon: officialIcon } : {}),
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
   });
-  if (fs.existsSync(officialIcon)) {
-    try { win.setIcon(officialIcon); } catch (_) { /* ignore */ }
+  if (fs.existsSync(officialIcon) && typeof win.setIcon === 'function') {
+    const applyIcon = () => {
+      if (!win.isDestroyed()) {
+        try { win.setIcon(officialIcon); } catch (_) { /* ignore */ }
+      }
+    };
+    win.once('ready-to-show', applyIcon);
+    win.once('show', () => {
+      applyIcon();
+      setTimeout(applyIcon, 200).unref();
+    });
   }
   win.on('page-title-updated', (event) => {
     event.preventDefault();
