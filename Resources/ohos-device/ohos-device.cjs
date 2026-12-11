@@ -56,10 +56,10 @@ function hdc(args) {
 }
 
 // The local emulator advertises its hdc listening port through the OHOS system
-// property persist.hdc.port. When the target drops off `hdc list targets`, a
-// TCP reconnect restores it. tconn is idempotent: an already-connected target
-// returns "Target is connected, repeat operation". Only local-emulator targets
-// (127.0.0.1:<port>) are touched; USB-connected real devices are unaffected.
+// property persist.hdc.port. When `hdc list targets` returns no devices, a TCP
+// reconnect restores the local target. tconn is idempotent: an already-connected
+// target returns "Target is connected, repeat operation". Only local-emulator
+// targets (127.0.0.1:<port>) are touched; visible USB devices are unaffected.
 function paramBin() { return process.env.OHOS_DEVICE_PARAM || "param"; }
 function localHdcPort() {
   const r = spawnSync(paramBin(), ["get", "persist.hdc.port"], { encoding: "utf8", timeout: 10000 });
@@ -71,22 +71,35 @@ function cmdReconnect(o) {
   const port = localHdcPort();
   if (!port) fail("ERR_BACKEND_UNAVAILABLE", "persist.hdc.port unavailable (not a local-emulator host?)");
   const target = `127.0.0.1:${port}`;
-  const before = targets();
+  const before = readTargets();
   const r = hdc(["tconn", target]);
   const text = `${r.stdout || ""}${r.stderr || ""}`;
   // tconn fails closed on a wrong address; treat non-zero as unavailable.
   if (r.status !== 0) fail("ERR_BACKEND_UNAVAILABLE", `hdc tconn ${target} failed: ${text.trim()}`);
-  const after = targets();
+  const after = readTargets();
   emit({ protocol_version: 1, command: "reconnect", target,
     already_connected: before.includes(target),
     connected: after.includes(target),
     devices: after });
 }
 
-function targets() {
+function readTargets() {
   const r = hdc(["list", "targets"]);
   if (r.status !== 0) return [];
   return r.stdout.split("\n").map((x) => x.trim()).filter((x) => x && !/empty/i.test(x));
+}
+function targets() {
+  const current = readTargets();
+  if (current.length > 0) return current;
+
+  // Recover the local emulator before callers conclude that no device exists.
+  // Do not disturb a visible USB or TCP target; tconn only runs for an empty list.
+  const port = localHdcPort();
+  if (!port) return current;
+  const target = `127.0.0.1:${port}`;
+  const reconnect = hdc(["tconn", target]);
+  if (reconnect.status !== 0) return current;
+  return readTargets();
 }
 function pickDevice(sel) {
   const ts = targets();
@@ -102,7 +115,8 @@ function pickDevice(sel) {
 // ---- backends: capabilities ----
 function backendCapabilities(backend) {
   if (backend === "hdc") {
-    return { backend: "hdc", available: targets().length > 0, targets: targets(),
+    const devices = targets();
+    return { backend: "hdc", available: devices.length > 0, targets: devices,
       features: ["bundle_verify", "certificate_verify", "permission_verify"] };
   }
   if (backend === "sideload") {
