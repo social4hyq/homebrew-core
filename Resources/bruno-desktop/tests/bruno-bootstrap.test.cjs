@@ -8,7 +8,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'bruno-bootstrap.c
 // Must stub node-pty (native addon cannot load on OHOS) before loading vendor main.
 assert.match(src, /Module\._load/, 'must intercept module loading');
 assert.match(src, /'@lydell\/node-pty'/, 'must stub node-pty');
-assert.match(src, /vendor\.asar/, 'must load vendor asar');
+assert.match(src, /'vendor'/, 'must load source-built vendor directory');
 assert.match(src, /app\.setAppPath\(vendor\)/, 'must set the Electron app path');
 assert.match(src, /vendorPackage\.main/, 'must load the vendor main entry');
 // Bruno and its bundled libs branch on `process.platform === 'linux'` for
