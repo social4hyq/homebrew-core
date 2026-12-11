@@ -1,12 +1,12 @@
 class ObsidianDesktop < Formula
-  desc "Hybrora OBS compatibility shell for user-imported Obsidian"
+  desc "Hybrora OBN compatibility shell for user-imported Obsidian"
   homepage "https://obsidian.md"
   url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
   sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 32
+  revision 33
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r33"
@@ -116,7 +116,7 @@ class ObsidianDesktop < Formula
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
-        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora OBS"
+        when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora OBN"
         end
       end
       rm file
@@ -477,14 +477,14 @@ class ObsidianDesktop < Formula
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "Hybrora OBS", package.fetch("productName")
+    assert_equal "Hybrora OBN", package.fetch("productName")
     importer = shell_output("unzip -p #{hap} resources/resfile/resources/app/import.html")
-    assert_match "Hybrora OBS", importer
+    assert_match "Hybrora OBN", importer
     assert_match "独立第三方兼容工具", importer
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a3-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "de40cf06ee39e3576731921686dabe066b436e03e6da94d21862d8d7c1ac0891",
+    assert_equal "ea41545892011144119afe2b2998468ed666222671d4844fef87c0ddd0c0f195",
                  Digest::SHA256.file(icon).hexdigest
 
     # The shell asks for the Documents permission from the Content-ready

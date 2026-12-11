@@ -26,7 +26,7 @@ if (raw.existsSync(archive) && !raw.existsSync(pending)) {
   require('./bootstrap.cjs');
 } else {
   app.whenReady().then(() => {
-    const window = new BrowserWindow({ width: 640, height: 420, title: 'Hybrora OBS', webPreferences: {
+    const window = new BrowserWindow({ width: 640, height: 420, title: 'Hybrora OBN', webPreferences: {
       preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true,
     } });
     let importing = false;
@@ -53,6 +53,7 @@ if (raw.existsSync(archive) && !raw.existsSync(pending)) {
     });
     handle('vendor-restart', () => {
       if (importing) return;
+      raw.rmSync(pending, { force: true });
       app.relaunch();
       app.exit(0);
     });

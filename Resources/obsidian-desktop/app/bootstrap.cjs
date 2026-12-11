@@ -386,6 +386,6 @@ try {
 } catch (error) {
   log('BOOT FAILED: ' + (error && error.stack ? error.stack : String(error)));
   app.whenReady().then(() => {
-    dialog.showErrorBox('Hybrora OBS failed to start', String(error && error.stack ? error.stack : error));
+    dialog.showErrorBox('Hybrora OBN failed to start', String(error && error.stack ? error.stack : error));
   });
 }
