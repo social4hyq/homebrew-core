@@ -4,7 +4,7 @@ class DotnetAT11 < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 15
+  revision 16
   version_scheme 1
   compatibility_version 9
 
@@ -125,8 +125,8 @@ class DotnetAT11 < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "696756d1678d40689d7be2a15b45e261bedd76651f5531f7aad0c951311a2297"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "97329e2138effb3979d1c15605f7e31cce160672844ebf4fc9a6defdfda92687"
   end
 
   if OS.ohos?
@@ -200,14 +200,48 @@ class DotnetAT11 < Formula
 
     # The official linux-musl SDK is built for Alpine. OpenHarmony's musl is not
     # binary-compatible with it (it lacks libstdc++, libgcc and robust-mutex
-    # entry points), so stage an Alpine musl loader + the few runtime libraries
-    # the SDK needs and point the SDK binaries at them with patchelf. Everything
-    # the bootstrap SDK loads then stays in Alpine's ABI instead of mixing with
-    # OpenHarmony's libc.
-    resource "bootstrap-alpine" do
-      url "https://github.com/social4hyq/homebrew-core/releases/download/dotnet-bootstrap-seed-c1cb05c3/" \
-          "dotnet-alpine-musl-runtime-arm64.tar.gz"
-      sha256 "3f0295b706f67513a9c89220f3c92ce2ba7d59abf25b85021258e18851b08c19"
+    # entry points), so stage Alpine's musl loader + runtime libraries from
+    # official Alpine Linux packages and point the SDK binaries at them with
+    # patchelf. Everything the bootstrap SDK loads then stays in Alpine's ABI
+    # instead of mixing with OpenHarmony's libc.
+    resource "bootstrap-alpine-musl" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/musl-1.2.5-r4.apk", using: :nounzip
+      sha256 "71d53cd568d014bf71fa3f76819ddcd68d4f2ec5d9e9203e8ad4dd44667b9e9f"
+    end
+
+    resource "bootstrap-alpine-libgcc" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libgcc-13.2.1_git20240309-r1.apk", using: :nounzip
+      sha256 "0d6aabf922c91c8bfc62cf625366a6669d67048c3a4fef2318a1246f152de2c0"
+    end
+
+    resource "bootstrap-alpine-libstdcxx" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libstdc++-13.2.1_git20240309-r1.apk", using: :nounzip
+      sha256 "ee68ab3af02350f2135b6c0de393a55be88fbb20171e6182cdda6517c38b60a0"
+    end
+
+    resource "bootstrap-alpine-libssl" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libssl3-3.3.7-r0.apk", using: :nounzip
+      sha256 "7074e5b8fa4560e4bfd1566da365f2cf33c76be91eeeaf27d95a99fe00552164"
+    end
+
+    resource "bootstrap-alpine-libcrypto" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libcrypto3-3.3.7-r0.apk", using: :nounzip
+      sha256 "2831d5455f72447b266be24800b51dbadcbadf6628611cbb0e7c81f467552967"
+    end
+
+    resource "bootstrap-alpine-zlib" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zlib-1.3.2-r0.apk", using: :nounzip
+      sha256 "08057738baed0c0e2e98a0c064abaa658974915e874664fc78694999bec37609"
+    end
+
+    resource "bootstrap-alpine-icu-libs" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/icu-libs-74.2-r1.apk", using: :nounzip
+      sha256 "193583994519ca266a7b8e768483dc0d361868b5f22a2a1345bdabd3fbd04ee0"
+    end
+
+    resource "bootstrap-alpine-icu-data" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/icu-data-full-74.2-r1.apk", using: :nounzip
+      sha256 "44cc57b656eed1666b70928434fa0507994c37dbf09b38dd5e3183e69626e340"
     end
 
     # The OpenHarmony Bash crashes on nested command substitutions in script files.
@@ -356,8 +390,33 @@ class DotnetAT11 < Formula
   def prepare_ohos_bootstrap
     sdk = buildpath/"bootstrap-sdk"
     alpine = buildpath/"bootstrap-alpine"
+    alpine.mkpath
     resource("bootstrap-sdk").stage { sdk.install Pathname.pwd.children }
-    resource("bootstrap-alpine").stage { alpine.install Pathname.pwd.children }
+    %w[
+      bootstrap-alpine-musl
+      bootstrap-alpine-libgcc
+      bootstrap-alpine-libstdcxx
+      bootstrap-alpine-libssl
+      bootstrap-alpine-libcrypto
+      bootstrap-alpine-zlib
+      bootstrap-alpine-icu-libs
+      bootstrap-alpine-icu-data
+    ].each do |res|
+      resource(res).stage do
+        apk = Pathname.glob("*.apk").fetch(0)
+        system "tar", "-xzf", apk.to_s, "-C", alpine.to_s
+      end
+    end
+    # Merge Alpine /usr/lib/*.so* into /lib so a single rpath dir resolves all libraries.
+    usr_lib = alpine/"usr/lib"
+    if usr_lib.directory?
+      Pathname.glob("#{usr_lib}/*.so*").each do |lib|
+        target = alpine/"lib"/lib.basename
+        next if target.exist? || target.symlink?
+
+        cp_r lib, target
+      end
+    end
 
     # The official linux-musl SDK has no OpenHarmony apphost pack. Self-contained
     # build tools (e.g. ILCompiler) need one to resolve; the bootstrap can reuse
@@ -529,7 +588,7 @@ class DotnetAT11 < Formula
     if OS.ohos?
       ohai "Staging OpenHarmony NativeAOT packs"
       packages = (buildpath/"dotnet/artifacts/packages/Release/Shipping/runtime").children
-      # On-device NativeAOT (enabled by Patches/dotnet/0011): stage the
+      # On-device NativeAOT (enabled by Patches/dotnet@11/0002-runtime.patch): stage the
       # ILCompiler and NativeAOT runtime packs where the SDK discovers them
       # (DOTNET_ROOT/packs/<id>/<version>, see ProcessFrameworkReferences'
       # GetPackPath) so restores use them instead of downloading. The two
