@@ -59,6 +59,40 @@ fi
 rm -rf "$WORK"
 mkdir -p "$WORK/cli" "$WORK/stage" "$WORK/final"
 
+# Some CLI formulae defer downloading their executable to a post-install
+# script. A side-load package may need that runtime even when bottle install
+# did not run the user-facing post-install hook, so allow an app spec to
+# request deterministic build-time preparation before resolving its files.
+jq -r '.prepare[]? | [.formula, .script, .output] | @tsv' "$SPEC" > "$WORK/prepare.tsv"
+while IFS=$'\t' read -r formula script output; do
+  [ -n "$formula" ] || continue
+  prefix=$(cbrew "--prefix $formula")
+  global_prefix=$(cbrew "--prefix")
+  temp_path="$global_prefix/var/tmp"
+  docker exec "$CONTAINER" mkdir -p "$temp_path"
+  if [[ "$script" == Resources/* ]]; then
+    source_script="$GITHUB_WORKSPACE/$script"
+    script_path="$temp_path/$(basename "$script")"
+    [ -f "$source_script" ] || { echo "::error::prepare script not found: $source_script"; exit 1; }
+    docker cp "$source_script" "$CONTAINER:$script_path"
+  else
+    script_path="$prefix/$script"
+  fi
+  output_path=$(docker exec "$CONTAINER" realpath -m "$prefix/$output")
+  docker exec "$CONTAINER" test -f "$script_path" || {
+    echo "::error::prepare script not found in container: $formula -> $script_path"
+    exit 1
+  }
+  if ! docker exec "$CONTAINER" test -f "$output_path"; then
+    echo "== preparing $formula runtime for the side-load package =="
+    docker exec "$CONTAINER" /usr/bin/sh "$script_path" "$global_prefix" "$temp_path" "$output_path"
+  fi
+  docker exec "$CONTAINER" test -f "$output_path" || {
+    echo "::error::prepared runtime was not created: $formula -> $output_path"
+    exit 1
+  }
+done < "$WORK/prepare.tsv"
+
 # The weak-sandbox/ACL variant is a module.json overlay produced by the
 # formula (share/<formula>/module-acl.json). Resolve it in the container and
 # let the host packager apply it while staging.
@@ -92,6 +126,7 @@ while IFS=$'\t' read -r formula path name; do
       echo "::error::CLI not found in container: $formula -> $src"
       exit 1
     fi
+    src=$(docker exec "$CONTAINER" realpath "$src")
     docker cp "$CONTAINER:$src" "$WORK/cli/$name"
     host_path="$GITHUB_WORKSPACE/$WORK/cli/$name"
   else
