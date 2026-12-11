@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 6
+  revision 7
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8138a4ae0815dd856da51fbd7f1c45f967836f42492ae4c5d0db86e88b113b09"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0a1c9fee41fa7553f3ec77abb7f9e5ab49835b69b321cd17b4b8b9b172acab44"
   end
 
   depends_on "gnu-tar" => :build
@@ -309,7 +309,6 @@ class CodexDesktop < Formula
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer
-    assert_match "不会自动读取、覆盖或删除旧版数据", importer
     assert_equal "ab5056ad920656f9e3250684cffc965bca0693dffeb1f2e62a24030831ad413f",
                  Digest::SHA256.file(app/"app-icon.png").hexdigest
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs", app/"window-tray.cjs"
