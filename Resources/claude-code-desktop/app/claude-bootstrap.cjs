@@ -317,6 +317,18 @@ if (typeof app.on === 'function') {
 if (typeof app.whenReady === 'function') {
   void app.whenReady().then(() => writeDiagnostic('lifecycle app-when-ready'));
 }
+if (typeof app.setPath === 'function') {
+  // On HarmonyOS Electron, overriding 'exe' breaks Chromium's DIR_EXE/FILE_EXE
+  // lookup (e.g. ResourceBundle pak resolution) and triggers SIGTRAP before ready.
+  const originalSetPath = app.setPath.bind(app);
+  app.setPath = (name, value) => {
+    if (name === 'exe') {
+      writeDiagnostic('ignored-set-path-exe');
+      return;
+    }
+    return originalSetPath(name, value);
+  };
+}
 writeDiagnostic('lifecycle loading-vendor');
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));
 writeDiagnostic('lifecycle loaded-vendor');
