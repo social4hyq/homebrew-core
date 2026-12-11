@@ -28,7 +28,8 @@ function trace(mark) {
 trace('bootstrap entry');
 
 trace('shell requires done (electron, fs, path, module, os)');
-const vendor = path.join(process.resourcesPath, 'vendor.asar');
+const vendorDir = path.join(process.resourcesPath, 'vendor');
+const vendor = fs.existsSync(vendorDir) ? vendorDir : path.join(process.resourcesPath, 'vendor.asar');
 
 // node-pty's glibc addon cannot load under the app sandbox. Replace the module
 // with a minimal stub so Bruno's main process initialises; terminal features

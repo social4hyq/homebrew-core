@@ -1,28 +1,24 @@
 class BrunoDesktop < Formula
   desc "Bruno API client desktop shell for OpenHarmony/HarmonyOS PC"
   homepage "https://www.usebruno.com/"
-  url "https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_arm64_linux.deb"
-  sha256 "0264f6bd80deec178e89bdbe229e41747fa59e6fce1ef9bf9f3764924f362d7c"
-  # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
-  # MIT/BSD/LGPL).
+  url "https://github.com/usebruno/bruno/archive/refs/tags/v4.4.0.tar.gz"
+  sha256 "886aa85000119b6c204ed93c5416b1272491dc7b1acd46466db24ce82163eb13"
+  # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
+  # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 13
+  revision 14
 
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r22"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7dcad041b943dfd1eea1556796b36cd62d343a1385dc9142cc2110fd8618e2ad"
+  livecheck do
+    url :stable
+    strategy :github_latest
   end
 
   depends_on "gnu-tar" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
+  depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "node"
   depends_on "ohos-sdk-toolchains"
-  depends_on "python@3.15"
-
-  VERSION_PINS = %w[
-    Resources/bruno-desktop/app/vendor.json
-  ].freeze
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
@@ -40,18 +36,8 @@ class BrunoDesktop < Formula
     Resources/bruno-desktop/app-package.json
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/bruno-desktop/app/bruno-bootstrap.cjs
-    Resources/bruno-desktop/app/import-preload.cjs
-    Resources/bruno-desktop/app/import-renderer.js
-    Resources/bruno-desktop/app/import.html
-    Resources/bruno-desktop/app/shell.cjs
-    Resources/bruno-desktop/app/vendor.json
     Resources/bruno-desktop/assets/icon.png
-    Resources/bruno-desktop/support/assemble-local-hap.py
-    Resources/bruno-desktop/support/import-local.py
-    Resources/bruno-desktop/app/importer/import-deb.cjs
-    Resources/bruno-desktop/app/importer/package.json
-    Resources/bruno-desktop/app/importer/package-lock.json
-    Resources/bruno-desktop/tests/assemble-local-hap.test.py
+    Resources/bruno-desktop/support/stage-vendor.py
     Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs
   ].freeze
 
@@ -60,10 +46,47 @@ class BrunoDesktop < Formula
     res = tap_root/"Resources/bruno-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
+    ENV.delete("NODE_OPTIONS")
+    system "npm", "ci", "--legacy-peer-deps", "--ignore-scripts"
+
+    # On OpenHarmony Node (`process.platform === "openharmony"`), @rspack/binding
+    # has no prebuilt native addon; fall back to its official wasm32-wasi
+    # binding scoped to the build directory so uvwasi_init succeeds.
+    unless quiet_system("node", "-e", "require('@rspack/binding')")
+      system "npm", "install", *std_npm_args(prefix: false), "--no-save", "--force",
+             "@rspack/binding-wasm32-wasi@1.7.12"
+      wasi_dir = buildpath/"node_modules/@rspack/binding-wasm32-wasi"
+      %w[rspack.wasi.cjs wasi-worker.mjs].each do |file|
+        target = wasi_dir/file
+        content = target.read
+        content.gsub!("__nodePath.parse(process.cwd()).root", buildpath.to_s.inspect)
+        content.gsub!("parse(process.cwd()).root", buildpath.to_s.inspect)
+        target.atomic_write(content)
+      end
+    end
+
+    %w[
+      build:graphql-docs
+      build:bruno-query
+      build:bruno-common
+      build:bruno-converters
+      build:bruno-requests
+      build:schema-types
+      build:bruno-filestore
+      build:bruno-io
+      build:bruno-sqlite
+    ].each do |script|
+      system "npm", "run", script
+    end
+    system "npm", "run", "sandbox:bundle-libraries", "--workspace=packages/bruno-js"
+    system "npm", "run", "build:web"
+
+    ohos_shell = buildpath/"ohos-shell"
+    ohos_shell.mkpath
     resource("electron-ohos").fetch
-    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
-    system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
-    shell = buildpath/"libelectron/ohos_hap"
+    system "unzip", "-o", resource("electron-ohos").cached_download, "-d", ohos_shell
+    system "tar", "-xzf", ohos_shell/"libelectron_144.tar.gz", "-C", ohos_shell
+    shell = ohos_shell/"libelectron/ohos_hap"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.bruno"'
@@ -133,29 +156,22 @@ class BrunoDesktop < Formula
     inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
               "    super.onWindowStageCreate(windowStage);\n", close_handler
 
-    # Only the host payload is packaged into the HAP; the vendor asar is not
-    # bundled.
-    app = shell/"web_engine/src/main/resources/resfile/resources/app"
+    resfile_resources = shell/"web_engine/src/main/resources/resfile/resources"
+    app = resfile_resources/"app"
     rm_r app if app.exist?
     app.mkpath
-    RESOURCE_FILES.grep(%r{/app/|/support/}).reject { |file| file.include?("/app/importer/") }
-                  .each { |file| cp tap_root/file, app/File.basename(file) }
-    importer = app/"importer"
-    importer.mkpath
-    cp tap_root/"Resources/bruno-desktop/app/importer/import-deb.cjs", importer/"import-deb.cjs"
-    %w[package.json package-lock.json].each do |name|
-      cp tap_root/"Resources/bruno-desktop/app/importer"/name, importer/name
-    end
-    cd importer do
-      system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
-    end
-    pin = JSON.parse((app/"vendor.json").read)
-    (app/"package.json").write JSON.generate("name" => "bruno-desktop", "productName" => "Bruno",
-                                            "version" => version.to_s, "main" => "shell.cjs")
-    rm app/"host-config.json", force: true
+    cp res/"app/bruno-bootstrap.cjs", app/"bruno-bootstrap.cjs"
+    (app/"package.json").write JSON.generate(
+      "name"        => "bruno-desktop",
+      "productName" => "Bruno",
+      "version"     => version.to_s,
+      "main"        => "bruno-bootstrap.cjs",
+    )
+    system formula_opt_bin("python@3.15")/"python3.15",
+           res/"support/stage-vendor.py", buildpath.to_s, resfile_resources.to_s, version.to_s
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
-    clt = buildpath/"command-line-tools"
+    clt = buildpath/"ohos-clt"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
     archive = resource("command-line-tools")
     archive.fetch
@@ -168,9 +184,6 @@ class BrunoDesktop < Formula
     ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
     ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
     ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
-    ENV.delete("NODE_OPTIONS")
-    # The hvigor wrapper patches OHOS Node detection and HiLog logging that
-    # were previously baked into the private image.
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
@@ -185,7 +198,6 @@ class BrunoDesktop < Formula
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", shell_hap, encrypted_hap
 
     libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
-    (libexec/"vendor.json").write JSON.generate(pin)
     pkgshare.mkpath
 
     # READ_PASTEBOARD is user_grant and needs a reason string in module.json5,
@@ -246,10 +258,6 @@ class BrunoDesktop < Formula
     refute_path_exists bin/"bruno-app"
 
     hap = libexec/"bruno-desktop-unsigned.hap"
-    vendor = JSON.parse((libexec/"vendor.json").read)
-    assert_equal version.to_s, vendor.fetch("version")
-    assert_equal stable.url, vendor.fetch("url")
-    assert_equal stable.checksum, vendor.fetch("sha256")
 
     # Descriptor schema, id, digest and variants must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -278,11 +286,13 @@ class BrunoDesktop < Formula
     assert_includes acl_permissions, "ohos.permission.READ_PASTEBOARD"
     system "unzip", "-tq", hap
     listing = shell_output("unzip -Z1 #{hap}")
-    assert_match "import-local.py", listing
-    refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)
+    assert_includes listing, "resources/resfile/resources/app/bruno-bootstrap.cjs"
+    assert_includes listing, "resources/resfile/resources/vendor/src/index.js"
+    assert_includes listing, "resources/resfile/resources/vendor/web/index.html"
+    assert_includes listing, "resources/resfile/resources/data/sample-collection.json"
+    refute_match(/\.node(?:\s|$)|\.deb(?:\s|$)|import-local\.py/, listing)
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    system "python3", tap_root/"Resources/bruno-desktop/tests/assemble-local-hap.test.py"
     system "node", "--test", tap_root/"Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs"
   end
 end
