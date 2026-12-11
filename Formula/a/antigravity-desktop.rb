@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 9
+  revision 10
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b781d8de75d4e528872a6100c6ade08c8728adb3ee0ae1f0c537cbf62083bbd4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6bb16bee9419ff6d5215e1a50481a1004a39a4c3f884a53160de225688b01375"
   end
 
   depends_on "gnu-tar" => :build
@@ -48,6 +48,8 @@ class AntigravityDesktop < Formula
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
+    Resources/antigravity-desktop/app/import-preload.cjs
+    Resources/antigravity-desktop/app/import-renderer.js
     Resources/antigravity-desktop/app/sideload-waiting.html
     Resources/antigravity-desktop/app/system-proxy.cjs
     Resources/antigravity-desktop/assets/icon.png
@@ -140,6 +142,7 @@ class AntigravityDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
+    cp tap_root/"Resources/antigravity-desktop/support/import-local.py", app/"import-local.py"
     cp tap_root/"Resources/antigravity-desktop/support/vendor.json", app/"engine-pin.json"
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora AGY",

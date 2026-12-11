@@ -2,7 +2,7 @@
 // loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
-const { app, BrowserWindow, dialog, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
@@ -150,16 +150,114 @@ function openWindow(port) {
   return win;
 }
 
+function resolveBrewPrefix() {
+  if (typeof cfg.brewPrefix === 'string' && path.isAbsolute(cfg.brewPrefix)) return cfg.brewPrefix;
+  if (process.env.HOMEBREW_PREFIX && path.isAbsolute(process.env.HOMEBREW_PREFIX)) return process.env.HOMEBREW_PREFIX;
+  return path.join(hostHome, '.harmonybrew');
+}
+
+function openImporterWindow() {
+  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
+  const win = new BrowserWindow({
+    title: 'Hybrora AGY',
+    width: 660,
+    height: 460,
+    webPreferences: {
+      preload: path.join(__dirname, 'import-preload.cjs'),
+      nodeIntegration: false,
+      sandbox: true,
+      contextIsolation: true,
+    },
+  });
+  let importing = false;
+  function handle(channel, action) {
+    ipcMain.handle(channel, async (event) => {
+      if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return {};
+      try { return { result: await action() }; }
+      catch (error) { return { error: error.message }; }
+    });
+  }
+  let lastProgress = 0;
+  function sendProgress(pct, stage) {
+    const now = Date.now();
+    if (pct !== null && pct < 100 && now - lastProgress < 200) return;
+    lastProgress = now;
+    if (!win.webContents.isDestroyed()) win.webContents.send('vendor-progress', { pct, stage });
+  }
+  handle('vendor-status', () => ({ version: pin.version }));
+  handle('vendor-download', () => shell.openExternal(pin.url));
+  handle('vendor-restart', () => {
+    if (importing) return;
+    app.relaunch();
+    app.exit(0);
+  });
+  handle('vendor-import', async () => {
+    if (importing) return;
+    importing = true;
+    try {
+      const selection = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [{ name: 'Antigravity 安装包', extensions: ['gz', 'tgz'] }],
+      });
+      if (selection.canceled) return;
+      sendProgress(0, '准备导入');
+      const brewPrefix = resolveBrewPrefix();
+      await new Promise((resolve, reject) => {
+        const child = spawn(
+          path.join(brewPrefix, 'opt/python@3.15/bin/python3.15'),
+          [
+            '-B', path.join(__dirname, 'import-local.py'),
+            selection.filePaths[0],
+            '--pin', path.join(__dirname, 'engine-pin.json'),
+            '--brew-prefix', brewPrefix,
+            '--home', hostHome,
+          ],
+          { env: { ...process.env, HOME: hostHome, PATH: cfg.path || process.env.PATH } },
+        );
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk) => {
+          stdout += String(chunk);
+          let newline;
+          while ((newline = stdout.indexOf('\n')) >= 0) {
+            const line = stdout.slice(0, newline);
+            stdout = stdout.slice(newline + 1);
+            const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
+            if (match) sendProgress(match[1] === '-' ? null : Number(match[1]), match[2]);
+          }
+        });
+        child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+        child.once('error', reject);
+        child.once('close', (code) => {
+          if (code === 0) return resolve();
+          const msg = stderr.trim().split('\n').pop() || '导入失败，请确认选择的是官方 Linux ARM64 Antigravity.tar.gz。';
+          reject(new Error(msg));
+        });
+      });
+      sendProgress(100, '导入完成');
+      return true;
+    } finally {
+      importing = false;
+    }
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.loadFile(path.join(__dirname, 'sideload-waiting.html'));
+  return win;
+}
+
 app.whenReady().then(async () => {
+  if (!fs.existsSync(engine)) {
+    window = openImporterWindow();
+    return;
+  }
   try {
     const port = await startServer();
     window = openWindow(port);
   } catch (error) {
     dlog('startup failed: ' + (error && error.message ? error.message : error));
     if (!hasHostConfig && /language server missing/.test(String(error && error.message))) {
-      window = new BrowserWindow({ title: 'Hybrora AGY', width: 720, height: 420,
-        webPreferences: { nodeIntegration: false, contextIsolation: true } });
-      window.loadFile(path.join(__dirname, 'sideload-waiting.html'));
+      window = openImporterWindow();
       return;
     }
     app.exit(2);
