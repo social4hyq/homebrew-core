@@ -82,6 +82,7 @@ handle('import', async () => {
 });
 handle('restart', () => {
   if (importing) return false;
+  fs.rmSync(desktopPending, { force: true });
   app.relaunch();
   app.exit(0);
   return true;
