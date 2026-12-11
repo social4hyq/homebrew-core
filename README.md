@@ -45,7 +45,7 @@ ohos-app install obsidian-desktop
 
 | 用途 | Formula | 说明 |
 |---|---|---|
-| AI 编程 | [`antigravity`](Formula/a/antigravity.rb)、[`claude-code`](Formula/c/claude-code.rb)、[`claude-code.latest`](Formula/c/claude-code.latest.rb)、[`magpie`](Formula/m/magpie.rb)、[`multica`](Formula/m/multica.rb)、[`orca`](Formula/o/orca.rb)、[`t3-code-cli`](Formula/t/t3-code-cli.rb)、[`zcode`](Formula/z/zcode.rb) | AI 编程 CLI、Agent 工作区与模型工具 |
+| AI 编程 | [`antigravity-cli`](Formula/a/antigravity-cli.rb)、[`claude-code`](Formula/c/claude-code.rb)、[`claude-code.latest`](Formula/c/claude-code.latest.rb)、[`magpie`](Formula/m/magpie.rb)、[`multica`](Formula/m/multica.rb)、[`orca`](Formula/o/orca.rb)、[`t3-code-cli`](Formula/t/t3-code-cli.rb)、[`zcode`](Formula/z/zcode.rb) | AI 编程 CLI、Agent 工作区与模型工具 |
 | 办公 | [`genoffice`](Formula/g/genoffice.rb) | 文档、表格、演示文稿与 PDF 命令行工具 |
 | 前端开发 | [`vite-plus`](Formula/v/vite-plus.rb) | 统一前端工具链，使用 `vp` 命令 |
 | 终端与服务 | [`brew-services`](Formula/b/brew-services.rb)、[`herdr-core`](Formula/h/herdr-core.rb)、[`sshport`](Formula/s/sshport.rb) | 服务管理、Agent 会话管理与 SSH 端口转发 |

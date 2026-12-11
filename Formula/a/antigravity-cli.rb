@@ -1,4 +1,4 @@
-class Antigravity < Formula
+class AntigravityCli < Formula
   desc "Google Antigravity CLI"
   homepage "https://antigravity.google/product/antigravity-cli"
   url "https://storage.googleapis.com/antigravity-public/antigravity-cli/" \
@@ -10,11 +10,6 @@ class Antigravity < Formula
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
     regex(/"version"\s*:\s*"(\d+(?:\.\d+)+)"/i)
-  end
-
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-v1.5.25-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0829ce8c908bda237c0b98e0b9120c5f4c5e6a56e020b73a924bd5ff0895e4c2"
   end
 
   depends_on "glibc"
