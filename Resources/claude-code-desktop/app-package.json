@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "id": "Hybrora for Claude Code",
+  "id": "Hybrora CC",
   "bundle_id": "com.social4hyq.hybrora.cc",
   "base_hap": "libexec/claude-code-desktop-unsigned.hap",
   "sideload_permissions": [
