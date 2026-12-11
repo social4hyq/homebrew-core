@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -34,6 +35,17 @@ def resolve_pin_and_tools(args):
     else:
         tools = json.loads((support / 'host.json').read_text())
     return pin, tools
+
+
+def extract_asar_file(asar_bytes, filename):
+    hdr_len = struct.unpack('<I', asar_bytes[12:16])[0]
+    header = json.loads(asar_bytes[16:16 + hdr_len].decode('utf-8'))
+    data_off = 8 + struct.unpack('<I', asar_bytes[4:8])[0]
+    entry = header.get('files', {}).get(filename)
+    if not entry or 'offset' not in entry or 'size' not in entry:
+        return None
+    start = data_off + int(entry['offset'])
+    return asar_bytes[start:start + int(entry['size'])]
 
 
 def main():
@@ -68,6 +80,17 @@ def main():
                 parser.error('expected a regular language_server file')
             with package.extractfile(member) as source, binary.open('xb') as target:
                 shutil.copyfileobj(source, target)
+            try:
+                asar_member = package.getmember('Antigravity-arm64/resources/app.asar')
+                if asar_member.isfile():
+                    icon_bytes = extract_asar_file(package.extractfile(asar_member).read(), 'icon.png')
+                    if icon_bytes:
+                        icon_tmp = Path(directory) / 'official-icon.png'
+                        icon_tmp.write_bytes(icon_bytes)
+                        icon_tmp.chmod(0o644)
+                        icon_tmp.replace(root / f'{pin["sha256"]}.icon.png')
+            except KeyError:
+                pass
         progress(85, '适配并签名引擎')
         subprocess.run([tools['patchelf'], '--set-interpreter', tools['interpreter'], str(binary)], check=True)
         subprocess.run([tools['signer'], str(binary)], check=True)

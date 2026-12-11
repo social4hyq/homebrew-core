@@ -138,12 +138,17 @@ function openWindow(port) {
     try { host = new URL(request.url).hostname; } catch (_) { /* ignore */ }
     callback(host === '127.0.0.1' || host === 'localhost' ? 0 : -3);
   });
+  const officialIcon = engine.replace(/\.bin$/, '.icon.png');
   const win = new BrowserWindow({
     title: 'Hybrora AGY',
     width: 1440,
     height: 900,
+    ...(fs.existsSync(officialIcon) ? { icon: officialIcon } : {}),
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
   });
+  if (fs.existsSync(officialIcon)) {
+    try { win.setIcon(officialIcon); } catch (_) { /* ignore */ }
+  }
   win.on('page-title-updated', (event) => {
     event.preventDefault();
     win.setTitle('Hybrora AGY');
