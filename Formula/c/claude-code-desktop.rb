@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.57950.2"
   sha256 "31e3682f1c9a5ec2eb8f299c0ea2c36787c7522f10679a0d7f8e354abb4e215f"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 5
+  revision 6
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.57950.2-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "937d9ceecbce6915bba7ddfeb069fec8613a35cd6445b2a7d00d4bdec910ef5f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.57950.2-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "62ceb28043cc6778b470ffba6a89f6e3b6c19c6c82a5aafbafeb857af45612a8"
   end
 
   depends_on "gnu-tar" => :build
@@ -421,7 +421,7 @@ class ClaudeCodeDesktop < Formula
     assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a1-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "24b8b53e55c2c15bf798650f6cc013b52370d5fdbee6a15378aef09c4e1d99f3",
+    assert_equal "257a8a11c17ad999d2177d13dd1b77342841b011f9a7c04b3defb8ba4a6a31d7",
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")
