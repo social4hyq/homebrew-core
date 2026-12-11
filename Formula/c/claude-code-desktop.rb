@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.57950.2-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dfe9648d7b9c7a79f66ee379ff99fb99257f78ddcca94b796270aad95e39e3cb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v18.57950.2-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "937d9ceecbce6915bba7ddfeb069fec8613a35cd6445b2a7d00d4bdec910ef5f"
   end
 
   depends_on "gnu-tar" => :build
