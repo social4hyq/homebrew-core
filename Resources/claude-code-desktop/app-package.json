@@ -12,16 +12,6 @@
     "formula": "claude-code-desktop",
     "path": "share/claude-code-desktop/module-acl.json"
   },
-  "cli": [
-    {"formula": "claude-code.latest", "path": "../../../var/claude-code.latest/2.1.341/claude", "name": "claude.bin"}
-  ],
-  "prepare": [
-    {
-      "formula": "claude-code.latest",
-      "script": "Resources/claude-code-desktop/support/prepare-cli.sh",
-      "output": "../../../var/claude-code.latest/2.1.341/claude"
-    }
-  ],
   "app_files": [
     {"source": "app/claude-host-config.cjs", "target": "claude-host-config.cjs"}
   ]

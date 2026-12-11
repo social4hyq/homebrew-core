@@ -25,10 +25,17 @@ const prefix = absolute("prefix", request.host.prefix);
 const appDir = path.join(request.output_tree, "resources", "resfile", "resources", "app");
 fs.mkdirSync(appDir, { recursive: true });
 
-const launcher = path.join(prefix, "opt", "claude-code.latest", "bin", "claude");
-if (!fs.existsSync(launcher)) {
-  throw new Error(`claude prepare: missing host launcher ${launcher}`);
-}
+// Prefer a user-imported CLI under ~/.local/share/claude-code-desktop/bin/claude;
+// fall back to an existing host installation if present, otherwise keep the
+// local import target so the runtime importer can prompt the user to provide
+// an official Linux ARM64 CLI binary.
+const importedCli = path.join(home, ".local", "share", "claude-code-desktop", "bin", "claude");
+const candidates = [
+  importedCli,
+  path.join(prefix, "opt", "claude-code.latest", "bin", "claude"),
+  path.join(prefix, "opt", "claude-code", "bin", "claude"),
+];
+const launcher = candidates.find((candidate) => fs.existsSync(candidate)) || importedCli;
 
 const xdg = {};
 for (const [key, value] of [
