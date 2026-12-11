@@ -11,8 +11,8 @@ class ClaudeCodeLatest < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code.latest-v2.1.341-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "651fe9acba95da14a762016eb73f67973d3427b08badfba73ebe4965349b9941"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code.latest-v2.1.345-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2b5df0e4d067efbd42282c0e75336f2716beba6cdce97f088681595327ebbbc1"
   end
 
   depends_on "ohos-compat-shim"
