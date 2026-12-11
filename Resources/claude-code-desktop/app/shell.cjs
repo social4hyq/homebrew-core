@@ -88,10 +88,19 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
     fs.writeFileSync(pending, '', { mode: 0o600 });
     const officialIcon = path.join(payload, 'icon.png');
     app.on('browser-window-created', (_event, window) => {
-      if (fs.existsSync(officialIcon) && typeof window.setIcon === 'function') {
-        try { window.setIcon(officialIcon); } catch {}
-      }
-      window.once('ready-to-show', () => fs.rmSync(pending, { force: true }));
+      const applyIcon = () => {
+        if (!window.isDestroyed() && fs.existsSync(officialIcon) && typeof window.setIcon === 'function') {
+          try { window.setIcon(officialIcon); } catch {}
+        }
+      };
+      window.once('ready-to-show', () => {
+        fs.rmSync(pending, { force: true });
+        applyIcon();
+      });
+      window.once('show', () => {
+        applyIcon();
+        setTimeout(applyIcon, 200).unref();
+      });
     });
     Object.defineProperty(process, 'resourcesPath', { value: payload, configurable: true });
     require('./claude-bootstrap.cjs');
