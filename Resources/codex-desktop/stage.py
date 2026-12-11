@@ -69,7 +69,8 @@ def stage(template, destination):
     app = destination / 'web_engine/src/main/resources/resfile/resources/app'
     app.mkdir(parents=True)
     for name in ('main.cjs', 'preload.cjs', 'probe.cjs', 'import.cjs', 'desktop.cjs',
-                 'vendor.json', 'index.html', 'renderer.js', 'package.json'):
+                 'runtime-paths.cjs', 'vendor.json', 'index.html', 'renderer.js',
+                 'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
     for name in ('window-tray.cjs', 'quit-confirmation.cjs'):
         shared = SOURCE / name

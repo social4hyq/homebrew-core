@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 5
+  revision 6
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "27dafc4329d944431bbd6f542671f106caf6c0ab3dacc7ca5afdc5426bc68cfc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1204.51411-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8138a4ae0815dd856da51fbd7f1c45f967836f42492ae4c5d0db86e88b113b09"
   end
 
   depends_on "gnu-tar" => :build
@@ -304,6 +304,7 @@ class CodexDesktop < Formula
     assert_equal "Hybrora GPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
     system "node", "--check", app/"desktop.cjs"
+    system "node", "--check", app/"runtime-paths.cjs"
     system "node", "--check", app/"quit-confirmation.cjs"
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
