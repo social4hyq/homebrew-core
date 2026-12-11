@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1204.51411"
   sha256 "c81cfc61fba6479d9747f2d942c910f9a00771b1eb72f6034b661cfc06c75305"
   license :cannot_represent # OpenAI service and software terms
-  revision 9
+  revision 10
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -309,7 +309,7 @@ class CodexDesktop < Formula
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer
-    assert_equal "8a9ac977bd871f684e2c628b9505985cb1628b2ccde4a5f0775cf720a23d6cfa",
+    assert_equal "3f162205b55114e13a05a4ba720a0d5b547fc0d826179fba2b410b7ca0ed0581",
                  Digest::SHA256.file(app/"app-icon.png").hexdigest
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs", app/"window-tray.cjs"
 
