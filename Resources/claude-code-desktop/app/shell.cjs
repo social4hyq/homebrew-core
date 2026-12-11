@@ -133,6 +133,7 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
     });
     handle('vendor-restart', () => {
       if (importing) return;
+      fs.rmSync(pending, { force: true });
       app.relaunch();
       app.exit(0);
     });

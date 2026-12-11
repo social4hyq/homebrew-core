@@ -309,5 +309,15 @@ const googleAuth = require('./claude-google-auth.cjs');
 googleAuth.installBeforeVendorLoad({ app, session, webContents });
 const desktopSignin = require('./claude-desktop-signin.cjs');
 desktopSignin.installDesktopSignin({ app, session, webContents });
+if (typeof app.on === 'function') {
+  app.on('ready', () => writeDiagnostic('lifecycle app-ready'));
+  app.on('browser-window-created', () => writeDiagnostic('lifecycle browser-window-created'));
+  app.on('web-contents-created', () => writeDiagnostic('lifecycle web-contents-created'));
+}
+if (typeof app.whenReady === 'function') {
+  void app.whenReady().then(() => writeDiagnostic('lifecycle app-when-ready'));
+}
+writeDiagnostic('lifecycle loading-vendor');
 require(path.join(vendor, require(path.join(vendor, 'package.json')).main));
+writeDiagnostic('lifecycle loaded-vendor');
 googleAuth.installAfterVendorLoad({ app, webContents });
