@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 14
+  revision 15
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r18"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d978cd0a392e5249f4962e10a914b534337a6ab866ad94047fa7791a4adb5ebd"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.38.0-r19"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fafbc380efd5df0d043c24f87bf5142409fc308507dbc99ebd908f531857d08b"
   end
 
   depends_on "gnu-tar" => :build
@@ -312,7 +312,7 @@ class AntigravityDesktop < Formula
     assert_equal "antigravity-bootstrap.cjs", package["main"]
     icon = testpath/"hybrora-a4-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
-    assert_equal "08cd0f3c0a79b8adf958a01d764f1cc8f0ebde20697856fa49e0149c180cce3f",
+    assert_equal "d5ceeb368e3dd6aff39d690aa184a9aa05fdfffc8036fa018ebc9ac60c4361dc",
                  Digest::SHA256.file(icon).hexdigest
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.hybrora.agy", module_json.dig("app", "bundleName")
