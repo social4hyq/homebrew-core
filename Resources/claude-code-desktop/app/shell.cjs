@@ -65,6 +65,24 @@ let cliImported = Boolean(
   fs.existsSync(initialHost.claude)
 );
 
+const CLI_TARBALL_FALLBACK_URL =
+  'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.341.tgz';
+const CLI_NPM_LATEST_URL =
+  'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/latest';
+
+async function resolveCliDownloadUrl() {
+  try {
+    const response = await fetch(CLI_NPM_LATEST_URL, { signal: AbortSignal.timeout(4000) });
+    if (response.ok) {
+      const metadata = await response.json();
+      if (typeof metadata?.dist?.tarball === 'string' && metadata.dist.tarball.startsWith('https://')) {
+        return metadata.dist.tarball;
+      }
+    }
+  } catch {}
+  return CLI_TARBALL_FALLBACK_URL;
+}
+
 if (desktopImported && cliImported && !fs.existsSync(pending)) {
   try {
     fs.writeFileSync(pending, '', { mode: 0o600 });
@@ -107,7 +125,7 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
       retry: desktopImported && cliImported && fs.existsSync(pending),
     }));
     handle('vendor-download', () => shell.openExternal(pin.url));
-    handle('cli-download', () => shell.openExternal('https://code.claude.com/docs/en/overview'));
+    handle('cli-download', async () => shell.openExternal(await resolveCliDownloadUrl()));
     handle('vendor-retry', () => {
       if (importing) return;
       fs.rmSync(pending, { force: true });
