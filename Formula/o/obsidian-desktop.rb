@@ -6,11 +6,11 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 33
+  revision 34
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r34"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "299be2ad979c51e82ef4a8d27309d084e2fa78f321366510c6cd26cdf52ff88b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r35"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5a64a05691cc79210f3e896a3439fae51ea65d284d719e77a1158cfa68bb1cee"
   end
 
   depends_on "gnu-tar" => :build

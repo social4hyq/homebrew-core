@@ -224,7 +224,61 @@ function setupFramelessControls(win) {
   }
 }
 
-app.on('browser-window-created', (_event, win) => setupFramelessControls(win));
+// On HarmonyOS, creating a new BrowserWindow spawns its ArkTS UIAbility
+// asynchronously. When Obsidian closes the starter window right after creating
+// the vault window ("Quick start"), AbilityStage sees zero active windows and
+// tears down the process before the new window finishes initializing. Hide the
+// closing window immediately and defer its native teardown until the peer
+// window signals ready-to-show.
+const { BrowserWindow } = electron;
+
+function markWindowReady(win) {
+  if (!win || win.__hybroraReady) return;
+  win.__hybroraReady = true;
+}
+
+app.on('browser-window-created', (_event, win) => {
+  setupFramelessControls(win);
+  win.__hybroraReady = false;
+  win.once('ready-to-show', () => markWindowReady(win));
+  win.once('show', () => markWindowReady(win));
+  setTimeout(() => markWindowReady(win), 5000).unref();
+});
+
+function deferWindowTeardown(win, originalFn) {
+  if (!win || win.isDestroyed() || win.__hybroraDeferring) {
+    return originalFn.call(win);
+  }
+  const pendingPeer = BrowserWindow.getAllWindows().find(
+    (other) => other !== win && !other.isDestroyed() && !other.__hybroraReady
+  );
+  if (!pendingPeer) {
+    return originalFn.call(win);
+  }
+  win.__hybroraDeferring = true;
+  try { win.hide(); } catch {}
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    setTimeout(() => {
+      if (!win.isDestroyed()) {
+        log('deferred window close after peer ready');
+        originalFn.call(win);
+      }
+    }, 150);
+  };
+  pendingPeer.once('ready-to-show', finish);
+  pendingPeer.once('closed', finish);
+  setTimeout(finish, 4000).unref();
+}
+
+for (const method of ['close', 'destroy']) {
+  const original = BrowserWindow.prototype[method];
+  BrowserWindow.prototype[method] = function patchedTeardown(...args) {
+    return deferWindowTeardown(this, () => original.apply(this, args));
+  };
+}
 
 // In-app obsidian:// links are handed to the OS (shell.openExternal) and expect
 // a registered handler to relaunch the app. There is none on HarmonyOS, so feed
