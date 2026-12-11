@@ -147,9 +147,16 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   });
   const officialIcon = path.join(directory, 'icon-chatgpt.png');
   app.on('browser-window-created', (_event, window) => {
-    if (raw.existsSync(officialIcon) && typeof window.setIcon === 'function') {
-      try { window.setIcon(officialIcon); } catch {}
-    }
+    const applyIcon = () => {
+      if (!window.isDestroyed() && raw.existsSync(officialIcon) && typeof window.setIcon === 'function') {
+        try { window.setIcon(officialIcon); } catch {}
+      }
+    };
+    window.once('ready-to-show', applyIcon);
+    window.once('show', () => {
+      applyIcon();
+      setTimeout(applyIcon, 200).unref();
+    });
     const contents = window.webContents;
     contents.on('preload-error', (_event, _file, error) => console.error('[codex-import] desktop preload:', error.message));
     window.once('ready-to-show', () => {
