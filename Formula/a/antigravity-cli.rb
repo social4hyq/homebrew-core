@@ -12,6 +12,11 @@ class AntigravityCli < Formula
     regex(/"version"\s*:\s*"(\d+(?:\.\d+)+)"/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.5.25-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5fbe95fd3926eddc09e022c0c5209d75f262944e88bca994ae1a49d3382a9a78"
+  end
+
   depends_on "glibc"
   depends_on "ohos-selfsign"
   depends_on "patchelf"
