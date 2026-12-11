@@ -4,7 +4,7 @@ class DotnetAT11 < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 14
+  revision 15
   version_scheme 1
   compatibility_version 9
 
@@ -125,8 +125,8 @@ class DotnetAT11 < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "64ae1b60e51984d367eee02fdc4f5c50154f5259d48d1551da5e4af8505bdf44"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "696756d1678d40689d7be2a15b45e261bedd76651f5531f7aad0c951311a2297"
   end
 
   if OS.ohos?
@@ -763,9 +763,13 @@ class DotnetAT11 < Formula
       # managed payload overlay, so size is the cheap CI-visible signal for
       # the strip damage described in install().
       assert_operator File.size(ilc), :>, 50_000_000, "keg ilc lost its single-file bundle overlay"
+      assert_includes File.binread(ilc), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
+                      "keg ilc single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
       crossgen2 = Dir[libexec/"packs/Microsoft.NETCore.App.Crossgen2.openharmony-arm64/*/tools/crossgen2"].first
       assert crossgen2, "Crossgen2 pack not staged in keg"
       assert_operator File.size(crossgen2), :>, 50_000_000, "keg crossgen2 lost its single-file bundle overlay"
+      assert_includes File.binread(crossgen2), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
+                      "keg crossgen2 single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
 
       (testpath/"aot").mkpath
       (testpath/"aot/NuGet.config").write <<~XML
