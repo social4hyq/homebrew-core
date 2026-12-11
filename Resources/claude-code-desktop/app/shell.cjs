@@ -43,9 +43,29 @@ const active = path.join(root, `${pin.sha256}.active`);
 const pending = path.join(root, 'desktop-start-pending');
 const selected = fs.existsSync(active) ? fs.readFileSync(active, 'utf8') : '';
 const payload = /^[\da-f-]{36}$/.test(selected) ? path.join(root, selected) : null;
-const imported = payload && fs.existsSync(path.join(payload, 'vendor.asar'));
+let desktopImported = Boolean(payload && fs.existsSync(path.join(payload, 'vendor.asar')));
 
-if (imported && !fs.existsSync(pending)) {
+function resolveHostConfig() {
+  try {
+    return require('./claude-host-config.cjs')(app, __dirname);
+  } catch {
+    return {
+      home: app.getPath('userData'),
+      brewPrefix: '/storage/Users/currentUser/.harmonybrew',
+      claude: '',
+      path: '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin',
+    };
+  }
+}
+
+const initialHost = resolveHostConfig();
+let cliImported = Boolean(
+  typeof initialHost?.claude === 'string' &&
+  initialHost.claude.length > 0 &&
+  fs.existsSync(initialHost.claude)
+);
+
+if (desktopImported && cliImported && !fs.existsSync(pending)) {
   try {
     fs.writeFileSync(pending, '', { mode: 0o600 });
     app.on('browser-window-created', (_event, window) => {
@@ -62,7 +82,7 @@ if (imported && !fs.existsSync(pending)) {
 } else {
   app.whenReady().then(() => {
     const window = new BrowserWindow({
-      width: 640, height: 420, title: 'Hybrora CC',
+      width: 680, height: 560, title: 'Hybrora CC',
       webPreferences: { preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true },
     });
     let importing = false;
@@ -74,16 +94,20 @@ if (imported && !fs.existsSync(pending)) {
       });
     }
     let lastProgress = 0;
-    function sendProgress(pct, stage) {
+    function sendProgress(channel, pct, stage) {
       const now = Date.now();
       if (pct !== null && pct < 100 && now - lastProgress < 200) return;
       lastProgress = now;
-      if (!window.webContents.isDestroyed()) window.webContents.send('vendor-progress', { pct, stage });
+      if (!window.webContents.isDestroyed()) window.webContents.send(channel, { pct, stage });
     }
     handle('vendor-status', () => ({
-      version: pin.version, retry: imported && fs.existsSync(pending),
+      version: pin.version,
+      desktopImported,
+      cliImported,
+      retry: desktopImported && cliImported && fs.existsSync(pending),
     }));
     handle('vendor-download', () => shell.openExternal(pin.url));
+    handle('cli-download', () => shell.openExternal('https://code.claude.com/docs/en/overview'));
     handle('vendor-retry', () => {
       if (importing) return;
       fs.rmSync(pending, { force: true });
@@ -102,8 +126,8 @@ if (imported && !fs.existsSync(pending)) {
           properties: ['openFile'], filters: [{ name: 'Debian 安装包', extensions: ['deb'] }],
         });
         if (selection.canceled) return;
-        sendProgress(0, '准备导入');
-        const host = require('./claude-host-config.cjs')(app, __dirname);
+        sendProgress('vendor-progress', 0, '准备导入');
+        const host = resolveHostConfig();
         fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const staged = fs.mkdtempSync(path.join(root, '.prepare-'));
         try {
@@ -122,7 +146,7 @@ if (imported && !fs.existsSync(pending)) {
                 const line = stdout.slice(0, newline);
                 stdout = stdout.slice(newline + 1);
                 const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
-                if (match) sendProgress(match[1] === '-' ? null : Number(match[1]), match[2]);
+                if (match) sendProgress('vendor-progress', match[1] === '-' ? null : Number(match[1]), match[2]);
               }
             });
             child.stderr.on('data', () => {});
@@ -141,11 +165,56 @@ if (imported && !fs.existsSync(pending)) {
           }
           fs.rmSync(pending, { force: true });
           if (payload) fs.rmSync(payload, { recursive: true, force: true });
-          sendProgress(100, '导入完成');
-          return true;
+          desktopImported = true;
+          sendProgress('vendor-progress', 100, '导入完成');
+          return { desktopImported, cliImported };
         } finally {
           fs.rmSync(staged, { recursive: true, force: true });
         }
+      } finally {
+        importing = false;
+      }
+    });
+    handle('cli-import', async () => {
+      if (importing) return;
+      importing = true;
+      try {
+        const selection = await dialog.showOpenDialog(window, {
+          properties: ['openFile'],
+        });
+        if (selection.canceled) return;
+        sendProgress('cli-progress', 0, '准备导入 CLI');
+        const host = resolveHostConfig();
+        const cliDir = path.join(host.home, '.local', 'share', 'claude-code-desktop', 'bin');
+        await new Promise((resolve, reject) => {
+          const child = require('node:child_process').spawn(
+            path.join(host.brewPrefix, 'opt/python@3.15/bin/python3.15'),
+            ['-B', path.join(__dirname, 'import-cli.py'), selection.filePaths[0], cliDir, host.brewPrefix],
+            { env: { ...process.env, PATH: host.path } },
+          );
+          let stdout = '';
+          let stderr = '';
+          child.stdout.on('data', (chunk) => {
+            stdout += String(chunk);
+            let newline;
+            while ((newline = stdout.indexOf('\n')) >= 0) {
+              const line = stdout.slice(0, newline);
+              stdout = stdout.slice(newline + 1);
+              const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
+              if (match) sendProgress('cli-progress', match[1] === '-' ? null : Number(match[1]), match[2]);
+            }
+          });
+          child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+          child.once('error', reject);
+          child.once('close', (code) => {
+            if (code === 0) return resolve();
+            const msg = stderr.trim().split('\n').pop() || 'CLI 导入失败，请确认选择的是官方 Linux ARM64 Claude Code CLI。';
+            reject(new Error(msg));
+          });
+        });
+        cliImported = true;
+        sendProgress('cli-progress', 100, 'CLI 导入完成');
+        return { desktopImported, cliImported };
       } finally {
         importing = false;
       }

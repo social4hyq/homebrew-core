@@ -12,22 +12,34 @@
   button { padding: 8px 12px; font: inherit; }
   output { display: block; margin-top: 14px; overflow-wrap: anywhere; }
   progress { width: 100%; height: 10px; margin-top: 12px; }
-  #stage { display: block; margin-top: 6px; color: #52606d; font-size: 14px; }
+  #stage, #cli-stage { display: block; margin-top: 6px; color: #52606d; font-size: 14px; }
   .note { color: #52606d; font-size: 14px; }
+  .actions { margin-top: 14px; }
 </style>
 <h1>Hybrora CC</h1>
 <p class="note">独立第三方兼容工具，不是 Claude Desktop 官方产品，未获得 Anthropic 赞助或背书。</p>
 <section>
-  <h2>导入桌面组件</h2>
-  <p>选择官方 Linux ARM64 安装包 <strong id="version"></strong>。Hybrora CC 只在本机校验并适配，安装包不会由本工具重新分发。系统文件选择器支持从左侧的"最近"中选取下载完成的安装包。导入完成后点击"重启应用"即可继续使用。</p>
+  <h2>1. 导入桌面组件</h2>
+  <p>选择官方 Linux ARM64 安装包 <strong id="version"></strong>。Hybrora CC 只在本机校验并适配，安装包不会由本工具重新分发。系统文件选择器支持从左侧的"最近"中选取下载完成的安装包。</p>
   <button id="choose">选择安装包</button>
   <button id="download">官方下载</button>
-  <button id="retry" hidden>退出并重试</button>
-  <button id="restart" hidden>重启应用</button>
   <progress id="bar" max="100" value="0" hidden></progress>
   <span id="stage" hidden></span>
   <output id="status" aria-live="polite"></output>
 </section>
+<section>
+  <h2>2. 导入 Claude Code CLI（Linux ARM64）</h2>
+  <p>从官方渠道下载 Linux ARM64 版 Claude Code CLI（<code>claude</code> 二进制或 <code>.tgz</code> 安装包），选择后将在本机完成签名与适配，本工具不直接分发商业 CLI。</p>
+  <button id="choose-cli">选择 CLI 文件</button>
+  <button id="download-cli">官方下载</button>
+  <progress id="cli-bar" max="100" value="0" hidden></progress>
+  <span id="cli-stage" hidden></span>
+  <output id="cli-status" aria-live="polite"></output>
+</section>
+<div class="actions">
+  <button id="retry" hidden>退出并重试</button>
+  <button id="restart" hidden>重启应用</button>
+</div>
 <section>
   <h2>从旧版迁移</h2>
   <p>新版使用独立应用身份，不会自动读取、覆盖或删除旧版数据。请先确认需要保留的内容，再完成导入；确认新版可用后，由你自行卸载旧版。</p>

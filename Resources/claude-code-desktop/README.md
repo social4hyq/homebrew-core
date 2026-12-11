@@ -2,7 +2,7 @@
 
 Hybrora CC is an independent third-party compatibility shell. It is not an official Claude Desktop product and is not sponsored or endorsed by Anthropic.
 
-Install the shell with `ohos-app install claude-code-desktop`. On first launch, download the official Linux ARM64 Debian package linked in the importer and select it in the file picker. The importer checks the package against `app/vendor.json`, applies the local OpenHarmony compatibility patch, and stores the desktop components in the app's private directory. Reopen the app to run the imported Claude Desktop. An interrupted startup returns to the importer, where you can retry.
+Install the shell with `ohos-app install claude-code-desktop`. On first launch, download the official Linux ARM64 Debian package and Linux ARM64 Claude Code CLI linked in the importer and select them in the file picker. The importer checks the desktop package against `app/vendor.json`, signs the CLI locally, applies the OpenHarmony compatibility patch, and stores the components locally. Reopen the app to run the imported Claude Desktop. An interrupted startup returns to the importer, where you can retry.
 
 The shell runs the Harmonybrew Claude Code CLI while keeping Electron cookies and application state in its private directory. The prototype bundle ID is `com.social4hyq.hybrora.cc`; the previous `com.social4hyq.claudecode` installation is treated as a separate legacy app.
 
