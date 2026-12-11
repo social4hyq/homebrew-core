@@ -2,11 +2,10 @@
 
 Hybrora AGY is an independent third-party compatibility shell. It is not an official Antigravity product and is not sponsored or endorsed by Google.
 
-Get the official Antigravity Hub archive from the URL in `support/vendor.json`. Import the archive before installing the app:
+Install the app with `ohos-app install antigravity-desktop --start`. On first launch, download the official Linux ARM64 `Antigravity.tar.gz` archive linked in the importer and select it in the file picker. You can also import ahead of time with:
 
 ```sh
 antigravity-desktop-import '/path/to/Antigravity.tar.gz'
-ohos-app install antigravity-desktop --start
 ```
 
 The import command verifies SHA-256, prepares and signs the language server locally, and stores it in Hybrora AGY's host data directory. The HAP starts the imported server using the independent `com.social4hyq.hybrora.agy` bundle ID and a separate profile directory. Importing does not sign or reinstall the HAP.

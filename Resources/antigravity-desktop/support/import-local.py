@@ -9,72 +9,73 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 from pathlib import Path
-
-support = Path(__file__).resolve().parent
-pin = json.loads((support / 'vendor.json').read_text())
-tools = json.loads((support / 'host.json').read_text())
-parser = argparse.ArgumentParser(description=__doc__, epilog=f'Official download: {pin["url"]}')
-parser.add_argument('archive', type=Path)
-archive = parser.parse_args().archive
 
 
 def progress(pct, stage):
-    sys.stderr.write(f'\r  {pct:3d}%  {stage:<24}')
-    sys.stderr.flush()
+    sys.stdout.write(f'PROGRESS {pct if pct is not None else "-"} {stage}\n')
+    sys.stdout.flush()
 
 
-def finish_stage(stage):
-    sys.stderr.write(f'\r  100%  {stage:<24}\n')
-    sys.stderr.flush()
+def resolve_pin_and_tools(args):
+    support = Path(__file__).resolve().parent
+    pin_path = args.pin if args.pin else support / 'vendor.json'
+    if not pin_path.is_file():
+        pin_path = support / 'engine-pin.json'
+    pin = json.loads(pin_path.read_text())
+
+    if args.brew_prefix:
+        prefix = args.brew_prefix
+        tools = {
+            'interpreter': str(prefix / 'opt/glibc/lib/ld-linux-aarch64.so.1'),
+            'patchelf': str(prefix / 'opt/patchelf/bin/patchelf'),
+            'signer': str(prefix / 'opt/ohos-selfsign/bin/selfsign'),
+        }
+    else:
+        tools = json.loads((support / 'host.json').read_text())
+    return pin, tools
 
 
-root = Path.home() / '.local/share/antigravity-desktop'
-root.mkdir(mode=0o700, parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory(dir=root, prefix='.import-') as directory:
-    binary = Path(directory) / 'language-server.bin'
-    snapshot = Path(directory) / 'vendor.tar.gz'
-    with archive.open('rb') as source, snapshot.open('xb') as target:
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 2 * 1024 ** 3:
-            parser.error('expected a regular archive of at most 2 GiB')
-        total = info.st_size
-        copied = 0
-        last = 0.0
-        progress(0, '复制安装包')
-        while True:
-            chunk = source.read(1024 * 1024)
-            if not chunk:
-                break
-            target.write(chunk)
-            copied += len(chunk)
-            now = time.monotonic()
-            if now - last >= 0.2:
-                last = now
-                progress(min(49, int(copied / total * 49)), '复制安装包')
-    finish_stage('复制安装包')
-    progress(50, '校验安装包')
-    with snapshot.open('rb') as source:
-        if hashlib.file_digest(source, 'sha256').hexdigest() != pin['sha256']:
-            sys.stderr.write('\n')
-            parser.error('official Antigravity archive SHA-256 mismatch')
-    finish_stage('校验安装包')
-    progress(50, '解包语言服务器')
-    with tarfile.open(snapshot, 'r:gz') as package:
-        member = package.getmember('Antigravity-arm64/resources/bin/language_server')
-        if not member.isfile():
-            sys.stderr.write('\n')
-            parser.error('expected a regular language_server file')
-        with package.extractfile(member) as source, binary.open('xb') as target:
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('archive', type=Path)
+    parser.add_argument('--pin', type=Path, default=None)
+    parser.add_argument('--brew-prefix', type=Path, default=None)
+    parser.add_argument('--home', type=Path, default=None)
+    args = parser.parse_args()
+
+    pin, tools = resolve_pin_and_tools(args)
+    home = args.home if args.home else Path.home()
+    root = home / '.local/share/antigravity-desktop'
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root, prefix='.import-') as directory:
+        binary = Path(directory) / 'language-server.bin'
+        snapshot = Path(directory) / 'vendor.tar.gz'
+        progress(10, '复制安装包')
+        with args.archive.open('rb') as source, snapshot.open('xb') as target:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 2 * 1024 ** 3:
+                parser.error('expected a regular archive of at most 2 GiB')
             shutil.copyfileobj(source, target)
-    finish_stage('解包语言服务器')
-    progress(80, '适配运行环境')
-    subprocess.run([tools['patchelf'], '--set-interpreter', tools['interpreter'], str(binary)], check=True)
-    subprocess.run([tools['signer'], str(binary)], check=True)
-    binary.chmod(0o700)
-    progress(95, '写入组件')
-    binary.replace(root / f'{pin["sha256"]}.bin')
-    finish_stage('写入组件')
-print('Import complete. Restart Hybrora AGY to use the new language server:')
-print('  ohos-app install antigravity-desktop --start')
+        progress(40, '校验 SHA-256')
+        with snapshot.open('rb') as source:
+            if hashlib.file_digest(source, 'sha256').hexdigest() != pin['sha256']:
+                parser.error('official Antigravity archive SHA-256 mismatch')
+        progress(65, '提取 language_server')
+        with tarfile.open(snapshot, 'r:gz') as package:
+            member = package.getmember('Antigravity-arm64/resources/bin/language_server')
+            if not member.isfile():
+                parser.error('expected a regular language_server file')
+            with package.extractfile(member) as source, binary.open('xb') as target:
+                shutil.copyfileobj(source, target)
+        progress(85, '适配并签名引擎')
+        subprocess.run([tools['patchelf'], '--set-interpreter', tools['interpreter'], str(binary)], check=True)
+        subprocess.run([tools['signer'], str(binary)], check=True)
+        binary.chmod(0o700)
+        binary.replace(root / f'{pin["sha256"]}.bin')
+    progress(100, '导入完成')
+    print('Import complete. Run ohos-app install antigravity-desktop --start.')
+
+
+if __name__ == '__main__':
+    main()
