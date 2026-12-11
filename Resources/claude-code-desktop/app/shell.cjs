@@ -86,7 +86,11 @@ async function resolveCliDownloadUrl() {
 if (desktopImported && cliImported && !fs.existsSync(pending)) {
   try {
     fs.writeFileSync(pending, '', { mode: 0o600 });
+    const officialIcon = path.join(payload, 'icon.png');
     app.on('browser-window-created', (_event, window) => {
+      if (fs.existsSync(officialIcon) && typeof window.setIcon === 'function') {
+        try { window.setIcon(officialIcon); } catch {}
+      }
       window.once('ready-to-show', () => fs.rmSync(pending, { force: true }));
     });
     Object.defineProperty(process, 'resourcesPath', { value: payload, configurable: true });
