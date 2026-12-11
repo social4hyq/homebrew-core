@@ -255,10 +255,16 @@ function applyOfficialWindowIcon(win) {
 
 app.on('browser-window-created', (_event, win) => {
   setupFramelessControls(win);
-  applyOfficialWindowIcon(win);
   win.__hybroraReady = false;
-  win.once('ready-to-show', () => markWindowReady(win));
-  win.once('show', () => markWindowReady(win));
+  win.once('ready-to-show', () => {
+    markWindowReady(win);
+    applyOfficialWindowIcon(win);
+  });
+  win.once('show', () => {
+    markWindowReady(win);
+    applyOfficialWindowIcon(win);
+    setTimeout(() => { if (!win.isDestroyed()) applyOfficialWindowIcon(win); }, 200).unref();
+  });
   setTimeout(() => markWindowReady(win), 5000).unref();
 });
 
