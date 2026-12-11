@@ -7,7 +7,7 @@ started for a user who has signed in, since the renderer's login sync cannot
 reach auto-start while the bridge is down.
 
 diff --git a/apps/desktop/src/main/daemon-manager.ts b/apps/desktop/src/main/daemon-manager.ts
-index f5fea41..e248079 100644
+index a841fac..7a8d275 100644
 --- a/apps/desktop/src/main/daemon-manager.ts
 +++ b/apps/desktop/src/main/daemon-manager.ts
 @@ -1,14 +1,6 @@
@@ -29,22 +29,21 @@ index f5fea41..e248079 100644
 @@ -15,6 +7,7 @@
    type StatsListener,
  } from "fs";
- import { join } from "path";
+ import { isAbsolute, join, relative, resolve } from "path";
 +import { HOST_CLI, configureHost, host } from "./ohos-host";
  import { homedir, hostname } from "os";
  import type {
    DaemonStatus,
-@@ -94,6 +87,9 @@
- 
+@@ -107,6 +100,8 @@
  let statusPollTimer: ReturnType<typeof setInterval> | null = null;
  let logTailWatcher: { path: string; listener: StatsListener } | null = null;
+ let logTailRetryTimer: ReturnType<typeof setTimeout> | undefined;
 +let logTailTimer: ReturnType<typeof setInterval> | null = null;
 +// Bumped by stopLogTail so an in-flight async start can tell it was superseded.
-+let logTailGeneration = 0;
+ let logTailGeneration = 0;
  let logTailOwner: Electron.WebContents | null = null;
  let currentState: DaemonStatus["state"] = "installing_cli";
- let getMainWindow: () => BrowserWindow | null = () => null;
-@@ -147,7 +143,7 @@
+@@ -162,7 +157,7 @@
  
  async function readProfileUserId(profile: string): Promise<string | null> {
    try {
@@ -53,7 +52,7 @@ index f5fea41..e248079 100644
      const trimmed = raw.trim();
      return trimmed || null;
    } catch {
-@@ -159,8 +155,8 @@
+@@ -174,8 +169,8 @@
    profile: string,
    userId: string,
  ): Promise<void> {
@@ -64,14 +63,14 @@ index f5fea41..e248079 100644
  }
  
  async function removeProfileUserId(profile: string): Promise<void> {
-@@ -167,5 +163,5 @@
+@@ -182,5 +177,5 @@
    try {
 -    await rm(profileUserIdPath(profile));
 +    await host.rm(profileUserIdPath(profile));
    } catch {
      // Already gone — nothing to do.
    }
-@@ -217,9 +213,11 @@
+@@ -325,9 +320,11 @@
    const controller = new AbortController();
    const timeout = setTimeout(() => controller.abort(), timeoutMs);
    try {
@@ -86,7 +85,7 @@ index f5fea41..e248079 100644
      if (!res.ok) return null;
      return (await res.json()) as HealthPayload;
    } catch {
-@@ -287,7 +285,7 @@
+@@ -510,7 +507,7 @@
    profile: string,
  ): Promise<Record<string, unknown>> {
    try {
@@ -95,7 +94,7 @@ index f5fea41..e248079 100644
      const parsed = JSON.parse(raw);
      return parsed && typeof parsed === "object" ? parsed : {};
    } catch {
-@@ -300,8 +298,8 @@
+@@ -523,8 +520,8 @@
    cfg: Record<string, unknown>,
  ): Promise<void> {
    const op = async () => {
@@ -106,7 +105,7 @@ index f5fea41..e248079 100644
        profileConfigPath(profile),
        JSON.stringify(cfg, null, 2),
        "utf-8",
-@@ -511,7 +509,7 @@
+@@ -752,7 +749,7 @@
  ): Promise<string | null> {
    try {
      const stdout = await new Promise<string>((resolve, reject) => {
@@ -115,7 +114,7 @@ index f5fea41..e248079 100644
          bin,
          ["version", "--output", "json"],
          { timeout: 5_000 },
-@@ -536,6 +534,22 @@
+@@ -777,6 +774,22 @@
  }
  
  /**
@@ -138,7 +137,7 @@ index f5fea41..e248079 100644
   * Returns a usable `multica` binary path. Priority:
   *   1. Cached result from a previous successful resolve.
   *   2. Bundled binary shipped with the Desktop app (`bundle-cli.mjs`).
-@@ -553,6 +567,7 @@
+@@ -794,6 +807,7 @@
   */
  async function resolveCliBinary(): Promise<string | null> {
    if (quitting) return cachedCliBinary ?? null;
@@ -146,7 +145,7 @@ index f5fea41..e248079 100644
    if (cachedCliBinary !== undefined) return cachedCliBinary;
    if (cliResolvePromise) return cliResolvePromise;
  
-@@ -827,7 +842,7 @@
+@@ -1068,7 +1082,7 @@
  
  async function loadPrefs(): Promise<DaemonPrefs> {
    try {
@@ -155,7 +154,7 @@ index f5fea41..e248079 100644
      const parsed = JSON.parse(raw);
      return { ...DEFAULT_PREFS, ...parsed };
    } catch {
-@@ -837,8 +852,8 @@
+@@ -1078,8 +1092,8 @@
  
  async function savePrefs(prefs: DaemonPrefs): Promise<void> {
    const dir = join(homedir(), ".multica");
@@ -166,7 +165,7 @@ index f5fea41..e248079 100644
  }
  
  async function clearToken(): Promise<void> {
-@@ -936,7 +951,7 @@
+@@ -1177,7 +1191,7 @@
    const active = await ensureActiveProfile();
    if (!active) return { probeResult: "error" };
    return new Promise((resolve) => {
@@ -175,7 +174,7 @@ index f5fea41..e248079 100644
        bin,
        ["daemon", "probe-runtimes", ...profileArgs(active.name)],
        { timeout: 15_000, env: desktopSpawnEnv(), maxBuffer: 64 * 1024 },
-@@ -1062,7 +1077,7 @@
+@@ -1303,7 +1317,7 @@
    const args = ["daemon", "start", ...profileArgs(active.name)];
  
    return new Promise((resolve) => {
@@ -184,7 +183,7 @@ index f5fea41..e248079 100644
        bin,
        args,
        { timeout: DAEMON_START_EXEC_TIMEOUT_MS, env: desktopSpawnEnv() },
-@@ -1131,7 +1146,7 @@
+@@ -1372,7 +1386,7 @@
  
    return new Promise((resolve) => {
      // The CLI's forced stop includes the existing 40s shutdown budget.
@@ -193,7 +192,7 @@ index f5fea41..e248079 100644
        if (err) {
          resolve({ success: false, error: err.message });
        } else {
-@@ -1158,7 +1173,7 @@
+@@ -1399,7 +1413,7 @@
  
  async function daemonPidIsConfirmedAbsent(profile: string): Promise<boolean> {
    try {
@@ -202,7 +201,7 @@ index f5fea41..e248079 100644
      const pid = parseDaemonPid(raw);
      if (pid === null) {
        console.warn(
-@@ -1309,6 +1324,65 @@
+@@ -1550,6 +1564,65 @@
   * stopped/running state machine. Called once at startup and again on
   * user-triggered `daemon:retry-install`.
   */
@@ -268,7 +267,7 @@ index f5fea41..e248079 100644
  async function bootstrapCli(): Promise<void> {
    const bin = await resolveCliBinary();
    if (!bin) {
-@@ -1315,5 +1389,7 @@
+@@ -1556,5 +1629,7 @@
      currentState = "cli_not_found";
      sendStatus({ state: "cli_not_found" });
 +    if (process.platform === "openharmony") cliRecoveryPending = true;
@@ -276,7 +275,7 @@ index f5fea41..e248079 100644
      return;
    }
    currentState = "stopped";
-@@ -1321,6 +1397,33 @@
+@@ -1562,6 +1637,33 @@
    startPolling();
  }
  
@@ -310,28 +309,31 @@ index f5fea41..e248079 100644
  function stopPolling(): void {
    if (statusPollTimer) {
      clearInterval(statusPollTimer);
-@@ -1361,6 +1464,10 @@
+@@ -1600,8 +1702,12 @@
+ // poll its stat with fs.watchFile and forward any new bytes since the last
+ // known offset. watchFile works on macOS, Linux, and Windows; spawn("tail")
  // would silently fail on Windows.
- function startLogTail(win: BrowserWindow, retryCount = 0): void {
+-function startLogTail(win: BrowserWindow): void {
++function startLogTail(win: BrowserWindow, retryCount = 0): void {
    stopLogTail();
 +  if (process.platform === "openharmony") {
 +    startRemoteLogTail(win, retryCount);
 +    return;
 +  }
+   void attachLogTail(win, logTailGeneration);
+ }
  
-   void ensureActiveProfile().then(async (active) => {
-     // Before the renderer reports its apiUrl there is no Desktop-owned profile
-@@ -1376,7 +1483,7 @@
+@@ -1628,7 +1734,7 @@
+       return;
+     }
  
-     let position = 0;
-     try {
--      const initialStats = await stat(logPath);
-+      const initialStats = await host.stat(logPath);
-       const windowBytes = Math.min(
-         initialStats.size,
-         LOG_TAIL_INITIAL_WINDOW_BYTES,
-@@ -1422,7 +1529,82 @@
-   });
+-    const initialStats = await stat(logPath);
++    const initialStats = await host.stat(logPath);
+     if (!isCurrent()) return;
+     let position = initialStats.size;
+     const windowBytes = Math.min(
+@@ -1676,6 +1782,76 @@
+   }
  }
  
 +// OpenHarmony: the log lives on the host, so there is no file to watch. Ask the
@@ -405,7 +407,10 @@ index f5fea41..e248079 100644
 +}
 +
  function stopLogTail(): void {
-+  logTailGeneration += 1;
+   logTailGeneration++;
+   clearTimeout(logTailRetryTimer);
+@@ -1682,4 +1858,8 @@
+   logTailRetryTimer = undefined;
 +  if (logTailTimer) {
 +    clearInterval(logTailTimer);
 +    logTailTimer = null;
@@ -413,7 +418,7 @@ index f5fea41..e248079 100644
    if (logTailWatcher) {
      unwatchFile(logTailWatcher.path, logTailWatcher.listener);
      logTailWatcher = null;
-@@ -1504,6 +1686,7 @@
+@@ -1748,6 +1928,7 @@
  ): DaemonManagerController {
    getMainWindow = windowGetter;
    getStatusWindows = statusWindowsGetter;
@@ -421,7 +426,7 @@ index f5fea41..e248079 100644
    onDaemonStatusChange = options.onStatusChange ?? null;
  
    const requestStart = () => {
-@@ -1549,6 +1732,7 @@
+@@ -1832,6 +2013,7 @@
      // cached version string so the next check re-reads the binary.
      cachedCliBinaryVersion = undefined;
      await lifecycleOperations.runForeground(() => bootstrapCli());
@@ -429,8 +434,8 @@ index f5fea41..e248079 100644
    });
    ipcMain.handle("daemon:get-prefs", () => loadPrefs());
    ipcMain.handle(
-@@ -1562,29 +1746,7 @@
-         return savePrefs(merged).then(() => merged);
+@@ -1848,29 +2030,7 @@
+         });
        }),
    );
 -  ipcMain.handle("daemon:auto-start", async () => {
