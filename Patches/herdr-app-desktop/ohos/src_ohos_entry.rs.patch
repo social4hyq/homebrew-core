@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..4bdedac
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,170 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -84,8 +84,11 @@ index 0000000..4bdedac
 +        .map(|text| text.trim().to_string())
 +        .filter(|text| text.starts_with('/'))
 +        .or_else(|| std::env::var("HOME").ok().filter(|text| text.starts_with('/')));
-+    if std::env::var_os("TMPDIR").is_none() {
-+        unsafe { std::env::set_var("TMPDIR", "/data/storage/el2/base/cache") };
++    unsafe {
++        std::env::set_var("TMPDIR", "/data/storage/el2/base/cache");
++        let state_dir = format!("{sandbox}/state");
++        let _ = std::fs::create_dir_all(&state_dir);
++        std::env::set_var("XDG_STATE_HOME", state_dir);
 +    }
 +    {
 +        let mut extra = vec!["/opt/harmonybrew/bin".to_string()];
