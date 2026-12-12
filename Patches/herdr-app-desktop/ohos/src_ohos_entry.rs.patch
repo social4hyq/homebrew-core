@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..4bdedac
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,167 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -82,7 +82,25 @@ index 0000000..4bdedac
 +    let host_home = std::fs::read_to_string(format!("{sandbox}/host-home"))
 +        .ok()
 +        .map(|text| text.trim().to_string())
-+        .filter(|text| text.starts_with('/'));
++        .filter(|text| text.starts_with('/'))
++        .or_else(|| std::env::var("HOME").ok().filter(|text| text.starts_with('/')));
++    if std::env::var_os("TMPDIR").is_none() {
++        unsafe { std::env::set_var("TMPDIR", "/data/storage/el2/base/cache") };
++    }
++    {
++        let mut extra = vec!["/opt/harmonybrew/bin".to_string()];
++        if let Some(home) = &host_home {
++            extra.push(format!("{home}/.harmonybrew/bin"));
++            extra.push(format!("{home}/.local/bin"));
++        }
++        let current = std::env::var("PATH").unwrap_or_default();
++        let combined = if current.is_empty() {
++            extra.join(":")
++        } else {
++            format!("{}:{current}", extra.join(":"))
++        };
++        unsafe { std::env::set_var("PATH", combined) };
++    }
 +    if std::env::var_os("HERDR_APP_HOME").is_none() {
 +        let mut dir = host_home.map_or_else(|| sandbox.to_string(), |home| format!("{home}/.config/herdr-app"));
 +        let probe = std::path::Path::new(&dir).join(".herdr-write-probe");
@@ -99,18 +117,21 @@ index 0000000..4bdedac
 +
 +    let fresh = !crate::settings::path().exists();
 +    let person = crate::settings::load_person();
-+    // This runs inside ArkTS's onCreate: the window and the XComponent come only after it
-+    // returns. Reaching the core and writing the mods workspace (~50 ms) are needed only
-+    // when the first window opens, ~100 ms later, so they run beside ArkTS instead of before it.
-+    // The HAP sandbox cannot spawn the host's `hc`, so the core is reached through
-+    // a TCP bridge that owns `hc connect` (see herdr-bridge.py on the host).
++    // Connect directly to `hc` on the host (weak-sandbox ACL / Developer ID allows spawning host binaries).
 +    let connecting = std::thread::Builder::new().name("hc-connect".into()).spawn(|| {
-+        let bridge = crate::ohos_exec::endpoint();
-+        match crate::hc::Core::connect_bridge(&bridge) {
-+            Ok(core) => crate::hc::check(&core.hello).map(|()| core).map_err(crate::setup::Need::Fix),
-+            Err(error) => {
-+                tracing::warn!("herdr-app: {error:#}");
-+                Err(crate::setup::Need::Connect(crate::ohos_exec::unreachable_message(&error)))
++        let choices = crate::settings::load_connection_choices().unwrap_or_default();
++        match crate::core_bin::find(choices.core.as_deref()) {
++            Err(error) => Err(crate::setup::Need::Connect(error)),
++            Ok(None) => Err(crate::setup::Need::Install),
++            Ok(Some(bin)) => {
++                crate::core_bin::use_core(bin);
++                match crate::hc::Core::connect() {
++                    Ok(core) => crate::hc::check(&core.hello).map(|()| core).map_err(crate::setup::Need::Fix),
++                    Err(error) => {
++                        tracing::warn!("herdr-app: {error:#}");
++                        Err(crate::setup::Need::connection(error))
++                    }
++                }
 +            }
 +        }
 +    });

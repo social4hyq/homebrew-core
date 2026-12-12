@@ -123,34 +123,6 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  /**
-   * `herdr-app install` bakes the core bridge's address and token into the HAP
-   * under `resfile` (see `bakedFile`). The native side reads it from the app's
-   * files directory, so copy it there before anything starts. A HAP without the
-   * file removes an older copy: the app follows the HAP it was installed from.
-   */
-  private publishBridgeConfig(): void {
-    const dir = `${this.context.filesDir}/herdr-app`;
-    const target = `${dir}/bridge.conf`;
-    const content = this.bakedFile("bridge.conf");
-    if (!content) {
-      return;
-    }
-    try {
-      if (!fs.accessSync(dir)) {
-        fs.mkdirSync(dir, true);
-      }
-      const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      try {
-        fs.writeSync(file.fd, content);
-      } finally {
-        fs.closeSync(file.fd);
-      }
-    } catch (e) {
-      this.removeIfPresent(target);
-    }
-  }
-
   /** Deletes `path` when it exists; failures are ignored on purpose. */
   private removeIfPresent(path: string): void {
     try {
@@ -162,24 +134,11 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  private hasBridgeConfig(): boolean {
-    const target = `${this.context.filesDir}/herdr-app/bridge.conf`;
-    try {
-      const text = fs.readTextSync(target);
-      return text.includes("token=");
-    } catch (e) {
-      return false;
-    }
-  }
-
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
     this.publishHostHome();
-    this.publishBridgeConfig();
-    AppStorage.setOrCreate("herdrFilesDir", this.context.filesDir);
-    AppStorage.setOrCreate("herdrNeedsPairing", !this.hasBridgeConfig());
     super.onCreate(want, launchParam);
   }
 }
