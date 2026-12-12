@@ -31,6 +31,13 @@ interface NativeTrayMenuItem {
   isCapture: boolean;
 }
 
+interface NativeTrayNotification {
+  id: number;
+  title: string;
+  body: string;
+  severity: string;
+}
+
 declare const snowShotNative: {
   registerNativeWindow(id: number, present: boolean): void;
   getTrayEnabled(): boolean;
@@ -40,6 +47,7 @@ declare const snowShotNative: {
   getTrayIconPng(): ArrayBuffer | undefined;
   activateTrayClick(clickType: string): void;
   activateTrayMenu(menuCode: string): void;
+  takePendingNotifications(): Array<NativeTrayNotification>;
   restoreMainWindow(): void;
   quitFromTray(): void;
   hideMainWindowForHotkey(): void;

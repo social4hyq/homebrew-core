@@ -1,0 +1,376 @@
+diff --git a/snow_shot/src/app/cloudsettingssyncservice.cpp b/snow_shot/src/app/cloudsettingssyncservice.cpp
+index 96bf6d4..c01d639 100644
+--- a/snow_shot/src/app/cloudsettingssyncservice.cpp
++++ b/snow_shot/src/app/cloudsettingssyncservice.cpp
+@@ -66,6 +66,8 @@ bool legacyCloudKey(const QString& key) {
+ QString platform() {
+ #ifdef Q_OS_MACOS
+     return u"macos"_s;
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    return u"ohos"_s;
+ #else
+     return u"windows"_s;
+ #endif
+diff --git a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+index cd2437f..00dfec4 100644
+--- a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
++++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+@@ -737,6 +737,34 @@ napi_value activateRegisteredHotkey(napi_env env, napi_callback_info info) {
+     return undefined;
+ }
+ 
++napi_value takePendingNotifications(napi_env env, napi_callback_info) {
++    const auto items = platform::ohos::takePendingOhosNotifications();
++    napi_value array = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(items.size()), &array);
++    for (qsizetype i = 0; i < items.size(); ++i) {
++        const auto& item = items.at(i);
++        napi_value obj = nullptr;
++        napi_create_object(env, &obj);
++        napi_value idVal = nullptr;
++        napi_value titleVal = nullptr;
++        napi_value bodyVal = nullptr;
++        napi_value sevVal = nullptr;
++        const QByteArray titleBytes = item.title.toUtf8();
++        const QByteArray bodyBytes = item.body.toUtf8();
++        const QByteArray sevBytes = item.severity.toUtf8();
++        napi_create_int32(env, item.id, &idVal);
++        napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++        napi_create_string_utf8(env, bodyBytes.constData(), bodyBytes.size(), &bodyVal);
++        napi_create_string_utf8(env, sevBytes.constData(), sevBytes.size(), &sevVal);
++        napi_set_named_property(env, obj, "id", idVal);
++        napi_set_named_property(env, obj, "title", titleVal);
++        napi_set_named_property(env, obj, "body", bodyVal);
++        napi_set_named_property(env, obj, "severity", sevVal);
++        napi_set_element(env, array, static_cast<uint32_t>(i), obj);
++    }
++    return array;
++}
++
+ napi_value initializeNativeHotkeys(napi_env env, napi_value exports) {
+     napi_property_descriptor properties[] = {
+         {"getRegisteredHotkeys", nullptr, getRegisteredHotkeys, nullptr, nullptr, nullptr,
+@@ -748,6 +776,7 @@ napi_value initializeNativeHotkeys(napi_env env, napi_value exports) {
+         {"getTrayIconPng", nullptr, getTrayIconPng, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"activateTrayClick", nullptr, activateTrayClick, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"activateTrayMenu", nullptr, activateTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"takePendingNotifications", nullptr, takePendingNotifications, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"setTrayAvailable", nullptr, setTrayAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"quitFromTray", nullptr, quitFromTray, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"restoreMainWindow", nullptr, restoreMainWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
+diff --git a/snow_shot/src/platform/ohos/traystate_p.h b/snow_shot/src/platform/ohos/traystate_p.h
+index 159d273..65c9185 100644
+--- a/snow_shot/src/platform/ohos/traystate_p.h
++++ b/snow_shot/src/platform/ohos/traystate_p.h
+@@ -78,6 +78,29 @@ inline OhosTraySnapshot readOhosTraySnapshot() {
+     const QMutexLocker lock(&traySnapshotMutex);
+     return traySnapshotState;
+ }
++
++struct OhosTrayNotification {
++    int32_t id = 0;
++    QString title;
++    QString body;
++    QString severity;
++};
++
++inline QVector<OhosTrayNotification> pendingNotifications;
++inline int32_t nextNotificationId = 1000;
++
++inline void enqueueOhosNotification(const QString& title, const QString& body,
++                                    const QString& severity) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    pendingNotifications.push_back({++nextNotificationId, title, body, severity});
++}
++
++inline QVector<OhosTrayNotification> takePendingOhosNotifications() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    QVector<OhosTrayNotification> result;
++    result.swap(pendingNotifications);
++    return result;
++}
+ } // namespace snow_shot::platform::ohos
+ 
+ #endif
+diff --git a/snow_shot/src/presentation/capture/directcapturecontroller.cpp b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
+index f4cd629..7a2ad7e 100644
+--- a/snow_shot/src/presentation/capture/directcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
+@@ -38,12 +38,44 @@
+ #endif
+ 
+ #if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "../../platform/ohos/windowregistry_p.h"
+ #include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#include <algorithm>
+ #endif
+ 
+ namespace snow_shot::presentation {
+ namespace {
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++quintptr ohosFocusedWindowId() {
++    const auto owned = platform::ohos::ownedWindowSnapshot();
++    const auto isOwned = [&owned](int32_t id) {
++        return std::find(owned.cbegin(), owned.cend(), id) != owned.cend();
++    };
++    WindowManager_MainWindowInfo* mains = nullptr;
++    size_t mainCount = 0;
++    if (OH_WindowManager_GetAllMainWindowInfo(&mains, &mainCount) == 0 && mains != nullptr) {
++        quintptr picked = 0;
++        for (size_t i = 0; i < mainCount; ++i) {
++            if (!mains[i].showing || isOwned(mains[i].windowId))
++                continue;
++            WindowManager_WindowProperties props{};
++            if (OH_WindowManager_GetWindowProperties(mains[i].windowId, &props) != 0)
++                continue;
++            if (props.windowRect.width == 0 || props.windowRect.height == 0)
++                continue;
++            picked = static_cast<quintptr>(mains[i].windowId);
++            break;
++        }
++        OH_WindowManager_ReleaseAllMainWindowInfo(mains);
++        return picked;
++    }
++    return 0;
++}
++#endif
++
+ struct OutputResult {
+     QString failure;
+ };
+@@ -320,6 +352,9 @@ void DirectCaptureController::captureFocusedWindow() {
+ #endif
+ #ifdef Q_OS_MACOS
+     request.window = platform::screenshotFocusedWindow();
++#endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    request.window = ohosFocusedWindowId();
+ #endif
+     m_impl->enqueue(std::move(request));
+ }
+@@ -390,6 +425,14 @@ bool DirectCaptureController::mcpCapture(
+     else
+         request.monitorName =
+             QStringLiteral("display:%1").arg(platform::screenshotDisplayAtCursor());
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (request.target == DirectCaptureTarget::FocusedWindow) {
++        request.window = ohosFocusedWindowId();
++    } else {
++        uint64_t defaultDisplayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&defaultDisplayId) == DISPLAY_MANAGER_OK)
++            request.monitorName = QStringLiteral("display:%1").arg(defaultDisplayId);
++    }
+ #endif
+     if (target == QStringLiteral("monitor")) {
+         request.monitorName = options.value(QStringLiteral("monitor_id")).toString();
+diff --git a/snow_shot/src/presentation/capture/directcapturenative.cpp b/snow_shot/src/presentation/capture/directcapturenative.cpp
+index ec69a42..e10f7bf 100644
+--- a/snow_shot/src/presentation/capture/directcapturenative.cpp
++++ b/snow_shot/src/presentation/capture/directcapturenative.cpp
+@@ -9,6 +9,12 @@
+ #include <QCoreApplication>
+ #include <utility>
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#endif
++
+ namespace snow_shot::presentation {
+ 
+ DirectCaptureFrame captureDirectTarget(const DirectCaptureRequest& request) {
+@@ -18,6 +24,53 @@ DirectCaptureFrame captureDirectTarget(const DirectCaptureRequest& request) {
+     if (focusedWindow ? request.window == 0 : request.monitorName.isEmpty()) {
+         return result;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (focusedWindow) {
++        uint64_t displayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK) {
++            result.failure = CaptureFailure(QStringLiteral("display_unavailable"));
++            return result;
++        }
++        QRect windowRect;
++        WindowManager_WindowProperties props{};
++        if (OH_WindowManager_GetWindowProperties(static_cast<int32_t>(request.window),
++                                                 &props) == 0) {
++            windowRect = QRect(props.windowRect.posX, props.windowRect.posY,
++                               static_cast<int>(props.windowRect.width),
++                               static_cast<int>(props.windowRect.height));
++        }
++        if (windowRect.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_unavailable"));
++            return result;
++        }
++        if (request.admitRaster && !request.admitRaster(windowRect.size())) {
++            result.failure = CaptureFailure(QStringLiteral("resource_limit"));
++            return result;
++        }
++        DirectCaptureRequest monitorReq = request;
++        monitorReq.target = DirectCaptureTarget::CurrentMonitor;
++        monitorReq.window = 0;
++        monitorReq.monitorName = QStringLiteral("display:%1").arg(displayId);
++        monitorReq.admitRaster = {};
++        DirectCaptureFrame screenFrame = captureDirectTarget(monitorReq);
++        if (screenFrame.image.isNull()) {
++            result.failure = screenFrame.failure;
++            return result;
++        }
++        const QRect clipped = windowRect.intersected(screenFrame.image.rect());
++        if (clipped.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_out_of_bounds"));
++            return result;
++        }
++        result.image = screenFrame.image.copy(clipped);
++        result.physicalBounds = clipped;
++        result.logicalBounds = clipped;
++        result.identity = QStringLiteral("window:%1").arg(request.window);
++        result.backend = screenFrame.backend;
++        result.displays = std::move(screenFrame.displays);
++        return result;
++    }
++#endif
+     SnowCaptureDesktopSessionConfig config{};
+     config.capture_retry_count = 1;
+     if (!focusedWindow)
+diff --git a/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp b/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
+index 4e46231..50f0cd2 100644
+--- a/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
++++ b/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
+@@ -3,6 +3,8 @@
+ #include <QWidget>
+ #ifdef Q_OS_WIN
+ #include "../../platform/windows/pinnedwindownative.h"
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
+ #endif
+ 
+ namespace snow_shot::presentation {
+@@ -32,6 +34,13 @@ bool setGlobalCanvasInputTransparent(QWidget* window, bool transparent) {
+         native.collectionBehavior = globalCanvasCollectionBehavior(native.collectionBehavior);
+         return native.ignoresMouseEvents == transparent;
+     }
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (window != nullptr) {
++        if (const auto id = static_cast<int32_t>(window->winId()); id > 0) {
++            return OH_WindowManager_SetWindowTouchable(id, !transparent) == 0;
++        }
++    }
++    return false;
+ #else
+     Q_UNUSED(window);
+     Q_UNUSED(transparent);
+diff --git a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
+index 4b8c97f..7bdd171 100644
+--- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
++++ b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
+@@ -9060,8 +9060,8 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
+                     static_cast<void>(
+                         snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
+                             QFileInfo(result.savedPath).absolutePath()));
+-                    runTasks(tasks, {}, ScreenshotEncodedExport::fromSave(result, format));
+ #endif
++                    runTasks(tasks, {}, ScreenshotEncodedExport::fromSave(result, format));
+                 } else if (result.failureStage != ScreenshotExportFailureStage::Cancelled) {
+                     showPinnedRecognitionMessage(
+                         this,
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+index c20a799..01896d0 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+@@ -529,9 +529,7 @@ bool ScreenshotSelectorServiceClient::startHitTest(quint64 epoch, quint64 reques
+     result.mode = mode;
+     result.phase = ScreenshotSelectorResultPhase::Initial;
+     result.stopReason = ScreenshotSelectorStopReason::Complete;
+-    result.displayId = displayId != 0
+-                           ? displayId
+-                           : static_cast<quint32>(defaultDisplayId().value_or(0));
++    result.displayId = displayId;
+     std::optional<QRect> targetRect = ohos_selector_detail::windowAtPoint(point, m_ohosWindowRects);
+     if (!targetRect) {
+         targetRect = ohos_selector_detail::displayAtPoint(point, m_ohosDisplays);
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp b/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
+index 57424be..384d91e 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
+@@ -50,7 +50,11 @@ void ScreenshotSelectorWorkflow::startRefresh() {
+ 
+     QVector<CapturedDisplayModel> displays;
+     m_context.displaySession.forEachActiveDisplay([&](qsizetype, const CapturedDisplayModel& d) {
+-        displays.push_back(screenshotSelectorDisplayGeometry(d));
++        CapturedDisplayModel model = screenshotSelectorDisplayGeometry(d);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        model.image = d.image;
++#endif
++        displays.push_back(std::move(model));
+     });
+     if (!m_context.selectorService.startRefreshWithDisplays(excludedHwnds(), displays)) {
+         return;
+diff --git a/snow_shot/src/presentation/services/systemtraycontroller.cpp b/snow_shot/src/presentation/services/systemtraycontroller.cpp
+index daa0b78..c274f7c 100644
+--- a/snow_shot/src/presentation/services/systemtraycontroller.cpp
++++ b/snow_shot/src/presentation/services/systemtraycontroller.cpp
+@@ -446,6 +446,19 @@ class SystemTrayController::Impl {
+                                            platform::SystemNotificationCompletion completed) {
+                 native->show(request, std::move(completed));
+             };
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+ #else
+         const QPointer<QSystemTrayIcon> trayGuard(trayIcon);
+         platform::SystemNotificationDelivery delivery =
+@@ -497,6 +510,19 @@ class SystemTrayController::Impl {
+                                  auto* popup = createMenu();
+ #ifdef Q_OS_MACOS
+                                  platform::macos::showSystemTrayMenu(trayIcon, popup);
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+ #else
+                                  popup->popupAt(
+                                      systemTrayMenuPosition(trayIcon->geometry(), QCursor::pos()));
+@@ -1191,6 +1217,19 @@ void SystemTrayController::showRecordingExportMessage(const QString& path) {
+     const QString absolutePath = QFileInfo(path).absoluteFilePath();
+ #ifdef Q_OS_HARMONY
+     const QString message = tr("Choose a destination in Files to save the recording.");
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+ #else
+     const QString message = QDir::toNativeSeparators(absolutePath);
+ #endif
