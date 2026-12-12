@@ -1,0 +1,235 @@
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp b/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
+index 1842583..ceea843 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
+@@ -126,6 +126,13 @@ bool ScreenshotSelectorCoordinator::dispatchRefresh(const QVector<std::uintptr_t
+     m_lastExcludedHwnds = excludedHwnds;
+     m_lastDisplays = displays != nullptr ? screenshotSelectorDisplayGeometry(*displays)
+                                          : QVector<CapturedDisplayModel>{};
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (displays != nullptr) {
++        for (qsizetype i = 0; i < m_lastDisplays.size() && i < displays->size(); ++i) {
++            m_lastDisplays[i].image = displays->at(i).image;
++        }
++    }
++#endif
+     const quint64 requestId = ++m_refreshRequestId;
+     m_refreshInFlight = true;
+     m_ready = false;
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+index 024dfa9..55b7a68 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+@@ -347,9 +347,9 @@ QVector<QRect> detectOhosWindowSubRegions(const QImage& windowImage, const QPoin
+                    cv::INTER_AREA);
+     }
+     cv::Mat edges;
+-    cv::Canny(work, edges, 25.0, 80.0);
+-    cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
+-    cv::dilate(edges, edges, kernel);
++    cv::Canny(work, edges, 10.0, 32.0);
++    cv::Mat closeKernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
++    cv::morphologyEx(edges, edges, cv::MORPH_CLOSE, closeKernel);
+     std::vector<std::vector<cv::Point>> contours;
+     cv::findContours(edges, contours, cv::RETR_TREE, cv::CHAIN_APPROX_SIMPLE);
+     const qint64 maxArea =
+@@ -365,6 +365,23 @@ QVector<QRect> detectOhosWindowSubRegions(const QImage& windowImage, const QPoin
+         regions.push_back(QRect(box.x * scale + origin.x(), box.y * scale + origin.y(), w, h));
+     }
+ 
++    // Coarse pass: group nearby text/buttons into logical web cards/toolbars/sections.
++    cv::Mat groupedEdges;
++    cv::Mat groupKernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(11, 5));
++    cv::dilate(edges, groupedEdges, groupKernel);
++    std::vector<std::vector<cv::Point>> groupedContours;
++    cv::findContours(groupedEdges, groupedContours, cv::RETR_TREE, cv::CHAIN_APPROX_SIMPLE);
++    for (const auto& contour : groupedContours) {
++        const cv::Rect box = cv::boundingRect(contour);
++        const int w = box.width * scale;
++        const int h = box.height * scale;
++        if (w < 24 || h < 20)
++            continue;
++        if (static_cast<qint64>(w) * h > maxArea)
++            continue;
++        regions.push_back(QRect(box.x * scale + origin.x(), box.y * scale + origin.y(), w, h));
++    }
++
+     // 2. Visual region detector for text blocks, avatars, icons without hard borders.
+     QImage bgr = windowImage.format() == QImage::Format_BGR888
+                      ? windowImage
+@@ -569,38 +586,57 @@ bool ScreenshotSelectorServiceClient::startRefresh(quint64 requestId,
+         Qt::QueuedConnection);
+ #ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
+     if (!m_ohosWindowRects.isEmpty() && !m_ohosDisplays.isEmpty()) {
+-        const QRect topWindow = m_ohosWindowRects.first();
+-        for (const CapturedDisplayModel& display : m_ohosDisplays) {
+-            if (display.image.isNull() || !display.physicalRect.intersects(topWindow))
++        struct PrewarmJob {
++            QRect windowRect;
++            QPoint cropOrigin;
++            QImage cropped;
++        };
++        QVector<PrewarmJob> jobs;
++        for (const QRect& winRect : m_ohosWindowRects) {
++            if (winRect.width() < 100 || winRect.height() < 100)
+                 continue;
+-            const QRect localCrop =
+-                topWindow.translated(-display.physicalRect.topLeft())
+-                    .intersected(display.image.rect());
+-            if (localCrop.width() >= 16 && localCrop.height() >= 16) {
+-                QImage cropped = display.image.copy(localCrop);
+-                const QPoint cropOrigin = display.physicalRect.topLeft() + localCrop.topLeft();
+-                const quint64 refreshGen = m_ohosRefreshGeneration;
+-                const QPointer<ScreenshotSelectorServiceClient> self(this);
+-                QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
+-                    [self, topWindow, cropOrigin, cropped = std::move(cropped), refreshGen]() {
+-                        QVector<QRect> regions =
+-                            detectOhosWindowSubRegions(cropped, cropOrigin, topWindow);
+-                        if (!self)
+-                            return;
+-                        QMetaObject::invokeMethod(
+-                            self.data(),
+-                            snow_shot::runtime::trackRuntimeWork(
+-                                [self, topWindow, regions = std::move(regions),
+-                                 refreshGen]() mutable {
+-                                    if (!self || self->m_ohosRefreshGeneration != refreshGen)
+-                                        return;
+-                                    self->m_ohosWindowRegionsCache.push_back(
+-                                        {topWindow, std::move(regions)});
+-                                }),
+-                            Qt::QueuedConnection);
+-                    }));
++            for (const CapturedDisplayModel& display : m_ohosDisplays) {
++                if (display.image.isNull() || !display.physicalRect.intersects(winRect))
++                    continue;
++                const QRect localCrop =
++                    winRect.translated(-display.physicalRect.topLeft())
++                        .intersected(display.image.rect());
++                if (localCrop.width() >= 100 && localCrop.height() >= 100) {
++                    jobs.push_back({winRect, display.physicalRect.topLeft() + localCrop.topLeft(),
++                                    display.image.copy(localCrop)});
++                }
++                break;
+             }
+-            break;
++            if (jobs.size() >= 4)
++                break;
++        }
++        if (!jobs.isEmpty()) {
++            const quint64 refreshGen = m_ohosRefreshGeneration;
++            const QPointer<ScreenshotSelectorServiceClient> self(this);
++            QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++                [self, jobs = std::move(jobs), refreshGen]() mutable {
++                    QVector<std::pair<QRect, QVector<QRect>>> computed;
++                    computed.reserve(jobs.size());
++                    for (const auto& job : jobs) {
++                        computed.push_back(
++                            {job.windowRect,
++                             detectOhosWindowSubRegions(job.cropped, job.cropOrigin,
++                                                         job.windowRect)});
++                    }
++                    if (!self)
++                        return;
++                    QMetaObject::invokeMethod(
++                        self.data(),
++                        snow_shot::runtime::trackRuntimeWork(
++                            [self, computed = std::move(computed), refreshGen]() mutable {
++                                if (!self || self->m_ohosRefreshGeneration != refreshGen)
++                                    return;
++                                for (auto& entry : computed) {
++                                    self->m_ohosWindowRegionsCache.push_back(std::move(entry));
++                                }
++                            }),
++                        Qt::QueuedConnection);
++                }));
+         }
+     }
+ #endif
+@@ -626,38 +662,57 @@ bool ScreenshotSelectorServiceClient::startRefreshWithDisplays(
+         Qt::QueuedConnection);
+ #ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
+     if (!m_ohosWindowRects.isEmpty() && !m_ohosDisplays.isEmpty()) {
+-        const QRect topWindow = m_ohosWindowRects.first();
+-        for (const CapturedDisplayModel& display : m_ohosDisplays) {
+-            if (display.image.isNull() || !display.physicalRect.intersects(topWindow))
++        struct PrewarmJob {
++            QRect windowRect;
++            QPoint cropOrigin;
++            QImage cropped;
++        };
++        QVector<PrewarmJob> jobs;
++        for (const QRect& winRect : m_ohosWindowRects) {
++            if (winRect.width() < 100 || winRect.height() < 100)
+                 continue;
+-            const QRect localCrop =
+-                topWindow.translated(-display.physicalRect.topLeft())
+-                    .intersected(display.image.rect());
+-            if (localCrop.width() >= 16 && localCrop.height() >= 16) {
+-                QImage cropped = display.image.copy(localCrop);
+-                const QPoint cropOrigin = display.physicalRect.topLeft() + localCrop.topLeft();
+-                const quint64 refreshGen = m_ohosRefreshGeneration;
+-                const QPointer<ScreenshotSelectorServiceClient> self(this);
+-                QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
+-                    [self, topWindow, cropOrigin, cropped = std::move(cropped), refreshGen]() {
+-                        QVector<QRect> regions =
+-                            detectOhosWindowSubRegions(cropped, cropOrigin, topWindow);
+-                        if (!self)
+-                            return;
+-                        QMetaObject::invokeMethod(
+-                            self.data(),
+-                            snow_shot::runtime::trackRuntimeWork(
+-                                [self, topWindow, regions = std::move(regions),
+-                                 refreshGen]() mutable {
+-                                    if (!self || self->m_ohosRefreshGeneration != refreshGen)
+-                                        return;
+-                                    self->m_ohosWindowRegionsCache.push_back(
+-                                        {topWindow, std::move(regions)});
+-                                }),
+-                            Qt::QueuedConnection);
+-                    }));
++            for (const CapturedDisplayModel& display : m_ohosDisplays) {
++                if (display.image.isNull() || !display.physicalRect.intersects(winRect))
++                    continue;
++                const QRect localCrop =
++                    winRect.translated(-display.physicalRect.topLeft())
++                        .intersected(display.image.rect());
++                if (localCrop.width() >= 100 && localCrop.height() >= 100) {
++                    jobs.push_back({winRect, display.physicalRect.topLeft() + localCrop.topLeft(),
++                                    display.image.copy(localCrop)});
++                }
++                break;
+             }
+-            break;
++            if (jobs.size() >= 4)
++                break;
++        }
++        if (!jobs.isEmpty()) {
++            const quint64 refreshGen = m_ohosRefreshGeneration;
++            const QPointer<ScreenshotSelectorServiceClient> self(this);
++            QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++                [self, jobs = std::move(jobs), refreshGen]() mutable {
++                    QVector<std::pair<QRect, QVector<QRect>>> computed;
++                    computed.reserve(jobs.size());
++                    for (const auto& job : jobs) {
++                        computed.push_back(
++                            {job.windowRect,
++                             detectOhosWindowSubRegions(job.cropped, job.cropOrigin,
++                                                         job.windowRect)});
++                    }
++                    if (!self)
++                        return;
++                    QMetaObject::invokeMethod(
++                        self.data(),
++                        snow_shot::runtime::trackRuntimeWork(
++                            [self, computed = std::move(computed), refreshGen]() mutable {
++                                if (!self || self->m_ohosRefreshGeneration != refreshGen)
++                                    return;
++                                for (auto& entry : computed) {
++                                    self->m_ohosWindowRegionsCache.push_back(std::move(entry));
++                                }
++                            }),
++                        Qt::QueuedConnection);
++                }));
+         }
+     }
+ #endif
