@@ -1,8 +1,8 @@
 class MagpieDesktop < Formula
   desc "Desktop shell for the Magpie model gateway"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6207.tar.gz"
-  sha256 "63330675a0eaa0cc8d12cb9e0a3ed319cd0808ebaecbcdee08c1f71204ea1821"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6323.tar.gz"
+  sha256 "6deea3aa6103b154d3bb9ca46366667baf2f567a2fe3d632ca0af5a6f5a220b5"
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
