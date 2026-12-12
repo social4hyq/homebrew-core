@@ -387,6 +387,16 @@ MIRROR_TAG=$(bottle_mirror_tag "$TAG") || {
 }
 if github_bottle_mirror "$MIRROR_REPO" "$MIRROR_TAG" "$BOTTLE" "$FILENAME" "$TAG" "$RUN_NUMBER"; then
   echo "github mirror release $MIRROR_TAG done"
+  shopt -s nullglob
+  APP_FILES=(app-out/*.app)
+  shopt -u nullglob
+  for app_file in "${APP_FILES[@]}"; do
+    if gh release upload "$MIRROR_TAG" "$app_file" --clobber -R "$MIRROR_REPO"; then
+      echo "uploaded .app to GitHub release $MIRROR_TAG: $(basename "$app_file")"
+    else
+      echo "::warning::could not upload $(basename "$app_file") to GitHub release $MIRROR_TAG"
+    fi
+  done
 else
   echo "::warning::GitHub mirror $MIRROR_TAG could not publish or verify $FILENAME; AtomGit publish is complete"
   echo "- GitHub mirror $MIRROR_TAG could not publish or verify $FILENAME (AtomGit publish OK)" >> "$GITHUB_STEP_SUMMARY"
