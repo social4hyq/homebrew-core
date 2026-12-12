@@ -1,0 +1,222 @@
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+index 01896d0..024dfa9 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+@@ -58,7 +58,6 @@ hitTestModeForRequestedTarget(ScreenshotSelectorHitTestMode requestedMode) {
+     return screenshotSelectorHitTestMode(snow_shot::SmartSelectionMode::WindowSubElement,
+                                          requestedMode);
+ }
+-
+ } // namespace
+ 
+ ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
+@@ -303,6 +302,7 @@ void ScreenshotSelectorServiceClient::resultCallback(const SnowUiSelectorEvent*
+ 
+ #ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
+ #include "snow_visual_region_detector.h"
++#include <opencv2/imgproc.hpp>
+ #endif
+ 
+ #include <window_manager/oh_display_manager.h>
+@@ -325,6 +325,79 @@ std::optional<qint64> defaultDisplayId() {
+     return static_cast<qint64>(displayId);
+ }
+ 
++QVector<QRect> detectOhosWindowSubRegions(const QImage& windowImage, const QPoint& origin,
++                                            const QRect& windowRect) {
++    QVector<QRect> regions;
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++    if (windowImage.isNull() || windowImage.width() < 16 || windowImage.height() < 16)
++        return regions;
++
++    // 1. OpenCV contour hierarchy for UI containers, cards, buttons, inputs, web blocks.
++    QImage rgb = windowImage.format() == QImage::Format_RGB888
++                     ? windowImage
++                     : windowImage.convertToFormat(QImage::Format_RGB888);
++    cv::Mat src(rgb.height(), rgb.width(), CV_8UC3, rgb.bits(),
++                static_cast<size_t>(rgb.bytesPerLine()));
++    cv::Mat gray;
++    cv::cvtColor(src, gray, cv::COLOR_RGB2GRAY);
++    const int scale = (gray.cols > 1280 || gray.rows > 960) ? 2 : 1;
++    cv::Mat work = gray;
++    if (scale > 1) {
++        cv::resize(gray, work, cv::Size(gray.cols / scale, gray.rows / scale), 0.0, 0.0,
++                   cv::INTER_AREA);
++    }
++    cv::Mat edges;
++    cv::Canny(work, edges, 25.0, 80.0);
++    cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
++    cv::dilate(edges, edges, kernel);
++    std::vector<std::vector<cv::Point>> contours;
++    cv::findContours(edges, contours, cv::RETR_TREE, cv::CHAIN_APPROX_SIMPLE);
++    const qint64 maxArea =
++        (static_cast<qint64>(windowRect.width()) * windowRect.height() * 92) / 100;
++    for (const auto& contour : contours) {
++        const cv::Rect box = cv::boundingRect(contour);
++        const int w = box.width * scale;
++        const int h = box.height * scale;
++        if (w < 16 || h < 16)
++            continue;
++        if (static_cast<qint64>(w) * h > maxArea)
++            continue;
++        regions.push_back(QRect(box.x * scale + origin.x(), box.y * scale + origin.y(), w, h));
++    }
++
++    // 2. Visual region detector for text blocks, avatars, icons without hard borders.
++    QImage bgr = windowImage.format() == QImage::Format_BGR888
++                     ? windowImage
++                     : windowImage.convertToFormat(QImage::Format_BGR888);
++    SnowDetectedRegions* raw = nullptr;
++    const int status = snow_detect_visual_regions(
++        bgr.constBits(), static_cast<size_t>(bgr.sizeInBytes()),
++        static_cast<uint32_t>(bgr.width()), static_cast<uint32_t>(bgr.height()),
++        static_cast<size_t>(bgr.bytesPerLine()), &raw);
++    const std::unique_ptr<SnowDetectedRegions, decltype(&snow_detected_regions_release)>
++        detected(raw, snow_detected_regions_release);
++    if (status == 0 && detected != nullptr) {
++        size_t count = 0;
++        const SnowDetectedRegion* data = snow_detected_regions_data(detected.get(), &count);
++        for (size_t i = 0; i < count; ++i) {
++            const QRect r(static_cast<int>(data[i].x) + origin.x(),
++                          static_cast<int>(data[i].y) + origin.y(),
++                          static_cast<int>(data[i].width),
++                          static_cast<int>(data[i].height));
++            if (!r.isEmpty())
++                regions.push_back(r);
++        }
++    }
++    qInfo() << "SNOW_OHOS_SELECTOR_REGIONS" << windowRect << "contours" << contours.size()
++            << "total" << regions.size();
++#else
++    Q_UNUSED(windowImage);
++    Q_UNUSED(origin);
++    Q_UNUSED(windowRect);
++#endif
++    return regions;
++}
++
+ class WindowLayoutList final {
+   public:
+     explicit WindowLayoutList(qint64 displayId) {
+@@ -494,6 +567,43 @@ bool ScreenshotSelectorServiceClient::startRefresh(quint64 requestId,
+                 client->m_callbacks.refreshFinished(requestId, true);
+         }),
+         Qt::QueuedConnection);
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++    if (!m_ohosWindowRects.isEmpty() && !m_ohosDisplays.isEmpty()) {
++        const QRect topWindow = m_ohosWindowRects.first();
++        for (const CapturedDisplayModel& display : m_ohosDisplays) {
++            if (display.image.isNull() || !display.physicalRect.intersects(topWindow))
++                continue;
++            const QRect localCrop =
++                topWindow.translated(-display.physicalRect.topLeft())
++                    .intersected(display.image.rect());
++            if (localCrop.width() >= 16 && localCrop.height() >= 16) {
++                QImage cropped = display.image.copy(localCrop);
++                const QPoint cropOrigin = display.physicalRect.topLeft() + localCrop.topLeft();
++                const quint64 refreshGen = m_ohosRefreshGeneration;
++                const QPointer<ScreenshotSelectorServiceClient> self(this);
++                QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++                    [self, topWindow, cropOrigin, cropped = std::move(cropped), refreshGen]() {
++                        QVector<QRect> regions =
++                            detectOhosWindowSubRegions(cropped, cropOrigin, topWindow);
++                        if (!self)
++                            return;
++                        QMetaObject::invokeMethod(
++                            self.data(),
++                            snow_shot::runtime::trackRuntimeWork(
++                                [self, topWindow, regions = std::move(regions),
++                                 refreshGen]() mutable {
++                                    if (!self || self->m_ohosRefreshGeneration != refreshGen)
++                                        return;
++                                    self->m_ohosWindowRegionsCache.push_back(
++                                        {topWindow, std::move(regions)});
++                                }),
++                            Qt::QueuedConnection);
++                    }));
++            }
++            break;
++        }
++    }
++#endif
+     return true;
+ }
+ 
+@@ -514,6 +624,43 @@ bool ScreenshotSelectorServiceClient::startRefreshWithDisplays(
+                 client->m_callbacks.refreshFinished(requestId, true);
+         }),
+         Qt::QueuedConnection);
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++    if (!m_ohosWindowRects.isEmpty() && !m_ohosDisplays.isEmpty()) {
++        const QRect topWindow = m_ohosWindowRects.first();
++        for (const CapturedDisplayModel& display : m_ohosDisplays) {
++            if (display.image.isNull() || !display.physicalRect.intersects(topWindow))
++                continue;
++            const QRect localCrop =
++                topWindow.translated(-display.physicalRect.topLeft())
++                    .intersected(display.image.rect());
++            if (localCrop.width() >= 16 && localCrop.height() >= 16) {
++                QImage cropped = display.image.copy(localCrop);
++                const QPoint cropOrigin = display.physicalRect.topLeft() + localCrop.topLeft();
++                const quint64 refreshGen = m_ohosRefreshGeneration;
++                const QPointer<ScreenshotSelectorServiceClient> self(this);
++                QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++                    [self, topWindow, cropOrigin, cropped = std::move(cropped), refreshGen]() {
++                        QVector<QRect> regions =
++                            detectOhosWindowSubRegions(cropped, cropOrigin, topWindow);
++                        if (!self)
++                            return;
++                        QMetaObject::invokeMethod(
++                            self.data(),
++                            snow_shot::runtime::trackRuntimeWork(
++                                [self, topWindow, regions = std::move(regions),
++                                 refreshGen]() mutable {
++                                    if (!self || self->m_ohosRefreshGeneration != refreshGen)
++                                        return;
++                                    self->m_ohosWindowRegionsCache.push_back(
++                                        {topWindow, std::move(regions)});
++                                }),
++                            Qt::QueuedConnection);
++                    }));
++            }
++            break;
++        }
++    }
++#endif
+     return true;
+ }
+ 
+@@ -602,31 +749,8 @@ bool ScreenshotSelectorServiceClient::startRefinement(const ScreenshotSelectorRe
+     QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
+         [self, initial, windowRect, cropOrigin, cropped = std::move(cropped), refreshGen,
+          refineGen]() mutable {
+-            QImage bgr = cropped.format() == QImage::Format_BGR888
+-                             ? std::move(cropped)
+-                             : cropped.convertToFormat(QImage::Format_BGR888);
+-            SnowDetectedRegions* raw = nullptr;
+-            const int status = snow_detect_visual_regions(
+-                bgr.constBits(), static_cast<size_t>(bgr.sizeInBytes()),
+-                static_cast<uint32_t>(bgr.width()), static_cast<uint32_t>(bgr.height()),
+-                static_cast<size_t>(bgr.bytesPerLine()), &raw);
+-            const std::unique_ptr<SnowDetectedRegions, decltype(&snow_detected_regions_release)>
+-                detected(raw, snow_detected_regions_release);
+-
+-            QVector<QRect> regions;
+-            if (status == 0 && detected != nullptr) {
+-                size_t count = 0;
+-                const SnowDetectedRegion* data = snow_detected_regions_data(detected.get(), &count);
+-                regions.reserve(static_cast<qsizetype>(count));
+-                for (size_t i = 0; i < count; ++i) {
+-                    const QRect r(static_cast<int>(data[i].x) + cropOrigin.x(),
+-                                  static_cast<int>(data[i].y) + cropOrigin.y(),
+-                                  static_cast<int>(data[i].width),
+-                                  static_cast<int>(data[i].height));
+-                    if (!r.isEmpty())
+-                        regions.push_back(r);
+-                }
+-            }
++            QVector<QRect> regions =
++                detectOhosWindowSubRegions(cropped, cropOrigin, windowRect);
+ 
+             if (!self)
+                 return;
