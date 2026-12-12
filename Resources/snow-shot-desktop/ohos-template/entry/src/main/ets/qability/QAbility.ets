@@ -133,6 +133,10 @@ export default class QAbility extends UIAbility {
     groups.forEach((group: Array<NativeTrayMenuItem>) => {
       const items: Array<statusBarManager.StatusBarMenuItem> = [];
       group.forEach((entry: NativeTrayMenuItem) => {
+        // The status bar always appends its own working Exit item.
+        if (entry.menuCode === 'tray.exit') {
+          return;
+        }
         this.trayMenuMeta.set(entry.menuCode, entry);
         items.push({
           title: entry.title,
@@ -216,13 +220,6 @@ export default class QAbility extends UIAbility {
       return;
     }
     this.snowShotNative.activateTrayMenu(menuCode);
-    if (menuCode === 'tray.exit') {
-      setTimeout(() => {
-        this.context.terminateSelf().catch((error: BusinessError) => {
-          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_EXIT_FAILED %{public}s', JSON.stringify(error));
-        });
-      }, 150);
-    }
   }
 
   private notificationPermissionRequested: boolean = false;
