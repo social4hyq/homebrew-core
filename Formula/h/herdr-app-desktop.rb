@@ -21,11 +21,11 @@ class HerdrAppDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "rust" => :build
+  depends_on "social4hyq/core/herdr-core" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
-  depends_on "social4hyq/core/herdr-core" => :build
 
   patch_root = Pathname(__dir__).parent.parent
 
