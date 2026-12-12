@@ -12,8 +12,9 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "59ed11dd084fc9611a7e70a6731f08220090331153b1dc395ecbb7bc4d8caa23"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r13"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8e18440533582828a2827bee5581bf30346cd247ea309e171171e1c826923258"
   end
 
   depends_on "node" => :build
@@ -78,8 +79,9 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    icon_files = %w[background.png foreground.png startIcon.png]
     %w[AppScope/resources/base/media entry/src/main/resources/base/media].each do |media_dir|
-      %w[background.png foreground.png startIcon.png].each do |icon|
+      icon_files.each do |icon|
         cp tap_root/"Resources/brewui-desktop/icons/#{icon}", buildpath/media_dir/icon
       end
     end
