@@ -9,6 +9,11 @@ class OhosBubblewrap < Formula
     skip "Compatibility shim, version tracks the emulated bubblewrap release"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-bubblewrap-v0.11.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "276b4ced9e415f888c4eaf373eb1cc2f98a48ca699b371cde4b5b733a1dcf8c6"
+  end
+
   conflicts_with "bubblewrap", because: "both install a `bwrap` executable"
 
   # The HarmonyOS seccomp filter kills unshare/clone(CLONE_NEW*) with SIGSYS,
