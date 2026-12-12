@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.9903.1"
   sha256 "7bf6ae490c122f41d1ee5a7af7d4c035e87c44eebe346baab8e19bc2153194c0"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -120,8 +121,9 @@ class ClaudeCodeDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.cc"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
+    # monotonic above it while fitting under INT32_MAX for hundreds of majors.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -397,8 +399,9 @@ class ClaudeCodeDesktop < Formula
     assert_equal "com.social4hyq.hybrora.cc", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
+    # monotonic above it while fitting under INT32_MAX for hundreds of majors.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch
     assert_equal version_code, module_json.dig("app", "versionCode")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
