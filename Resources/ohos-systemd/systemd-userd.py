@@ -359,9 +359,7 @@ async def serve():
     paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
     paths["state_dir"].mkdir(parents=True, exist_ok=True)
     paths["log_dir"].mkdir(parents=True, exist_ok=True)
-    sock_path = paths["sock_path"]
-    if sock_path.exists():
-        sock_path.unlink()
+    sock_addr = paths["sock_addr"]
     paths["daemon_pid"].write_text(f"{os.getpid()}\n", encoding="utf-8")
 
     sup = Supervisor()
@@ -391,7 +389,7 @@ async def serve():
             except Exception:
                 pass
 
-    server = await asyncio.start_unix_server(client_cb, path=str(sock_path))
+    server = await asyncio.start_unix_server(client_cb, path=sock_addr)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop_event.set)
@@ -402,12 +400,11 @@ async def serve():
         server.close()
         await server.wait_closed()
         await sup.stop_all()
-        for p in (sock_path, paths["daemon_pid"]):
-            try:
-                if p.exists():
-                    p.unlink()
-            except OSError:
-                pass
+        try:
+            if paths["daemon_pid"].exists():
+                paths["daemon_pid"].unlink()
+        except OSError:
+            pass
 
 
 def main():

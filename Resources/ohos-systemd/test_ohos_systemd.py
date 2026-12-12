@@ -37,8 +37,8 @@ class OhosSystemdTest(unittest.TestCase):
             capture_output=True,
         ) if (HERE / "systemd_common_shutdown_helper.py").exists() else None
         # Shut down daemon cleanly if socket exists
-        sock = self.home / ".run" / "ohos-systemd" / "control.sock"
-        if sock.exists():
+        pid_file = self.home / ".run" / "ohos-systemd" / "systemd-userd.pid"
+        if pid_file.exists():
             subprocess.run(
                 [
                     sys.executable, "-c",
