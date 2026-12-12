@@ -44,8 +44,8 @@ interface SnowShotNativeModule {
   getTrayState(): NativeTrayState;
   getTrayMenu(): Array<Array<NativeTrayMenuItem>>;
   getTrayIconPng(): ArrayBuffer | undefined;
-  activateTrayClick(clickType: string): void;
-  activateTrayMenu(menuCode: string): void;
+  activateTrayClick(clickType: string, capture?: boolean): void;
+  activateTrayMenu(menuCode: string, capture?: boolean): void;
   takePendingNotifications(): Array<NativeTrayNotification>;
   restoreMainWindow(): void;
   quitFromTray(): void;
@@ -165,22 +165,34 @@ export default class QAbility extends UIAbility {
     return result;
   }
 
+  private trayCapturePending: boolean = false;
+
+  private dispatchTrayCapture(activate: () => void, fromMenu: boolean): void {
+    if (this.trayCapturePending) {
+      return;
+    }
+    this.trayCapturePending = true;
+    this.snowShotNative?.hideMainWindowForHotkey();
+    // Wait for the system menu to dismiss before requesting foreground.
+    // The native action waits for the app window to disappear after foregrounding.
+    setTimeout(() => {
+      this.context.showAbility().then(() => {
+        activate();
+      }).catch((error: BusinessError) => {
+        hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_CAPTURE_FAILED %{public}s',
+          JSON.stringify(error));
+      }).finally(() => {
+        this.trayCapturePending = false;
+      });
+    }, fromMenu ? 160 : 50);
+  }
+
   private dispatchTrayClick(clickType: string, action: string): void {
     if (action === 'none' || this.snowShotNative === null) {
       return;
     }
     if (QAbility.isTrayCaptureAction(action)) {
-      this.snowShotNative.hideMainWindowForHotkey();
-      setTimeout(() => {
-        this.context.showAbility().then(() => {
-          this.snowShotNative?.activateTrayClick(clickType);
-          setTimeout(() => {
-            this.snowShotNative?.hideMainWindowForHotkey();
-          }, 300);
-        }).catch((error: BusinessError) => {
-          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_CAPTURE_FAILED %{public}s', JSON.stringify(error));
-        });
-      }, 50);
+      this.dispatchTrayCapture(() => this.snowShotNative?.activateTrayClick(clickType, true), false);
       return;
     }
     this.context.showAbility().then(() => {
@@ -198,17 +210,7 @@ export default class QAbility extends UIAbility {
     const isCapture: boolean = meta?.isCapture ?? false;
     const needsForeground: boolean = meta?.needsForeground ?? (menuCode === 'show');
     if (isCapture) {
-      this.snowShotNative.hideMainWindowForHotkey();
-      setTimeout(() => {
-        this.context.showAbility().then(() => {
-          this.snowShotNative?.activateTrayMenu(menuCode);
-          setTimeout(() => {
-            this.snowShotNative?.hideMainWindowForHotkey();
-          }, 300);
-        }).catch((error: BusinessError) => {
-          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_MENU_CAPTURE_FAILED %{public}s', JSON.stringify(error));
-        });
-      }, 50);
+      this.dispatchTrayCapture(() => this.snowShotNative?.activateTrayMenu(menuCode, true), true);
       return;
     }
     if (needsForeground) {
@@ -881,7 +883,8 @@ export default class QAbility extends UIAbility {
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     qpa.handleAbilityOnNewWant(this, want, launchParam);
     const owner = QAbility.shortcutBridgeOwner;
-    if (owner == null || (!owner.hotkeyForegroundRequestPending && owner.pendingHotkeyActivations.size === 0)) {
+    if (owner == null || (!owner.trayCapturePending && !owner.hotkeyForegroundRequestPending &&
+      owner.pendingHotkeyActivations.size === 0)) {
       this.snowShotNative?.restoreMainWindow();
     }
   }
