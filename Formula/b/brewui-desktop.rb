@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -12,9 +12,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r9"
-    rebuild 3
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d3ddec9c59693b300b72984db7caed208ff08eb257effb6de336bfda269fd16f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0f65e63a047f4c28007e6dc3a4394ac0b85a161f8aa9579c8ba59bd17904c373"
   end
 
   depends_on "node" => :build

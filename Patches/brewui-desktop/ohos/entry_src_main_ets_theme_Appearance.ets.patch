@@ -1,4 +1,4 @@
-OHOS: use BrewUI settings keys
+diff --git a/entry/src/main/ets/theme/Appearance.ets b/entry/src/main/ets/theme/Appearance.ets
 --- a/entry/src/main/ets/theme/Appearance.ets
 +++ b/entry/src/main/ets/theme/Appearance.ets
 @@ -4,7 +4,7 @@

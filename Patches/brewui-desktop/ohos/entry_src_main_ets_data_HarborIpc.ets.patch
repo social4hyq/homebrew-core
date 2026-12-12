@@ -1,5 +1,5 @@
-OHOS: drop the Harbor IPC client
-
+diff --git a/entry/src/main/ets/data/HarborIpc.ets b/entry/src/main/ets/data/HarborIpc.ets
+deleted file mode 100644
 --- a/entry/src/main/ets/data/HarborIpc.ets
 +++ /dev/null
 @@ -1,111 +0,0 @@

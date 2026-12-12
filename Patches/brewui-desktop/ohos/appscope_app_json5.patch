@@ -1,5 +1,4 @@
-OHOS: rename the bundle to com.social4hyq.brewui
-
+diff --git a/AppScope/app.json5 b/AppScope/app.json5
 --- a/AppScope/app.json5
 +++ b/AppScope/app.json5
 @@ -1,6 +1,6 @@

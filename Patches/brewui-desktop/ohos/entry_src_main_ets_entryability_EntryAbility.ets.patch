@@ -1,4 +1,4 @@
-OHOS: rely on the terminal-owned brewui-host service
+diff --git a/entry/src/main/ets/entryability/EntryAbility.ets b/entry/src/main/ets/entryability/EntryAbility.ets
 --- a/entry/src/main/ets/entryability/EntryAbility.ets
 +++ b/entry/src/main/ets/entryability/EntryAbility.ets
 @@ -1,7 +1,6 @@

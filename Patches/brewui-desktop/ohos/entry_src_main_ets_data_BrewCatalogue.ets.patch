@@ -1,0 +1,22 @@
+diff --git a/entry/src/main/ets/data/BrewCatalogue.ets b/entry/src/main/ets/data/BrewCatalogue.ets
+--- a/entry/src/main/ets/data/BrewCatalogue.ets
++++ b/entry/src/main/ets/data/BrewCatalogue.ets
+@@ -115,7 +115,8 @@
+ export function searchCatalogue(packages: CataloguePackage[], input: string): CataloguePackage[] {
+   const query = input.trim().toLowerCase();
+   return packages.filter((pkg: CataloguePackage) => !query || pkg.fullName.toLowerCase().includes(query) ||
+-    pkg.displayName.toLowerCase().includes(query) || pkg.aliases.some((name: string) => name.toLowerCase().includes(query)))
++    pkg.displayName.toLowerCase().includes(query) || pkg.desc.toLowerCase().includes(query) ||
++    pkg.aliases.some((name: string) => name.toLowerCase().includes(query)))
+     .sort((left: CataloguePackage, right: CataloguePackage) => {
+       const a = left.name.toLowerCase();
+       const b = right.name.toLowerCase();
+@@ -122,5 +123,8 @@
+       if ((a === query) !== (b === query)) return a === query ? -1 : 1;
+       if (a.startsWith(query) !== b.startsWith(query)) return a.startsWith(query) ? -1 : 1;
++      const aInName = a.includes(query);
++      const bInName = b.includes(query);
++      if (aInName !== bInName) return aInName ? -1 : 1;
+       return a.localeCompare(b);
+     });
+ }
