@@ -135,17 +135,17 @@
   <header>
     <div class="title-row">
       <h1>Hybrora AGY</h1>
-      <span class="app-tag">安装引导</span>
+      <span id="app-tag" class="app-tag">安装引导</span>
     </div>
-    <p class="note">独立第三方兼容工具，不是 Antigravity 官方产品，未获得 Google 赞助或背书。</p>
+    <p id="disclaimer" class="note">独立第三方兼容工具，不是 Antigravity 官方产品，未获得 Google 赞助或背书。</p>
   </header>
 
   <section class="card">
     <div class="card-head">
-      <h2>导入桌面组件（Linux ARM64）</h2>
+      <h2 id="step-title">导入桌面组件（Linux ARM64）</h2>
       <span id="desktop-badge" class="badge" data-state="pending">待导入</span>
     </div>
-    <p>请从官方下载 Linux ARM64 安装包 <strong id="version"></strong>（<code>Antigravity.tar.gz</code>），下载完成后点击“选择安装包”在本地校验并适配。本工具不二次分发商业二进制。</p>
+    <p id="step-desc">点击“官方下载”将直接保存带版本号的安装包 <strong id="version"></strong>（<code>Antigravity-<span id="version-file"></span>-linux-arm64.tar.gz</code>），下载完成后点击“选择安装包”在本地校验并适配。本工具不二次分发商业二进制。</p>
     <div class="btn-row">
       <button id="choose" class="btn-primary">选择安装包</button>
       <button id="download" class="btn-secondary">官方下载</button>
@@ -162,17 +162,10 @@
 
   <section id="ready-banner" class="ready-banner" hidden>
     <div>
-      <h2>全部导入完成，请重启应用</h2>
-      <p>桌面组件已准备就绪，点击右侧按钮重新打开 Hybrora AGY。</p>
+      <h2 id="ready-title">全部导入完成，请重启应用</h2>
+      <p id="ready-desc">桌面组件已准备就绪，点击右侧按钮重新打开 Antigravity。</p>
     </div>
     <button id="restart" class="btn-success" hidden>重启应用</button>
-  </section>
-
-  <section class="card card-muted">
-    <div class="card-head">
-      <h2>从旧版迁移</h2>
-    </div>
-    <p>新版使用独立应用身份，不会自动读取、覆盖或删除旧版数据。请先确认需要保留的内容，再完成导入；确认新版可用后，由你自行卸载旧版。</p>
   </section>
 </main>
 <script src="import-renderer.js"></script>
