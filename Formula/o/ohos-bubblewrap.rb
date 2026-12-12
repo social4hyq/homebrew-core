@@ -4,15 +4,15 @@ class OhosBubblewrap < Formula
   url "https://github.com/containers/bubblewrap/releases/download/v0.11.0/bubblewrap-0.11.0.tar.xz"
   sha256 "988fd6b232dafa04b8b8198723efeaccdb3c6aa9c1c7936219d5791a8b7a8646"
   license "LGPL-2.0-or-later"
-  revision 1
+  revision 2
 
   livecheck do
     skip "Compatibility shim, version tracks the emulated bubblewrap release"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-bubblewrap-v0.11.0-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "47e21783acf45499b630e7f4d0f26753f0ef3febf29207066ea8bfb96ea78508"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-bubblewrap-v0.11.0-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "195f35d73190f77f2a248633879c33c79a9e0b30f868a2b494d5efc18ad9ac42"
   end
 
   depends_on "ohos-sdk" => :build
@@ -48,7 +48,7 @@ class OhosBubblewrap < Formula
            staged/"src/bwrap.c"
     bin.install staged/"bwrap"
 
-    system clang, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra",
+    system clang, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-pthread",
            "-o", staged/"libohos_bwrap_fs.so",
            staged/"src/bwrap_fs.c",
            "-ldl"
@@ -92,5 +92,13 @@ class OhosBubblewrap < Formula
     ).strip
     assert_equal "1", ro_rc
     refute_path_exists ro_dir/"fail"
+
+    ln_s ro_dir/"keep", rw_dir/"ro_link"
+    sym_rc = shell_output(
+      "#{bin}/bwrap --ro-bind / / --dev /dev --ro-bind #{ro_dir} #{ro_dir} --bind #{rw_dir} #{rw_dir} -- " \
+      "sh -c 'echo pwn > #{rw_dir}/ro_link 2>/dev/null'; echo $?"
+    ).strip
+    assert_equal "1", sym_rc
+    assert_equal "ok", (ro_dir/"keep").read
   end
 end

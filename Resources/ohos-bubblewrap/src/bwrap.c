@@ -140,6 +140,46 @@ static void add_mount(const char *dest, const char *src, int ro) {
     g_mount_count++;
 }
 
+static int map_dest_rw(const char *dest, char *out, size_t out_sz) {
+    char *norm = normalize_abs(dest);
+    int best = -1;
+    size_t best_len = 0;
+    for (int i = 0; i < g_mount_count; i++) {
+        size_t dl = strlen(g_mounts[i].dest);
+        if ((dl == 1 && g_mounts[i].dest[0] == '/') ||
+            (strncmp(norm, g_mounts[i].dest, dl) == 0 && (norm[dl] == '\0' || norm[dl] == '/'))) {
+            if (dl >= best_len) {
+                best_len = dl;
+                best = i;
+            }
+        }
+    }
+    if (best < 0 || g_mounts[best].ro) {
+        free(norm);
+        return -1;
+    }
+    const char *suf = (strlen(g_mounts[best].dest) == 1 && g_mounts[best].dest[0] == '/')
+                          ? norm
+                          : norm + strlen(g_mounts[best].dest);
+    snprintf(out, out_sz, "%s%s",
+             (strcmp(g_mounts[best].src, "/") == 0 && *suf) ? "" : g_mounts[best].src, suf);
+    free(norm);
+    return 0;
+}
+
+static void mkdir_p(const char *path, mode_t mode) {
+    char tmp[PATH_MAX];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, mode);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, mode);
+}
+
 static const char *ensure_tmpdir(void) {
     if (g_tmpdir_created) return g_tmpdir;
     const char *base = getenv("TMPDIR");
@@ -386,7 +426,12 @@ static int parse_args_array(int argc, char **argv, int *cmd_idx) {
             i += 2;
         } else if (strcmp(a, "--dir") == 0) {
             if (i + 1 >= argc) die("--dir takes one argument");
-            note(a);
+            char mapped[PATH_MAX];
+            if (map_dest_rw(argv[i + 1], mapped, sizeof(mapped)) == 0) {
+                mkdir_p(mapped, 0755);
+            } else {
+                note(a);
+            }
             i += 2;
         } else if (strcmp(a, "--file") == 0 || strcmp(a, "--bind-data") == 0) {
             if (i + 2 >= argc) die("data mount takes two arguments");
@@ -402,9 +447,31 @@ static int parse_args_array(int argc, char **argv, int *cmd_idx) {
             add_mount(argv[i + 2], p, 1);
             free(p);
             i += 3;
-        } else if (strcmp(a, "--symlink") == 0 || strcmp(a, "--chmod") == 0) {
-            if (i + 2 >= argc) die("option takes two arguments");
-            note(a);
+        } else if (strcmp(a, "--symlink") == 0) {
+            if (i + 2 >= argc) die("--symlink takes two arguments");
+            char mapped[PATH_MAX];
+            if (map_dest_rw(argv[i + 2], mapped, sizeof(mapped)) == 0) {
+                char dup[PATH_MAX];
+                snprintf(dup, sizeof(dup), "%s", mapped);
+                char *slash = strrchr(dup, '/');
+                if (slash && slash != dup) {
+                    *slash = '\0';
+                    mkdir_p(dup, 0755);
+                }
+                symlink(argv[i + 1], mapped);
+            } else {
+                note(a);
+            }
+            i += 3;
+        } else if (strcmp(a, "--chmod") == 0) {
+            if (i + 2 >= argc) die("--chmod takes two arguments");
+            char mapped[PATH_MAX];
+            if (map_dest_rw(argv[i + 2], mapped, sizeof(mapped)) == 0) {
+                long mode = strtol(argv[i + 1], NULL, 8);
+                chmod(mapped, (mode_t)mode);
+            } else {
+                note(a);
+            }
             i += 3;
         } else if (strcmp(a, "--overlay") == 0) {
             if (i + 3 >= argc) die("--overlay takes three arguments");
