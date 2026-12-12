@@ -2,7 +2,7 @@
 // loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
-const { app, BrowserWindow, dialog, ipcMain, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const crypto = require('crypto');
@@ -132,6 +132,12 @@ async function startServer() {
   });
 }
 
+function hideWindowMenu(win) {
+  try { Menu.setApplicationMenu(null); } catch (_) { /* ignore */ }
+  try { win.setMenuBarVisibility(false); } catch (_) { /* ignore */ }
+  try { win.removeMenu(); } catch (_) { /* ignore */ }
+}
+
 function openWindow(port) {
   session.defaultSession.setCertificateVerifyProc((request, callback) => {
     let host = '';
@@ -140,12 +146,14 @@ function openWindow(port) {
   });
   const officialIcon = engine.replace(/\.bin$/, '.icon.png');
   const win = new BrowserWindow({
-    title: 'Hybrora AGY',
+    title: 'Antigravity',
     width: 1440,
     height: 900,
+    autoHideMenuBar: true,
     ...(fs.existsSync(officialIcon) ? { icon: officialIcon } : {}),
     webPreferences: { nodeIntegration: false, contextIsolation: true, webviewTag: true },
   });
+  hideWindowMenu(win);
   if (fs.existsSync(officialIcon) && typeof win.setIcon === 'function') {
     const applyIcon = () => {
       if (!win.isDestroyed()) {
@@ -158,9 +166,11 @@ function openWindow(port) {
       setTimeout(applyIcon, 200).unref();
     });
   }
-  win.on('page-title-updated', (event) => {
-    event.preventDefault();
-    win.setTitle('Hybrora AGY');
+  win.on('page-title-updated', (event, nextTitle) => {
+    if (!nextTitle || nextTitle.includes('.local/share') || nextTitle.includes('antigravity-desktop/profile') || nextTitle === '127.0.0.1') {
+      event.preventDefault();
+      win.setTitle('Antigravity');
+    }
   });
   win.on('close', quit.guard);
   win.loadURL(`https://127.0.0.1:${port}/`);
@@ -180,6 +190,7 @@ function openImporterWindow() {
     title: 'Hybrora AGY',
     width: 660,
     height: 460,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'import-preload.cjs'),
       nodeIntegration: false,
@@ -187,6 +198,7 @@ function openImporterWindow() {
       contextIsolation: true,
     },
   });
+  hideWindowMenu(win);
   let importing = false;
   function handle(channel, action) {
     ipcMain.handle(channel, async (event) => {
@@ -203,7 +215,51 @@ function openImporterWindow() {
     if (!win.webContents.isDestroyed()) win.webContents.send('vendor-progress', { pct, stage });
   }
   handle('vendor-status', () => ({ version: pin.version }));
-  handle('vendor-download', () => shell.openExternal(pin.url));
+  handle('vendor-download', async () => {
+    if (importing) return;
+    const downloadDir = fs.existsSync(path.join(hostHome, 'Download')) ? path.join(hostHome, 'Download') : hostHome;
+    const defaultName = `Antigravity-${pin.version}-linux-arm64.tar.gz`;
+    const save = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(downloadDir, defaultName),
+      filters: [{ name: 'Antigravity Archive', extensions: ['gz', 'tgz'] }],
+    });
+    if (save.canceled || !save.filePath) return { canceled: true };
+    importing = true;
+    try {
+      sendProgress(0, '正在下载官方安装包...');
+      const res = await fetch(pin.url);
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const total = Number(res.headers.get('content-length')) || 0;
+      let received = 0;
+      const tmp = `${save.filePath}.part`;
+      const out = fs.createWriteStream(tmp, { mode: 0o644 });
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          received += value.byteLength;
+          if (!out.write(value)) {
+            await new Promise((resolve) => out.once('drain', resolve));
+          }
+          if (total > 0) sendProgress(Math.min(99, Math.round((received / total) * 100)), '正在下载官方安装包...');
+        }
+        await new Promise((resolve, reject) => {
+          out.on('error', reject);
+          out.end(resolve);
+        });
+        fs.renameSync(tmp, save.filePath);
+      } catch (err) {
+        try { out.destroy(); } catch {}
+        try { fs.rmSync(tmp, { force: true }); } catch {}
+        throw err;
+      }
+      sendProgress(100, '下载完成');
+      return { savedPath: save.filePath };
+    } finally {
+      importing = false;
+    }
+  });
   handle('vendor-restart', () => {
     if (importing) return;
     app.relaunch();
