@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Shared unit discovery, .service INI parser, and IPC client for ohos-systemd."""
 
+import hashlib
 import json
 import os
 import shlex
@@ -33,6 +34,7 @@ def get_paths():
     user_units = config_home / "systemd" / "user"
     state_dir = state_home / "ohos-systemd"
     runtime_dir = runtime_base / "ohos-systemd"
+    sock_tag = hashlib.sha256(str(state_dir).encode("utf-8")).hexdigest()[:16]
 
     return {
         "home": home,
@@ -45,7 +47,7 @@ def get_paths():
         "state_dir": state_dir,
         "log_dir": state_dir / "log",
         "runtime_dir": runtime_dir,
-        "sock_path": runtime_dir / "control.sock",
+        "sock_addr": f"\0ohos-systemd-{sock_tag}",
         "daemon_pid": runtime_dir / "systemd-userd.pid",
         "daemon_log": state_dir / "systemd-userd.log",
     }
@@ -260,10 +262,10 @@ def resolve_log_path(unit, paths=None):
     return paths["log_dir"] / f"{unit['name']}.log"
 
 
-def _send_once(sock_path, payload):
+def _send_once(sock_addr, payload):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(15.0)
-        s.connect(str(sock_path))
+        s.connect(sock_addr)
         s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         chunks = []
         while True:
@@ -281,15 +283,11 @@ def _send_once(sock_path, payload):
 
 def ensure_daemon(paths=None):
     paths = paths or get_paths()
-    sock_path = paths["sock_path"]
-    if sock_path.exists():
-        try:
-            return _send_once(sock_path, {"cmd": "ping"})
-        except OSError:
-            try:
-                sock_path.unlink()
-            except OSError:
-                pass
+    sock_addr = paths["sock_addr"]
+    try:
+        return _send_once(sock_addr, {"cmd": "ping"})
+    except OSError:
+        pass
 
     daemon_script = Path(__file__).resolve().parent / "systemd-userd.py"
     paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
@@ -309,11 +307,10 @@ def ensure_daemon(paths=None):
 
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
-        if sock_path.exists():
-            try:
-                return _send_once(sock_path, {"cmd": "ping"})
-            except OSError:
-                pass
+        try:
+            return _send_once(sock_addr, {"cmd": "ping"})
+        except OSError:
+            pass
         time.sleep(0.05)
     raise RuntimeError(f"systemd-userd failed to start (log: {paths['daemon_log']})")
 
@@ -321,4 +318,4 @@ def ensure_daemon(paths=None):
 def rpc(cmd, **params):
     paths = get_paths()
     ensure_daemon(paths)
-    return _send_once(paths["sock_path"], {"cmd": cmd, **params})
+    return _send_once(paths["sock_addr"], {"cmd": cmd, **params})

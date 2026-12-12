@@ -5,14 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
+  revision 1
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "86730d0f3e1177b1da1e2e07bee4e5b6192801cf145d0bb015fa545bbe4d64cb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "71f6fbe10d02004b7508bc53afd076323f1e05dc68638be30cebd4c16df5dbe4"
   end
 
   depends_on "python@3.15"
@@ -99,8 +100,8 @@ class OhosSystemd < Formula
       system bin/"systemctl", "--user", "stop", "hello"
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active hello", 3).strip
     ensure
-      sock = testpath/".run/ohos-systemd/control.sock"
-      if sock.exist?
+      pid_file = testpath/".run/ohos-systemd/systemd-userd.pid"
+      if pid_file.exist?
         system formula_opt_bin("python@3.15")/"python3", "-c",
                "import sys; sys.path.insert(0, sys.argv[1]); " \
                "from systemd_common import rpc; rpc('shutdown')",
