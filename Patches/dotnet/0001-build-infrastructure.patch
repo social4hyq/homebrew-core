@@ -1,0 +1,47 @@
+OHOS: OpenHarmony build infrastructure adaptations
+
+diff --git a/repo-projects/fsharp.proj b/repo-projects/fsharp.proj
+index 21b401017..07dd1652e 100644
+--- a/repo-projects/fsharp.proj
++++ b/repo-projects/fsharp.proj
+@@ -17,6 +17,7 @@
+     <BuildActions Condition="'$(BuildOS)' == 'windows' and '$(ForceDotNetMSBuildEngine)' != 'false'">$(BuildActions) $(FlagParameterPrefix)noVisualStudio</BuildActions>
+ 
+     <BuildArgs>$(BuildArgs) /p:GenerateResourceUsePreserializedResources=true</BuildArgs>
++    <BuildArgs Condition="'$(TargetOS)' == 'openharmony'">$(BuildArgs) /p:EnablePublishReadyToRun=false</BuildArgs>
+     <BuildArgs Condition="'$(DotNetBuildSourceOnly)' == 'true'">$(BuildArgs) $(FlagParameterPrefix)tfm $(NetCurrent)</BuildArgs>
+   </PropertyGroup>
+ 
+diff --git a/repo-projects/runtime.proj b/repo-projects/runtime.proj
+index f262336f2..7b6cc9204 100644
+--- a/repo-projects/runtime.proj
++++ b/repo-projects/runtime.proj
+@@ -36,6 +36,7 @@
+     <BuildArgs Condition="'$(CppCompilerAndLinker)' != ''">$(BuildArgs) /p:CppCompilerAndLinker=$(CppCompilerAndLinker)</BuildArgs>
+ 
+     <!-- Handle system libraries -->
++    <BuildArgs Condition="'$(TargetOS)' == 'openharmony' and '$(DotNetOhosSystemRoot)' != ''">$(BuildArgs) --cmakeargs -DCMAKE_FIND_ROOT_PATH=$(DotNetOhosSystemRoot) --cmakeargs -DCMAKE_EXECUTABLE_FORMAT=ELF</BuildArgs>
+     <BuildArgs Condition="$(UseSystemLibs.Contains('+brotli')) or $(UseSystemLibs.Contains('+all'))">$(BuildArgs) --cmakeargs -DCLR_CMAKE_USE_SYSTEM_BROTLI=true</BuildArgs>
+     <BuildArgs Condition="$(UseSystemLibs.Contains('+libunwind')) or $(UseSystemLibs.Contains('+all'))">$(BuildArgs) --cmakeargs -DCLR_CMAKE_USE_SYSTEM_LIBUNWIND=true</BuildArgs>
+     <!-- TODO: llvm-libunwind -->
+diff --git a/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs b/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs
+index 0f82a6a21..50dad644c 100644
+--- a/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs
++++ b/src/nuget-client/src/NuGet.Core/NuGet.Packaging/Signing/TrustStore/X509TrustStore.cs
+@@ -7,6 +7,7 @@
+ 
+ #if NET5_0_OR_GREATER
+ using System.Globalization;
++using System.Runtime.InteropServices;
+ #endif
+ 
+ namespace NuGet.Packaging.Signing
+@@ -137,7 +138,7 @@ internal static IX509ChainFactory CreateX509ChainFactoryForDotNetSdk(
+                 return new NoCertificateBundleX509ChainFactory();
+             }
+ 
+-            if (RuntimeEnvironmentHelper.IsMacOSX)
++            if (RuntimeEnvironmentHelper.IsMacOSX || RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENHARMONY")))
+             {
+                 if (FallbackCertificateBundleX509ChainFactory.TryCreate(
+                     storePurpose,

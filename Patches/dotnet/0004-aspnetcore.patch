@@ -1,3 +1,7 @@
+OHOS: OpenHarmony ASP.NET Core source-build adaptations
+
+diff --git a/src/aspnetcore/Directory.Build.props b/src/aspnetcore/Directory.Build.props
+index 7831f2628..f046cc8a5 100644
 --- a/src/aspnetcore/Directory.Build.props
 +++ b/src/aspnetcore/Directory.Build.props
 @@ -2,6 +2,7 @@
@@ -8,6 +12,8 @@
    </PropertyGroup>
  
    <PropertyGroup>
+diff --git a/src/aspnetcore/src/Tools/Directory.Build.props b/src/aspnetcore/src/Tools/Directory.Build.props
+index 1927ecb71..f4d8a7918 100644
 --- a/src/aspnetcore/src/Tools/Directory.Build.props
 +++ b/src/aspnetcore/src/Tools/Directory.Build.props
 @@ -5,6 +5,15 @@
