@@ -1,12 +1,11 @@
 class DeepseekHarnessDesktop < Formula
   desc "Desktop shell for the DeepSeek Harness agent (Electron window on local dsh web)"
   homepage "https://github.com/deepseek-ai/deepseek-harness"
-  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.2.3-alpha.4.tar.gz"
-  sha256 "6f42079f17b65b3052fa56ffe2cfa07f262da27318092469324fc2fb8b9d09e9"
+  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.3.0-rc.1.tar.gz"
+  sha256 "e2063db02072bce3ccd73f5f60d467f6cdddbe34b5b6a7a671a80184aa0b0deb"
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 1
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -14,9 +13,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.2.3-alpha.4-r4"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "16a955f866af7cd0702b4c8342ebea6f2c3a3385487a3071a768efb352f2bfe0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.3.0-rc.1-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ce2e749c76f8c0a51ef5eebe5a4dc5379cd8b30189d35b81b11402979b9d5130"
   end
 
   depends_on "gnu-tar" => :build
