@@ -1,9 +1,9 @@
 class CodexDesktop < Formula
   desc "Hybrora GPT compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1209.21633_arm64.deb"
-  version "26.1209.21633"
-  sha256 "dc83768db88328eb165c698d6b7dd01de0623e32af461c6e2201f33382863f73"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1209.32027_arm64.deb"
+  version "26.1209.32027"
+  sha256 "2302cde8114fccf564c74807ee2fb9edf3f723fe95401f2ee8a7178c1798981b"
   license :cannot_represent # OpenAI service and software terms
 
   livecheck do
@@ -12,8 +12,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1209.21633-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3815255096a9329ed5e9ccf8fc68e0c5e41e9cdc878928bb2de54867a1967944"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1209.32027-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "cc7c2e2dc93c4721c07eb659b22a89670fc4eff4d7aa845f921e01de46d120dd"
   end
 
   depends_on "gnu-tar" => :build
