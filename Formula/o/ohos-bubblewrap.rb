@@ -1,9 +1,10 @@
 class OhosBubblewrap < Formula
-  desc "Argument-compatible bwrap shim for HarmonyOS PC (no isolation)"
+  desc "Seccomp-net and LD_PRELOAD bwrap shim for HarmonyOS PC"
   homepage "https://github.com/containers/bubblewrap"
   url "https://github.com/containers/bubblewrap/releases/download/v0.11.0/bubblewrap-0.11.0.tar.xz"
   sha256 "988fd6b232dafa04b8b8198723efeaccdb3c6aa9c1c7936219d5791a8b7a8646"
   license "LGPL-2.0-or-later"
+  revision 1
 
   livecheck do
     skip "Compatibility shim, version tracks the emulated bubblewrap release"
@@ -14,133 +15,82 @@ class OhosBubblewrap < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "276b4ced9e415f888c4eaf373eb1cc2f98a48ca699b371cde4b5b733a1dcf8c6"
   end
 
+  depends_on "ohos-sdk" => :build
+
   conflicts_with "bubblewrap", because: "both install a `bwrap` executable"
 
-  # The HarmonyOS seccomp filter kills unshare/clone(CLONE_NEW*) with SIGSYS,
-  # so real bubblewrap cannot run. This shim parses bwrap's command line and
-  # execs the target command directly. It provides NO sandboxing.
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/ohos-bubblewrap/src/bwrap.c
+    Resources/ohos-bubblewrap/src/bwrap_fs.c
+  ].freeze
+
+  # HarmonyOS seccomp blocks unshare/clone(CLONE_NEW*) and landlock with SIGSYS,
+  # and blocks ptrace with EACCES, so real bubblewrap namespaces cannot be created.
+  # This shim enforces what the kernel allows (PR_SET_NO_NEW_PRIVS,
+  # PR_SET_PDEATHSIG, --seccomp, and seccomp-BPF AF_INET/AF_INET6/AF_PACKET
+  # blocking for --unshare-net) plus an LD_PRELOAD filesystem policy library for
+  # dynamically linked binaries.
   def install
-    (bin/"bwrap").write <<~'SH'.gsub("@VERSION@", version.to_s)
-      #!/bin/sh
-      # ohos-bubblewrap: bwrap-compatible launcher WITHOUT any isolation.
-      # Honours --setenv/--unsetenv/--clearenv/--chdir/--new-session; every
-      # namespace, mount and seccomp option is accepted and ignored.
-      # Set BWRAP_SHIM_VERBOSE=1 to log ignored options to stderr.
-      version="@VERSION@"
-      verbose="${BWRAP_SHIM_VERBOSE:-}"
-      newsession=
-      infofd=
-      jsonfd=
-      chdir=
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    staged = buildpath/"ohos-bubblewrap"
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/ohos-bubblewrap"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
 
-      note() { [ -n "$verbose" ] && echo "bwrap(ohos shim): ignored $*" >&2; return 0; }
-      die() { echo "bwrap: $*" >&2; exit 1; }
+    clang = formula_opt_bin("ohos-sdk")/"clang"
+    system clang, "-O2", "-Wall", "-Wextra",
+           "-DBWRAP_VERSION=\"#{version}\"",
+           "-o", staged/"bwrap",
+           staged/"src/bwrap.c"
+    bin.install staged/"bwrap"
 
-      usage() {
-        cat <<EOT
-      usage: bwrap [OPTIONS...] [--] COMMAND [ARGS...]
-      ohos-bubblewrap @VERSION@: compatibility shim, performs NO sandboxing.
-          --help  --version  --args FD  --argv0 VALUE
-          --unshare-all --unshare-user --unshare-user-try --unshare-ipc
-          --unshare-pid --unshare-net --unshare-uts --unshare-cgroup
-          --unshare-cgroup-try --share-net --userns FD --userns2 FD --pidns FD
-          --uid UID --gid GID --hostname NAME --chdir DIR --clearenv
-          --setenv VAR VALUE --unsetenv VAR --lock-file DEST --sync-fd FD
-          --bind SRC DEST --bind-try SRC DEST --dev-bind SRC DEST
-          --dev-bind-try SRC DEST --ro-bind SRC DEST --ro-bind-try SRC DEST
-          --remount-ro DEST --exec-label LABEL --file-label LABEL
-          --proc DEST --dev DEST --tmpfs DEST --mqueue DEST --dir DEST
-          --file FD DEST --bind-data FD DEST --ro-bind-data FD DEST
-          --symlink SRC DEST --seccomp FD --add-seccomp-fd FD
-          --block-fd FD --userns-block-fd FD --info-fd FD --json-status-fd FD
-          --new-session --die-with-parent --as-pid-1 --cap-add CAP
-          --cap-drop CAP --perms OCTAL --size BYTES --chmod OCTAL PATH
-          --disable-userns --assert-userns-disabled
-      EOT
-      }
-
-      while [ $# -gt 0 ]; do
-        case "$1" in
-          --help) usage; exit 0 ;;
-          --version) echo "bubblewrap $version (ohos no-isolation shim)"; exit 0 ;;
-          --) shift; break ;;
-          --args) die "--args is not supported by the ohos shim" ;;
-          --unshare-*|--share-net|--die-with-parent|--as-pid-1|--disable-userns|--assert-userns-disabled)
-            note "$1"; shift ;;
-          --new-session) newsession=1; shift ;;
-          --clearenv)
-            for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
-              unset "$v"
-            done
-            shift ;;
-          --setenv)
-            [ $# -ge 3 ] || die "--setenv takes two arguments"
-            export "$2=$3"; shift 3 ;;
-          --unsetenv)
-            [ $# -ge 2 ] || die "--unsetenv takes one argument"
-            unset "$2"; shift 2 ;;
-          --chdir)
-            [ $# -ge 2 ] || die "--chdir takes one argument"
-            chdir="$2"; shift 2 ;;
-          --info-fd) infofd="$2"; shift 2 ;;
-          --json-status-fd) jsonfd="$2"; shift 2 ;;
-          --bind|--bind-try|--dev-bind|--dev-bind-try|--ro-bind|--ro-bind-try)
-            [ $# -ge 3 ] || die "$1 takes two arguments"
-            [ "$2" = "$3" ] || note "$1 $2 $3 (source differs from destination)"
-            shift 3 ;;
-          --symlink|--file|--bind-data|--ro-bind-data|--chmod)
-            [ $# -ge 3 ] || die "$1 takes two arguments"
-            note "$1 $2 $3"; shift 3 ;;
-          --overlay) note "$1"; shift 4 ;;
-          --argv0|--uid|--gid|--hostname|--userns|--userns2|--pidns|--lock-file|\
-          --sync-fd|--block-fd|--userns-block-fd|--exec-label|--file-label|\
-          --remount-ro|--proc|--dev|--tmpfs|--mqueue|--dir|--seccomp|\
-          --add-seccomp-fd|--cap-add|--cap-drop|--perms|--size|--overlay-src|\
-          --tmp-overlay|--ro-overlay)
-            [ $# -ge 2 ] || die "$1 takes one argument"
-            note "$1 $2"; shift 2 ;;
-          -*) die "Unknown option $1" ;;
-          *) break ;;
-        esac
-      done
-
-      [ $# -gt 0 ] || die "No command specified"
-
-      if [ -n "$chdir" ]; then
-        cd "$chdir" || die "Can't chdir to $chdir"
-      fi
-      emit() { # emit FD TEXT
-        eval "printf '%s\\n' \"\$2\" >&$1"
-      }
-      pid=$$
-      [ -n "$infofd" ] && emit "$infofd" "{
-          \"child-pid\": $pid
-      }"
-      [ -n "$jsonfd" ] && emit "$jsonfd" "{ \"child-pid\": $pid }"
-      if [ -n "$newsession" ] && command -v setsid >/dev/null 2>&1; then
-        exec setsid "$@"
-      fi
-      exec "$@"
-    SH
-    chmod 0555, bin/"bwrap"
+    system clang, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra",
+           "-o", staged/"libohos_bwrap_fs.so",
+           staged/"src/bwrap_fs.c",
+           "-ldl"
+    lib.install staged/"libohos_bwrap_fs.so"
   end
 
   def caveats
     <<~EOS
-      This is NOT bubblewrap. HarmonyOS blocks unshare/clone(CLONE_NEW*) with
-      seccomp, so bwrap cannot create namespaces here. `bwrap` only applies
-      --setenv/--unsetenv/--clearenv/--chdir/--new-session and then execs the
-      command. No filesystem, process or network isolation is provided; do not
-      rely on it as a security boundary.
+      This is NOT full bubblewrap. HarmonyOS blocks unshare/clone(CLONE_NEW*),
+      landlock, and ptrace, so mount/PID/user namespaces cannot be created.
+      Kernel-enforced here: PR_SET_NO_NEW_PRIVS, --die-with-parent, --seccomp,
+      and seccomp-BPF blocking of AF_INET/AF_INET6/AF_PACKET for --unshare-net.
+      User-space enforced (LD_PRELOAD): --ro-bind, --bind, --tmpfs, and path
+      denial for unmounted paths. Static binaries or raw syscalls bypass
+      LD_PRELOAD, so do not rely on filesystem rules against untrusted binaries.
     EOS
   end
 
   test do
-    assert_match "ohos no-isolation shim", shell_output("#{bin}/bwrap --version")
+    assert_path_exists lib/"libohos_bwrap_fs.so"
+    assert_match "ohos seccomp+preload shim", shell_output("#{bin}/bwrap --version")
     assert_match "--argv0", shell_output("#{bin}/bwrap --help")
-    out = shell_output("#{bin}/bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc " \
-                       "--setenv BWRAP_T ok --chdir / -- sh -c 'echo $BWRAP_T; pwd'")
+
+    rw_dir = testpath/"rw"
+    ro_dir = testpath/"ro"
+    rw_dir.mkpath
+    ro_dir.mkpath
+    (ro_dir/"keep").write("ok")
+
+    out = shell_output(
+      "#{bin}/bwrap --unshare-all --ro-bind / / --dev /dev --ro-bind #{ro_dir} #{ro_dir} " \
+      "--bind #{rw_dir} #{rw_dir} --tmpfs /vtmp --setenv BWRAP_T ok --chdir / -- " \
+      "sh -c 'echo $BWRAP_T; pwd; echo w > #{rw_dir}/out; echo t > /vtmp/t; test -f /vtmp/t'"
+    )
     assert_equal "ok\n/\n", out
-    assert_equal 3, shell_output("#{bin}/bwrap --ro-bind / / -- sh -c 'exit 3'; echo $?", 0).to_i
+    assert_equal "w\n", (rw_dir/"out").read
+
+    ro_rc = shell_output(
+      "#{bin}/bwrap --ro-bind / / --dev /dev --ro-bind #{ro_dir} #{ro_dir} -- " \
+      "sh -c 'echo bad > #{ro_dir}/fail 2>/dev/null'; echo $?"
+    ).strip
+    assert_equal "1", ro_rc
+    refute_path_exists ro_dir/"fail"
   end
 end
