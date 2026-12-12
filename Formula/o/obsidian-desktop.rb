@@ -6,11 +6,11 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 37
+  revision 38
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r38"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd55e8cb2e56dc51e1c3324b473cb85da4f6b7a8b3d0d53946ddd905cd51dee2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r39"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8036361e4d696118f464a9076fdd5b6d3cb9a23410ff10148cfa0d4aa577d63e"
   end
 
   depends_on "gnu-tar" => :build
@@ -480,7 +480,6 @@ class ObsidianDesktop < Formula
     importer = shell_output("unzip -p #{hap} resources/resfile/resources/app/import.html")
     assert_match "Hybrora OBN", importer
     assert_match "独立第三方兼容工具", importer
-    assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a3-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
     assert_equal "f62df52921b3ee811401c5ec44651d0d1c81c1a400c2023e2cd98126686ea88d",

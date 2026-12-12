@@ -248,6 +248,10 @@ function applyOfficialWindowIcon(win) {
     if (fs.existsSync(iconPath) && typeof win.setIcon === 'function') {
       win.setIcon(iconPath);
     }
+    try {
+      const cur = win.getTitle();
+      if (!cur || cur === 'Hybrora OBN') win.setTitle('Obsidian');
+    } catch {}
   } catch (error) {
     log('setIcon failed: ' + String((error && error.message) || error));
   }
