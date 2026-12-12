@@ -68,6 +68,8 @@ if (typeof privateDataBase !== 'string' || !path.isAbsolute(privateDataBase)) {
 }
 fs.mkdirSync(privateDataBase, { recursive: true, mode: 0o700 });
 app.setPath('appData', privateDataBase);
+// Older shells could leave their marker behind after a successful launch.
+const pending = path.join(privateDataBase, 'desktop-start-pending-hub');
 
 function dlog(line) { console.log('AGY shell: ' + line); }
 
@@ -144,7 +146,6 @@ function hideWindowMenu(win) {
 }
 
 function launchHostedAsar() {
-  const pending = path.join(privateDataBase, 'desktop-start-pending');
   if (rawFs.existsSync(pending)) {
     dlog('desktop-start-pending exists; opening retry/importer window');
     return false;
@@ -206,6 +207,17 @@ function launchHostedAsar() {
     };
   }
 
+  // OHOS emits web-contents-created for hosted windows even when it skips browser-window-created.
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'window') return;
+    const markStarted = () => {
+      if (!/^https:\/\/127\.0\.0\.1:\d+\//.test(contents.getURL())) return;
+      try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
+      contents.removeListener('did-finish-load', markStarted);
+    };
+    contents.on('did-finish-load', markStarted);
+  });
+
   app.on('browser-window-created', (_event, win) => {
     hideWindowMenu(win);
     const applyOfficialChrome = () => {
@@ -218,10 +230,7 @@ function launchHostedAsar() {
         if (!cur || cur === 'Hybrora AGY') win.setTitle('Antigravity');
       } catch (_) {}
     };
-    win.once('ready-to-show', () => {
-      try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
-      applyOfficialChrome();
-    });
+    win.once('ready-to-show', applyOfficialChrome);
     win.once('show', () => {
       applyOfficialChrome();
       setTimeout(applyOfficialChrome, 200).unref();
@@ -310,7 +319,6 @@ function openImporterWindow() {
     if (!win.webContents.isDestroyed()) win.webContents.send('vendor-progress', { pct, stage });
   }
   handle('vendor-status', () => {
-    const pending = path.join(privateDataBase, 'desktop-start-pending');
     const imported = rawFs.existsSync(engine) && rawFs.existsSync(asarPath);
     return { version: pin.version, desktopImported: imported, retry: imported && rawFs.existsSync(pending) };
   });
@@ -361,7 +369,6 @@ function openImporterWindow() {
   });
   handle('vendor-restart', () => {
     if (importing) return;
-    const pending = path.join(privateDataBase, 'desktop-start-pending');
     try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
     app.relaunch();
     app.exit(0);
@@ -432,13 +439,13 @@ if (canHostAsar) {
     hostedStarted = launchHostedAsar();
   } catch (error) {
     dlog('hosted app.asar failed: ' + (error && error.stack ? error.stack : error));
-    try { rawFs.rmSync(path.join(privateDataBase, 'desktop-start-pending'), { force: true }); } catch (_) {}
+    try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
   }
 }
 
 if (!hostedStarted) {
   app.whenReady().then(async () => {
-    const hasPending = canHostAsar && rawFs.existsSync(path.join(privateDataBase, 'desktop-start-pending'));
+    const hasPending = canHostAsar && rawFs.existsSync(pending);
     if (!fs.existsSync(engine) || (typeof app.setAppPath === 'function' && !rawFs.existsSync(asarPath)) || hasPending) {
       window = openImporterWindow();
       return;
