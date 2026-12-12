@@ -137,17 +137,17 @@
   <header>
     <div class="title-row">
       <h1>Hybrora CC</h1>
-      <span class="app-tag">安装引导</span>
+      <span id="app-tag" class="app-tag">安装引导</span>
     </div>
-    <p class="note">独立第三方兼容工具，不是 Claude Desktop 官方产品，未获得 Anthropic 赞助或背书。</p>
+    <p id="disclaimer" class="note">独立第三方兼容工具，不是 Claude Desktop 官方产品，未获得 Anthropic 赞助或背书。</p>
   </header>
 
   <section class="card">
     <div class="card-head">
-      <h2>1. 导入桌面组件</h2>
+      <h2 id="desktop-title">1. 导入桌面组件</h2>
       <span id="desktop-badge" class="badge" data-state="pending">待导入</span>
     </div>
-    <p>选择官方 Linux ARM64 安装包 <strong id="version"></strong>。Hybrora CC 只在本机校验并适配，安装包不会由本工具重新分发。系统文件选择器支持从左侧的"最近"中选取下载完成的安装包。</p>
+    <p id="desktop-desc">选择官方 Linux ARM64 安装包 <strong id="version"></strong>。Hybrora CC 只在本机校验并适配，安装包不会由本工具重新分发。系统文件选择器支持从左侧的"最近"中选取下载完成的安装包。</p>
     <div class="btn-row">
       <button id="choose" class="btn-primary">选择安装包</button>
       <button id="download" class="btn-secondary">官方下载</button>
@@ -164,10 +164,10 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>2. 导入 Claude Code CLI（Linux ARM64）</h2>
+      <h2 id="cli-title">2. 导入 Claude Code CLI（Linux ARM64）</h2>
       <span id="cli-badge" class="badge" data-state="pending">待导入</span>
     </div>
-    <p>点击“官方下载”直接获取官方 npm 包 <code>@anthropic-ai/claude-code-linux-arm64-musl</code>（<code>.tgz</code>），下载后选择该文件将在本机完成签名与适配，本工具不直接分发商业 CLI。</p>
+    <p id="cli-desc">点击“官方下载”直接获取官方 npm 包 <code>@anthropic-ai/claude-code-linux-arm64-musl</code>（<code>.tgz</code>），下载后选择该文件将在本机完成签名与适配，本工具不直接分发商业 CLI。</p>
     <div class="btn-row">
       <button id="choose-cli" class="btn-primary">选择 CLI 文件</button>
       <button id="download-cli" class="btn-secondary">官方下载</button>
@@ -184,8 +184,8 @@
 
   <section id="ready-banner" class="ready-banner" hidden>
     <div>
-      <h2>全部导入完成，请重启应用</h2>
-      <p>桌面组件与 Claude Code CLI 已准备就绪，点击右侧按钮重新打开 Hybrora CC。</p>
+      <h2 id="ready-title">全部导入完成，请重启应用</h2>
+      <p id="ready-desc">桌面组件与 Claude Code CLI 已准备就绪，点击右侧按钮重新打开 Claude。</p>
     </div>
     <button id="restart" class="btn-success" hidden>重启应用</button>
   </section>
@@ -193,13 +193,6 @@
   <div class="actions">
     <button id="retry" class="btn-secondary" hidden>退出并重试</button>
   </div>
-
-  <section class="card card-muted">
-    <div class="card-head">
-      <h2>从旧版迁移</h2>
-    </div>
-    <p>新版使用独立应用身份，不会自动读取、覆盖或删除旧版数据。请先确认需要保留的内容，再完成导入；确认新版可用后，由你自行卸载旧版。</p>
-  </section>
 </main>
 <script src="import-renderer.js"></script>
 </html>

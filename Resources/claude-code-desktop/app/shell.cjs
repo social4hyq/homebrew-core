@@ -88,18 +88,23 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
     fs.writeFileSync(pending, '', { mode: 0o600 });
     const officialIcon = path.join(payload, 'icon.png');
     app.on('browser-window-created', (_event, window) => {
-      const applyIcon = () => {
-        if (!window.isDestroyed() && fs.existsSync(officialIcon) && typeof window.setIcon === 'function') {
+      const applyOfficialChrome = () => {
+        if (window.isDestroyed()) return;
+        if (fs.existsSync(officialIcon) && typeof window.setIcon === 'function') {
           try { window.setIcon(officialIcon); } catch {}
         }
+        try {
+          const cur = window.getTitle();
+          if (!cur || cur === 'Hybrora CC') window.setTitle('Claude');
+        } catch {}
       };
       window.once('ready-to-show', () => {
         fs.rmSync(pending, { force: true });
-        applyIcon();
+        applyOfficialChrome();
       });
       window.once('show', () => {
-        applyIcon();
-        setTimeout(applyIcon, 200).unref();
+        applyOfficialChrome();
+        setTimeout(applyOfficialChrome, 200).unref();
       });
     });
     Object.defineProperty(process, 'resourcesPath', { value: payload, configurable: true });

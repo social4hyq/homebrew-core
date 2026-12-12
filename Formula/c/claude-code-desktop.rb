@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "18.57950.2"
   sha256 "31e3682f1c9a5ec2eb8f299c0ea2c36787c7522f10679a0d7f8e354abb4e215f"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 9
+  revision 10
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -418,7 +418,6 @@ class ClaudeCodeDesktop < Formula
     importer = (testpath/"resources/resfile/resources/app/import.html").read
     assert_match "Hybrora CC", importer
     assert_match "独立第三方兼容工具", importer
-    assert_match "不会自动读取、覆盖或删除旧版数据", importer
     icon = testpath/"hybrora-a1-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
     assert_equal "e766c2f9a9e51fc628e973377dfc1ccefeb612717716a3d7c37541bed9d26bb4",
