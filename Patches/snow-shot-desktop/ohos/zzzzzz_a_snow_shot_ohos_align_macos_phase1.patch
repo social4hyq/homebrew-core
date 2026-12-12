@@ -1,0 +1,1120 @@
+diff --git a/snow_shot/CMakeLists.txt b/snow_shot/CMakeLists.txt
+index f244e7a..f964778 100644
+--- a/snow_shot/CMakeLists.txt
++++ b/snow_shot/CMakeLists.txt
+@@ -11535,6 +11535,7 @@ target_link_libraries(
+ 
+ target_compile_definitions(snow_shot PRIVATE
+     $<$<CONFIG:Release>:QT_NO_DEBUG_OUTPUT>
++    SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR=1
+ )
+ if(NOT OHOS)
+     add_dependencies(snow_shot snow_ocr_process)
+diff --git a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
+index 66e4989..aa51a1c 100644
+--- a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
++++ b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
+@@ -6,9 +6,30 @@
+ #include <cstdint>
+ #include <optional>
+ 
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
++#endif
++
+ namespace snow_shot::platform {
+ 
+-#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget* window, bool excluded) {
++    if (window == nullptr)
++        return false;
++    const auto id = static_cast<int32_t>(window->winId());
++    if (id <= 0)
++        return false;
++    return OH_WindowManager_SetWindowPrivacyMode(id, excluded) == 0;
++}
++[[nodiscard]] inline std::optional<std::uint32_t> captureWindowId(QWidget* window) {
++    if (window == nullptr)
++        return std::nullopt;
++    const auto id = static_cast<std::uint32_t>(window->winId());
++    if (id == 0)
++        return std::nullopt;
++    return id;
++}
++#elif !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+ [[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget*, bool) {
+     return false;
+ }
+diff --git a/snow_shot/include/snow_shot/presentation/systemtraycontroller.h b/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
+index 67712d7..3b49bbd 100644
+--- a/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
++++ b/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
+@@ -66,6 +66,10 @@ class SystemTrayController final : public QObject {
+     [[nodiscard]] QStringList menuOptions() const;
+     void setQuickActionChecked(GlobalShortcutAction action, bool checked);
+     void setFocusedFullscreenSuppressionActive(bool active);
++#ifdef Q_OS_HARMONY
++    Q_INVOKABLE void triggerOhosClick(const QString& clickType);
++    Q_INVOKABLE void triggerOhosMenuAction(const QString& menuCode);
++#endif
+ 
+   signals:
+     void notificationDeliveryFinished(const snow_shot::platform::SystemNotificationRequest& request,
+diff --git a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+index 305c304..cd2437f 100644
+--- a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
++++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+@@ -13,6 +13,7 @@
+ #include <QThread>
+ #include <node_api.h>
+ #include <multimodalinput/oh_key_code.h>
++#include <cstring>
+ #include <map>
+ #include <mutex>
+ #include <limits>
+@@ -500,6 +501,147 @@ napi_value getTrayEnabled(napi_env env, napi_callback_info) {
+     return result;
+ }
+ 
++napi_value getTrayState(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value obj = nullptr;
++    napi_create_object(env, &obj);
++
++    napi_value enabled = nullptr;
++    napi_get_boolean(env, platform::ohos::trayEnabled.load(), &enabled);
++    napi_set_named_property(env, obj, "enabled", enabled);
++
++    const QByteArray leftBytes = snapshot.leftClickAction.toUtf8();
++    napi_value leftVal = nullptr;
++    napi_create_string_utf8(env, leftBytes.constData(), leftBytes.size(), &leftVal);
++    napi_set_named_property(env, obj, "leftClickAction", leftVal);
++
++    const QByteArray midBytes = snapshot.middleClickAction.toUtf8();
++    napi_value midVal = nullptr;
++    napi_create_string_utf8(env, midBytes.constData(), midBytes.size(), &midVal);
++    napi_set_named_property(env, obj, "middleClickAction", midVal);
++
++    napi_value menuVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.menuVersion), &menuVer);
++    napi_set_named_property(env, obj, "menuVersion", menuVer);
++
++    napi_value iconVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.iconVersion), &iconVer);
++    napi_set_named_property(env, obj, "iconVersion", iconVer);
++    return obj;
++}
++
++napi_value getTrayMenu(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value groupsArray = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(snapshot.menuGroups.size()), &groupsArray);
++    for (qsizetype g = 0; g < snapshot.menuGroups.size(); ++g) {
++        const auto& group = snapshot.menuGroups.at(g);
++        napi_value groupArray = nullptr;
++        napi_create_array_with_length(env, static_cast<size_t>(group.size()), &groupArray);
++        for (qsizetype i = 0; i < group.size(); ++i) {
++            const auto& item = group.at(i);
++            napi_value entry = nullptr;
++            napi_create_object(env, &entry);
++            const QByteArray codeBytes = item.menuCode.toUtf8();
++            const QByteArray titleBytes = item.title.toUtf8();
++            napi_value codeVal = nullptr;
++            napi_value titleVal = nullptr;
++            napi_value fgVal = nullptr;
++            napi_value capVal = nullptr;
++            napi_create_string_utf8(env, codeBytes.constData(), codeBytes.size(), &codeVal);
++            napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++            napi_get_boolean(env, item.needsForeground, &fgVal);
++            napi_get_boolean(env, item.isCapture, &capVal);
++            napi_set_named_property(env, entry, "menuCode", codeVal);
++            napi_set_named_property(env, entry, "title", titleVal);
++            napi_set_named_property(env, entry, "needsForeground", fgVal);
++            napi_set_named_property(env, entry, "isCapture", capVal);
++            napi_set_element(env, groupArray, static_cast<uint32_t>(i), entry);
++        }
++        napi_set_element(env, groupsArray, static_cast<uint32_t>(g), groupArray);
++    }
++    return groupsArray;
++}
++
++napi_value getTrayIconPng(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    if (snapshot.iconPngBytes.isEmpty()) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    void* data = nullptr;
++    napi_value buffer = nullptr;
++    if (napi_create_arraybuffer(env, static_cast<size_t>(snapshot.iconPngBytes.size()), &data,
++                                &buffer) != napi_ok ||
++        data == nullptr) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    std::memcpy(data, snapshot.iconPngBytes.constData(),
++                static_cast<size_t>(snapshot.iconPngBytes.size()));
++    return buffer;
++}
++
++napi_value activateTrayClick(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    QString clickType = QStringLiteral("leftClick");
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
++        size_t length = 0;
++        if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) == napi_ok && length > 0) {
++            std::vector<char> buffer(length + 1);
++            if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) ==
++                napi_ok) {
++                clickType = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++            }
++        }
++    }
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [clickType] {
++                if (const auto controller = platform::ohos::ohosTrayController()) {
++                    QMetaObject::invokeMethod(controller.data(), "triggerOhosClick",
++                                              Qt::DirectConnection, Q_ARG(QString, clickType));
++                }
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value activateTrayMenu(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    const QString menuCode = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [menuCode] {
++                if (const auto controller = platform::ohos::ohosTrayController()) {
++                    QMetaObject::invokeMethod(controller.data(), "triggerOhosMenuAction",
++                                              Qt::DirectConnection, Q_ARG(QString, menuCode));
++                }
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
+ napi_value setTrayAvailable(napi_env env, napi_callback_info info) {
+     size_t argc = 1;
+     napi_value argv[1] = {nullptr};
+@@ -601,6 +743,11 @@ napi_value initializeNativeHotkeys(napi_env env, napi_value exports) {
+          napi_default, nullptr},
+         {"registerNativeWindow", nullptr, registerNativeWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"getTrayEnabled", nullptr, getTrayEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayState", nullptr, getTrayState, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayMenu", nullptr, getTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayIconPng", nullptr, getTrayIconPng, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayClick", nullptr, activateTrayClick, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayMenu", nullptr, activateTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"setTrayAvailable", nullptr, setTrayAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"quitFromTray", nullptr, quitFromTray, nullptr, nullptr, nullptr, napi_default, nullptr},
+         {"restoreMainWindow", nullptr, restoreMainWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
+diff --git a/snow_shot/src/platform/ohos/scrollinput.cpp b/snow_shot/src/platform/ohos/scrollinput.cpp
+index 23c7652..a9a45ce 100644
+--- a/snow_shot/src/platform/ohos/scrollinput.cpp
++++ b/snow_shot/src/platform/ohos/scrollinput.cpp
+@@ -3,8 +3,12 @@
+ #include "snow_shot/platform/screenshotnative.h"
+ 
+ #include <multimodalinput/oh_input_manager.h>
++#include <window_manager/oh_display_manager.h>
+ 
+ #include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
+ 
+ // The injection-permission entry points are present in libohinput on OHOS PC
+ // but are not declared by every SDK header revision. Declare the stable C
+@@ -16,38 +20,74 @@ Input_Result OH_Input_QueryAuthorizedStatus(Input_InjectionStatus* status);
+ 
+ namespace snow_shot::platform {
+ namespace {
++constexpr int64_t kDeniedRetryCooldownMs = 3000;
+ std::atomic_bool injectionRequestInFlight{false};
+-std::atomic_bool injectionDenied{false};
++std::atomic<int64_t> lastDeniedSteadyMs{0};
++
++int64_t steadyNowMs() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++               std::chrono::steady_clock::now().time_since_epoch())
++        .count();
++}
+ 
+ void onInjectionAuthorized(Input_InjectionStatus status) {
+-    if (status == UNAUTHORIZED)
+-        injectionDenied.store(true, std::memory_order_release);
++    if (status == UNAUTHORIZED) {
++        lastDeniedSteadyMs.store(steadyNowMs(), std::memory_order_release);
++    } else {
++        lastDeniedSteadyMs.store(0, std::memory_order_release);
++    }
+     injectionRequestInFlight.store(false, std::memory_order_release);
+ }
+ 
+ bool ensureInjectionAuthorized() {
+     Input_InjectionStatus status = UNAUTHORIZED;
+     if (OH_Input_QueryAuthorizedStatus(&status) == INPUT_SUCCESS) {
+-        if (status == AUTHORIZED)
++        if (status == AUTHORIZED) {
++            lastDeniedSteadyMs.store(0, std::memory_order_release);
+             return true;
++        }
+         if (status == AUTHORIZING)
+             return false;
+     }
+-    if (injectionDenied.load(std::memory_order_acquire) ||
+-        injectionRequestInFlight.exchange(true, std::memory_order_acq_rel))
++    const int64_t deniedAt = lastDeniedSteadyMs.load(std::memory_order_acquire);
++    if (deniedAt != 0 && (steadyNowMs() - deniedAt) < kDeniedRetryCooldownMs) {
++        return false;
++    }
++    if (injectionRequestInFlight.exchange(true, std::memory_order_acq_rel))
+         return false;
+     const Input_Result result = OH_Input_RequestInjection(&onInjectionAuthorized);
+     if (result == INPUT_INJECTION_AUTHORIZED) {
++        lastDeniedSteadyMs.store(0, std::memory_order_release);
+         injectionRequestInFlight.store(false, std::memory_order_release);
+         return true;
+     }
+     if (result != INPUT_SUCCESS && result != INPUT_INJECTION_AUTHORIZING) {
+         injectionRequestInFlight.store(false, std::memory_order_release);
+-        injectionDenied.store(true, std::memory_order_release);
++        lastDeniedSteadyMs.store(steadyNowMs(), std::memory_order_release);
+     }
+     return false;
+ }
+ 
++int32_t resolveDefaultDisplayId() {
++    uint64_t displayId = 0;
++    if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) == DISPLAY_MANAGER_OK) {
++        return static_cast<int32_t>(displayId);
++    }
++    return 0;
++}
++
++float scaleScrollAxisDelta(int rawDelta) {
++    if (rawDelta == 0)
++        return 0.0f;
++    // AutoScroller emits Windows-style WHEEL_DELTA steps (120 per notch).
++    // OHOS MOUSE_AXIS_SCROLL_* expects 15.0 degrees per notch.
++    const float scaled = static_cast<float>(rawDelta) / 8.0f;
++    if (std::abs(scaled) < 1.0f) {
++        return rawDelta > 0 ? 1.0f : -1.0f;
++    }
++    return scaled;
++}
++
+ ScrollInputResult injectScrollStep(const QRect& selection, const QPoint& delta) {
+     struct Input_MouseEvent* event = OH_Input_CreateMouseEvent();
+     if (event == nullptr)
+@@ -55,15 +95,15 @@ ScrollInputResult injectScrollStep(const QRect& selection, const QPoint& delta)
+     const QPoint center = selection.center();
+     const bool horizontal = delta.x() != 0;
+     OH_Input_SetMouseEventAction(event, MOUSE_ACTION_AXIS_UPDATE);
+-    OH_Input_SetMouseEventDisplayId(event, 0);
++    OH_Input_SetMouseEventDisplayId(event, resolveDefaultDisplayId());
+     OH_Input_SetMouseEventDisplayX(event, center.x());
+     OH_Input_SetMouseEventDisplayY(event, center.y());
+     OH_Input_SetMouseEventGlobalX(event, center.x());
+     OH_Input_SetMouseEventGlobalY(event, center.y());
+     OH_Input_SetMouseEventAxisType(event, horizontal ? MOUSE_AXIS_SCROLL_HORIZONTAL
+                                                      : MOUSE_AXIS_SCROLL_VERTICAL);
+-    OH_Input_SetMouseEventAxisValue(event,
+-                                    static_cast<float>(horizontal ? delta.x() : delta.y()));
++    OH_Input_SetMouseEventAxisValue(
++        event, scaleScrollAxisDelta(horizontal ? delta.x() : delta.y()));
+     const int32_t result = OH_Input_InjectMouseEventGlobal(event);
+     OH_Input_DestroyMouseEvent(&event);
+     switch (result) {
+diff --git a/snow_shot/src/platform/ohos/traystate_p.h b/snow_shot/src/platform/ohos/traystate_p.h
+index 235c0bd..159d273 100644
+--- a/snow_shot/src/platform/ohos/traystate_p.h
++++ b/snow_shot/src/platform/ohos/traystate_p.h
+@@ -1,13 +1,83 @@
+ #ifndef SNOW_SHOT_PLATFORM_OHOS_TRAYSTATE_P_H
+ #define SNOW_SHOT_PLATFORM_OHOS_TRAYSTATE_P_H
+ 
++#include <QByteArray>
++#include <QMutex>
++#include <QMutexLocker>
++#include <QObject>
++#include <QPointer>
++#include <QString>
++#include <QVector>
++
+ #include <atomic>
++#include <cstdint>
+ 
+ namespace snow_shot::platform::ohos {
+ // ArkTS and the Qt event loop run on different threads. Keep the bridge state
+ // independent of QApplication construction and never block either event loop.
+ inline std::atomic_bool trayEnabled{true};
+ inline std::atomic_bool trayAvailable{false};
++
++struct OhosTrayMenuItem {
++    QString menuCode;
++    QString title;
++    bool needsForeground = false;
++    bool isCapture = false;
++};
++
++struct OhosTraySnapshot {
++    uint64_t menuVersion = 0;
++    uint64_t iconVersion = 0;
++    QString leftClickAction = QStringLiteral("screenshot");
++    QString middleClickAction = QStringLiteral("screenshot_fixed");
++    QVector<QVector<OhosTrayMenuItem>> menuGroups;
++    QByteArray iconPngBytes;
++};
++
++inline QMutex traySnapshotMutex;
++inline OhosTraySnapshot traySnapshotState;
++inline QPointer<QObject> trayControllerObject;
++
++inline void setOhosTrayController(QObject* controller) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    trayControllerObject = controller;
++}
++
++inline QPointer<QObject> ohosTrayController() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    return trayControllerObject;
++}
++
++inline void updateOhosTrayMenuSnapshot(const QVector<QVector<OhosTrayMenuItem>>& menuGroups,
++                                       const QString& leftClickAction,
++                                       const QString& middleClickAction) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    traySnapshotState.menuGroups = menuGroups;
++    traySnapshotState.leftClickAction = leftClickAction;
++    traySnapshotState.middleClickAction = middleClickAction;
++    ++traySnapshotState.menuVersion;
++}
++
++inline void updateOhosTrayClickActions(const QString& leftClickAction,
++                                       const QString& middleClickAction) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    traySnapshotState.leftClickAction = leftClickAction;
++    traySnapshotState.middleClickAction = middleClickAction;
++}
++
++inline void updateOhosTrayIconSnapshot(const QByteArray& iconPngBytes) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    if (traySnapshotState.iconPngBytes == iconPngBytes && traySnapshotState.iconVersion > 0) {
++        return;
++    }
++    traySnapshotState.iconPngBytes = iconPngBytes;
++    ++traySnapshotState.iconVersion;
++}
++
++inline OhosTraySnapshot readOhosTraySnapshot() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    return traySnapshotState;
++}
+ } // namespace snow_shot::platform::ohos
+ 
+ #endif
+diff --git a/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp b/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
+index 545a2ea..ab5263f 100644
+--- a/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
+@@ -12,7 +12,7 @@
+ #include "snow_shot/presentation/screenshottoolpalettehost.h"
+ #include "snow_shot/presentation/screenshottoolbarwindow.h"
+ 
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+ #include "snow_shot/platform/windowcaptureexclusion.h"
+ #if defined(Q_OS_WIN) || defined(_WIN32)
+ #include "snow_shot/platform/windows/windowchrome.h"
+@@ -425,7 +425,7 @@ struct ScreenshotScrollingCaptureController::Impl {
+     }
+ 
+     void excludeScrollingWindowsFromCapture(ScreenshotOverlayWindow* overlay) {
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         if (context.captureUiInScrollingScreenshot() ||
+             QCoreApplication::arguments().contains(QStringLiteral("--e2e-allow-overlay-capture")))
+             return;
+@@ -687,7 +687,7 @@ struct ScreenshotScrollingCaptureController::Impl {
+     }
+ 
+     void refreshToolbarExclusion() {
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         if (!captureExclusion)
+             return;
+         auto* toolbar = context.overlayCoordinator.toolbar();
+diff --git a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
+index ecb2906..12939f1 100644
+--- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
++++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
+@@ -18,6 +18,9 @@
+ #ifdef Q_OS_MACOS
+ #include "snow_shot/platform/screenshotnative.h"
+ #endif
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
++#endif
+ #include <QGuiApplication>
+ #include <QImage>
+ #include <QScreen>
+@@ -601,6 +604,12 @@ void ScreenshotOverlayWindow::setScrollingResultPreview(
+     }
+     m_scrollingResultPreviewCanvasRect = canvasRect.normalized();
+     m_scrollingResultPreviewStatusVisible = showStatus;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && !isVisible()) {
++        show();
++        raise();
++    }
++#endif
+     updateScrollingResultPreviewReadout();
+ }
+ 
+@@ -626,6 +635,11 @@ void ScreenshotOverlayWindow::clearScrollingResultPreview() {
+         repaint(canvasDamage.translated(m_canvas->pos()));
+         m_canvas->repaint(canvasDamage);
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && isVisible()) {
++        hide();
++    }
++#endif
+ }
+ 
+ void ScreenshotOverlayWindow::updateScrollingResultPreviewReadout() {
+@@ -666,6 +680,10 @@ void ScreenshotOverlayWindow::updateScrollingInputTransparency() {
+         snow_shot::platform::windows::setWindowInputTransparent(this, m_scrollingCaptureMode));
+ #elif defined(Q_OS_MACOS)
+     snow_shot::platform::setScreenshotInputTransparent(this, m_scrollingCaptureMode);
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (const auto id = static_cast<int32_t>(winId()); id > 0) {
++        OH_WindowManager_SetWindowTouchable(id, !m_scrollingCaptureMode);
++    }
+ #endif
+ }
+ 
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorohos.h b/snow_shot/src/presentation/selector/screenshotselectorohos.h
+index 7671029..4e1597d 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorohos.h
++++ b/snow_shot/src/presentation/selector/screenshotselectorohos.h
+@@ -6,6 +6,7 @@
+ #include <QRect>
+ #include <QVector>
+ 
++#include <algorithm>
+ #include <optional>
+ 
+ namespace snow_shot::presentation::ohos_selector_detail {
+@@ -60,6 +61,46 @@ inline std::optional<QRect> windowAtPoint(const QPoint& point, const QVector<QRe
+     return std::nullopt;
+ }
+ 
++inline std::optional<QRect> displayAtPoint(const QPoint& point,
++                                           const QVector<CapturedDisplayModel>& displays) {
++    for (const CapturedDisplayModel& display : displays) {
++        if (!display.physicalRect.isEmpty() && display.physicalRect.contains(point))
++            return display.physicalRect;
++    }
++    for (const CapturedDisplayModel& display : displays) {
++        if (!display.physicalRect.isEmpty())
++            return display.physicalRect;
++    }
++    return std::nullopt;
++}
++
++inline QVector<QRect> subElementsAtPoint(const QPoint& point, const QRect& windowRect,
++                                         const QVector<QRect>& regions) {
++    QVector<QRect> hits;
++    for (const QRect& region : regions) {
++        if (region.isEmpty() || !region.contains(point))
++            continue;
++        const QRect clipped = region.intersected(windowRect);
++        if (clipped.isEmpty() || !clipped.contains(point) || sameRect(clipped, windowRect))
++            continue;
++        hits.push_back(clipped);
++    }
++    std::sort(hits.begin(), hits.end(), [](const QRect& a, const QRect& b) {
++        const qint64 areaA = static_cast<qint64>(a.width()) * a.height();
++        const qint64 areaB = static_cast<qint64>(b.width()) * b.height();
++        return areaA < areaB;
++    });
++    QVector<QRect> path;
++    path.reserve(hits.size() + 1);
++    for (const QRect& hit : hits) {
++        if (path.isEmpty() || !sameRect(path.last(), hit))
++            path.push_back(hit);
++    }
++    if (!windowRect.isEmpty())
++        path.push_back(windowRect);
++    return path;
++}
++
+ } // namespace snow_shot::presentation::ohos_selector_detail
+ 
+ #endif // SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTOROHOS_H
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+index fd7a65d..c20a799 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+@@ -296,9 +296,15 @@ void ScreenshotSelectorServiceClient::resultCallback(const SnowUiSelectorEvent*
+ 
+ #include <QDebug>
+ #include <QGuiApplication>
++#include <QPointer>
+ #include <QScreen>
++#include <QThreadPool>
+ #include <QWindow>
+ 
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++#include "snow_visual_region_detector.h"
++#endif
++
+ #include <window_manager/oh_display_manager.h>
+ #include <window_manager/oh_window.h>
+ 
+@@ -475,6 +481,9 @@ void ScreenshotSelectorServiceClient::destroyService() {
+ 
+ bool ScreenshotSelectorServiceClient::startRefresh(quint64 requestId,
+                                                    const QVector<std::uintptr_t>& excludedHwnds) {
++    ++m_ohosRefreshGeneration;
++    ++m_ohosRefinementGeneration;
++    m_ohosWindowRegionsCache.clear();
+     m_ohosDisplays.clear();
+     m_ohosWindowRects = enumeratedWindowRects(m_ohosDisplays, excludedHwnds);
+     qInfo() << "SNOW_OHOS_SELECTOR_REFRESH" << requestId << m_ohosWindowRects.size();
+@@ -491,6 +500,9 @@ bool ScreenshotSelectorServiceClient::startRefresh(quint64 requestId,
+ bool ScreenshotSelectorServiceClient::startRefreshWithDisplays(
+     quint64 requestId, const QVector<std::uintptr_t>& excludedHwnds,
+     const QVector<CapturedDisplayModel>& displays) {
++    ++m_ohosRefreshGeneration;
++    ++m_ohosRefinementGeneration;
++    m_ohosWindowRegionsCache.clear();
+     m_ohosDisplays = displays;
+     m_ohosWindowRects = enumeratedWindowRects(m_ohosDisplays, excludedHwnds);
+     qInfo() << "SNOW_OHOS_SELECTOR_REFRESH" << requestId << m_ohosWindowRects.size()
+@@ -520,8 +532,33 @@ bool ScreenshotSelectorServiceClient::startHitTest(quint64 epoch, quint64 reques
+     result.displayId = displayId != 0
+                            ? displayId
+                            : static_cast<quint32>(defaultDisplayId().value_or(0));
+-    if (const auto rect = ohos_selector_detail::windowAtPoint(point, m_ohosWindowRects))
+-        result.rects.push_back(QRectF(*rect));
++    std::optional<QRect> targetRect = ohos_selector_detail::windowAtPoint(point, m_ohosWindowRects);
++    if (!targetRect) {
++        targetRect = ohos_selector_detail::displayAtPoint(point, m_ohosDisplays);
++    }
++    if (targetRect) {
++        if (mode == ScreenshotSelectorHitTestMode::WindowSubElement) {
++            const auto cachedIt = std::find_if(
++                m_ohosWindowRegionsCache.cbegin(), m_ohosWindowRegionsCache.cend(),
++                [&targetRect](const std::pair<QRect, QVector<QRect>>& entry) {
++                    return ohos_selector_detail::sameRect(entry.first, *targetRect);
++                });
++            if (cachedIt != m_ohosWindowRegionsCache.cend()) {
++                const QVector<QRect> hits =
++                    ohos_selector_detail::subElementsAtPoint(point, *targetRect, cachedIt->second);
++                for (const QRect& hit : hits)
++                    result.rects.push_back(QRectF(hit));
++            } else {
++                result.rects.push_back(QRectF(*targetRect));
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++                result.canRefine = true;
++                result.stopReason = ScreenshotSelectorStopReason::DecodingPending;
++#endif
++            }
++        } else {
++            result.rects.push_back(QRectF(*targetRect));
++        }
++    }
+     result.ok = !result.rects.isEmpty();
+     QMetaObject::invokeMethod(
+         this,
+@@ -533,11 +570,102 @@ bool ScreenshotSelectorServiceClient::startHitTest(quint64 epoch, quint64 reques
+     return true;
+ }
+ 
+-bool ScreenshotSelectorServiceClient::startRefinement(const ScreenshotSelectorResult&) {
++bool ScreenshotSelectorServiceClient::startRefinement(const ScreenshotSelectorResult& initial) {
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++    if (initial.mode != ScreenshotSelectorHitTestMode::WindowSubElement || initial.rects.isEmpty()) {
++        return false;
++    }
++    const QRect windowRect = initial.rects.last().toAlignedRect();
++    if (windowRect.isEmpty()) {
++        return false;
++    }
++    const CapturedDisplayModel* targetDisplay = nullptr;
++    for (const CapturedDisplayModel& display : m_ohosDisplays) {
++        if (!display.image.isNull() && display.physicalRect.intersects(windowRect)) {
++            targetDisplay = &display;
++            break;
++        }
++    }
++    if (targetDisplay == nullptr) {
++        return false;
++    }
++    const QRect localCrop =
++        windowRect.translated(-targetDisplay->physicalRect.topLeft())
++            .intersected(targetDisplay->image.rect());
++    if (localCrop.width() < 16 || localCrop.height() < 16) {
++        return false;
++    }
++    QImage cropped = targetDisplay->image.copy(localCrop);
++    const QPoint cropOrigin = targetDisplay->physicalRect.topLeft() + localCrop.topLeft();
++    const quint64 refreshGen = m_ohosRefreshGeneration;
++    const quint64 refineGen = ++m_ohosRefinementGeneration;
++    const QPointer<ScreenshotSelectorServiceClient> self(this);
++
++    QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++        [self, initial, windowRect, cropOrigin, cropped = std::move(cropped), refreshGen,
++         refineGen]() mutable {
++            QImage bgr = cropped.format() == QImage::Format_BGR888
++                             ? std::move(cropped)
++                             : cropped.convertToFormat(QImage::Format_BGR888);
++            SnowDetectedRegions* raw = nullptr;
++            const int status = snow_detect_visual_regions(
++                bgr.constBits(), static_cast<size_t>(bgr.sizeInBytes()),
++                static_cast<uint32_t>(bgr.width()), static_cast<uint32_t>(bgr.height()),
++                static_cast<size_t>(bgr.bytesPerLine()), &raw);
++            const std::unique_ptr<SnowDetectedRegions, decltype(&snow_detected_regions_release)>
++                detected(raw, snow_detected_regions_release);
++
++            QVector<QRect> regions;
++            if (status == 0 && detected != nullptr) {
++                size_t count = 0;
++                const SnowDetectedRegion* data = snow_detected_regions_data(detected.get(), &count);
++                regions.reserve(static_cast<qsizetype>(count));
++                for (size_t i = 0; i < count; ++i) {
++                    const QRect r(static_cast<int>(data[i].x) + cropOrigin.x(),
++                                  static_cast<int>(data[i].y) + cropOrigin.y(),
++                                  static_cast<int>(data[i].width),
++                                  static_cast<int>(data[i].height));
++                    if (!r.isEmpty())
++                        regions.push_back(r);
++                }
++            }
++
++            if (!self)
++                return;
++            QMetaObject::invokeMethod(
++                self.data(),
++                snow_shot::runtime::trackRuntimeWork(
++                    [self, initial, windowRect, regions = std::move(regions), refreshGen,
++                     refineGen]() mutable {
++                        if (!self || self->m_ohosRefreshGeneration != refreshGen)
++                            return;
++                        self->m_ohosWindowRegionsCache.push_back({windowRect, regions});
++                        if (self->m_ohosRefinementGeneration != refineGen)
++                            return;
++                        ScreenshotSelectorResult refined = initial;
++                        refined.phase = ScreenshotSelectorResultPhase::Finished;
++                        refined.stopReason = ScreenshotSelectorStopReason::Complete;
++                        refined.canRefine = false;
++                        refined.rects.clear();
++                        const QVector<QRect> hits = ohos_selector_detail::subElementsAtPoint(
++                            initial.point, windowRect, regions);
++                        for (const QRect& hit : hits)
++                            refined.rects.push_back(QRectF(hit));
++                        refined.ok = !refined.rects.isEmpty();
++                        if (self->m_callbacks.resultReady)
++                            self->m_callbacks.resultReady(refined);
++                    }),
++                Qt::QueuedConnection);
++        }));
++    return true;
++#else
+     return false;
++#endif
+ }
+ 
+-void ScreenshotSelectorServiceClient::invalidateRefinement() {}
++void ScreenshotSelectorServiceClient::invalidateRefinement() {
++    ++m_ohosRefinementGeneration;
++}
+ 
+ #else
+ // Native selector unavailable on unsupported platforms.
+diff --git a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
+index a97fb07..6b6e12f 100644
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
+@@ -16,6 +16,7 @@
+ #include <functional>
+ #include <memory>
+ #include <optional>
++#include <utility>
+ 
+ typedef struct SnowUiSelectorServiceImpl SnowUiSelectorService;
+ struct SnowUiSelectorEvent;
+@@ -66,6 +67,9 @@ class ScreenshotSelectorServiceClient final : public QObject {
+     // refresh time is reused for every pointer hit test until the next refresh.
+     QVector<QRect> m_ohosWindowRects;
+     QVector<CapturedDisplayModel> m_ohosDisplays;
++    QVector<std::pair<QRect, QVector<QRect>>> m_ohosWindowRegionsCache;
++    quint64 m_ohosRefreshGeneration = 0;
++    quint64 m_ohosRefinementGeneration = 0;
+ #endif
+ };
+ 
+diff --git a/snow_shot/src/presentation/services/systemtraycontroller.cpp b/snow_shot/src/presentation/services/systemtraycontroller.cpp
+index 7ebba99..daa0b78 100644
+--- a/snow_shot/src/presentation/services/systemtraycontroller.cpp
++++ b/snow_shot/src/presentation/services/systemtraycontroller.cpp
+@@ -1,5 +1,7 @@
+ #ifdef Q_OS_HARMONY
+ #include "../../platform/ohos/traystate_p.h"
++#include <QBuffer>
++#include <QIODevice>
+ #endif
+ #include "snow_shot/app/edition.h"
+ #include "snow_shot/presentation/systemtraycontroller.h"
+@@ -521,9 +523,18 @@ class SystemTrayController::Impl {
+                              }
+                          });
+         connectGroupManagerSignals();
++#ifdef Q_OS_HARMONY
++        platform::ohos::setOhosTrayController(&q);
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     ~Impl() {
++#ifdef Q_OS_HARMONY
++        if (platform::ohos::ohosTrayController() == &q) {
++            platform::ohos::setOhosTrayController(nullptr);
++        }
++#endif
+         trayIcon->hide();
+         trayIcon->setContextMenu(nullptr);
+         for (const auto& popup : menus)
+@@ -803,6 +814,9 @@ class SystemTrayController::Impl {
+             }
+         }
+         requestGroupMenuRefresh();
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     void setMenuOptions(const QStringList& options, bool preserveInputPause = false) {
+@@ -859,6 +873,9 @@ class SystemTrayController::Impl {
+             clearManualPause(GlobalShortcutAction::ToggleGlobalMouse);
+         if (!toggleVisible)
+             clearManualPause(GlobalShortcutAction::ToggleGlobalShortcuts);
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     void updateIcon() {
+@@ -903,7 +920,151 @@ class SystemTrayController::Impl {
+                               QVariant::fromValue<qulonglong>(iconCache.decodeCount()));
+         trayIcon->setProperty("customIconSourcePixelSize", iconCache.sourcePixelSize());
+         trayIcon->setProperty("customIconDecodedPixelSize", iconCache.decodedPixelSize());
++#ifdef Q_OS_HARMONY
++        syncOhosIconSnapshot(icon);
++#endif
++    }
++
++#ifdef Q_OS_HARMONY
++    static bool isOhosCaptureMenuCode(const QString& id) {
++        return id == QStringLiteral("quick.screenshot") ||
++               id == QStringLiteral("quick.screenshot-delay") ||
++               id == QStringLiteral("quick.screenshot-fixed") ||
++               id == QStringLiteral("quick.screenshot-ocr") ||
++               id == QStringLiteral("quick.screenshot-ocr-copy") ||
++               id == QStringLiteral("quick.screenshot-translation") ||
++               id == QStringLiteral("quick.screenshot-scrolling") ||
++               id == QStringLiteral("quick.screenshot-copy") ||
++               id == QStringLiteral("quick.screenshot-save") ||
++               id == QStringLiteral("quick.screenshot-quick-save") ||
++               id == QStringLiteral("quick.screenshot-full-screen") ||
++               id == QStringLiteral("quick.screenshot-focused-window") ||
++               id == QStringLiteral("quick.screen-record") ||
++               id == QStringLiteral("quick.screen-record-copy");
++    }
++
++    static bool isOhosForegroundMenuCode(const QString& id) {
++        if (isOhosCaptureMenuCode(id))
++            return true;
++        return id == QStringLiteral("tray.show-main-window") ||
++               id == QStringLiteral("tray.window-grouping") ||
++               id == QStringLiteral("quick.open-capture-history") ||
++               id == QStringLiteral("quick.open-pin-to-screen-management") ||
++               id == QStringLiteral("quick.open-screen-recording-folder") ||
++               id == QStringLiteral("quick.radial-menu") ||
++               id == QStringLiteral("quick.global-canvas") ||
++               id == QStringLiteral("quick.stitch-selected-images") ||
++               id == QStringLiteral("quick.split-selected-images") ||
++               id == QStringLiteral("quick.edit-selected-images") ||
++               id == QStringLiteral("quick.compress-selected-images") ||
++               id == QStringLiteral("quick.translate-selected-text") ||
++               id == QStringLiteral("quick.pin-selected-files") ||
++               id.startsWith(QStringLiteral("group-action:")) ||
++               id.startsWith(QStringLiteral("group-delete:"));
++    }
++
++    void syncOhosIconSnapshot(const QIcon& icon) const {
++        const QPixmap pixmap = icon.pixmap(48, 48);
++        if (pixmap.isNull())
++            return;
++        QByteArray bytes;
++        QBuffer buffer(&bytes);
++        if (buffer.open(QIODevice::WriteOnly) && pixmap.save(&buffer, "PNG")) {
++            platform::ohos::updateOhosTrayIconSnapshot(bytes);
++        }
++    }
++
++    void syncOhosMenuSnapshot() const {
++        const QSet<QString> requested(menuOptions.cbegin(), menuOptions.cend());
++        QVector<QVector<platform::ohos::OhosTrayMenuItem>> resultGroups;
++        constexpr int kMaxStatusBarItems = 20;
++        int totalItems = 0;
++
++        const auto currentWindowGroups =
++            groupManager ? groupManager->displaySnapshot()
++                         : QVector<WindowGroupDisplayEntry>{};
++        const QString activeGroupId =
++            groupManager ? groupManager->activeGroupId() : QString();
++
++        for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
++            QVector<platform::ohos::OhosTrayMenuItem> outGroup;
++            for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++                if (totalItems >= kMaxStatusBarItems)
++                    break;
++                if (!requested.contains(option.id))
++                    continue;
++#if SNOW_SHOT_ENABLE_EXTENDED_FEATURES
++                if (option.shortcutAction == GlobalShortcutAction::TranslateSelectedText &&
++                    !snow_shot::storage::ExtendedFeaturesSettings().translationPageEnabled()) {
++                    continue;
++                }
++#endif
++                if (option.kind == settings::SettingsTrayMenuOptionKind::WindowGrouping) {
++                    if (groupManager == nullptr)
++                        continue;
++                    if (!currentWindowGroups.isEmpty() &&
++                        totalItems + currentWindowGroups.size() + 2 <= kMaxStatusBarItems) {
++                        QVector<platform::ohos::OhosTrayMenuItem> groupSection;
++                        for (const auto& wg : currentWindowGroups) {
++                            const QString prefix =
++                                (wg.id == activeGroupId) ? QStringLiteral("✓ ") : QString();
++                            groupSection.push_back({
++                                QStringLiteral("group:") + wg.id,
++                                prefix + wg.name + QStringLiteral(" (%1/%2)")
++                                                       .arg(wg.counts.nonIgnored)
++                                                       .arg(wg.counts.total),
++                                false,
++                                false,
++                            });
++                            ++totalItems;
++                        }
++                        if (!groupSection.isEmpty())
++                            resultGroups.push_back(std::move(groupSection));
++                    } else {
++                        outGroup.push_back({
++                            option.id,
++                            QCoreApplication::translate("SystemTrayController",
++                                                        "Window group: %1")
++                                .arg(groupManager->displayName(activeGroupId)),
++                            true,
++                            false,
++                        });
++                        ++totalItems;
++                    }
++                    continue;
++                }
++
++                QString label =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? manifest.shortcutActionTitle(option.shortcutAction,
++                                                         screenshotDelaySeconds)
++                        : option.label.translated();
++                if (option.checkable && checkedQuickActions.value(option.shortcutAction)) {
++                    label = QStringLiteral("✓ ") + label;
++                }
++                const QString shortcut =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? shortcuts::formatShortcutListDisplayText(
++                              shortcutBindings.value(option.shortcutAction))
++                        : QString();
++                const QString title =
++                    shortcut.isEmpty() ? label : label + QStringLiteral(" (") + shortcut + QLatin1Char(')');
++                outGroup.push_back({
++                    option.id,
++                    title,
++                    isOhosForegroundMenuCode(option.id),
++                    isOhosCaptureMenuCode(option.id),
++                });
++                ++totalItems;
++            }
++            if (!outGroup.isEmpty())
++                resultGroups.push_back(std::move(outGroup));
++        }
++
++        platform::ohos::updateOhosTrayMenuSnapshot(resultGroups, leftClickAction,
++                                                   middleClickAction);
+     }
++#endif
+ 
+     SystemTrayController& q;
+     QPointer<adqt::widgets::AdContextMenu> menu;
+@@ -980,11 +1141,16 @@ void SystemTrayController::setGroupManager(PinnedWindowGroupManager* groupManage
+     m_impl->groupManager = groupManager;
+     m_impl->connectGroupManagerSignals();
+     m_impl->requestGroupMenuRefresh();
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+ }
+ 
+ void SystemTrayController::show() {
+ #ifdef Q_OS_HARMONY
+     platform::ohos::trayEnabled.store(m_impl->enabled);
++    m_impl->updateIcon();
++    m_impl->syncOhosMenuSnapshot();
+     return; // ArkTS owns the status-bar item, not the Qt OHOS tray plugin.
+ #endif
+     if (!m_impl->enabled) {
+@@ -1114,6 +1280,9 @@ QString SystemTrayController::darkCustomIconPath() const {
+ 
+ void SystemTrayController::setLeftClickAction(const QString& action) {
+     m_impl->leftClickAction = normalizedClickAction(action, DEFAULT_LEFT_CLICK_ACTION);
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+ }
+ 
+ QString SystemTrayController::leftClickAction() const {
+@@ -1122,6 +1291,9 @@ QString SystemTrayController::leftClickAction() const {
+ 
+ void SystemTrayController::setMiddleClickAction(const QString& action) {
+     m_impl->middleClickAction = normalizedClickAction(action, DEFAULT_MIDDLE_CLICK_ACTION);
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+ }
+ 
+ QString SystemTrayController::middleClickAction() const {
+@@ -1174,6 +1346,9 @@ void SystemTrayController::setQuickActionChecked(GlobalShortcutAction action, bo
+     if (QAction* trayAction = m_impl->checkableQuickActions.value(action)) {
+         trayAction->setChecked(checked);
+     }
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+ }
+ 
+ void SystemTrayController::setFocusedFullscreenSuppressionActive(bool active) {
+@@ -1183,4 +1358,50 @@ void SystemTrayController::setFocusedFullscreenSuppressionActive(bool active) {
+     m_impl->focusedFullscreenSuppressionActive = active;
+     m_impl->updateIcon();
+ }
++
++#ifdef Q_OS_HARMONY
++void SystemTrayController::triggerOhosClick(const QString& clickType) {
++    if (clickType == QStringLiteral("middleClick")) {
++        m_impl->dispatchClickAction(m_impl->middleClickAction);
++    } else {
++        m_impl->dispatchClickAction(m_impl->leftClickAction);
++    }
++}
++
++void SystemTrayController::triggerOhosMenuAction(const QString& menuCode) {
++    if (menuCode == QStringLiteral("show") || menuCode == QStringLiteral("tray.show-main-window")) {
++        emit showMainWindowRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.restart-app")) {
++        emit restartRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.exit")) {
++        emit exitRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.window-grouping")) {
++        emit quickActionRequested(GlobalShortcutAction::OpenPinToScreenManagement);
++        return;
++    }
++    if (menuCode.startsWith(QStringLiteral("group:"))) {
++        if (m_impl->groupManager != nullptr) {
++            m_impl->groupManager->setActiveGroup(menuCode.mid(6));
++            m_impl->syncOhosMenuSnapshot();
++        }
++        return;
++    }
++    for (const settings::SettingsTrayMenuGroupDefinition& group : m_impl->groups) {
++        for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++            if (option.id != menuCode)
++                continue;
++            if (option.kind == settings::SettingsTrayMenuOptionKind::QuickAction) {
++                emit quickActionRequested(option.shortcutAction);
++            }
++            return;
++        }
++    }
++}
++#endif
+ } // namespace snow_shot::presentation
+diff --git a/snow_shot/tests/ohos_selector_tests.cpp b/snow_shot/tests/ohos_selector_tests.cpp
+index 3e1ff7f..375b144 100644
+--- a/snow_shot/tests/ohos_selector_tests.cpp
++++ b/snow_shot/tests/ohos_selector_tests.cpp
+@@ -51,6 +51,22 @@ void independentSubwindowSurfaceIsSelectedBeforeItsParent() {
+     require(windowAtPoint(QPoint(150, 150), frontToBack) == parent,
+             "the parent window must remain selectable outside the subwindow");
+ }
++
++void desktopDisplayFallbackAndSubElementHierarchy() {
++    CapturedDisplayModel display;
++    display.physicalRect = QRect(0, 0, 1920, 1080);
++    require(displayAtPoint(QPoint(50, 50), {display}) == display.physicalRect,
++            "empty desktop hover must fall back to the containing display");
++
++    const QRect window(100, 100, 800, 600);
++    const QRect outerBlock(150, 150, 400, 300);
++    const QRect innerIcon(200, 200, 48, 48);
++    const QRect unrelated(700, 500, 100, 100);
++    const auto path =
++        subElementsAtPoint(QPoint(220, 220), window, {outerBlock, innerIcon, unrelated});
++    require(path == QVector<QRect>({innerIcon, outerBlock, window}),
++            "sub-element path must be ordered from smallest hit element to enclosing window");
++}
+ } // namespace
+ 
+ int main() {
+@@ -58,6 +74,7 @@ int main() {
+     capturedDisplayZeroIsNotDiscarded();
+     ownWindowsAreConsumedOnceInStackingOrder();
+     independentSubwindowSurfaceIsSelectedBeforeItsParent();
++    desktopDisplayFallbackAndSubElementHierarchy();
+     std::cout << "OHOS selector tests passed\n";
+     return 0;
+ }

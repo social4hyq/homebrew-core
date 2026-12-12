@@ -17,6 +17,8 @@ import zipfile
 PERMISSIONS = (
     ('ohos.permission.CUSTOM_SCREEN_CAPTURE',
      'Capture the screen for screenshots and annotations'),
+    ('ohos.permission.PRIVACY_WINDOW',
+     'Exclude Snow Shot overlay and toolbar windows from screen captures'),
     ('ohos.permission.MICROPHONE', 'Record microphone audio in screen recordings'),
     ('ohos.permission.INTERNET', 'Send text translation requests'),
     ('ohos.permission.GET_NETWORK_INFO', 'Check network availability for translation'),

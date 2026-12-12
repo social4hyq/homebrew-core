@@ -16,7 +16,33 @@ interface NativeUserFileSavePickerRequest {
   suffixChoices: Array<string>;
 }
 
+interface NativeTrayState {
+  enabled: boolean;
+  leftClickAction: string;
+  middleClickAction: string;
+  menuVersion: number;
+  iconVersion: number;
+}
+
+interface NativeTrayMenuItem {
+  menuCode: string;
+  title: string;
+  needsForeground: boolean;
+  isCapture: boolean;
+}
+
 declare const snowShotNative: {
+  registerNativeWindow(id: number, present: boolean): void;
+  getTrayEnabled(): boolean;
+  setTrayAvailable(available: boolean): void;
+  getTrayState(): NativeTrayState;
+  getTrayMenu(): Array<Array<NativeTrayMenuItem>>;
+  getTrayIconPng(): ArrayBuffer | undefined;
+  activateTrayClick(clickType: string): void;
+  activateTrayMenu(menuCode: string): void;
+  restoreMainWindow(): void;
+  quitFromTray(): void;
+  hideMainWindowForHotkey(): void;
   getRegisteredHotkeys(): Array<NativeHotkeyRegistration>;
   activateHotkey(portableText: string): void;
   parseShortcut(portableText: string): NativeHotkeyRegistration | null;
