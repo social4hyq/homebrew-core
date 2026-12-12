@@ -82,3 +82,60 @@ test('closing the Antigravity window asks before terminating its engine', async 
   await later();
   assert.equal(server.killed, true);
 });
+
+test('a loaded Hub clears the startup marker without browser-window-created', (t) => {
+  const file = path.join(path.dirname(process.env.ANTIGRAVITY_TEST_PROXY || __filename), 'antigravity-bootstrap.cjs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agy-startup-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = path.join(dir, 'data');
+  const engine = path.join(dir, 'engine.bin');
+  const main = path.join(dir, 'engine.asar/dist/main.js');
+  const pending = path.join(data, 'desktop-start-pending-hub');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(data, 'desktop-start-pending'), '');
+  fs.mkdirSync(path.dirname(main), { recursive: true });
+  fs.writeFileSync(main, '');
+  fs.writeFileSync(engine, '');
+
+  function launch() {
+    const app = Object.assign(new EventEmitter(), {
+      commandLine: { appendSwitch() {} },
+      getPath: () => data,
+      setPath() {},
+      setAppPath() {},
+      whenReady() { throw new Error('opened the importer instead of hosting Antigravity'); },
+    });
+    const contents = new EventEmitter();
+    let url = 'about:blank';
+    contents.getType = () => 'window';
+    contents.getURL = () => url;
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
+      __dirname: path.dirname(file), console: { log() {} }, process: { env: {} },
+      require(name) {
+        if (name === 'electron') return { app };
+        if (name === 'child_process') return {};
+        if (name === 'fs') {
+          return { ...fs, readFileSync: () => JSON.stringify({ home: dir, engine, proxy: {} }) };
+        }
+        if (name === 'original-fs') return fs;
+        if (name === './system-proxy.cjs') return { proxyEnvironment };
+        if (name === './quit-confirmation.cjs') return { createQuitConfirmation: () => ({}) };
+        if (name === main) return app.emit('web-contents-created', {}, contents);
+        return require(name);
+      },
+    });
+    return (loadedUrl) => {
+      url = loadedUrl;
+      contents.emit('did-finish-load');
+    };
+  }
+
+  const finishLoad = launch();
+  assert.equal(fs.existsSync(pending), true);
+  assert.throws(launch, /opened the importer/);
+  finishLoad('about:blank');
+  assert.equal(fs.existsSync(pending), true);
+  finishLoad('https://127.0.0.1:4242/');
+  assert.equal(fs.existsSync(pending), false);
+  launch();
+});
