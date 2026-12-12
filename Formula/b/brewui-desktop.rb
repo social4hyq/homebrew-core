@@ -78,8 +78,9 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    icon_files = %w[background.png foreground.png startIcon.png]
     %w[AppScope/resources/base/media entry/src/main/resources/base/media].each do |media_dir|
-      %w[background.png foreground.png startIcon.png].each do |icon|
+      icon_files.each do |icon|
         cp tap_root/"Resources/brewui-desktop/icons/#{icon}", buildpath/media_dir/icon
       end
     end
