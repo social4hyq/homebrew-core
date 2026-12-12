@@ -1,9 +1,10 @@
 class ClaudeCodeLatest < Formula
   desc "Anthropic Claude Code CLI (latest release channel)"
   homepage "https://code.claude.com/docs/en/overview"
-  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.345.tgz"
-  sha256 "7c448751ce7e666b9fa7b5f5584d6691b3133a4563839b407d8332a96c953ba3"
+  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.345.tgz"
+  sha256 "fe9128735b7bf48acf0871e7b1be3b34db93a8f9728940d9ee8fdb7de622fa04"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-code-releases/latest"
@@ -15,24 +16,19 @@ class ClaudeCodeLatest < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "2b5df0e4d067efbd42282c0e75336f2716beba6cdce97f088681595327ebbbc1"
   end
 
-  depends_on "ohos-compat-shim"
+  depends_on "glibc"
   depends_on "ohos-selfsign"
+  depends_on "patchelf"
   depends_on "pnpm"
 
   conflicts_with "claude-code", because: "both install the `claude` binary"
 
   def install
     rm_r buildpath.children # keep the official README/LICENSE out of the bottle
-    (bin/"claude").write <<~SH
-      #!/bin/sh
-      set -eu
-      export CLAUDE_CODE_TMPDIR="${CLAUDE_CODE_TMPDIR:-/data/storage/el2/base/cache}"
-      exec "$HOMEBREW_PREFIX/opt/ohos-compat-shim/bin/ohos-shim" \
-        "$HOMEBREW_PREFIX/var/#{name}/#{pkg_version}/claude" "$@"
-    SH
-    chmod 0755, bin/"claude"
+    (bin/"claude").write_env_script var/name/pkg_version/"claude",
+                                  CLAUDE_CODE_TMPDIR: "${CLAUDE_CODE_TMPDIR:-/data/storage/el2/base/cache}"
 
-    package = "@anthropic-ai/claude-code-linux-arm64-musl"
+    package = "@anthropic-ai/claude-code-linux-arm64"
     (libexec/"package.json").write JSON.generate({
       private: true, dependencies: { package => version.to_s }
     })
@@ -55,7 +51,6 @@ class ClaudeCodeLatest < Formula
           resolution: {integrity: sha256-#{[[stable.checksum.to_s].pack("H*")].pack("m0")}}
           cpu: [arm64]
           os: [linux]
-          libc: [musl]
 
       snapshots:
         '#{package}@#{version}': {}
@@ -75,11 +70,12 @@ class ClaudeCodeLatest < Formula
       cd "$work"
       cp "$(dirname "$0")/package.json" "$(dirname "$0")/pnpm-lock.yaml" "$(dirname "$0")/pnpm-workspace.yaml" .
       "$prefix/opt/pnpm/bin/pnpm" install --frozen-lockfile \
-        --os=linux --cpu=arm64 --libc=musl --ignore-scripts \
+        --os=linux --cpu=arm64 --libc=glibc --ignore-scripts \
         --store-dir "$work/store"
       mkdir -p "$target"
       pending=$(mktemp "$target/.claude.XXXXXX")
       cp node_modules/#{package}/claude "$pending"
+      "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$pending"
       "$prefix/opt/ohos-selfsign/bin/selfsign" "$pending"
       chmod +x "$pending"
       mv -f "$pending" "$target/claude"
@@ -99,7 +95,6 @@ class ClaudeCodeLatest < Formula
 
   test do
     system "/usr/bin/sh", libexec/"install-claude.sh", HOMEBREW_PREFIX, testpath, testpath/"runtime"
-    assert_match "#{version} (Claude Code)",
-                 shell_output("#{formula_opt_bin("ohos-compat-shim")}/ohos-shim #{testpath}/runtime/claude --version")
+    assert_match "#{version} (Claude Code)", shell_output("#{testpath}/runtime/claude --version")
   end
 end
