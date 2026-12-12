@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "BrewUI"
+    },
+    {
+      "name": "module_desc",
+      "value": "Homebrew package manager for HarmonyOS"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "BrewUI - Homebrew GUI"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "BrewUI"
+    }
+  ]
+}
