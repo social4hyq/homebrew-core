@@ -1,0 +1,548 @@
+OHOS: OpenHarmony runtime, NativeAOT, and Harmonybrew build adaptations
+
+diff --git a/src/runtime/Directory.Build.targets b/src/runtime/Directory.Build.targets
+index de5379801..03f1a4695 100644
+--- a/src/runtime/Directory.Build.targets
++++ b/src/runtime/Directory.Build.targets
+@@ -1,4 +1,7 @@
+ <Project InitialTargets="ValidateTargetOSLowercase">
++  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony' and '$(MSBuildProjectExtension)' == '.csproj' and '$(IsInBuildToolProject)' != 'true'">
++    <UseAppHost Condition="'$(SelfContained)' != 'true'">false</UseAppHost>
++  </PropertyGroup>
+   <PropertyGroup>
+     <!--
+     For non-SDK projects that import this file and then import Microsoft.Common.targets,
+@@ -191,4 +194,5 @@
+       <Analyzer Remove="@(_targetingPackExcludedAnalyzerReferenceWithProjectName->Metadata('OriginalIdentity'))" />
+     </ItemGroup>
+   </Target>
++
+ </Project>
+diff --git a/src/runtime/eng/Subsets.props b/src/runtime/eng/Subsets.props
+index 5f3862b91..d6a33b59b 100644
+--- a/src/runtime/eng/Subsets.props
++++ b/src/runtime/eng/Subsets.props
+@@ -54,6 +54,7 @@
+     <DefaultSubsets Condition="'$(TargetsOpenHarmony)' == 'true'">clr.nativeaotruntime+clr.nativeaotlibs+clr+libs+host+packs</DefaultSubsets>
+     <DefaultSubsets Condition="'$(TargetsWasmArch)' == 'true'">clr+libs+tools+host+packs</DefaultSubsets>
+     <DefaultSubsets Condition="'$(DotNetBuildSourceOnly)' == 'true'">clr+libs+tools+host+packs</DefaultSubsets>
++    <DefaultSubsets Condition="'$(DotNetBuildSourceOnly)' == 'true' and '$(TargetsOpenHarmony)' == 'true'">clr.nativeaotruntime+clr.nativeaotlibs+$(DefaultSubsets)</DefaultSubsets>
+ 
+     <!-- In the Win-x86 BuildPass2 job in the VMR, we want to build the cross-OS DACs and pack them. -->
+     <DefaultSubsets Condition="'$(DotNetBuildPass)' == '2' and '$(TargetOS)' == 'windows' and '$(TargetArchitecture)' == 'x86'">crossdacpack</DefaultSubsets>
+@@ -99,6 +100,7 @@
+     <BootstrapSubsets>host.native+libs.sfx+libs.pretest</BootstrapSubsets>
+     <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' != 'true'">$(BootstrapSubsets)+clr.runtime+clr.corelib</BootstrapSubsets>
+     <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' == 'true'">$(BootstrapSubsets)+clr.nativeaotlibs+clr.nativeaotruntime+libs.native</BootstrapSubsets>
++    <BootstrapSubsets Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != ''">$(BootstrapSubsets)+libs.native</BootstrapSubsets>
+ 
+     <SwapNativeForIL Condition="$(_subset.Contains('+bootstrap+'))">true</SwapNativeForIL>
+ 
+@@ -585,7 +587,7 @@
+     <ProjectToBuild Include="$(CoreClrProjectRoot).nuget\coreclr-packages.proj" Category="clr" />
+   </ItemGroup>
+ 
+-  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and '$(NativeAotSupported)' == 'true'">
++  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and ('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true')">
+     <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" />
+   </ItemGroup>
+ 
+diff --git a/src/runtime/eng/common/native/NativeAotSupported.props b/src/runtime/eng/common/native/NativeAotSupported.props
+index 002aa9c24..c8931ef3a 100644
+--- a/src/runtime/eng/common/native/NativeAotSupported.props
++++ b/src/runtime/eng/common/native/NativeAotSupported.props
+@@ -6,8 +6,7 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris' and
+-      '$(TargetOS)' != 'openharmony'
++      '$(TargetOS)' != 'solaris'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+diff --git a/src/runtime/eng/native/build-commons.sh b/src/runtime/eng/native/build-commons.sh
+index 4ded83ca1..6f99cdf97 100755
+--- a/src/runtime/eng/native/build-commons.sh
++++ b/src/runtime/eng/native/build-commons.sh
+@@ -59,6 +59,13 @@ build_native()
+     target="$5"
+     cmakeArgs="$6"
+     message="$7"
++    local hostCxxFlags=""
++    if [[ "$__TargetOS" == openharmony && "$targetOS" != openharmony ]]; then
++        # The CI CMake cannot find its compiler ID modules. Keep the ABI probe
++        # enabled and select C++17 explicitly because the compiler version is unknown.
++        cmakeArgs="-DCMAKE_C_COMPILER_ID=Clang -DCMAKE_CXX_COMPILER_ID=Clang $cmakeArgs"
++        hostCxxFlags="-std=gnu++17"
++    fi
+ 
+     # When sccache is enabled, use it as the compiler launcher.
+     # On macOS, CMake wraps PCH includes with -Xarch_<arch> which sccache
+@@ -86,7 +93,7 @@ build_native()
+     # These flags MUST be exported before gen-buildsys.sh runs or cmake will ignore them
+     #
+     export CFLAGS="${CFLAGS} ${EXTRA_CFLAGS}"
+-    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS}"
++    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS} ${hostCxxFlags}"
+     export LDFLAGS="${LDFLAGS} ${EXTRA_LDFLAGS}"
+ 
+     if [[ "$targetOS" == osx || "$targetOS" == maccatalyst ]]; then
+@@ -146,9 +153,9 @@ build_native()
+             exit 1
+         fi
+ 
+-        local ohosToolchainFile="$OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake"
+-        if [[ ! -f "$ohosToolchainFile" ]]; then
+-            echo "Error: OHOS CMake toolchain file not found at $ohosToolchainFile. Verify OHOS_NDK_HOME."
++        local ohosToolchainFile="$__RepoRootDir/eng/native/ohos-harmonybrew.toolchain.cmake"
++        if [[ ! -f "$OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake" ]]; then
++            echo "Error: OHOS CMake toolchain file not found at $OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake. Verify OHOS_NDK_HOME."
+             exit 1
+         fi
+ 
+diff --git a/src/runtime/eng/native/configurecompiler.cmake b/src/runtime/eng/native/configurecompiler.cmake
+index 44ee276f7..314158546 100644
+--- a/src/runtime/eng/native/configurecompiler.cmake
++++ b/src/runtime/eng/native/configurecompiler.cmake
+@@ -405,8 +405,8 @@ elseif(CLR_CMAKE_HOST_HAIKU)
+   add_linker_flag("-Wl,--build-id=sha1")
+ endif()
+ 
+-if((CLR_CMAKE_HOST_HAIKU OR CLR_CMAKE_HOST_SUNOS) AND CMAKE_VERSION VERSION_LESS 4.4)
+-  # Haiku and illumos uses the GNU toolchain, which supports RESCAN, but only CMake 4.4.0+ recognizes this.
++if((CLR_CMAKE_HOST_HAIKU OR CLR_CMAKE_HOST_SUNOS OR CLR_CMAKE_HOST_OPENHARMONY) AND CMAKE_VERSION VERSION_LESS 4.4)
++  # Haiku, illumos, and OpenHarmony lld support RESCAN, but older CMake versions do not recognize it.
+   set(CMAKE_LINK_GROUP_USING_RESCAN "LINKER:--start-group" "LINKER:--end-group")
+   set(CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED TRUE)
+ endif()
+diff --git a/src/runtime/eng/native/configureplatform.cmake b/src/runtime/eng/native/configureplatform.cmake
+index 070fa6789..4f9e736c5 100644
+--- a/src/runtime/eng/native/configureplatform.cmake
++++ b/src/runtime/eng/native/configureplatform.cmake
+@@ -14,7 +14,7 @@ string(TOLOWER ${CLR_CMAKE_HOST_OS} CLR_CMAKE_HOST_OS)
+ # OpenHarmony uses the OHOS NDK CMake toolchain which sets
+ # CMAKE_SYSTEM_NAME=OHOS. Its libc is musl-based, so treat it as a linux/musl target.
+ # NOTE: 'ohos' here is the NDK toolchain's contract name (lowercased CMAKE_SYSTEM_NAME)
+-if(CLR_CMAKE_HOST_OS STREQUAL ohos)
++if(CLR_CMAKE_HOST_OS STREQUAL ohos OR CLR_CMAKE_HOST_OS STREQUAL harmonyos)
+     set(CLR_CMAKE_HOST_OS linux)
+     set(CLR_CMAKE_HOST_LINUX_MUSL 1)
+     set(CLR_CMAKE_HOST_OPENHARMONY 1)
+@@ -35,7 +35,8 @@ if(CLR_CMAKE_HOST_OS STREQUAL linux)
+             endif()
+         elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL i686)
+             set(CLR_CMAKE_HOST_UNIX_X86 1)
+-        elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL aarch64)
++        elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL aarch64 OR
++               (CLR_CMAKE_HOST_OPENHARMONY AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "unknown"))
+             set(CLR_CMAKE_HOST_UNIX_ARM64 1)
+         elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL riscv64)
+             set(CLR_CMAKE_HOST_UNIX_RISCV64 1)
+diff --git a/src/runtime/eng/native/ohos-harmonybrew.toolchain.cmake b/src/runtime/eng/native/ohos-harmonybrew.toolchain.cmake
+new file mode 100644
+index 000000000..b9ef8ae15
+--- /dev/null
++++ b/src/runtime/eng/native/ohos-harmonybrew.toolchain.cmake
+@@ -0,0 +1,20 @@
++include("$ENV{OHOS_NDK_HOME}/native/build/cmake/ohos.toolchain.cmake")
++
++# The OHOS build container's CMake glob misses its compiler detection modules.
++set(CMAKE_C_COMPILER_ID Clang CACHE INTERNAL "OpenHarmony NDK C compiler ID")
++set(CMAKE_CXX_COMPILER_ID Clang CACHE INTERNAL "OpenHarmony NDK C++ compiler ID")
++
++# The NDK Clang uses its own sysroot and rejects CMake's -gcc-toolchain flag.
++unset(CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN)
++unset(CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN)
++unset(CMAKE_ASM_COMPILER_EXTERNAL_TOOLCHAIN)
++set(CMAKE_C_COMPILER_VERSION "${CMAKE_ASM_COMPILER_VERSION}" CACHE INTERNAL "OpenHarmony NDK C compiler version")
++set(CMAKE_CXX_COMPILER_VERSION "${CMAKE_ASM_COMPILER_VERSION}" CACHE INTERNAL "OpenHarmony NDK C++ compiler version")
++set(CMAKE_C_STANDARD_COMPUTED_DEFAULT 17 CACHE INTERNAL "OpenHarmony NDK C standard")
++set(CMAKE_CXX_STANDARD_COMPUTED_DEFAULT 14 CACHE INTERNAL "OpenHarmony NDK C++ standard")
++set(CMAKE_C_EXTENSIONS_COMPUTED_DEFAULT ON CACHE INTERNAL "OpenHarmony NDK C extensions")
++set(CMAKE_CXX_EXTENSIONS_COMPUTED_DEFAULT ON CACHE INTERNAL "OpenHarmony NDK C++ extensions")
++
++# OpenHarmony NDK toolchain defaults CMake's find_* to ONLY; allow finding Harmonybrew system libs.
++set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
++set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+diff --git a/src/runtime/eng/targetingpacks.targets b/src/runtime/eng/targetingpacks.targets
+index 2a5c68ce2..491844a44 100644
+--- a/src/runtime/eng/targetingpacks.targets
++++ b/src/runtime/eng/targetingpacks.targets
+@@ -81,6 +81,12 @@
+                         Crossgen2PackVersion="$(ProductVersion)"
+                         Crossgen2RuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
+                         Condition="'$(UseLocalCrossgen2Pack)' == 'true' and '@(KnownCrossgen2Pack->AnyHaveMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))' != 'true'" />
++    <KnownILCompilerPack Update="@(KnownILCompilerPack->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                         ILCompilerRuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
++                         Condition="'$(UseLocalILCompilerPack)' == 'true'" />
++    <KnownCrossgen2Pack Update="@(KnownCrossgen2Pack->WithMetadataValue('TargetFramework', '$(NetCoreAppCurrent)'))"
++                        Crossgen2RuntimeIdentifiers="$(_LocalAppHostRuntimeIdentifiers)"
++                        Condition="'$(UseLocalCrossgen2Pack)' == 'true'" />
+     <KnownAppHostPack Include="$(LocalFrameworkOverrideName)"
+                       ExcludedRuntimeIdentifiers="android"
+                       AppHostPackNamePattern="$(LocalFrameworkOverrideName).Host.**RID**"
+diff --git a/src/runtime/src/coreclr/CMakeLists.txt b/src/runtime/src/coreclr/CMakeLists.txt
+index d3bf764a8..8771f2d2d 100644
+--- a/src/runtime/src/coreclr/CMakeLists.txt
++++ b/src/runtime/src/coreclr/CMakeLists.txt
+@@ -79,6 +79,11 @@ endif(CLR_CROSS_COMPONENTS_BUILD)
+ #-------------------
+ include(pgosupport.cmake)
+ 
++if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_RAPIDJSON)
++  find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
++  include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
++endif()
++
+ #---------------------------------------------------
+ # Define sub-component targets for the build
+ #---------------------------------------------------
+diff --git a/src/runtime/src/coreclr/crossgen-corelib.proj b/src/runtime/src/coreclr/crossgen-corelib.proj
+index 3d5090b1b..779d6f96b 100644
+--- a/src/runtime/src/coreclr/crossgen-corelib.proj
++++ b/src/runtime/src/coreclr/crossgen-corelib.proj
+@@ -45,7 +45,7 @@
+ 
+     <PublishReadyToRun>true</PublishReadyToRun>
+     <!-- Disable crossgen on NetBSD, illumos, Solaris and Haiku for now. This can be revisited when we have full support. -->
+-    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
++    <PublishReadyToRun Condition="'$(TargetOS)' == 'openharmony' or '$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
+ 
+     <CrossgenTargetName Condition="!$(PublishReadyToRun)">CopyILCoreLib</CrossgenTargetName>
+ 
+diff --git a/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt b/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
+index 49f3b32a4..35f283faf 100644
+--- a/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
++++ b/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
+@@ -44,6 +44,11 @@ else(CLR_CMAKE_HOST_WIN32)
+       include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
+     endif()
+ 
++    if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_LIBUNWIND)
++      find_path(UNWIND_INCLUDE_DIR libunwind.h REQUIRED)
++      include_directories(SYSTEM ${UNWIND_INCLUDE_DIR})
++    endif()
++
+     include(configure.cmake)
+ 
+     # Set the RPATH of createdump so that it can find dependencies without needing to set LD_LIBRARY_PATH
+diff --git a/src/runtime/src/coreclr/pal/src/CMakeLists.txt b/src/runtime/src/coreclr/pal/src/CMakeLists.txt
+index 1eeb8b9bb..16ea5283e 100644
+--- a/src/runtime/src/coreclr/pal/src/CMakeLists.txt
++++ b/src/runtime/src/coreclr/pal/src/CMakeLists.txt
+@@ -10,6 +10,11 @@ elseif (CLR_CMAKE_TARGET_FREEBSD OR CLR_CMAKE_TARGET_OPENBSD)
+   include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
+ endif()
+ 
++set(CLR_PAL_USES_OPENHARMONY_LIBC ${CLR_CMAKE_TARGET_OPENHARMONY})
++if(CLR_CROSS_COMPONENTS_BUILD AND CLI_CMAKE_FALLBACK_OS STREQUAL "openharmony")
++  set(CLR_PAL_USES_OPENHARMONY_LIBC ON)
++endif()
++
+ if(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASMARCH)
+   include_directories(${CLR_SRC_NATIVE_DIR}/external/libunwind/include)
+   include_directories(${CLR_SRC_NATIVE_DIR}/external/libunwind/include/tdep)
+@@ -19,6 +24,11 @@ if(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASMARCH)
+   add_subdirectory(${CLR_SRC_NATIVE_DIR}/external/libunwind_extras ${CLR_ARTIFACTS_OBJ_DIR}/external/libunwind)
+ elseif(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_HOST_ARCH_WASMARCH)
+   find_unwind_libs(UNWIND_LIBS)
++  if(CLR_PAL_USES_OPENHARMONY_LIBC)
++    find_path(UNWIND_INCLUDE_DIR libunwind.h REQUIRED)
++    include_directories(SYSTEM ${UNWIND_INCLUDE_DIR})
++    list(APPEND CMAKE_REQUIRED_INCLUDES ${UNWIND_INCLUDE_DIR})
++  endif()
+ elseif(CLR_CMAKE_TARGET_APPLE)
+   add_subdirectory(${CLR_SRC_NATIVE_DIR}/external/libunwind_extras ${CLR_ARTIFACTS_OBJ_DIR}/external/libunwind)
+ endif(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASMARCH)
+@@ -244,7 +254,7 @@ endif(CLR_CMAKE_TARGET_HAIKU)
+ 
+ if(CLR_CMAKE_TARGET_LINUX)
+   # On Android and OpenHarmony, we don't need to link with gcc_s, pthread and rt
+-  if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
++  if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_PAL_USES_OPENHARMONY_LIBC)
+     target_link_libraries(coreclrpal
+       PUBLIC
+       gcc_s
+diff --git a/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs b/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs
+index 14ad18605..f1dfb6790 100644
+--- a/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs
++++ b/src/runtime/src/coreclr/tools/Common/CommandLineHelpers.cs
+@@ -64,7 +64,8 @@ public static TargetOS GetTargetOS(string token)
+             {
+                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                     return TargetOS.Windows;
+-                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
++                else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
++                         RuntimeInformation.IsOSPlatform(OSPlatform.Create("OPENHARMONY")))
+                     return TargetOS.Linux;
+                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                     return TargetOS.OSX;
+diff --git a/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj b/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj
+index 679a47518..f4fbf6ede 100644
+--- a/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj
++++ b/src/runtime/src/coreclr/tools/aot/ILCompiler/ILCompiler_inbuild.csproj
+@@ -11,5 +11,10 @@
+     <PublishReadyToRun>true</PublishReadyToRun>
+     <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+   </PropertyGroup>
++  <PropertyGroup Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != '' and '$(UseBootstrap)' == 'true'">
++    <RuntimeIdentifier>$(PortableTargetRid)</RuntimeIdentifier>
++    <UseBootstrapLayout>true</UseBootstrapLayout>
++    <PublishReadyToRun>false</PublishReadyToRun>
++  </PropertyGroup>
+   <Import Project="ILCompiler.props" />
+ </Project>
+diff --git a/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj b/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj
+index e78705bbb..bbea54b49 100644
+--- a/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj
++++ b/src/runtime/src/coreclr/tools/aot/crossgen2/crossgen2_inbuild.csproj
+@@ -12,6 +12,12 @@
+     <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+   </PropertyGroup>
+ 
++  <PropertyGroup Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != '' and '$(UseBootstrap)' == 'true'">
++    <RuntimeIdentifier>$(PortableTargetRid)</RuntimeIdentifier>
++    <UseBootstrapLayout>true</UseBootstrapLayout>
++    <PublishReadyToRun>false</PublishReadyToRun>
++  </PropertyGroup>
++
+   <Import Project="crossgen2.props" />
+ 
+ </Project>
+diff --git a/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props b/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
+index 40785797d..9690f5fb4 100644
+--- a/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
++++ b/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
+@@ -18,6 +18,18 @@
+     <!-- include at least one item. Otherwise there will be no opt-in list and everything will be included -->
+     <SingleFileHostIncludeFilename Include="NONE" />
+ 
++    <!-- OpenHarmony: keep the shared runtime's native libraries in single-file bundles. -->
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libcoreclr.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrjit.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgc.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrgcexp.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Globalization.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.IO.Compression.Native.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libSystem.Security.Cryptography.Native.OpenSsl.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordaccore.so" />
++    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordbi.so" />
++
+     <!-- LINUX -->
+ 
+     <!-- OSX -->
+diff --git a/src/runtime/src/libraries/Directory.Build.targets b/src/runtime/src/libraries/Directory.Build.targets
+index 855861a6f..672361fc2 100644
+--- a/src/runtime/src/libraries/Directory.Build.targets
++++ b/src/runtime/src/libraries/Directory.Build.targets
+@@ -1,4 +1,8 @@
+ <Project>
++  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony' and '$(IsInBuildToolProject)' != 'true'">
++    <RuntimeIdentifierGraphPath>$([MSBuild]::NormalizePath('$(LibrariesProjectRoot)', 'Microsoft.NETCore.Platforms', 'src', 'PortableRuntimeIdentifierGraph.json'))</RuntimeIdentifierGraphPath>
++  </PropertyGroup>
++
+   <!-- Set this after the project body has finalized IsTestProject. Do not propagate the
+        resulting value through project references; each referenced project must decide
+        independently whether it is a WebAssembly test app that should be published with R2R. -->
+diff --git a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
+index 64e7c5546..70034aaed 100644
+--- a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
++++ b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
+@@ -4624,6 +4624,21 @@
+         "win81",
+         "win8-x86-aot"
+       ]
++    },
++    "openharmony": {
++      "#import": [
++        "unix"
++      ]
++    },
++    "openharmony-arm64": {
++      "#import": [
++        "openharmony"
++      ]
++    },
++    "openharmony-x64": {
++      "#import": [
++        "openharmony"
++      ]
+     }
+   }
+ }
+diff --git a/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems b/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems
+index b0f2bccc4..ce69ccd04 100644
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System.Private.CoreLib.Shared.projitems
+@@ -35,6 +35,7 @@
+     <DefineConstants Condition="'$(FeatureCrossProcessMutex)' == 'true'">$(DefineConstants);FEATURE_CROSS_PROCESS_MUTEX</DefineConstants>
+     <DefineConstants Condition="'$(FeatureMultithreading)' == 'true'">$(DefineConstants);FEATURE_MULTITHREADING</DefineConstants>
+     <DefineConstants Condition="'$(WasmEnableThreads)' == 'true'">$(DefineConstants);FEATURE_WASM_MANAGED_THREADS</DefineConstants>
++    <DefineConstants Condition="'$(TargetsOpenHarmony)' == 'true'">$(DefineConstants);TARGET_OPENHARMONY</DefineConstants>
+   </PropertyGroup>
+   <ItemGroup>
+     <ApiCompatSuppressionFile Include="$(MSBuildThisFileDirectory)CompatibilitySuppressions.xml" />
+diff --git a/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs b/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs
+index 30fbcba66..2adc67257 100644
+--- a/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs
++++ b/src/runtime/src/libraries/System.Private.CoreLib/src/System/IO/SharedMemoryManager.Unix.cs
+@@ -456,7 +456,7 @@ private static string InitalizeUserSpecificSharedFilesPath()
+                     return path;
+                 }
+             }
+-            else if (OperatingSystem.IsLinux())
++            else if (OperatingSystem.IsLinux() || OperatingSystem.IsOpenHarmony())
+             {
+                 // XDG_RUNTIME_DIR is the user-specific, cleared on reboot, runtime files directory for systems
+                 // that follow the XDG Base Directory Specification
+@@ -467,6 +467,16 @@ private static string InitalizeUserSpecificSharedFilesPath()
+                 {
+                     return xdgRuntimeDir;
+                 }
++
++                if (OperatingSystem.IsOpenHarmony())
++                {
++                    // Prefer the app sandbox's private TMPDIR over shared storage under HOME.
++                    string? tmpDir = Environment.GetEnvironmentVariable("TMPDIR");
++                    if (!string.IsNullOrEmpty(tmpDir))
++                    {
++                        return tmpDir;
++                    }
++                }
+             }
+ 
+             // Fallback to storing data in the home directory.
+diff --git a/src/runtime/src/libraries/pretest.proj b/src/runtime/src/libraries/pretest.proj
+index af9f9241e..6aee39ada 100644
+--- a/src/runtime/src/libraries/pretest.proj
++++ b/src/runtime/src/libraries/pretest.proj
+@@ -170,6 +170,13 @@
+       <FrameworkListRootAttribute Include="FrameworkName" Value="$(MicrosoftNetCoreAppFrameworkName)" />
+     </ItemGroup>
+ 
++    <ItemGroup>
++      <RuntimePackNativeFile Update="@(RuntimePackNativeFile)"
++                             Condition="'%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostfxr.so' or '%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostpolicy.so'">
++        <DropFromSingleFile>true</DropFromSingleFile>
++      </RuntimePackNativeFile>
++    </ItemGroup>
++
+     <CreateFrameworkListFile Files="@(RuntimePackLibFile);@(RuntimePackNativeFile)"
+                              TargetFile="$(MicrosoftNetCoreAppRuntimePackDir)data\RuntimeList.xml"
+                              TargetFilePrefixes="ref/;runtimes/"
+diff --git a/src/runtime/src/libraries/shims/System/src/System.cs b/src/runtime/src/libraries/shims/System/src/System.cs
+index 744582e7d..6d724f14c 100644
+--- a/src/runtime/src/libraries/shims/System/src/System.cs
++++ b/src/runtime/src/libraries/shims/System/src/System.cs
+@@ -3,6 +3,8 @@
+ 
+ // These types are required for Desktop to Core serialization and are marked as internal.
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Collections.Generic.TreeSet<>))]
++#if !OHOS_NO_DESKTOP_SERIALIZATION_SHIMS
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.IO.Compression.ZLibException))]
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Net.CookieVariant))]
+ [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Net.PathList))]
++#endif
+diff --git a/src/runtime/src/libraries/shims/System/src/System.csproj b/src/runtime/src/libraries/shims/System/src/System.csproj
+index 79ff965f5..390b9afe7 100644
+--- a/src/runtime/src/libraries/shims/System/src/System.csproj
++++ b/src/runtime/src/libraries/shims/System/src/System.csproj
+@@ -1,4 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony'">
++    <DefineConstants>$(DefineConstants);OHOS_NO_DESKTOP_SERIALIZATION_SHIMS</DefineConstants>
++  </PropertyGroup>
+ 
+   <PropertyGroup>
+     <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+diff --git a/src/runtime/src/native/corehost/CMakeLists.txt b/src/runtime/src/native/corehost/CMakeLists.txt
+index a589ecc7d..3670b912b 100644
+--- a/src/runtime/src/native/corehost/CMakeLists.txt
++++ b/src/runtime/src/native/corehost/CMakeLists.txt
+@@ -90,6 +90,9 @@ if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
+ 
+     if ((NOT DEFINED CLR_CMAKE_USE_SYSTEM_RAPIDJSON) OR (NOT CLR_CMAKE_USE_SYSTEM_RAPIDJSON))
+         include_directories(${CLR_SRC_NATIVE_DIR}/external/)
++    elseif(CLR_CMAKE_TARGET_OPENHARMONY)
++        find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
++        include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
+     endif()
+ 
+     add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
+diff --git a/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt b/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
+index 0fa242728..3109a633a 100644
+--- a/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
++++ b/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
+@@ -43,6 +43,16 @@ if (NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
+     add_compile_definitions(NATIVE_LIBS_EMBEDDED)
+ endif()
+ 
++if(CLR_CMAKE_TARGET_OPENHARMONY AND DEFINED ENV{DotNetOhosSystemRoot})
++    string(REPLACE ":" ";" systemPrefixes "$ENV{CMAKE_PREFIX_PATH}")
++    foreach(prefix IN LISTS systemPrefixes)
++        if(EXISTS "${prefix}/lib")
++            link_directories("${prefix}/lib")
++            add_link_options("-Wl,-rpath,${prefix}/lib")
++        endif()
++    endforeach()
++endif()
++
+ include(../../fxr/files.cmake)
+ include(../../hostpolicy/files.cmake)
+ include(../../hostcommon/files.cmake)
+diff --git a/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt b/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
+index 367f26056..d088c8edd 100644
+--- a/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
++++ b/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
+@@ -17,6 +17,9 @@ if(NOT CLR_CMAKE_TARGET_BROWSER)
+ 
+         if (CLR_CMAKE_HOST_FREEBSD)
+             set(CMAKE_REQUIRED_INCLUDES ${CROSS_ROOTFS}/usr/local/include)
++        elseif (CLR_CMAKE_TARGET_OPENHARMONY)
++            find_path(BROTLI_INCLUDE_DIR brotli/decode.h REQUIRED)
++            include_directories(SYSTEM ${BROTLI_INCLUDE_DIR})
+         endif()
+     else()
+         include(${CLR_SRC_NATIVE_DIR}/external/brotli.cmake)
+@@ -25,6 +28,14 @@ endif()
+ 
+ if (NOT CLR_CMAKE_USE_SYSTEM_ZSTD)
+     include(${CLR_SRC_NATIVE_DIR}/external/zstd.cmake)
++elseif (CLR_CMAKE_TARGET_OPENHARMONY)
++    find_path(ZSTD_INCLUDE_DIR zstd.h REQUIRED)
++    include_directories(SYSTEM ${ZSTD_INCLUDE_DIR})
++endif()
++
++if (CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_ZLIB)
++    find_path(ZLIB_INCLUDE_DIR zlib.h REQUIRED)
++    include_directories(SYSTEM ${ZLIB_INCLUDE_DIR})
+ endif()
+ 
+ if (STATIC_LIBS_ONLY)
+diff --git a/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets b/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
+index 0b29604b4..9c198dba7 100644
+--- a/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
++++ b/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
+@@ -18,6 +18,7 @@ Copyright (c) .NET Foundation. All rights reserved.
+   -->
+   <PropertyGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(_TargetFrameworkVersionWithoutV)' >= '3.0'">
+     <PublishReadyToRunUseCrossgen2 Condition="'$(_TargetFrameworkVersionWithoutV)' >= '6.0'">true</PublishReadyToRunUseCrossgen2>
++    <PublishReadyToRun Condition="'$(TargetOS)' == 'openharmony'">false</PublishReadyToRun>
+     <PublishReadyToRunComposite Condition="'$(PublishReadyToRunComposite)' == '' and '$(PublishSingleFile)' == 'true'  and '$(PublishReadyToRun)' == 'true' and '$(_TargetFrameworkVersionWithoutV)' >= '7.0'">true</PublishReadyToRunComposite>
+     <PublishReadyToRunComposite Condition="'$(PublishReadyToRunComposite)' == '' and '$(_TargetFrameworkVersionWithoutV)' >= '6.0'">false</PublishReadyToRunComposite>
+     <PublishReadyToRunComposite Condition="'$(PublishReadyToRunComposite)' == ''">true</PublishReadyToRunComposite>
+diff --git a/src/runtime/src/tools/ilasm/src/ilasm/ilasm.props b/src/runtime/src/tools/ilasm/src/ilasm/ilasm.props
+index 9ceaf20cb..b733660f8 100644
+--- a/src/runtime/src/tools/ilasm/src/ilasm/ilasm.props
++++ b/src/runtime/src/tools/ilasm/src/ilasm/ilasm.props
+@@ -16,7 +16,7 @@
+     <PackageProjectUrl>https://dot.net/</PackageProjectUrl>
+     <PackageIconUrl>http://go.microsoft.com/fwlink/?LinkID=288859</PackageIconUrl>
+     <EnablePackageValidation>false</EnablePackageValidation>
+-    <NoWarn>$(NoWarn);NU5128</NoWarn>
++    <NoWarn>$(NoWarn);NU5128;NU5118</NoWarn>
+   </PropertyGroup>
+ 
+   <ItemGroup>
