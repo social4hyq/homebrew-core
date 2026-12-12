@@ -4,7 +4,7 @@ class BrewuiDesktop < Formula
   url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
   sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     url :stable
@@ -41,6 +41,9 @@ class BrewuiDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/brewui-desktop/app-package.json
     Resources/brewui-desktop/personalize/prepare.cjs
+    Resources/brewui-desktop/icons/background.png
+    Resources/brewui-desktop/icons/foreground.png
+    Resources/brewui-desktop/icons/startIcon.png
   ].freeze
 
   def install
@@ -74,6 +77,12 @@ class BrewuiDesktop < Formula
     # were previously baked into the private image.
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
+
+    %w[AppScope/resources/base/media entry/src/main/resources/base/media].each do |media_dir|
+      %w[background.png foreground.png startIcon.png].each do |icon|
+        cp tap_root/"Resources/brewui-desktop/icons/#{icon}", buildpath/media_dir/icon
+      end
+    end
 
     system "node", clt/"ohpm/bin/pm-cli.js", "install"
     system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -121,7 +130,7 @@ class BrewuiDesktop < Formula
       },
     }
     (pkgshare/"ohos/personalize").mkpath
-    cp tap_root/RESOURCE_FILES.first, pkgshare/"ohos/personalize/prepare.cjs"
+    cp tap_root/"Resources/brewui-desktop/personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
