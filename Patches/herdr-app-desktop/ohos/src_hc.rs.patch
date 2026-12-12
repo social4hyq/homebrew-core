@@ -11,17 +11,11 @@ index 6f55ef4..2a8ef1d 100644
      /// Closes when the connection to the core drops.
      lost: async_channel::Receiver<()>,
  }
-@@ -363,7 +363,16 @@ fn read_hello(stdin: &mut impl Write, stdout: &mut impl BufRead) -> Result<Value
+@@ -363,7 +363,10 @@ fn read_hello(stdin: &mut impl Write, stdout: &mut impl BufRead) -> Result<Value
  
  impl Core {
      /// Connects to the user's core (starting it if needed) and switches to framed mode.
-+    #[cfg_attr(all(target_os = "linux", target_env = "ohos"), allow(unreachable_code))]
      pub fn connect() -> Result<Arc<Core>> {
-+        // The HAP sandbox cannot start `hc`, so every connection, including the reconnect after a
-+        // core restart, goes through the host bridge (HERDR_CORE_TCP is not set inside a HAP).
-+        #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+        return Self::connect_bridge(&crate::ohos_exec::endpoint());
-+        #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
 +        if let Some(endpoint) = std::env::var_os("HERDR_CORE_TCP") {
 +            return Self::connect_bridge(&endpoint.to_string_lossy());
 +        }

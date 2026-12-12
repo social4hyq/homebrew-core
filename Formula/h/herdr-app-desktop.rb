@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 1
+  revision 2
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b850d21ad0aa5291d5c02f5d403ce9b6904551cd85d84125a466da77d68a9315"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "51c5fba91b21905b704d4f2bbd3836df0cb63222c5917002965633d5960f6982"
   end
 
   depends_on "node" => [:build, :test]
@@ -113,19 +113,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/tests/personalize.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
     Resources/herdr-app-desktop/scripts/herdr-app-control.py
-    Resources/herdr-app-desktop/scripts/herdr-bridge
-    Resources/herdr-app-desktop/scripts/herdr-bridge.py
-    Resources/herdr-app-desktop/scripts/herdr-bridge-service
   ].freeze
-
-  service do
-    run [opt_libexec/"herdr-bridge-service"]
-    keep_alive true
-    working_dir var
-    log_path var/"log/herdr-bridge.log"
-    error_log_path var/"log/herdr-bridge.log"
-    environment_variables HOMEBREW_PREFIX: HOMEBREW_PREFIX
-  end
 
   # zig and ohpm fetch packages over the network; retry on transient 5xx.
   def retrying(attempts = 3)
@@ -231,21 +219,7 @@ class HerdrAppDesktop < Formula
     cp res/"scripts/herdr-app", libexec/"herdr-app.sh"
     cp res/"scripts/herdr-app-control.py", libexec/"herdr-app-control.py"
     cp buildpath/"src/SKILL.md", libexec/"SKILL.md"
-    cp res/"scripts/herdr-bridge.py", libexec/"herdr-bridge.py"
-    cp res/"scripts/herdr-bridge", libexec/"herdr-bridge"
-    cp res/"scripts/herdr-bridge-service", libexec/"herdr-bridge-service.sh"
-    chmod 0755, [libexec/"herdr-app.sh", libexec/"herdr-app-control.py",
-                 libexec/"herdr-bridge.py", libexec/"herdr-bridge",
-                 libexec/"herdr-bridge-service.sh"]
-    (var/"log").mkpath
-    (libexec/"herdr-bridge-service").write_env_script libexec/"herdr-bridge-service.sh",
-      HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
-      HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
-      HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
-    (bin/"herdr-bridge").write_env_script libexec/"herdr-bridge",
-      HERDR_BRIDGE_PYTHON: formula_opt_bin("python@3.15")/"python3",
-      HERDR_BRIDGE_SCRIPT: libexec/"herdr-bridge.py",
-      HERDR_BRIDGE_HC:     formula_opt_bin("herdr-core")/"hc"
+    chmod 0755, [libexec/"herdr-app.sh", libexec/"herdr-app-control.py"]
     (bin/"herdr-app").write_env_script libexec/"herdr-app.sh",
       HERDR_APP_CONTROL: libexec/"herdr-app-control.py",
       HERDR_APP_SKILL:   libexec/"SKILL.md",
@@ -332,11 +306,8 @@ class HerdrAppDesktop < Formula
              Pathname(__FILE__).expand_path.dirname.parent.parent/
              "Resources/herdr-app-desktop/tests/personalize.test.cjs"
     end
-    assert_path_exists bin/"herdr-bridge"
-    assert_path_exists libexec/"herdr-bridge.py"
-    assert_path_exists libexec/"herdr-bridge-service"
-    assert_path_exists libexec/"herdr-bridge-service.sh"
-    assert_path_exists prefix/"sh.brew.herdr-app-desktop.service"
+    refute_path_exists bin/"herdr-bridge"
+    refute_path_exists prefix/"sh.brew.herdr-app-desktop.service"
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")

@@ -44,7 +44,7 @@ index 0000000..c85c1a3
 +    if let Some(core) = slot.as_ref() {
 +        return Ok(core.clone());
 +    }
-+    let core = Core::connect_bridge(&endpoint()).map_err(|e| format!("{e:#}"))?;
++    let core = Core::connect().map_err(|e| format!("{e:#}"))?;
 +    *slot = Some(core.clone());
 +    Ok(core)
 +}
