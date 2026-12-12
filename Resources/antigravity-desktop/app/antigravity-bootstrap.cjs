@@ -145,7 +145,10 @@ function hideWindowMenu(win) {
 
 function launchHostedAsar() {
   const pending = path.join(privateDataBase, 'desktop-start-pending');
-  if (rawFs.existsSync(pending)) return false;
+  if (rawFs.existsSync(pending)) {
+    dlog('desktop-start-pending exists; opening retry/importer window');
+    return false;
+  }
   rawFs.writeFileSync(pending, '', { mode: 0o600 });
 
   let cachedProxy = cfg.proxy ? proxyEnvironment(cfg.proxy) : {};
@@ -435,7 +438,8 @@ if (canHostAsar) {
 
 if (!hostedStarted) {
   app.whenReady().then(async () => {
-    if (!fs.existsSync(engine) || (typeof app.setAppPath === 'function' && !rawFs.existsSync(asarPath))) {
+    const hasPending = canHostAsar && rawFs.existsSync(path.join(privateDataBase, 'desktop-start-pending'));
+    if (!fs.existsSync(engine) || (typeof app.setAppPath === 'function' && !rawFs.existsSync(asarPath)) || hasPending) {
       window = openImporterWindow();
       return;
     }
