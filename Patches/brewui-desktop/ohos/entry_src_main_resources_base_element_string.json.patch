@@ -1,4 +1,4 @@
-OHOS: display the app as BrewUI
+diff --git a/entry/src/main/resources/base/element/string.json b/entry/src/main/resources/base/element/string.json
 --- a/entry/src/main/resources/base/element/string.json
 +++ b/entry/src/main/resources/base/element/string.json
 @@ -2,7 +2,7 @@
