@@ -1,0 +1,88 @@
+--- a/src/core_bin.rs	2026-12-12 20:52:29.843864999 +0800
++++ b/src/core_bin.rs	2026-12-12 20:52:29.927865156 +0800
+@@ -138,8 +138,23 @@
+     Ok(find_host(configured))
+ }
+ 
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn install_home() -> PathBuf {
++    std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/herdr-app/host-home")
++        .ok()
++        .map(|text| text.trim().to_string())
++        .filter(|text| text.starts_with('/'))
++        .map(PathBuf::from)
++        .unwrap_or_else(crate::mods::home)
++}
++
++#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++fn install_home() -> PathBuf {
++    crate::mods::home()
++}
++
+ fn find_host(configured: Option<&str>) -> Option<PathBuf> {
+-    let home = crate::mods::home();
++    let home = install_home();
+     let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| version(c).is_some());
+     if let Some(found) = pick(configured.map(|c| vec![expand(c, &home)]).unwrap_or_default()) {
+         return Some(found);
+@@ -148,6 +163,12 @@
+     if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
+         return pick(std::env::split_paths(&dirs).flat_map(|d| names(&d)).collect());
+     }
++    if let Some(dir) = std::env::var_os("HC_INSTALL_DIR").filter(|v| !v.is_empty()) {
++        let dir = expand(&dir.to_string_lossy(), &home);
++        if let Some(found) = pick(names(&dir).to_vec()) {
++            return Some(found);
++        }
++    }
+     // The quick places first; the login shell (slow) only if they have none.
+     let path = std::env::var_os("PATH").unwrap_or_default();
+     let quick: Vec<PathBuf> = dirs_on(&path).chain(usual_dirs(&home)).flat_map(|d| names(&d)).collect();
+@@ -232,6 +253,39 @@
+     (!path.is_empty() && path != "$PATH").then(|| path.into())
+ }
+ 
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn install_ohos() -> Result<PathBuf, String> {
++    use std::os::unix::fs::PermissionsExt;
++
++    let resource_dir = std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/herdr-app/resource-dir")
++        .ok()
++        .map(|text| text.trim().to_string())
++        .filter(|text| text.starts_with('/'))
++        .unwrap_or_else(|| "/data/storage/el1/bundle/entry/resources/resfile".to_string());
++    let bundled = PathBuf::from(resource_dir).join("herdr-core");
++    if !bundled.is_file() {
++        return Err(format!("bundled herdr-core not found at {}", bundled.display()));
++    }
++    let home = install_home();
++    let dir = std::env::var_os("HC_INSTALL_DIR")
++        .filter(|v| !v.is_empty())
++        .map(|v| expand(&v.to_string_lossy(), &home))
++        .unwrap_or_else(|| home.join(".local/bin"));
++    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
++    let bin = dir.join("hc");
++    let tmp = dir.join(format!(".hc.tmp.{}", std::process::id()));
++    std::fs::copy(&bundled, &tmp).map_err(|e| format!("cannot copy herdr-core to {}: {e}", tmp.display()))?;
++    if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)) {
++        let _ = std::fs::remove_file(&tmp);
++        return Err(format!("cannot chmod {}: {e}", tmp.display()));
++    }
++    if let Err(e) = std::fs::rename(&tmp, &bin) {
++        let _ = std::fs::remove_file(&tmp);
++        return Err(format!("cannot install {}: {e}", bin.display()));
++    }
++    version(&bin).map(|_| bin).ok_or_else(|| "installed, but hc doesn't run".into())
++}
++
+ /// Installs the core's latest release with its own installer (into
+ /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
+ pub fn install() -> Result<PathBuf, String> {
+@@ -238,3 +292,7 @@
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        return install_ohos();
++    }
+     let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+     if crate::wsl::active().is_some() {
+         return crate::wsl::install_core(&releases);

@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "51c5fba91b21905b704d4f2bbd3836df0cb63222c5917002965633d5960f6982"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5a41e12296dbf77272d5a9d192cf8106886ad6ce95b7de19f44ada9fae90daff"
   end
 
   depends_on "node" => [:build, :test]
@@ -25,7 +25,7 @@ class HerdrAppDesktop < Formula
   depends_on "zig@0.16" => :build
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
-  depends_on "social4hyq/core/herdr-core"
+  depends_on "social4hyq/core/herdr-core" => :build
 
   patch_root = Pathname(__dir__).parent.parent
 
@@ -195,6 +195,11 @@ class HerdrAppDesktop < Formula
     system ndk/"llvm/bin/llvm-strip", "--strip-unneeded", libs/"libopenharmony_ability.so"
     cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs
 
+    resfile = hap/"entry/src/main/resources/resfile"
+    resfile.mkpath
+    cp formula_opt_bin("herdr-core")/"herdr-core", resfile/"herdr-core"
+    chmod 0755, resfile/"herdr-core"
+
     # ohpm and ohos_packing_tool need the staged SDK libraries on the search
     # path; the hvigor wrapper extends this same value for the assemble step.
     clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
@@ -333,6 +338,8 @@ class HerdrAppDesktop < Formula
     # hands it the host home through the sandbox at every start.
     assert_match "publishHostHome", ability_source
     assert_match '"host-home"', ability_source
+    assert_match "publishResourceDir", ability_source
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",
