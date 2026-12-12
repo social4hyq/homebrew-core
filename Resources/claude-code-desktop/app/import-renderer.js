@@ -1,5 +1,56 @@
 'use strict';
 
+const isZh = /^zh\b/i.test(navigator.language || '');
+const T = isZh ? {
+  appTag: '安装引导',
+  disclaimer: '独立第三方兼容工具，不是 Claude Desktop 官方产品，未获得 Anthropic 赞助或背书。',
+  desktopTitle: '1. 导入桌面组件',
+  cliTitle: '2. 导入 Claude Code CLI（Linux ARM64）',
+  pending: '待导入',
+  running: '导入中',
+  done: '已就绪',
+  failed: '导入失败',
+  choose: '选择安装包',
+  chooseCli: '选择 CLI 文件',
+  download: '官方下载',
+  retry: '退出并重试',
+  restart: '重启应用',
+  restarting: '正在重启...',
+  readyTitle: '全部导入完成，请重启应用',
+  readyDesc: '桌面组件与 Claude Code CLI 已准备就绪，点击右侧按钮重新打开 Claude。',
+  desktopAlready: '桌面组件已导入。',
+  desktopDone: '桌面组件导入完成。',
+  cliAlready: 'Linux ARM64 CLI 已就绪。',
+  cliDone: 'CLI 导入完成。',
+  working: '正在导入...',
+  importDoneStage: '导入完成',
+  cliDoneStage: 'CLI 导入完成',
+} : {
+  appTag: 'Setup Guide',
+  disclaimer: 'Independent third-party compatibility tool. Not an official Claude Desktop product, nor sponsored or endorsed by Anthropic.',
+  desktopTitle: '1. Import Desktop Component',
+  cliTitle: '2. Import Claude Code CLI (Linux ARM64)',
+  pending: 'Pending',
+  running: 'Importing',
+  done: 'Ready',
+  failed: 'Failed',
+  choose: 'Select Package',
+  chooseCli: 'Select CLI File',
+  download: 'Official Download',
+  retry: 'Quit and Retry',
+  restart: 'Restart App',
+  restarting: 'Restarting...',
+  readyTitle: 'All components imported. Please restart',
+  readyDesc: 'Desktop component and Claude Code CLI are ready. Click Restart App to launch Claude.',
+  desktopAlready: 'Desktop component is already imported.',
+  desktopDone: 'Desktop component imported successfully.',
+  cliAlready: 'Linux ARM64 CLI is ready.',
+  cliDone: 'CLI imported successfully.',
+  working: 'Importing...',
+  importDoneStage: 'Import complete',
+  cliDoneStage: 'CLI import complete',
+};
+
 const choose = document.querySelector('#choose');
 const download = document.querySelector('#download');
 const chooseCli = document.querySelector('#choose-cli');
@@ -27,6 +78,31 @@ const api = window.vendorImport;
 let desktopReady = false;
 let cliReady = false;
 
+function applyI18n(version = '') {
+  document.documentElement.lang = isZh ? 'zh-CN' : 'en';
+  document.querySelector('#app-tag').textContent = T.appTag;
+  document.querySelector('#disclaimer').textContent = T.disclaimer;
+  document.querySelector('#desktop-title').textContent = T.desktopTitle;
+  document.querySelector('#cli-title').textContent = T.cliTitle;
+  choose.textContent = T.choose;
+  download.textContent = T.download;
+  chooseCli.textContent = T.chooseCli;
+  downloadCli.textContent = T.download;
+  retry.textContent = T.retry;
+  restart.textContent = T.restart;
+  document.querySelector('#ready-title').textContent = T.readyTitle;
+  document.querySelector('#ready-desc').textContent = T.readyDesc;
+  if (!isZh) {
+    document.querySelector('#desktop-desc').innerHTML = 'Select the official Linux ARM64 package <strong id="version"></strong>. Hybrora CC verifies and adapts it locally without redistributing the installer.';
+    document.querySelector('#cli-desc').innerHTML = 'Click "Official Download" to fetch the official npm tarball <code>@anthropic-ai/claude-code-linux-arm64-musl</code> (<code>.tgz</code>), then select it to sign and adapt it locally.';
+  }
+  if (version) document.querySelector('#version').textContent = version;
+  if (desktopBadge.dataset.state === 'pending') desktopBadge.textContent = T.pending;
+  if (cliBadge.dataset.state === 'pending') cliBadge.textContent = T.pending;
+}
+
+applyI18n();
+
 function setBadge(el, state, text) {
   el.dataset.state = state;
   el.textContent = text;
@@ -47,12 +123,12 @@ function syncReadyState() {
   readyBanner.hidden = !allReady;
   restart.hidden = !allReady;
   if (desktopReady) {
-    setBadge(desktopBadge, 'done', '已就绪');
-    if (!status.textContent) setOutput(status, '桌面组件已导入。', 'done');
+    setBadge(desktopBadge, 'done', T.done);
+    if (!status.textContent) setOutput(status, T.desktopAlready, 'done');
   }
   if (cliReady) {
-    setBadge(cliBadge, 'done', '已就绪');
-    if (!cliStatus.textContent) setOutput(cliStatus, 'Linux ARM64 CLI 已就绪。', 'done');
+    setBadge(cliBadge, 'done', T.done);
+    if (!cliStatus.textContent) setOutput(cliStatus, T.cliAlready, 'done');
   }
 }
 
@@ -63,8 +139,8 @@ api.onProgress(({ pct, stage: label }) => {
   const val = pct === null || pct === undefined ? bar.value : Math.max(0, Math.min(100, Math.round(pct)));
   bar.value = val;
   pctEl.textContent = `${val}%`;
-  stage.textContent = label || '正在导入...';
-  setBadge(desktopBadge, 'running', '导入中');
+  stage.textContent = label || T.working;
+  setBadge(desktopBadge, 'running', T.running);
 });
 
 api.onCliProgress(({ pct, stage: label }) => {
@@ -74,12 +150,12 @@ api.onCliProgress(({ pct, stage: label }) => {
   const val = pct === null || pct === undefined ? cliBar.value : Math.max(0, Math.min(100, Math.round(pct)));
   cliBar.value = val;
   cliPctEl.textContent = `${val}%`;
-  cliStage.textContent = label || '正在导入...';
-  setBadge(cliBadge, 'running', '导入中');
+  cliStage.textContent = label || T.working;
+  setBadge(cliBadge, 'running', T.running);
 });
 
 api.status().then(({ result }) => {
-  document.querySelector('#version').textContent = result.version;
+  applyI18n(result.version);
   desktopReady = Boolean(result.desktopImported);
   cliReady = Boolean(result.cliImported);
   retry.hidden = !result.retry;
@@ -100,7 +176,7 @@ retry.onclick = () => api.retry();
 
 restart.onclick = () => {
   restart.disabled = true;
-  restart.textContent = '正在重启...';
+  restart.textContent = T.restarting;
   api.restart();
 };
 
@@ -113,7 +189,7 @@ choose.onclick = async () => {
     const { result, error } = await api.import();
     if (error) {
       setOutput(status, error, 'error');
-      setBadge(desktopBadge, 'error', '导入失败');
+      setBadge(desktopBadge, 'error', T.failed);
       progressBox.hidden = true;
       bar.hidden = true;
       stage.hidden = true;
@@ -124,8 +200,8 @@ choose.onclick = async () => {
       stage.hidden = false;
       bar.value = 100;
       pctEl.textContent = '100%';
-      stage.textContent = '导入完成';
-      setOutput(status, '桌面组件导入完成。', 'done');
+      stage.textContent = T.importDoneStage;
+      setOutput(status, T.desktopDone, 'done');
       syncReadyState();
     }
   } finally {
@@ -144,7 +220,7 @@ chooseCli.onclick = async () => {
     const { result, error } = await api.importCli();
     if (error) {
       setOutput(cliStatus, error, 'error');
-      setBadge(cliBadge, 'error', '导入失败');
+      setBadge(cliBadge, 'error', T.failed);
       cliProgressBox.hidden = true;
       cliBar.hidden = true;
       cliStage.hidden = true;
@@ -155,8 +231,8 @@ chooseCli.onclick = async () => {
       cliStage.hidden = false;
       cliBar.value = 100;
       cliPctEl.textContent = '100%';
-      cliStage.textContent = 'CLI 导入完成';
-      setOutput(cliStatus, 'CLI 导入完成。', 'done');
+      cliStage.textContent = T.cliDoneStage;
+      setOutput(cliStatus, T.cliDone, 'done');
       syncReadyState();
     }
   } finally {
