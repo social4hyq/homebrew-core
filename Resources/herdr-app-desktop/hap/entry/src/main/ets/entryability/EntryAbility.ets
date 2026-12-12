@@ -58,13 +58,8 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  private publishHostHome(): void {
-    const dir = `${this.context.filesDir}/herdr-app`;
-    const target = `${dir}/host-home`;
-    const content = this.bakedFile("host-home");
-    if (!content) {
-      return;
-    }
+  private writeSandboxFile(dir: string, name: string, content: string): boolean {
+    const target = `${dir}/${name}`;
     try {
       if (!fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
@@ -75,11 +70,28 @@ export default class EntryAbility extends NativeAbility {
       } finally {
         fs.closeSync(file.fd);
       }
+      return true;
     } catch (e) {
       this.removeIfPresent(target);
+      return false;
+    }
+  }
+
+  private publishHostHome(): void {
+    const dir = `${this.context.filesDir}/herdr-app`;
+    const content = this.bakedFile("host-home");
+    if (!content || !this.writeSandboxFile(dir, "host-home", content)) {
       return;
     }
     this.migrateSandboxConfig(dir);
+  }
+
+  private publishResourceDir(): void {
+    const resourceDir = this.context.resourceDir;
+    if (!resourceDir) {
+      return;
+    }
+    this.writeSandboxFile(`${this.context.filesDir}/herdr-app`, "resource-dir", resourceDir);
   }
 
   /**
@@ -139,6 +151,7 @@ export default class EntryAbility extends NativeAbility {
       throw new Error("GPUI example native module is unavailable");
     }
     this.publishHostHome();
+    this.publishResourceDir();
     super.onCreate(want, launchParam);
   }
 }
