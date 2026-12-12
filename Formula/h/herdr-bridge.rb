@@ -10,6 +10,11 @@ class HerdrBridge < Formula
     skip "Source lives in this tap"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-bridge-v0.1.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "722095dfbc509142879b5a0e8dcb5b4a064397aea3d3075522aa778b6c7d0488"
+  end
+
   depends_on "python@3.15"
   depends_on "social4hyq/core/herdr-core"
 
