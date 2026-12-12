@@ -1,0 +1,106 @@
+class OhosSystemd < Formula
+  desc "User-mode systemd, systemctl, and journalctl layer for HarmonyOS PC"
+  homepage "https://github.com/social4hyq/homebrew-core"
+  url "https://github.com/social4hyq/homebrew-core/archive/b0ffcb655f8367e23c65f5c462a945156213959d.tar.gz"
+  version "0.1.0"
+  sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
+  license "MIT"
+
+  livecheck do
+    skip "Source lives in this tap"
+  end
+
+  depends_on "python@3.15"
+
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/ohos-systemd/journalctl.py
+    Resources/ohos-systemd/systemctl.py
+    Resources/ohos-systemd/systemd-userd.py
+    Resources/ohos-systemd/systemd_common.py
+    Resources/ohos-systemd/test_ohos_systemd.py
+  ].freeze
+
+  def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    staged = buildpath/"ohos-systemd"
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/ohos-systemd"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+
+    (libexec/"ohos-systemd").mkpath
+    %w[systemd_common.py systemd-userd.py systemctl.py journalctl.py].each do |file|
+      cp staged/file, libexec/"ohos-systemd"/file
+      chmod 0755, libexec/"ohos-systemd"/file
+    end
+
+    py = formula_opt_bin("python@3.15")/"python3"
+    {
+      "systemctl"     => "systemctl.py",
+      "journalctl"    => "journalctl.py",
+      "systemd-userd" => "systemd-userd.py",
+    }.each do |cmd, script|
+      (bin/cmd).write_env_script py, opt_libexec/"ohos-systemd"/script, {}
+      chmod 0755, bin/cmd
+    end
+  end
+
+  def caveats
+    <<~EOS
+      ohos-systemd provides user-mode systemd compatibility on HarmonyOS PC:
+        systemctl --user list-unit-files
+        systemctl --user start <service>
+        systemctl --user enable --now <service>
+        journalctl --user -u <service> -f
+    EOS
+  end
+
+  test do
+    assert_match "ohos-systemd", shell_output("#{bin}/systemctl --help")
+    assert_match "journalctl", shell_output("#{bin}/journalctl --help")
+
+    (testpath/".config/systemd/user").mkpath
+    (testpath/".config/systemd/user/hello.service").write <<~INI
+      [Unit]
+      Description=Test Unit
+
+      [Service]
+      ExecStart=/bin/sh -c "echo hello-ohos-systemd; sleep 30"
+      Restart=always
+      RestartSec=0.2
+
+      [Install]
+      WantedBy=default.target
+    INI
+
+    env = {
+      "HOME"            => testpath.to_s,
+      "XDG_CONFIG_HOME" => (testpath/".config").to_s,
+      "XDG_STATE_HOME"  => (testpath/".local/state").to_s,
+      "XDG_RUNTIME_DIR" => (testpath/".run").to_s,
+      "HOMEBREW_PREFIX" => HOMEBREW_PREFIX.to_s,
+    }
+    with_env(env) do
+      system bin/"systemctl", "--user", "enable", "hello"
+      assert_equal "enabled", shell_output("#{bin}/systemctl --user is-enabled hello").strip
+      system bin/"systemctl", "--user", "start", "hello"
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active hello").strip
+      assert_match "ActiveState=active", shell_output("#{bin}/systemctl --user show hello -p ActiveState")
+      sleep 0.3
+      assert_match "hello-ohos-systemd", shell_output("#{bin}/journalctl --user -u hello -n 10")
+      system bin/"systemctl", "--user", "stop", "hello"
+      assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active hello", 3).strip
+    ensure
+      sock = testpath/".run/ohos-systemd/control.sock"
+      if sock.exist?
+        system formula_opt_bin("python@3.15")/"python3", "-c",
+               "import sys; sys.path.insert(0, sys.argv[1]); " \
+               "from systemd_common import rpc; rpc('shutdown')",
+               (opt_libexec/"ohos-systemd").to_s
+      end
+    end
+  end
+end
