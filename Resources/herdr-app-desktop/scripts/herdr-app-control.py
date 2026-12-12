@@ -1,29 +1,16 @@
 #!/usr/bin/env python3
-"""Drive the Herdr window on the device through herdr-core documents.
-
-The app's control UNIX socket lives inside the HAP sandbox and cannot be
-reached from the host. Instead, both sides meet in the core's document store:
-
-  * this client writes a request to the `herdr-app.control` document;
-  * the app polls that document, authenticates the request against the bridge
-    token baked into the HAP, runs the command through its own control()
-    dispatcher, and writes the answer to `herdr-app.control.reply`;
-  * this client polls the reply document for its request id.
-
-This is the host half. The `herdr-app do/ls/commands/status` subcommands of
-herdr-app.sh call it. Protocol errors and timeouts are reported on stderr and
-a non-zero exit, like the upstream control.rs client.
-"""
+"""Drive the OHOS Herdr window through its shared app configuration directory."""
 import argparse
 import json
+import math
 import os
-import random
-import subprocess
+import secrets
+from pathlib import Path
 import sys
+import tempfile
 import time
+import uuid
 
-REQ_DOC = "herdr-app.control"
-REPLY_DOC = "herdr-app.control.reply"
 DEFAULT_TIMEOUT = 5.0
 SHOT_TIMEOUT = 35.0
 POLL_INTERVAL = 0.05
@@ -32,51 +19,6 @@ POLL_INTERVAL = 0.05
 def fail(message):
     print(f"herdr-app: {message}", file=sys.stderr)
     sys.exit(1)
-
-
-def rpc(hc, method, params):
-    """One JSON-RPC call over a fresh `hc connect` with framed:false (line protocol).
-
-    Returns the result, or a dict with an `error` key for a JSON-RPC error, or
-    None when no answer came. Callers decide what an error means (CAS writes
-    treat a `conflict` as a retry, everything else is fatal).
-    """
-    line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-    try:
-        proc = subprocess.run(
-            [hc, "connect"], input=(line + "\n").encode(),
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        fail(f"cannot talk to herdr-core: {error}")
-    for raw in proc.stdout.splitlines():
-        try:
-            msg = json.loads(raw)
-        except ValueError:
-            continue
-        if msg.get("id") == 1:
-            if "error" in msg:
-                return {"error": msg["error"]}
-            return msg.get("result")
-    return None
-
-
-def doc_get(hc, name):
-    result = rpc(hc, "doc.get", {"name": name}) or {}
-    if isinstance(result, dict) and "error" in result:
-        fail(f"herdr-core: {result['error'].get('message', result['error'])}")
-    return result.get("value"), result.get("version", 0)
-
-
-def doc_set(hc, name, version, value):
-    """CAS write. True on success, False on a version conflict (caller retries)."""
-    result = rpc(hc, "doc.set", {"name": name, "version": version, "value": value})
-    if isinstance(result, dict) and "error" in result:
-        kind = result["error"].get("data", {}).get("kind") if isinstance(result["error"], dict) else None
-        if kind == "conflict":
-            return False
-        fail(f"herdr-core: {result['error'].get('message', result['error'])}")
-    return True
 
 
 def build_command(argv):
@@ -138,48 +80,60 @@ def parse_args(rest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--hc", default=os.environ.get("HERDR_APP_HC", "hc"))
-    parser.add_argument("--token", default=os.environ.get("HERDR_APP_BRIDGE_TOKEN"))
     parser.add_argument("--timeout", type=float, default=None)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
-    hc = opts.hc
-    token = opts.token
-    if not token:
-        conf = os.path.join(os.environ.get("HERDR_APP_STATE", os.path.expanduser("~/.config/herdr-app")), "bridge.conf")
+    directory = Path(os.environ.get("HERDR_APP_STATE", "~/.config/herdr-app")).expanduser()
+    token_file = directory / "control-token"
+    try:
         try:
-            with open(conf, encoding="utf-8") as handle:
-                for line in handle:
-                    if line.strip().startswith("token="):
-                        token = line.strip().split("=", 1)[1]
-        except OSError:
+            with token_file.open("x", encoding="ascii") as handle:
+                os.fchmod(handle.fileno(), 0o660)
+                handle.write(secrets.token_hex(32))
+        except FileExistsError:
             pass
-    if not token:
-        fail("no bridge token; run `herdr-app install` or set HERDR_APP_BRIDGE_TOKEN")
+        token = token_file.read_text(encoding="ascii").strip()
+        if len(token) != 64:
+            fail("window control token is incomplete; retry the command")
+    except (OSError, UnicodeError) as error:
+        fail(f"cannot read or initialize window control token: {error}")
     cmd = build_command(opts.command)
-    timeout = opts.timeout or (SHOT_TIMEOUT if "shot" in cmd else DEFAULT_TIMEOUT)
-    rid = f"{int(time.time() * 1000)}-{random.randrange(1 << 30):x}"
-
-    # CAS write of the request document (retry if another client won the race).
-    for attempt in range(8):
-        _, version = doc_get(hc, REQ_DOC)
-        if doc_set(hc, REQ_DOC, version, {"id": rid, "token": token, "cmd": cmd}):
-            break
-    else:
-        fail("could not write the request (too many concurrent clients)")
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        reply, _ = doc_get(hc, REPLY_DOC)
-        if isinstance(reply, dict) and reply.get("id") == rid:
-            answer = reply.get("reply", {"error": reply.get("error", "no reply from the app")})
+    timeout = opts.timeout if opts.timeout is not None else (SHOT_TIMEOUT if "shot" in cmd else DEFAULT_TIMEOUT)
+    if not math.isfinite(timeout) or not 0 < timeout <= 300:
+        fail("timeout must be greater than zero and at most 300 seconds")
+    rid = uuid.uuid4().hex
+    request = directory / f"control-request-{rid}.json"
+    response = directory / f"control-reply-{rid}.json"
+    temporary = None
+    try:
+        deadline = time.monotonic() + timeout
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, prefix=".control-", delete=False) as handle:
+            temporary = Path(handle.name)
+            os.fchmod(handle.fileno(), 0o660)
+            json.dump({"id": rid, "token": token, "cmd": cmd,
+                       "expires": int((time.time() + timeout) * 1000)}, handle)
+        temporary.replace(request)
+        while time.monotonic() < deadline:
+            try:
+                answer = json.loads(response.read_text(encoding="utf-8"))["reply"]
+            except FileNotFoundError:
+                time.sleep(POLL_INTERVAL)
+                continue
             print(json.dumps(answer, indent=2, ensure_ascii=False))
             if "shot" in cmd and isinstance(answer, dict) and answer.get("path"):
                 print(answer["path"])
-            sys.exit(1 if isinstance(answer, dict) and "error" in answer else 0)
-        time.sleep(POLL_INTERVAL)
-    fail("the window did not answer in time")
+            return 1 if isinstance(answer, dict) and "error" in answer else 0
+        fail("the desktop window did not answer the control request")
+    except (OSError, ValueError, KeyError) as error:
+        fail(f"window control mailbox: {error}")
+    finally:
+        for path in (temporary, request, response):
+            if path is not None:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
