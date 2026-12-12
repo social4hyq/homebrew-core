@@ -1,0 +1,18 @@
+diff --git a/snow_shot/src/presentation/capture/screenshotcaptureworkflow.cpp b/snow_shot/src/presentation/capture/screenshotcaptureworkflow.cpp
+index d815100..144894d 100644
+--- a/snow_shot/src/presentation/capture/screenshotcaptureworkflow.cpp
++++ b/snow_shot/src/presentation/capture/screenshotcaptureworkflow.cpp
+@@ -677,7 +677,12 @@ void ScreenshotCaptureWorkflow::showCapturePresentationWhenReady(quint64 session
+         m_context.selection.regionType() == ScreenshotRegionType::Rectangle &&
+         m_startMode != StartMode::ExternalDrag &&
+         m_context.intelligentSelection.smartSelectionEnabled() &&
+-        !m_context.runtime.selectorReady() && !m_context.runtime.selectorRefreshInFlight()) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        !m_context.runtime.selectorRefreshInFlight()
++#else
++        !m_context.runtime.selectorReady() && !m_context.runtime.selectorRefreshInFlight()
++#endif
++    ) {
+         m_context.runtime.startWorkflowRefresh();
+     }
+ }
