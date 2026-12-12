@@ -1,4 +1,5 @@
 import { image } from '@kit.ImageKit';
+import { notificationManager } from '@kit.NotificationKit';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
 import { emitter } from '@kit.BasicServicesKit';
 import { BusinessError } from '@ohos.base';
@@ -29,6 +30,13 @@ interface NativeTrayMenuItem {
   isCapture: boolean;
 }
 
+interface NativeTrayNotification {
+  id: number;
+  title: string;
+  body: string;
+  severity: string;
+}
+
 interface SnowShotNativeModule {
   registerNativeWindow(id: number, present: boolean): void;
   getTrayEnabled(): boolean;
@@ -38,6 +46,7 @@ interface SnowShotNativeModule {
   getTrayIconPng(): ArrayBuffer | undefined;
   activateTrayClick(clickType: string): void;
   activateTrayMenu(menuCode: string): void;
+  takePendingNotifications(): Array<NativeTrayNotification>;
   restoreMainWindow(): void;
   quitFromTray(): void;
   hideMainWindowForHotkey(): void;
@@ -216,10 +225,48 @@ export default class QAbility extends UIAbility {
     }
   }
 
+  private notificationPermissionRequested: boolean = false;
+
+  private publishPendingNotifications(): void {
+    if (this.snowShotNative === null) {
+      return;
+    }
+    try {
+      const items: Array<NativeTrayNotification> =
+        this.snowShotNative.takePendingNotifications();
+      if (items.length === 0) {
+        return;
+      }
+      if (!this.notificationPermissionRequested) {
+        this.notificationPermissionRequested = true;
+        notificationManager.requestEnableNotification(this.context).catch(() => {});
+      }
+      items.forEach((item: NativeTrayNotification) => {
+        const req: notificationManager.NotificationRequest = {
+          id: item.id,
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+            normal: {
+              title: item.title,
+              text: item.body
+            }
+          }
+        };
+        notificationManager.publish(req).catch((error: BusinessError) => {
+          hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_NOTIFICATION_FAILED %{public}s', JSON.stringify(error));
+        });
+      });
+    } catch (error) {
+      const e = error as BusinessError;
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_NOTIFICATION_POLL_FAILED ' + e.code + ' ' + e.message);
+    }
+  }
+
   private syncOhosTray(): void {
     if (QAbility.shortcutBridgeOwner !== this || this.snowShotNative == null) {
       return;
     }
+    this.publishPendingNotifications();
     const state: NativeTrayState = this.snowShotNative.getTrayState();
     if (state.enabled) {
       if (!QAbility.localTrayReady) {
