@@ -3,10 +3,13 @@
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
 const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences } = require('electron');
-const { spawn } = require('child_process');
+const childProcess = require('child_process');
+const { spawn } = childProcess;
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
+let rawFs = fs;
+try { rawFs = require('original-fs'); } catch (_) { /* vm test fallback */ }
 const { readSystemProxy, proxyEnvironment } = require('./system-proxy.cjs');
 if (typeof app.setAsDefaultProtocolClient === 'function') {
   const register = app.setAsDefaultProtocolClient.bind(app);
@@ -55,7 +58,9 @@ const absolute = (name, value) => {
 };
 const hostHome = absolute('home', cfg.home);
 const engine = absolute('engine', cfg.engine);
-console.log('AGY shell: engine=' + engine + ' exists=' + fs.existsSync(engine));
+const asarPath = engine.replace(/\.bin$/, '.asar');
+const officialIcon = engine.replace(/\.bin$/, '.icon.png');
+console.log('AGY shell: engine=' + engine + ' exists=' + fs.existsSync(engine) + ' asar=' + rawFs.existsSync(asarPath));
 
 const privateDataBase = app.getPath('userData');
 if (typeof privateDataBase !== 'string' || !path.isAbsolute(privateDataBase)) {
@@ -133,9 +138,87 @@ async function startServer() {
 }
 
 function hideWindowMenu(win) {
-  try { Menu.setApplicationMenu(null); } catch (_) { /* ignore */ }
-  try { win.setMenuBarVisibility(false); } catch (_) { /* ignore */ }
-  try { win.removeMenu(); } catch (_) { /* ignore */ }
+  try { if (Menu && typeof Menu.setApplicationMenu === 'function') Menu.setApplicationMenu(null); } catch (_) { /* ignore */ }
+  try { if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false); } catch (_) { /* ignore */ }
+  try { if (typeof win.removeMenu === 'function') win.removeMenu(); } catch (_) { /* ignore */ }
+}
+
+function launchHostedAsar() {
+  const pending = path.join(privateDataBase, 'desktop-start-pending');
+  if (rawFs.existsSync(pending)) return false;
+  rawFs.writeFileSync(pending, '', { mode: 0o600 });
+
+  let cachedProxy = cfg.proxy ? proxyEnvironment(cfg.proxy) : {};
+  if (!cfg.proxy) {
+    readSystemProxy(systemPreferences)
+      .then((p) => { cachedProxy = proxyEnvironment(p); })
+      .catch(() => {});
+  }
+
+  process.env.CODEIUM_LANGUAGE_SERVER_BIN = engine;
+  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
+  if (typeof app.setName === 'function') app.setName('Antigravity');
+  if (typeof app.setVersion === 'function' && pin.version) app.setVersion(pin.version);
+  if (typeof app.setAppPath === 'function') app.setAppPath(asarPath);
+  try {
+    Object.defineProperty(process, 'resourcesPath', { value: path.dirname(asarPath), configurable: true });
+  } catch (_) {}
+
+  const patchSpawnEnv = (opts) => {
+    const base = opts && typeof opts === 'object' ? opts : {};
+    return {
+      ...base,
+      env: {
+        ...(base.env || process.env),
+        HOME: hostHome,
+        PATH: cfg.path || process.env.PATH,
+        ...cachedProxy,
+      },
+    };
+  };
+  const origSpawn = childProcess.spawn;
+  childProcess.spawn = function patchedSpawn(cmd, args, opts) {
+    if (typeof cmd === 'string' && (cmd === engine || path.basename(cmd) === 'language_server')) {
+      return origSpawn.call(this, engine, args, patchSpawnEnv(opts));
+    }
+    return origSpawn.call(this, cmd, args, opts);
+  };
+  if (typeof childProcess.execFile === 'function') {
+    const origExecFile = childProcess.execFile;
+    childProcess.execFile = function patchedExecFile(file, args, opts, cb) {
+      if (typeof file === 'string' && (file === engine || path.basename(file) === 'language_server')) {
+        if (typeof opts === 'function') return origExecFile.call(this, engine, args, patchSpawnEnv({}), opts);
+        return origExecFile.call(this, engine, args, patchSpawnEnv(opts), cb);
+      }
+      return origExecFile.call(this, file, args, opts, cb);
+    };
+  }
+
+  app.on('browser-window-created', (_event, win) => {
+    hideWindowMenu(win);
+    const applyOfficialChrome = () => {
+      if (win.isDestroyed()) return;
+      if (rawFs.existsSync(officialIcon) && typeof win.setIcon === 'function') {
+        try { win.setIcon(officialIcon); } catch (_) {}
+      }
+      try {
+        const cur = typeof win.getTitle === 'function' ? win.getTitle() : '';
+        if (!cur || cur === 'Hybrora AGY') win.setTitle('Antigravity');
+      } catch (_) {}
+    };
+    win.once('ready-to-show', () => {
+      try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
+      applyOfficialChrome();
+    });
+    win.once('show', () => {
+      applyOfficialChrome();
+      setTimeout(applyOfficialChrome, 200).unref();
+    });
+  });
+
+  dlog('hosting official app.asar: ' + asarPath);
+  require(path.join(asarPath, 'dist', 'main.js'));
+  return true;
 }
 
 function openWindow(port) {
@@ -214,7 +297,11 @@ function openImporterWindow() {
     lastProgress = now;
     if (!win.webContents.isDestroyed()) win.webContents.send('vendor-progress', { pct, stage });
   }
-  handle('vendor-status', () => ({ version: pin.version }));
+  handle('vendor-status', () => {
+    const pending = path.join(privateDataBase, 'desktop-start-pending');
+    const imported = rawFs.existsSync(engine) && rawFs.existsSync(asarPath);
+    return { version: pin.version, desktopImported: imported, retry: imported && rawFs.existsSync(pending) };
+  });
   handle('vendor-download', async () => {
     if (importing) return;
     const downloadDir = fs.existsSync(path.join(hostHome, 'Download')) ? path.join(hostHome, 'Download') : hostHome;
@@ -262,6 +349,8 @@ function openImporterWindow() {
   });
   handle('vendor-restart', () => {
     if (importing) return;
+    const pending = path.join(privateDataBase, 'desktop-start-pending');
+    try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
     app.relaunch();
     app.exit(0);
   });
@@ -320,23 +409,40 @@ function openImporterWindow() {
   return win;
 }
 
-app.whenReady().then(async () => {
-  if (!fs.existsSync(engine)) {
-    window = openImporterWindow();
-    return;
-  }
+const canHostAsar = typeof app.setAppPath === 'function' &&
+  rawFs.existsSync(engine) &&
+  rawFs.existsSync(asarPath) &&
+  fs.existsSync(path.join(asarPath, 'dist', 'main.js'));
+
+let hostedStarted = false;
+if (canHostAsar) {
   try {
-    const port = await startServer();
-    window = openWindow(port);
+    hostedStarted = launchHostedAsar();
   } catch (error) {
-    dlog('startup failed: ' + (error && error.message ? error.message : error));
-    if (!hasHostConfig && /language server missing/.test(String(error && error.message))) {
+    dlog('hosted app.asar failed: ' + (error && error.stack ? error.stack : error));
+    try { rawFs.rmSync(path.join(privateDataBase, 'desktop-start-pending'), { force: true }); } catch (_) {}
+  }
+}
+
+if (!hostedStarted) {
+  app.whenReady().then(async () => {
+    if (!fs.existsSync(engine) || (typeof app.setAppPath === 'function' && !rawFs.existsSync(asarPath))) {
       window = openImporterWindow();
       return;
     }
-    app.exit(2);
-  }
-});
+    try {
+      const port = await startServer();
+      window = openWindow(port);
+    } catch (error) {
+      dlog('startup failed: ' + (error && error.message ? error.message : error));
+      if (!hasHostConfig && /language server missing/.test(String(error && error.message))) {
+        window = openImporterWindow();
+        return;
+      }
+      app.exit(2);
+    }
+  });
+}
 
 app.on('before-quit', (event) => {
   if (event.defaultPrevented || quit.guard(event)) return;

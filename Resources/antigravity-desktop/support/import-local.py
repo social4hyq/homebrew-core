@@ -83,7 +83,12 @@ def main():
             try:
                 asar_member = package.getmember('Antigravity-arm64/resources/app.asar')
                 if asar_member.isfile():
-                    icon_bytes = extract_asar_file(package.extractfile(asar_member).read(), 'icon.png')
+                    asar_bytes = package.extractfile(asar_member).read()
+                    asar_tmp = Path(directory) / 'app.asar'
+                    asar_tmp.write_bytes(asar_bytes)
+                    asar_tmp.chmod(0o644)
+                    asar_tmp.replace(root / f'{pin["sha256"]}.asar')
+                    icon_bytes = extract_asar_file(asar_bytes, 'icon.png')
                     if icon_bytes:
                         icon_tmp = Path(directory) / 'official-icon.png'
                         icon_tmp.write_bytes(icon_bytes)
