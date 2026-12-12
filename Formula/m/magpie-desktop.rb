@@ -13,8 +13,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6207-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b1a4ac39b9fc09551403356a73c73c09cc9b3a7c6846138737e190265d045dbe"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6323-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "90ccb4d58a4c32ecc57ca1a898a149d7af7ee9aa7763303aa20c567ea005980f"
   end
 
   depends_on "gnu-tar" => :build
