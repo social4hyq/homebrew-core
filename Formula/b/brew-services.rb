@@ -5,20 +5,20 @@ class BrewServices < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r7"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0713adb0b711108bf0d17d60b5c94b00533c34e3298aceb441f2cb6882367f36"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "65892c384bd2d952f888e5337cbbc8d18bc95a2c2ef72b1060deb7b772e05682"
   end
 
   # The manager is a tap-owned Python CLI shipped in Resources/: it needs no
   # HAP build (the host shell spawns the services directly).
+  depends_on "ohos-systemd"
   depends_on "python@3.15"
 
   # The unused-resource audit requires literal tap paths.
@@ -41,7 +41,8 @@ class BrewServices < Formula
     chmod 0755, libexec/"brew-services/brew-services.py"
 
     (bin/"brew-services").write_env_script formula_opt_bin("python@3.15")/"python3",
-                                           opt_libexec/"brew-services/brew-services.py", {}
+                                           opt_libexec/"brew-services/brew-services.py",
+                                           OHOS_SYSTEMCTL: formula_opt_bin("ohos-systemd")/"systemctl"
     chmod 0755, bin/"brew-services"
   end
 
@@ -62,6 +63,14 @@ class BrewServices < Formula
       assert_operator service.fetch("pid"), :>, 0
       system bin/"brew-services", "stop", "hello"
       assert_match "stopped", shell_output("#{bin}/brew-services status hello")
+    ensure
+      pid_file = testpath/".local/state/ohos-systemd/systemd-userd.pid"
+      if pid_file.exist?
+        system formula_opt_bin("python@3.15")/"python3", "-c",
+               "import sys; sys.path.insert(0, sys.argv[1]); " \
+               "from systemd_common import rpc; rpc('shutdown')",
+               (formula_opt_libexec("ohos-systemd")/"ohos-systemd").to_s
+      end
     end
   end
 end
