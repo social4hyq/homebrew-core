@@ -1,9 +1,9 @@
 diff --git a/src/ohos_entry.rs b/src/ohos_entry.rs
 new file mode 100644
-index 0000000..4bdedac
+index 0000000..85cd490
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,180 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -85,7 +85,10 @@ index 0000000..4bdedac
 +        .filter(|text| text.starts_with('/'))
 +        .or_else(|| std::env::var("HOME").ok().filter(|text| text.starts_with('/')));
 +    unsafe {
-+        std::env::set_var("TMPDIR", "/data/storage/el2/base/cache");
++        let runtime_dir = "/data/storage/el2/base/cache";
++        std::env::set_var("TMPDIR", runtime_dir);
++        // hc preserves XDG_RUNTIME_DIR when starting its daemon, but can reset TMPDIR.
++        std::env::set_var("XDG_RUNTIME_DIR", runtime_dir);
 +        let state_dir = format!("{sandbox}/state");
 +        let _ = std::fs::create_dir_all(&state_dir);
 +        std::env::set_var("XDG_STATE_HOME", state_dir);
