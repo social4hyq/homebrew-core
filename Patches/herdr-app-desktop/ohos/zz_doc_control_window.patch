@@ -1,25 +1,20 @@
-OHOS: poll the control document and run commands through control()
+OHOS: poll the shared window control mailbox
 
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -818,7 +818,48 @@
+@@ -818,7 +818,42 @@
                  cx.background_executor().timer(Duration::from_millis(500)).await;
              }
          }));
-+        // Drive the window from another process through herdr-core documents.
-+        // The host cannot reach this HAP's control socket; clients write a
-+        // request doc instead. See `doc_control`.
-         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
-+            let mut seen = 0u64;
++        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
++            let dir = crate::mods::app_dir();
 +            loop {
-+                let Some(core) = this.update(cx, |this, _| this.core.clone()).ok() else { break };
-+                let token = this.update(cx, |this, _| {
-+                    crate::bridge_auth::token(&crate::mods::app_dir())
-+                }).ok().flatten();
-+                let (value, version) = crate::doc_control::read(&core);
-+                let request = crate::doc_control::incoming(value.as_ref(), version, seen, token.as_deref());
++                let request_dir = dir.clone();
++                let request = cx.background_executor().spawn(async move {
++                    let token = std::fs::read_to_string(request_dir.join("control-token")).ok()?;
++                    crate::doc_control::take(&request_dir, token.trim())
++                }).await;
 +                if let Some(request) = request {
-+                    seen = request.version;
 +                    let id = request.id.clone();
 +                    let cmd = request.cmd.clone();
 +                    let reply = if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
@@ -35,19 +30,18 @@ OHOS: poll the control document and run commands through control()
 +                        this.update_in(cx, |this, window, cx| this.control(cmd, window, cx))
 +                    };
 +                    if let Ok(reply) = reply {
-+                        // Same shape the control socket returns: the command's
-+                        // result (possibly with an `error`) under `reply`.
-+                        crate::doc_control::write(&core, crate::doc_control::answer(&id, &reply));
++                        let reply_dir = dir.clone();
++                        cx.background_executor().spawn(async move {
++                            if let Err(error) = crate::doc_control::reply(&reply_dir, &id, reply) {
++                                tracing::warn!("cannot publish window control reply: {error}");
++                            }
++                        }).await;
 +                    }
-+                } else if version > seen {
-+                    // Advance past skipped/untrusted/malformed documents so a
-+                    // rejected request is not retried on every tick.
-+                    seen = version;
 +                }
 +                cx.background_executor().timer(Duration::from_millis(200)).await;
 +            }
 +        }));
-+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
              // Cores restart (upgrades, crashes) and their programs survive: keep
              // the panes, reconnect, reattach the same terminals.
              loop {
