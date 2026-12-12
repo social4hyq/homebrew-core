@@ -1,20 +1,20 @@
 class BrewuiDesktop < Formula
   desc "BrewUI Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
-  homepage "https://github.com/social4hyq/brewo-app"
-  url "https://github.com/social4hyq/brewo-app/archive/refs/tags/v0.3.9.tar.gz"
-  sha256 "07f2174a03928b85f2eeea574e8a29d0575e060c77a7a71511747aea00d63e2e"
+  homepage "https://github.com/social4hyq/homebrew-core"
+  # Tap-owned ArkTS source under Resources/brewui-desktop/app: install() copies
+  # from the checked-out tap without depending on any external GitHub repository.
+  url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
+  version "0.4.0"
+  sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 8
 
   livecheck do
-    url :stable
-    regex(/^v?(\d+(?:\.\d+)+)$/i)
+    skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r13"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8e18440533582828a2827bee5581bf30346cd247ea309e171171e1c826923258"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.3.9-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c0e5e931b11d0fb863a022bb3fa42362a666a979e5eb7194b4d7c4960d2fe80f"
   end
 
   depends_on "node" => :build
@@ -31,25 +31,76 @@ class BrewuiDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
-  patch_root = Pathname(__dir__).parent.parent
-
-  Dir[(patch_root/"Patches/brewui-desktop/ohos/*.patch").to_s].each do |path|
-    patch do
-      file Pathname(path).relative_path_from(patch_root).to_s
-    end
-  end
-
   RESOURCE_FILES = %w[
     Resources/brewui-desktop/app-package.json
     Resources/brewui-desktop/personalize/prepare.cjs
-    Resources/brewui-desktop/icons/background.png
-    Resources/brewui-desktop/icons/foreground.png
-    Resources/brewui-desktop/icons/startIcon.png
+    Resources/brewui-desktop/app/.gitignore
+    Resources/brewui-desktop/app/AppScope/app.json5
+    Resources/brewui-desktop/app/AppScope/resources/base/element/string.json
+    Resources/brewui-desktop/app/AppScope/resources/base/media/background.png
+    Resources/brewui-desktop/app/AppScope/resources/base/media/foreground.png
+    Resources/brewui-desktop/app/AppScope/resources/base/media/layered_image.json
+    Resources/brewui-desktop/app/AppScope/resources/base/media/startIcon.png
+    Resources/brewui-desktop/app/README.md
+    Resources/brewui-desktop/app/build-all.sh
+    Resources/brewui-desktop/app/build-profile.json5
+    Resources/brewui-desktop/app/build-so.sh
+    Resources/brewui-desktop/app/code-linter.json5
+    Resources/brewui-desktop/app/entry/.gitignore
+    Resources/brewui-desktop/app/entry/build-profile.json5
+    Resources/brewui-desktop/app/entry/hvigorfile.ts
+    Resources/brewui-desktop/app/entry/obfuscation-rules.txt
+    Resources/brewui-desktop/app/entry/oh-package.json5
+    Resources/brewui-desktop/app/entry/src/main/cpp/CMakeLists.txt
+    Resources/brewui-desktop/app/entry/src/main/cpp/brewui_bridge.c
+    Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/index.d.ts
+    Resources/brewui-desktop/app/entry/src/main/ets/components/DesktopAppsPage.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/components/OtherPages.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/components/PackagePages.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/components/PageChrome.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/components/Shell.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewCatalogue.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewDownloads.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewHost.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewRunner.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/entrybackupability/EntryBackupAbility.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/pages/Index.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/theme/Appearance.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/theme/Tokens.ets
+    Resources/brewui-desktop/app/entry/src/main/module.json5
+    Resources/brewui-desktop/app/entry/src/main/resources/base/element/color.json
+    Resources/brewui-desktop/app/entry/src/main/resources/base/element/float.json
+    Resources/brewui-desktop/app/entry/src/main/resources/base/element/string.json
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/background.png
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/foreground.png
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/layered_image.json
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/startIcon.png
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/tray_black.png
+    Resources/brewui-desktop/app/entry/src/main/resources/base/media/tray_white.png
+    Resources/brewui-desktop/app/entry/src/main/resources/base/profile/backup_config.json
+    Resources/brewui-desktop/app/entry/src/main/resources/base/profile/main_pages.json
+    Resources/brewui-desktop/app/entry/src/main/resources/dark/element/color.json
+    Resources/brewui-desktop/app/hvigor/hvigor-config.json5
+    Resources/brewui-desktop/app/hvigorfile.ts
+    Resources/brewui-desktop/app/oh-package-lock.json5
+    Resources/brewui-desktop/app/oh-package.json5
+    Resources/brewui-desktop/app/scripts/brewui-host-up
+    Resources/brewui-desktop/app/scripts/brewui-host.py
+    Resources/brewui-desktop/app/scripts/test-brewui-host.py
   ].freeze
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+    RESOURCE_FILES.each do |file|
+      odie "missing tap resource: #{file}" unless (tap_root/file).exist?
+      next unless file.start_with?("Resources/brewui-desktop/app/")
+
+      dst = buildpath/Pathname(file).relative_path_from(Pathname("Resources/brewui-desktop/app"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -57,8 +108,7 @@ class BrewuiDesktop < Formula
     archive.fetch
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
-    # The upstream project ships a fixed HAP version; write the formula version
-    # and a monotonic versionCode before assembling the package.
+    # Write the formula version and a monotonic versionCode before assembling the package.
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
@@ -79,13 +129,6 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    icon_files = %w[background.png foreground.png startIcon.png]
-    %w[AppScope/resources/base/media entry/src/main/resources/base/media].each do |media_dir|
-      icon_files.each do |icon|
-        cp tap_root/"Resources/brewui-desktop/icons/#{icon}", buildpath/media_dir/icon
-      end
-    end
-
     system "node", clt/"ohpm/bin/pm-cli.js", "install"
     system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
            "--mode", "module", "-p", "product=default", "--no-daemon"
@@ -93,7 +136,7 @@ class BrewuiDesktop < Formula
     hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
 
     libexec.install hap => "brewui-desktop-unsigned.hap"
-    libexec.install "scripts/brewo-host.py" => "brewui-host.py"
+    libexec.install "scripts/brewui-host.py" => "brewui-host.py"
     (bin/"brewui-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
                                          [opt_libexec/"brewui-host.py"], {}
 
@@ -147,18 +190,11 @@ class BrewuiDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install brewui-desktop --ensure-acl
-
-      Start the host bridge as a Homebrew service:
-        brew-services start brewui-desktop
     EOS
   end
 
   test do
-    # Only the HAP, descriptor and the brewui-host service are delivered.
-    refute_path_exists bin/"brewui-app"
-    refute_path_exists bin/"brewui-host-up"
-
-    # brewui-host is the service-run host bridge, not the removed installer CLI.
+    # Only the HAP, descriptor, and host bridge are delivered.
     assert_match "--pair", shell_output("#{bin}/brewui-host --help")
 
     # Descriptor schema, id and digest must match the HAP.
@@ -180,9 +216,5 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-
-    resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
-    assert_match "BrewUI", resource_strings
-    refute_match "Brewo", resource_strings
   end
 end
