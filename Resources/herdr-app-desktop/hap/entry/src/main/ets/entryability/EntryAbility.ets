@@ -63,7 +63,6 @@ export default class EntryAbility extends NativeAbility {
     const target = `${dir}/host-home`;
     const content = this.bakedFile("host-home");
     if (!content) {
-      this.removeIfPresent(target);
       return;
     }
     try {
@@ -135,7 +134,6 @@ export default class EntryAbility extends NativeAbility {
     const target = `${dir}/bridge.conf`;
     const content = this.bakedFile("bridge.conf");
     if (!content) {
-      this.removeIfPresent(target);
       return;
     }
     try {
@@ -164,12 +162,24 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
+  private hasBridgeConfig(): boolean {
+    const target = `${this.context.filesDir}/herdr-app/bridge.conf`;
+    try {
+      const text = fs.readTextSync(target);
+      return text.includes("token=");
+    } catch (e) {
+      return false;
+    }
+  }
+
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
     this.publishHostHome();
     this.publishBridgeConfig();
+    AppStorage.setOrCreate("herdrFilesDir", this.context.filesDir);
+    AppStorage.setOrCreate("herdrNeedsPairing", !this.hasBridgeConfig());
     super.onCreate(want, launchParam);
   }
 }
