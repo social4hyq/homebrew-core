@@ -391,11 +391,15 @@ if github_bottle_mirror "$MIRROR_REPO" "$MIRROR_TAG" "$BOTTLE" "$FILENAME" "$TAG
   APP_FILES=(app-out/*.app)
   shopt -u nullglob
   for app_file in "${APP_FILES[@]}"; do
-    if gh release upload "$MIRROR_TAG" "$app_file" --clobber -R "$MIRROR_REPO"; then
-      echo "uploaded .app to GitHub release $MIRROR_TAG: $(basename "$app_file")"
+    app_name=$(basename "$app_file")
+    app_archive="${app_file}.tar.xz"
+    XZ_OPT="-9e -T0" tar -cJf "$app_archive" -C "$(dirname "$app_file")" "$app_name"
+    if gh release upload "$MIRROR_TAG" "$app_archive" --clobber -R "$MIRROR_REPO"; then
+      echo "uploaded .app archive to GitHub release $MIRROR_TAG: $(basename "$app_archive")"
     else
-      echo "::warning::could not upload $(basename "$app_file") to GitHub release $MIRROR_TAG"
+      echo "::warning::could not upload $(basename "$app_archive") to GitHub release $MIRROR_TAG"
     fi
+    rm -f "$app_archive"
   done
 else
   echo "::warning::GitHub mirror $MIRROR_TAG could not publish or verify $FILENAME; AtomGit publish is complete"
