@@ -14,10 +14,30 @@ import hilog from '@ohos.hilog';
 import qpa from 'libqohos.so';
 import {LOG_DOMAIN, LOG_TAG} from '../common/QtAppConstants';
 
+interface NativeTrayState {
+  enabled: boolean;
+  leftClickAction: string;
+  middleClickAction: string;
+  menuVersion: number;
+  iconVersion: number;
+}
+
+interface NativeTrayMenuItem {
+  menuCode: string;
+  title: string;
+  needsForeground: boolean;
+  isCapture: boolean;
+}
+
 interface SnowShotNativeModule {
   registerNativeWindow(id: number, present: boolean): void;
   getTrayEnabled(): boolean;
   setTrayAvailable(available: boolean): void;
+  getTrayState(): NativeTrayState;
+  getTrayMenu(): Array<Array<NativeTrayMenuItem>>;
+  getTrayIconPng(): ArrayBuffer | undefined;
+  activateTrayClick(clickType: string): void;
+  activateTrayMenu(menuCode: string): void;
   restoreMainWindow(): void;
   quitFromTray(): void;
   hideMainWindowForHotkey(): void;
@@ -67,19 +87,154 @@ export default class QAbility extends UIAbility {
   private static localTrayReady: boolean = false;
   private localTrayIcon?: image.PixelMap;
   private trayRetryAfter: number = 0;
+  private trayMenuVersion: number = -1;
+  private trayIconVersion: number = -1;
+  private trayMenuMeta: Map<string, NativeTrayMenuItem> = new Map<string, NativeTrayMenuItem>();
+
+  private static isTrayCaptureAction(action: string): boolean {
+    return action === 'screenshot' ||
+      action === 'screenshot_copy' ||
+      action === 'screenshot_fixed';
+  }
+
+  private createTrayIconPixelMap(): image.PixelMap {
+    const pngBuffer: ArrayBuffer | undefined = this.snowShotNative?.getTrayIconPng();
+    if (pngBuffer !== undefined && pngBuffer.byteLength > 0) {
+      const source = image.createImageSource(pngBuffer);
+      try {
+        return source.createPixelMapSync({ desiredSize: { width: 48, height: 48 } });
+      } finally {
+        source.release();
+      }
+    }
+    const bytes = this.context.resourceManager.getMediaContentSync($r('app.media.app_icon').id);
+    const source = image.createImageSource(bytes.buffer as ArrayBuffer);
+    try {
+      return source.createPixelMapSync({ desiredSize: { width: 48, height: 48 } });
+    } finally {
+      source.release();
+    }
+  }
+
+  private buildStatusBarGroupMenus(): Array<Array<statusBarManager.StatusBarMenuItem>> {
+    this.trayMenuMeta.clear();
+    const groups: Array<Array<NativeTrayMenuItem>> =
+      this.snowShotNative?.getTrayMenu() ?? [];
+    const result: Array<Array<statusBarManager.StatusBarMenuItem>> = [];
+    groups.forEach((group: Array<NativeTrayMenuItem>) => {
+      const items: Array<statusBarManager.StatusBarMenuItem> = [];
+      group.forEach((entry: NativeTrayMenuItem) => {
+        this.trayMenuMeta.set(entry.menuCode, entry);
+        items.push({
+          title: entry.title,
+          menuCode: entry.menuCode,
+          menuAction: { abilityName: '', notifyOnly: true }
+        });
+      });
+      if (items.length > 0) {
+        result.push(items);
+      }
+    });
+    if (result.length === 0) {
+      const fallback: NativeTrayMenuItem = {
+        menuCode: 'tray.show-main-window',
+        title: '显示主窗口',
+        needsForeground: true,
+        isCapture: false
+      };
+      this.trayMenuMeta.set(fallback.menuCode, fallback);
+      result.push([{
+        title: fallback.title,
+        menuCode: fallback.menuCode,
+        menuAction: { abilityName: '', notifyOnly: true }
+      }]);
+    }
+    return result;
+  }
+
+  private dispatchTrayClick(clickType: string, action: string): void {
+    if (action === 'none' || this.snowShotNative === null) {
+      return;
+    }
+    if (QAbility.isTrayCaptureAction(action)) {
+      this.snowShotNative.hideMainWindowForHotkey();
+      setTimeout(() => {
+        this.context.showAbility().then(() => {
+          this.snowShotNative?.activateTrayClick(clickType);
+          setTimeout(() => {
+            this.snowShotNative?.hideMainWindowForHotkey();
+          }, 300);
+        }).catch((error: BusinessError) => {
+          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_CAPTURE_FAILED %{public}s', JSON.stringify(error));
+        });
+      }, 50);
+      return;
+    }
+    this.context.showAbility().then(() => {
+      this.snowShotNative?.activateTrayClick(clickType);
+    }).catch((error: BusinessError) => {
+      hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_CLICK_FAILED %{public}s', JSON.stringify(error));
+    });
+  }
+
+  private dispatchTrayMenu(menuCode: string): void {
+    if (this.snowShotNative === null) {
+      return;
+    }
+    const meta: NativeTrayMenuItem | undefined = this.trayMenuMeta.get(menuCode);
+    const isCapture: boolean = meta?.isCapture ?? false;
+    const needsForeground: boolean = meta?.needsForeground ?? (menuCode === 'show');
+    if (isCapture) {
+      this.snowShotNative.hideMainWindowForHotkey();
+      setTimeout(() => {
+        this.context.showAbility().then(() => {
+          this.snowShotNative?.activateTrayMenu(menuCode);
+          setTimeout(() => {
+            this.snowShotNative?.hideMainWindowForHotkey();
+          }, 300);
+        }).catch((error: BusinessError) => {
+          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_MENU_CAPTURE_FAILED %{public}s', JSON.stringify(error));
+        });
+      }, 50);
+      return;
+    }
+    if (needsForeground) {
+      this.context.showAbility().then(() => {
+        this.snowShotNative?.activateTrayMenu(menuCode);
+      }).catch((error: BusinessError) => {
+        hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_MENU_FG_FAILED %{public}s', JSON.stringify(error));
+      });
+      return;
+    }
+    this.snowShotNative.activateTrayMenu(menuCode);
+    if (menuCode === 'tray.exit') {
+      setTimeout(() => {
+        this.context.terminateSelf().catch((error: BusinessError) => {
+          hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_EXIT_FAILED %{public}s', JSON.stringify(error));
+        });
+      }, 150);
+    }
+  }
 
   private syncOhosTray(): void {
     if (QAbility.shortcutBridgeOwner !== this || this.snowShotNative == null) {
       return;
     }
-    if (this.snowShotNative.getTrayEnabled()) {
-      this.setupOhosTray();
+    const state: NativeTrayState = this.snowShotNative.getTrayState();
+    if (state.enabled) {
+      if (!QAbility.localTrayReady) {
+        this.setupOhosTray(state);
+      } else {
+        this.refreshOhosTray(state);
+      }
     } else if (QAbility.localTrayReady) {
       try {
         statusBarManager.removeFromStatusBar(this.context);
         statusBarManager.off('statusBarIconClick');
         statusBarManager.off('rightMenuClick');
         QAbility.localTrayReady = false;
+        this.trayMenuVersion = -1;
+        this.trayIconVersion = -1;
         this.localTrayIcon?.release();
         this.localTrayIcon = undefined;
       } catch (error) {
@@ -89,45 +244,62 @@ export default class QAbility extends UIAbility {
     this.snowShotNative.setTrayAvailable(QAbility.localTrayReady);
   }
 
-  private setupOhosTray(): void {
+  private refreshOhosTray(state: NativeTrayState): void {
+    if (state.iconVersion !== this.trayIconVersion) {
+      try {
+        const nextIcon = this.createTrayIconPixelMap();
+        statusBarManager.updateStatusBarIcon(this.context, { white: nextIcon, black: nextIcon });
+        this.localTrayIcon?.release();
+        this.localTrayIcon = nextIcon;
+        this.trayIconVersion = state.iconVersion;
+      } catch (error) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_ICON_UPDATE_FAILED %{public}s', JSON.stringify(error));
+      }
+    }
+    if (state.menuVersion !== this.trayMenuVersion) {
+      try {
+        const groupMenus = this.buildStatusBarGroupMenus();
+        statusBarManager.updateStatusBarMenu(this.context, groupMenus);
+        this.trayMenuVersion = state.menuVersion;
+      } catch (error) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_MENU_UPDATE_FAILED %{public}s', JSON.stringify(error));
+      }
+    }
+  }
+
+  private setupOhosTray(state: NativeTrayState): void {
     if (QAbility.localTrayReady || QAbility.shortcutBridgeOwner !== this || Date.now() < this.trayRetryAfter) {
       return;
     }
     try {
-      const bytes = this.context.resourceManager.getMediaContentSync($r('app.media.app_icon').id);
-      const source = image.createImageSource(bytes.buffer as ArrayBuffer);
-      try {
-        this.localTrayIcon = source.createPixelMapSync({ desiredSize: { width: 48, height: 48 } });
-      } finally {
-        source.release();
-      }
+      this.localTrayIcon = this.createTrayIconPixelMap();
+      const groupMenus = this.buildStatusBarGroupMenus();
       const item: statusBarManager.StatusBarItem = {
         icons: { white: this.localTrayIcon, black: this.localTrayIcon },
         quickOperation: { title: 'SnowShot', height: 80, abilityName: '' },
-        statusBarGroupMenu: [[
-          { title: '显示主窗口', menuCode: 'show', menuAction: { abilityName: '', notifyOnly: true } }
-        ]], hoverTips: 'SnowShot'
+        statusBarGroupMenu: groupMenus,
+        hoverTips: 'SnowShot'
       };
       statusBarManager.on('statusBarIconClick', (event: emitter.EventData) => {
-        if (event.data && event.data['iconClickType'] === 'leftClick') {
-          this.context.showAbility().then(() => {
-            this.snowShotNative?.restoreMainWindow();
-          }).catch((error: BusinessError) => {
-            hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_RESTORE_FAILED %{public}s', JSON.stringify(error));
-          });
+        const clickType: string = (event.data?.['iconClickType'] as string) ?? '';
+        if (clickType === 'leftClick' || clickType === 'middleClick') {
+          const currentState = this.snowShotNative?.getTrayState();
+          const action: string = clickType === 'middleClick'
+            ? (currentState?.middleClickAction ?? 'screenshot_fixed')
+            : (currentState?.leftClickAction ?? 'screenshot');
+          this.dispatchTrayClick(clickType, action);
         }
       });
       statusBarManager.on('rightMenuClick', (event: emitter.EventData) => {
-        const code: string = event.data?.['menuCode'] as string;
-        if (code === 'show') {
-          this.context.showAbility().then(() => this.snowShotNative?.restoreMainWindow())
-            .catch((error: BusinessError) => {
-              hilog.error(LOG_DOMAIN, LOG_TAG, 'Tray restore failed: %{public}s', JSON.stringify(error));
-            });
+        const code: string = (event.data?.['menuCode'] as string) ?? '';
+        if (code.length > 0) {
+          this.dispatchTrayMenu(code);
         }
       });
       statusBarManager.addToStatusBar(this.context, item);
       QAbility.localTrayReady = true;
+      this.trayMenuVersion = state.menuVersion;
+      this.trayIconVersion = state.iconVersion;
       hilog.info(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_REGISTERED');
     } catch (error) {
       this.trayRetryAfter = Date.now() + 5000;
