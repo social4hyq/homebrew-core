@@ -156,6 +156,15 @@ function launchHostedAsar() {
   }
 
   process.env.CODEIUM_LANGUAGE_SERVER_BIN = engine;
+  const binDir = path.join(path.dirname(asarPath), 'bin');
+  const lsLink = path.join(binDir, 'language_server');
+  try {
+    rawFs.mkdirSync(binDir, { recursive: true, mode: 0o700 });
+    rawFs.rmSync(lsLink, { force: true });
+    rawFs.symlinkSync(engine, lsLink);
+  } catch (err) {
+    dlog('language_server symlink failed: ' + (err && err.message ? err.message : err));
+  }
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
   if (typeof app.setName === 'function') app.setName('Antigravity');
   if (typeof app.setVersion === 'function' && pin.version) app.setVersion(pin.version);
