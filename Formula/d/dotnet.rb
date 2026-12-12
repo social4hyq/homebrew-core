@@ -1,62 +1,39 @@
 class Dotnet < Formula
-  OHOS_SOURCE_REVISION = "c1cb05c3b2e5b716c3de646ad4faca670ac11610".freeze
+  OHOS_SOURCE_REVISION = "66faf8f6397977441cfc66db0bc8e2f541bb500a".freeze
 
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 6
   version_scheme 1
   compatibility_version 9
 
   stable do
     if OS.ohos?
-      # OpenHarmony runtime and SDK support are both present in dotnet/dotnet#11131.
-      url "https://github.com/dotnet/dotnet/archive/c1cb05c3b2e5b716c3de646ad4faca670ac11610.tar.gz"
-      sha256 "dae70ac6f5214695dd8a15949d6070b99ca67c56a36cda6601ae91fc26f5a542"
+      url "https://github.com/dotnet/dotnet/archive/66faf8f6397977441cfc66db0bc8e2f541bb500a.tar.gz"
+      sha256 "7ad657a27914c2a4d9cdf3da5ea637589046e0f5d87dd2a4f8c6fde94abcb118"
       version "12.0.100-alpha"
       patch do
-        file "Patches/dotnet/0001-bootstrap-cached-artifacts.patch"
+        file "Patches/dotnet/0001-build-infrastructure.patch"
       end
       patch do
-        file "Patches/dotnet/0002-ohos-build-tools-and-libraries.patch"
+        file "Patches/dotnet/0002-runtime.patch"
       end
       patch do
-        file "Patches/dotnet/0003-ohos-shim-system-serialization-forwards.patch"
+        file "Patches/dotnet/0003-sdk.patch"
       end
       patch do
-        file "Patches/dotnet/0004-ohos-unix-managed-library-fallback.patch"
-      end
-      patch do
-        file "Patches/dotnet/0005-ohos-sign-generated-apphosts.patch"
-      end
-      patch do
-        file "Patches/dotnet/0006-ohos-run-native-build-tools.patch"
-      end
-      patch do
-        file "Patches/dotnet/0007-ohos-drop-statically-linked-host-libraries.patch"
-      end
-      patch do
-        file "Patches/dotnet/0008-ohos-aspnetcore-runtime-build.patch"
-      end
-      patch do
-        file "Patches/dotnet/0009-ohos-ilasm-duplicate-package-assets.patch"
-      end
-      patch do
-        file "Patches/dotnet/0010-ohos-nuget-trust-store.patch"
-      end
-      patch do
-        file "Patches/dotnet/0011-ohos-enable-nativeaot-packages.patch"
+        file "Patches/dotnet/0004-aspnetcore.patch"
       end
       next
     end
 
     # Source-build tag announced at https://github.com/dotnet/source-build/discussions
-    url "https://github.com/dotnet/dotnet/releases/download/v11.0.100/release.json"
-    sha256 "007b0ad9b0cf567e35fab4db99fd01310e906e8566f57b437141ca314edc30cd"
+    url "https://github.com/dotnet/dotnet/releases/download/v11.0.101/release.json"
+    sha256 "8a7aba83972bfe6e61e9be96e3523c886049a20f4ec62a2522ef699014dcc8c8"
 
     resource "src" do
-      url "https://github.com/dotnet/dotnet/archive/refs/tags/v11.0.100.tar.gz"
-      sha256 "d133a74d6bb0b7eccdbfc96bf81950767691c08f88f9e25a374de92ab4d31b34"
+      url "https://github.com/dotnet/dotnet/archive/refs/tags/v11.0.101.tar.gz"
+      sha256 "9c4b9e31a3246e914aa7a854771981abea6eeb7dd0f635c42fe42694e4a70149"
 
       livecheck do
         formula :parent
@@ -72,8 +49,8 @@ class Dotnet < Formula
     end
 
     resource "1xx" do
-      url "https://github.com/dotnet/dotnet/archive/refs/tags/v11.0.100.tar.gz"
-      sha256 "d133a74d6bb0b7eccdbfc96bf81950767691c08f88f9e25a374de92ab4d31b34"
+      url "https://github.com/dotnet/dotnet/archive/refs/tags/v11.0.101.tar.gz"
+      sha256 "9c4b9e31a3246e914aa7a854771981abea6eeb7dd0f635c42fe42694e4a70149"
 
       livecheck do
         url "https://github.com/dotnet/dotnet/releases/download/v#{LATEST_VERSION}/release.json"
@@ -116,8 +93,8 @@ class Dotnet < Formula
     end
 
     resource "1xx-manifest" do
-      url "https://github.com/dotnet/dotnet/releases/download/v11.0.100/release.json"
-      sha256 "007b0ad9b0cf567e35fab4db99fd01310e906e8566f57b437141ca314edc30cd"
+      url "https://github.com/dotnet/dotnet/releases/download/v11.0.101/release.json"
+      sha256 "8a7aba83972bfe6e61e9be96e3523c886049a20f4ec62a2522ef699014dcc8c8"
 
       livecheck do
         url "https://github.com/dotnet/dotnet/releases/download/v#{LATEST_VERSION}/release.json"
@@ -138,7 +115,7 @@ class Dotnet < Formula
 
   if OS.ohos?
     livecheck do
-      skip "OpenHarmony uses a pinned .NET 12 prerelease commit"
+      skip "OpenHarmony uses a pinned .NET 12 main commit"
     end
   else
     # Check blob storage JSON so that resources' livechecks work during version bump
@@ -153,11 +130,6 @@ class Dotnet < Formula
         end
       end
     end
-  end
-
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "78a2674cc347f6540b41edc3dcc1a7374a109a8ac60525e8b07dba37cd3142d1"
   end
 
   head do
@@ -188,21 +160,71 @@ class Dotnet < Formula
 
   if OS.ohos?
     depends_on "binutils" => :build
-    depends_on "openssl@3" => :build
+    depends_on "patchelf" => :build
     depends_on "xz" => :build
     depends_on "ohos-selfsign"
 
-    # Self-hosted source-build inputs produced by the previous OHOS build.
-    resource "bootstrap-sdk-ohos" do
-      url "https://github.com/social4hyq/homebrew-core/releases/download/dotnet-bootstrap-seed-c1cb05c3/" \
-          "dotnet-sdk-12.0.100-dev-openharmony-arm64.tar.gz"
-      sha256 "9f915cdf8350f0f872d1a2e8f146a113b01479ae03ccf436349be84fd2f55b87"
+    # The pinned main commit's global.json pins the bootstrap SDK to
+    # 12.0.100-alpha.1.26609.104. Use the official linux-musl-arm64 build: it is
+    # the matching v12 compiler and, being musl, runs natively on OpenHarmony
+    # without any glibc shim.
+    resource "bootstrap-sdk" do
+      url "https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26609.104/" \
+          "dotnet-sdk-12.0.100-alpha.1.26609.104-linux-musl-arm64.tar.gz"
+      sha256 "3b529058fe5dc6519a70242ac705c161bcaae91051430c9f88c89d390119b5e7"
     end
 
-    resource "bootstrap-artifacts-ohos" do
-      url "https://github.com/social4hyq/homebrew-core/releases/download/dotnet-bootstrap-seed-c1cb05c3/" \
-          "Private.SourceBuilt.Artifacts.12.0.100-alpha.1.openharmony-arm64.tar.gz"
-      sha256 "7dd35eedf86b69ad3f4b2f343f5d2ba7566ea0cb39b2ada612e1b9c087f90cca"
+    # v12 source-build assets from the official .NET CI feed.
+    resource "bootstrap-artifacts" do
+      url "https://ci.dot.net/public/source-build/" \
+          "Private.SourceBuilt.Artifacts.12.0.100-alpha.1.26609.104.centos.10-x64.tar.gz"
+      sha256 "7a930e3ebb7ec4cd980c4901dc69ec5c222af35f4c617f893e1ddcdd2c05bce8"
+    end
+
+    # The official linux-musl SDK is built for Alpine. OpenHarmony's musl is not
+    # binary-compatible with it (it lacks libstdc++, libgcc and robust-mutex
+    # entry points), so stage Alpine's musl loader + runtime libraries from
+    # official Alpine Linux packages and point the SDK binaries at them with
+    # patchelf. Everything the bootstrap SDK loads then stays in Alpine's ABI
+    # instead of mixing with OpenHarmony's libc.
+    resource "bootstrap-alpine-musl" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/musl-1.2.5-r4.apk", using: :nounzip
+      sha256 "71d53cd568d014bf71fa3f76819ddcd68d4f2ec5d9e9203e8ad4dd44667b9e9f"
+    end
+
+    resource "bootstrap-alpine-libgcc" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libgcc-13.2.1_git20240309-r1.apk", using: :nounzip
+      sha256 "0d6aabf922c91c8bfc62cf625366a6669d67048c3a4fef2318a1246f152de2c0"
+    end
+
+    resource "bootstrap-alpine-libstdcxx" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libstdc++-13.2.1_git20240309-r1.apk", using: :nounzip
+      sha256 "ee68ab3af02350f2135b6c0de393a55be88fbb20171e6182cdda6517c38b60a0"
+    end
+
+    resource "bootstrap-alpine-libssl" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libssl3-3.3.7-r0.apk", using: :nounzip
+      sha256 "7074e5b8fa4560e4bfd1566da365f2cf33c76be91eeeaf27d95a99fe00552164"
+    end
+
+    resource "bootstrap-alpine-libcrypto" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/libcrypto3-3.3.7-r0.apk", using: :nounzip
+      sha256 "2831d5455f72447b266be24800b51dbadcbadf6628611cbb0e7c81f467552967"
+    end
+
+    resource "bootstrap-alpine-zlib" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/zlib-1.3.2-r0.apk", using: :nounzip
+      sha256 "08057738baed0c0e2e98a0c064abaa658974915e874664fc78694999bec37609"
+    end
+
+    resource "bootstrap-alpine-icu-libs" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/icu-libs-74.2-r1.apk", using: :nounzip
+      sha256 "193583994519ca266a7b8e768483dc0d361868b5f22a2a1345bdabd3fbd04ee0"
+    end
+
+    resource "bootstrap-alpine-icu-data" do
+      url "https://dl-cdn.alpinelinux.org/alpine/v3.20/main/aarch64/icu-data-full-74.2-r1.apk", using: :nounzip
+      sha256 "44cc57b656eed1666b70928434fa0507994c37dbf09b38dd5e3183e69626e340"
     end
 
     # The OpenHarmony Bash crashes on nested command substitutions in script files.
@@ -227,8 +249,8 @@ class Dotnet < Formula
   end
 
   resource "docfx", :test do
-    url "https://github.com/dotnet/docfx/archive/refs/tags/v2.81.0.tar.gz"
-    sha256 "55b492cab70a7f883ea5e9a7a134a23d25d70e97153b61d1083ad6b5fa6e2d68"
+    url "https://github.com/dotnet/docfx/archive/refs/tags/v2.82.0.tar.gz"
+    sha256 "e7aa596c5fc0b5918cda1f427e6559e17aa2d3aa2e5d24af282011d0621ebef7"
 
     livecheck do
       url "https://formulae.brew.sh/api/formula/docfx.json"
@@ -258,10 +280,10 @@ class Dotnet < Formula
 
     if OS.ohos?
       prepare_ohos_bash
+      prepare_ohos_bootstrap
       sdk = buildpath/"bootstrap-sdk"
       feed = buildpath/"bootstrap-feed"
-      resource("bootstrap-sdk-ohos").stage { sdk.install Pathname.pwd.children }
-      resource("bootstrap-artifacts-ohos").stage { feed.install Pathname.pwd.children }
+      resource("bootstrap-artifacts").stage { feed.install Pathname.pwd.children }
       prep_args = [
         "--no-sdk",
         "--no-artifacts",
@@ -272,6 +294,7 @@ class Dotnet < Formula
       args += %w[--os openharmony --arch arm64 --rid openharmony-arm64]
       args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", OHOS_SOURCE_REVISION]
       args += ["--with-sdk", sdk.to_s, "--with-packages", feed.to_s]
+      args << "-p:WarningsNotAsErrors=CS8602"
     end
 
     # FIXME: Workaround for brew sandbox. See if upstream can add support to override /tmp
@@ -289,8 +312,145 @@ class Dotnet < Formula
       rm_r "src/msbuild/artifacts"
     end
     system "./prep-source-build.sh", *prep_args
-    system "./build.sh", *args
-    buildpath.install "artifacts/assets/Release"
+    if OS.ohos?
+      prepare_ohos_il_tools
+      build_ohos_sdk(args)
+    else
+      system "./build.sh", *args
+      buildpath.install "artifacts/assets/Release"
+    end
+  end
+
+  def build_ohos_sdk(args)
+    ohai "Building the OpenHarmony SDK with #{args.join(" ")}"
+    # A subprocess can retain build.sh's log descriptor after build.sh exits.
+    # Check the direct child's exit status independently of its output.
+    File.open(logs/"vmr-build.log", "w+") do |log|
+      pid = Process.spawn("./build.sh", *args, out: log.path, err: [:child, :out], pgroup: true)
+      packaged = false
+      exit_deadline = nil
+      loop do
+        log.each_line do |line|
+          print line
+          packaged ||= line.include?("Packaged source-built artifacts to ")
+          if packaged && exit_deadline.nil? && line.start_with?("Time Elapsed ")
+            exit_deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 120
+          end
+        end
+        $stdout.flush
+
+        if (result = Process.wait2(pid, Process::WNOHANG))
+          pid = nil
+          print log.read
+          status = result.last
+          odie "The OpenHarmony SDK build failed (#{status})" unless status.success?
+
+          break
+        end
+
+        if exit_deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= exit_deadline
+          IO.popen(["ps", "-A", "-o", "PID,PPID,PGID,STAT,WCHAN,COMM"]) do |processes|
+            print processes.gets
+            processes.each_line { |line| print line if line.split[2] == pid.to_s }
+          end
+          odie "The OpenHarmony SDK build did not exit after its MSBuild summary"
+        end
+
+        sleep 1
+      end
+    ensure
+      if pid
+        begin
+          Process.kill("KILL", -pid)
+        rescue Errno::ESRCH
+          # The build can exit while diagnostics are being printed.
+        end
+        Process.wait(pid)
+      end
+    end
+  end
+
+  def prepare_ohos_bootstrap
+    sdk = buildpath/"bootstrap-sdk"
+    alpine = buildpath/"bootstrap-alpine"
+    alpine.mkpath
+    resource("bootstrap-sdk").stage { sdk.install Pathname.pwd.children }
+    %w[
+      bootstrap-alpine-musl
+      bootstrap-alpine-libgcc
+      bootstrap-alpine-libstdcxx
+      bootstrap-alpine-libssl
+      bootstrap-alpine-libcrypto
+      bootstrap-alpine-zlib
+      bootstrap-alpine-icu-libs
+      bootstrap-alpine-icu-data
+    ].each do |res|
+      resource(res).stage do
+        apk = Pathname.glob("*.apk").fetch(0)
+        system "tar", "-xzf", apk.to_s, "-C", alpine.to_s
+      end
+    end
+    # Merge Alpine /usr/lib/*.so* into /lib so a single rpath dir resolves all libraries.
+    usr_lib = alpine/"usr/lib"
+    if usr_lib.directory?
+      Pathname.glob("#{usr_lib}/*.so*").each do |lib|
+        target = alpine/"lib"/lib.basename
+        next if target.exist? || target.symlink?
+
+        cp_r lib, target
+      end
+    end
+
+    # The official linux-musl SDK has no OpenHarmony apphost pack. Self-contained
+    # build tools (e.g. ILCompiler) need one to resolve; the bootstrap can reuse
+    # the SDK's own musl apphost. The real target apphost pack is built by the
+    # installer from source and shipped in the final SDK.
+    musl_pack = sdk/"packs/Microsoft.NETCore.App.Host.linux-musl-arm64"
+    apphost_src = Pathname.glob("#{musl_pack}/*/runtimes/linux-musl-arm64/native").first
+    if apphost_src
+      versions = musl_pack.children.map { |v| v.basename.to_s } + ["12.0.0-dev"]
+      versions.uniq.each do |ver|
+        dst = sdk/"packs/Microsoft.NETCore.App.Host.openharmony-arm64"/ver/"runtimes/openharmony-arm64/native"
+        dst.mkpath
+        cp_r apphost_src.children, dst
+      end
+    end
+
+    patchelf = formula_opt_bin("patchelf")/"patchelf"
+    readelf = which("readelf") || (formula_opt_bin("binutils")/"readelf")
+    # Homebrew's Resource#stage chdirs into the archive when it has a single
+    # top-level directory, so locate the staged files instead of assuming a
+    # layout.
+    loader = Pathname.glob("#{alpine}/**/ld-musl-aarch64.so.1").first
+    odie "The staged Alpine musl loader is missing" if loader.nil?
+    libdir = loader.dirname
+    icu_data = Pathname.glob("#{alpine}/**/icudt*.dat").first
+    odie "The staged Alpine ICU data is missing" if icu_data.nil?
+
+    # Point every bootstrap SDK binary at the staged Alpine loader/libraries.
+    # Using an rpath keeps the bootstrap's Alpine ABI isolated from the
+    # OpenHarmony tools that share LD_LIBRARY_PATH during the build.
+    script = <<~SH
+      find "#{sdk}" -type f | while read -r file; do
+        if "#{readelf}" -l "$file" 2>/dev/null | grep -q "Requesting program interpreter"; then
+          "#{patchelf}" --set-interpreter "#{loader}" --force-rpath --set-rpath "#{libdir}" "$file" || true
+        elif "#{readelf}" -h "$file" 2>/dev/null | grep -q "DYN"; then
+          "#{patchelf}" --force-rpath --set-rpath "#{libdir}" "$file" || true
+        fi
+      done
+    SH
+    system "bash", "-c", script
+
+    ENV["DOTNET_ROOT"] = sdk.to_s
+    # The linux-musl SDK links against Alpine's ICU; point its runtime data
+    # loader at the staged copy. OpenHarmony's ICU lives at a different version
+    # path, so this does not affect target tools.
+    ENV["ICU_DATA"] = icu_data.dirname.to_s
+    # Keep the bootstrap SDK on its Alpine libraries: OpenHarmony's openssl in
+    # LD_LIBRARY_PATH has the same soname but an incompatible ABI, which makes
+    # the SDK abort with "No usable version of libssl was found".
+    ENV.prepend_path "LD_LIBRARY_PATH", libdir.to_s
+    system sdk/"dotnet", "--version"
   end
 
   def prepare_ohos_bash
@@ -301,6 +461,57 @@ class Dotnet < Formula
       bootstrap_bin.install "usr/bin/bash-static" => "bash"
     end
     ENV.prepend_path "PATH", bootstrap_bin
+  end
+
+  def prepare_ohos_il_tools
+    # Source-build-assets needs ILAsm and ILDasm before the runtime build.
+    # In .NET 12, ildasm is still built natively by build-runtime.sh while ilasm
+    # is a managed tool under src/tools/ilasm.
+    system "src/runtime/src/coreclr/build-runtime.sh",
+           "-arm64", "-release", "-os", "openharmony", "-hostos", "openharmony",
+           "-ninja", "-targetrid", "openharmony-arm64", "-component", "iltools", "-subdir", "bootstrap-iltools",
+           "-cmakeargs", "-DCLR_CMAKE_TARGET_ARCH=arm64",
+           "-cmakeargs", "-DCLR_DOTNET_RID=openharmony-arm64",
+           "-cmakeargs", "-DCMAKE_FIND_ROOT_PATH=#{HOMEBREW_PREFIX}",
+           "-cmakeargs", "-DCMAKE_EXECUTABLE_FORMAT=ELF",
+           "-cmakeargs", "-DCLR_CMAKE_USE_SYSTEM_RAPIDJSON=true",
+           "-cmakeargs", "-DRAPIDJSON_INCLUDE_DIR=#{formula_opt_include("rapidjson")}",
+           "-cmakeargs", "-DFEATURE_EVENTSOURCE_XPLAT=0",
+           "-cmakeargs", "-DOHOS_STL=c++_static"
+    native = Pathname.pwd/"src/runtime/artifacts/bin/coreclr/openharmony.arm64.Release/bootstrap-iltools"
+    odie "Missing built OpenHarmony ildasm" unless (native/"ildasm").executable?
+
+    ilasm_dir = native/"ilasm-bin"
+    system buildpath/"bootstrap-sdk/dotnet", "build",
+           "src/runtime/src/tools/ilasm/src/ilasm/ilasm.csproj",
+           "-c", "Release",
+           "-p:DotNetBuildSourceOnly=true",
+           "-p:SelfContained=false",
+           "-p:PublishTrimmed=false",
+           "-p:AotOrSingleFile=false",
+           "-p:UseAppHost=false",
+           "-p:RuntimeIdentifier=",
+           "-p:RestoreSources=#{buildpath}/bootstrap-feed",
+           "-p:TreatWarningsAsErrors=false",
+           "-o", ilasm_dir.to_s
+    (native/"ilasm").write <<~SH
+      #!/bin/sh
+      exec "#{buildpath}/bootstrap-sdk/dotnet" "#{ilasm_dir}/ilasm.dll" "$@"
+    SH
+    (native/"ilasm").chmod(0755)
+
+    ENV["ILAsmToolPath"] = native.to_s
+    ENV["ILDAsmToolPath"] = native.to_s
+  end
+
+  def find_ohos_nativeaot_package(packages, pack_id)
+    package = packages.select do |path|
+      name = path.basename.to_s
+      name.start_with?("#{pack_id}.") && name.end_with?(".nupkg") && !name.end_with?(".symbols.nupkg")
+    end.min
+    odie "NativeAOT package #{pack_id} missing from the runtime build output" if package.nil?
+
+    package
   end
 
   def install
@@ -321,10 +532,14 @@ class Dotnet < Formula
     elsif OS.ohos?
       ENV["OHOS_NDK_HOME"] = "/opt/ohos-sdk/ohos"
       ENV["DotNetOhosSystemRoot"] = HOMEBREW_PREFIX.to_s
+      # The MSBuild server hangs inside the OHOS (musl) container during the
+      # SDK build. Force in-process builds and no node reuse.
+      ENV["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0"
+      ENV["MSBUILDDISABLENODEREUSE"] = "1"
+      ENV["UseSharedCompilation"] = "false"
       # The staged OHOS bootstrap SDK is launched directly by prep/build; it
-      # needs the ICU/OpenSSL/zlib search paths that bin/dotnet provides at runtime.
+      # needs the ICU/zlib search paths that bin/dotnet provides at runtime.
       ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("icu4c@79")/"lib"
-      ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("openssl@3")/"lib"
       ENV.prepend_path "LD_LIBRARY_PATH", formula_opt_prefix("zlib-ng-compat")/"lib"
       %w[brotli icu4c@79 krb5 libunwind openssl@4 rapidjson zlib-ng-compat zstd].each do |name|
         ENV.prepend_path "CMAKE_PREFIX_PATH", formula_opt_prefix(name)
@@ -362,35 +577,26 @@ class Dotnet < Formula
     end
 
     libexec.mkpath
-    sdk_archive = OS.ohos? ? "Release/dotnet-sdk-*-openharmony-arm64.tar.gz" : "Release/dotnet-sdk-*.tar.gz"
-    tarball = buildpath.glob(sdk_archive).first
-    odie "No SDK archive found matching #{sdk_archive}" if tarball.nil?
-    system "tar", "--extract", "--file", tarball, "--directory", libexec
-
     if OS.ohos?
-      # On-device NativeAOT (enabled by Patches/dotnet/0011): stage the
-      # ILCompiler and NativeAOT runtime packs where the SDK discovers them
-      # (DOTNET_ROOT/packs/<id>/<version>, see ProcessFrameworkReferences'
-      # GetPackPath) so restores use them instead of downloading. The two
-      # RID-agnostic packages go to library-packs/, which the SDK appends as
-      # a restore source automatically (Microsoft.NET.NuGetOfflineCache.targets).
+      # Reuse the SDK already extracted by the VMR source build.
+      extracted = buildpath/"dotnet/artifacts/obj/extracted-dotnet-sdk"
+      odie "No extracted SDK directory found at #{extracted}" unless extracted.directory?
+
+      ohai "Staging OpenHarmony NativeAOT packs"
+      packages = (buildpath/"dotnet/artifacts/packages/Release/Shipping/runtime").children
       {
         "runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler"     => true,
         "Microsoft.NETCore.App.Runtime.NativeAOT.openharmony-arm64" => false,
       }.each do |pack_id, sign_tools|
-        nupkg = buildpath.glob("dotnet/artifacts/packages/Release/**/#{pack_id}.*.nupkg")
-                         .reject { |p| p.to_s.include?(".symbols.") }.min
-        odie "NativeAOT pack #{pack_id} missing from the build tree" if nupkg.nil?
+        nupkg = find_ohos_nativeaot_package(packages, pack_id)
         pack_version = nupkg.basename.to_s.delete_prefix("#{pack_id}.").delete_suffix(".nupkg")
-        dest = libexec/"packs"/pack_id/pack_version
+        dest = extracted/"packs"/pack_id/pack_version
+        ohai "Creating #{dest}"
         dest.mkpath
-        system "unzip", "-q", nupkg.to_s, "-d", dest.to_s
+        system "unzip", "-q", "-o", nupkg.to_s, "-d", dest.to_s
         next unless sign_tools
 
-        # NuGet restores would re-extract unsigned, non-executable copies, so
-        # publish uses this keg copy via the packs layout. Sign after all
-        # other binary processing; selfsign digests survive bottling.
-        dest.glob("tools/*").each do |tool|
+        (dest/"tools").children.each do |tool|
           next unless tool.file?
           next unless BinaryPathname.wrap(tool).elf?
 
@@ -398,18 +604,20 @@ class Dotnet < Formula
           system formula_opt_bin("ohos-selfsign")/"selfsign", "--force", tool.to_s
         end
       end
-      (libexec/"library-packs").mkpath
+      library_packs = extracted/"library-packs"
+      ohai "Creating #{library_packs}"
+      library_packs.mkpath
       %w[Microsoft.DotNet.ILCompiler Microsoft.NET.ILLink.Tasks].each do |pkg|
-        nupkg = buildpath.glob("dotnet/artifacts/packages/Release/**/#{pkg}.*.nupkg")
-                         .reject { |p| p.to_s.include?(".symbols.") }.min
-        odie "NativeAOT dependency #{pkg} missing from the build tree" if nupkg.nil?
-        cp nupkg, libexec/"library-packs"
+        nupkg = find_ohos_nativeaot_package(packages, pkg)
+        ohai "Installing #{nupkg.basename}"
+        cp nupkg, library_packs
       end
 
       # Tool shims for the AOT link step: locate the OHOS NDK (DevEco CLT) at
       # use time and drop linker flags its lld rejects. /bin/sh is toybox, so
       # keep these POSIX (no arrays).
-      aot_bin = libexec/"aot-bin"
+      aot_bin = extracted/"aot-bin"
+      ohai "Creating #{aot_bin}"
       aot_bin.mkpath
       ndk_probe = <<~SH
         NDK=""
@@ -467,6 +675,20 @@ class Dotnet < Formula
         shim.write body
         shim.chmod(0555)
       end
+
+      ohai "Installing the extracted OpenHarmony SDK"
+      extracted.children.each do |entry|
+        target = libexec/entry.basename
+        begin
+          entry.rename(target)
+        rescue Errno::EXDEV
+          ohai "Copying #{entry.basename} across filesystems"
+          cp_r entry, target
+        end
+      end
+    else
+      tarball = buildpath.glob("Release/dotnet-sdk-*.tar.gz").first
+      system "tar", "--extract", "--file", tarball, "--directory", libexec
     end
 
     if OS.linux?
@@ -477,24 +699,21 @@ class Dotnet < Formula
       # https://github.com/dotnet/source-build/blob/main/Documentation/debugging-support.md
       # `--strip-debug` keeps `.symtab`, so native frames still symbolise, and
       # unlike an `--only-keep-debug` split it leaves no `.dbg` files behind.
-      native_binaries = libexec.glob("**/*").select { |path| path.file? && BinaryPathname.wrap(path).elf? }
+      entries = OS.ohos? ? libexec.find : libexec.glob("**/*")
+      native_binaries = entries.select { |path| path.file? && BinaryPathname.wrap(path).elf? }
       # ilc and crossgen2 are single-file bundles: their managed payload lives
       # in an overlay appended past the ELF image, which strip discards when
       # rewriting the file from its sections, leaving the tool broken at
       # runtime ("Arithmetic overflow while reading bundle").
-      native_binaries.reject! { |path| %w[crossgen2 ilc].include?(path.basename.to_s) }
+      native_binaries.reject! { |path| %w[crossgen2 ilc].include?(path.basename.to_s) } if OS.ohos?
       system "strip", "--strip-debug", "--preserve-dates", *native_binaries
     end
 
     doc.install libexec.glob("*.txt")
     dotnet_env = { DOTNET_ROOT: libexec }
     if OS.ohos?
-      # aot-bin first so the AOT link step's clang/llvm-objcopy/ar resolve to
-      # the NDK shims; ICU path lets both dotnet and the keg ilc find ICU.
       dotnet_env[:PATH] = "#{libexec}/aot-bin:#{formula_opt_bin("ohos-selfsign")}:$PATH"
       dotnet_env[:LD_LIBRARY_PATH] = "#{formula_opt_prefix("icu4c@79")}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-      # The CLI's MSBuild server fails to start on OHOS when ~/.dotnet is empty,
-      # exiting silently after first-run banners; force in-process builds.
       dotnet_env[:DOTNET_CLI_USE_MSBUILD_SERVER] = "0"
     end
     (bin/"dotnet").write_env_script libexec/"dotnet", dotnet_env
@@ -509,6 +728,12 @@ class Dotnet < Formula
     <<~CAVEATS
       For other software to find dotnet you may need to set:
         export DOTNET_ROOT="#{opt_libexec}"
+
+      NativeAOT publishing (`dotnet publish -r openharmony-arm64 -p:PublishAot=true`)
+      additionally needs the OHOS NDK from DevEco CLT: set DEVECO_SDK_HOME or
+      install it to ~/ohos-clt. AOT binaries dlopen ICU at runtime; bundle
+      icu4c@79's libicuuc/libicui18n/libicudata (or another ICU >= 73) with
+      your app, and selfsign the produced executable before running it.
     CAVEATS
   end
 
@@ -577,13 +802,14 @@ class Dotnet < Formula
       assert ilc, "ILCompiler pack not staged in keg"
       assert_predicate Pathname(ilc), :executable?, "keg ilc lost its exec bit"
       assert_equal "\x7fELF".b, File.open(ilc, "rb") { |f| f.read(4) }, "keg ilc is not an ELF binary"
-      # A stripped single-file bundle keeps its ~10 MB apphost but loses the
-      # managed payload overlay, so size is the cheap CI-visible signal for
-      # the strip damage described in install().
       assert_operator File.size(ilc), :>, 50_000_000, "keg ilc lost its single-file bundle overlay"
+      assert_includes File.binread(ilc), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
+                      "keg ilc single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
       crossgen2 = Dir[libexec/"packs/Microsoft.NETCore.App.Crossgen2.openharmony-arm64/*/tools/crossgen2"].first
       assert crossgen2, "Crossgen2 pack not staged in keg"
       assert_operator File.size(crossgen2), :>, 50_000_000, "keg crossgen2 lost its single-file bundle overlay"
+      assert_includes File.binread(crossgen2), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
+                      "keg crossgen2 single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
 
       (testpath/"aot").mkpath
       (testpath/"aot/NuGet.config").write <<~XML

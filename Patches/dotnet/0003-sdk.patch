@@ -1,0 +1,98 @@
+OHOS: OpenHarmony SDK bundling and apphost signing adaptations
+
+diff --git a/src/sdk/eng/common/native/NativeAotSupported.props b/src/sdk/eng/common/native/NativeAotSupported.props
+index 002aa9c24..c8931ef3a 100644
+--- a/src/sdk/eng/common/native/NativeAotSupported.props
++++ b/src/sdk/eng/common/native/NativeAotSupported.props
+@@ -6,8 +6,7 @@
+       '$(TargetOS)' != 'haiku' and
+       '$(TargetOS)' != 'illumos' and
+       '$(TargetOS)' != 'netbsd' and
+-      '$(TargetOS)' != 'solaris' and
+-      '$(TargetOS)' != 'openharmony'
++      '$(TargetOS)' != 'solaris'
+     ">true</_NativeAotSupportedOS>
+ 
+     <!-- Reject unsupported architectures via RID suffix match -->
+diff --git a/src/sdk/src/Layout/Directory.Build.props b/src/sdk/src/Layout/Directory.Build.props
+index b70cc2d98..b55973acd 100644
+--- a/src/sdk/src/Layout/Directory.Build.props
++++ b/src/sdk/src/Layout/Directory.Build.props
+@@ -109,7 +109,7 @@
+   <PropertyGroup>
+     <GenerateSdkBundleOnly Condition="'$(DotNetBuildPass)' == '3' and '$(OS)' == 'Windows_NT'">true</GenerateSdkBundleOnly>
+     <BundleRuntimePacks Condition="'$(BundleRuntimePacks)' == '' and '$(DotNetBuildSourceOnly)' == 'true'">true</BundleRuntimePacks>
+-    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and '$(NativeAotSupported)' == 'true'">true</BundleNativeAotCompiler>
++    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and ('$(NativeAotSupported)' == 'true' or '$(TargetRid)' == 'openharmony-arm64')">true</BundleNativeAotCompiler>
+ 
+     <!-- Crossgen2 is not bundled by default on platforms where Microsoft provides a package on nuget.org,
+          because it is large (100MB+). -->
+diff --git a/src/sdk/src/Layout/redist/targets/Crossgen.targets b/src/sdk/src/Layout/redist/targets/Crossgen.targets
+index c49840992..8df538bf0 100644
+--- a/src/sdk/src/Layout/redist/targets/Crossgen.targets
++++ b/src/sdk/src/Layout/redist/targets/Crossgen.targets
+@@ -4,7 +4,8 @@
+     <!-- Crossgen is currently not supported on the s390x, ppc64le architecture as using mono instead of CoreCLR. -->
+     <IsCrossgenSupported Condition="'$(SkipUsingCrossgen)' != 'true' and
+                                     '$(TargetArchitecture)' != 's390x' and
+-                                    '$(TargetArchitecture)' != 'ppc64le'">true</IsCrossgenSupported>
++                                    '$(TargetArchitecture)' != 'ppc64le' and
++                                    '$(TargetOS)' != 'openharmony'">true</IsCrossgenSupported>
+ 
+     <RuntimeNETCrossgenPackageName>microsoft.netcore.app.crossgen2.$(NETCoreSdkRuntimeIdentifier)</RuntimeNETCrossgenPackageName>
+   </PropertyGroup>
+diff --git a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets
+index 33c29c293..fba098860 100644
+--- a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets
++++ b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Publish.targets
+@@ -881,6 +881,8 @@ Copyright (c) .NET Foundation. All rights reserved.
+                    DotNetSearchLocations="$(AppHostDotNetSearch)"
+                    AppRelativeDotNet="$(AppHostRelativeDotNet)"
+                    />
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(AppHostForPublishIntermediatePath)&quot;" />
+   </Target>
+ 
+   <!--
+@@ -1354,6 +1356,9 @@ Copyright (c) .NET Foundation. All rights reserved.
+     <PropertyGroup>
+       <TraceSingleFileBundler Condition="'$(TraceSingleFileBundler)' == ''">false</TraceSingleFileBundler>
+       <EnableCompressionInSingleFile Condition="'$(EnableCompressionInSingleFile)' == ''">false</EnableCompressionInSingleFile>
++      <EnableOpenHarmonyCodeSign Condition="'$(EnableOpenHarmonyCodeSign)' == '' and
++                                            $(NETCoreSdkRuntimeIdentifier.StartsWith('openharmony')) and
++                                            $(RuntimeIdentifier.StartsWith('openharmony'))">true</EnableOpenHarmonyCodeSign>
+     </PropertyGroup>
+ 
+     <NETSdkError Condition="'$(IncludeAllContentForSelfExtract)' == 'true' And '$(IncludeNativeLibrariesForSelfExtract)' != 'true'"
+@@ -1380,6 +1385,8 @@ Copyright (c) .NET Foundation. All rights reserved.
+                     EnableMacOSCodeSign="$(_EnableMacOSCodeSign)">
+       <Output TaskParameter="ExcludedFiles" ItemName="_FilesExcludedFromBundleByTask"/>
+     </GenerateBundle>
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(PublishedSingleFilePath)&quot;" />
+ 
+     <!-- Note: We don't add _FilesExcludedFromBundleByTask to ResolvedFileToPublish here because
+          those files should have already been added by _ComputeFilesToBundle.
+diff --git a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets
+index 33260d9a9..c2528f189 100644
+--- a/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets
++++ b/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.targets
+@@ -855,6 +855,9 @@ Copyright (c) .NET Foundation. All rights reserved.
+       <_UseWindowsGraphicalUserInterface Condition="($(RuntimeIdentifier.StartsWith('win')) or $(DefaultAppHostRuntimeIdentifier.StartsWith('win'))) and '$(OutputType)'=='WinExe'">true</_UseWindowsGraphicalUserInterface>
+       <_EnableMacOSCodeSign Condition="'$(_EnableMacOSCodeSign)' == '' and
+                                       ($(RuntimeIdentifier.StartsWith('osx')) or $(AppHostRuntimeIdentifier.StartsWith('osx')))">true</_EnableMacOSCodeSign>
++      <EnableOpenHarmonyCodeSign Condition="'$(EnableOpenHarmonyCodeSign)' == '' and
++                                            $(NETCoreSdkRuntimeIdentifier.StartsWith('openharmony')) and
++                                            $(AppHostRuntimeIdentifier.StartsWith('openharmony'))">true</EnableOpenHarmonyCodeSign>
+       <_UseSingleFileHostForPublish Condition="'$(PublishSingleFile)' == 'true' and
+                                                '$(SelfContained)' == 'true' and
+                                                '$(SingleFileHostSourcePath)' != '' and
+@@ -895,6 +898,8 @@ Copyright (c) .NET Foundation. All rights reserved.
+                    EnableMacOSCodeSign="$(_EnableMacOSCodeSign)"
+                    DisableCetCompat="$(_DisableCetCompat)"
+                    />
++    <Exec Condition="'$(EnableOpenHarmonyCodeSign)' == 'true'"
++          Command="selfsign --force &quot;$(AppHostIntermediatePath)&quot;" />
+   </Target>
+ 
+   <!--
