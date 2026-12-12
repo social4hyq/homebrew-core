@@ -11,8 +11,8 @@ class OhosBubblewrap < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-bubblewrap-v0.11.0-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "47e21783acf45499b630e7f4d0f26753f0ef3febf29207066ea8bfb96ea78508"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-bubblewrap-v0.11.0-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "195f35d73190f77f2a248633879c33c79a9e0b30f868a2b494d5efc18ad9ac42"
   end
 
   depends_on "ohos-sdk" => :build
