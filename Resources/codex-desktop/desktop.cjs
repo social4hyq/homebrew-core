@@ -147,15 +147,20 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   });
   const officialIcon = path.join(directory, 'icon-chatgpt.png');
   app.on('browser-window-created', (_event, window) => {
-    const applyIcon = () => {
-      if (!window.isDestroyed() && raw.existsSync(officialIcon) && typeof window.setIcon === 'function') {
+    const applyOfficialChrome = () => {
+      if (window.isDestroyed()) return;
+      if (raw.existsSync(officialIcon) && typeof window.setIcon === 'function') {
         try { window.setIcon(officialIcon); } catch {}
       }
+      try {
+        const cur = window.getTitle();
+        if (!cur || cur === 'Hybrora GPT') window.setTitle('ChatGPT');
+      } catch {}
     };
-    window.once('ready-to-show', applyIcon);
+    window.once('ready-to-show', applyOfficialChrome);
     window.once('show', () => {
-      applyIcon();
-      setTimeout(applyIcon, 200).unref();
+      applyOfficialChrome();
+      setTimeout(applyOfficialChrome, 200).unref();
     });
     const contents = window.webContents;
     contents.on('preload-error', (_event, _file, error) => console.error('[codex-import] desktop preload:', error.message));
