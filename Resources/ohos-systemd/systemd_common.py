@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Shared unit discovery, .service INI parser, and IPC client for ohos-systemd."""
+
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def _env_path(key, default):
+    val = os.environ.get(key)
+    return Path(val).expanduser() if val else Path(default).expanduser()
+
+
+def get_paths():
+    home = Path.home()
+    prefix_env = os.environ.get("HOMEBREW_PREFIX")
+    if prefix_env:
+        prefix = Path(prefix_env)
+    elif Path("/opt/harmonybrew/opt").is_dir():
+        prefix = Path("/opt/harmonybrew")
+    else:
+        prefix = home / ".harmonybrew"
+
+    config_home = _env_path("XDG_CONFIG_HOME", home / ".config")
+    state_home = _env_path("XDG_STATE_HOME", home / ".local" / "state")
+    runtime_base = _env_path("XDG_RUNTIME_DIR", state_home)
+
+    user_units = config_home / "systemd" / "user"
+    state_dir = state_home / "ohos-systemd"
+    runtime_dir = runtime_base / "ohos-systemd"
+
+    return {
+        "home": home,
+        "prefix": prefix,
+        "brew_opt": prefix / "opt",
+        "user_units": user_units,
+        "wants_dir": user_units / "default.target.wants",
+        "daemonbox_units": config_home / "daemonbox" / "units",
+        "brew_exec_d": config_home / "brew-services" / "exec.d",
+        "state_dir": state_dir,
+        "log_dir": state_dir / "log",
+        "runtime_dir": runtime_dir,
+        "sock_path": runtime_dir / "control.sock",
+        "daemon_pid": runtime_dir / "systemd-userd.pid",
+        "daemon_log": state_dir / "systemd-userd.log",
+    }
+
+
+def normalize_unit_name(name):
+    name = name.strip()
+    if not name:
+        return name
+    if "." not in name:
+        return f"{name}.service"
+    return name
+
+
+def _strip_quotes(val):
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+        return val[1:-1]
+    return val
+
+
+def _parse_env_assignments(raw, target_env):
+    for token in shlex.split(raw):
+        if "=" in token:
+            k, v = token.split("=", 1)
+            target_env[k] = v
+
+
+def _load_env_file(path_str, target_env):
+    optional = path_str.startswith("-")
+    p = Path(path_str[1:] if optional else path_str).expanduser()
+    if not p.is_file():
+        if optional:
+            return
+        return
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" in line:
+            k, v = line.split("=", 1)
+            target_env[k.strip()] = _strip_quotes(v)
+
+
+def parse_service_file(path, unit_name=None):
+    """Parse a systemd .service INI file into a normalized unit dict."""
+    p = Path(path)
+    name = normalize_unit_name(unit_name or p.name)
+    unit = {
+        "name": name,
+        "source": str(p),
+        "description": name,
+        "after": [],
+        "requires": [],
+        "type": "simple",
+        "exec_start": [],
+        "exec_stop": [],
+        "working_directory": None,
+        "environment": {},
+        "restart": "no",
+        "restart_sec": 1.0,
+        "standard_output": None,
+        "standard_error": None,
+        "wanted_by": [],
+    }
+    section = None
+    for raw_line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            continue
+        if "=" not in line or section is None:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+
+        if section == "unit":
+            if key == "Description":
+                unit["description"] = val
+            elif key == "After":
+                unit["after"].extend(normalize_unit_name(x) for x in val.split())
+            elif key == "Requires":
+                unit["requires"].extend(normalize_unit_name(x) for x in val.split())
+        elif section == "service":
+            if key == "Type":
+                unit["type"] = val.lower()
+            elif key == "ExecStart":
+                unit["exec_start"] = shlex.split(val)
+            elif key == "ExecStop":
+                unit["exec_stop"] = shlex.split(val)
+            elif key == "WorkingDirectory":
+                unit["working_directory"] = os.path.expanduser(val)
+            elif key == "Environment":
+                _parse_env_assignments(val, unit["environment"])
+            elif key == "EnvironmentFile":
+                _load_env_file(val, unit["environment"])
+            elif key == "Restart":
+                unit["restart"] = val.lower()
+            elif key == "RestartSec":
+                try:
+                    unit["restart_sec"] = max(0.1, float(val.rstrip("s")))
+                except ValueError:
+                    pass
+            elif key == "StandardOutput":
+                unit["standard_output"] = val
+            elif key == "StandardError":
+                unit["standard_error"] = val
+        elif section == "install":
+            if key == "WantedBy":
+                unit["wanted_by"].extend(val.split())
+    return unit
+
+
+def _parse_exec_json(path):
+    p = Path(path)
+    data = json.loads(p.read_text(encoding="utf-8"))
+    raw_name = data.get("name") or p.stem
+    name = normalize_unit_name(raw_name)
+    cmd = []
+    if data.get("bin"):
+        cmd = [str(data["bin"])] + [str(a) for a in data.get("args", [])]
+    return {
+        "name": name,
+        "source": str(p),
+        "description": data.get("description") or name,
+        "after": [],
+        "requires": [],
+        "type": "simple",
+        "exec_start": cmd,
+        "exec_stop": [],
+        "working_directory": data.get("working_dir"),
+        "environment": {str(k): str(v) for k, v in (data.get("env") or {}).items()},
+        "restart": "always" if data.get("keep_alive") else "no",
+        "restart_sec": 1.0,
+        "standard_output": f"append:{data['log']}" if data.get("log") else None,
+        "standard_error": f"append:{data['log']}" if data.get("log") else None,
+        "wanted_by": ["default.target"],
+    }
+
+
+def _brew_service_unit_name(path):
+    """Map sh.brew.<formula>.service / homebrew.<formula>.service -> <formula>.service."""
+    stem = Path(path).stem
+    for prefix in ("sh.brew.", "homebrew."):
+        if stem.startswith(prefix):
+            return f"{stem[len(prefix):]}.service"
+    return normalize_unit_name(Path(path).name)
+
+
+def discover_units():
+    """Discover all units in priority order (user units override opt/legacy)."""
+    paths = get_paths()
+    units = {}
+
+    if paths["brew_exec_d"].is_dir():
+        for p in sorted(paths["brew_exec_d"].glob("*.json")):
+            try:
+                u = _parse_exec_json(p)
+                if u["exec_start"]:
+                    units[u["name"]] = u
+            except Exception:
+                pass
+
+    if paths["daemonbox_units"].is_dir():
+        for p in sorted(paths["daemonbox_units"].glob("*.service")):
+            try:
+                u = parse_service_file(p)
+                if u["exec_start"]:
+                    units[u["name"]] = u
+            except Exception:
+                pass
+
+    if paths["brew_opt"].is_dir():
+        for opt_dir in sorted(paths["brew_opt"].iterdir()):
+            if not opt_dir.is_dir():
+                continue
+            for pat in ("sh.brew.*.service", "homebrew.*.service"):
+                for p in sorted(opt_dir.glob(pat)):
+                    try:
+                        u = parse_service_file(p, _brew_service_unit_name(p))
+                        if u["exec_start"]:
+                            units[u["name"]] = u
+                    except Exception:
+                        pass
+
+    if paths["user_units"].is_dir():
+        for p in sorted(paths["user_units"].glob("*.service")):
+            if p.is_dir():
+                continue
+            try:
+                u = parse_service_file(p)
+                if u["exec_start"]:
+                    units[u["name"]] = u
+            except Exception:
+                pass
+
+    return units
+
+
+def resolve_log_path(unit, paths=None):
+    paths = paths or get_paths()
+    spec = unit.get("standard_output")
+    if spec:
+        for prefix in ("append:", "file:"):
+            if spec.startswith(prefix):
+                return Path(os.path.expanduser(spec[len(prefix):]))
+        if spec.startswith("/"):
+            return Path(spec)
+    return paths["log_dir"] / f"{unit['name']}.log"
+
+
+def _send_once(sock_path, payload):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(15.0)
+        s.connect(str(sock_path))
+        s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        chunks = []
+        while True:
+            data = s.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+            if b"\n" in data:
+                break
+        raw = b"".join(chunks).decode("utf-8").strip()
+        if not raw:
+            raise RuntimeError("empty response from systemd-userd")
+        return json.loads(raw.splitlines()[0])
+
+
+def ensure_daemon(paths=None):
+    paths = paths or get_paths()
+    sock_path = paths["sock_path"]
+    if sock_path.exists():
+        try:
+            return _send_once(sock_path, {"cmd": "ping"})
+        except OSError:
+            try:
+                sock_path.unlink()
+            except OSError:
+                pass
+
+    daemon_script = Path(__file__).resolve().parent / "systemd-userd.py"
+    paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
+    paths["state_dir"].mkdir(parents=True, exist_ok=True)
+    log_f = open(paths["daemon_log"], "a", encoding="utf-8")
+    try:
+        subprocess.Popen(
+            [sys.executable, str(daemon_script)],
+            stdin=subprocess.DEVNULL,
+            stdout=log_f,
+            stderr=log_f,
+            start_new_session=True,
+            close_fds=True,
+        )
+    finally:
+        log_f.close()
+
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if sock_path.exists():
+            try:
+                return _send_once(sock_path, {"cmd": "ping"})
+            except OSError:
+                pass
+        time.sleep(0.05)
+    raise RuntimeError(f"systemd-userd failed to start (log: {paths['daemon_log']})")
+
+
+def rpc(cmd, **params):
+    paths = get_paths()
+    ensure_daemon(paths)
+    return _send_once(paths["sock_path"], {"cmd": cmd, **params})
