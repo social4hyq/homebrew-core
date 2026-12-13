@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 7
+  revision 8
   version_scheme 1
   compatibility_version 9
 
@@ -811,6 +811,10 @@ class Dotnet < Formula
       assert_operator File.size(ilc), :>, 50_000_000, "keg ilc lost its single-file bundle overlay"
       assert_includes File.binread(ilc), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
                       "keg ilc single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
+      ilcompiler_pack = libexec/"packs/runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler"
+      aot_jit = Dir[ilcompiler_pack/"*/tools/libclrjit_universal_arm64_arm64.so"].first
+      assert aot_jit, "ILCompiler pack is missing the universal arm64 JIT"
+      assert_equal "\x7fELF".b, File.open(aot_jit, "rb") { |f| f.read(4) }, "universal arm64 JIT is not an ELF binary"
       crossgen2 = Dir[libexec/"packs/Microsoft.NETCore.App.Crossgen2.openharmony-arm64/*/tools/crossgen2"].first
       assert crossgen2, "Crossgen2 pack not staged in keg"
       assert_operator File.size(crossgen2), :>, 50_000_000, "keg crossgen2 lost its single-file bundle overlay"

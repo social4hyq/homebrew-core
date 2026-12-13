@@ -196,6 +196,13 @@ diff --git a/src/runtime/src/coreclr/CMakeLists.txt b/src/runtime/src/coreclr/CM
 index d3bf764a8..8771f2d2d 100644
 --- a/src/runtime/src/coreclr/CMakeLists.txt
 +++ b/src/runtime/src/coreclr/CMakeLists.txt
+@@ -11,5 +11,5 @@ set(CLR_CMAKE_HOST_WITH_DOTNET_SDK TRUE)
+ if (CLR_CMAKE_HOST_ARCH_WASMARCH OR CLR_CMAKE_HOST_ARCH_ARMV6 OR CLR_CMAKE_HOST_ANDROID OR
+     CLR_CMAKE_HOST_IOS OR CLR_CMAKE_HOST_TVOS OR CLR_CMAKE_HOST_MACCATALYST OR
+-    CLR_CMAKE_HOST_BROWSER OR CLR_CMAKE_HOST_WASI OR CLR_CMAKE_HOST_OPENHARMONY)
++    CLR_CMAKE_HOST_BROWSER OR CLR_CMAKE_HOST_WASI)
+   set(CLR_CMAKE_HOST_WITH_DOTNET_SDK FALSE)
+ endif()
 @@ -79,6 +79,11 @@ endif(CLR_CROSS_COMPONENTS_BUILD)
  #-------------------
  include(pgosupport.cmake)
