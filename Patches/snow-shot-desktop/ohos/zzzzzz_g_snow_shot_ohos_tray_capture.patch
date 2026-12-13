@@ -1,0 +1,151 @@
+OHOS: Wait for the main window to leave the compositor before tray capture.
+--- a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
++++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+@@ -11,9 +11,13 @@
+ #include <QKeySequence>
+ #include <QMetaObject>
+ #include <QThread>
++#include <QTimer>
++#include <QWidget>
+ #include <node_api.h>
+ #include <multimodalinput/oh_key_code.h>
++#include <window_manager/oh_window.h>
+ #include <cstring>
++#include <functional>
+ #include <map>
+ #include <mutex>
+ #include <limits>
+@@ -20,4 +24,5 @@
+ #include <optional>
++#include <utility>
+ #include <vector>
+
+ namespace snow_shot::presentation {
+@@ -584,9 +589,48 @@
+     return buffer;
+ }
+
++void runTrayCaptureAfterHide(QCoreApplication* app, int32_t windowId,
++                             std::function<void()> action, int retries = 30) {
++    if (!app->property("snowOhosTrayHidden").toBool())
++        return;
++
++    bool shown = false;
++    if (windowId > 0 && OH_WindowManager_IsWindowShown(windowId, &shown) == 0 && shown) {
++        if (retries == 0) {
++            qWarning() << "SNOW_OHOS_TRAY_CAPTURE_WINDOW_STILL_SHOWN";
++            app->setProperty("snowOhosTrayHidden", false);
++            return;
++        }
++        QTimer::singleShot(16, app, [app, windowId, action = std::move(action), retries]() mutable {
++            runTrayCaptureAfterHide(app, windowId, std::move(action), retries - 1);
++        });
++        return;
++    }
++
++    // The native visibility change can precede the compositor's next frame.
++    QTimer::singleShot(34, app, [app, action = std::move(action)] {
++        if (app->property("snowOhosTrayHidden").toBool())
++            action();
++    });
++}
++
++void dispatchTrayAction(QCoreApplication* app, bool capture, std::function<void()> action) {
++    if (!capture) {
++        action();
++        return;
++    }
++    const auto object = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++    auto* window = qobject_cast<QWidget*>(object.data());
++    const auto windowId = window != nullptr ? static_cast<int32_t>(window->internalWinId()) : 0;
++    app->setProperty("snowOhosTrayHidden", true);
++    if (window != nullptr)
++        window->hide();
++    runTrayCaptureAfterHide(app, windowId, std::move(action));
++}
++
+ napi_value activateTrayClick(napi_env env, napi_callback_info info) {
+-    size_t argc = 1;
+-    napi_value argv[1] = {nullptr};
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
+     QString clickType = QStringLiteral("leftClick");
+     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
+         size_t length = 0;
+@@ -598,6 +642,9 @@
+             }
+         }
+     }
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
+     if (auto* app = QCoreApplication::instance()) {
+         QMetaObject::invokeMethod(
+             app,
+@@ -604,8 +651,10 @@
+-            [clickType] {
+-                if (const auto controller = platform::ohos::ohosTrayController()) {
+-                    QMetaObject::invokeMethod(controller.data(), "triggerOhosClick",
+-                                              Qt::DirectConnection, Q_ARG(QString, clickType));
+-                }
++            [app, clickType, capture] {
++                dispatchTrayAction(app, capture, [clickType] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosClick",
++                                                  Qt::DirectConnection, Q_ARG(QString, clickType));
++                    }
++                });
+             },
+             Qt::QueuedConnection);
+     }
+@@ -615,9 +664,9 @@
+ }
+
+ napi_value activateTrayMenu(napi_env env, napi_callback_info info) {
+-    size_t argc = 1;
+-    napi_value argv[1] = {nullptr};
+-    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1)
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 1)
+         return nullptr;
+     size_t length = 0;
+     if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
+@@ -626,6 +675,9 @@
+     if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
+         return nullptr;
+     const QString menuCode = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
+     if (auto* app = QCoreApplication::instance()) {
+         QMetaObject::invokeMethod(
+             app,
+@@ -632,8 +684,10 @@
+-            [menuCode] {
+-                if (const auto controller = platform::ohos::ohosTrayController()) {
+-                    QMetaObject::invokeMethod(controller.data(), "triggerOhosMenuAction",
+-                                              Qt::DirectConnection, Q_ARG(QString, menuCode));
+-                }
++            [app, menuCode, capture] {
++                dispatchTrayAction(app, capture, [menuCode] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosMenuAction",
++                                                  Qt::DirectConnection, Q_ARG(QString, menuCode));
++                    }
++                });
+             },
+             Qt::QueuedConnection);
+     }
+--- a/snow_shot/src/presentation/mainwindow.cpp
++++ b/snow_shot/src/presentation/mainwindow.cpp
+@@ -562,6 +562,9 @@
+ }
+
+ void MainWindow::showAndActivate() {
++#ifdef Q_OS_HARMONY
++    qApp->setProperty("snowOhosTrayHidden", false);
++#endif
+     emit aboutToShowAndActivate();
+     if (isMinimized()) {
+         showNormal();

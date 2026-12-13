@@ -45,8 +45,8 @@ declare const snowShotNative: {
   getTrayState(): NativeTrayState;
   getTrayMenu(): Array<Array<NativeTrayMenuItem>>;
   getTrayIconPng(): ArrayBuffer | undefined;
-  activateTrayClick(clickType: string): void;
-  activateTrayMenu(menuCode: string): void;
+  activateTrayClick(clickType: string, capture?: boolean): void;
+  activateTrayMenu(menuCode: string, capture?: boolean): void;
   takePendingNotifications(): Array<NativeTrayNotification>;
   restoreMainWindow(): void;
   quitFromTray(): void;
