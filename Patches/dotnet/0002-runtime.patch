@@ -1,5 +1,3 @@
-OHOS: OpenHarmony runtime, NativeAOT, and Harmonybrew build adaptations
-
 diff --git a/src/runtime/Directory.Build.targets b/src/runtime/Directory.Build.targets
 index de5379801..03f1a4695 100644
 --- a/src/runtime/Directory.Build.targets
@@ -27,7 +25,7 @@ index 5f3862b91..3110d816d 100644
      <DefaultSubsets Condition="'$(TargetsWasmArch)' == 'true'">clr+libs+tools+host+packs</DefaultSubsets>
      <DefaultSubsets Condition="'$(DotNetBuildSourceOnly)' == 'true'">clr+libs+tools+host+packs</DefaultSubsets>
 +    <DefaultSubsets Condition="'$(DotNetBuildSourceOnly)' == 'true' and '$(TargetsOpenHarmony)' == 'true'">clr.nativeaotruntime+clr.nativeaotlibs+$(DefaultSubsets)</DefaultSubsets>
- 
+
      <!-- In the Win-x86 BuildPass2 job in the VMR, we want to build the cross-OS DACs and pack them. -->
      <DefaultSubsets Condition="'$(DotNetBuildPass)' == '2' and '$(TargetOS)' == 'windows' and '$(TargetArchitecture)' == 'x86'">crossdacpack</DefaultSubsets>
 @@ -99,6 +100,7 @@
@@ -35,18 +33,18 @@ index 5f3862b91..3110d816d 100644
      <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' != 'true'">$(BootstrapSubsets)+clr.runtime+clr.corelib</BootstrapSubsets>
      <BootstrapSubsets Condition="'$(UseNativeAotForComponents)' == 'true'">$(BootstrapSubsets)+clr.nativeaotlibs+clr.nativeaotruntime+libs.native</BootstrapSubsets>
 +    <BootstrapSubsets Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != ''">$(BootstrapSubsets)+libs.native</BootstrapSubsets>
- 
+
      <SwapNativeForIL Condition="$(_subset.Contains('+bootstrap+'))">true</SwapNativeForIL>
- 
+
 @@ -585,7 +587,7 @@
      <ProjectToBuild Include="$(CoreClrProjectRoot).nuget\coreclr-packages.proj" Category="clr" />
    </ItemGroup>
- 
+
 -  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and '$(NativeAotSupported)' == 'true'">
 +  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and ('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true')">
      <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" />
    </ItemGroup>
- 
+
 @@ -656,3 +656,3 @@
          <_BuildCoreCLRRuntimePack Condition="'$(DotNetBuildSourceOnly)' == 'true'">true</_BuildCoreCLRRuntimePack>
 -        <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true'">true</_BuildNativeAOTRuntimePack>
@@ -69,7 +67,7 @@ index 002aa9c24..c8931ef3a 100644
 -      '$(TargetOS)' != 'openharmony'
 +      '$(TargetOS)' != 'solaris'
      ">true</_NativeAotSupportedOS>
- 
+
      <!-- Reject unsupported architectures via RID suffix match -->
 diff --git a/src/runtime/eng/native/build-commons.sh b/src/runtime/eng/native/build-commons.sh
 index 4ded83ca1..6f99cdf97 100755
@@ -86,7 +84,7 @@ index 4ded83ca1..6f99cdf97 100755
 +        cmakeArgs="-DCMAKE_C_COMPILER_ID=Clang -DCMAKE_CXX_COMPILER_ID=Clang $cmakeArgs"
 +        hostCxxFlags="-std=gnu++17"
 +    fi
- 
+
      # When sccache is enabled, use it as the compiler launcher.
      # On macOS, CMake wraps PCH includes with -Xarch_<arch> which sccache
 @@ -86,7 +93,7 @@ build_native()
@@ -96,12 +94,12 @@ index 4ded83ca1..6f99cdf97 100755
 -    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS}"
 +    export CXXFLAGS="${CXXFLAGS} ${EXTRA_CXXFLAGS} ${hostCxxFlags}"
      export LDFLAGS="${LDFLAGS} ${EXTRA_LDFLAGS}"
- 
+
      if [[ "$targetOS" == osx || "$targetOS" == maccatalyst ]]; then
 @@ -146,9 +153,9 @@ build_native()
              exit 1
          fi
- 
+
 -        local ohosToolchainFile="$OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake"
 -        if [[ ! -f "$ohosToolchainFile" ]]; then
 -            echo "Error: OHOS CMake toolchain file not found at $ohosToolchainFile. Verify OHOS_NDK_HOME."
@@ -110,7 +108,7 @@ index 4ded83ca1..6f99cdf97 100755
 +            echo "Error: OHOS CMake toolchain file not found at $OHOS_NDK_HOME/native/build/cmake/ohos.toolchain.cmake. Verify OHOS_NDK_HOME."
              exit 1
          fi
- 
+
 diff --git a/src/runtime/eng/native/configurecompiler.cmake b/src/runtime/eng/native/configurecompiler.cmake
 index 44ee276f7..314158546 100644
 --- a/src/runtime/eng/native/configurecompiler.cmake
@@ -118,7 +116,7 @@ index 44ee276f7..314158546 100644
 @@ -405,8 +405,8 @@ elseif(CLR_CMAKE_HOST_HAIKU)
    add_linker_flag("-Wl,--build-id=sha1")
  endif()
- 
+
 -if((CLR_CMAKE_HOST_HAIKU OR CLR_CMAKE_HOST_SUNOS) AND CMAKE_VERSION VERSION_LESS 4.4)
 -  # Haiku and illumos uses the GNU toolchain, which supports RESCAN, but only CMake 4.4.0+ recognizes this.
 +if((CLR_CMAKE_HOST_HAIKU OR CLR_CMAKE_HOST_SUNOS OR CLR_CMAKE_HOST_OPENHARMONY) AND CMAKE_VERSION VERSION_LESS 4.4)
@@ -206,7 +204,7 @@ index d3bf764a8..8771f2d2d 100644
 @@ -79,6 +79,11 @@ endif(CLR_CROSS_COMPONENTS_BUILD)
  #-------------------
  include(pgosupport.cmake)
- 
+
 +if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_RAPIDJSON)
 +  find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
 +  include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
@@ -220,14 +218,14 @@ index 3d5090b1b..779d6f96b 100644
 --- a/src/runtime/src/coreclr/crossgen-corelib.proj
 +++ b/src/runtime/src/coreclr/crossgen-corelib.proj
 @@ -45,7 +45,7 @@
- 
+
      <PublishReadyToRun>true</PublishReadyToRun>
      <!-- Disable crossgen on NetBSD, illumos, Solaris and Haiku for now. This can be revisited when we have full support. -->
 -    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
 +    <PublishReadyToRun Condition="'$(TargetOS)' == 'openharmony' or '$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
- 
+
      <CrossgenTargetName Condition="!$(PublishReadyToRun)">CopyILCoreLib</CrossgenTargetName>
- 
+
 diff --git a/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt b/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
 index 49f3b32a4..35f283faf 100644
 --- a/src/runtime/src/coreclr/debug/createdump/CMakeLists.txt
@@ -235,14 +233,14 @@ index 49f3b32a4..35f283faf 100644
 @@ -44,6 +44,11 @@ else(CLR_CMAKE_HOST_WIN32)
        include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
      endif()
- 
+
 +    if(CLR_CMAKE_TARGET_OPENHARMONY AND CLR_CMAKE_USE_SYSTEM_LIBUNWIND)
 +      find_path(UNWIND_INCLUDE_DIR libunwind.h REQUIRED)
 +      include_directories(SYSTEM ${UNWIND_INCLUDE_DIR})
 +    endif()
 +
      include(configure.cmake)
- 
+
      # Set the RPATH of createdump so that it can find dependencies without needing to set LD_LIBRARY_PATH
 diff --git a/src/runtime/src/coreclr/pal/src/CMakeLists.txt b/src/runtime/src/coreclr/pal/src/CMakeLists.txt
 index 1eeb8b9bb..16ea5283e 100644
@@ -251,7 +249,7 @@ index 1eeb8b9bb..16ea5283e 100644
 @@ -10,6 +10,11 @@ elseif (CLR_CMAKE_TARGET_FREEBSD OR CLR_CMAKE_TARGET_OPENBSD)
    include_directories(SYSTEM $ENV{ROOTFS_DIR}/usr/local/include)
  endif()
- 
+
 +set(CLR_PAL_USES_OPENHARMONY_LIBC ${CLR_CMAKE_TARGET_OPENHARMONY})
 +if(CLR_CROSS_COMPONENTS_BUILD AND CLI_CMAKE_FALLBACK_OS STREQUAL "openharmony")
 +  set(CLR_PAL_USES_OPENHARMONY_LIBC ON)
@@ -273,7 +271,7 @@ index 1eeb8b9bb..16ea5283e 100644
    add_subdirectory(${CLR_SRC_NATIVE_DIR}/external/libunwind_extras ${CLR_ARTIFACTS_OBJ_DIR}/external/libunwind)
  endif(NOT CLR_CMAKE_USE_SYSTEM_LIBUNWIND AND NOT CLR_CMAKE_HOST_ARCH_WASMARCH)
 @@ -244,7 +254,7 @@ endif(CLR_CMAKE_TARGET_HAIKU)
- 
+
  if(CLR_CMAKE_TARGET_LINUX)
    # On Android and OpenHarmony, we don't need to link with gcc_s, pthread and rt
 -  if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
@@ -317,7 +315,7 @@ index e78705bbb..bbea54b49 100644
 @@ -12,6 +12,12 @@
      <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
    </PropertyGroup>
- 
+
 +  <PropertyGroup Condition="'$(TargetsOpenHarmony)' == 'true' and '$(DotNetOhosSystemRoot)' != '' and '$(UseBootstrap)' == 'true'">
 +    <RuntimeIdentifier>$(PortableTargetRid)</RuntimeIdentifier>
 +    <UseBootstrapLayout>true</UseBootstrapLayout>
@@ -325,7 +323,7 @@ index e78705bbb..bbea54b49 100644
 +  </PropertyGroup>
 +
    <Import Project="crossgen2.props" />
- 
+
  </Project>
 diff --git a/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props b/src/runtime/src/installer/pkg/sfx/Microsoft.NETCore.App/Directory.Build.props
 index 40785797d..9690f5fb4 100644
@@ -334,7 +332,7 @@ index 40785797d..9690f5fb4 100644
 @@ -18,6 +18,18 @@
      <!-- include at least one item. Otherwise there will be no opt-in list and everything will be included -->
      <SingleFileHostIncludeFilename Include="NONE" />
- 
+
 +    <!-- OpenHarmony: keep the shared runtime's native libraries in single-file bundles. -->
 +    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libcoreclr.so" />
 +    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libclrjit.so" />
@@ -348,7 +346,7 @@ index 40785797d..9690f5fb4 100644
 +    <SingleFileHostIncludeFilename Condition="'$(TargetOS)' == 'openharmony'" Include="libmscordbi.so" />
 +
      <!-- LINUX -->
- 
+
      <!-- OSX -->
 diff --git a/src/runtime/src/libraries/Directory.Build.targets b/src/runtime/src/libraries/Directory.Build.targets
 index 855861a6f..672361fc2 100644
@@ -442,7 +440,7 @@ index 30fbcba66..2adc67257 100644
 +                    }
 +                }
              }
- 
+
              // Fallback to storing data in the home directory.
 diff --git a/src/runtime/src/libraries/pretest.proj b/src/runtime/src/libraries/pretest.proj
 index af9f9241e..6aee39ada 100644
@@ -451,7 +449,7 @@ index af9f9241e..6aee39ada 100644
 @@ -170,6 +170,13 @@
        <FrameworkListRootAttribute Include="FrameworkName" Value="$(MicrosoftNetCoreAppFrameworkName)" />
      </ItemGroup>
- 
+
 +    <ItemGroup>
 +      <RuntimePackNativeFile Update="@(RuntimePackNativeFile)"
 +                             Condition="'%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostfxr.so' or '%(RuntimePackNativeFile.Filename)%(RuntimePackNativeFile.Extension)' == 'libhostpolicy.so'">
@@ -467,7 +465,7 @@ index 744582e7d..6d724f14c 100644
 --- a/src/runtime/src/libraries/shims/System/src/System.cs
 +++ b/src/runtime/src/libraries/shims/System/src/System.cs
 @@ -3,6 +3,8 @@
- 
+
  // These types are required for Desktop to Core serialization and are marked as internal.
  [assembly:System.Runtime.CompilerServices.TypeForwardedTo(typeof(System.Collections.Generic.TreeSet<>))]
 +#if !OHOS_NO_DESKTOP_SERIALIZATION_SHIMS
@@ -484,7 +482,7 @@ index 79ff965f5..390b9afe7 100644
 +  <PropertyGroup Condition="'$(TargetOS)' == 'openharmony'">
 +    <DefineConstants>$(DefineConstants);OHOS_NO_DESKTOP_SERIALIZATION_SHIMS</DefineConstants>
 +  </PropertyGroup>
- 
+
    <PropertyGroup>
      <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
 diff --git a/src/runtime/src/native/corehost/CMakeLists.txt b/src/runtime/src/native/corehost/CMakeLists.txt
@@ -492,14 +490,14 @@ index a589ecc7d..3670b912b 100644
 --- a/src/runtime/src/native/corehost/CMakeLists.txt
 +++ b/src/runtime/src/native/corehost/CMakeLists.txt
 @@ -90,6 +90,9 @@ if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
- 
+
      if ((NOT DEFINED CLR_CMAKE_USE_SYSTEM_RAPIDJSON) OR (NOT CLR_CMAKE_USE_SYSTEM_RAPIDJSON))
          include_directories(${CLR_SRC_NATIVE_DIR}/external/)
 +    elseif(CLR_CMAKE_TARGET_OPENHARMONY)
 +        find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
 +        include_directories(SYSTEM ${RAPIDJSON_INCLUDE_DIR})
      endif()
- 
+
      add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal minipal)
 diff --git a/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt b/src/runtime/src/native/corehost/apphost/static/CMakeLists.txt
 index 0fa242728..3109a633a 100644
@@ -508,7 +506,7 @@ index 0fa242728..3109a633a 100644
 @@ -43,6 +43,16 @@ if (NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_OPENHARMONY)
      add_compile_definitions(NATIVE_LIBS_EMBEDDED)
  endif()
- 
+
 +if(CLR_CMAKE_TARGET_OPENHARMONY AND DEFINED ENV{DotNetOhosSystemRoot})
 +    string(REPLACE ":" ";" systemPrefixes "$ENV{CMAKE_PREFIX_PATH}")
 +    foreach(prefix IN LISTS systemPrefixes)
@@ -527,7 +525,7 @@ index 367f26056..d088c8edd 100644
 --- a/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
 +++ b/src/runtime/src/native/libs/System.IO.Compression.Native/CMakeLists.txt
 @@ -17,6 +17,9 @@ if(NOT CLR_CMAKE_TARGET_BROWSER)
- 
+
          if (CLR_CMAKE_HOST_FREEBSD)
              set(CMAKE_REQUIRED_INCLUDES ${CROSS_ROOTFS}/usr/local/include)
 +        elseif (CLR_CMAKE_TARGET_OPENHARMONY)
@@ -537,7 +535,7 @@ index 367f26056..d088c8edd 100644
      else()
          include(${CLR_SRC_NATIVE_DIR}/external/brotli.cmake)
 @@ -25,6 +28,14 @@ endif()
- 
+
  if (NOT CLR_CMAKE_USE_SYSTEM_ZSTD)
      include(${CLR_SRC_NATIVE_DIR}/external/zstd.cmake)
 +elseif (CLR_CMAKE_TARGET_OPENHARMONY)
@@ -549,7 +547,7 @@ index 367f26056..d088c8edd 100644
 +    find_path(ZLIB_INCLUDE_DIR zlib.h REQUIRED)
 +    include_directories(SYSTEM ${ZLIB_INCLUDE_DIR})
  endif()
- 
+
  if (STATIC_LIBS_ONLY)
 diff --git a/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets b/src/runtime/src/tasks/Crossgen2Tasks/Microsoft.NET.CrossGen.targets
 index 0b29604b4..9c198dba7 100644
@@ -574,5 +572,5 @@ index 9ceaf20cb..b733660f8 100644
 -    <NoWarn>$(NoWarn);NU5128</NoWarn>
 +    <NoWarn>$(NoWarn);NU5128;NU5118</NoWarn>
    </PropertyGroup>
- 
+
    <ItemGroup>
