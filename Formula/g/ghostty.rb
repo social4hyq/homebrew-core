@@ -11,6 +11,11 @@ class Ghostty < Formula
     throttle days: 1
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "89dcdcdea49019bb2c941f999439e43b3e1c18f3f16edf6f241a01529b8bd8dc"
+  end
+
   depends_on "node" => :build
   depends_on "ohos-sdk-native" => :build
   depends_on "social4hyq/core/libghostty-vt" => :build
