@@ -11,8 +11,8 @@ class Magpie < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6323-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "64995a7447b9f0d761c937c16598eb79475aa50324774b09f6209d52df8b80f0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6343-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "46d974ba524d4796dd774f369c6da68f7d20e4e87395801a606bad8d7c4cf024"
   end
 
   depends_on "go" => :build
