@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 5
+  revision 6
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -340,6 +340,12 @@ class HerdrAppDesktop < Formula
     assert_match '"host-home"', ability_source
     assert_match "publishResourceDir", ability_source
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
+    # The core may reset TMPDIR for terminals, so the hc wrapper must not derive
+    # a different client socket from the one selected through XDG_RUNTIME_DIR.
+    entry_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                   "Patches/herdr-app-desktop/ohos/src_ohos_entry.rs.patch").read
+    assert_match 'std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));',
+                 entry_patch
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",
