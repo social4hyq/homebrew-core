@@ -1,22 +1,42 @@
 diff --git a/src/input/ime.rs b/src/input/ime.rs
 --- a/src/input/ime.rs
 +++ b/src/input/ime.rs
-@@ -46,7 +46,12 @@
+@@ -3,11 +3,11 @@
+ use napi_ohos::{Error, Result};
+ use ohos_ime_binding::{AttachOptions, IME};
+
+-use crate::{waker::InputWake, Event, OpenHarmonyApp};
++use crate::{Event, OpenHarmonyApp, waker::InputWake};
+
+ use super::{
+-    queue::{Delivery, InputOwner, InputQueue},
+     ImeEvent, InputEvent,
++    queue::{Delivery, InputOwner, InputQueue},
+ };
+
+ #[derive(Clone)]
+@@ -46,10 +46,17 @@
      fn ime(&self, event: ImeEvent) {
          #[cfg(feature = "keyboard")]
          if !matches!(event, ImeEvent::ImeStatusEvent(_)) {
 -            if let Err(error) = self.queue.ime_edit(&self.owner) {
-+            let result = if matches!(event, ImeEvent::EnterEvent(_)) {
+-                crate::warn!("{error}");
+-                return;
++            let deliver = if matches!(event, ImeEvent::EnterEvent(_)) {
 +                self.queue.ime_enter(&self.owner)
 +            } else {
-+                self.queue.ime_edit(&self.owner)
++                self.queue.ime_edit(&self.owner).map(|()| true)
 +            };
-+            if let Err(error) = result {
-                 crate::warn!("{error}");
-                 return;
++            match deliver {
++                Ok(true) => self.send(InputEvent::Ime(event)),
++                Ok(false) => {}
++                Err(error) => crate::warn!("{error}"),
              }
-@@ -55,9 +60,10 @@
++            return;
+         }
+         self.send(InputEvent::Ime(event));
      }
+@@ -56,8 +63,9 @@
 
      #[cfg(feature = "keyboard")]
 -    pub(crate) fn key(&self, event: crate::KeyboardEventData) {
@@ -27,7 +47,7 @@ diff --git a/src/input/ime.rs b/src/input/ime.rs
              InputEvent::ArkUi(crate::ArkUiInputEvent::Key(event)),
          ));
      }
-@@ -64,7 +70,7 @@
+@@ -64,7 +72,7 @@
 
      #[cfg(feature = "keyboard")]
 -    pub(crate) fn after_ime(&self) {
