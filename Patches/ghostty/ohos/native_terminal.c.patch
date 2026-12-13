@@ -1,0 +1,379 @@
+OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
+--- /dev/null
++++ b/ohos/native/terminal.c
+@@ -0,0 +1,375 @@
++#include <errno.h>
++#include <fcntl.h>
++#include <ghostty/vt.h>
++#include <napi/native_api.h>
++#include <pty.h>
++#include <signal.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++static GhosttyTerminal terminal;
++static GhosttyFormatter formatter;
++static GhosttyFormatter plain_formatter;
++static pid_t child = -1;
++static int master = -1;
++static uint16_t terminal_columns;
++static uint16_t terminal_rows;
++
++static napi_value text(napi_env env, const char *value, size_t length) {
++    napi_value result;
++    if (napi_create_string_utf8(env, value, length, &result) != napi_ok) {
++        napi_throw_error(env, NULL, "Unable to create terminal text");
++        return NULL;
++    }
++    return result;
++}
++
++static int write_all(const uint8_t *data, size_t length) {
++    size_t offset = 0;
++    while (offset < length) {
++        ssize_t written = write(master, data + offset, length - offset);
++        if (written > 0) {
++            offset += (size_t)written;
++            continue;
++        }
++        if (written < 0 && errno == EINTR) {
++            continue;
++        }
++        return -1;
++    }
++    return 0;
++}
++
++static void on_write_pty(GhosttyTerminal source, void *userdata, const uint8_t *data, size_t length) {
++    (void)source;
++    (void)userdata;
++    if (master >= 0) {
++        write_all(data, length);
++    }
++}
++
++static bool on_size(GhosttyTerminal source, void *userdata, GhosttySizeReportSize *size) {
++    (void)source;
++    (void)userdata;
++    if (master < 0) {
++        return false;
++    }
++    size->rows = terminal_rows;
++    size->columns = terminal_columns;
++    size->cell_width = 8;
++    size->cell_height = 20;
++    return true;
++}
++
++static bool on_device_attributes(GhosttyTerminal source, void *userdata, GhosttyDeviceAttributes *attributes) {
++    (void)source;
++    (void)userdata;
++    memset(attributes, 0, sizeof(*attributes));
++    attributes->primary.conformance_level = GHOSTTY_DA_CONFORMANCE_VT220;
++    attributes->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
++    attributes->primary.num_features = 1;
++    attributes->secondary.device_type = GHOSTTY_DA_DEVICE_TYPE_VT220;
++    return true;
++}
++
++static void close_session(void) {
++    terminal_columns = 0;
++    terminal_rows = 0;
++    if (master >= 0) {
++        close(master);
++        master = -1;
++    }
++    if (child > 0) {
++        kill(child, SIGKILL);
++        while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
++        child = -1;
++    }
++    if (plain_formatter) {
++        ghostty_formatter_free(plain_formatter);
++        plain_formatter = NULL;
++    }
++    if (formatter) {
++        ghostty_formatter_free(formatter);
++        formatter = NULL;
++    }
++    if (terminal) {
++        ghostty_terminal_free(terminal);
++        terminal = NULL;
++    }
++}
++
++static GhosttyFormatter create_formatter(GhosttyFormatterFormat emit) {
++    GhosttyFormatter result = NULL;
++    GhosttyFormatterTerminalOptions options = GHOSTTY_INIT_SIZED(GhosttyFormatterTerminalOptions);
++    options.emit = emit;
++    options.trim = true;
++    if (emit == GHOSTTY_FORMATTER_FORMAT_HTML) {
++        options.extra.palette = true;
++    }
++    if (ghostty_formatter_terminal_new(NULL, &result, terminal, options) != GHOSTTY_SUCCESS) {
++        return NULL;
++    }
++    return result;
++}
++
++static napi_value start(napi_env env, napi_callback_info info) {
++    close_session();
++    const struct winsize size = { .ws_row = 24, .ws_col = 80 };
++    if (ghostty_terminal_new(NULL, &terminal, size.ws_col, size.ws_row) != GHOSTTY_SUCCESS) {
++        return text(env, "Unable to create the VT screen", NAPI_AUTO_LENGTH);
++    }
++    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write_pty);
++    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)on_size);
++    ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES,
++                         (const void *)on_device_attributes);
++
++    formatter = create_formatter(GHOSTTY_FORMATTER_FORMAT_HTML);
++    plain_formatter = create_formatter(GHOSTTY_FORMATTER_FORMAT_PLAIN);
++    if (!formatter || !plain_formatter) {
++        close_session();
++        return text(env, "Unable to create the VT formatter", NAPI_AUTO_LENGTH);
++    }
++
++    char *const args[] = { "sh", "-i", NULL };
++    char *const environment[] = {
++        "TERM=xterm-256color", "COLORTERM=truecolor", "PATH=/system/bin:/bin", "PS1=$ ", NULL
++    };
++    child = forkpty(&master, NULL, NULL, &size);
++    if (child == 0) {
++        execve("/system/bin/sh", args, environment);
++        static const char error[] = "Unable to start the sandbox shell\r\n";
++        write(STDERR_FILENO, error, sizeof(error) - 1);
++        _exit(127);
++    }
++    if (child < 0 || fcntl(master, F_SETFL, O_NONBLOCK) < 0) {
++        char error[160];
++        snprintf(error, sizeof(error), "Unable to open the sandbox PTY: %s", strerror(errno));
++        close_session();
++        return text(env, error, NAPI_AUTO_LENGTH);
++    }
++    terminal_columns = size.ws_col;
++    terminal_rows = size.ws_row;
++    return text(env, "", 0);
++}
++
++static napi_value send_input(napi_env env, napi_callback_info info) {
++    if (master < 0) {
++        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
++    }
++    napi_value arg;
++    size_t argc = 1, length;
++    char buffer[4096];
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_string_utf8(env, arg, NULL, 0, &length) != napi_ok || length >= sizeof(buffer) ||
++        napi_get_value_string_utf8(env, arg, buffer, sizeof(buffer), &length) != napi_ok) {
++        return text(env, "Expected a command shorter than 4096 bytes", NAPI_AUTO_LENGTH);
++    }
++    if (write_all((const uint8_t *)buffer, length) < 0) {
++        return text(env, "Could not send the complete command", NAPI_AUTO_LENGTH);
++    }
++    return text(env, "", 0);
++}
++
++static GhosttyKey key_from_name(const char *name, size_t length) {
++    if (length == 1 && name[0] >= 'a' && name[0] <= 'z') {
++        return GHOSTTY_KEY_A + (name[0] - 'a');
++    }
++    if (length == 1 && name[0] >= '0' && name[0] <= '9') {
++        return GHOSTTY_KEY_DIGIT_0 + (name[0] - '0');
++    }
++    static const struct {
++        const char *name;
++        GhosttyKey key;
++    } names[] = {
++        { "backspace", GHOSTTY_KEY_BACKSPACE }, { "enter", GHOSTTY_KEY_ENTER },
++        { "space", GHOSTTY_KEY_SPACE }, { "tab", GHOSTTY_KEY_TAB },
++        { "comma", GHOSTTY_KEY_COMMA }, { "period", GHOSTTY_KEY_PERIOD },
++        { "grave", GHOSTTY_KEY_BACKQUOTE }, { "minus", GHOSTTY_KEY_MINUS },
++        { "equals", GHOSTTY_KEY_EQUAL }, { "left_bracket", GHOSTTY_KEY_BRACKET_LEFT },
++        { "right_bracket", GHOSTTY_KEY_BRACKET_RIGHT }, { "backslash", GHOSTTY_KEY_BACKSLASH },
++        { "semicolon", GHOSTTY_KEY_SEMICOLON }, { "apostrophe", GHOSTTY_KEY_QUOTE },
++        { "slash", GHOSTTY_KEY_SLASH },
++        { "escape", GHOSTTY_KEY_ESCAPE }, { "delete", GHOSTTY_KEY_DELETE },
++        { "insert", GHOSTTY_KEY_INSERT }, { "home", GHOSTTY_KEY_HOME },
++        { "end", GHOSTTY_KEY_END }, { "page_up", GHOSTTY_KEY_PAGE_UP },
++        { "page_down", GHOSTTY_KEY_PAGE_DOWN }, { "up", GHOSTTY_KEY_ARROW_UP },
++        { "down", GHOSTTY_KEY_ARROW_DOWN }, { "left", GHOSTTY_KEY_ARROW_LEFT },
++        { "right", GHOSTTY_KEY_ARROW_RIGHT }, { "f1", GHOSTTY_KEY_F1 },
++        { "f2", GHOSTTY_KEY_F2 }, { "f3", GHOSTTY_KEY_F3 },
++        { "f4", GHOSTTY_KEY_F4 }, { "f5", GHOSTTY_KEY_F5 },
++        { "f6", GHOSTTY_KEY_F6 }, { "f7", GHOSTTY_KEY_F7 },
++        { "f8", GHOSTTY_KEY_F8 }, { "f9", GHOSTTY_KEY_F9 },
++        { "f10", GHOSTTY_KEY_F10 }, { "f11", GHOSTTY_KEY_F11 },
++        { "f12", GHOSTTY_KEY_F12 },
++    };
++    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
++        if (strlen(names[i].name) == length && memcmp(names[i].name, name, length) == 0) {
++            return names[i].key;
++        }
++    }
++    return GHOSTTY_KEY_UNIDENTIFIED;
++}
++
++static napi_value send_key(napi_env env, napi_callback_info info) {
++    napi_value args[3];
++    size_t argc = 3, name_length, text_length;
++    uint32_t mods;
++    char name[32], utf8[16];
++    if (master < 0 || !terminal) {
++        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
++    }
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 3 ||
++        napi_get_value_string_utf8(env, args[0], NULL, 0, &name_length) != napi_ok ||
++        name_length == 0 || name_length >= sizeof(name) ||
++        napi_get_value_string_utf8(env, args[0], name, sizeof(name), &name_length) != napi_ok ||
++        napi_get_value_string_utf8(env, args[1], NULL, 0, &text_length) != napi_ok ||
++        text_length >= sizeof(utf8) ||
++        napi_get_value_string_utf8(env, args[1], utf8, sizeof(utf8), &text_length) != napi_ok ||
++        napi_get_value_uint32(env, args[2], &mods) != napi_ok) {
++        return text(env, "Expected a key name, UTF-8 text and modifier mask", NAPI_AUTO_LENGTH);
++    }
++    GhosttyKey key = key_from_name(name, name_length);
++    if (key == GHOSTTY_KEY_UNIDENTIFIED) {
++        return text(env, "Unsupported terminal key", NAPI_AUTO_LENGTH);
++    }
++
++    GhosttyKeyEncoder encoder = NULL;
++    GhosttyKeyEvent event = NULL;
++    if (ghostty_key_encoder_new(NULL, &encoder) != GHOSTTY_SUCCESS ||
++        ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) {
++        ghostty_key_event_free(event);
++        ghostty_key_encoder_free(encoder);
++        return text(env, "Unable to create the terminal key encoder", NAPI_AUTO_LENGTH);
++    }
++    ghostty_key_event_set_action(event, GHOSTTY_KEY_ACTION_PRESS);
++    ghostty_key_event_set_key(event, key);
++    ghostty_key_event_set_mods(event, (GhosttyMods)mods);
++    if (text_length > 0) {
++        ghostty_key_event_set_utf8(event, utf8, text_length);
++    }
++    ghostty_key_encoder_setopt_from_terminal(encoder, terminal);
++    char buffer[128];
++    size_t length;
++    GhosttyResult result = ghostty_key_encoder_encode(encoder, event, buffer, sizeof(buffer), &length);
++    ghostty_key_event_free(event);
++    ghostty_key_encoder_free(encoder);
++    if (result != GHOSTTY_SUCCESS) {
++        return text(env, "Unable to encode the terminal key", NAPI_AUTO_LENGTH);
++    }
++    if (write_all((const uint8_t *)buffer, length) < 0) {
++        return text(env, "Could not send the terminal key", NAPI_AUTO_LENGTH);
++    }
++    return text(env, "", 0);
++}
++
++static napi_value resize(napi_env env, napi_callback_info info) {
++    napi_value args[2];
++    size_t argc = 2;
++    uint32_t columns, rows;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
++        napi_get_value_uint32(env, args[0], &columns) != napi_ok ||
++        napi_get_value_uint32(env, args[1], &rows) != napi_ok ||
++        columns == 0 || rows == 0 || columns > 1000 || rows > 1000) {
++        return text(env, "Expected terminal columns and rows between 1 and 1000", NAPI_AUTO_LENGTH);
++    }
++    if (master < 0 || !terminal) {
++        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
++    }
++    const struct winsize size = { .ws_row = (uint16_t)rows, .ws_col = (uint16_t)columns };
++    if (ioctl(master, TIOCSWINSZ, &size) < 0) {
++        char error[160];
++        snprintf(error, sizeof(error), "Unable to resize the sandbox PTY: %s", strerror(errno));
++        return text(env, error, NAPI_AUTO_LENGTH);
++    }
++    if (ghostty_terminal_resize(terminal, (uint16_t)columns, (uint16_t)rows, 8, 20) != GHOSTTY_SUCCESS) {
++        return text(env, "Unable to resize the VT screen", NAPI_AUTO_LENGTH);
++    }
++    terminal_columns = (uint16_t)columns;
++    terminal_rows = (uint16_t)rows;
++    return text(env, "", 0);
++}
++
++static napi_value session_size(napi_env env, napi_callback_info info) {
++    char result[32];
++    snprintf(result, sizeof(result), "%ux%u", terminal_columns, terminal_rows);
++    return text(env, result, NAPI_AUTO_LENGTH);
++}
++
++static void read_pty(void) {
++    unsigned char buffer[4096];
++    for (int reads = 0; master >= 0 && reads < 16; reads++) {
++        ssize_t length = read(master, buffer, sizeof(buffer));
++        if (length > 0) {
++            ghostty_terminal_vt_write(terminal, buffer, (size_t)length);
++            continue;
++        }
++        if (length == 0 || (errno != EAGAIN && errno != EINTR)) {
++            close(master);
++            master = -1;
++        }
++        break;
++    }
++    if (child > 0 && waitpid(child, NULL, WNOHANG) == child) {
++        child = -1;
++    }
++}
++
++static napi_value format_screen(napi_env env, GhosttyFormatter target) {
++    if (!target) {
++        return text(env, "", 0);
++    }
++    uint8_t *output;
++    size_t length;
++    if (ghostty_formatter_format_alloc(target, NULL, &output, &length) != GHOSTTY_SUCCESS) {
++        return text(env, "Unable to read the VT screen", NAPI_AUTO_LENGTH);
++    }
++    napi_value result = text(env, length ? (const char *)output : "", length);
++    ghostty_free(NULL, output, length);
++    return result;
++}
++
++static napi_value screen(napi_env env, napi_callback_info info) {
++    if (formatter) {
++        read_pty();
++    }
++    return format_screen(env, formatter);
++}
++
++static napi_value screen_text(napi_env env, napi_callback_info info) {
++    return format_screen(env, plain_formatter);
++}
++
++static napi_value stop(napi_env env, napi_callback_info info) {
++    close_session();
++    napi_value result;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++static napi_value init(napi_env env, napi_value exports) {
++    const napi_property_descriptor properties[] = {
++        { .utf8name = "start", .method = start },
++        { .utf8name = "write", .method = send_input },
++        { .utf8name = "key", .method = send_key },
++        { .utf8name = "resize", .method = resize },
++        { .utf8name = "size", .method = session_size },
++        { .utf8name = "screen", .method = screen },
++        { .utf8name = "screenText", .method = screen_text },
++        { .utf8name = "stop", .method = stop },
++    };
++    napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
++    return exports;
++}
++
++static napi_module module = {
++    .nm_version = 1,
++    .nm_register_func = init,
++    .nm_modname = "ghostty_prototype",
++};
++
++__attribute__((constructor)) static void register_module(void) {
++    napi_module_register(&module);
++}
