@@ -1,0 +1,28 @@
+diff --git a/src/aspnetcore/Directory.Build.props b/src/aspnetcore/Directory.Build.props
+index 7831f26285..f046cc8a5e 100644
+--- a/src/aspnetcore/Directory.Build.props
++++ b/src/aspnetcore/Directory.Build.props
+@@ -3,4 +3,5 @@
+   <PropertyGroup>
+     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
++    <CrossgenOutput Condition="'$(TargetOS)' == 'openharmony' and '$(DotNetBuildSourceOnly)' == 'true'">false</CrossgenOutput>
+   </PropertyGroup>
+
+diff --git a/src/aspnetcore/src/Tools/Directory.Build.props b/src/aspnetcore/src/Tools/Directory.Build.props
+index 1927ecb714..f4d8a7918d 100644
+--- a/src/aspnetcore/src/Tools/Directory.Build.props
++++ b/src/aspnetcore/src/Tools/Directory.Build.props
+@@ -6,4 +6,13 @@
+   </PropertyGroup>
+
++  <PropertyGroup Condition="
++      '$(DotNetBuildSourceOnly)' == 'true' and
++      '$(TargetOS)' == 'openharmony' and
++      ('$(MSBuildProjectName)' == 'dotnet-dev-certs' or
++       '$(MSBuildProjectName)' == 'dotnet-user-jwts' or
++       '$(MSBuildProjectName)' == 'dotnet-user-secrets')">
++    <RuntimeIdentifiers>$(TargetRuntimeIdentifier)</RuntimeIdentifiers>
++  </PropertyGroup>
++
+   <Import Project="$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory)..\, Directory.Build.props))\Directory.Build.props" />
+   <Import Project="$(RepositoryEngineeringDir)common\native\NativeAotSupported.props" />
