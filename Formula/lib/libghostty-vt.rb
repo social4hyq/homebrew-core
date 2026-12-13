@@ -6,8 +6,9 @@ class LibghosttyVt < Formula
   license "MIT"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/libghostty-vt-v1.4.0-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6ca77393e4d7fbb893dca0103c8efe039244c207b485c9a9733ba8e9a1edab76"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/libghostty-vt-v1.4.0-r3"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ac11c5e1b34903e527d4d343168ea1aadde5f2692b06a09613454707cb94c05c"
   end
 
   depends_on "zig" => :build
