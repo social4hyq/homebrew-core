@@ -1,0 +1,23 @@
+--- a/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
+@@ -536,6 +536,20 @@
+             thumbnailHost->updateScrollingThumbnail(
+                 result.previewImage, result.sourceSize, result.change, trimRange,
+                 result.previewReplaced, result.replacedPreviewRows);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // Scrolling input can raise the source application above transient overlays.
++        // Re-raise both visible scrolling surfaces after each stitched update so the
++        // controls remain reachable while the user continues capturing.
++        if (thumbnailHost != nullptr) {
++            QWidget* thumbnail = thumbnailHost->scrollingThumbnailWindow();
++            if (thumbnail != nullptr && thumbnail->isVisible())
++                thumbnail->raise();
++        }
++        if (ScreenshotToolbarWindow* toolbar = context.overlayCoordinator.toolbar()) {
++            if (toolbar->isVisible())
++                toolbar->raise();
++        }
++#endif
+         if (!previewReceived) {
+             previewReceived = true;
+             previewWatchdog.stop();
