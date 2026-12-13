@@ -1,0 +1,21 @@
+OHOS: adapt snow_shot/src/presentation/pinned/livewindownative_p.h for unobstructed scrolling capture.
+
+--- a/snow_shot/src/presentation/pinned/livewindownative_p.h
++++ b/snow_shot/src/presentation/pinned/livewindownative_p.h
+@@ -67,6 +67,16 @@
+     virtual void cancel() = 0;
+ };
+ std::unique_ptr<NativeWindowCapture> createNativeWindowCapture(const LiveWindowTarget& target);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++std::optional<LiveWindowTarget> windowCoveringDesktopSelection(const QRect& selection,
++                                                               const QImage& reference);
++std::unique_ptr<NativeWindowCapture> createMainWindowSnapshotCapture(const LiveWindowTarget& target);
++#endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++std::optional<LiveWindowTarget> windowCoveringDesktopSelection(const QRect& selection,
++                                                               const QImage& reference);
++std::unique_ptr<NativeWindowCapture> createMainWindowSnapshotCapture(const LiveWindowTarget& target);
++#endif
+ 
+ std::unique_ptr<NativeWindowMonitor> createNativeWindowMonitor(const LiveWindowTarget& target);
+ std::unique_ptr<NativeWindowPresentation>

@@ -1,14 +1,5 @@
-OHOS: merge the two parallel pending-id vectors from an earlier revision
-into a single entry list with a per-entry pending flag, and drop per-enqueue
-debug logging. Completion/cancellation still remove the entry from the
-container before invoking its callback outside the lock, preserving FIFO
-order, single dispatch, idempotent completion and re-entrancy. Verified
-unchanged behavior with the project's existing before/after tests, including
-400 concurrent requests.
+OHOS: add snow_shot/src/platform/ohos/userfileexportqueue.cpp to support OHOS image export.
 
-diff --git a/snow_shot/src/platform/ohos/userfileexportqueue.cpp b/snow_shot/src/platform/ohos/userfileexportqueue.cpp
-new file mode 100644
-index 0000000..a252847
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/userfileexportqueue.cpp
 @@ -0,0 +1,143 @@

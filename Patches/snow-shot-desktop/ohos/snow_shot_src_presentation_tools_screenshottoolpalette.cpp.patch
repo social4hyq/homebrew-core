@@ -1,0 +1,75 @@
+OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to support OHOS scrolling capture and capture controls.
+
+--- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
++++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
+@@ -2497,8 +2497,7 @@
+     m_scrollingScreenshotMode = enabled;
+     updateScrollingRecognitionButtons();
+     if (m_scrollingAutoScroll) {
+-        m_scrollingAutoScroll = false;
+-        updateScrollingRecognitionButtons();
++        setScrollingAutoScrollEnabled(false);
+         emit scrollingAutoScrollChanged(false);
+     }
+     if (enabled) {
+@@ -2528,9 +2527,10 @@
+     setCloudUploadBusy(m_cloudUploadBusy);
+     updateScrollingRecognitionButtons();
+     const bool saveInLayout =
+-        std::ranges::any_of(m_actionToolsLayout.positions, [](const auto& items) {
+-            return items.contains(QStringLiteral("save-as-file"));
+-        });
++        std::any_of(m_actionToolsLayout.positions.cbegin(), m_actionToolsLayout.positions.cend(),
++                    [](const auto& items) {
++                        return items.contains(QStringLiteral("save-as-file"));
++                    });
+     if (m_saveButton && !saveInLayout)
+         applyMainToolbarLayout(true);
+     else
+@@ -3252,6 +3252,11 @@
+             available ? m_layoutSpacingEditor->valueText()
+                       : tr("Only available for multi-region selections"));
+     }
++}
++
++void ScreenshotToolPalette::setScrollingAutoScrollEnabled(bool enabled) {
++    m_scrollingAutoScroll = enabled;
++    updateScrollingRecognitionButtons();
+ }
+ 
+ void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
+@@ -6305,9 +6310,10 @@
+         if (group.itemIds.contains(save)) {
+             entryItemId = save;
+         } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
+-            const auto enabled = std::ranges::find_if(
+-                group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
+-            if (enabled != group.itemIds.end())
++            const auto enabled = std::find_if(
++                group.itemIds.cbegin(), group.itemIds.cend(),
++                [this](const QString& id) { return actionToolState(id).enabled; });
++            if (enabled != group.itemIds.cend())
+                 entryItemId = *enabled;
+         }
+     }
+@@ -6738,8 +6744,8 @@
+     auto actionPositions = m_actionToolsLayout.positions;
+     const QString save = QStringLiteral("save-as-file");
+     if (m_scrollingFileOnly && m_saveButton &&
+-        std::ranges::none_of(actionPositions,
+-                             [&save](const auto& items) { return items.contains(save); }))
++        std::none_of(actionPositions.cbegin(), actionPositions.cend(),
++                     [&save](const auto& items) { return items.contains(save); }))
+         actionPositions.push_back({save});
+     if (m_pinButton && m_options.actionToolsLayoutKind ==
+                            snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {
+@@ -10588,8 +10594,7 @@
+     m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
+     updateScrollingCaptureInterfaceMetrics();
+     connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {
+-        m_scrollingAutoScroll = !m_scrollingAutoScroll;
+-        updateScrollingRecognitionButtons();
++        setScrollingAutoScrollEnabled(!m_scrollingAutoScroll);
+         emit scrollingAutoScrollChanged(m_scrollingAutoScroll);
+     });
+     connect(m_scrollingVerticalButton, &adqt::widgets::AdButton::clicked, this, [this]() {

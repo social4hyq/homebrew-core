@@ -1,0 +1,26 @@
+OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OHOS screenshot capture and overlays.
+
+--- a/snow_shot/src/presentation/core/screenshotgeometry.cpp
++++ b/snow_shot/src/presentation/core/screenshotgeometry.cpp
+@@ -2,6 +2,9 @@
+ 
+ #include "snow_shot/platform/windows/monitorgeometry.h"
+ #include "snow_shot/presentation/screenshotdisplaysession.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/presentation/screenshotoverlaywindow.h"
++#endif
+ 
+ #include <QGuiApplication>
+ #include <QScreen>
+@@ -574,7 +577,12 @@
+     if (display == nullptr) {
+         return localPosition;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const QPoint offset = overlay->captureGeometry().topLeft() - display->logicalRect.topLeft();
++    return DisplayCoordinateTransform(*display).overlayLocalToCanvas(localPosition + offset);
++#else
+     return DisplayCoordinateTransform(*display).overlayLocalToCanvas(localPosition);
++#endif
+ }
+ } // namespace

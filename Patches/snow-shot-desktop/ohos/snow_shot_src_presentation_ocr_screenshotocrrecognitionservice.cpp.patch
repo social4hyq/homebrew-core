@@ -1,14 +1,5 @@
-OHOS: reuses the existing OCR dispatch/delivery protocol, adding
-thread-pool engine creation/recognition, generation-based invalidation on
-config change, and deferred cancellation when an in-flight inference cannot
-be safely interrupted. Drop eleven steady-state trace lines, an ABI-version
-print, and a duplicate assets-ready query kept only for logging; keep the
-real creation/inference failure warnings. A `shared_ptr` keeps an
-in-flight-inference engine alive past service teardown rather than forcing
-OCR onto the UI thread.
+OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp to support OHOS screenshot recognition.
 
-diff --git a/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
-index 7d31745..2f17293 100644
 --- a/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
 @@ -11,6 +11,9 @@

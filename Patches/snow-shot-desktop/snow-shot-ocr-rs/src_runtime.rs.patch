@@ -1,0 +1,24 @@
+OHOS: avoid the OCR runtime borrow-checker failure on the OHOS toolchain.
+
+--- a/src/runtime.rs
++++ b/src/runtime.rs
+@@ -1085,7 +1085,8 @@
+     where
+         F: FnOnce(&mut [f32]) -> RuntimeResult<()>,
+     {
+-        if let Some(state) = &mut self.optimized {
++        if self.optimized.is_some() {
++            let state = self.optimized.as_mut().expect("optimized runtime exists");
+             state.fill(fill, self.compiled.backend, &self.cpu, self.threads)?;
+             self.cpu
+                 .install(|| state.execute(&self.compiled, &self.cpu, self.threads))?;
+@@ -1100,7 +1101,8 @@
+     where
+         F: FnOnce(&mut [f32], bool) -> RuntimeResult<()>,
+     {
+-        if let Some(state) = &mut self.optimized {
++        if self.optimized.is_some() {
++            let state = self.optimized.as_mut().expect("optimized runtime exists");
+             state.fill_layout(fill)?;
+             self.cpu
+                 .install(|| state.execute(&self.compiled, &self.cpu, self.threads))?;

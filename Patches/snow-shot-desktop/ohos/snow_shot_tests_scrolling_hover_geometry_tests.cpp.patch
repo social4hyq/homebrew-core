@@ -1,0 +1,25 @@
+OHOS: adapt snow_shot/tests/scrolling_hover_geometry_tests.cpp to cover the OHOS tray and selection behavior.
+
+--- a/snow_shot/tests/scrolling_hover_geometry_tests.cpp
++++ b/snow_shot/tests/scrolling_hover_geometry_tests.cpp
+@@ -150,0 +151,18 @@
++void topLevelThumbnailSurvivesHiddenOverlay() {
++    QWidget overlay;
++    overlay.show();
++    auto* thumbnail = new ScreenshotScrollingThumbnailWidget();
++    int shownNotifications = 0;
++    QObject::connect(thumbnail, &ScreenshotScrollingThumbnailWidget::previewShown, thumbnail,
++                     [&shownNotifications] { ++shownNotifications; });
++    thumbnail->show();
++    QApplication::processEvents();
++    require(shownNotifications == 1,
++            "the preview must notify scrolling controls after its native window is shown");
++    overlay.hide();
++    QApplication::processEvents();
++    require(thumbnail->parentWidget() == nullptr && thumbnail->isWindow() && thumbnail->isVisible(),
++            "the scrolling preview must stay visible after the overlay hides");
++    delete thumbnail;
++}
++
+@@ -538,0 +557 @@
++    topLevelThumbnailSurvivesHiddenOverlay();

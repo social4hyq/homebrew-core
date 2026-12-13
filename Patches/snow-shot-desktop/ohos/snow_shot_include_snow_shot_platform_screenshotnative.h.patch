@@ -1,0 +1,17 @@
+OHOS: adapt snow_shot/include/snow_shot/platform/screenshotnative.h to support OHOS screenshot capture and overlays.
+
+--- a/snow_shot/include/snow_shot/platform/screenshotnative.h
++++ b/snow_shot/include/snow_shot/platform/screenshotnative.h
+@@ -35,6 +35,12 @@
+ QRectF screenshotFocusedWindowBounds();
+ bool screenshotScrollPermission();
+ ScrollInputResult sendScreenshotScroll(const QRect& desktopSelection, const QPoint& delta);
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++enum class ScreenshotScrollAuthorization { Granted, Pending, Denied };
++ScreenshotScrollAuthorization screenshotScrollAuthorization();
++ScreenshotScrollAuthorization requestScreenshotScrollAuthorization();
++bool screenshotScrollPermission();
++ScrollInputResult sendScreenshotScroll(const QRect& desktopSelection, const QPoint& delta);
+ #else
+ inline bool screenshotScrollPermission() {
+     return true;

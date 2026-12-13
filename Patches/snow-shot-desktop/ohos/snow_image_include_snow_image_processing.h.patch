@@ -1,8 +1,5 @@
-OHOS: same `std::stop_token` gap as codec.h, in the processing header that
-the shipped image pipeline compiles.
+OHOS: adapt snow_image/include/snow/image/processing.h to support OHOS image and canvas behavior.
 
-diff --git a/snow_image/include/snow/image/processing.h b/snow_image/include/snow/image/processing.h
-index 95f4f7b..5084701 100644
 --- a/snow_image/include/snow/image/processing.h
 +++ b/snow_image/include/snow/image/processing.h
 @@ -9,7 +9,7 @@
@@ -13,4 +10,3 @@ index 95f4f7b..5084701 100644
 +#include "stop_token.hpp"
  
  namespace snow::image {
- 

@@ -1,0 +1,79 @@
+OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp to support OHOS smart selection.
+
+--- a/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
+@@ -4,6 +4,9 @@
+ #include "screenshotselectordisplaygeometry.h"
+ #include "screenshotselectorserviceclient.h"
+ #include "snow_shot/storage/applicationstorage.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/presentation/screenshotdisplaysession.h"
++#endif
+ 
+ #include <QMetaObject>
+ 
+@@ -117,6 +120,31 @@
+     m_serviceClient->destroyService();
+ }
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++void ScreenshotSelectorCoordinator::attachCapturedImages(
++    const ScreenshotDisplaySession& displaySession) {
++    bool attached = false;
++    displaySession.forEachActiveDisplay([&](qsizetype, const CapturedDisplayModel& captured) {
++        if (captured.image.isNull())
++            return;
++        for (auto& display : m_lastDisplays) {
++            if (display.image.isNull() && display.nativeDisplayId == captured.nativeDisplayId &&
++                display.physicalRect == captured.physicalRect) {
++                display.image = captured.image;
++                attached = true;
++                break;
++            }
++        }
++    });
++    if (attached) {
++        // The layout belongs to the desktop before the overlay was shown. Add pixels
++        // without re-enumerating or invalidating the current window hit.
++        m_serviceClient->setCapturedDisplays(m_lastDisplays);
++        scheduleRefinement();
++    }
++}
++#endif
++
+ bool ScreenshotSelectorCoordinator::dispatchRefresh(const QVector<std::uintptr_t>& excludedHwnds,
+                                                     const QVector<CapturedDisplayModel>* displays) {
+     if (m_configuredMode() == snow_shot::SmartSelectionMode::Disabled || m_refreshInFlight ||
+@@ -126,6 +154,13 @@
+     m_lastExcludedHwnds = excludedHwnds;
+     m_lastDisplays = displays != nullptr ? screenshotSelectorDisplayGeometry(*displays)
+                                          : QVector<CapturedDisplayModel>{};
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (displays != nullptr) {
++        for (qsizetype i = 0; i < m_lastDisplays.size() && i < displays->size(); ++i) {
++            m_lastDisplays[i].image = displays->at(i).image;
++        }
++    }
++#endif
+     const quint64 requestId = ++m_refreshRequestId;
+     m_refreshInFlight = true;
+     m_ready = false;
+@@ -253,7 +288,8 @@
+         return;
+     }
+     m_refinementSubmitted = true;
+-    static_cast<void>(m_serviceClient->startRefinement(m_initial));
++    if (!m_serviceClient->startRefinement(m_initial))
++        m_refinementSubmitted = false;
+ }
+ 
+ void ScreenshotSelectorCoordinator::handleResult(const ScreenshotSelectorResult& result) {
+@@ -275,7 +311,7 @@
+             return;
+         m_hitTestInFlight = false;
+         bool superseded = result.mode != m_pendingHitTestMode;
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         superseded = superseded || !m_hasTarget || result.generation != m_targetGeneration ||
+                      result.point != m_pendingHitTestPoint ||
+                      result.displayId != m_pendingDisplayId;

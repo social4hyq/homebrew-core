@@ -1,45 +1,16 @@
-OHOS: pinned-window saves are not routed through
-ScreenshotController's selection-save path; they need their own async
-authorized-URI staging and completion cleanup for both the pinned image and
-its recognition result, including the second authorization for a companion
-text file. Generation counters and QPointer guards prevent a stale
-completion callback from firing after the window closed or a new save
-started.
+OHOS: adapt snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp to support the OHOS clipboard and pinned windows.
 
-diff --git a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
-index 5f8d998b43..07ebc763f0 100644
 --- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
 +++ b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
-@@ -61,6 +61,9 @@
- #include "pinnedwindowplatform.h"
- #include "screenshotpintoperfinstrumentation.h"
- #include "snow_shot/platform/physicalcursor.h"
+@@ -64,0 +65,3 @@
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
- #include "snow_shot/presentation/components/icons/snowshoticons.h"
- #include "snow_shot/presentation/screenshotcanvasrenderer.h"
- #include "snow_shot/presentation/screenshotcanvastoolstyles.h"
-@@ -127,6 +130,7 @@
- #include <QEnterEvent>
- #include <QFrame>
- #include <QFileDialog>
+@@ -129,0 +133 @@
 +#include <QFile>
- #include <QFileInfo>
- #include <QGuiApplication>
- #include <QHBoxLayout>
-@@ -152,6 +156,7 @@
- #include <QWheelEvent>
- #include <QWindow>
- #include <QUrl>
+@@ -155,0 +160 @@
 +#include <QStandardPaths>
- #include <QUuid>
- 
- #include <algorithm>
-@@ -164,6 +169,17 @@
- #include <limits>
- 
- namespace {
+@@ -167,0 +173,11 @@
 +#ifdef Q_OS_HARMONY
 +QString stagedPinnedUserFilePath(const QString& extension) {
 +    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -51,33 +22,32 @@ index 5f8d998b43..07ebc763f0 100644
 +}
 +#endif
 +
- snow_shot::storage::PinnedWindowPlacement
- decorationPlacement(snow_shot::storage::PinnedWindowPlacement placement, QScreen* fallback,
-                     bool outward) {
-@@ -1427,8 +1443,9 @@ void ScreenshotPinnedWindow::registerWindowShortcuts() {
-         {"close_other_windows", MenuCommand::CloseOtherWindows},
-         {"close_all_windows", MenuCommand::CloseAllWindows},
-     };
+@@ -994 +1010,10 @@
+-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint);
++    Qt::WindowFlags flags = Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA promotes a top-level Qt::Tool window to a native TYPE_FLOAT
++    // window, which requires the restricted SYSTEM_FLOAT_WINDOW permission. Use
++    // an ordinary top-level window instead, matching the capture overlay.
++    flags |= Qt::Window;
++#else
++    flags |= Qt::Tool;
++#endif
++    setWindowFlags(flags);
+@@ -1460,2 +1485,3 @@
 -    for (const auto& [id, command] : menuCommands) {
 -        const QString actionId = QString::fromLatin1(id);
 +    for (const auto& entry : menuCommands) {
 +        const QString actionId = QString::fromLatin1(entry.id);
 +        const MenuCommand command = entry.command;
-         ShortcutManager::Binding binding;
-         binding.id = QStringLiteral("pinned.") + actionId;
-         binding.priority = ShortcutManager::StandardPriority::ContextualFallback;
-@@ -7431,30 +7448,151 @@ void ScreenshotPinnedWindow::quickSavePreparedImage(
- #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
-     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
- void ScreenshotPinnedWindow::saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot,
+@@ -7706,2 +7732,2 @@
 -                                                     QString path, QString baseName,
 -                                                     bool automatic) {
 +                                                     QString path, QString baseName, bool automatic,
 +                                                     QString userFileUri) {
-     m_recognitionSaveJob.cancel();
-     const auto generation = ++m_recognitionSaveGeneration;
+@@ -7709,0 +7736 @@
 +    const auto recognitionKind = snapshot.kind;
-     m_recognitionSavePending = true;
+@@ -7711,2 +7738,5 @@
 -    auto complete = [this, generation, automatic](ScreenshotExportTaskResult result) {
 -        if (m_closing || generation != m_recognitionSaveGeneration)
 +    const QPointer<ScreenshotPinnedWindow> lifetime(this);
@@ -85,27 +55,18 @@ index 5f8d998b43..07ebc763f0 100644
 +                   userFileUri](ScreenshotExportTaskResult result) mutable {
 +        if (lifetime.isNull() || lifetime->m_closing ||
 +            generation != lifetime->m_recognitionSaveGeneration)
-             return;
+@@ -7714,2 +7744,2 @@
 -        m_recognitionSaveJob = {};
 -        m_recognitionSavePending = false;
 +        lifetime->m_recognitionSaveJob = {};
 +        lifetime->m_recognitionSavePending = false;
-         if (result.succeeded()) {
+@@ -7717 +7747 @@
 -            if (!automatic)
 +            if (!automatic && userFileUri.isEmpty())
-                 static_cast<void>(
-                     snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
-                         QFileInfo(result.savedPath).absolutePath()));
-         } else if (result.failureStage != ScreenshotExportFailureStage::Cancelled) {
-             showPinnedRecognitionMessage(
+@@ -7723 +7753 @@
 -                this,
 +                lifetime.data(),
-                 QCoreApplication::translate("ScreenshotController",
-                                             "The recognition result could not be saved: %1")
-                     .arg(result.error),
-                 true);
-         }
-     };
+@@ -7729,0 +7760,117 @@
 +    auto complete = [lifetime, generation, recognitionKind, userFileUri, snapshot,
 +                     finish](ScreenshotExportTaskResult result) mutable {
 +        if (lifetime.isNull() || generation != lifetime->m_recognitionSaveGeneration) {
@@ -223,13 +184,7 @@ index 5f8d998b43..07ebc763f0 100644
 +        finish(std::move(result));
 +#endif
 +    };
-     // Table ZIP/XML expansion varies with cell text. Admit it exclusively until streaming
-     // workbook serialization provides a tighter bound; text exports have bounded UTF-8 copies.
-     const qint64 workingBytes =
-@@ -8340,8 +8478,82 @@ void ScreenshotPinnedWindow::saveAsFile() {
-                 QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(fileSnapshot->kind)));
-         const QPointer<ScreenshotPinnedWindow> lifetime(this);
-         setProperty("saveDialogOpen", true);
+@@ -8619,0 +8767,72 @@
 +#ifdef Q_OS_HARMONY
 +        QString selectedUri = std::exchange(m_pendingUserFileSaveUri, QString());
 +        if (selectedUri.isEmpty()) {
@@ -302,25 +257,12 @@ index 5f8d998b43..07ebc763f0 100644
 +        saveRecognitionSnapshot(*fileSnapshot, stagingPath, {}, false, std::move(selectedUri));
 +        return;
 +#else
-         QString selectedFilter;
-         QString selectedPath = QFileDialog::getSaveFileName(
+@@ -8621,0 +8841,2 @@
 +||||||| old_base.cpp
 +        const QString selectedPath = QFileDialog::getSaveFileName(
-             this, translatePinnedText("Save as file"), initialPath,
-             ScreenshotRecognitionFileExport::dialogFilter(fileSnapshot->kind), &selectedFilter,
-             QFileDialog::DontConfirmOverwrite);
-@@ -8360,6 +8572,7 @@ void ScreenshotPinnedWindow::saveAsFile() {
-             return;
-         saveRecognitionSnapshot(*fileSnapshot, primaryPath);
-         return;
+@@ -8639,0 +8861 @@
 +#endif
-     }
- #endif
-     requestImageOutputArtifact([receiver = QPointer(this)](auto artifact) {
-@@ -8410,12 +8623,67 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
-     QString selectedFilter = defaults.selectedFilter;
-     const QPointer<ScreenshotPinnedWindow> dialogLifetime(this);
-     setProperty("saveDialogOpen", true);
+@@ -8689,0 +8912,54 @@
 +#ifdef Q_OS_HARMONY
 +    QString selectedPath = std::exchange(m_pendingUserFileSaveUri, QString());
 +    if (selectedPath.isEmpty()) {
@@ -375,20 +317,9 @@ index 5f8d998b43..07ebc763f0 100644
 +    }
 +    selectedFilter.clear();
 +#else
-     const QString selectedPath = QFileDialog::getSaveFileName(
-         this, translatePinnedText("Save as file"), defaults.initialPath,
-         ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
-     if (!dialogLifetime)
-         return;
-     setProperty("saveDialogOpen", false);
+@@ -8695,0 +8972 @@
 +#endif
-     if (m_closing)
-         return;
-     if (selectedPath.isEmpty()) {
-@@ -8427,22 +8695,87 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
-         ScreenshotImageFileService::formatForDialogSelection(selectedPath, selectedFilter);
-     static_cast<void>(
-         outputSettings.setLastManualSaveFormat(ScreenshotImageFileService::formatKey(format)));
+@@ -8706,0 +8984,17 @@
 +#ifdef Q_OS_HARMONY
 +    const bool publishToUserFile = snow_shot::platform::ohos::isDocumentViewPickerUri(selectedPath);
 +    const QString stagingPath =
@@ -406,14 +337,9 @@ index 5f8d998b43..07ebc763f0 100644
 +        return;
 +    }
 +#else
-     const QString outputPath = ScreenshotImageFileService::normalizedPath(selectedPath, format);
+@@ -8707,0 +9002 @@
 +#endif
-     invalidatePendingCopy();
-     m_fileSaveJob.cancel();
-     m_fileSaveJob = {};
-     m_exportArtifact = artifact;
-     if (!artifact->requestSaveToPath(
-             this, outputPath, format, encoding,
+@@ -8714,2 +9009,11 @@
 -            [this, artifact, tasks, format](ScreenshotExportTaskResult result) {
 -                if (m_closing || m_exportArtifact != artifact)
 +            [this, artifact, tasks, format
@@ -427,7 +353,7 @@ index 5f8d998b43..07ebc763f0 100644
 +                    if (publishToUserFile)
 +                        QFile::remove(stagingPath);
 +#endif
-                     return;
+@@ -8716,0 +9021,36 @@
 +                }
 +#ifdef Q_OS_HARMONY
 +                if (publishToUserFile && result.succeeded()) {
@@ -464,25 +390,12 @@ index 5f8d998b43..07ebc763f0 100644
 +                    QFile::remove(stagingPath);
 +                }
 +#endif
-                 m_exportArtifact.reset();
-                 if (result.succeeded()) {
+@@ -8718,0 +9059 @@
 +#ifndef Q_OS_HARMONY
-                     static_cast<void>(
-                         snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
-                             QFileInfo(result.savedPath).absolutePath()));
-                     runTasks(tasks, {}, ScreenshotEncodedExport::fromSave(result, format));
+@@ -8721,0 +9063 @@
 +#endif
-                 } else if (result.failureStage != ScreenshotExportFailureStage::Cancelled) {
-                     showPinnedRecognitionMessage(
-                         this,
-@@ -8456,6 +8789,10 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
-         if (m_exportArtifact == artifact) {
-             m_exportArtifact.reset();
-         }
+@@ -8735,0 +9078,4 @@
 +#ifdef Q_OS_HARMONY
 +        if (publishToUserFile)
 +            QFile::remove(stagingPath);
 +#endif
-         showPinnedRecognitionMessage(
-             this, translatePinnedText("The pinned image save could not be started"), true);
-     }

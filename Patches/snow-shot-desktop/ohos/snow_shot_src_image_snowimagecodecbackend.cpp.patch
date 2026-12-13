@@ -1,19 +1,14 @@
-OHOS: `ExportStop` uses `jthread`/`stop_source` for cancellable waits; the
-SDK lacks these C++20 implementations, so this needs the same
-stop_token/jthread/condition_variable_any2 compatibility resource as
-snow_image.
+OHOS: adapt snow_shot/src/image/snowimagecodecbackend.cpp to support OHOS image and canvas behavior.
 
-diff --git a/snow_shot/src/image/snowimagecodecbackend.cpp b/snow_shot/src/image/snowimagecodecbackend.cpp
-index 0bf7b82..4fbddf8 100644
 --- a/snow_shot/src/image/snowimagecodecbackend.cpp
 +++ b/snow_shot/src/image/snowimagecodecbackend.cpp
 @@ -1,3 +1,5 @@
 +#include "condition_variable_any2.hpp"
 +#include "jthread.hpp"
  #include "snowimagecodecbridge.h"
+ #include "snowimageexportlimits.h"
  #include "snowimageimportoptions.h"
- #include <snow/memory/pixel_buffer.h>
-@@ -18,7 +20,7 @@
+@@ -19,7 +21,7 @@
  #include <memory>
  #include <new>
  #include <span>
@@ -22,7 +17,7 @@ index 0bf7b82..4fbddf8 100644
  #include <string>
  #include <string_view>
  #include <vector>
-@@ -1616,7 +1618,7 @@ class ExportStop final {
+@@ -1623,7 +1625,7 @@
    private:
      std::stop_source m_stop;
      std::mutex m_mutex;
@@ -30,4 +25,3 @@ index 0bf7b82..4fbddf8 100644
 +    std::condition_variable_any2 m_condition;
      std::jthread m_poll;
  };
- 

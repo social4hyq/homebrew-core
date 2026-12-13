@@ -1,30 +1,33 @@
-OHOS: logical hotkey registration, conflict feedback, and dispatch onto the
-Qt thread; actual system hotkeys are only delivered through ArkTS InputKit,
-which this backend bridges from. An early-startup QKeySequence parser cannot
-be swapped in directly (there is a measured startup stall before QApplication
-exists). Drop an unused `getStringProperty` accessor and per-dispatch/queue
-debug logging and the matching ArkTS lifecycle/subscription info traces;
-keep the failure diagnostics and the save-queue NAPI interface.
+OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
 
-diff --git a/snow_shot/src/platform/ohos/globalshortcutbackend.cpp b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
-new file mode 100644
-index 0000000..f09a112
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
-@@ -0,0 +1,615 @@
+@@ -0,0 +1,938 @@
 +#include "snow_shot/presentation/globalshortcutmanager.h"
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +
++#include "traystate_p.h"
++#include "windowregistry_p.h"
++
 +#include <QCoreApplication>
++#include <QPointer>
++#include <QVariant>
 +#include <QDebug>
 +#include <QKeySequence>
 +#include <QMetaObject>
++#include <QThread>
++#include <QTimer>
++#include <QWidget>
 +#include <node_api.h>
 +#include <multimodalinput/oh_key_code.h>
++#include <window_manager/oh_window.h>
++#include <cstring>
++#include <functional>
 +#include <map>
 +#include <mutex>
 +#include <limits>
 +#include <optional>
++#include <utility>
 +#include <vector>
 +
 +namespace snow_shot::presentation {
@@ -485,6 +488,277 @@ index 0000000..f09a112
 +    return array;
 +}
 +
++napi_value registerNativeWindow(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    int32_t id = 0;
++    bool present = false;
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 2 ||
++        napi_get_value_int32(env, argv[0], &id) != napi_ok || id <= 0 ||
++        napi_get_value_bool(env, argv[1], &present) != napi_ok) {
++        napi_throw_type_error(env, nullptr, "registerNativeWindow expects a positive id and boolean");
++        return nullptr;
++    }
++    platform::ohos::registerOwnedWindow(id, present);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value getTrayEnabled(napi_env env, napi_callback_info) {
++    napi_value result = nullptr;
++    napi_get_boolean(env, platform::ohos::trayEnabled.load(), &result);
++    return result;
++}
++
++napi_value getTrayState(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value obj = nullptr;
++    napi_create_object(env, &obj);
++
++    napi_value enabled = nullptr;
++    napi_get_boolean(env, platform::ohos::trayEnabled.load(), &enabled);
++    napi_set_named_property(env, obj, "enabled", enabled);
++
++    const QByteArray leftBytes = snapshot.leftClickAction.toUtf8();
++    napi_value leftVal = nullptr;
++    napi_create_string_utf8(env, leftBytes.constData(), leftBytes.size(), &leftVal);
++    napi_set_named_property(env, obj, "leftClickAction", leftVal);
++
++    const QByteArray midBytes = snapshot.middleClickAction.toUtf8();
++    napi_value midVal = nullptr;
++    napi_create_string_utf8(env, midBytes.constData(), midBytes.size(), &midVal);
++    napi_set_named_property(env, obj, "middleClickAction", midVal);
++
++    napi_value menuVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.menuVersion), &menuVer);
++    napi_set_named_property(env, obj, "menuVersion", menuVer);
++
++    napi_value iconVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.iconVersion), &iconVer);
++    napi_set_named_property(env, obj, "iconVersion", iconVer);
++    return obj;
++}
++
++napi_value getTrayMenu(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value groupsArray = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(snapshot.menuGroups.size()), &groupsArray);
++    for (qsizetype g = 0; g < snapshot.menuGroups.size(); ++g) {
++        const auto& group = snapshot.menuGroups.at(g);
++        napi_value groupArray = nullptr;
++        napi_create_array_with_length(env, static_cast<size_t>(group.size()), &groupArray);
++        for (qsizetype i = 0; i < group.size(); ++i) {
++            const auto& item = group.at(i);
++            napi_value entry = nullptr;
++            napi_create_object(env, &entry);
++            const QByteArray codeBytes = item.menuCode.toUtf8();
++            const QByteArray titleBytes = item.title.toUtf8();
++            napi_value codeVal = nullptr;
++            napi_value titleVal = nullptr;
++            napi_value fgVal = nullptr;
++            napi_value capVal = nullptr;
++            napi_create_string_utf8(env, codeBytes.constData(), codeBytes.size(), &codeVal);
++            napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++            napi_get_boolean(env, item.needsForeground, &fgVal);
++            napi_get_boolean(env, item.isCapture, &capVal);
++            napi_set_named_property(env, entry, "menuCode", codeVal);
++            napi_set_named_property(env, entry, "title", titleVal);
++            napi_set_named_property(env, entry, "needsForeground", fgVal);
++            napi_set_named_property(env, entry, "isCapture", capVal);
++            napi_set_element(env, groupArray, static_cast<uint32_t>(i), entry);
++        }
++        napi_set_element(env, groupsArray, static_cast<uint32_t>(g), groupArray);
++    }
++    return groupsArray;
++}
++
++napi_value getTrayIconPng(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    if (snapshot.iconPngBytes.isEmpty()) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    void* data = nullptr;
++    napi_value buffer = nullptr;
++    if (napi_create_arraybuffer(env, static_cast<size_t>(snapshot.iconPngBytes.size()), &data,
++                                &buffer) != napi_ok ||
++        data == nullptr) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    std::memcpy(data, snapshot.iconPngBytes.constData(),
++                static_cast<size_t>(snapshot.iconPngBytes.size()));
++    return buffer;
++}
++
++void runTrayCaptureAfterHide(QCoreApplication* app, int32_t windowId,
++                             std::function<void()> action, int retries = 30) {
++    if (!app->property("snowOhosTrayHidden").toBool())
++        return;
++
++    bool shown = false;
++    if (windowId > 0 && OH_WindowManager_IsWindowShown(windowId, &shown) == 0 && shown) {
++        if (retries == 0) {
++            qWarning() << "SNOW_OHOS_TRAY_CAPTURE_WINDOW_STILL_SHOWN";
++            app->setProperty("snowOhosTrayHidden", false);
++            return;
++        }
++        QTimer::singleShot(16, app, [app, windowId, action = std::move(action), retries]() mutable {
++            runTrayCaptureAfterHide(app, windowId, std::move(action), retries - 1);
++        });
++        return;
++    }
++
++    // The native visibility change can precede the compositor's next frame.
++    QTimer::singleShot(34, app, [app, action = std::move(action)] {
++        if (app->property("snowOhosTrayHidden").toBool())
++            action();
++    });
++}
++
++void dispatchTrayAction(QCoreApplication* app, bool capture, std::function<void()> action) {
++    if (!capture) {
++        action();
++        return;
++    }
++    const auto object = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++    auto* window = qobject_cast<QWidget*>(object.data());
++    const auto windowId = window != nullptr ? static_cast<int32_t>(window->internalWinId()) : 0;
++    app->setProperty("snowOhosTrayHidden", true);
++    if (window != nullptr)
++        window->hide();
++    runTrayCaptureAfterHide(app, windowId, std::move(action));
++}
++
++napi_value activateTrayClick(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    QString clickType = QStringLiteral("leftClick");
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
++        size_t length = 0;
++        if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) == napi_ok && length > 0) {
++            std::vector<char> buffer(length + 1);
++            if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) ==
++                napi_ok) {
++                clickType = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++            }
++        }
++    }
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [app, clickType, capture] {
++                dispatchTrayAction(app, capture, [clickType] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosClick",
++                                                  Qt::DirectConnection, Q_ARG(QString, clickType));
++                    }
++                });
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value activateTrayMenu(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 1)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    const QString menuCode = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [app, menuCode, capture] {
++                dispatchTrayAction(app, capture, [menuCode] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosMenuAction",
++                                                  Qt::DirectConnection, Q_ARG(QString, menuCode));
++                    }
++                });
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value setTrayAvailable(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    bool available = false;
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1 ||
++        napi_get_value_bool(env, argv[0], &available) != napi_ok) {
++        napi_throw_type_error(env, nullptr, "setTrayAvailable expects a boolean");
++        return nullptr;
++    }
++    platform::ohos::trayAvailable.store(available);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value quitFromTray(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance())
++        QMetaObject::invokeMethod(app, [] { QCoreApplication::quit(); }, Qt::QueuedConnection);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value restoreMainWindow(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(app, [app] {
++            const auto window = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++            if (window) {
++                app->setProperty("snowOhosTrayHidden", false);
++                QMetaObject::invokeMethod(window.data(), "showAndActivate", Qt::DirectConnection);
++            }
++        }, Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value hideMainWindowForHotkey(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance()) {
++        const auto hideWindow = [app] {
++            if (!app->property("snowOhosTrayHidden").toBool())
++                return;
++            const auto window = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++            if (window)
++                QMetaObject::invokeMethod(window.data(), "hide", Qt::DirectConnection);
++        };
++        const Qt::ConnectionType connection = QThread::currentThread() == app->thread()
++                                                  ? Qt::DirectConnection
++                                                  : Qt::QueuedConnection;
++        if (!QMetaObject::invokeMethod(app, hideWindow, connection))
++            qWarning() << "SNOW_OHOS_HOTKEY_HIDE_DISPATCH_FAILED";
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
 +napi_value activateRegisteredHotkey(napi_env env, napi_callback_info info) {
 +    size_t argc = 1;
 +    napi_value argv[1] = {nullptr};
@@ -522,10 +796,50 @@ index 0000000..f09a112
 +    return undefined;
 +}
 +
++napi_value takePendingNotifications(napi_env env, napi_callback_info) {
++    const auto items = platform::ohos::takePendingOhosNotifications();
++    napi_value array = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(items.size()), &array);
++    for (qsizetype i = 0; i < items.size(); ++i) {
++        const auto& item = items.at(i);
++        napi_value obj = nullptr;
++        napi_create_object(env, &obj);
++        napi_value idVal = nullptr;
++        napi_value titleVal = nullptr;
++        napi_value bodyVal = nullptr;
++        napi_value sevVal = nullptr;
++        const QByteArray titleBytes = item.title.toUtf8();
++        const QByteArray bodyBytes = item.body.toUtf8();
++        const QByteArray sevBytes = item.severity.toUtf8();
++        napi_create_int32(env, item.id, &idVal);
++        napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++        napi_create_string_utf8(env, bodyBytes.constData(), bodyBytes.size(), &bodyVal);
++        napi_create_string_utf8(env, sevBytes.constData(), sevBytes.size(), &sevVal);
++        napi_set_named_property(env, obj, "id", idVal);
++        napi_set_named_property(env, obj, "title", titleVal);
++        napi_set_named_property(env, obj, "body", bodyVal);
++        napi_set_named_property(env, obj, "severity", sevVal);
++        napi_set_element(env, array, static_cast<uint32_t>(i), obj);
++    }
++    return array;
++}
++
 +napi_value initializeNativeHotkeys(napi_env env, napi_value exports) {
 +    napi_property_descriptor properties[] = {
 +        {"getRegisteredHotkeys", nullptr, getRegisteredHotkeys, nullptr, nullptr, nullptr,
 +         napi_default, nullptr},
++        {"registerNativeWindow", nullptr, registerNativeWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayEnabled", nullptr, getTrayEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayState", nullptr, getTrayState, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayMenu", nullptr, getTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayIconPng", nullptr, getTrayIconPng, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayClick", nullptr, activateTrayClick, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayMenu", nullptr, activateTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"takePendingNotifications", nullptr, takePendingNotifications, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"setTrayAvailable", nullptr, setTrayAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"quitFromTray", nullptr, quitFromTray, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"restoreMainWindow", nullptr, restoreMainWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"hideMainWindowForHotkey", nullptr, hideMainWindowForHotkey, nullptr, nullptr, nullptr, napi_default, nullptr},
 +        {"activateHotkey", nullptr, activateRegisteredHotkey, nullptr, nullptr, nullptr,
 +         napi_default, nullptr},
 +        {"parseShortcut", nullptr, parseShortcutForArkTs, nullptr, nullptr, nullptr, napi_default,

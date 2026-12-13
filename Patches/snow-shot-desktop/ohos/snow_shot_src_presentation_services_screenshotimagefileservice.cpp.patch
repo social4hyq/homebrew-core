@@ -1,26 +1,12 @@
-OHOS: an authorized document URI must be recognized and have its extension
-applied before `QDir::cleanPath` runs over it, or the path gets mangled;
-filters are narrowed to only the encoders the backend actually supports,
-with a PDF special case kept.
+OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp to support OHOS image export.
 
-diff --git a/snow_shot/src/presentation/services/screenshotimagefileservice.cpp b/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
-index 121a568..2116a06 100644
 --- a/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
-@@ -3,6 +3,9 @@
- #include "snowimageqtcodec.h"
- #include "snow_shot/storage/exportfilename.h"
- #include "snow_shot/storage/timevariables.h"
+@@ -7,0 +8,3 @@
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
- 
- #include <QClipboard>
- #include <QCoreApplication>
-@@ -331,15 +334,17 @@ QString ScreenshotImageFileService::dialogFilter(ScreenshotImageFileFormat forma
- }
- 
- QString ScreenshotImageFileService::saveDialogFilter() {
+@@ -358,9 +361,11 @@
 -    return QStringList{filterForFormat(ScreenshotImageFileFormat::Png),
 -                       filterForFormat(ScreenshotImageFileFormat::Jpeg),
 -                       filterForFormat(ScreenshotImageFileFormat::Bmp),
@@ -41,18 +27,9 @@ index 121a568..2116a06 100644
 +    }
 +    filters.push_back(filterForFormat(ScreenshotImageFileFormat::Pdf));
 +    return filters.join(QStringLiteral(";;"));
- }
- 
- QStringList ScreenshotImageFileService::automaticDirectories() {
-@@ -445,6 +450,11 @@ QString ScreenshotImageFileService::formatKey(ScreenshotImageFileFormat format)
- }
- 
- QString ScreenshotImageFileService::normalizedPath(QString path, ScreenshotImageFileFormat format) {
+@@ -471,0 +477,5 @@
 +#ifdef Q_OS_HARMONY
 +    if (snow_shot::platform::ohos::isDocumentViewPickerUri(path))
 +        return snow_shot::platform::ohos::normalizedDocumentViewPickerUri(std::move(path),
 +                                                                          extension(format));
 +#endif
-     path = QDir::cleanPath(path.trimmed());
-     if (path.isEmpty()) {
-         return {};

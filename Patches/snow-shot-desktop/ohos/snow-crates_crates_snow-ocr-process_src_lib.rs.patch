@@ -1,22 +1,5 @@
-OHOS: implement that C ABI by reusing the existing OCR engine code, since
-the HAP cannot exec the upstream out-of-process OCR worker. Keeps the
-thread-safe engine handle, size/pixel-count validation, and paired
-alloc/free discipline from the out-of-process implementation, and reuses the
-existing JSON result protocol rather than inventing a second one across the
-FFI boundary; includes the existing boundary unit tests.
+OHOS: add snow-crates/crates/snow-ocr-process/src/lib.rs to support the OHOS Rust runtime and capture backend.
 
-Drops only worker_event, a structured-log helper copied in from the
-out-of-process worker's acceleration.rs while adapting it to this in-process
-bridge: that file is not part of this bridge's module tree (it defines its
-own stub acceleration::Context instead), so worker_event has no caller here.
-Config is NOT dropped even though lib.rs itself never constructs it:
-engine.rs is pulled in via mod engine and imports Config by name, so its
-definition must keep compiling here, matching the upstream out-of-process
-worker's Config.
-
-diff --git a/snow-crates/crates/snow-ocr-process/src/lib.rs b/snow-crates/crates/snow-ocr-process/src/lib.rs
-new file mode 100644
-index 0000000..c3f44a5
 --- /dev/null
 +++ b/snow-crates/crates/snow-ocr-process/src/lib.rs
 @@ -0,0 +1,350 @@

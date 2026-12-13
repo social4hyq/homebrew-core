@@ -1,0 +1,14 @@
+OHOS: adapt snow_shot/include/snow_shot/presentation/mainwindow.h to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
+
+--- a/snow_shot/include/snow_shot/presentation/mainwindow.h
++++ b/snow_shot/include/snow_shot/presentation/mainwindow.h
+@@ -41,7 +41,8 @@
+                snow_shot::presentation::settings::SettingsRuntimeSession& runtimeSession,
+                QWidget* parent = nullptr, SnowShotApiClient* translationClient = nullptr);
+ 
+-    void showAndActivate();
++    Q_INVOKABLE void showAndActivate();
++    void setVisible(bool visible) override;
+     void showGeneralSettings();
+     void showScreenshotSettings();
+     void showSettingsLocation(const QString& pageId, const QString& sectionId = {});

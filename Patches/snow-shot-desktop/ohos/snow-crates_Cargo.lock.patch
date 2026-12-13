@@ -1,6 +1,4 @@
-OHOS: move ffmpeg-next/ffmpeg-sys-next to 9.1.x. Their 9.0.0 releases
-cannot parse the CUDA enum values in the current ffmpeg headers, so
-bindgen and the high-level crate both fail at build time.
+OHOS: adapt snow-crates/Cargo.lock to support the OHOS Rust runtime and capture backend.
 
 --- a/snow-crates/Cargo.lock
 +++ b/snow-crates/Cargo.lock
@@ -133,7 +131,7 @@ bindgen and the high-level crate both fail at build time.
  version = "2.0.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-@@ -2609,7 +2593,7 @@
+@@ -2612,7 +2596,7 @@
  checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
  dependencies = [
   "fastrand",

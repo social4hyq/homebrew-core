@@ -1,0 +1,17 @@
+OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingpipeline.h for unobstructed scrolling capture.
+
+--- a/snow_shot/src/presentation/capture/screenshotscrollingpipeline.h
++++ b/snow_shot/src/presentation/capture/screenshotscrollingpipeline.h
+@@ -58,6 +58,12 @@
+ nativeScrollingSource(QRect physicalSelection, bool restoreOriginalColors,
+                       const QVector<std::uint32_t>& excludedWindowIds, quint64 generation = 0);
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++[[nodiscard]] ScrollingSourceFactory
++preferUnobstructedWindowSource(QRect physicalSelection, ScrollingSourceFactory fallback,
++                               quint64 generation);
++#endif
++
+ struct ScrollingPipelineFrame {
+     quint64 generation = 0;
+     ScrollClock::duration processingDuration{};

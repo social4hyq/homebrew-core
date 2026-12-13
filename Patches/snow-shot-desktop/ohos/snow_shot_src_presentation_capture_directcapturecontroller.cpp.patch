@@ -1,23 +1,63 @@
-OHOS: fill in the default display id for "capture the current display"
-requests; native OHOS monitors are named `display:<id>`, and an empty name
-fails to resolve against the capture backend's `enumerate_monitors` naming
-contract.
+OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to support OHOS screenshot capture and overlays.
 
-diff --git a/snow_shot/src/presentation/capture/directcapturecontroller.cpp b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
 --- a/snow_shot/src/presentation/capture/directcapturecontroller.cpp
 +++ b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
-@@ -33,6 +33,10 @@
+@@ -37,8 +37,44 @@
  #include <windows.h>
  #endif
  
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "../../platform/ohos/windowregistry_p.h"
 +#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#include <algorithm>
 +#endif
 +
  namespace snow_shot::presentation {
  namespace {
++
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++quintptr ohosFocusedWindowId() {
++    const auto owned = platform::ohos::ownedWindowSnapshot();
++    const auto isOwned = [&owned](int32_t id) {
++        return std::find(owned.cbegin(), owned.cend(), id) != owned.cend();
++    };
++    WindowManager_MainWindowInfo* mains = nullptr;
++    size_t mainCount = 0;
++    if (OH_WindowManager_GetAllMainWindowInfo(&mains, &mainCount) == 0 && mains != nullptr) {
++        quintptr picked = 0;
++        for (size_t i = 0; i < mainCount; ++i) {
++            if (!mains[i].showing || isOwned(mains[i].windowId))
++                continue;
++            WindowManager_WindowProperties props{};
++            if (OH_WindowManager_GetWindowProperties(mains[i].windowId, &props) != 0)
++                continue;
++            if (props.windowRect.width == 0 || props.windowRect.height == 0)
++                continue;
++            picked = static_cast<quintptr>(mains[i].windowId);
++            break;
++        }
++        OH_WindowManager_ReleaseAllMainWindowInfo(mains);
++        return picked;
++    }
++    return 0;
++}
++#endif
  
-@@ -312,6 +316,11 @@ void DirectCaptureController::captureCurrentMonitor() {
+ struct OutputResult {
+     QString failure;
+@@ -317,6 +353,9 @@
+ #ifdef Q_OS_MACOS
+     request.window = platform::screenshotFocusedWindow();
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    request.window = ohosFocusedWindowId();
++#endif
+     m_impl->enqueue(std::move(request));
+ }
+ 
+@@ -336,6 +375,11 @@
      const quint32 id = platform::screenshotDisplayAtCursor(&request.monitorCursor);
      if (id)
          request.monitorName = QStringLiteral("display:%1").arg(id);
@@ -29,3 +69,18 @@ diff --git a/snow_shot/src/presentation/capture/directcapturecontroller.cpp b/sn
  #endif
      m_impl->enqueue(std::move(request));
  }
+@@ -381,6 +425,14 @@
+     else
+         request.monitorName =
+             QStringLiteral("display:%1").arg(platform::screenshotDisplayAtCursor());
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (request.target == DirectCaptureTarget::FocusedWindow) {
++        request.window = ohosFocusedWindowId();
++    } else {
++        uint64_t defaultDisplayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&defaultDisplayId) == DISPLAY_MANAGER_OK)
++            request.monitorName = QStringLiteral("display:%1").arg(defaultDisplayId);
++    }
+ #endif
+     if (target == QStringLiteral("monitor")) {
+         request.monitorName = options.value(QStringLiteral("monitor_id")).toString();

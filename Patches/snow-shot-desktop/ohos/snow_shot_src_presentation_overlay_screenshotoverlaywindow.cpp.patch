@@ -1,14 +1,18 @@
-OHOS: `Qt::Tool` is mapped by the OHOS QPA plugin to a native child window,
-and updating its window-type at runtime is rejected by this host; use a
-plain `Window` instead while keeping the frameless/always-on-top hints. This
-is a capture-overlay visibility fix, not an added floating-window
-permission.
+OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to support OHOS screenshot capture and overlays.
 
-diff --git a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
-index 8ca48bac54..9d541c952e 100644
 --- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
 +++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
-@@ -78,7 +78,16 @@ qint64 paintRegionArea(const QRegion& region) {
+@@ -18,6 +18,9 @@
+ #ifdef Q_OS_MACOS
+ #include "snow_shot/platform/screenshotnative.h"
+ #endif
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
++#endif
+ #include <QGuiApplication>
+ #include <QImage>
+ #include <QScreen>
+@@ -106,7 +109,16 @@
  ScreenshotOverlayWindow::ScreenshotOverlayWindow(ScreenshotOverlayEventSink& eventSink,
                                                   SnowCanvasWidget* canvas, QWidget* parent)
      : QWidget(parent), m_eventSink(eventSink), m_canvas(canvas) {
@@ -26,3 +30,115 @@ index 8ca48bac54..9d541c952e 100644
  #ifdef Q_OS_MACOS
      setWindowFlag(Qt::NoDropShadowWindowHint);
      snow_shot::mouse::initializeNativeButtonInput();
+@@ -478,17 +490,50 @@
+     return {scrollingThumbnailPosition(mode, bounds, anchor, size) + display.topLeft(), size};
+ }
+ 
++void ScreenshotOverlayWindow::setScrollingCaptureOverlayHidden(bool hidden, bool restoreWindow) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureOverlayHidden == hidden)
++        return;
++    m_scrollingCaptureOverlayHidden = hidden;
++    if (hidden) {
++        // The frozen overlay is opaque on OHOS: leaving it on screen would hide
++        // the application being captured and make the captured frames a copy of
++        // the overlay itself. Hiding it exposes the live window to both the user
++        // and the capture pipeline while the toolbar and thumbnail keep running.
++        hide();
++        return;
++    }
++    if (restoreWindow) {
++        show();
++        raise();
++    }
++#else
++    Q_UNUSED(hidden);
++    Q_UNUSED(restoreWindow);
++#endif
++}
++
+ void ScreenshotOverlayWindow::beginScrollingThumbnail(const QRect& localSelection,
+                                                       ScreenshotScrollingRecognitionMode mode,
+                                                       const QSize& captureViewportSize) {
+     clearScrollingResultPreview();
+     if (m_scrollingThumbnail == nullptr) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The scrolling overlay hides itself on OHOS, so the preview cannot be a
++        // child window of it. Use a top-level frameless window instead: the OHOS
++        // QPA promotes it to its own top-most window that survives the overlay.
++        m_scrollingThumbnail = new ScreenshotScrollingThumbnailWidget();
++        m_scrollingThumbnail->setWindowFlags(Qt::Window | Qt::FramelessWindowHint |
++                                             Qt::WindowStaysOnTopHint |
++                                             Qt::WindowDoesNotAcceptFocus);
++#else
+         m_scrollingThumbnail = new ScreenshotScrollingThumbnailWidget(*this);
+         // Configure once, before creating the native surface. Reparenting or changing
+         // QWidget window flags during capture would hide/recreate visible windows.
+         m_scrollingThumbnail->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint |
+                                              Qt::WindowStaysOnTopHint |
+                                              Qt::WindowDoesNotAcceptFocus);
++#endif
+         m_scrollingThumbnail->setAttribute(Qt::WA_ShowWithoutActivating);
+         m_scrollingThumbnail->setAttribute(Qt::WA_TranslucentBackground);
+         m_scrollingThumbnail->hide();
+@@ -517,7 +562,12 @@
+     m_scrollingThumbnail->setStitchedImage(previewImage, sourceSize, change, trim, replacePreview,
+                                            replacedPreviewRows);
+     layoutScrollingThumbnail();
+-    if (isVisible() && !m_scrollingThumbnail->isVisible()) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const bool canPresentThumbnail = m_scrollingCaptureOverlayHidden || isVisible();
++#else
++    const bool canPresentThumbnail = isVisible();
++#endif
++    if (canPresentThumbnail && !m_scrollingThumbnail->isVisible()) {
+ #ifdef Q_OS_MACOS
+         snow_shot::platform::configureScreenshotToolbarWindow(m_scrollingThumbnail);
+ #endif
+@@ -557,6 +607,12 @@
+     }
+     m_scrollingResultPreviewCanvasRect = canvasRect.normalized();
+     m_scrollingResultPreviewStatusVisible = showStatus;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && !isVisible()) {
++        show();
++        raise();
++    }
++#endif
+     updateScrollingResultPreviewReadout();
+ }
+ 
+@@ -582,6 +638,11 @@
+         repaint(canvasDamage.translated(m_canvas->pos()));
+         m_canvas->repaint(canvasDamage);
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && isVisible()) {
++        hide();
++    }
++#endif
+ }
+ 
+ void ScreenshotOverlayWindow::updateScrollingResultPreviewReadout() {
+@@ -622,6 +683,10 @@
+         snow_shot::platform::windows::setWindowInputTransparent(this, m_scrollingCaptureMode));
+ #elif defined(Q_OS_MACOS)
+     snow_shot::platform::setScreenshotInputTransparent(this, m_scrollingCaptureMode);
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (const auto id = static_cast<int32_t>(winId()); id > 0) {
++        OH_WindowManager_SetWindowTouchable(id, !m_scrollingCaptureMode);
++    }
+ #endif
+ }
+ 
+@@ -843,6 +908,10 @@
+ }
+ 
+ void ScreenshotOverlayWindow::setVisible(bool visible) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (visible && m_scrollingCaptureOverlayHidden && m_scrollingResultPreviewCanvasRect.isEmpty())
++        return;
++#endif
+     // Consume the prepared show's reservation before Qt dispatches Show/focus events;
+     // a reentrant public show() must acquire its own generation.
+     const bool showingPreparedFrame = visible && std::exchange(m_showingPreparedFrame, false);

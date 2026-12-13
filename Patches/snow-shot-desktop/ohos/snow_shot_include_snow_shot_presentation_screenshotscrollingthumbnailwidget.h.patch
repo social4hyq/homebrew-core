@@ -1,0 +1,28 @@
+OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h to support OHOS scrolling capture and capture controls.
+
+--- a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
+@@ -25,6 +25,9 @@
+     Q_OBJECT
+ 
+   public:
++    // A parentless thumbnail is a top-level window; OHOS uses it so the preview
++    // survives while the full-screen scrolling overlay hides itself.
++    ScreenshotScrollingThumbnailWidget();
+     explicit ScreenshotScrollingThumbnailWidget(QWidget& parent);
+ 
+     [[nodiscard]] static QSize initialSize(ScreenshotScrollingRecognitionMode mode,
+@@ -55,8 +58,13 @@
+   signals:
+     void hoverSourceRectChanged(const QRect& sourceRect, std::optional<int> draggedBoundary);
+     void trimBoundaryMoved(ScreenshotScrollingTrimEdge edge, int position);
++    void previewShown();
++
++  private:
++    void initialize();
+ 
+   protected:
++    void showEvent(QShowEvent* event) override;
+     bool event(QEvent* event) override;
+     bool eventFilter(QObject* watched, QEvent* event) override;
+     void paintEvent(QPaintEvent* event) override;

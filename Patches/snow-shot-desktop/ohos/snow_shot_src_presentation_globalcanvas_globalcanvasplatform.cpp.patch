@@ -1,0 +1,27 @@
+OHOS: adapt snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp to support OHOS smart selection.
+
+--- a/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
++++ b/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
+@@ -3,6 +3,8 @@
+ #include <QWidget>
+ #ifdef Q_OS_WIN
+ #include "../../platform/windows/pinnedwindownative.h"
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
+ #endif
+ 
+ namespace snow_shot::presentation {
+@@ -32,6 +34,13 @@
+         native.collectionBehavior = globalCanvasCollectionBehavior(native.collectionBehavior);
+         return native.ignoresMouseEvents == transparent;
+     }
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (window != nullptr) {
++        if (const auto id = static_cast<int32_t>(window->winId()); id > 0) {
++            return OH_WindowManager_SetWindowTouchable(id, !transparent) == 0;
++        }
++    }
++    return false;
+ #else
+     Q_UNUSED(window);
+     Q_UNUSED(transparent);

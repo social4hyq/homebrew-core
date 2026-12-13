@@ -1,9 +1,5 @@
-OHOS: replace a deprecated `Atomic::fetch_update` call with `try_update`.
-Rust 1.99.1 turns the deprecation into a hard error under this crate's
-`-Dwarnings`, so the upstream call site no longer builds.
+OHOS: adapt snow-crates/crates/snow-audio-recorder/src/control.rs to support the OHOS Rust runtime and capture backend.
 
-diff --git a/snow-crates/crates/snow-audio-recorder/src/control.rs b/snow-crates/crates/snow-audio-recorder/src/control.rs
-index cc7a7db..659c4d7 100644
 --- a/snow-crates/crates/snow-audio-recorder/src/control.rs
 +++ b/snow-crates/crates/snow-audio-recorder/src/control.rs
 @@ -177,7 +177,7 @@

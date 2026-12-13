@@ -1,0 +1,48 @@
+OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp to support OHOS scrolling capture and capture controls.
+
+--- a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
+@@ -14,8 +14,10 @@
+ #include <QResizeEvent>
+ #include <QScrollBar>
+ #include <QScopedValueRollback>
++#include <QShowEvent>
+ #include <QSignalBlocker>
+ #include <QWheelEvent>
++#include <QWindow>
+ #include <QtMath>
+ 
+ #include <algorithm>
+@@ -96,8 +98,16 @@
+                          maximumExtent);
+ }
+ 
++ScreenshotScrollingThumbnailWidget::ScreenshotScrollingThumbnailWidget() : QWidget(nullptr) {
++    initialize();
++}
++
+ ScreenshotScrollingThumbnailWidget::ScreenshotScrollingThumbnailWidget(QWidget& parent)
+     : QWidget(&parent) {
++    initialize();
++}
++
++void ScreenshotScrollingThumbnailWidget::initialize() {
+     setObjectName(QStringLiteral("screenshot-scrolling-thumbnail"));
+ #ifdef Q_OS_WIN
+     snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
+@@ -152,6 +162,15 @@
+     }
+     updateWidgetMetrics();
+     update();
++}
++
++void ScreenshotScrollingThumbnailWidget::showEvent(QShowEvent* event) {
++    QWidget::showEvent(event);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    qInfo() << "SNOW_OHOS_PREVIEW_SHOWN" << isVisible()
++            << (windowHandle() != nullptr && windowHandle()->isExposed());
++#endif
++    emit previewShown();
+ }
+ 
+ void ScreenshotScrollingThumbnailWidget::cancelDrag() {

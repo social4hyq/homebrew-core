@@ -1,0 +1,15 @@
+OHOS: adapt snow_shot/src/presentation/core/screenshotintelligentselectionmodel.cpp to support OHOS smart selection.
+
+--- a/snow_shot/src/presentation/core/screenshotintelligentselectionmodel.cpp
++++ b/snow_shot/src/presentation/core/screenshotintelligentselectionmodel.cpp
+@@ -203,8 +203,8 @@
+         boundedPath(canvasHitRects, selectableBounds, minimumSelectionSize);
+     if (refined.size() <= m_hitRects.size())
+         return false;
+-#ifdef Q_OS_MACOS
+-    // Newly exposed accessibility containers can occur between known frames.
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // A later pass can insert containers between already known frames.
+     // Keep every existing frame in order, including the explicitly selected one.
+     qsizetype matched = 0;
+     for (const QRectF& rect : refined) {

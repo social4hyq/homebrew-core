@@ -1,0 +1,26 @@
+OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardcontent.cpp to support the OHOS clipboard and pinned windows.
+
+--- a/snow_shot/src/presentation/services/screenshotclipboardcontent.cpp
++++ b/snow_shot/src/presentation/services/screenshotclipboardcontent.cpp
+@@ -1,0 +2 @@
++#include "snow_shot/presentation/screenshotclipboardservice.h"
+@@ -1363,0 +1365,19 @@
++#if defined(Q_OS_HARMONY)
++    // Reading the system clipboard needs the restricted READ_PASTEBOARD
++    // permission. If the current image was published by this process, reuse it
++    // so copy -> pin remains functional in debug builds. An empty placeholder
++    // snapshot is created above when the MIME data has no readable payload, so
++    // test validity rather than presence here.
++    if (!snapshot.has_value() || !snapshot->isValid()) {
++        if (const auto png = latestPublishedClipboardPng(); png.has_value()) {
++            QImage image = QImage::fromData(*png, "PNG");
++            if (!image.isNull()) {
++                if (!snapshot.has_value())
++                    snapshot.emplace();
++                snapshot->detachedImage = std::move(image);
++                snapshot->devicePixelRatio = devicePixelRatio;
++                snapshot->baseColor = baseColor;
++            }
++        }
++    }
++#endif

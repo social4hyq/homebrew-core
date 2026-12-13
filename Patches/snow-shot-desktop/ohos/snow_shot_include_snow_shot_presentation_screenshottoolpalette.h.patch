@@ -1,0 +1,12 @@
+OHOS: adapt snow_shot/include/snow_shot/presentation/screenshottoolpalette.h to support OHOS scrolling capture and capture controls.
+
+--- a/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
++++ b/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
+@@ -388,6 +388,7 @@
+     [[nodiscard]] bool activateScreenshotShortcut(const QString& actionId);
+     [[nodiscard]] bool activateRememberedDrawingTool();
+     void setScrollingAutoScrollIntervalMs(int milliseconds);
++    void setScrollingAutoScrollEnabled(bool enabled);
+     [[nodiscard]] int scrollingAutoScrollIntervalMs() const;
+     void setScrollingCaptureInterface(bool enabled);
+     void setCursorVisible(bool enabled);

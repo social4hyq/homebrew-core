@@ -1,0 +1,9 @@
+OHOS: adapt snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h to support OHOS screen recording.
+
+--- a/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
++++ b/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
+@@ -33,0 +34,2 @@
++    using UserFileExporter = std::function<void(const QString& path)>;
++    void setUserFileExporter(UserFileExporter exporter);
+@@ -65,0 +68 @@
++    void showMainWindowRequested();

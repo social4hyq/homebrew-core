@@ -1,0 +1,84 @@
+OHOS: adapt snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp to cover the OHOS tray and selection behavior.
+
+--- a/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
++++ b/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
+@@ -29,0 +30 @@
++#include <QEventLoop>
+@@ -33,0 +35 @@
++#include <QTimer>
+@@ -758,0 +761,68 @@
++void detachedScrollingToolbarSurvivesHiddenOwner() {
++    QWidget owner;
++    owner.show();
++    RecordingToolbarCommands commands;
++    ScreenshotToolbarWindow toolbar(commands);
++    toolbar.setOwnerWindow(&owner);
++    toolbar.show();
++    QCoreApplication::processEvents();
++
++    toolbar.setOwnerWindow(nullptr);
++    owner.hide();
++    toolbar.show();
++    toolbar.raise();
++    QCoreApplication::processEvents();
++    require(toolbar.parentWidget() == nullptr && toolbar.isWindow() && toolbar.isVisible(),
++            "the detached scrolling toolbar must survive its overlay owner hiding");
++
++    toolbar.setOwnerWindow(&owner);
++    owner.show();
++    toolbar.show();
++    QCoreApplication::processEvents();
++    require(toolbar.parentWidget() == &owner && toolbar.isVisible(),
++            "the toolbar must reattach when scrolling presentation restores");
++}
++void deferredScrollingToolbarRaisesAboveSettings() {
++    QWidget settings;
++    RecordingToolbarCommands commands;
++    ScreenshotToolbarWindow toolbar(commands);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "OHOS must create the toolbar as an independent app window from the start");
++#endif
++    toolbar.presentForScrollingCapture(&settings);
++    require(toolbar.parentWidget() == &settings,
++            "the scrolling toolbar must use the visible preview as its OHOS owner");
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "OHOS scrolling must preserve the independent app window surface");
++#endif
++
++    settings.show();
++    settings.raise();
++    settings.activateWindow();
++    QCoreApplication::processEvents();
++    require(settings.isActiveWindow(),
++            "the settings window must preempt the initial toolbar presentation");
++
++    QEventLoop loop;
++    QTimer::singleShot(250, &loop, &QEventLoop::quit);
++    loop.exec();
++    require(toolbar.isVisible() && toolbar.windowHandle()->isExposed(),
++            "the deferred scrolling presentation must keep the toolbar exposed above settings");
++
++    toolbar.setOwnerWindow(&settings);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "ordinary presentation must preserve the OHOS independent window surface");
++#endif
++
++    toolbar.presentForScrollingCapture(&settings);
++    toolbar.setScrollingScreenshotMode(false);
++    toolbar.hide();
++    QEventLoop stoppedLoop;
++    QTimer::singleShot(250, &stoppedLoop, &QEventLoop::quit);
++    stoppedLoop.exec();
++    require(!toolbar.isVisible(),
++            "leaving scrolling must cancel the deferred toolbar presentation");
++}
+@@ -889,0 +960,6 @@
++    if (application.arguments().contains(QStringLiteral("--detached-scrolling-only"))) {
++        detachedScrollingToolbarSurvivesHiddenOwner();
++        deferredScrollingToolbarRaisesAboveSettings();
++        applicationStorage.shutdown();
++        return 0;
++    }

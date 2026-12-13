@@ -1,12 +1,8 @@
-OHOS: declares the extra parameters and pending state that
-screenshotpinnedwindow.cpp needs to save a pinned window's image or
-recognition result through the async authorized-URI flow.
+OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h to support the OHOS clipboard and pinned windows.
 
-diff --git a/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h b/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h
-index 5326724994..f6ff87c555 100644
 --- a/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h
-@@ -666,7 +666,8 @@ class ScreenshotPinnedWindow final : public QWidget {
+@@ -744,7 +744,8 @@
                                  const ScreenshotExportTasks& tasks);
      void invalidatePendingCopy();
      void saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot, QString path,
@@ -16,7 +12,7 @@ index 5326724994..f6ff87c555 100644
      [[nodiscard]] ScreenshotClipboardService::PublicationId
      beginCopyRequest(bool closeAfter = false);
      void copyRenderedImage(std::shared_ptr<ScreenshotExportArtifact> artifact);
-@@ -876,6 +877,7 @@ class ScreenshotPinnedWindow final : public QWidget {
+@@ -965,6 +966,7 @@
      bool m_recognitionSavePending = false;
      std::shared_ptr<ScreenshotExportArtifact> m_quickSaveArtifact;
      bool m_quickSavePending = false;

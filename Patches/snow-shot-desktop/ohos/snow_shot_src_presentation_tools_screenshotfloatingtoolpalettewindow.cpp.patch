@@ -1,12 +1,5 @@
-OHOS: explicitly clears Qt's OHOS `floatWindow` attribute to avoid
-triggering the restricted `SYSTEM_FLOAT_WINDOW` permission; device logs show
-`TYPE_FLOAT` being rejected and the capture tool palette becoming visible
-again once this attribute is cleared. The change is a plain always-on-top
-tool window, not a floating-window permission grant; a misleading source
-comment from an earlier revision is corrected without changing behavior.
+OHOS: adapt snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp to support OHOS scrolling capture and capture controls.
 
-diff --git a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
-index cf92e6e..21758b9 100644
 --- a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
 +++ b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
 @@ -56,6 +56,10 @@
@@ -20,3 +13,18 @@ index cf92e6e..21758b9 100644
  #ifdef Q_OS_MACOS
      snow_shot::platform::configureControlledWindowGeometry(this);
      // Qt's transient parent alone cannot keep equal-level Cocoa tools above
+@@ -1341,6 +1345,14 @@
+ }
+ 
+ QSize ScreenshotFloatingToolPaletteWindow::fixedWindowSizeHint() const {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // OHOS captures the native frame's reserved area even when Qt paints it
++    // transparent. During scrolling, size the frame to the visible palette.
++    if (m_paletteHost != nullptr && m_paletteHost->palette() != nullptr &&
++        m_paletteHost->palette()->scrollingScreenshotMode()) {
++        return m_paletteHost->palette()->size();
++    }
++#endif
+     // Keep the native frame stable across tool changes on every platform. Cocoa's
+     // panel mask excludes the transparent reserve from native input routing.
+     const qreal scale = m_paletteHost != nullptr ? m_paletteHost->physicalScale() : 1.0;

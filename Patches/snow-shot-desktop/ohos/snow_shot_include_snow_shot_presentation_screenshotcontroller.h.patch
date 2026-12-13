@@ -1,12 +1,8 @@
-OHOS: declares the recording-export entry point that the application's
-tray/recording events call into; pairs with the OHOS implementation, it is
-not an unused public API.
+OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotcontroller.h to support OHOS screenshot capture and overlays.
 
-diff --git a/snow_shot/include/snow_shot/presentation/screenshotcontroller.h b/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
-index b7a4b70..933d0ec 100644
 --- a/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
-@@ -143,6 +143,9 @@ class ScreenshotController : public QObject {
+@@ -158,6 +158,9 @@
      void captureAndStartScreenRecording();
      void startOrStopScreenRecordingAndCopy();
      void openScreenRecordingFolder();
