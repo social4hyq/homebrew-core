@@ -1,0 +1,5 @@
+OHOS: Add the OpenHarmony HAP project file ohos/AppScope/resources/base/element/string.json
+--- /dev/null
++++ b/ohos/AppScope/resources/base/element/string.json
+@@ -0,0 +1 @@
++{"string":[{"name":"app_name","value":"Ghostty"}]}

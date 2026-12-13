@@ -1,0 +1,27 @@
+OHOS: Add the OpenHarmony HAP project file ohos/build.sh
+--- /dev/null
++++ b/ohos/build.sh
+@@ -0,0 +1,23 @@
++#!/bin/sh
++set -eu
++
++cd "$(dirname "$0")"
++clt=${DEVECO_CLT_ROOT:?Set DEVECO_CLT_ROOT to the staged DevEco command-line tools}
++ndk=${OHOS_NATIVE_ROOT:?Set OHOS_NATIVE_ROOT to the OpenHarmony native SDK}
++vt=${LIBGHOSTTY_VT_ROOT:?Set LIBGHOSTTY_VT_ROOT to the libghostty-vt prefix}
++
++libs=entry/libs/arm64-v8a
++mkdir -p "$libs"
++zig cc -target aarch64-linux-ohos -shared -fPIC -O2 \
++  -I"$vt/include" -isystem "$ndk/sysroot/usr/include" native/terminal.c \
++  "$vt/lib/libghostty-vt.a" \
++  -L"$ndk/sysroot/usr/lib/aarch64-linux-ohos" -l:libace_napi.z.so \
++  -Wl,-soname,libghostty_prototype.so -Wl,--no-undefined \
++  -o "$libs/libghostty_prototype.so"
++
++export DEVECO_SDK_HOME="$clt/sdk" HOS_SDK_HOME="$clt/sdk"
++set -- "$clt"/sdk/default/openharmony/native/llvm/lib/clang/*/lib/aarch64-linux-ohos
++export LD_LIBRARY_PATH="$clt/lib:$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++unset NODE_OPTIONS
++node "$clt/ohpm/bin/pm-cli.js" install
++ohos-hap-clt hvigor "$clt" assembleHap --mode module -p product=default --no-daemon

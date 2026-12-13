@@ -1,0 +1,10 @@
+OHOS: Add the OpenHarmony HAP project file ohos/hvigorfile.ts
+--- /dev/null
++++ b/ohos/hvigorfile.ts
+@@ -0,0 +1,6 @@
++import { appTasks } from "@ohos/hvigor-ohos-plugin";
++
++export default {
++  system: appTasks,
++  plugins: [],
++};

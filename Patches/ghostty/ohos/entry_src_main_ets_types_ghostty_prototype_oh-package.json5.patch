@@ -1,0 +1,5 @@
+OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/oh-package.json5
+--- /dev/null
++++ b/ohos/entry/src/main/ets/types/ghostty_prototype/oh-package.json5
+@@ -0,0 +1 @@
++{"name":"libghostty_prototype.so","version":"0.1.0","types":"./Index.d.ts"}
