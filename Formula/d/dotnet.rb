@@ -4,12 +4,14 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 8
+  revision 9
   version_scheme 1
   compatibility_version 9
 
   stable do
     if OS.ohos?
+      # .NET 11 source-build releases do not include OpenHarmony support. Pin the
+      # official .NET 12 main commit until a source-build release includes it.
       url "https://github.com/dotnet/dotnet/archive/66faf8f6397977441cfc66db0bc8e2f541bb500a.tar.gz"
       sha256 "7ad657a27914c2a4d9cdf3da5ea637589046e0f5d87dd2a4f8c6fde94abcb118"
       version "12.0.100-alpha"
@@ -43,7 +45,8 @@ class Dotnet < Formula
       on_macos do
         # FIXME: Workaround for brew sandbox. See if upstream can add support to override /tmp
         patch do
-          file "Patches/dotnet/brew-sandbox-workaround.diff"
+          url "https://raw.githubusercontent.com/Homebrew/homebrew-core/47931290a8a63ac12024b1f46b48e2d239a825ff/Patches/dotnet/brew-sandbox-workaround.diff"
+          sha256 "ea043c6d2acbf68291ffdc8dd607a62f70abfe54515f5ee2f323656762f8cad6"
           type :unofficial
         end
       end
@@ -71,13 +74,15 @@ class Dotnet < Formula
       on_macos do
         # FIXME: Workaround for brew sandbox. See if upstream can add support to override /tmp
         patch do
-          file "Patches/dotnet/brew-sandbox-workaround.diff"
+          url "https://raw.githubusercontent.com/Homebrew/homebrew-core/47931290a8a63ac12024b1f46b48e2d239a825ff/Patches/dotnet/brew-sandbox-workaround.diff"
+          sha256 "ea043c6d2acbf68291ffdc8dd607a62f70abfe54515f5ee2f323656762f8cad6"
           type :unofficial
         end
 
         # FIXME: Skip installer build on macOS - prevents CreatePkg target errors
         patch do
-          file "Patches/dotnet/skipinstallerbuild.diff"
+          url "https://raw.githubusercontent.com/Homebrew/homebrew-core/47931290a8a63ac12024b1f46b48e2d239a825ff/Patches/dotnet/skipinstallerbuild.diff"
+          sha256 "f7a4f9af8aca1857fe8faa64e6b9436acf053788747e8fd3a2aa30154d0d3b6c"
           type :unofficial
           resolves "https://github.com/dotnet/runtime/issues/122832"
         end
@@ -167,8 +172,6 @@ class Dotnet < Formula
   if OS.ohos?
     depends_on "binutils" => :build
     depends_on "patchelf" => :build
-    depends_on "xz" => :build
-    depends_on "ohos-selfsign"
 
     # The pinned main commit's global.json pins the bootstrap SDK to
     # 12.0.100-alpha.1.26609.104. Use the official linux-musl-arm64 build: it is
@@ -233,11 +236,6 @@ class Dotnet < Formula
       sha256 "44cc57b656eed1666b70928434fa0507994c37dbf09b38dd5e3183e69626e340"
     end
 
-    # The OpenHarmony Bash crashes on nested command substitutions in script files.
-    resource "bootstrap-bash" do
-      url "https://deb.debian.org/debian/pool/main/b/bash/bash-static_5.2.37-2+b10_arm64.deb", using: :nounzip
-      sha256 "7353d15a7160940496204ca38b6c00495995c389b4c3946d9b1f83b1b0b7a06e"
-    end
   end
 
   on_linux do
@@ -285,7 +283,6 @@ class Dotnet < Formula
     end
 
     if OS.ohos?
-      prepare_ohos_bash
       prepare_ohos_bootstrap
       sdk = buildpath/"bootstrap-sdk"
       feed = buildpath/"bootstrap-feed"
@@ -300,7 +297,6 @@ class Dotnet < Formula
       args += %w[--os openharmony --arch arm64 --rid openharmony-arm64]
       args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", OHOS_SOURCE_REVISION]
       args += ["--with-sdk", sdk.to_s, "--with-packages", feed.to_s]
-      args << "-p:WarningsNotAsErrors=CS8602"
     end
 
     # FIXME: Workaround for brew sandbox. See if upstream can add support to override /tmp
@@ -439,9 +435,9 @@ class Dotnet < Formula
     script = <<~SH
       find "#{sdk}" -type f | while read -r file; do
         if "#{readelf}" -l "$file" 2>/dev/null | grep -q "Requesting program interpreter"; then
-          "#{patchelf}" --set-interpreter "#{loader}" --force-rpath --set-rpath "#{libdir}" "$file" || true
+          "#{patchelf}" --set-interpreter "#{loader}" --force-rpath --set-rpath "#{libdir}" "$file"
         elif "#{readelf}" -h "$file" 2>/dev/null | grep -q "DYN"; then
-          "#{patchelf}" --force-rpath --set-rpath "#{libdir}" "$file" || true
+          "#{patchelf}" --force-rpath --set-rpath "#{libdir}" "$file"
         fi
       done
     SH
@@ -459,16 +455,6 @@ class Dotnet < Formula
     system sdk/"dotnet", "--version"
   end
 
-  def prepare_ohos_bash
-    bootstrap_bin = buildpath/"bootstrap-bin"
-    resource("bootstrap-bash").stage do
-      system formula_opt_bin("binutils")/"ar", "x", Pathname.glob("*.deb").fetch(0)
-      system "tar", "-I", formula_opt_bin("xz")/"xz", "-xf", "data.tar.xz"
-      bootstrap_bin.install "usr/bin/bash-static" => "bash"
-    end
-    ENV.prepend_path "PATH", bootstrap_bin
-  end
-
   def prepare_ohos_il_tools
     # Source-build-assets needs ILAsm and ILDasm before the runtime build.
     # In .NET 12, ildasm is still built natively by build-runtime.sh while ilasm
@@ -481,7 +467,6 @@ class Dotnet < Formula
            "-cmakeargs", "-DCMAKE_FIND_ROOT_PATH=#{HOMEBREW_PREFIX}",
            "-cmakeargs", "-DCMAKE_EXECUTABLE_FORMAT=ELF",
            "-cmakeargs", "-DCLR_CMAKE_USE_SYSTEM_RAPIDJSON=true",
-           "-cmakeargs", "-DRAPIDJSON_INCLUDE_DIR=#{formula_opt_include("rapidjson")}",
            "-cmakeargs", "-DFEATURE_EVENTSOURCE_XPLAT=0",
            "-cmakeargs", "-DOHOS_STL=c++_static"
     native = Pathname.pwd/"src/runtime/artifacts/bin/coreclr/openharmony.arm64.Release/bootstrap-iltools"
@@ -498,7 +483,8 @@ class Dotnet < Formula
            "-p:UseAppHost=false",
            "-p:RuntimeIdentifier=",
            "-p:RestoreSources=#{buildpath}/bootstrap-feed",
-           "-p:TreatWarningsAsErrors=false",
+           # The pinned feed carries newer dependencies than the projects' minimum versions.
+           "-p:WarningsNotAsErrors=NU1603",
            "-o", ilasm_dir.to_s
     (native/"ilasm").write <<~SH
       #!/bin/sh
@@ -590,24 +576,20 @@ class Dotnet < Formula
 
       ohai "Staging OpenHarmony NativeAOT packs"
       packages = (buildpath/"dotnet/artifacts/packages/Release/Shipping/runtime").children
-      {
-        "runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler"     => true,
-        "Microsoft.NETCore.App.Runtime.NativeAOT.openharmony-arm64" => false,
-      }.each do |pack_id, sign_tools|
+      %w[
+        runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler
+        Microsoft.NETCore.App.Runtime.NativeAOT.openharmony-arm64
+      ].each do |pack_id|
         nupkg = find_ohos_nativeaot_package(packages, pack_id)
         pack_version = nupkg.basename.to_s.delete_prefix("#{pack_id}.").delete_suffix(".nupkg")
         dest = extracted/"packs"/pack_id/pack_version
         ohai "Creating #{dest}"
         dest.mkpath
         system "unzip", "-q", "-o", nupkg.to_s, "-d", dest.to_s
-        next unless sign_tools
+        next unless pack_id.start_with?("runtime.")
 
         (dest/"tools").children.each do |tool|
-          next unless tool.file?
-          next unless BinaryPathname.wrap(tool).elf?
-
-          tool.chmod(0755)
-          system formula_opt_bin("ohos-selfsign")/"selfsign", "--force", tool.to_s
+          tool.chmod(0755) if tool.file? && BinaryPathname.wrap(tool).elf?
         end
       end
       library_packs = extracted/"library-packs"
@@ -718,7 +700,7 @@ class Dotnet < Formula
     doc.install libexec.glob("*.txt")
     dotnet_env = { DOTNET_ROOT: libexec }
     if OS.ohos?
-      dotnet_env[:PATH] = "#{libexec}/aot-bin:#{formula_opt_bin("ohos-selfsign")}:$PATH"
+      dotnet_env[:PATH] = "#{libexec}/aot-bin:$PATH"
       dotnet_env[:LD_LIBRARY_PATH] = "#{formula_opt_prefix("icu4c@79")}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       dotnet_env[:DOTNET_CLI_USE_MSBUILD_SERVER] = "0"
     end
