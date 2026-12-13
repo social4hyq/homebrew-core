@@ -1,8 +1,21 @@
 diff --git a/src/input/ime.rs b/src/input/ime.rs
-index fe4a63c..8d4a9f6 100644
 --- a/src/input/ime.rs
 +++ b/src/input/ime.rs
-@@ -55,16 +55,17 @@ impl InputCallback {
+@@ -46,7 +46,12 @@
+     fn ime(&self, event: ImeEvent) {
+         #[cfg(feature = "keyboard")]
+         if !matches!(event, ImeEvent::ImeStatusEvent(_)) {
+-            if let Err(error) = self.queue.ime_edit(&self.owner) {
++            let result = if matches!(event, ImeEvent::EnterEvent(_)) {
++                self.queue.ime_enter(&self.owner)
++            } else {
++                self.queue.ime_edit(&self.owner)
++            };
++            if let Err(error) = result {
+                 crate::warn!("{error}");
+                 return;
+             }
+@@ -55,9 +60,10 @@
      }
 
      #[cfg(feature = "keyboard")]
@@ -14,6 +27,7 @@ index fe4a63c..8d4a9f6 100644
              InputEvent::ArkUi(crate::ArkUiInputEvent::Key(event)),
          ));
      }
+@@ -64,7 +70,7 @@
 
      #[cfg(feature = "keyboard")]
 -    pub(crate) fn after_ime(&self) {
