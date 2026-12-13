@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 7
+  revision 8
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -350,6 +350,8 @@ class HerdrAppDesktop < Formula
     queue_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                    "Patches/herdr-app-desktop/openharmony-ability/src_input_queue.rs.patch").read
     assert_match "fn late_edit_does_not_consume_enter_press()", queue_patch
+    # An unanswered Enter must still reach the app, without a duplicate EnterEvent.
+    assert_match "fn unanswered_enter_down_is_delivered_without_a_duplicate_ime_enter()", queue_patch
     ime_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                  "Patches/herdr-app-desktop/openharmony-ability/src_input_ime.rs.patch").read
     assert_match "self.queue.ime_enter(&self.owner)", ime_patch

@@ -1,7 +1,19 @@
 diff --git a/src/input/queue.rs b/src/input/queue.rs
 --- a/src/input/queue.rs
 +++ b/src/input/queue.rs
-@@ -41,10 +41,27 @@
+@@ -1,8 +1,10 @@
+ #[cfg(any(feature = "keyboard", test))]
+ use std::sync::{
+-    atomic::{AtomicU8, Ordering},
+     Weak,
++    atomic::{AtomicU8, Ordering},
+ };
++#[cfg(any(feature = "keyboard", test))]
++use std::time::{Duration, Instant};
+ use std::{
+     collections::{HashMap, VecDeque},
+     sync::{Arc, Mutex},
+@@ -41,10 +43,29 @@
  struct State<T> {
      owners: HashMap<String, Arc<()>>,
      events: VecDeque<Entry<T>>,
@@ -12,6 +24,8 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      #[cfg(any(feature = "keyboard", test))]
 -    current_keys: HashMap<String, Weak<AtomicU8>>,
 +    current_keys: HashMap<String, (KeyId, Weak<AtomicU8>)>,
++    #[cfg(any(feature = "keyboard", test))]
++    fallback_enters: HashMap<String, Instant>,
  }
 
 +/// A physical key transition: raw key code and whether it is a press.
@@ -30,7 +44,34 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
  pub(crate) struct InputQueue<T> {
      state: Mutex<State<T>>,
  }
-@@ -96,7 +113,7 @@
+@@ -57,6 +78,8 @@
+                 events: VecDeque::new(),
+                 #[cfg(any(feature = "keyboard", test))]
+                 current_keys: HashMap::new(),
++                #[cfg(any(feature = "keyboard", test))]
++                fallback_enters: HashMap::new(),
+             }),
+         }
+     }
+@@ -72,6 +95,8 @@
+         state.owners.insert(name.to_owned(), lifetime.clone());
+         #[cfg(any(feature = "keyboard", test))]
+         state.current_keys.remove(name);
++        #[cfg(any(feature = "keyboard", test))]
++        state.fallback_enters.remove(name);
+         state
+             .events
+             .retain(|entry| !matches!(entry, Entry::Input { owner, .. } if owner.name == name));
+@@ -89,6 +114,8 @@
+         state.owners.remove(name);
+         #[cfg(any(feature = "keyboard", test))]
+         state.current_keys.remove(name);
++        #[cfg(any(feature = "keyboard", test))]
++        state.fallback_enters.remove(name);
+         state
+             .events
+             .retain(|entry| !matches!(entry, Entry::Input { owner, .. } if owner.name == name));
+@@ -96,7 +123,7 @@
      }
 
      pub(crate) fn push(&self, owner: &InputOwner, value: T) -> Result<bool, &'static str> {
@@ -39,7 +80,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      }
 
      #[cfg(any(feature = "keyboard", test))]
-@@ -103,5 +120,15 @@
+@@ -103,5 +130,15 @@
 -    pub(crate) fn push_key(&self, owner: &InputOwner, value: T) -> Result<bool, &'static str> {
 -        self.push_with_kind(owner, value, InputKind::Key(Arc::new(AtomicU8::new(0))))
 +    pub(crate) fn push_key(
@@ -57,7 +98,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      }
 
      fn push_with_kind(
-@@ -109,6 +136,7 @@
+@@ -109,6 +146,7 @@
          owner: &InputOwner,
          value: T,
          kind: InputKind,
@@ -65,22 +106,40 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      ) -> Result<bool, &'static str> {
          let mut state = self
              .state
-@@ -122,11 +150,11 @@
+@@ -122,13 +160,27 @@
              return Ok(false);
          }
          #[cfg(any(feature = "keyboard", test))]
 -        if let InputKind::Key(disposition) = &kind {
+-            if let Some(previous) = state
 +        if let (InputKind::Key(disposition), Some(id)) = (&kind, id) {
-             if let Some(previous) = state
++            if let Some((previous_id, previous)) = state
                  .current_keys
 -                .insert(owner.name.clone(), Arc::downgrade(disposition))
 -                .and_then(|previous| previous.upgrade())
 +                .insert(owner.name.clone(), (id, Arc::downgrade(disposition)))
-+                .and_then(|(_, previous)| previous.upgrade())
++                .and_then(|(previous_id, previous)| {
++                    previous.upgrade().map(|previous| (previous_id, previous))
++                })
              {
-                 let _ = previous.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
+-                let _ = previous.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
++                // Some IMEs consume Enter down without any callback. Do not lose
++                // the raw press when the next transition retires it unanswered.
++                let fallback = previous_id.1 && is_enter(previous_id.0);
++                let resolved = if fallback { 1 } else { 2 };
++                if previous
++                    .compare_exchange(0, resolved, Ordering::AcqRel, Ordering::Acquire)
++                    .is_ok()
++                    && fallback
++                {
++                    state
++                        .fallback_enters
++                        .insert(owner.name.clone(), Instant::now());
++                }
              }
-@@ -139,18 +167,31 @@
+         }
+         state.events.push_back(Entry::Input {
+@@ -139,18 +191,22 @@
          Ok(true)
      }
 
@@ -99,11 +158,52 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +        self.resolve_key(owner, 2, |(code, down)| down && !is_enter(code))
      }
 
-+    /// The IME confirmed Enter: consume only the matching physical key.
++    /// The IME confirmed Enter. Returns false when this is a late duplicate of
++    /// a raw Enter that was already released for lack of an IME callback.
      #[cfg(any(feature = "keyboard", test))]
 -    fn resolve_key(&self, owner: &InputOwner, resolved: u8) -> Result<(), &'static str> {
-+    pub(crate) fn ime_enter(&self, owner: &InputOwner) -> Result<(), &'static str> {
-+        self.resolve_key(owner, 2, |(code, down)| down && is_enter(code))
++    pub(crate) fn ime_enter(&self, owner: &InputOwner) -> Result<bool, &'static str> {
+         let mut state = self
+             .state
+             .lock()
+@@ -157,7 +213,5 @@
+             .map_err(|_| "Native input queue poisoned")?;
+-        // Pre/post callbacks belong to the current platform dispatch, not a timestamp.
+-        // Repeated physical transitions with identical timestamps remain distinct entries.
+-        if state
++        if !state
+             .owners
+             .get(&owner.name)
+             .is_some_and(|active| Arc::ptr_eq(active, &owner.lifetime))
+@@ -164,4 +218,11 @@
+         {
++            return Ok(false);
++        }
++        let physical_enter = state
++            .current_keys
++            .get(&owner.name)
++            .is_some_and(|((code, down), _)| *down && is_enter(*code));
++        if physical_enter {
+             if let Some(disposition) = state
+                 .current_keys
+                 .remove(&owner.name)
+@@ -168,9 +229,59 @@
+-                .and_then(|current| current.upgrade())
++                .and_then(|(_, current)| current.upgrade())
+             {
+-                let _ =
+-                    disposition.compare_exchange(0, resolved, Ordering::AcqRel, Ordering::Acquire);
++                let _ = disposition.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
+             }
++            state.fallback_enters.remove(&owner.name);
++            return Ok(true);
+         }
++        if let Some(fallback) = state.fallback_enters.get(&owner.name).copied() {
++            let duplicate = fallback.elapsed() <= Duration::from_millis(250);
++            state.fallback_enters.remove(&owner.name);
++            return Ok(!duplicate);
++        }
++        Ok(true)
 +    }
 +
 +    #[cfg(any(feature = "keyboard", test))]
@@ -113,49 +213,44 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +        resolved: u8,
 +        matches: impl Fn(KeyId) -> bool,
 +    ) -> Result<(), &'static str> {
-         let mut state = self
-             .state
-             .lock()
-@@ -157,7 +198,5 @@
-             .map_err(|_| "Native input queue poisoned")?;
--        // Pre/post callbacks belong to the current platform dispatch, not a timestamp.
--        // Repeated physical transitions with identical timestamps remain distinct entries.
--        if state
++        let mut state = self
++            .state
++            .lock()
++            .map_err(|_| "Native input queue poisoned")?;
 +        if !state
-             .owners
-             .get(&owner.name)
-             .is_some_and(|active| Arc::ptr_eq(active, &owner.lifetime))
-@@ -164,13 +203,21 @@
-         {
--            if let Some(disposition) = state
--                .current_keys
--                .remove(&owner.name)
--                .and_then(|current| current.upgrade())
--            {
--                let _ =
--                    disposition.compare_exchange(0, resolved, Ordering::AcqRel, Ordering::Acquire);
--            }
-+            return Ok(());
-         }
-+        // A late answer for an earlier key must not claim the current one.
-+        if !state
-+            .current_keys
++            .owners
 +            .get(&owner.name)
-+            .is_some_and(|(id, _)| matches(*id))
++            .is_some_and(|active| Arc::ptr_eq(active, &owner.lifetime))
 +        {
 +            return Ok(());
 +        }
-+        if let Some(disposition) = state
++        // A late answer for an earlier key must not claim the current one.
++        let current = state.current_keys.get(&owner.name).map(|(id, _)| *id);
++        let matched = current.is_some_and(|id| matches(id));
++        if !matched {
++            return Ok(());
++        }
++        if let Some((id, disposition)) = state
 +            .current_keys
 +            .remove(&owner.name)
-+            .and_then(|(_, current)| current.upgrade())
++            .and_then(|(id, current)| current.upgrade().map(|current| (id, current)))
 +        {
-+            let _ = disposition.compare_exchange(0, resolved, Ordering::AcqRel, Ordering::Acquire);
++            if disposition
++                .compare_exchange(0, resolved, Ordering::AcqRel, Ordering::Acquire)
++                .is_ok()
++                && resolved == 1
++                && id.1
++                && is_enter(id.0)
++            {
++                state
++                    .fallback_enters
++                    .insert(owner.name.clone(), Instant::now());
++            }
 +        }
          Ok(())
      }
 
-@@ -228,6 +275,8 @@
+@@ -228,6 +339,8 @@
  mod tests {
      use super::*;
 
@@ -164,7 +259,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      fn input<T>(delivery: Option<Delivery<T>>) -> (String, T, Option<bool>) {
          match delivery.expect("queued delivery") {
              Delivery::Input {
-@@ -263,10 +312,10 @@
+@@ -263,10 +376,10 @@
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
          for _ in 0..3 {
@@ -178,8 +273,14 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          queue.ime_edit(&owner).unwrap();
          queue.push(&owner, (42, "composition")).unwrap();
          for _ in 0..3 {
-@@ -282,7 +331,7 @@
-     ) -> Result<(), &'static str> {
+@@ -278,11 +391,11 @@
+     }
+
+     #[test]
+-    fn foreground_wake_does_not_consume_a_key_before_its_post_ime_callback(
+-    ) -> Result<(), &'static str> {
++    fn foreground_wake_does_not_consume_a_key_before_its_post_ime_callback()
++    -> Result<(), &'static str> {
          let queue = InputQueue::default();
          let owner = queue.activate("main")?;
 -        queue.push_key(&owner, "ctrl-w")?;
@@ -187,13 +288,13 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          queue.wake()?;
          assert!(matches!(queue.pop()?, Some(Delivery::Wake)));
          assert!(queue.pop()?.is_none());
-@@ -289,4 +338,4 @@
+@@ -289,4 +402,4 @@
 -        queue.after_ime(&owner)?;
 +        queue.after_ime(&owner, K)?;
          assert_eq!(input(queue.pop()?), ("main".into(), "ctrl-w", Some(false)));
          assert!(queue.pop()?.is_none());
          Ok(())
-@@ -296,7 +345,7 @@
+@@ -296,7 +409,7 @@
      fn ime_edit_resolves_a_key_after_an_early_foreground_drain() -> Result<(), &'static str> {
          let queue = InputQueue::default();
          let owner = queue.activate("main")?;
@@ -202,7 +303,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert!(queue.pop()?.is_none());
          queue.ime_edit(&owner)?;
          queue.push(&owner, "committed text")?;
-@@ -311,12 +360,12 @@
+@@ -311,12 +424,12 @@
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
          assert!(!queue.has_pending());
@@ -218,7 +319,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(input(queue.pop().unwrap()).2, Some(false));
          assert!(!queue.has_pending());
      }
-@@ -326,9 +375,9 @@
+@@ -326,9 +439,9 @@
          let queue = InputQueue::default();
          let main = queue.activate("main").unwrap();
          let child = queue.activate("child").unwrap();
@@ -231,7 +332,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(input(queue.pop().unwrap()).2, Some(false));
          assert!(queue.pop().unwrap().is_none());
          queue.ime_edit(&child).unwrap();
-@@ -339,13 +388,13 @@
+@@ -339,13 +452,13 @@
      fn duplicate_post_callback_cannot_reclassify_an_older_consumed_key() {
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
@@ -250,7 +351,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert!(queue.pop().unwrap().is_none());
      }
 
-@@ -353,12 +402,12 @@
+@@ -353,12 +466,12 @@
      fn retired_key_callbacks_cannot_change_replacement_disposition() {
          let queue = InputQueue::default();
          let old = queue.activate("main").unwrap();
@@ -267,7 +368,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(
              input(queue.pop().unwrap()),
              ("main".into(), "replacement", Some(false))
-@@ -405,4 +454,76 @@
+@@ -405,4 +518,90 @@
          assert_eq!(input(queue.pop().unwrap()).1, "replacement edit");
          assert!(queue.pop().unwrap().is_none());
      }
@@ -339,8 +440,22 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +        let owner = queue.activate("main").unwrap();
 +        for code in [2016, 2054, 2119] {
 +            queue.push_key(&owner, (code, true), "enter down").unwrap();
-+            queue.ime_enter(&owner).unwrap();
++            assert!(queue.ime_enter(&owner).unwrap());
 +            assert_eq!(input(queue.pop().unwrap()).2, Some(true));
 +        }
++    }
++
++    #[test]
++    fn unanswered_enter_down_is_delivered_without_a_duplicate_ime_enter() {
++        let queue = InputQueue::default();
++        let owner = queue.activate("main").unwrap();
++        let (enter_down, enter_up) = ((2054, true), (2054, false));
++        queue.push_key(&owner, enter_down, "enter down").unwrap();
++        queue.push_key(&owner, enter_up, "enter up").unwrap();
++        queue.after_ime(&owner, enter_up).unwrap();
++        assert!(!queue.ime_enter(&owner).unwrap());
++        assert!(queue.ime_enter(&owner).unwrap());
++        assert_eq!(input(queue.pop().unwrap()).2, Some(false));
++        assert_eq!(input(queue.pop().unwrap()).2, Some(false));
 +    }
  }
