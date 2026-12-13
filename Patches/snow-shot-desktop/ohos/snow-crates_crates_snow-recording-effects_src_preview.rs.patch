@@ -1,25 +1,10 @@
-OHOS: skip creating the platform text renderer for keyboard-overlay preview
-when `show_keyboard` is false, since OHOS has no such renderer; otherwise a
-normal mouse-only preview fails just because keyboard effects were not
-requested. Includes a regression test for the skip.
+OHOS: adapt snow-crates/crates/snow-recording-effects/src/preview.rs to support the OHOS Rust runtime and capture backend.
 
-diff --git a/snow-crates/crates/snow-recording-effects/src/preview.rs b/snow-crates/crates/snow-recording-effects/src/preview.rs
-index 4c02605..69285ee 100644
 --- a/snow-crates/crates/snow-recording-effects/src/preview.rs
 +++ b/snow-crates/crates/snow-recording-effects/src/preview.rs
-@@ -391,6 +391,7 @@ fn initialize(config: &PreviewConfig) -> Result<(Input, EffectsPreview), String>
-     let rasterizer = config
-         .keyboard
-         .as_ref()
+@@ -458,0 +459 @@
 +        .filter(|_| config.show_keyboard)
-         .map(crate::keyboard_rasterizer::create)
-         .transpose()?;
-     let keyboard = config
-@@ -822,6 +823,27 @@ mod tests {
-         }
-     }
- 
-+    #[test]
+@@ -882,0 +884,21 @@
 +    fn disabled_keyboard_preview_does_not_require_platform_rasterizer() {
 +        let mut cfg = config();
 +        cfg.show_keyboard = false;
@@ -40,6 +25,4 @@ index 4c02605..69285ee 100644
 +        assert!(input.keyboard.is_none());
 +    }
 +
-     #[test]
-     fn scrolling_preview_matches_replay_and_unchanged_bursts_do_not_publish() {
-         use crate::recorded::RecordedEffects;
++    #[test]

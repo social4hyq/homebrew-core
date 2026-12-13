@@ -1,28 +1,36 @@
-OHOS: the OHOS hotkey parser rejects bindings with no modifier key, so the
-upstream bare F1/F3 shortcut defaults never register; change those two
-defaults to Ctrl+Alt+F1/F3 while keeping the Ctrl+F1/F3 fallback bindings and
-every other platform's defaults untouched. This only changes OHOS's
-first-run default, not a user's saved configuration.
+OHOS: adapt snow_shot/src/storage/configurationschema.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
 
-diff --git a/snow_shot/src/storage/configurationschema.cpp b/snow_shot/src/storage/configurationschema.cpp
-index 648d937..bb36901 100644
 --- a/snow_shot/src/storage/configurationschema.cpp
 +++ b/snow_shot/src/storage/configurationschema.cpp
-@@ -520,9 +520,17 @@
-                                                   SchemaAllowedProvider::OcrPunctuation};
- constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
- constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
+@@ -532,0 +533,3 @@
 +#ifdef Q_OS_HARMONY
 +constexpr SchemaString kSchemaStrings20[] = {u"Ctrl+Alt+F1"};
 +#else
- constexpr SchemaString kSchemaStrings20[] = {u"F1"};
+@@ -533,0 +537 @@
 +#endif
- constexpr SchemaString kSchemaStrings21[] = {u"Ctrl+F1"};
+@@ -534,0 +539,3 @@
 +#ifdef Q_OS_HARMONY
 +constexpr SchemaString kSchemaStrings22[] = {u"Ctrl+Alt+F3"};
 +#else
- constexpr SchemaString kSchemaStrings22[] = {u"F3"};
+@@ -535,0 +543 @@
 +#endif
- constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
- constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
- constexpr SchemaString kDefaultShutterSoundTargets[] = {u"direct_capture"};
+@@ -2071,0 +2080,15 @@
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++    const auto replaceOhosDefault = [&result](const QString& key, const QJsonArray& value) {
++        const auto found = std::find_if(result.begin(), result.end(),
++                                        [&key](const auto& entry) { return entry.key == key; });
++        if (found != result.end()) {
++            found->defaultValue = shortcutDefaults(key, value);
++        }
++    };
++    // Keep recording defaults parallel to the OHOS screenshot pair
++    // (Ctrl+Alt+F1 / Ctrl+F1), so the first-run experience is keyboard-first.
++    replaceOhosDefault(QStringLiteral("global_shortcuts/screen_record"),
++                       QJsonArray{QStringLiteral("Ctrl+Alt+F2")});
++    replaceOhosDefault(QStringLiteral("global_shortcuts/screen_record_copy"),
++                       QJsonArray{QStringLiteral("Ctrl+F2")});
++#endif
+@@ -2179 +2202,2 @@
+-        std::ranges::any_of(bindings, PinToScreenShortcutSettings::isReservedShortcut))
++        std::any_of(bindings.cbegin(), bindings.cend(),
++                    PinToScreenShortcutSettings::isReservedShortcut))

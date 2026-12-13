@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 8
+  revision 10
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7319ccc2675f82a4c2c47e5e4e611af1db1f659ecd4ca37f6611fb04a469debd"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "00cb0f613abac715dc9fd31ccadbfa3ff9ee7dbcf816e84edf466743ea63e90d"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -92,8 +92,10 @@ class SnowShotDesktop < Formula
     url "https://github.com/mg-chao/simd-paddle-ocr-rs/archive/3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3.tar.gz"
     sha256 "0583ad90bc691d5a608cb81bae5d844ba171bf2bf67c6c3b1334176b604df7bc"
 
-    patch do
-      file "Patches/snow-shot-desktop/ocr/src_runtime.rs.patch"
+    if OS.ohos?
+      patch do
+        file "Patches/snow-shot-desktop/snow-shot-ocr-rs/src_runtime.rs.patch"
+      end
     end
   end
 
@@ -135,10 +137,14 @@ class SnowShotDesktop < Formula
     sha256 "762e7b50e05b21017776add0811b8bca184276332a7716ad631fea6d3421e269"
   end
 
-  patch_root = Pathname(__dir__).parent.parent
-  Dir[(patch_root/"Patches/snow-shot-desktop/ohos/*.patch").to_s].each do |path|
-    patch do
-      file Pathname(path).relative_path_from(patch_root).to_s
+  if OS.ohos?
+    patch_root = Pathname(__dir__).parent.parent
+    # Each patch owns one file and is based on the release source, so applying
+    # the directory does not depend on filename order.
+    Dir[(patch_root/"Patches/snow-shot-desktop/ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
     end
   end
 

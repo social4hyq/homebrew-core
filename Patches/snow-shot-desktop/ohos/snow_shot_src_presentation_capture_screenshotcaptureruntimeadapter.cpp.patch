@@ -1,0 +1,13 @@
+OHOS: adapt snow_shot/src/presentation/capture/screenshotcaptureruntimeadapter.cpp to support OHOS screenshot capture and overlays.
+
+--- a/snow_shot/src/presentation/capture/screenshotcaptureruntimeadapter.cpp
++++ b/snow_shot/src/presentation/capture/screenshotcaptureruntimeadapter.cpp
+@@ -165,6 +165,9 @@
+ }
+ 
+ void ScreenshotCaptureRuntimeAdapter::applyDisplayModels(ScreenshotDisplaySession& displaySession) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    m_context.selectorCoordinator.attachCapturedImages(displaySession);
++#endif
+     m_context.overlayCoordinator.applyDisplayModels(displaySession);
+ }

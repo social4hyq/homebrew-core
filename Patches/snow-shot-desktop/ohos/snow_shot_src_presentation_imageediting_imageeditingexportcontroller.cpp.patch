@@ -1,54 +1,26 @@
-OHOS: the editor has a dedicated recognition-result export entry point that
-cannot reuse plain screenshot-save, because an authorized document URI must
-be staged before the UIAbility copies it, and an HTML/Markdown export with a
-companion .txt file needs a second authorization or the companion is
-silently lost. Keeps its own cancellation id, QPointer and generation guards
-against a stale callback writing into a newer request; the nested-callback
-shape is this two-stage transaction's actual implementation, not incidental
-complexity to simplify away.
+OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp to support OHOS image export.
 
-diff --git a/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp b/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
-index 38e33292d1..1814d0d474 100644
 --- a/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
 +++ b/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
-@@ -6,12 +6,22 @@
- #include "snow_shot/presentation/screenshotmanualsave.h"
- #include "snow_shot/presentation/screenshotprintservice.h"
- #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
+@@ -8,0 +9,3 @@
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
- #include <QApplication>
- #include <QAbstractButton>
- #include <QClipboard>
+@@ -11,0 +15,2 @@
 +#include <QDir>
 +#include <QFile>
- #include <QFileDialog>
- #include <QFileInfo>
- #include <QMessageBox>
+@@ -14,0 +20,5 @@
 +#ifdef Q_OS_HARMONY
 +#include <QStandardPaths>
 +#include <QUrl>
 +#include <QUuid>
 +#endif
- #include <utility>
- 
- namespace snow_shot::presentation {
-@@ -32,6 +42,10 @@ struct Request final : QObject {
-     QPointer<QWidget> owner;
-     std::unique_ptr<ScreenshotPrintInteractionGuard> interaction;
-     bool destinationChosen = false;
+@@ -34,0 +45,4 @@
 +#ifdef Q_OS_HARMONY
 +    quint64 userFilePickerRequestId = 0;
 +    quint64 userFileExportRequestId = 0;
 +#endif
- };
- #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
-     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-@@ -52,6 +66,24 @@ Destination destination(Operation operation) {
-                                                       timestamp)};
- }
- #endif
+@@ -54,0 +69,18 @@
 +
 +#ifdef Q_OS_HARMONY
 +QString stagedUserFilePath(const QString& extension) {
@@ -67,24 +39,12 @@ index 38e33292d1..1814d0d474 100644
 +            .arg(QUuid::createUuid().toString(QUuid::Id128), extension));
 +}
 +#endif
- } // namespace
- 
- struct ImageEditingExportController::Impl {
-@@ -83,6 +115,10 @@ struct ImageEditingExportController::Impl {
-         return request;
-     }
- 
+@@ -85,0 +118,4 @@
 +    Impl(ImageEditingExportController& controller, ScreenshotPrintService* printService,
 +         ScreenshotAirDropService* airDropService, Pin action)
 +        : q(controller), printing(printService), airDrop(airDropService), pin(std::move(action)) {}
 +
-     void finish(QPointer<Request> request, bool success, QString error = {}) {
-         if (!current(request))
-             return;
-@@ -150,10 +186,33 @@ struct ImageEditingExportController::Impl {
-             startFailed(request);
-     }
-     void submit(QPointer<Request> request, ScreenshotExportCoordinator::Work work,
+@@ -152 +188,6 @@
 -                Operation operation, QString path) {
 +                Operation operation, QString path
 +#ifdef Q_OS_HARMONY
@@ -92,8 +52,7 @@ index 38e33292d1..1814d0d474 100644
 +                QString userFileUri = {}, QStringList stagingPaths = {}
 +#endif
 +    ) {
-         request->job = ScreenshotExportCoordinator::shared().submit(
-             request, ScreenshotExportCoordinator::Priority::Foreground, std::move(work),
+@@ -155 +196,19 @@
 -            [this, request, operation, path = std::move(path)](auto result) {
 +            [this, request, operation, path = std::move(path)
 +#ifdef Q_OS_HARMONY
@@ -114,13 +73,7 @@ index 38e33292d1..1814d0d474 100644
 +                    return;
 +                }
 +#endif
-                 if (!request || active != request)
-                     return;
-                 if (result.succeeded() && operation == Operation::Save)
-@@ -166,6 +225,134 @@ struct ImageEditingExportController::Impl {
-                    QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
-                                                "Export could not be started"));
-     }
+@@ -167,0 +227,128 @@
 +#ifdef Q_OS_HARMONY
 +    void publishUserFileResult(QPointer<Request> request, QString primaryUri,
 +                               QStringList stagingPaths) {
@@ -249,21 +202,10 @@ index 38e33292d1..1814d0d474 100644
 +                                                   "The user-file export queue is unavailable"));
 +    }
 +#endif
-     void confirmOverwrite(QPointer<Request> request, const QStringList& paths,
-                           std::function<void()> write) {
-         QStringList existing;
-@@ -213,17 +400,37 @@ struct ImageEditingExportController::Impl {
- #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
-     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-     void saveRecognition(QPointer<Request> request, Operation operation,
+@@ -215 +402 @@
 -                         ScreenshotRecognitionFileSnapshot snapshot, QWidget* owner) {
 +                         ScreenshotRecognitionFileSnapshot snapshot, [[maybe_unused]] QWidget* owner) {
-         const auto output = destination(operation);
-         const auto kind = snapshot.kind;
-         const auto write = [this, request, operation, output,
-                             snapshot = std::move(snapshot)](QString path) {
-             if (!request || active != request)
-                 return;
+@@ -221,0 +409,16 @@
 +#ifdef Q_OS_HARMONY
 +            QString userFileUri;
 +            if (operation == Operation::Save && platform::ohos::isDocumentViewPickerUri(path)) {
@@ -280,22 +222,14 @@ index 38e33292d1..1814d0d474 100644
 +                }
 +            }
 +#endif
-             if (operation == Operation::Save)
-                 path = ScreenshotRecognitionFileExport::normalizedPath(path, snapshot.kind);
-             const auto paths = ScreenshotRecognitionFileExport::outputPaths(path, snapshot);
+@@ -225 +428,5 @@
 -            auto submitSnapshot = [this, request, snapshot, output, path, operation] {
 +            auto submitSnapshot = [this, request, snapshot, output, path, operation
 +#ifdef Q_OS_HARMONY
 +                                   , userFileUri, paths
 +#endif
 +            ] {
-                 if (!request || active != request)
-                     return;
-                 submit(
-@@ -249,9 +456,18 @@ struct ImageEditingExportController::Impl {
-                                              : ScreenshotExportFailureStage::File,
-                                          result.error);
-                     },
+@@ -251 +458,6 @@
 -                    operation, path);
 +                    operation, path
 +#ifdef Q_OS_HARMONY
@@ -303,20 +237,14 @@ index 38e33292d1..1814d0d474 100644
 +                    userFileUri, userFileUri.isEmpty() ? QStringList{} : paths
 +#endif
 +                );
-             };
+@@ -253 +465,5 @@
 -            if (operation == Operation::Save)
 +            if (operation == Operation::Save
 +#ifdef Q_OS_HARMONY
 +                && userFileUri.isEmpty()
 +#endif
 +            )
-                 confirmOverwrite(request, paths, std::move(submitSnapshot));
-             else
-                 submitSnapshot();
-@@ -260,6 +476,43 @@ struct ImageEditingExportController::Impl {
-             write({});
-             return;
-         }
+@@ -261,0 +478,37 @@
 +#ifdef Q_OS_HARMONY
 +        const auto extension = ScreenshotRecognitionFileExport::extension(kind);
 +        const auto suffix = QStringLiteral(".%1").arg(extension);
@@ -354,21 +282,9 @@ index 38e33292d1..1814d0d474 100644
 +                                               "The document picker could not be opened"));
 +        return;
 +#else
-         auto* dialog = new QFileDialog(
-             owner, QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
-                                                "Save as file"));
-@@ -299,6 +552,7 @@ struct ImageEditingExportController::Impl {
-                 finish(request, false);
-         });
-         dialog->show();
+@@ -300,0 +554 @@
 +#endif
-     }
- #endif
-     void image(QPointer<Request> request, Operation operation, ScreenshotExportSource source,
-@@ -529,6 +783,18 @@ void ImageEditingExportController::Impl::cancelRequest(QPointer<Request>& pendin
-     [[maybe_unused]] const auto completion = std::move(request->completion);
-     request->job.cancel();
-     request->save.cancel();
+@@ -535,0 +790,12 @@
 +#ifdef Q_OS_HARMONY
 +    if (request->userFilePickerRequestId != 0) {
 +        static_cast<void>(platform::ohos::sharedUserFileSavePickerQueue().cancel(
@@ -381,6 +297,3 @@ index 38e33292d1..1814d0d474 100644
 +        request->userFileExportRequestId = 0;
 +    }
 +#endif
-     if (!request)
-         return;
-     request->clipboard.cancel();

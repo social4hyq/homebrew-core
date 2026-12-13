@@ -1,19 +1,12 @@
-OHOS: `GetAllMainWindowInfo` from `oh_window.h` only needs the ordinary
-`CUSTOM_SCREEN_CAPTURE` permission, not the more restricted permission an
-earlier focus-window experiment assumed — do not conflate the two. Keep
-matching rects to window ids by stacking order, the live-window snapshot
-path, tri-state monitoring, geometry/pixel validation, and RAII cleanup; drop
-a helper that only returned a `QRect==` comparison, candidate-count logging,
-and a warning for the normal no-target case.
+OHOS: add snow_shot/src/platform/ohos/livewindownative.cpp to support the OHOS clipboard and pinned windows.
 
-diff --git a/snow_shot/src/platform/ohos/livewindownative.cpp b/snow_shot/src/platform/ohos/livewindownative.cpp
-new file mode 100644
-index 0000000..65c14aa
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/livewindownative.cpp
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,523 @@
 +#include "../../presentation/pinned/livewindownative_p.h"
 +#include "livewindowselection_p.h"
++#include "windowregistry_p.h"
++#include <window_manager/oh_display_manager.h>
 +
 +#include <QDebug>
 +#include <window_manager/oh_window.h>
@@ -22,6 +15,7 @@ index 0000000..65c14aa
 +#include <algorithm>
 +#include <atomic>
 +#include <chrono>
++#include <condition_variable>
 +#include <limits>
 +#include <memory>
 +#include <thread>
@@ -227,16 +221,93 @@ index 0000000..65c14aa
 +    const auto minimumStride = static_cast<uint64_t>(width) * static_cast<uint64_t>(bytesPerPixel);
 +    if (qtFormat == QImage::Format_Invalid || stride < minimumStride)
 +        return {};
-+    const size_t byteCount = static_cast<size_t>(stride) * height;
-+    std::vector<uint8_t> bytes(byteCount);
-+    size_t capacity = byteCount;
-+    if (OH_PixelmapNative_ReadPixels(pixelmap, bytes.data(), &capacity) != IMAGE_SUCCESS ||
-+        capacity < byteCount)
++    uint32_t allocationSize = 0;
++    if (OH_PixelmapNative_GetAllocationByteCount(pixelmap, &allocationSize) != IMAGE_SUCCESS ||
++        static_cast<uint64_t>(stride) * (height - 1) + minimumStride > allocationSize)
 +        return {};
-+    return QImage(bytes.data(), static_cast<int>(width), static_cast<int>(height),
-+                  static_cast<int>(stride), qtFormat)
-+        .copy();
++    void* pixels = nullptr;
++    if (OH_PixelmapNative_AccessPixels(pixelmap, &pixels) != IMAGE_SUCCESS)
++        return {};
++    const auto image = QImage(static_cast<const uchar*>(pixels), static_cast<int>(width),
++                              static_cast<int>(height), stride, qtFormat).copy();
++    static_cast<void>(OH_PixelmapNative_UnaccessPixels(pixelmap));
++    return image;
 +}
++
++// The system callback has no caller context. Allow one outstanding request, including after
++// timeout, so a late callback can never supply pixels to another window's request.
++struct MainSnapshotRequest {
++    std::mutex mutex;
++    std::condition_variable ready;
++    bool pending = false;
++    bool receiving = false;
++    QImage image;
++};
++
++MainSnapshotRequest& mainSnapshotRequest() {
++    static auto* request = new MainSnapshotRequest;
++    return *request;
++}
++
++QImage captureMainWindow(int32_t windowId) {
++    auto& request = mainSnapshotRequest();
++    {
++        const std::lock_guard lock(request.mutex);
++        if (request.pending || request.receiving)
++            return {};
++        request.pending = true;
++        request.receiving = true;
++        request.image = {};
++    }
++    const auto result = OH_WindowManager_GetMainWindowSnapshot(
++        &windowId, 1, {false}, [](const OH_PixelmapNative** maps, size_t count) {
++            auto image = maps && count == 1
++                             ? readPixelMap(const_cast<OH_PixelmapNative*>(maps[0])) : QImage{};
++            for (size_t index = 0; maps && index < count; ++index) {
++                if (maps[index])
++                    OH_WindowManager_ReleaseMainWindowSnapshot(maps[index]);
++            }
++            auto& state = mainSnapshotRequest();
++            {
++                const std::lock_guard lock(state.mutex);
++                if (state.receiving)
++                    state.image = std::move(image);
++                state.pending = false;
++            }
++            state.ready.notify_one();
++        });
++    std::unique_lock lock(request.mutex);
++    if (result != 0)
++        request.pending = false;
++    const bool completed = request.ready.wait_for(lock, std::chrono::milliseconds(600),
++                                                   [&request] { return !request.pending; });
++    request.receiving = false;
++    return completed ? std::exchange(request.image, {}) : QImage{};
++}
++
++class MainWindowSnapshotCapture final : public live_window_detail::NativeWindowCapture {
++  public:
++    explicit MainWindowSnapshotCapture(LiveWindowTarget target) : m_target(std::move(target)) {}
++
++    bool receive(live_window_detail::NativeCaptureFrame* frame) override {
++        for (int interval = 0; interval < 10 && !m_cancelled.load(); ++interval)
++            std::this_thread::sleep_for(std::chrono::milliseconds(10));
++        if (!frame || m_cancelled.load())
++            return false;
++        auto image = captureMainWindow(static_cast<int32_t>(m_target.nativeId));
++        if (image.size() != m_target.desktopBounds.size() || m_cancelled.load())
++            return false;
++        frame->pixels = std::make_shared<OhosWindowFrame>(std::move(image));
++        frame->desktopBounds = m_target.desktopBounds;
++        return true;
++    }
++
++    void cancel() override { m_cancelled.store(true); }
++
++  private:
++    LiveWindowTarget m_target;
++    std::atomic<bool> m_cancelled{false};
++};
 +
 +class OhosWindowCapture final : public live_window_detail::NativeWindowCapture {
 +  public:
@@ -362,6 +433,80 @@ index 0000000..65c14aa
 +}
 +
 +namespace live_window_detail {
++std::optional<LiveWindowTarget> windowCoveringDesktopSelection(const QRect& selection,
++                                                               const QImage& reference) {
++    uint64_t displayId = 0;
++    if (reference.size() != selection.size() ||
++        OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK)
++        return std::nullopt;
++
++    WindowManager_Rect* rawLayout = nullptr;
++    size_t count = 0;
++    const auto status = OH_WindowManager_GetAllWindowLayoutInfoList(
++        static_cast<int64_t>(displayId), &rawLayout, &count);
++    std::unique_ptr<WindowManager_Rect, decltype(&OH_WindowManager_ReleaseAllWindowLayoutInfoList)>
++        layout(rawLayout, OH_WindowManager_ReleaseAllWindowLayoutInfoList);
++    if (status != 0 || !layout)
++        return std::nullopt;
++    QVector<QRect> possibleBounds;
++    for (size_t index = 0; index < count; ++index) {
++        const QRect bounds = rect(layout.get()[index]);
++        if (bounds.contains(selection) && !possibleBounds.contains(bounds))
++            possibleBounds.append(bounds);
++    }
++    if (possibleBounds.isEmpty())
++        return std::nullopt;
++
++    const MainWindowList windows;
++    if (!windows.valid())
++        return std::nullopt;
++    const auto owned = snow_shot::platform::ohos::ownedWindowSnapshot();
++    QVector<int32_t> ids;
++    for (const auto& window : windows) {
++        if (window.showing && window.displayId == displayId && window.windowId > 0 &&
++            std::find(owned.begin(), owned.end(), window.windowId) == owned.end())
++            ids.append(window.windowId);
++    }
++    if (ids.size() > 8)
++        return std::nullopt;
++
++    // The layout API gives rectangles and main-window enumeration gives IDs. Match
++    // both against the visible selection rather than guessing their association.
++    std::optional<LiveWindowTarget> target;
++    for (const auto id : ids) {
++        const auto image = captureMainWindow(id);
++        for (const auto& bounds : possibleBounds) {
++            if (image.size() != bounds.size())
++                continue;
++            const QPoint offset = selection.topLeft() - bounds.topLeft();
++            int matches = 0;
++            int samples = 0;
++            for (int y = reference.height() / 50; y < reference.height();
++                 y += std::max(1, reference.height() / 25)) {
++                for (int x = reference.width() / 50; x < reference.width();
++                     x += std::max(1, reference.width() / 25)) {
++                    const QRgb actual = reference.pixel(x, y);
++                    const QRgb expected = image.pixel(x + offset.x(), y + offset.y());
++                    matches += std::abs(qRed(actual) - qRed(expected)) <= 3 &&
++                               std::abs(qGreen(actual) - qGreen(expected)) <= 3 &&
++                               std::abs(qBlue(actual) - qBlue(expected)) <= 3;
++                    ++samples;
++                }
++            }
++            if (matches * 100 < samples * 94)
++                continue;
++            if (target)
++                return std::nullopt;
++            target = LiveWindowTarget{static_cast<quintptr>(id), 0, bounds, selection.center()};
++        }
++    }
++    return target;
++}
++
++std::unique_ptr<NativeWindowCapture> createMainWindowSnapshotCapture(const LiveWindowTarget& target) {
++    return std::make_unique<MainWindowSnapshotCapture>(target);
++}
++
 +std::unique_ptr<NativeWindowCapture> createNativeWindowCapture(const LiveWindowTarget& target) {
 +    if (!target.nativeId ||
 +        target.nativeId > static_cast<quintptr>(std::numeric_limits<int32_t>::max()))

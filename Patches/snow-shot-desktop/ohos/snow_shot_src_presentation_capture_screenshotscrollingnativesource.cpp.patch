@@ -1,0 +1,100 @@
+OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingnativesource.cpp for unobstructed scrolling capture.
+
+--- a/snow_shot/src/presentation/capture/screenshotscrollingnativesource.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingnativesource.cpp
+@@ -3,6 +3,9 @@
+ #include "screenshotscrollingdiagnostics.h"
+ #include "snow_capture.h"
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "../pinned/livewindownative_p.h"
++#endif
+ #include <QColorSpace>
+ #include <limits>
+ 
+@@ -105,8 +108,85 @@
+     int m_backend = -1;
+     quint64 m_generation;
+ };
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++namespace live_window = snow_shot::presentation::live_window_detail;
++
++class OhosWindowScrollingSource final : public ScrollingFrameSource {
++  public:
++    OhosWindowScrollingSource(std::unique_ptr<live_window::NativeWindowCapture> capture,
++                              QRect selection)
++        : m_capture(std::move(capture)), m_selection(selection) {}
++
++    bool prime() {
++        m_first = captureFrame();
++        return !m_first.isNull();
++    }
++
++    ScrollingSourceEvent receive(int) override {
++        auto image = !m_first.isNull() ? std::exchange(m_first, {}) : captureFrame();
++        ScrollingSourceEvent result;
++        if (image.isNull()) {
++            result.kind = ScrollingSourceEvent::Kind::Error;
++            result.failure = QStringLiteral("scrolling window capture is no longer available");
++        } else {
++            result.kind = ScrollingSourceEvent::Kind::Frame;
++            result.frame.image = std::move(image);
++        }
++        return result;
++    }
++
++    void setTargetFps(int) override {}
++    ScrollingSourceStats stats() const override { return {}; }
++    void stop() override { m_capture->cancel(); }
++
++  private:
++    QImage captureFrame() {
++        live_window::NativeCaptureFrame frame;
++        if (!m_capture->receive(&frame) || !frame.pixels)
++            return {};
++        const QRect bounds = frame.desktopBounds.toRect();
++        if (!bounds.contains(m_selection) || frame.pixels->size() != bounds.size())
++            return {};
++        auto image = frame.pixels->image().copy(m_selection.translated(-bounds.topLeft()));
++        image = std::move(image).convertToFormat(QImage::Format_RGBA8888);
++        image.setColorSpace(QColorSpace::SRgb);
++        return image;
++    }
++
++    std::unique_ptr<live_window::NativeWindowCapture> m_capture;
++    QRect m_selection;
++    QImage m_first;
++};
++#endif
+ } // namespace
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++ScrollingSourceFactory preferUnobstructedWindowSource(QRect selection, ScrollingSourceFactory fallback,
++                                                     quint64 generation) {
++    return [selection, fallback = std::move(fallback), generation]() -> ScrollingSourceOpen {
++        auto display = fallback();
++        if (auto* source = std::get_if<std::unique_ptr<ScrollingFrameSource>>(&display)) {
++            const auto sample = (*source)->receive(400);
++            if (sample.kind == ScrollingSourceEvent::Kind::Frame) {
++                if (const auto target = live_window::windowCoveringDesktopSelection(
++                        selection, sample.frame.image)) {
++                    auto source = std::make_unique<OhosWindowScrollingSource>(
++                        live_window::createMainWindowSnapshotCapture(*target), selection);
++                    if (source->prime()) {
++                        logScrollingEvent("scrolling.window_source", generation,
++                                          {{QStringLiteral("outcome"), QStringLiteral("selected")}});
++                        return source;
++                    }
++                }
++            }
++        }
++        logScrollingEvent("scrolling.window_source", generation,
++                          {{QStringLiteral("outcome"), QStringLiteral("unavailable")}});
++        return display;
++    };
++}
++#endif
++
+ ScrollingSourceFactory nativeScrollingSource(QRect selection, bool restoreOriginalColors,
+                                              const QVector<std::uint32_t>& excludedWindowIds,
+                                              quint64 generation) {

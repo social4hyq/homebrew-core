@@ -1,8 +1,5 @@
-OHOS: same `std::stop_token` gap as codec.h, in the raster header that the
-shipped image pipeline compiles.
+OHOS: adapt snow_image/include/snow/image/raster.h to support OHOS image and canvas behavior.
 
-diff --git a/snow_image/include/snow/image/raster.h b/snow_image/include/snow/image/raster.h
-index deaa409..7be7edd 100644
 --- a/snow_image/include/snow/image/raster.h
 +++ b/snow_image/include/snow/image/raster.h
 @@ -11,7 +11,7 @@

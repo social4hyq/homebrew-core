@@ -1,38 +1,30 @@
-OHOS: uses the honest capture-exclusion fallback above, and expands/probes
-the user-chosen recording directory for actual write access before
-recording starts, prompting the user to re-pick rather than silently writing
-into an unauthorized shared directory. The explicit automation path keeps
-its existing path constraints unchanged.
+OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp to support OHOS screen recording.
 
-diff --git a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-index b3d7988..6f29abd 100644
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -47,12 +47,10 @@
- #include "snow_shot/presentation/styles/themecolorscheme.h"
- #include "snow_shot/presentation/screenrecordingfolder.h"
- 
+@@ -53 +52,0 @@
 -#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
- #include "snow_shot/platform/windowcaptureexclusion.h"
- #if defined(Q_OS_WIN) || defined(_WIN32)
- #include "snow_shot/platform/windows/windowchrome.h"
- #endif
+@@ -58 +56,0 @@
 -#endif
- 
- #include "snow_capture.h"
- #include "snow_recording.h"
-@@ -69,6 +67,7 @@
- #include <QClipboard>
- #include <QDir>
- #include <QFileInfo>
+@@ -74,0 +73 @@
 +#include <QFileDialog>
- #include <QMessageBox>
- #include <QPushButton>
- #include <QMimeData>
-@@ -1333,6 +1332,41 @@
-         return true;
-     }
- 
+@@ -653,0 +653,13 @@
++#ifdef Q_OS_HARMONY
++        // A Qt::Tool area cannot take keyboard focus reliably on OHOS. Keep
++        // the area as the capture-friendly tool window and let the focusable
++        // toolbar own the recording shortcuts. Retry after the window is
++        // mapped; the first activateWindow can arrive before the native
++        // surface is ready.
++        toolbarWindow->showAndActivate();
++        QTimer::singleShot(0, toolbarWindow,
++                           [window = QPointer<ScreenRecordingToolbarWindow>(toolbarWindow)]() {
++                               if (window != nullptr && window->isVisible())
++                                   window->showAndActivate();
++                           });
++#else
+@@ -657,0 +670 @@
++#endif
+@@ -1375,0 +1389,35 @@
 +    bool ensureRecordingDirectoryAccess() {
 +#if !defined(Q_OS_HARMONY)
 +        return true;
@@ -68,15 +60,55 @@ index b3d7988..6f29abd 100644
 +#endif
 +    }
 +
-     void start() {
-         if (sessionEnding)
-             return;
-@@ -1385,6 +1419,8 @@
-             setCaptureActivity(false);
-             return;
-         }
+@@ -1437,0 +1486,2 @@
 +        if (!ensureRecordingDirectoryAccess())
 +            return;
-         setCaptureActivity(true);
-         // A new accepted recording owns the state even during its countdown.
-         // Earlier retained sources remain on disk; earlier exports cease being
+@@ -1971,0 +2022 @@
++                const bool copy = session->copyExport();
+@@ -1973,0 +2025,11 @@
++                if (!copy) {
++                    // Leave trim mode before presenting the system picker. The
++                    // recording surfaces are always-on-top tool windows and can
++                    // otherwise hide the picker from the user.
++                    QTimer::singleShot(0, &owner, [this, path]() {
++                        if (uiSession != nullptr)
++                            destroyUi();
++                        emit owner.showMainWindowRequested();
++                        offerUserFileExport(path);
++                    });
++                }
+@@ -2141,0 +2204,4 @@
++        // A copy-only finish keeps the clipboard payload private; other finishes
++        // offer the user a public destination through the picker.
++        if (!shouldCopy)
++            offerUserFileExport(completedPath);
+@@ -2158,0 +2225,15 @@
++    void offerUserFileExport(const QString& path) {
++#ifdef Q_OS_HARMONY
++        if (!userFileExporter || automationOwned || automationCommand) {
++            qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_SKIPPED" << path
++                       << static_cast<bool>(userFileExporter) << automationOwned
++                       << automationCommand;
++            return;
++        }
++        qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_REQUEST" << path;
++        userFileExporter(path);
++#else
++        Q_UNUSED(path);
++#endif
++    }
++
+@@ -2254,0 +2336,6 @@
++                    QTimer::singleShot(0, &owner, [this, path]() {
++                        if (uiSession != nullptr)
++                            destroyUi();
++                        emit owner.showMainWindowRequested();
++                        offerUserFileExport(path);
++                    });
+@@ -3135,0 +3223 @@
++    std::function<void(const QString&)> userFileExporter;
+@@ -3360,0 +3449,4 @@
++void ScreenRecordingController::setUserFileExporter(UserFileExporter exporter) {
++    m_impl->userFileExporter = std::move(exporter);
++}
++

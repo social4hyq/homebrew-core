@@ -1,0 +1,11 @@
+OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp to support OHOS smart selection.
+
+--- a/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
+@@ -53 +53,5 @@
+-        displays.push_back(screenshotSelectorDisplayGeometry(d));
++        CapturedDisplayModel model = screenshotSelectorDisplayGeometry(d);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        model.image = d.image;
++#endif
++        displays.push_back(std::move(model));

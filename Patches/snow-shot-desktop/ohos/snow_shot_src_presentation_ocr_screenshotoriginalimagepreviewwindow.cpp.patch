@@ -1,0 +1,51 @@
+OHOS: adapt snow_shot/src/presentation/ocr/screenshotoriginalimagepreviewwindow.cpp to support OHOS screenshot recognition.
+
+--- a/snow_shot/src/presentation/ocr/screenshotoriginalimagepreviewwindow.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotoriginalimagepreviewwindow.cpp
+@@ -357,6 +357,13 @@
+     const qreal topEdge = std::clamp(qreal(result.y()) - gap, work.top(), work.bottom());
+     const qreal rightEdge =
+         std::clamp(qreal(result.x()) + result.width() + gap, work.left(), work.right());
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal bottomEdge =
++        std::clamp(qreal(result.y()) + result.height() + gap, work.top(), work.bottom());
++    const std::array<QSizeF, 4> available = {
++        QSizeF(leftEdge - work.left(), work.height()), QSizeF(work.width(), topEdge - work.top()),
++        QSizeF(work.right() - rightEdge, work.height()), QSizeF(work.width(), work.bottom() - bottomEdge)};
++#else
+     const std::array<QSizeF, 3> available = {QSizeF(leftEdge - work.left(), work.height()),
+                                              QSizeF(work.width(), topEdge - work.top()),
+                                              QSizeF(work.right() - rightEdge, work.height())};
+@@ -363,3 +370,4 @@
++#endif
+     std::size_t direction = 0;
+     qreal fittingScale = 0;
+     constexpr qreal minimumFittingScale = 0.5;
+@@ -374,7 +382,14 @@
+         if (preferLeft && index == 0 && fittingScale >= minimumFittingScale)
+             break;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal scale = fittingScale >= minimumFittingScale
++                            ? fittingScale
++                            : std::min({minimumFittingScale, work.width() / result.width(),
++                                        work.height() / result.height()});
++#else
+     const qreal scale = fittingScale >= minimumFittingScale ? fittingScale : 1.0;
++#endif
+     const QSize size = screenshot_pinned_resize_geometry::scaledSize(result.size(), scale);
+     const auto aligned = [](qreal preferred, qreal start, qreal end, int extent) {
+         return qRound(extent <= end - start ? std::clamp(preferred, start, end - extent)
+@@ -397,6 +412,13 @@
+         if (fittingScale >= minimumFittingScale)
+             position.setX(qRound(rightEdge));
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (direction == 3)
++        position = QPoint(aligned(result.x(), work.left(), work.right(), size.width()),
++                          qRound(bottomEdge));
++    position.setX(aligned(position.x(), work.left(), work.right(), size.width()));
++    position.setY(aligned(position.y(), work.top(), work.bottom(), size.height()));
++#endif
+     return {QRect(position, size), scale};
+ }

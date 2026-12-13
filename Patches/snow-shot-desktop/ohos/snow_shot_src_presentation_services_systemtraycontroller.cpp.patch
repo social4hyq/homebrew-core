@@ -1,49 +1,312 @@
-OHOS: keep the hover tip away from the tray icon. Its update path ends in
-QOhosTaskPromise being destroyed without notifying the caller, which aborts the
-process when the status bar item is created.
+OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
 
-diff --git a/snow_shot/src/presentation/services/systemtraycontroller.cpp b/snow_shot/src/presentation/services/systemtraycontroller.cpp
-index 5b4793b..7a06e22 100644
 --- a/snow_shot/src/presentation/services/systemtraycontroller.cpp
 +++ b/snow_shot/src/presentation/services/systemtraycontroller.cpp
-@@ -420,8 +420,13 @@ class SystemTrayController::Impl {
-         }
-         q.setObjectName(QStringLiteral("systemTrayController"));
-         trayIcon->setObjectName(QStringLiteral("snowShotSystemTrayIcon"));
+@@ -0,0 +1,5 @@
++#ifdef Q_OS_HARMONY
++#include "../../platform/ohos/traystate_p.h"
++#include <QBuffer>
++#include <QIODevice>
++#endif
+@@ -421,0 +427,4 @@
 +#ifndef Q_OS_HARMONY
 +        // updateStatusBarHoverTips() on OHOS ends in QOhosTaskPromise being
 +        // destroyed without notifying the caller and aborts the process, so the
 +        // tray icon is created without a hover tip there.
-         trayIcon->setToolTip(app::edition::isMini ? app::edition::productName()
-                                                   : QStringLiteral("SnowShot"));
+@@ -423,0 +433 @@
 +#endif
- #ifdef Q_OS_MACOS
-         notifications = std::make_unique<platform::macos::SystemNotificationService>(&q);
-         using NotificationService = platform::macos::SystemNotificationService;
-@@ -801,8 +806,10 @@ class SystemTrayController::Impl {
-     }
- 
-     void retranslateUi() {
+@@ -438,0 +449,13 @@
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+@@ -489,0 +513,13 @@
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+@@ -515,0 +552,4 @@
++#ifdef Q_OS_HARMONY
++        platform::ohos::setOhosTrayController(&q);
++        syncOhosMenuSnapshot();
++#endif
+@@ -518,0 +559,5 @@
++#ifdef Q_OS_HARMONY
++        if (platform::ohos::ohosTrayController() == &q) {
++            platform::ohos::setOhosTrayController(nullptr);
++        }
++#endif
+@@ -773,0 +819 @@
 +#ifndef Q_OS_HARMONY
-         if (app::edition::isMini)
-             trayIcon->setToolTip(app::edition::productName());
+@@ -775,0 +822 @@
 +#endif
-         for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
-             for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
-                 if (QAction* action = actions.value(option.id)) {
-@@ -1032,8 +1039,13 @@ void SystemTrayController::showRecordingExportMessage(const QString& path) {
-     if (path.isEmpty())
-         return;
-     const QString absolutePath = QFileInfo(path).absoluteFilePath();
+@@ -795,0 +843,3 @@
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+@@ -851,0 +902,3 @@
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+@@ -895,0 +949,3 @@
++#ifdef Q_OS_HARMONY
++        syncOhosIconSnapshot(icon);
++#endif
+@@ -897,0 +954,141 @@
++#ifdef Q_OS_HARMONY
++    static bool isOhosCaptureMenuCode(const QString& id) {
++        return id == QStringLiteral("quick.screenshot") ||
++               id == QStringLiteral("quick.screenshot-delay") ||
++               id == QStringLiteral("quick.screenshot-fixed") ||
++               id == QStringLiteral("quick.screenshot-ocr") ||
++               id == QStringLiteral("quick.screenshot-ocr-copy") ||
++               id == QStringLiteral("quick.screenshot-translation") ||
++               id == QStringLiteral("quick.screenshot-scrolling") ||
++               id == QStringLiteral("quick.screenshot-copy") ||
++               id == QStringLiteral("quick.screenshot-save") ||
++               id == QStringLiteral("quick.screenshot-quick-save") ||
++               id == QStringLiteral("quick.screenshot-full-screen") ||
++               id == QStringLiteral("quick.screenshot-focused-window") ||
++               id == QStringLiteral("quick.screen-record") ||
++               id == QStringLiteral("quick.screen-record-copy");
++    }
++
++    static bool isOhosForegroundMenuCode(const QString& id) {
++        if (isOhosCaptureMenuCode(id))
++            return true;
++        return id == QStringLiteral("tray.show-main-window") ||
++               id == QStringLiteral("tray.window-grouping") ||
++               id == QStringLiteral("quick.open-capture-history") ||
++               id == QStringLiteral("quick.open-pin-to-screen-management") ||
++               id == QStringLiteral("quick.open-screen-recording-folder") ||
++               id == QStringLiteral("quick.radial-menu") ||
++               id == QStringLiteral("quick.global-canvas") ||
++               id == QStringLiteral("quick.stitch-selected-images") ||
++               id == QStringLiteral("quick.split-selected-images") ||
++               id == QStringLiteral("quick.edit-selected-images") ||
++               id == QStringLiteral("quick.compress-selected-images") ||
++               id == QStringLiteral("quick.translate-selected-text") ||
++               id == QStringLiteral("quick.pin-selected-files") ||
++               id.startsWith(QStringLiteral("group-action:")) ||
++               id.startsWith(QStringLiteral("group-delete:"));
++    }
++
++    void syncOhosIconSnapshot(const QIcon& icon) const {
++        const QPixmap pixmap = icon.pixmap(48, 48);
++        if (pixmap.isNull())
++            return;
++        QByteArray bytes;
++        QBuffer buffer(&bytes);
++        if (buffer.open(QIODevice::WriteOnly) && pixmap.save(&buffer, "PNG")) {
++            platform::ohos::updateOhosTrayIconSnapshot(bytes);
++        }
++    }
++
++    void syncOhosMenuSnapshot() const {
++        const QSet<QString> requested(menuOptions.cbegin(), menuOptions.cend());
++        QVector<QVector<platform::ohos::OhosTrayMenuItem>> resultGroups;
++        constexpr int kMaxStatusBarItems = 20;
++        int totalItems = 0;
++
++        const auto currentWindowGroups =
++            groupManager ? groupManager->displaySnapshot()
++                         : QVector<WindowGroupDisplayEntry>{};
++        const QString activeGroupId =
++            groupManager ? groupManager->activeGroupId() : QString();
++
++        for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
++            QVector<platform::ohos::OhosTrayMenuItem> outGroup;
++            for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++                if (totalItems >= kMaxStatusBarItems)
++                    break;
++                if (!requested.contains(option.id))
++                    continue;
++#if SNOW_SHOT_ENABLE_EXTENDED_FEATURES
++                if (option.shortcutAction == GlobalShortcutAction::TranslateSelectedText &&
++                    !snow_shot::storage::ExtendedFeaturesSettings().translationPageEnabled()) {
++                    continue;
++                }
++#endif
++                if (option.kind == settings::SettingsTrayMenuOptionKind::WindowGrouping) {
++                    if (groupManager == nullptr)
++                        continue;
++                    if (!currentWindowGroups.isEmpty() &&
++                        totalItems + currentWindowGroups.size() + 2 <= kMaxStatusBarItems) {
++                        QVector<platform::ohos::OhosTrayMenuItem> groupSection;
++                        for (const auto& wg : currentWindowGroups) {
++                            const QString prefix =
++                                (wg.id == activeGroupId) ? QStringLiteral("✓ ") : QString();
++                            groupSection.push_back({
++                                QStringLiteral("group:") + wg.id,
++                                prefix + wg.name + QStringLiteral(" (%1/%2)")
++                                                       .arg(wg.counts.nonIgnored)
++                                                       .arg(wg.counts.total),
++                                false,
++                                false,
++                            });
++                            ++totalItems;
++                        }
++                        if (!groupSection.isEmpty())
++                            resultGroups.push_back(std::move(groupSection));
++                    } else {
++                        outGroup.push_back({
++                            option.id,
++                            QCoreApplication::translate("SystemTrayController",
++                                                        "Window group: %1")
++                                .arg(groupManager->displayName(activeGroupId)),
++                            true,
++                            false,
++                        });
++                        ++totalItems;
++                    }
++                    continue;
++                }
++
++                QString label =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? manifest.shortcutActionTitle(option.shortcutAction,
++                                                         screenshotDelaySeconds)
++                        : option.label.translated();
++                if (option.checkable && checkedQuickActions.value(option.shortcutAction)) {
++                    label = QStringLiteral("✓ ") + label;
++                }
++                const QString shortcut =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? shortcuts::formatShortcutListDisplayText(
++                              shortcutBindings.value(option.shortcutAction))
++                        : QString();
++                const QString title =
++                    shortcut.isEmpty() ? label : label + QStringLiteral(" (") + shortcut + QLatin1Char(')');
++                outGroup.push_back({
++                    option.id,
++                    title,
++                    isOhosForegroundMenuCode(option.id),
++                    isOhosCaptureMenuCode(option.id),
++                });
++                ++totalItems;
++            }
++            if (!outGroup.isEmpty())
++                resultGroups.push_back(std::move(outGroup));
++        }
++
++        platform::ohos::updateOhosTrayMenuSnapshot(resultGroups, leftClickAction,
++                                                   middleClickAction);
++    }
++#endif
++
+@@ -972,0 +1170,3 @@
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+@@ -975,0 +1176,6 @@
++#ifdef Q_OS_HARMONY
++    platform::ohos::trayEnabled.store(m_impl->enabled);
++    m_impl->updateIcon();
++    m_impl->syncOhosMenuSnapshot();
++    return; // ArkTS owns the status-bar item, not the Qt OHOS tray plugin.
++#endif
+@@ -984,0 +1191,4 @@
++#ifdef Q_OS_HARMONY
++    platform::ohos::trayEnabled.store(false);
++    return;
++#endif
+@@ -1008,2 +1218,20 @@
 -    m_impl->showBalloon(tr("Video export completed"), QDir::toNativeSeparators(absolutePath),
 -                        QSystemTrayIcon::Information, BalloonKind::RecordingExport, absolutePath);
 +#ifdef Q_OS_HARMONY
 +    const QString message = tr("Choose a destination in Files to save the recording.");
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
 +#else
 +    const QString message = QDir::toNativeSeparators(absolutePath);
 +#endif
 +    m_impl->showBalloon(tr("Video export completed"), message, QSystemTrayIcon::Information,
 +                        BalloonKind::RecordingExport, absolutePath);
- }
- 
- void SystemTrayController::setEnabled(bool enabled) {
+@@ -1093,0 +1322,3 @@
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+@@ -1101,0 +1333,3 @@
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+@@ -1153,0 +1388,3 @@
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+@@ -1162,0 +1400,46 @@
++
++#ifdef Q_OS_HARMONY
++void SystemTrayController::triggerOhosClick(const QString& clickType) {
++    if (clickType == QStringLiteral("middleClick")) {
++        m_impl->dispatchClickAction(m_impl->middleClickAction);
++    } else {
++        m_impl->dispatchClickAction(m_impl->leftClickAction);
++    }
++}
++
++void SystemTrayController::triggerOhosMenuAction(const QString& menuCode) {
++    if (menuCode == QStringLiteral("show") || menuCode == QStringLiteral("tray.show-main-window")) {
++        emit showMainWindowRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.restart-app")) {
++        emit restartRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.exit")) {
++        emit exitRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.window-grouping")) {
++        emit quickActionRequested(GlobalShortcutAction::OpenPinToScreenManagement);
++        return;
++    }
++    if (menuCode.startsWith(QStringLiteral("group:"))) {
++        if (m_impl->groupManager != nullptr) {
++            m_impl->groupManager->setActiveGroup(menuCode.mid(6));
++            m_impl->syncOhosMenuSnapshot();
++        }
++        return;
++    }
++    for (const settings::SettingsTrayMenuGroupDefinition& group : m_impl->groups) {
++        for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++            if (option.id != menuCode)
++                continue;
++            if (option.kind == settings::SettingsTrayMenuOptionKind::QuickAction) {
++                emit quickActionRequested(option.shortcutAction);
++            }
++            return;
++        }
++    }
++}
++#endif

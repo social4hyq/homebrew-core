@@ -1,17 +1,56 @@
-OHOS: callers outside the Windows/macOS backends still link the
-capture-exclusion and window-id lookup symbols; provide a minimal inline
-fallback that honestly reports unsupported (`false`/`nullopt`) rather than
-silently pretending the feature works.
+OHOS: resolve native window IDs before enabling capture privacy mode.
 
-diff --git a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
-index b74b7d6..66e4989 100644
 --- a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
 +++ b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
-@@ -8,8 +8,17 @@
+@@ -4,12 +4,61 @@
+ #include <QWidget>
  
+ #include <cstdint>
++#include <limits>
+ #include <optional>
+ 
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <QtHarmonyExtras/private/qohoswindowutils_p.h>
++#include <window_manager/oh_window.h>
++#endif
++
  namespace snow_shot::platform {
  
-+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++enum class CaptureExclusionError : int32_t {
++    MissingWindowHandle = -1,
++    MissingNativeWindowId = -2,
++};
++
++[[nodiscard]] inline int32_t setHarmonyWindowExcludedFromCapture(QWidget* window, bool excluded) {
++    if (window == nullptr)
++        return static_cast<int32_t>(CaptureExclusionError::MissingWindowHandle);
++    static_cast<void>(window->winId());
++    auto* nativeWindow = window->windowHandle();
++    if (nativeWindow == nullptr)
++        return static_cast<int32_t>(CaptureExclusionError::MissingWindowHandle);
++    const auto id = QtHarmonyExtras::tryGetNativeWindowId(nativeWindow);
++    if (!id || *id <= 0 || *id > std::numeric_limits<int32_t>::max())
++        return static_cast<int32_t>(CaptureExclusionError::MissingNativeWindowId);
++    return OH_WindowManager_SetWindowPrivacyMode(static_cast<int32_t>(*id), excluded);
++}
++
++[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget* window, bool excluded) {
++    return setHarmonyWindowExcludedFromCapture(window, excluded) == 0;
++}
++[[nodiscard]] inline std::optional<std::uint32_t> captureWindowId(QWidget* window) {
++    if (window == nullptr)
++        return std::nullopt;
++    static_cast<void>(window->winId());
++    auto* nativeWindow = window->windowHandle();
++    if (nativeWindow == nullptr)
++        return std::nullopt;
++    const auto id = QtHarmonyExtras::tryGetNativeWindowId(nativeWindow);
++    if (!id || *id <= 0 || *id > std::numeric_limits<std::uint32_t>::max())
++        return std::nullopt;
++    return static_cast<std::uint32_t>(*id);
++}
++#elif !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
 +[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget*, bool) {
 +    return false;
 +}

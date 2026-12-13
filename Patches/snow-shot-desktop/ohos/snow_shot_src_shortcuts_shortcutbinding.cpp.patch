@@ -1,37 +1,14 @@
-OHOS: works around a real startup crash, not a style preference — a bare
-TLS array of `QString` was observed segfaulting on destruction. Keep the
-per-thread cache and the lambda that returns an array; removing it would
-reintroduce the startup crash.
+OHOS: adapt snow_shot/src/shortcuts/shortcutbinding.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
 
-diff --git a/snow_shot/src/shortcuts/shortcutbinding.cpp b/snow_shot/src/shortcuts/shortcutbinding.cpp
-index b23a7bd..4f55eb2 100644
 --- a/snow_shot/src/shortcuts/shortcutbinding.cpp
 +++ b/snow_shot/src/shortcuts/shortcutbinding.cpp
-@@ -7,6 +7,7 @@
- #include <QSet>
- 
- #include <algorithm>
+@@ -9,0 +10 @@
 +#include <array>
- #include <cmath>
- 
- namespace snow_shot::shortcuts {
-@@ -347,7 +348,8 @@ QString canonicalPortableText(const QString& text, bool allowModifierOnlyShift,
-     // macOS); physical Control remains explicitly represented by Meta.
-     // Reuse the fixed expressions across all shortcut consumers. Per-thread storage
-     // keeps lazy regex compilation local while avoiding compilation on every call.
+@@ -350 +351,2 @@
 -    static thread_local const ModifierReplacement replacements[] = {
 +    static thread_local const auto replacements = [] {
 +        return std::array<ModifierReplacement, 7>{{
-         {QRegularExpression(QStringLiteral("\\b(?:control|ctrl)\\b"),
-                             QRegularExpression::CaseInsensitiveOption),
-          QStringLiteral("Ctrl")},
-@@ -367,7 +369,8 @@ QString canonicalPortableText(const QString& text, bool allowModifierOnlyShift,
-          QStringLiteral("Meta")},
-         {QRegularExpression(QStringLiteral("\\bnum\\b"), QRegularExpression::CaseInsensitiveOption),
-          QStringLiteral("Num")},
+@@ -370 +372,2 @@
 -    };
 +        }};
 +    }();
-     for (const auto& replacement : replacements) {
-         trimmed.replace(replacement.pattern, replacement.replacement);
-     }

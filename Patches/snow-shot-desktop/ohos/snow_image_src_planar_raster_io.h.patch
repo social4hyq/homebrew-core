@@ -1,8 +1,5 @@
-OHOS: same `std::stop_token` gap as codec.h, in the planar-raster-io header
-that the shipped image pipeline compiles.
+OHOS: adapt snow_image/src/planar_raster_io.h to support OHOS image and canvas behavior.
 
-diff --git a/snow_image/src/planar_raster_io.h b/snow_image/src/planar_raster_io.h
-index 704c8cb..1a819fd 100644
 --- a/snow_image/src/planar_raster_io.h
 +++ b/snow_image/src/planar_raster_io.h
 @@ -7,7 +7,7 @@
@@ -13,4 +10,3 @@ index 704c8cb..1a819fd 100644
 +#include "stop_token.hpp"
  #include <string_view>
  #include <vector>
- 

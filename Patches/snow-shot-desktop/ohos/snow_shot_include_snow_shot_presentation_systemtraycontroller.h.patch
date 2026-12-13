@@ -1,0 +1,15 @@
+OHOS: adapt snow_shot/include/snow_shot/presentation/systemtraycontroller.h to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
+
+--- a/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
++++ b/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
+@@ -66,6 +66,10 @@
+     [[nodiscard]] QStringList menuOptions() const;
+     void setQuickActionChecked(GlobalShortcutAction action, bool checked);
+     void setFocusedFullscreenSuppressionActive(bool active);
++#ifdef Q_OS_HARMONY
++    Q_INVOKABLE void triggerOhosClick(const QString& clickType);
++    Q_INVOKABLE void triggerOhosMenuAction(const QString& menuCode);
++#endif
+ 
+   signals:
+     void notificationDeliveryFinished(const snow_shot::platform::SystemNotificationRequest& request,

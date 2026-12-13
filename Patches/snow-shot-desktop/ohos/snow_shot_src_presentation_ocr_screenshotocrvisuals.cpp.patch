@@ -1,9 +1,8 @@
-OHOS: the NDK libc++ lacks std::ranges::any_of, so test the member flag with
-std::any_of over the same range.
-diff --git a/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp b/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
+OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp to support OHOS screenshot recognition.
+
 --- a/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
-@@ -905,7 +905,8 @@
+@@ -902,7 +902,8 @@
      const QRectF normalized = canvasRect.normalized();
      const bool hasSolidFill =
          backgroundFill ||

@@ -1,0 +1,30 @@
+OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.h to support OHOS smart selection.
+
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
+@@ -10,0 +11 @@
++#include <QRect>
+@@ -17,0 +19 @@
++#include <utility>
+@@ -47,0 +50,3 @@
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    void setCapturedDisplays(const QVector<CapturedDisplayModel>& displays);
++#endif
+@@ -62,0 +68,17 @@
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // The OHOS selector is in-process: the window layout snapshot taken at
++    // refresh time is reused for every pointer hit test until the next refresh.
++    QVector<QRect> m_ohosWindowRects;
++    QVector<CapturedDisplayModel> m_ohosDisplays;
++    struct OhosWindowRegions {
++        QRect window;
++        QVector<QRect> regions;
++        bool complete = false;
++    };
++    void publishOhosWindowRegions(const QRect& window, QVector<QRect> regions, bool complete);
++    void deliverOhosRefinement(const OhosWindowRegions& entry);
++
++    QVector<OhosWindowRegions> m_ohosWindowRegionsCache;
++    std::optional<ScreenshotSelectorResult> m_ohosPendingRefinement;
++    quint64 m_ohosRefreshGeneration = 0;
++#endif

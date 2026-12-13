@@ -1,10 +1,8 @@
-OHOS: the NDK libc++ lacks std::ranges::any_of, so test the member flag with
-std::any_of over the same range.
-diff --git a/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp b/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp
-index 2f9fda2a05..5a7bd19d78 100644
+OHOS: adapt snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp to support OHOS screenshot recognition.
+
 --- a/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp
-@@ -99,7 +99,8 @@ QImage renderScreenshotRecognitionImage(const ScreenshotRecognitionImageSnapshot
+@@ -113,7 +113,8 @@
      std::optional<ScreenshotRecognitionImageSnapshot> prepared;
      if (!snapshot.displayedBackgroundOnly &&
          (snapshot.filteredImage.isNull() || !snapshot.filteredCanvasRect.isValid()) &&

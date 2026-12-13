@@ -1,0 +1,71 @@
+OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to support OHOS screenshot capture and overlays.
+
+--- a/snow_shot/src/presentation/capture/directcapturenative.cpp
++++ b/snow_shot/src/presentation/capture/directcapturenative.cpp
+@@ -8,6 +8,12 @@
+ #include <memory>
+ #include <QCoreApplication>
+ #include <utility>
++
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#endif
+ 
+ namespace snow_shot::presentation {
+ 
+@@ -18,6 +24,53 @@
+     if (focusedWindow ? request.window == 0 : request.monitorName.isEmpty()) {
+         return result;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (focusedWindow) {
++        uint64_t displayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK) {
++            result.failure = CaptureFailure(QStringLiteral("display_unavailable"));
++            return result;
++        }
++        QRect windowRect;
++        WindowManager_WindowProperties props{};
++        if (OH_WindowManager_GetWindowProperties(static_cast<int32_t>(request.window),
++                                                 &props) == 0) {
++            windowRect = QRect(props.windowRect.posX, props.windowRect.posY,
++                               static_cast<int>(props.windowRect.width),
++                               static_cast<int>(props.windowRect.height));
++        }
++        if (windowRect.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_unavailable"));
++            return result;
++        }
++        if (request.admitRaster && !request.admitRaster(windowRect.size())) {
++            result.failure = CaptureFailure(QStringLiteral("resource_limit"));
++            return result;
++        }
++        DirectCaptureRequest monitorReq = request;
++        monitorReq.target = DirectCaptureTarget::CurrentMonitor;
++        monitorReq.window = 0;
++        monitorReq.monitorName = QStringLiteral("display:%1").arg(displayId);
++        monitorReq.admitRaster = {};
++        DirectCaptureFrame screenFrame = captureDirectTarget(monitorReq);
++        if (screenFrame.image.isNull()) {
++            result.failure = screenFrame.failure;
++            return result;
++        }
++        const QRect clipped = windowRect.intersected(screenFrame.image.rect());
++        if (clipped.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_out_of_bounds"));
++            return result;
++        }
++        result.image = screenFrame.image.copy(clipped);
++        result.physicalBounds = clipped;
++        result.logicalBounds = clipped;
++        result.identity = QStringLiteral("window:%1").arg(request.window);
++        result.backend = screenFrame.backend;
++        result.displays = std::move(screenFrame.displays);
++        return result;
++    }
++#endif
+     SnowCaptureDesktopSessionConfig config{};
+     config.capture_retry_count = 1;
+     if (!focusedWindow)

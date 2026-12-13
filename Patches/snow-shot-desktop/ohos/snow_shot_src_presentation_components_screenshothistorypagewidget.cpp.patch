@@ -1,17 +1,7 @@
-OHOS: the SDK Clang 15 cannot capture a structured binding directly in a
-lambda; rebuildPage grid page provider uses an init-capture for
-firstIndex instead.
+OHOS: adapt snow_shot/src/presentation/components/screenshothistorypagewidget.cpp to support OHOS image export.
 
-diff --git a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
-index 721b5ba..73d7b97 100644
 --- a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
 +++ b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
-@@ -1579,7 +1579,7 @@
-     for (int index = firstIndex; index < lastIndex; ++index)
-         m_pageRecordIds.push_back(m_filteredRecords[index].id);
-     if (m_viewMode == HistoryViewMode::Grid) {
+@@ -1582 +1582 @@
 -        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&](int index) {
 +        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&, firstIndex = firstIndex](int index) {
-             const auto& record = m_filteredRecords[firstIndex + index];
-             if (auto* menu = m_entryGrid->menu(record.id)) {
-                 history_page::updateEntryMenu(menu, [&](EntryActionId action) {

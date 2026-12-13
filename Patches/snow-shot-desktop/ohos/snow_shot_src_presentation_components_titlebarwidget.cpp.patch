@@ -1,18 +1,7 @@
-OHOS: the frameless main window needs to call `QWindow::startSystemMove`
-from its custom-drawn title bar, since OHOS has no native decoration to drag
-by; reuses the existing macOS code path rather than adding a new drag state
-machine.
+OHOS: adapt snow_shot/src/presentation/components/titlebarwidget.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
 
-diff --git a/snow_shot/src/presentation/components/titlebarwidget.cpp b/snow_shot/src/presentation/components/titlebarwidget.cpp
-index ac80ad0..b634b9c 100644
 --- a/snow_shot/src/presentation/components/titlebarwidget.cpp
 +++ b/snow_shot/src/presentation/components/titlebarwidget.cpp
-@@ -289,7 +289,7 @@ void TitleBarWidget::changeEvent(QEvent* event) {
- }
- 
- void TitleBarWidget::mousePressEvent(QMouseEvent* event) {
+@@ -292 +292 @@
 -#ifdef Q_OS_MACOS
 +#if defined(Q_OS_MACOS) || defined(Q_OS_HARMONY)
-     if (event->button() == Qt::LeftButton) {
-         QWidget* topLevelWindow = window();
-         if (topLevelWindow != nullptr && topLevelWindow->windowHandle() != nullptr &&

@@ -1,0 +1,13 @@
+OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS application lifecycle, tray, hotkeys, and settings.
+
+--- a/snow_shot/src/app/cloudsettingssyncservice.cpp
++++ b/snow_shot/src/app/cloudsettingssyncservice.cpp
+@@ -66,6 +66,8 @@
+ QString platform() {
+ #ifdef Q_OS_MACOS
+     return u"macos"_s;
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    return u"ohos"_s;
+ #else
+     return u"windows"_s;
+ #endif

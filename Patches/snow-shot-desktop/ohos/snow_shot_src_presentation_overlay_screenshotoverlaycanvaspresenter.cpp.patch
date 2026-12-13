@@ -1,0 +1,53 @@
+OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp to support OHOS screenshot capture and overlays.
+
+--- a/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
++++ b/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
+@@ -100,12 +100,24 @@
+                     *capturedSource);
+             }
+         }
+-        canvas->setViewportCamera(viewport.canvasCenter.x(), viewport.canvasCenter.y(),
+-                                  viewport.canvasToLogicalScale);
++        QRect logicalViewport = viewport.logicalRect;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The PC window manager confines this surface to the work area. Keep
++        // the captured pixels in desktop coordinates when the surface is inset.
++        if (display.screen != nullptr) {
++            const QRect workArea = logicalViewport.intersected(display.screen->availableGeometry());
++            if (!workArea.isEmpty())
++                logicalViewport = workArea;
++        }
++#endif
++        const QPointF center = viewport.canvasCenter +
++            (QRectF(logicalViewport).center() - QRectF(viewport.logicalRect).center()) /
++                viewport.canvasToLogicalScale;
++        canvas->setViewportCamera(center.x(), center.y(), viewport.canvasToLogicalScale);
+         if (display.screen != nullptr && overlay->screen() != display.screen) {
+             overlay->setScreen(display.screen);
+         }
+-        overlay->setCaptureGeometry(viewport.logicalRect);
++        overlay->setCaptureGeometry(logicalViewport);
+         if (applyCapturedImage) {
+             overlay->update();
+         }
+@@ -594,6 +606,12 @@
+     if (canvas == nullptr)
+         return;
+     const qreal dpr = canvas->devicePixelRatioF();
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA crashes in setCustomCursor when a pixmap cursor is set.
++    Q_UNUSED(handle);
++    Q_UNUSED(dpr);
++    canvas->setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::SizeFDiagCursor));
++#else
+     const QCursor cursor =
+         handle == ScreenshotSelectionEffectHandle::Width
+             ? adqt::icons::makeCursor(
+@@ -601,6 +619,7 @@
+                   QSize(32, 32), QPoint(14, 10), dpr)
+             : snowCanvasCornerRadiusCursor(dpr);
+     canvas->setCursorForLayer(SnowCanvasCursorLayer::Host, cursor);
++#endif
+ }
+ 
+ namespace {

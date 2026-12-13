@@ -1,0 +1,118 @@
+OHOS: verify exact scrolling overlap when fixed UI and repeated content interfere with motion estimation.
+
+--- a/snow-crates/crates/snow-stitch-images/src/estimator.rs
++++ b/snow-crates/crates/snow-stitch-images/src/estimator.rs
+@@ -17,6 +17,89 @@
+     sampling::SamplingPlan,
+ };
+ 
++// Pixel-exact overlap can disambiguate repeated visual features. Ignore only equal
++// edge rows, and require the last captured frame to still match the canvas reference.
++fn exact_vertical_overlap(
++    reference: &Frame,
++    previous: &Frame,
++    incoming: &Frame,
++    max_motion_ratio: f32,
++) -> Option<i32> {
++    let height = reference.height() as usize;
++    let channels = reference.pixel_format().channels() as usize;
++    let stride = reference.width() as usize * channels;
++    let reference = reference.pixels();
++    let previous = previous.pixels();
++    let incoming = incoming.pixels();
++    let same_row = |row: usize| {
++        let start = row * stride;
++        previous[start..start + stride] == incoming[start..start + stride]
++    };
++    let edge_limit = height / 8;
++    let top = (0..edge_limit).take_while(|&row| same_row(row)).count();
++    let bottom = height
++        - (height - edge_limit..height)
++            .rev()
++            .take_while(|&row| same_row(row))
++            .count();
++    if reference[top * stride..bottom * stride] != previous[top * stride..bottom * stride] {
++        return None;
++    }
++    let max_shift =
++        ((height as f32 * max_motion_ratio).floor() as i32).min(((bottom - top) / 3) as i32);
++    let mut found = None;
++    for offset in -max_shift..=max_shift {
++        if offset == 0 {
++            continue;
++        }
++        let old = top + (-offset).max(0) as usize;
++        let new = top + offset.max(0) as usize;
++        let overlap = bottom - old.max(new);
++        // Test spaced rows before comparing the packed overlap in full.
++        if !(0..7).all(|i| {
++            let row = overlap * i / 7;
++            let a = (old + row) * stride;
++            let b = (new + row) * stride;
++            reference[a..a + stride] == incoming[b..b + stride]
++        }) || reference[old * stride..(old + overlap) * stride]
++            != incoming[new * stride..(new + overlap) * stride]
++        {
++            continue;
++        }
++        // A flat overlap has no positional information.
++        let first = &reference[old * stride..(old + 1) * stride];
++        if reference[(old + 1) * stride..(old + overlap) * stride]
++            .chunks_exact(stride)
++            .all(|row| row == first)
++        {
++            continue;
++        }
++        if found.replace(offset).is_some() {
++            return None;
++        }
++    }
++    let offset = found?;
++    let first = top + offset.max(0) as usize;
++    let last = bottom - (-offset).max(0) as usize;
++    // Require moving detail across the viewport. Full-width stripes can repaint
++    // with an exact shifted pattern without the viewport itself scrolling.
++    let textured_bands = (0..3)
++        .filter(|&band| {
++            let start = first + (last - first) * band / 3;
++            let end = first + (last - first) * (band + 1) / 3;
++            (start..end).any(|row| {
++                let pixels = &incoming[row * stride..(row + 1) * stride];
++                !same_row(row)
++                    && pixels
++                        .chunks_exact(channels)
++                        .skip(1)
++                        .any(|pixel| pixel != &pixels[..channels])
++            })
++        })
++        .count();
++    (textured_bands >= 2).then_some(offset)
++}
++
+ const LOWE_RATIO: f32 = 0.8;
+ const MAX_HAMMING_DISTANCE: f32 = 64.0;
+ const MAX_CROSS_AXIS_DELTA: i32 = 4;
+@@ -1306,6 +1389,23 @@
+             evaluated = self.evaluate(&images, evidence, maximum_shift, search.as_mut());
+         }
+         cache.previous_raw = Some(Arc::new(incoming_gray));
++        if self.axis == StitchAxis::Vertical
++            && let Some(offset) = exact_vertical_overlap(
++                motion_reference,
++                previous_raw,
++                incoming,
++                self.options.max_motion_ratio,
++            )
++            && evaluated.estimate.offset() != Some(offset)
++        {
++            self.scene_cut_streak = 0;
++            let mut diagnostics = evaluated.estimate.diagnostics;
++            diagnostics.stage = MotionStage::Selected;
++            diagnostics.ambiguous_offsets.clear();
++            diagnostics.selected_offset = Some(offset);
++            return Ok(MotionEstimate::motion(offset, 1.0, diagnostics));
++        }
++
+         Ok(self.commit_evaluation(evaluated))
+     }
+ 
