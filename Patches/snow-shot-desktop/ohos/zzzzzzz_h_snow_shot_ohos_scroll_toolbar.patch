@@ -1,0 +1,30 @@
+--- a/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
+@@ -263,24 +263,10 @@
+         thumbnailHost->setScrollingCaptureOverlayHidden(true);
+         presentationFlushPending = true;
+         if (ScreenshotToolbarWindow* toolbar = context.overlayCoordinator.toolbar()) {
+-            // Use the independent preview as the visible owner so the auto-scroll
+-            // button survives hiding the frozen overlay; stop() restores the overlay.
+-            auto* preview = static_cast<ScreenshotScrollingThumbnailWidget*>(
+-                thumbnailHost->scrollingThumbnailWindow());
+-            toolbar->presentForScrollingCapture(preview);
+-            if (preview != nullptr) {
+-                const QPointer<ScreenshotToolbarWindow> guardedToolbar = toolbar;
+-                const quint64 presentationSession = generation;
+-                QObject::connect(preview, &ScreenshotScrollingThumbnailWidget::previewShown, &owner,
+-                                 [this, guardedToolbar, presentationSession] {
+-                                     if (active && generation == presentationSession &&
+-                                         !guardedToolbar.isNull()) {
+-                                         guardedToolbar->presentForScrollingCapture(
+-                                             guardedToolbar->parentWidget());
+-                                     }
+-                                 },
+-                                 Qt::SingleShotConnection);
+-            }
++            // Keep the toolbar as an independent top-level window. An OHOS transient
++            // owner inherits the preview host's compositor layer, which can sit below
++            // the application being scrolled.
++            toolbar->presentForScrollingCapture(nullptr);
+         }
+ #endif
