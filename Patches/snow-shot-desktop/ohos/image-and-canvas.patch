@@ -1,0 +1,291 @@
+OHOS: Adapt image codecs, raster utilities, and canvas input to the OHOS toolchain.
+
+--- a/ant_design_qt/packages/ant_design_qt/src/widgets/image.cpp
++++ b/ant_design_qt/packages/ant_design_qt/src/widgets/image.cpp
+@@ -51,7 +51,7 @@
+ #include <memory>
+ #include <limits>
+ #include <new>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <string>
+ #include <utility>
+ #include <vector>
+--- a/snow_draw_engine_qt/src/core/snow_canvas_input_adapter.cpp
++++ b/snow_draw_engine_qt/src/core/snow_canvas_input_adapter.cpp
+@@ -17,6 +17,11 @@
+ #include <QWheelEvent>
+ 
+ QCursor snowCanvasCornerRadiusCursor(qreal devicePixelRatio) {
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA crashes in setCustomCursor when a pixmap cursor is set.
++    Q_UNUSED(devicePixelRatio);
++    return QCursor(Qt::SizeFDiagCursor);
++#else
+     constexpr int kCursorLogicalSize = 32;
+     constexpr QPoint kHotSpot(3, 3);
+     return adqt::icons::makeCursor(snow::draw_engine::icons::cursor::CornerRadius(),
+@@ -23,5 +28,6 @@
+                                    QSize(kCursorLogicalSize, kCursorLogicalSize), kHotSpot,
+                                    devicePixelRatio);
++#endif
+ }
+ 
+ namespace snow_canvas_input {
+@@ -92,6 +98,14 @@
+ 
+ QCursor strokeCursor(double diameter, const std::optional<QColor>& color, bool crosshair,
+                      qreal devicePixelRatio) {
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA crashes in setCustomCursor when a pixmap cursor is set.
++    Q_UNUSED(diameter);
++    Q_UNUSED(color);
++    Q_UNUSED(crosshair);
++    Q_UNUSED(devicePixelRatio);
++    return QCursor(Qt::CrossCursor);
++#else
+     diameter = std::isfinite(diameter) ? std::clamp(diameter, 1.0, 1024.0) : 1.0;
+     const qreal dpr =
+         std::isfinite(devicePixelRatio) && devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
+@@ -125,6 +139,7 @@
+     }
+     painter.end();
+     return QCursor(pixmap, radius, radius);
++#endif
+ }
+ 
+ QCursor cursorForSnowCursor(SnowCursorStyle style, qreal devicePixelRatio) {
+--- a/snow_image/CMakeLists.txt
++++ b/snow_image/CMakeLists.txt
+@@ -104,6 +104,7 @@
+ set(SNOW_IMAGE_PRIVATE_LIBRARIES)
+ set(SNOW_IMAGE_PRIVATE_DEFINITIONS)
+ set(SNOW_IMAGE_PRIVATE_INCLUDE_DIRS)
++set(SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS)
+ 
+ set(SNOW_IMAGE_LIBYUV_AVAILABLE OFF)
+ find_package(libyuv CONFIG QUIET)
+@@ -268,9 +269,54 @@
+ endif()
+ 
+ if(SNOW_IMAGE_CODEC_WEBP)
+-    find_package(WebP CONFIG REQUIRED)
+     list(APPEND SNOW_IMAGE_SOURCES src/codecs/webp_codec.cpp src/codecs/webp_codec.h)
+-    list(APPEND SNOW_IMAGE_PRIVATE_LIBRARIES WebP::webp WebP::webpdemux WebP::libwebpmux)
++    # Codec translation units use private anonymous-namespace helpers with
++    # intentionally local names; combining JPEG and WebP in a unity unit
++    # makes those names collide.
++    set_source_files_properties(src/codecs/webp_codec.cpp PROPERTIES
++        SKIP_UNITY_BUILD_INCLUSION ON
++    )
++    find_package(WebP CONFIG QUIET)
++    if(TARGET WebP::webp AND TARGET WebP::webpdemux AND TARGET WebP::libwebpmux)
++        list(APPEND SNOW_IMAGE_PRIVATE_LIBRARIES
++            WebP::webp
++            WebP::webpdemux
++            WebP::libwebpmux
++        )
++    else()
++        # Some package managers (including Homebrew) publish libwebp's
++        # development metadata through pkg-config but do not ship a CMake
++        # package config. Resolve the same libraries directly so cross-linkers
++        # receive absolute paths rather than host pkg-config -L/-l flags.
++        find_package(PkgConfig REQUIRED)
++        pkg_check_modules(WEBP REQUIRED libwebp libwebpdemux libwebpmux)
++        find_path(SNOW_IMAGE_WEBP_INCLUDE_DIR NAMES webp/decode.h
++            HINTS ${WEBP_INCLUDE_DIRS}
++            NO_CMAKE_FIND_ROOT_PATH
++            REQUIRED
++        )
++        find_library(SNOW_IMAGE_WEBP_LIBRARY NAMES webp
++            HINTS ${WEBP_LIBRARY_DIRS}
++            NO_CMAKE_FIND_ROOT_PATH
++            REQUIRED
++        )
++        find_library(SNOW_IMAGE_WEBP_DEMUX_LIBRARY NAMES webpdemux
++            HINTS ${WEBP_LIBRARY_DIRS}
++            NO_CMAKE_FIND_ROOT_PATH
++            REQUIRED
++        )
++        find_library(SNOW_IMAGE_WEBP_MUX_LIBRARY NAMES webpmux
++            HINTS ${WEBP_LIBRARY_DIRS}
++            NO_CMAKE_FIND_ROOT_PATH
++            REQUIRED
++        )
++        list(APPEND SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS "${SNOW_IMAGE_WEBP_INCLUDE_DIR}")
++        list(APPEND SNOW_IMAGE_PRIVATE_LIBRARIES
++            "${SNOW_IMAGE_WEBP_LIBRARY}"
++            "${SNOW_IMAGE_WEBP_DEMUX_LIBRARY}"
++            "${SNOW_IMAGE_WEBP_MUX_LIBRARY}"
++        )
++    endif()
+     list(APPEND SNOW_IMAGE_PRIVATE_DEFINITIONS SNOW_IMAGE_HAS_WEBP=1)
+ endif()
+ 
+@@ -294,6 +340,11 @@
+             ${CMAKE_CURRENT_SOURCE_DIR}/src
+             ${SNOW_IMAGE_PRIVATE_INCLUDE_DIRS}
+     )
++    if(SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS)
++        target_include_directories(${target_name} SYSTEM PRIVATE
++            ${SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS}
++        )
++    endif()
+     target_compile_definitions(${target_name}
+         PRIVATE
+             SNOW_IMAGE_BUILDING_LIBRARY=1
+--- a/snow_image/include/snow/image/codec.h
++++ b/snow_image/include/snow/image/codec.h
+@@ -8,7 +8,7 @@
+ #include <cstdint>
+ #include <optional>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <string>
+ #include <string_view>
+ #include <vector>
+--- a/snow_image/include/snow/image/image.h
++++ b/snow_image/include/snow/image/image.h
+@@ -7,7 +7,7 @@
+ #include <cstdint>
+ #include <memory>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ 
+ namespace snow::image {
+ 
+--- a/snow_image/include/snow/image/processing.h
++++ b/snow_image/include/snow/image/processing.h
+@@ -9,7 +9,7 @@
+ #include <limits>
+ #include <memory>
+ #include <optional>
+-#include <stop_token>
++#include "stop_token.hpp"
+ 
+ namespace snow::image {
+ 
+--- a/snow_image/include/snow/image/raster.h
++++ b/snow_image/include/snow/image/raster.h
+@@ -11,7 +11,7 @@
+ #include <memory>
+ #include <optional>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <vector>
+ 
+ namespace snow::image {
+--- a/snow_image/include/snow/image/raster_conversion.h
++++ b/snow_image/include/snow/image/raster_conversion.h
+@@ -4,7 +4,7 @@
+ #include "snow/image/raster.h"
+ 
+ #include <cstdint>
+-#include <stop_token>
++#include "stop_token.hpp"
+ 
+ namespace snow::image {
+ 
+--- a/snow_image/include/snow/image/service.h
++++ b/snow_image/include/snow/image/service.h
+@@ -7,7 +7,7 @@
+ 
+ #include <memory>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <string_view>
+ 
+ namespace snow::image {
+--- a/snow_image/src/alpha_analysis.h
++++ b/snow_image/src/alpha_analysis.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "condition_variable_any2.hpp"
++
+ #include <atomic>
+ #include <condition_variable>
+ #include <cstdint>
+@@ -17,7 +19,7 @@
+ struct AlphaAnalysisState final {
+     std::atomic<AlphaAnalysisValue> value{AlphaAnalysisValue::unknown};
+     std::mutex mutex;
+-    std::condition_variable_any changed;
++    std::condition_variable_any2 changed;
+ };
+ 
+ } // namespace snow::image::detail
+--- a/snow_image/src/codecs/svg_codec.cpp
++++ b/snow_image/src/codecs/svg_codec.cpp
+@@ -1,6 +1,10 @@
+ #include "codecs/svg_codec.h"
+ 
++#if __has_include(<lunasvg/lunasvg.h>)
+ #include <lunasvg/lunasvg.h>
++#else
++#include <lunasvg.h>
++#endif
+ #include <zlib.h>
+ 
+ #include <algorithm>
+--- a/snow_image/src/exif_orientation.h
++++ b/snow_image/src/exif_orientation.h
+@@ -5,7 +5,7 @@
+ 
+ #include <optional>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <vector>
+ 
+ namespace snow::image::internal {
+--- a/snow_image/src/planar_raster_io.h
++++ b/snow_image/src/planar_raster_io.h
+@@ -7,7 +7,7 @@
+ #include <cstdint>
+ #include <limits>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <string_view>
+ #include <vector>
+ 
+--- a/snow_image/src/processing.cpp
++++ b/snow_image/src/processing.cpp
+@@ -1,3 +1,6 @@
++#include "condition_variable_any2.hpp"
++#include "jthread.hpp"
++
+ #include "snow/image/processing.h"
+ 
+ #include <snow/memory/pixel_array.h>
+--- a/snow_shot/src/image/snowimagecodecbackend.cpp
++++ b/snow_shot/src/image/snowimagecodecbackend.cpp
+@@ -1,3 +1,5 @@
++#include "condition_variable_any2.hpp"
++#include "jthread.hpp"
+ #include "snowimagecodecbridge.h"
+ #include "snowimageexportlimits.h"
+ #include "snowimageimportoptions.h"
+@@ -19,7 +21,7 @@
+ #include <memory>
+ #include <new>
+ #include <span>
+-#include <stop_token>
++#include "stop_token.hpp"
+ #include <string>
+ #include <string_view>
+ #include <vector>
+@@ -1623,7 +1625,7 @@
+   private:
+     std::stop_source m_stop;
+     std::mutex m_mutex;
+-    std::condition_variable_any m_condition;
++    std::condition_variable_any2 m_condition;
+     std::jthread m_poll;
+ };
+ 

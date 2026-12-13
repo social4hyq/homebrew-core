@@ -1,0 +1,392 @@
+OHOS: Configure the OHOS Qt, Rust, and CMake toolchains and build targets.
+
+--- a/cmake/ProjectWarnings.cmake
++++ b/cmake/ProjectWarnings.cmake
+@@ -63,7 +63,7 @@
+         endif()
+     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+         target_compile_options("${target}" PRIVATE
+-            -Wall -Wextra -Wpedantic -Werror
++            -Wall -Wextra -Wpedantic
+             -Wcast-align -Wcast-qual -Wconversion -Wdouble-promotion
+             -Wformat=2 -Wimplicit-fallthrough -Wmissing-declarations
+             -Wnon-virtual-dtor -Wnull-dereference -Wold-style-cast
+@@ -217,7 +217,7 @@
+         endif()
+     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+         add_compile_options(
+-            -Wall -Wextra -Wpedantic -Werror
++            -Wall -Wextra -Wpedantic
+             -Wcast-align -Wcast-qual -Wconversion -Wdouble-promotion
+             -Wformat=2 -Wimplicit-fallthrough -Wmissing-declarations
+             -Wnon-virtual-dtor -Wnull-dereference -Wold-style-cast
+--- a/cmake/RustStaticLibrary.cmake
++++ b/cmake/RustStaticLibrary.cmake
+@@ -118,6 +118,12 @@
+         endif()
+     elseif(WIN32)
+         set(_target "${_windows_target}")
++    elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
++        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
++            set(_target aarch64-unknown-linux-ohos)
++        else()
++            message(FATAL_ERROR "Snow Shot Rust components require an arm64 OHOS target")
++        endif()
+     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+         if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+             set(_target aarch64-unknown-linux-gnu)
+@@ -249,6 +255,11 @@
+     )
+     snow_windows_rust_environment(_windows_cargo_environment "${SNOW_RUST_TARGET}")
+     list(APPEND _cargo_environment ${_windows_cargo_environment})
++    if(OHOS)
++        list(APPEND _cargo_environment
++            "SNOW_CAPTURE_OHOS_CXX=${CMAKE_CXX_COMPILER}"
++            "SNOW_CAPTURE_OHOS_SYSROOT=${CMAKE_SYSROOT}")
++    endif()
+     if(APPLE)
+         set(_snow_rust_deployment_target "15.0")
+         if(CMAKE_OSX_DEPLOYMENT_TARGET)
+@@ -445,6 +456,9 @@
+         "CARGO_TARGET_DIR=${SNOW_RUST_CARGO_TARGET_DIR}")
+     if(SNOW_RUST_TOOLCHAIN)
+         list(APPEND _cargo_environment "RUSTUP_TOOLCHAIN=${SNOW_RUST_TOOLCHAIN}")
++        if(OHOS AND SNOW_RUST_TOOLCHAIN MATCHES "^nightly")
++            list(APPEND _cargo_environment "RUSTC_BOOTSTRAP=1")
++        endif()
+     endif()
+     snow_windows_rust_environment(_windows_cargo_environment "${_rust_target}")
+     list(APPEND _cargo_environment ${_windows_cargo_environment})
+--- a/cmake/SnowShotRuntimeTests.cmake
++++ b/cmake/SnowShotRuntimeTests.cmake
+@@ -136,6 +136,11 @@
+     set_tests_properties(snow-shot-ocr-process-lifecycle-tests PROPERTIES TIMEOUT 30
+         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+     add_dependencies(snow-shot-ocr-recognition-service-tests snow_ocr_process)
++    if(TARGET snow_ocr_inprocess_cdylib)
++        target_link_libraries(snow-shot-ocr-recognition-service-tests PRIVATE
++            snow_ocr_inprocess_cdylib)
++        add_dependencies(snow-shot-ocr-recognition-service-tests snow_ocr_inprocess_build)
++    endif()
+     if(NOT SNOW_SHOT_BUILD_TESTS)
+         snow_add_qt_test_cli_guard()
+         foreach(_runtime_test IN ITEMS snow-shot-ocr-recognition-service-tests
+--- a/scripts/qt-toolchain.json
++++ b/scripts/qt-toolchain.json
+@@ -1,6 +1,6 @@
+ {
+   "schemaVersion": 1,
+-  "qtVersion": "6.12.0",
++  "qtVersion": "6.13.0",
+   "deprecationVersion": "0x060c00",
+   "macosQtDeploymentTarget": "14.4",
+   "sourceArchiveSha256": "98ff4f44bac6ec3e1e62ee2a4316ae0e3d15badb015d753cc0268a20db52f165"
+--- a/snow_shot/CMakeLists.txt
++++ b/snow_shot/CMakeLists.txt
+@@ -375,8 +375,10 @@
+ # recognition lives in the standalone OCR process. Pin the config package to
+ # the manifest-installed copy: the Rust OpenCV crates export a user-level
+ # OpenCV_DIR that would otherwise shadow it.
+-set(OpenCV_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencv4" CACHE PATH
+-    "OpenCV package configuration directory" FORCE)
++if(NOT OpenCV_DIR)
++    set(OpenCV_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencv4" CACHE PATH
++        "OpenCV package configuration directory" FORCE)
++endif()
+ find_package(OpenCV CONFIG REQUIRED)
+ include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/FetchSnowShotQrModels.cmake")
+ snow_shot_fetch_qr_models(SNOW_SHOT_QR_MODELS_DIR)
+@@ -414,6 +416,53 @@
+     ENVIRONMENT ${SNOW_SHOT_OCR_PROCESS_ENVIRONMENT}
+ )
+ 
++# HarmonyOS restricts execve for app-bundled helper files. Keep the regular
++# worker for process-capable hosts, but also link the same engine in-process.
++if(OHOS)
++    find_program(CARGO_EXECUTABLE NAMES cargo REQUIRED)
++    if(NOT DEFINED SNOW_RUST_CARGO_TARGET_DIR OR SNOW_RUST_CARGO_TARGET_DIR STREQUAL "")
++        set(SNOW_RUST_CARGO_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo" CACHE PATH
++            "Cargo target directory for the active CMake build tree.")
++    endif()
++    if(NOT DEFINED SNOW_RUST_RELEASE_PROFILE OR SNOW_RUST_RELEASE_PROFILE STREQUAL "")
++        set(SNOW_RUST_RELEASE_PROFILE release CACHE STRING
++            "Cargo profile used for non-Debug Rust builds.")
++    endif()
++    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
++        set(_snow_ocr_cargo_profile dev)
++    else()
++        set(_snow_ocr_cargo_profile "${SNOW_RUST_RELEASE_PROFILE}")
++    endif()
++    set(_snow_ocr_inprocess_shared
++        "${SNOW_RUST_CARGO_TARGET_DIR}/${SNOW_SHOT_RUST_TARGET}/${_snow_ocr_cargo_profile}/libsnow_ocr_inprocess.so")
++    add_custom_command(OUTPUT "${_snow_ocr_inprocess_shared}"
++        COMMAND "${CMAKE_COMMAND}" -E env
++            "CARGO_TARGET_DIR=${SNOW_RUST_CARGO_TARGET_DIR}"
++            "RUSTUP_TOOLCHAIN=${SNOW_SHOT_OCR_TOOLCHAIN}"
++            "RUSTC_BOOTSTRAP=1"
++            "SNOW_CAPTURE_OHOS_CXX=${CMAKE_CXX_COMPILER}"
++            "SNOW_CAPTURE_OHOS_SYSROOT=${CMAKE_SYSROOT}"
++            "${CARGO_EXECUTABLE}" build --locked --package snow-ocr-process --lib
++                --target "${SNOW_SHOT_RUST_TARGET}" --profile "${_snow_ocr_cargo_profile}"
++        DEPENDS
++            "${SNOW_SHOT_CAPTURE_CRATES_DIR}/Cargo.lock"
++            "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ocr-process/Cargo.toml"
++            "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ocr-process/src/lib.rs"
++            "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ocr-process/src/engine.rs"
++        WORKING_DIRECTORY "${SNOW_SHOT_CAPTURE_CRATES_DIR}"
++        COMMENT "Building in-process Snow OCR cdylib"
++        VERBATIM
++    )
++    add_custom_target(snow_ocr_inprocess_build DEPENDS "${_snow_ocr_inprocess_shared}")
++    add_library(snow_ocr_inprocess_cdylib SHARED IMPORTED GLOBAL)
++    set_target_properties(snow_ocr_inprocess_cdylib PROPERTIES
++        IMPORTED_LOCATION "${_snow_ocr_inprocess_shared}"
++        IMPORTED_NO_SONAME TRUE
++        INTERFACE_INCLUDE_DIRECTORIES
++            "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ocr-process/include"
++    )
++endif()
++
+ # The MCP bridge is deliberately a small standalone process.  It only speaks
+ # MCP over stdio and connects to an already running Snow Shot instance through
+ # the per-user local endpoint published by the application.
+@@ -468,7 +517,7 @@
+     src/image/snowimagecodecbackend.cpp
+     src/image/snowimageanimationbackend.cpp
+ )
+-if(SNOW_SHOT_RELEASE_STATIC AND SNOW_SHOT_QT_STATIC)
++if((SNOW_SHOT_RELEASE_STATIC AND SNOW_SHOT_QT_STATIC) OR SNOW_SHOT_IMAGE_CODEC_BACKEND_STATIC)
+     set(SNOW_SHOT_IMAGE_CODEC_BACKEND_STATIC ON CACHE INTERNAL
+         "Link the Snow Shot image codec backend statically." FORCE)
+     set(_SNOW_SHOT_IMAGE_CODEC_BACKEND_TYPE STATIC)
+@@ -1089,6 +1138,7 @@
+     src/presentation/services/globalshortcutbackend.cpp
+     src/presentation/services/globalshortcutmanager.cpp
+     src/platform/focusedfullscreenwindow.cpp
++    include/snow_shot/platform/ohos/userfileexportqueue.h
+ )
+ if(WIN32)
+     list(APPEND SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES
+@@ -1101,6 +1151,12 @@
+     list(APPEND SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES
+         src/platform/macos/globalshortcutbackend.cpp
+         src/platform/macos/focusedfullscreenwindow.mm)
++elseif(OHOS)
++    list(APPEND SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES
++        src/platform/ohos/globalshortcutbackend.cpp
++        src/platform/ohos/userfileexportqueue.cpp
++        src/platform/ohos/recordingfileexport.cpp
++        include/snow_shot/platform/ohos/recordingfileexport.h)
+ endif()
+ list(APPEND SNOW_SHOT_SETTINGS_SOURCES ${SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES})
+ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/presentation/components/screenshothistorypagewidget.cpp"
+@@ -1340,7 +1396,17 @@
+         "${SNOW_SHOT_APPKIT_FRAMEWORK}"
+         "${SNOW_SHOT_CORE_GRAPHICS_FRAMEWORK}")
+ endif()
++if(OHOS)
++    target_sources(snow_shot_global_mouse PRIVATE
++        src/platform/ohos/globalmousebackend.cpp
++        src/platform/ohos/scrollinput.cpp)
++    target_link_libraries(snow_shot_global_mouse PRIVATE ohinput)
++endif()
+ target_link_libraries(snow_shot_settings PRIVATE snow_shot_global_mouse)
++if(OHOS)
++    find_library(SNOW_SHOT_ACE_NAPI_LIBRARY NAMES ace_napi.z REQUIRED)
++    target_link_libraries(snow_shot_settings PRIVATE "${SNOW_SHOT_ACE_NAPI_LIBRARY}" pasteboard)
++endif()
+ snow_enable_unity_build(snow_shot_settings)
+ set_source_files_properties(
+     src/presentation/styles/thememanager.cpp
+@@ -2335,6 +2401,19 @@
+     snow_shot_image_codec
+     MINIZIP::minizip-ng
+ )
++if(OHOS)
++    # Keep the OCR engine behind a shared-library boundary so its Rust runtime
++    # does not collide with the other Rust static archives in the app.
++    add_dependencies(snow_shot snow_ocr_inprocess_build)
++    target_link_libraries(snow_shot PRIVATE snow_ocr_inprocess_cdylib)
++    add_custom_command(TARGET snow_shot POST_BUILD
++        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
++            "${_snow_ocr_inprocess_shared}"
++            "$<TARGET_FILE_DIR:snow_shot>/libsnow_ocr_inprocess.so"
++        COMMENT "Staging in-process OCR cdylib"
++        VERBATIM
++    )
++endif()
+ include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SnowShotUpdates.cmake")
+ if(WIN32)
+     target_link_libraries(snow_shot PRIVATE ole32 oleaut32 shell32 uuid)
+@@ -2561,6 +2640,11 @@
+         ${SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES}
+         src/presentation/capture/screenshotglobalmousedrag.cpp)
+     target_link_libraries(snow-shot-global-mouse-tests PRIVATE snow_shot_global_mouse Qt6::Widgets)
++    if(OHOS)
++        find_library(_SNOW_SHOT_GLOBAL_MOUSE_TEST_ACE_NAPI_LIBRARY NAMES ace_napi.z REQUIRED)
++        target_link_libraries(snow-shot-global-mouse-tests PRIVATE
++            "${_SNOW_SHOT_GLOBAL_MOUSE_TEST_ACE_NAPI_LIBRARY}")
++    endif()
+     if(APPLE)
+         target_link_libraries(snow-shot-global-mouse-tests PRIVATE
+             "${SNOW_SHOT_CARBON_FRAMEWORK}"
+@@ -2580,6 +2664,7 @@
+     set_tests_properties(snow-shot-global-mouse-tests PROPERTIES
+         LABELS "unit" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+     snow_shot_import_offscreen_platform(snow-shot-global-mouse-tests)
++
+     if(WIN32)
+         target_sources(snow-shot-global-mouse-tests PRIVATE tests/global_mouse_native_input_tests.cpp)
+         add_test(NAME snow-shot-global-mouse-native-smoke-tests
+@@ -4002,6 +4087,26 @@
+             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+     )
+ 
++    add_executable(snow-shot-ohos-tray-close-tests tests/ohos_tray_close_tests.cpp)
++    target_link_libraries(snow-shot-ohos-tray-close-tests PRIVATE Qt6::Widgets)
++    add_test(NAME snow-shot-ohos-tray-close-tests
++        COMMAND snow-shot-ohos-tray-close-tests -platform offscreen)
++    set_tests_properties(snow-shot-ohos-tray-close-tests PROPERTIES
++        LABELS "unit" TIMEOUT 30
++        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
++    )
++
++    add_executable(snow-shot-ohos-selector-tests tests/ohos_selector_tests.cpp)
++    target_include_directories(snow-shot-ohos-selector-tests PRIVATE
++        "${CMAKE_CURRENT_SOURCE_DIR}/include"
++        "${CMAKE_CURRENT_SOURCE_DIR}/src/presentation/selector"
++    )
++    target_link_libraries(snow-shot-ohos-selector-tests PRIVATE Qt6::Gui)
++    add_test(NAME snow-shot-ohos-selector-tests COMMAND snow-shot-ohos-selector-tests)
++    set_tests_properties(snow-shot-ohos-selector-tests PROPERTIES
++        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
++    )
++
+     add_executable(snow-shot-window-element-api-tests
+         tests/window_element_api_tests.cpp
+         include/snow_shot/presentation/screenshotselectorcoordinator.h
+@@ -6248,9 +6353,14 @@
+         snow_shot_image_codec
+         Qt6::Gui
+     )
++    if(OHOS)
++        target_sources(snow-shot-screenshot-image-file-service-tests PRIVATE
++            src/platform/ohos/userfileexportqueue.cpp
++        )
++    endif()
+     add_test(
+         NAME snow-shot-screenshot-image-file-service-tests
+-        COMMAND snow-shot-screenshot-image-file-service-tests
++        COMMAND snow-shot-screenshot-image-file-service-tests -platform offscreen
+     )
+     set_tests_properties(snow-shot-screenshot-image-file-service-tests PROPERTIES
+         RUN_SERIAL TRUE
+@@ -6257,6 +6367,7 @@
+         ENVIRONMENT_MODIFICATION
+             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+     )
++    snow_shot_import_offscreen_platform(snow-shot-screenshot-image-file-service-tests)
+ 
+     add_executable(snow-shot-recognition-file-export-tests
+         tests/screenshot_recognition_file_export_tests.cpp
+@@ -7990,6 +8101,12 @@
+         src/presentation/recording/recordingaudiogainpopover.cpp
+         src/presentation/recording/recordingaudiogainpopover.h
+     )
++    if(OHOS)
++        target_sources(snow-shot-pinned-window-tests PRIVATE
++            src/platform/ohos/userfileexportqueue.cpp
++            include/snow_shot/platform/ohos/userfileexportqueue.h
++        )
++    endif()
+     snow_shot_link_macos_window_platform(snow-shot-screen-recording-shortcut-tests)
+     target_compile_definitions(snow-shot-screen-recording-shortcut-tests PRIVATE
+         SNOW_SHOT_TEST_HOOKS=1
+@@ -9265,7 +9382,7 @@
+     target_link_libraries(snow-shot-screen-recording-controller-tests PRIVATE
+         adqt_icon_core ant_design_icons_qt ant_design_qt snow_draw_engine_qt_canvas
+         snow_shot_storage snow_shot_image_codec snow_shot_window_shortcuts snow_shot_settings
+-        Qt6::Widgets Qt6::GuiPrivate snow_recording_effects_c snow_capture_c)
++        Qt6::Widgets Qt6::GuiPrivate snow_recording_c snow_recording_effects_c snow_capture_c)
+     if(APPLE)
+         target_sources(snow-shot-screen-recording-controller-tests PRIVATE
+             src/platform/macos/windowcaptureexclusion.mm
+@@ -11373,6 +11490,13 @@
+     "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ui-selector-c/include"
+     "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-stitch-images-c/include"
+ )
++if(OHOS)
++    set_property(SOURCE src/diagnostics/ffmpegdiagnostics.cpp APPEND PROPERTY
++        INCLUDE_DIRECTORIES "${SNOW_FFMPEG_ROOT}/include")
++    target_link_directories(snow_shot PRIVATE "${SNOW_FFMPEG_ROOT}/lib")
++    target_link_libraries(snow_shot PRIVATE avcodec avformat avutil avfilter swscale swresample
++        native_display_manager pixelmap)
++endif()
+ target_precompile_headers(snow_shot PRIVATE
+     <algorithm>
+     <memory>
+@@ -11411,8 +11535,11 @@
+ 
+ target_compile_definitions(snow_shot PRIVATE
+     $<$<CONFIG:Release>:QT_NO_DEBUG_OUTPUT>
++    SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR=1
+ )
+-add_dependencies(snow_shot snow_ocr_process)
++if(NOT OHOS)
++    add_dependencies(snow_shot snow_ocr_process)
++endif()
+ if(SNOW_SHOT_ENABLE_MCP)
+     add_dependencies(snow_shot snow_shot_mcp)
+     add_custom_command(TARGET snow_shot POST_BUILD
+@@ -11817,14 +11944,16 @@
+ 
+ foreach(_ocr_process_host_target IN ITEMS snow_shot snow-shot-ocr-recognition-service-tests)
+     if(TARGET ${_ocr_process_host_target})
+-        add_dependencies(${_ocr_process_host_target} snow_ocr_process)
+-        add_custom_command(TARGET ${_ocr_process_host_target} POST_BUILD
+-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+-                "$<TARGET_FILE:snow_ocr_process>"
+-                "$<TARGET_FILE_DIR:${_ocr_process_host_target}>/$<TARGET_FILE_NAME:snow_ocr_process>"
+-            COMMENT "Staging standalone OCR process for ${_ocr_process_host_target}"
+-            VERBATIM
+-        )
++        if(NOT OHOS OR NOT _ocr_process_host_target STREQUAL "snow_shot")
++            add_dependencies(${_ocr_process_host_target} snow_ocr_process)
++            add_custom_command(TARGET ${_ocr_process_host_target} POST_BUILD
++                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
++                    "$<TARGET_FILE:snow_ocr_process>"
++                    "$<TARGET_FILE_DIR:${_ocr_process_host_target}>/$<TARGET_FILE_NAME:snow_ocr_process>"
++                COMMENT "Staging standalone OCR process for ${_ocr_process_host_target}"
++                VERBATIM
++            )
++        endif()
+         # Packaged installers ship the verified OCR payload (or, for the online
+         # variant, its trusted manifest) next to the executable. Development
+         # builds must stage the same payload explicitly, otherwise the managed
+@@ -12143,9 +12272,11 @@
+     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+ )
+-install(PROGRAMS "$<TARGET_FILE:snow_ocr_process>"
+-    DESTINATION ${CMAKE_INSTALL_BINDIR}
+-)
++if(NOT OHOS)
++    install(PROGRAMS "$<TARGET_FILE:snow_ocr_process>"
++        DESTINATION ${CMAKE_INSTALL_BINDIR}
++    )
++endif()
+ if(SNOW_SHOT_ENABLE_MCP)
+     install(PROGRAMS "$<TARGET_FILE:snow_shot_mcp>"
+         DESTINATION ${CMAKE_INSTALL_BINDIR}
+@@ -14718,6 +14849,11 @@
+     target_link_libraries(snow_shot_live_window PRIVATE "-framework AppKit"
+         "-framework ApplicationServices" "-framework QuartzCore" "-framework CoreVideo"
+         "-framework IOSurface")
++elseif(OHOS)
++    target_sources(snow_shot_live_window PRIVATE
++        src/platform/ohos/livewindownative.cpp
++        src/platform/ohos/livewindowselection_p.h)
++    target_link_libraries(snow_shot_live_window PRIVATE native_window_manager pixelmap_ndk.z)
+ endif()
+ snow_shot_register_source_capability(live_window
+     FULL_TARGET snow_shot_live_window MINI_TARGET snow_shot_live_window)

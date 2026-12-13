@@ -1,0 +1,1161 @@
+OHOS: Adapt screenshot capture and overlay coordinates to OHOS.
+
+--- a/snow_shot/include/snow_shot/platform/screenshotnative.h
++++ b/snow_shot/include/snow_shot/platform/screenshotnative.h
+@@ -35,6 +35,12 @@
+ QRectF screenshotFocusedWindowBounds();
+ bool screenshotScrollPermission();
+ ScrollInputResult sendScreenshotScroll(const QRect& desktopSelection, const QPoint& delta);
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++enum class ScreenshotScrollAuthorization { Granted, Pending, Denied };
++ScreenshotScrollAuthorization screenshotScrollAuthorization();
++ScreenshotScrollAuthorization requestScreenshotScrollAuthorization();
++bool screenshotScrollPermission();
++ScrollInputResult sendScreenshotScroll(const QRect& desktopSelection, const QPoint& delta);
+ #else
+ inline bool screenshotScrollPermission() {
+     return true;
+--- a/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
+@@ -7,6 +7,7 @@
+ #include <QAnyStringView>
+ #include <QStringView>
+ #include <algorithm>
++#include <iterator>
+ #include <optional>
+ 
+ namespace snow_shot::presentation {
+@@ -160,7 +161,8 @@
+ };
+ 
+ [[nodiscard]] inline bool captureActionRequiresInteractiveImage(QAnyStringView item) {
+-    return std::ranges::any_of(screenshotCaptureCommands, [item](const auto& command) {
++    return std::any_of(std::begin(screenshotCaptureCommands), std::end(screenshotCaptureCommands),
++                       [item](const auto& command) {
+         return command.requiresInteractiveImage && QAnyStringView(command.item) == item;
+     });
+ }
+--- a/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
+@@ -158,6 +158,9 @@
+     void captureAndStartScreenRecording();
+     void startOrStopScreenRecordingAndCopy();
+     void openScreenRecordingFolder();
++#ifdef Q_OS_HARMONY
++    void exportScreenRecordingToUserFile(const QString& path);
++#endif
+     void editHistoryRecord(const QString& recordId);
+     void pinDirectCapture(const QImage& image, const QRect& logicalBounds);
+     void pinHistoryRecord(const QString& recordId);
+--- a/snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h
+@@ -106,6 +106,10 @@
+     void setCanvasClearBackgroundEnabled(bool enabled);
+     [[nodiscard]] QJsonObject scrollingDiagnostics() const;
+     void setScrollingCaptureMode(bool enabled);
++    // OHOS cannot composite a transparent full-screen main window, so scrolling
++    // capture hides the frozen overlay instead of relying on a see-through hole.
++    // The toolbar and the stitched-preview thumbnail stay on screen.
++    void setScrollingCaptureOverlayHidden(bool hidden, bool restoreWindow = true);
+     [[nodiscard]] QRect initialScrollingThumbnailGeometry(const QRect& localSelection,
+                                                           ScreenshotScrollingRecognitionMode mode,
+                                                           const QSize& viewportSize) const;
+@@ -210,6 +214,7 @@
+     ScreenshotScrollingRecognitionMode m_scrollingThumbnailMode =
+         ScreenshotScrollingRecognitionMode::Vertical;
+     bool m_scrollingCaptureMode = false;
++    bool m_scrollingCaptureOverlayHidden = false;
+     bool m_canvasContentWasVisible = true;
+     bool m_canvasClearBackgroundWasEnabled = true;
+     bool m_canvasInteractionWasEnabled = true;
+--- a/snow_shot/src/presentation/capture/directcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
+@@ -37,6 +37,14 @@
+ #include <windows.h>
+ #endif
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "../../platform/ohos/windowregistry_p.h"
++#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#include <algorithm>
++#endif
++
+ namespace snow_shot::presentation {
+ namespace {
+ 
+@@ -43,3 +51,31 @@
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++quintptr ohosFocusedWindowId() {
++    const auto owned = platform::ohos::ownedWindowSnapshot();
++    const auto isOwned = [&owned](int32_t id) {
++        return std::find(owned.cbegin(), owned.cend(), id) != owned.cend();
++    };
++    WindowManager_MainWindowInfo* mains = nullptr;
++    size_t mainCount = 0;
++    if (OH_WindowManager_GetAllMainWindowInfo(&mains, &mainCount) == 0 && mains != nullptr) {
++        quintptr picked = 0;
++        for (size_t i = 0; i < mainCount; ++i) {
++            if (!mains[i].showing || isOwned(mains[i].windowId))
++                continue;
++            WindowManager_WindowProperties props{};
++            if (OH_WindowManager_GetWindowProperties(mains[i].windowId, &props) != 0)
++                continue;
++            if (props.windowRect.width == 0 || props.windowRect.height == 0)
++                continue;
++            picked = static_cast<quintptr>(mains[i].windowId);
++            break;
++        }
++        OH_WindowManager_ReleaseAllMainWindowInfo(mains);
++        return picked;
++    }
++    return 0;
++}
++#endif
++
+ struct OutputResult {
+     QString failure;
+ };
+@@ -317,6 +353,9 @@
+ #ifdef Q_OS_MACOS
+     request.window = platform::screenshotFocusedWindow();
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    request.window = ohosFocusedWindowId();
++#endif
+     m_impl->enqueue(std::move(request));
+ }
+ 
+@@ -337,6 +376,11 @@
+     if (id)
+         request.monitorName = QStringLiteral("display:%1").arg(id);
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    uint64_t defaultDisplayId = 0;
++    if (OH_NativeDisplayManager_GetDefaultDisplayId(&defaultDisplayId) == DISPLAY_MANAGER_OK)
++        request.monitorName = QStringLiteral("display:%1").arg(defaultDisplayId);
++#endif
+     m_impl->enqueue(std::move(request));
+ }
+ 
+@@ -381,6 +425,14 @@
+     else
+         request.monitorName =
+             QStringLiteral("display:%1").arg(platform::screenshotDisplayAtCursor());
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (request.target == DirectCaptureTarget::FocusedWindow) {
++        request.window = ohosFocusedWindowId();
++    } else {
++        uint64_t defaultDisplayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&defaultDisplayId) == DISPLAY_MANAGER_OK)
++            request.monitorName = QStringLiteral("display:%1").arg(defaultDisplayId);
++    }
+ #endif
+     if (target == QStringLiteral("monitor")) {
+         request.monitorName = options.value(QStringLiteral("monitor_id")).toString();
+--- a/snow_shot/src/presentation/capture/directcapturenative.cpp
++++ b/snow_shot/src/presentation/capture/directcapturenative.cpp
+@@ -9,6 +9,12 @@
+ #include <QCoreApplication>
+ #include <utility>
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++#include <window_manager/oh_window_comm.h>
++#endif
++
+ namespace snow_shot::presentation {
+ 
+ DirectCaptureFrame captureDirectTarget(const DirectCaptureRequest& request) {
+@@ -18,6 +24,53 @@
+     if (focusedWindow ? request.window == 0 : request.monitorName.isEmpty()) {
+         return result;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (focusedWindow) {
++        uint64_t displayId = 0;
++        if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK) {
++            result.failure = CaptureFailure(QStringLiteral("display_unavailable"));
++            return result;
++        }
++        QRect windowRect;
++        WindowManager_WindowProperties props{};
++        if (OH_WindowManager_GetWindowProperties(static_cast<int32_t>(request.window),
++                                                 &props) == 0) {
++            windowRect = QRect(props.windowRect.posX, props.windowRect.posY,
++                               static_cast<int>(props.windowRect.width),
++                               static_cast<int>(props.windowRect.height));
++        }
++        if (windowRect.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_unavailable"));
++            return result;
++        }
++        if (request.admitRaster && !request.admitRaster(windowRect.size())) {
++            result.failure = CaptureFailure(QStringLiteral("resource_limit"));
++            return result;
++        }
++        DirectCaptureRequest monitorReq = request;
++        monitorReq.target = DirectCaptureTarget::CurrentMonitor;
++        monitorReq.window = 0;
++        monitorReq.monitorName = QStringLiteral("display:%1").arg(displayId);
++        monitorReq.admitRaster = {};
++        DirectCaptureFrame screenFrame = captureDirectTarget(monitorReq);
++        if (screenFrame.image.isNull()) {
++            result.failure = screenFrame.failure;
++            return result;
++        }
++        const QRect clipped = windowRect.intersected(screenFrame.image.rect());
++        if (clipped.isEmpty()) {
++            result.failure = CaptureFailure(QStringLiteral("window_out_of_bounds"));
++            return result;
++        }
++        result.image = screenFrame.image.copy(clipped);
++        result.physicalBounds = clipped;
++        result.logicalBounds = clipped;
++        result.identity = QStringLiteral("window:%1").arg(request.window);
++        result.backend = screenFrame.backend;
++        result.displays = std::move(screenFrame.displays);
++        return result;
++    }
++#endif
+     SnowCaptureDesktopSessionConfig config{};
+     config.capture_retry_count = 1;
+     if (!focusedWindow)
+--- a/snow_shot/src/presentation/capture/screenshotcaptureruntimeadapter.cpp
++++ b/snow_shot/src/presentation/capture/screenshotcaptureruntimeadapter.cpp
+@@ -165,6 +165,9 @@
+ }
+ 
+ void ScreenshotCaptureRuntimeAdapter::applyDisplayModels(ScreenshotDisplaySession& displaySession) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    m_context.selectorCoordinator.attachCapturedImages(displaySession);
++#endif
+     m_context.overlayCoordinator.applyDisplayModels(displaySession);
+ }
+ 
+--- a/snow_shot/src/presentation/capture/screenshotcaptureworker.cpp
++++ b/snow_shot/src/presentation/capture/screenshotcaptureworker.cpp
+@@ -387,7 +387,8 @@
+                        {QStringLiteral("outcome"), result.succeeded ? QStringLiteral("succeeded")
+                                                    : coordinator.isNull()
+                                                        ? QStringLiteral("cancelled")
+-                                                       : QStringLiteral("failed")}};
++                                                       : QStringLiteral("failed")},
++                       {QStringLiteral("error"), result.failure.detail}};
+     if (result.succeeded) {
+         QStringList displayBackends;
+         displayBackends.reserve(result.displays.size());
+--- a/snow_shot/src/presentation/core/screenshotgeometry.cpp
++++ b/snow_shot/src/presentation/core/screenshotgeometry.cpp
+@@ -2,6 +2,9 @@
+ 
+ #include "snow_shot/platform/windows/monitorgeometry.h"
+ #include "snow_shot/presentation/screenshotdisplaysession.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/presentation/screenshotoverlaywindow.h"
++#endif
+ 
+ #include <QGuiApplication>
+ #include <QScreen>
+@@ -574,7 +577,12 @@
+     if (display == nullptr) {
+         return localPosition;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const QPoint offset = overlay->captureGeometry().topLeft() - display->logicalRect.topLeft();
++    return DisplayCoordinateTransform(*display).overlayLocalToCanvas(localPosition + offset);
++#else
+     return DisplayCoordinateTransform(*display).overlayLocalToCanvas(localPosition);
++#endif
+ }
+ } // namespace
+ 
+--- a/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
++++ b/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
+@@ -100,8 +100,20 @@
+                     *capturedSource);
+             }
+         }
+-        canvas->setViewportCamera(viewport.canvasCenter.x(), viewport.canvasCenter.y(),
+-                                  viewport.canvasToLogicalScale);
++        QRect logicalViewport = viewport.logicalRect;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The PC window manager confines this surface to the work area. Keep
++        // the captured pixels in desktop coordinates when the surface is inset.
++        if (display.screen != nullptr) {
++            const QRect workArea = logicalViewport.intersected(display.screen->availableGeometry());
++            if (!workArea.isEmpty())
++                logicalViewport = workArea;
++        }
++#endif
++        const QPointF center = viewport.canvasCenter +
++            (QRectF(logicalViewport).center() - QRectF(viewport.logicalRect).center()) /
++                viewport.canvasToLogicalScale;
++        canvas->setViewportCamera(center.x(), center.y(), viewport.canvasToLogicalScale);
+         if (display.screen != nullptr && overlay->screen() != display.screen) {
+             overlay->setScreen(display.screen);
+         }
+@@ -108,4 +120,4 @@
+-        overlay->setCaptureGeometry(viewport.logicalRect);
++        overlay->setCaptureGeometry(logicalViewport);
+         if (applyCapturedImage) {
+             overlay->update();
+         }
+@@ -594,6 +606,12 @@
+     if (canvas == nullptr)
+         return;
+     const qreal dpr = canvas->devicePixelRatioF();
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA crashes in setCustomCursor when a pixmap cursor is set.
++    Q_UNUSED(handle);
++    Q_UNUSED(dpr);
++    canvas->setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::SizeFDiagCursor));
++#else
+     const QCursor cursor =
+         handle == ScreenshotSelectionEffectHandle::Width
+             ? adqt::icons::makeCursor(
+@@ -601,6 +619,7 @@
+                   QSize(32, 32), QPoint(14, 10), dpr)
+             : snowCanvasCornerRadiusCursor(dpr);
+     canvas->setCursorForLayer(SnowCanvasCursorLayer::Host, cursor);
++#endif
+ }
+ 
+ namespace {
+--- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
++++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
+@@ -18,6 +18,9 @@
+ #ifdef Q_OS_MACOS
+ #include "snow_shot/platform/screenshotnative.h"
+ #endif
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
++#endif
+ #include <QGuiApplication>
+ #include <QImage>
+ #include <QScreen>
+@@ -106,7 +109,16 @@
+ ScreenshotOverlayWindow::ScreenshotOverlayWindow(ScreenshotOverlayEventSink& eventSink,
+                                                  SnowCanvasWidget* canvas, QWidget* parent)
+     : QWidget(parent), m_eventSink(eventSink), m_canvas(canvas) {
+-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint);
++    Qt::WindowFlags flags = Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA maps Qt::Tool to a native subwindow, whose window-type
++    // updates are rejected for this app by the system window manager. Keep the
++    // capture surface an ordinary app window instead.
++    flags |= Qt::Window;
++#else
++    flags |= Qt::Tool;
++#endif
++    setWindowFlags(flags);
+ #ifdef Q_OS_MACOS
+     setWindowFlag(Qt::NoDropShadowWindowHint);
+     snow_shot::mouse::initializeNativeButtonInput();
+@@ -478,6 +490,29 @@
+     return {scrollingThumbnailPosition(mode, bounds, anchor, size) + display.topLeft(), size};
+ }
+ 
++void ScreenshotOverlayWindow::setScrollingCaptureOverlayHidden(bool hidden, bool restoreWindow) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureOverlayHidden == hidden)
++        return;
++    m_scrollingCaptureOverlayHidden = hidden;
++    if (hidden) {
++        // The frozen overlay is opaque on OHOS: leaving it on screen would hide
++        // the application being captured and make the captured frames a copy of
++        // the overlay itself. Hiding it exposes the live window to both the user
++        // and the capture pipeline while the toolbar and thumbnail keep running.
++        hide();
++        return;
++    }
++    if (restoreWindow) {
++        show();
++        raise();
++    }
++#else
++    Q_UNUSED(hidden);
++    Q_UNUSED(restoreWindow);
++#endif
++}
++
+ void ScreenshotOverlayWindow::beginScrollingThumbnail(const QRect& localSelection,
+                                                       ScreenshotScrollingRecognitionMode mode,
+                                                       const QSize& captureViewportSize) {
+@@ -484,5 +519,14 @@
+     clearScrollingResultPreview();
+     if (m_scrollingThumbnail == nullptr) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The scrolling overlay hides itself on OHOS, so the preview cannot be a
++        // child window of it. Use a top-level frameless window instead: the OHOS
++        // QPA promotes it to its own top-most window that survives the overlay.
++        m_scrollingThumbnail = new ScreenshotScrollingThumbnailWidget();
++        m_scrollingThumbnail->setWindowFlags(Qt::Window | Qt::FramelessWindowHint |
++                                             Qt::WindowStaysOnTopHint |
++                                             Qt::WindowDoesNotAcceptFocus);
++#else
+         m_scrollingThumbnail = new ScreenshotScrollingThumbnailWidget(*this);
+         // Configure once, before creating the native surface. Reparenting or changing
+         // QWidget window flags during capture would hide/recreate visible windows.
+@@ -489,6 +533,7 @@
+         m_scrollingThumbnail->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint |
+                                              Qt::WindowStaysOnTopHint |
+                                              Qt::WindowDoesNotAcceptFocus);
++#endif
+         m_scrollingThumbnail->setAttribute(Qt::WA_ShowWithoutActivating);
+         m_scrollingThumbnail->setAttribute(Qt::WA_TranslucentBackground);
+         m_scrollingThumbnail->hide();
+@@ -517,7 +562,12 @@
+     m_scrollingThumbnail->setStitchedImage(previewImage, sourceSize, change, trim, replacePreview,
+                                            replacedPreviewRows);
+     layoutScrollingThumbnail();
+-    if (isVisible() && !m_scrollingThumbnail->isVisible()) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const bool canPresentThumbnail = m_scrollingCaptureOverlayHidden || isVisible();
++#else
++    const bool canPresentThumbnail = isVisible();
++#endif
++    if (canPresentThumbnail && !m_scrollingThumbnail->isVisible()) {
+ #ifdef Q_OS_MACOS
+         snow_shot::platform::configureScreenshotToolbarWindow(m_scrollingThumbnail);
+ #endif
+@@ -557,6 +607,12 @@
+     }
+     m_scrollingResultPreviewCanvasRect = canvasRect.normalized();
+     m_scrollingResultPreviewStatusVisible = showStatus;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && !isVisible()) {
++        show();
++        raise();
++    }
++#endif
+     updateScrollingResultPreviewReadout();
+ }
+ 
+@@ -582,6 +638,11 @@
+         repaint(canvasDamage.translated(m_canvas->pos()));
+         m_canvas->repaint(canvasDamage);
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_scrollingCaptureMode && m_scrollingCaptureOverlayHidden && isVisible()) {
++        hide();
++    }
++#endif
+ }
+ 
+ void ScreenshotOverlayWindow::updateScrollingResultPreviewReadout() {
+@@ -622,6 +683,10 @@
+         snow_shot::platform::windows::setWindowInputTransparent(this, m_scrollingCaptureMode));
+ #elif defined(Q_OS_MACOS)
+     snow_shot::platform::setScreenshotInputTransparent(this, m_scrollingCaptureMode);
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (const auto id = static_cast<int32_t>(winId()); id > 0) {
++        OH_WindowManager_SetWindowTouchable(id, !m_scrollingCaptureMode);
++    }
+ #endif
+ }
+ 
+@@ -843,6 +908,10 @@
+ }
+ 
+ void ScreenshotOverlayWindow::setVisible(bool visible) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (visible && m_scrollingCaptureOverlayHidden && m_scrollingResultPreviewCanvasRect.isEmpty())
++        return;
++#endif
+     // Consume the prepared show's reservation before Qt dispatches Show/focus events;
+     // a reentrant public show() must acquire its own generation.
+     const bool showingPreparedFrame = visible && std::exchange(m_showingPreparedFrame, false);
+--- a/snow_shot/src/presentation/services/screenshotcanvascolorsamplerwindow.cpp
++++ b/snow_shot/src/presentation/services/screenshotcanvascolorsamplerwindow.cpp
+@@ -158,6 +158,10 @@
+ }
+ 
+ QCursor ScreenshotCanvasColorSamplerWindow::samplingCursor() {
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA crashes in setCustomCursor when a pixmap cursor is set.
++    return QCursor(Qt::CrossCursor);
++#else
+     QScreen* cursorScreen = QGuiApplication::screenAt(QCursor::pos());
+     if (cursorScreen == nullptr) {
+         cursorScreen = QGuiApplication::primaryScreen();
+@@ -192,6 +196,7 @@
+     painter.end();
+ 
+     return QCursor(cursorPixmap, 5, 25);
++#endif
+ }
+ 
+ QSize ScreenshotCanvasColorSamplerWindow::sizeHint() const {
+--- a/snow_shot/src/presentation/services/screenshotcontroller.cpp
++++ b/snow_shot/src/presentation/services/screenshotcontroller.cpp
+@@ -37,7 +37,12 @@
+ #include "snow_shot/app/mcp/screenshotmcpselection.h"
+ #include "snow_shot/app/mcp/mcpstylepatch.h"
+ #include "snow_shot/platform/screenshotnative.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <QtCore/private/qohosappcontext_p.h>
++#endif
+ #include <QJsonDocument>
++#include <QDebug>
++#include <QRect>
+ #include <QThread>
+ #include <QSysInfo>
+ #include <cmath>
+@@ -85,6 +90,10 @@
+ #include "snow_shot/presentation/screenshothidpiimagescaling.h"
+ #include "snow_shot/presentation/screenshotclouduploadservice.h"
+ #include "snow_shot/presentation/screenshotexportcoordinator.h"
++#ifdef Q_OS_HARMONY
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++#include "snow_shot/platform/ohos/recordingfileexport.h"
++#endif
+ #include "snow_shot/presentation/screenshotimagefileservice.h"
+ #include "snow_shot/presentation/screenshotrecognitionfileexport.h"
+ #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
+@@ -144,6 +153,7 @@
+ #include <QApplication>
+ #include <QClipboard>
+ #include <QCoreApplication>
++#include <QStandardPaths>
+ #include <QCursor>
+ #include <QDir>
+ #include <QElapsedTimer>
+@@ -150,4 +160,5 @@
+ #include <QFileDialog>
++#include <QFile>
+ #include <QFileInfo>
+ #include <QGuiApplication>
+ #include <QProcessEnvironment>
+@@ -160,6 +171,7 @@
+ #include <QUrl>
+ #include <QMimeData>
+ #include <QTimer>
++#include <QUuid>
+ #include <QWindow>
+ 
+ #include <algorithm>
+@@ -179,6 +191,22 @@
+ #endif
+ 
+ namespace {
++#ifdef Q_OS_HARMONY
++QString stagedUserFilePath(QString extension) {
++    const QString filesDirectory =
++        QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir).trimmed();
++    const QString stagingDirectory =
++        !filesDirectory.isEmpty()
++            ? filesDirectory
++            : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
++    if (stagingDirectory.isEmpty() || !QDir().mkpath(stagingDirectory))
++        return {};
++    return QDir(stagingDirectory)
++        .filePath(QStringLiteral("snow-shot-export-%1.%2")
++                      .arg(QUuid::createUuid().toString(QUuid::Id128), std::move(extension)));
++}
++#endif
++
+ constexpr auto kCopyMessageKey = "screenshot-copy";
+ constexpr auto kSaveMessageKey = "screenshot-save";
+ constexpr auto kImageEditingMessageKey = "screenshot-image-editing";
+@@ -915,6 +943,7 @@
+     ScreenshotExportJobHandle m_documentSaveJob;
+ #endif
+     std::vector<std::weak_ptr<ScreenshotExportArtifact>> m_saveArtifacts;
++    QString m_pendingUserFileSaveUri;
+     QHash<quint64, ScreenshotExportJobHandle> m_recognitionSaveJobs;
+     quint64 m_nextRecognitionSaveId = 0;
+     ScreenshotClipboardCommitScope m_clipboardScope;
+@@ -964,6 +993,9 @@
+     std::optional<snow_shot::presentation::AppPermissionSnapshot> m_recordingPreviewPermissions;
+ #endif
+     std::unique_ptr<ScreenRecordingController> m_screenRecordingController;
++#ifdef Q_OS_HARMONY
++    QPointer<snow_shot::platform::ohos::RecordingFileExport> m_recordingFileExport;
++#endif
+     bool m_constructingRecognitionFeature = false;
+     bool m_constructingScrollingFeature = false;
+     bool m_constructingRecordingFeature = false;
+@@ -1648,6 +1680,18 @@
+             .toString());
+     ocrOptions.offlineRoot =
+         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const QString ohosFilesDirectory =
++        QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir);
++    const QString appDataDirectory =
++        !ohosFilesDirectory.trimmed().isEmpty()
++            ? ohosFilesDirectory
++            : (snow_shot::app::distribution::isStoreManaged()
++                   ? snow_shot::app::distribution::writableDataDirectory()
++                   : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
++    ocrOptions.offlineRoot = QDir(appDataDirectory).filePath(QStringLiteral("assets/ocr"));
++    ocrOptions.bundledRuntimeRoot = QCoreApplication::applicationDirPath();
++#endif
+     if (applicationStorage.isInitialized() &&
+         !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
+         ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
+@@ -1663,8 +1707,23 @@
+     }
+ #if SNOW_SHOT_ENABLE_QR_RECOGNITION
+     if (!m_qrRecognition)
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        m_qrRecognition = std::make_unique<ScreenshotQrRecognitionService>(
++            &owner,
++            QDir(!QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir).trimmed().isEmpty()
++                     ? QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir)
++                     : (snow_shot::storage::ApplicationStorage::instance()
++                                .configurationDirectory()
++                                .trimmed()
++                                .isEmpty()
++                            ? QCoreApplication::applicationDirPath()
++                            : snow_shot::storage::ApplicationStorage::instance()
++                                  .configurationDirectory()))
++                .filePath(QStringLiteral("assets/qrcode")));
++#else
+         m_qrRecognition = std::make_unique<ScreenshotQrRecognitionService>(&owner);
+ #endif
++#endif
+ #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                    \
+     SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+     if (m_tableRecognition == nullptr) {
+@@ -1828,6 +1887,13 @@
+                      &ScreenRecordingController::exportNotificationRequested, &owner,
+                      &ScreenshotController::recordingExportNotificationRequested);
+     QObject::connect(m_screenRecordingController.get(),
++                     &ScreenRecordingController::showMainWindowRequested, &owner,
++                     &ScreenshotController::showMainWindowRequested);
++#ifdef Q_OS_HARMONY
++    m_screenRecordingController->setUserFileExporter(
++        [this](const QString& path) { owner.exportScreenRecordingToUserFile(path); });
++#endif
++    QObject::connect(m_screenRecordingController.get(),
+                      &ScreenRecordingController::captureActivityChanged, &owner,
+                      [this](bool active) {
+                          emit owner.captureActivityChanged(QStringLiteral("recording"), active);
+@@ -4282,6 +4348,7 @@
+ }
+ 
+ void ScreenshotController::Impl::setScrollingScreenshotAutoScroll(bool enabled) {
++#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
+     if (enabled && !snow_shot::platform::screenshotScrollPermission()) {
+         emit owner.accessibilityPermissionRequested();
+         return;
+@@ -4288,4 +4355,5 @@
+     }
++#endif
+     if (m_scrollingCaptureController != nullptr) {
+         m_scrollingCaptureController->setAutoScroll(enabled);
+     }
+@@ -5736,8 +5804,14 @@
+         return;
+     }
+ #endif
+-    if (snow_shot::storage::ScreenshotSettings().saveAsFileDialog() ==
+-        QStringLiteral("snow_shot")) {
++    const bool hasPendingUserFileSaveUri =
++#ifdef Q_OS_HARMONY
++        !m_pendingUserFileSaveUri.isEmpty();
++#else
++        false;
++#endif
++    if (!hasPendingUserFileSaveUri && snow_shot::storage::ScreenshotSettings().saveAsFileDialog() ==
++                                          QStringLiteral("snow_shot")) {
+         saveSelectionWithSnowDialog();
+         return;
+     }
+@@ -5791,27 +5865,6 @@
+     }
+     const QPointer<ScreenshotController> receiver(&owner);
+     const auto epoch = m_captureEpoch;
+-    const bool scrolling = m_scrollingCaptureController && m_scrollingCaptureController->active();
+-    if (scrolling)
+-        m_scrollingCaptureController->setExportPaused(true);
+-    rememberKeyboardOwner(QApplication::focusWidget());
+-    QPointer<ScreenshotOverlayWindow> dialogOwner(keyboardOwnerOverlay());
+-    const snow_shot::presentation::WindowShortcutManager::InputSuspensionHandle suspension =
+-        m_windowShortcutManager != nullptr ? m_windowShortcutManager->suspendInput() : 0;
+-    owner.setProperty("saveDialogOpen", true);
+-    [[maybe_unused]] const auto interactionGuard =
+-        makeScopeExit([this, receiver, dialogOwner, suspension, epoch, scrolling]() {
+-            if (!receiver)
+-                return;
+-            owner.setProperty("saveDialogOpen", false);
+-            if (m_windowShortcutManager != nullptr && suspension != 0) {
+-                m_windowShortcutManager->resumeInput(suspension);
+-            }
+-            if (scrolling && m_captureEpoch == epoch && m_scrollingCaptureController)
+-                m_scrollingCaptureController->setExportPaused(false);
+-            restoreKeyboardOwnerQueued(dialogOwner.data());
+-        });
+-
+     const snow_shot::storage::ScreenshotSettings outputSettings;
+     const ScreenshotPdfOptions pdf{screenshot_pdf::pageSizeForKey(outputSettings.pdfPageSize())};
+     const auto names = captureExportContext(outputSettings.imageSaveDirectory(),
+@@ -5833,6 +5886,78 @@
+     const auto defaults =
+         screenshotManualSaveDefaults(QDateTime::currentDateTime(), names, formatOverride);
+     QString selectedFilter = defaults.selectedFilter;
++#ifdef Q_OS_HARMONY
++    QString selectedPath = std::exchange(m_pendingUserFileSaveUri, QString());
++    if (selectedPath.isEmpty()) {
++        owner.setProperty("saveDialogOpen", true);
++        const QPointer<ScreenshotController> receiver(&owner);
++        const QString suggestedName = QFileInfo(defaults.initialPath).fileName();
++        const QStringList suffixChoices{
++            QStringLiteral("PNG|.png"),   QStringLiteral("JPEG|.jpg"),
++            QStringLiteral("BMP|.bmp"),   QStringLiteral("WebP|.webp"),
++            QStringLiteral("TIFF|.tif"),  QStringLiteral("JPEG XL|.jxl"),
++            QStringLiteral("AVIF|.avif"), QStringLiteral("PDF|.pdf")};
++        const quint64 requestId =
++            snow_shot::platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++                suggestedName, suffixChoices, [receiver, epoch](QString uri, int, QString error) mutable {
++                    if (receiver.isNull())
++                        return;
++                    QMetaObject::invokeMethod(
++                        receiver.data(),
++                        [receiver, epoch, uri = std::move(uri), error = std::move(error)]() mutable {
++                            if (receiver.isNull() || receiver->m_impl == nullptr)
++                                return;
++                            receiver->setProperty("saveDialogOpen", false);
++                            if (receiver->m_impl->m_captureEpoch != epoch)
++                                return;
++                            if (uri.isEmpty() ||
++                                !snow_shot::platform::ohos::isDocumentViewPickerUri(uri)) {
++                                receiver->m_impl->m_messages->error(
++                                    QString::fromLatin1(kSaveMessageKey),
++                                    error.isEmpty()
++                                        ? QCoreApplication::translate(
++                                              "ScreenshotController",
++                                              "No valid document was selected for the screenshot")
++                                        : std::move(error));
++                                return;
++                            }
++                            receiver->m_impl->m_pendingUserFileSaveUri = std::move(uri);
++                            receiver->m_impl->saveSelectionToFile();
++                        },
++                        Qt::QueuedConnection);
++                });
++        if (requestId == 0) {
++            owner.setProperty("saveDialogOpen", false);
++            m_messages->error(
++                QString::fromLatin1(kSaveMessageKey),
++                QCoreApplication::translate("ScreenshotController",
++                                            "The document picker could not be opened"));
++        }
++        return;
++    }
++    selectedFilter.clear();
++#else
++    const bool scrolling = m_scrollingCaptureController && m_scrollingCaptureController->active();
++    if (scrolling)
++        m_scrollingCaptureController->setExportPaused(true);
++    rememberKeyboardOwner(QApplication::focusWidget());
++    QPointer<ScreenshotOverlayWindow> dialogOwner(keyboardOwnerOverlay());
++    const snow_shot::presentation::WindowShortcutManager::InputSuspensionHandle suspension =
++        m_windowShortcutManager != nullptr ? m_windowShortcutManager->suspendInput() : 0;
++    owner.setProperty("saveDialogOpen", true);
++    [[maybe_unused]] const auto interactionGuard =
++        makeScopeExit([this, receiver, dialogOwner, suspension, epoch, scrolling]() {
++            if (!receiver)
++                return;
++            owner.setProperty("saveDialogOpen", false);
++            if (m_windowShortcutManager != nullptr && suspension != 0) {
++                m_windowShortcutManager->resumeInput(suspension);
++            }
++            if (scrolling && m_captureEpoch == epoch && m_scrollingCaptureController)
++                m_scrollingCaptureController->setExportPaused(false);
++            restoreKeyboardOwnerQueued(dialogOwner.data());
++        });
++
+     const QString selectedPath = [&] {
+ #ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
+         if (m_manualSaveDialogForTest)
+@@ -5843,6 +5968,7 @@
+             QCoreApplication::translate("ScreenshotController", "Save screenshot"),
+             defaults.initialPath, ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
+     }();
++#endif
+     if (!receiver || m_captureEpoch != epoch || selectedPath.isEmpty()) {
+         return;
+     }
+@@ -5913,6 +6039,186 @@
+         ScreenshotImageFileService::suggestedBaseName(settings.manualSaveFilenameFormat(),
+                                                       timestamp, names),
+         QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(snapshot.kind)));
++#ifdef Q_OS_HARMONY
++    owner.setProperty("saveDialogOpen", true);
++    const QString extension = ScreenshotRecognitionFileExport::extension(snapshot.kind);
++    const QString suggestedName = QFileInfo(initialPath).fileName();
++    const QStringList suffixChoices{QStringLiteral("Recognition result|.%1").arg(extension)};
++    const QPointer<ScreenshotController> receiver(&owner);
++    const quint64 pickerRequestId =
++        snow_shot::platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++            suggestedName, suffixChoices,
++            [receiver, snapshot](QString uri, int, QString error) mutable {
++                if (receiver.isNull())
++                    return;
++                QMetaObject::invokeMethod(
++                    receiver.data(),
++                    [receiver, snapshot = std::move(snapshot), uri = std::move(uri),
++                     error = std::move(error)]() mutable {
++                        if (receiver.isNull() || receiver->m_impl == nullptr)
++                            return;
++                        auto& impl = *receiver->m_impl;
++                        if (uri.isEmpty() ||
++                            !snow_shot::platform::ohos::isDocumentViewPickerUri(uri)) {
++                            receiver->setProperty("saveDialogOpen", false);
++                            if (!uri.isEmpty() || !error.isEmpty())
++                                impl.m_messages->error(QString::fromLatin1(kSaveMessageKey),
++                                                       error.isEmpty()
++                                                           ? QCoreApplication::translate(
++                                                                 "ScreenshotController",
++                                                                 "No valid document was selected "
++                                                                 "for the recognition result")
++                                                           : std::move(error));
++                            return;
++                        }
++
++                        const QString extension =
++                            ScreenshotRecognitionFileExport::extension(snapshot.kind);
++                        const QString stagingPath = stagedUserFilePath(extension);
++                        if (stagingPath.isEmpty()) {
++                            receiver->setProperty("saveDialogOpen", false);
++                            impl.m_messages->error(
++                                QString::fromLatin1(kSaveMessageKey),
++                                QCoreApplication::translate(
++                                    "ScreenshotController",
++                                    "The recognition result could not be staged for saving"));
++                            return;
++                        }
++                        const auto result = ScreenshotRecognitionFileExport::saveToPath(
++                            snapshot, stagingPath, true);
++                        if (!result.succeeded()) {
++                            QFile::remove(stagingPath);
++                            receiver->setProperty("saveDialogOpen", false);
++                            impl.m_messages->error(
++                                QString::fromLatin1(kSaveMessageKey),
++                                QCoreApplication::translate(
++                                    "ScreenshotController",
++                                    "The recognition result could not be saved: %1")
++                                    .arg(result.error));
++                            return;
++                        }
++                        // HTML and Markdown exports are a two-file transaction on desktop. Since
++                        // Harmony grants one document URI per picker request, obtain a second
++                        // authorized URI for the companion rather than silently dropping it.
++                        auto stagingPaths = std::make_shared<QStringList>(
++                            ScreenshotRecognitionFileExport::outputPaths(result.path, snapshot));
++                        const auto finish = [receiver, stagingPaths](bool succeeded,
++                                                                     QString error) {
++                            for (const QString& path : *stagingPaths)
++                                QFile::remove(path);
++                            if (receiver.isNull())
++                                return;
++                            QMetaObject::invokeMethod(
++                                receiver.data(),
++                                [receiver, succeeded, error = std::move(error)]() mutable {
++                                    if (receiver.isNull() || receiver->m_impl == nullptr)
++                                        return;
++                                    receiver->setProperty("saveDialogOpen", false);
++                                    if (!succeeded) {
++                                        receiver->m_impl->m_messages->error(
++                                            QString::fromLatin1(kSaveMessageKey),
++                                            error.isEmpty()
++                                                ? QCoreApplication::translate(
++                                                      "ScreenshotController",
++                                                      "The recognition result could not be "
++                                                      "written to the selected document")
++                                                : std::move(error));
++                                        return;
++                                    }
++                                    receiver->m_impl->detachCaptureForExport(
++                                        ExportDetachMode::Immediate,
++                                        ScreenshotCaptureFocusDisposition::RestorePrevious);
++                                },
++                                Qt::QueuedConnection);
++                        };
++                        const auto exportCompanion = [receiver, stagingPaths,
++                                                      finish](QString companionUri) {
++                            if (companionUri.isEmpty() ||
++                                !snow_shot::platform::ohos::isDocumentViewPickerUri(companionUri)) {
++                                finish(false,
++                                       QCoreApplication::translate(
++                                           "ScreenshotController",
++                                           "The primary result was saved, but its text companion "
++                                           "was not selected"));
++                                return;
++                            }
++                            const quint64 companionRequestId =
++                                snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                                    stagingPaths->at(1), std::move(companionUri),
++                                    [finish](bool succeeded, QString exportError) mutable {
++                                        if (!succeeded) {
++                                            exportError =
++                                                QCoreApplication::translate(
++                                                    "ScreenshotController",
++                                                    "The primary result was saved, but its "
++                                                    "text companion could not be written: %1")
++                                                    .arg(exportError);
++                                        }
++                                        finish(succeeded, std::move(exportError));
++                                    });
++                            if (companionRequestId == 0)
++                                finish(false,
++                                       QCoreApplication::translate(
++                                           "ScreenshotController",
++                                           "The primary result was saved, but the text companion "
++                                           "export queue is unavailable"));
++                        };
++                        const auto exportRequestId =
++                            snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                                stagingPaths->at(0), uri,
++                                [receiver, stagingPaths, finish, exportCompanion,
++                                 uri](bool succeeded, QString exportError) mutable {
++                                    if (!succeeded || stagingPaths->size() < 2) {
++                                        finish(succeeded, std::move(exportError));
++                                        return;
++                                    }
++                                    const QString companionName =
++                                        QFileInfo(QUrl(uri).fileName()).completeBaseName() +
++                                        QStringLiteral(".txt");
++                                    const quint64 companionPickerId =
++                                        snow_shot::platform::ohos::sharedUserFileSavePickerQueue()
++                                            .enqueue(
++                                                companionName,
++                                                {QStringLiteral("Text companion|.txt")},
++                                                [receiver, exportCompanion](QString companionUri,
++                                                                            int, QString) mutable {
++                                                    if (receiver.isNull()) {
++                                                        exportCompanion({});
++                                                        return;
++                                                    }
++                                                    QMetaObject::invokeMethod(
++                                                        receiver.data(),
++                                                        [exportCompanion,
++                                                         companionUri =
++                                                             std::move(companionUri)]() mutable {
++                                                            exportCompanion(
++                                                                std::move(companionUri));
++                                                        },
++                                                        Qt::QueuedConnection);
++                                                });
++                                    if (companionPickerId == 0)
++                                        finish(false,
++                                               QCoreApplication::translate(
++                                                   "ScreenshotController",
++                                                   "The primary result was saved, but its "
++                                                   "text companion picker could not be opened"));
++                                });
++                        if (exportRequestId == 0) {
++                            finish(false, QCoreApplication::translate(
++                                              "ScreenshotController",
++                                              "The user-file export queue is unavailable"));
++                        }
++                    },
++                    Qt::QueuedConnection);
++            });
++    if (pickerRequestId == 0) {
++        owner.setProperty("saveDialogOpen", false);
++        m_messages->error(QString::fromLatin1(kSaveMessageKey),
++                          QCoreApplication::translate("ScreenshotController",
++                                                      "The document picker could not be opened"));
++    }
++    return;
++#else
+     QString selectedFilter;
+     QString selectedPath = QFileDialog::getSaveFileName(
+         dialogOwner.data(),
+@@ -5949,6 +6255,7 @@
+     static_cast<void>(settings.setLastManualSaveDirectory(QFileInfo(result.path).absolutePath()));
+     detachCaptureForExport(ExportDetachMode::Immediate,
+                            ScreenshotCaptureFocusDisposition::RestorePrevious);
++#endif
+ #else
+     Q_UNUSED(snapshot)
+ #endif
+@@ -6125,6 +6432,28 @@
+     ScreenshotPdfOptions pdf, ScreenshotImageEncodingOptions encoding, quint64 generation,
+     std::shared_ptr<std::optional<ScreenshotHistoryEntry>> historyCandidate, qreal outputScale,
+     ScreenshotExportTasks tasks) {
++#ifdef Q_OS_HARMONY
++    const QString userFileUri =
++        snow_shot::platform::ohos::isDocumentViewPickerUri(outputPath)
++            ? outputPath
++            : snow_shot::platform::ohos::documentViewPickerUriFromLocalPath(outputPath);
++    const bool publishToUserFile = !userFileUri.isEmpty();
++    const QString stagingPath =
++        publishToUserFile ? stagedUserFilePath(ScreenshotImageFileService::extension(format))
++                          : QString();
++    const QString nativeOutputPath = publishToUserFile ? stagingPath : outputPath;
++    if (publishToUserFile && stagingPath.isEmpty()) {
++        completeFileSave(
++            ScreenshotExportTaskResult::failure(
++                ScreenshotExportFailureStage::File,
++                QStringLiteral("Could not create a staging path for the selected file")),
++            generation, std::move(historyCandidate),
++            snow_shot::storage::CaptureHistorySource::SavedToFile);
++        return;
++    }
++#else
++    const QString nativeOutputPath = outputPath;
++#endif
+     auto artifact = scaledExport(std::move(source), outputScale, tasks);
+     const QPointer<ScreenshotController> receiver(&owner);
+     std::erase_if(m_saveArtifacts, [](const auto& weak) { return weak.expired(); });
+@@ -6140,8 +6469,67 @@
+                 std::move(result), generation, historyCandidate,
+                 snow_shot::storage::CaptureHistorySource::SavedToFile, artifact);
+     };
+-    if (!artifact->requestSaveToPath(&owner, outputPath, format, encoding, complete, pdf, {},
+-                                     tasks.cloud.has_value()))
++    const bool started = artifact->requestSaveToPath(
++        &owner, nativeOutputPath, format, encoding,
++        [complete,
++#ifdef Q_OS_HARMONY
++         receiver, generation, historyCandidate, artifact, stagingPath, userFileUri,
++         publishToUserFile, tasks, format
++#endif
++    ](ScreenshotExportTaskResult result) {
++#ifdef Q_OS_HARMONY
++        if (publishToUserFile && result.succeeded()) {
++            const quint64 requestId =
++                snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                    stagingPath, userFileUri,
++                    [receiver, generation, historyCandidate, artifact, stagingPath, userFileUri,
++                     tasks, format](bool succeeded, QString error) {
++                        QFile::remove(stagingPath);
++                        if (receiver.isNull())
++                            return;
++                        QMetaObject::invokeMethod(
++                            receiver.data(),
++                            [receiver, generation, historyCandidate, artifact, userFileUri, tasks,
++                             format, succeeded, error = std::move(error)]() mutable {
++                                if (receiver.isNull() || receiver->m_impl == nullptr)
++                                    return;
++                                if (!receiver->m_impl->imageExportCurrent(generation))
++                                    return;
++                                ScreenshotExportTaskResult finalResult;
++                                if (succeeded) {
++                                    finalResult.savedPath = userFileUri;
++                                    tasks.run(
++                                        receiver, artifact,
++                                        ScreenshotEncodedExport::fromSave(finalResult, format));
++                                } else {
++                                    finalResult = ScreenshotExportTaskResult::failure(
++                                        ScreenshotExportFailureStage::File,
++                                        error.isEmpty()
++                                            ? QStringLiteral(
++                                                  "Could not write the selected user file")
++                                            : std::move(error));
++                                }
++                                receiver->m_impl->completeFileSave(
++                                    std::move(finalResult), generation, historyCandidate,
++                                    snow_shot::storage::CaptureHistorySource::SavedToFile,
++                                    artifact);
++                            },
++                            Qt::QueuedConnection);
++                    });
++            if (requestId != 0)
++                return;
++            QFile::remove(stagingPath);
++            result = ScreenshotExportTaskResult::failure(
++                ScreenshotExportFailureStage::Queue,
++                QStringLiteral("The user-file export queue is unavailable"));
++        } else if (publishToUserFile) {
++            QFile::remove(stagingPath);
++        }
++#endif
++        complete(std::move(result));
++    },
++        pdf, {}, tasks.cloud.has_value());
++    if (!started)
+         complete(ScreenshotExportTaskResult::failure(
+             ScreenshotExportFailureStage::Queue,
+             QCoreApplication::translate("ScreenshotController",
+@@ -6171,9 +6559,17 @@
+     }
+     if (result.succeeded()) {
+         const snow_shot::storage::ScreenshotSettings settings;
+-        const QString directory = QFileInfo(result.savedPath).absolutePath();
+-        if (manualSave && settings.lastManualSaveDirectory() != directory)
+-            static_cast<void>(settings.setLastManualSaveDirectory(directory));
++        const bool userFileUri =
++#ifdef Q_OS_HARMONY
++            snow_shot::platform::ohos::isDocumentViewPickerUri(result.savedPath);
++#else
++            false;
++#endif
++        if (manualSave && !userFileUri) {
++            const QString directory = QFileInfo(result.savedPath).absolutePath();
++            if (settings.lastManualSaveDirectory() != directory)
++                static_cast<void>(settings.setLastManualSaveDirectory(directory));
++        }
+         publishHistoryResult(std::move(historyCandidate), historySource, std::move(artifact));
+     }
+ }
+@@ -7426,7 +7822,22 @@
+     cancelScheduledAutomaticQrRecognition();
+     m_qrScannedSession = m_captureState.sessionId;
+     if (!m_qrRecognition)
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        m_qrRecognition = std::make_unique<ScreenshotQrRecognitionService>(
++            &owner,
++            QDir(!QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir).trimmed().isEmpty()
++                     ? QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir)
++                     : (snow_shot::storage::ApplicationStorage::instance()
++                                .configurationDirectory()
++                                .trimmed()
++                                .isEmpty()
++                            ? QCoreApplication::applicationDirPath()
++                            : snow_shot::storage::ApplicationStorage::instance()
++                                  .configurationDirectory()))
++                .filePath(QStringLiteral("assets/qrcode")));
++#else
+         m_qrRecognition = std::make_unique<ScreenshotQrRecognitionService>(&owner);
++#endif
+     if (!m_qrController) {
+         m_qrController = std::make_unique<ScreenshotQrController>(
+             *m_qrRecognition, ScreenshotQrController::Actions{{}, [this] { cancelCapture(); }},
+@@ -8049,6 +8460,39 @@
+     }
+ }
+ 
++#ifdef Q_OS_HARMONY
++void ScreenshotController::exportScreenRecordingToUserFile(const QString& path) {
++    if (path.isEmpty())
++        return;
++    if (m_impl->m_recordingFileExport && m_impl->m_recordingFileExport->active()) {
++        qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_REPLACE";
++        delete m_impl->m_recordingFileExport;
++        m_impl->m_recordingFileExport = nullptr;
++    }
++
++    auto* exportSession = new snow_shot::platform::ohos::RecordingFileExport(this);
++    m_impl->m_recordingFileExport = exportSession;
++    const QPointer<ScreenshotController> receiver(this);
++    const QPointer<snow_shot::platform::ohos::RecordingFileExport> session(exportSession);
++    exportSession->setCompletion(
++        [receiver, session](snow_shot::platform::ohos::RecordingFileExport::Result result,
++                            QString error) {
++            if (!receiver || receiver->m_impl == nullptr)
++                return;
++            if (result == snow_shot::platform::ohos::RecordingFileExport::Result::Failed) {
++                qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_FAILED" << error;
++                receiver->m_impl->m_messages->error(
++                    QStringLiteral("screen-recording-user-file-export"),
++                    QCoreApplication::translate("ScreenshotController",
++                                                "Could not write the selected user file"));
++            }
++            if (session && receiver->m_impl->m_recordingFileExport == session)
++                receiver->m_impl->m_recordingFileExport->deleteLater();
++        });
++    static_cast<void>(exportSession->start(path));
++}
++#endif
++
+ void ScreenshotController::editHistoryRecord(const QString& recordId) {
+     ++m_impl->m_captureEpoch;
+     m_impl->startHistoryEdit(recordId);

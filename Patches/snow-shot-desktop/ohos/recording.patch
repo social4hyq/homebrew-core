@@ -1,0 +1,832 @@
+OHOS: Integrate OHOS global input and recording file export.
+
+--- /dev/null
++++ b/snow_shot/include/snow_shot/platform/ohos/recordingfileexport.h
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#ifndef SNOW_SHOT_PLATFORM_OHOS_RECORDINGFILEEXPORT_H
++#define SNOW_SHOT_PLATFORM_OHOS_RECORDINGFILEEXPORT_H
++
++#include <QObject>
++#include <QString>
++
++#include <functional>
++
++namespace snow_shot::platform::ohos {
++
++class RecordingFileExport final : public QObject {
++  public:
++    enum class Result { Succeeded, Cancelled, Failed };
++    using Completion = std::function<void(Result, QString)>;
++
++    explicit RecordingFileExport(QObject* parent = nullptr);
++    ~RecordingFileExport() override;
++
++    void setCompletion(Completion completion);
++    [[nodiscard]] bool start(const QString& sourcePath);
++    [[nodiscard]] bool active() const noexcept;
++
++  private:
++    void finish(Result result, QString error = {});
++
++    Completion m_completion;
++    quint64 m_pickerRequestId = 0;
++    quint64 m_exportRequestId = 0;
++    bool m_active = false;
++    bool m_destroying = false;
++};
++
++} // namespace snow_shot::platform::ohos
++
++#endif // SNOW_SHOT_PLATFORM_OHOS_RECORDINGFILEEXPORT_H
+--- a/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
++++ b/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
+@@ -31,6 +31,8 @@
+     using PermissionCheck =
+         std::function<bool(bool screen, bool microphone, bool input, bool notify)>;
+     void setPermissionCheck(PermissionCheck check);
++    using UserFileExporter = std::function<void(const QString& path)>;
++    void setUserFileExporter(UserFileExporter exporter);
+ #ifdef Q_OS_MACOS
+     void
+     setPreviewPermissionSnapshot(const snow_shot::presentation::AppPermissionSnapshot& snapshot);
+@@ -63,6 +65,7 @@
+     void captureActivityChanged(bool active);
+     void finalized();
+     void exportNotificationRequested(const QString& path);
++    void showMainWindowRequested();
+ 
+   private:
+     struct Impl;
+--- a/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h
++++ b/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h
+@@ -8,6 +8,10 @@
+ 
+ namespace snow_shot::presentation::recording {
+ [[nodiscard]] QStringList
++screenRecordingFallbackDirectories(const QString& moviesDirectory,
++                                   const QString& documentsDirectory,
++                                   const QString& applicationDataDirectory = {});
++[[nodiscard]] QStringList
+ screenRecordingDirectories(const QDateTime& timestamp = QDateTime::currentDateTime(),
+                            const storage::ScreenshotExportContext& names = {});
+ [[nodiscard]] QStringList
+@@ -16,6 +20,8 @@
+ [[nodiscard]] QString
+ screenRecordingDirectory(const QDateTime& timestamp = QDateTime::currentDateTime(),
+                          const storage::ScreenshotExportContext& names = {});
++[[nodiscard]] QString screenRecordingDirectoryProbePath(const QString& path);
++[[nodiscard]] bool screenRecordingDirectoryWritable(const QString& directory);
+ // The caller snapshots and expands the filename format before any worker handoff.
+ [[nodiscard]] QString screenRecordingOutputPath(const QStringList& directories,
+                                                 const QString& baseName, const QString& extension);
+--- a/snow_shot/src/platform/globalmousebackend.cpp
++++ b/snow_shot/src/platform/globalmousebackend.cpp
+@@ -8,6 +8,9 @@
+ #ifdef Q_OS_MACOS
+ std::unique_ptr<GlobalMouseBackend> createMacOSGlobalMouseBackend();
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++std::unique_ptr<GlobalMouseBackend> createOhosGlobalMouseBackend();
++#endif
+ 
+ namespace {
+ class UnsupportedGlobalMouseBackend final : public GlobalMouseBackend {
+@@ -14,5 +17,10 @@
+   public:
+     void start(Handler, FailureHandler failure) override {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // Global mouse gestures are intentionally unsupported on OHOS. Keep
++        // the backend unavailable without showing a startup failure popup.
++        Q_UNUSED(failure);
++#else
+         if (failure) {
+             failure(0);
+         }
+@@ -19,3 +27,4 @@
++#endif
+     }
+     void stop() override {}
+     void configure(const GlobalMouseConfiguration&) override {}
+@@ -32,6 +41,8 @@
+     return createWindowsGlobalMouseBackend();
+ #elif defined(Q_OS_MACOS)
+     return createMacOSGlobalMouseBackend();
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    return createOhosGlobalMouseBackend();
+ #else
+     return std::make_unique<UnsupportedGlobalMouseBackend>();
+ #endif
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/globalmousebackend.cpp
+@@ -0,0 +1,224 @@
++#include "snow_shot/presentation/globalmousemanager.h"
++
++#include <QMutex>
++#include <QMutexLocker>
++#include <QPointF>
++#include <Qt>
++
++#include <atomic>
++#include <memory>
++#include <utility>
++
++#include <multimodalinput/oh_input_manager.h>
++#include <multimodalinput/oh_key_code.h>
++
++namespace snow_shot::presentation {
++namespace {
++
++// OH_Input_AddMouseEventMonitor/OH_Input_AddKeyEventMonitor expose only one
++// process-wide callback each, so the backend must be the sole owner.
++class OhosGlobalMouseBackend final : public GlobalMouseBackend {
++  public:
++    ~OhosGlobalMouseBackend() override { stop(); }
++
++    void start(Handler handler, FailureHandler failure) override {
++        QMutexLocker lock(&mutex);
++        if (running)
++            return;
++        onEvent = std::move(handler);
++        onFailure = std::move(failure);
++        instance.store(this, std::memory_order_release);
++        running = true;
++
++        const Input_Result mouseResult = OH_Input_AddMouseEventMonitor(&mouseCallback);
++        if (mouseResult != INPUT_SUCCESS) {
++            running = false;
++            instance.store(nullptr, std::memory_order_release);
++            // The default OHOS HAP does not request the ACL-gated
++            // INPUT_MONITORING permission. Keep the feature unavailable
++            // without a startup popup; other failures still surface.
++            if (mouseResult != INPUT_PERMISSION_DENIED && onFailure)
++                onFailure(mouseResult);
++            return;
++        }
++        const Input_Result keyResult = OH_Input_AddKeyEventMonitor(&keyCallback);
++        if (keyResult != INPUT_SUCCESS) {
++            OH_Input_RemoveMouseEventMonitor(&mouseCallback);
++            running = false;
++            instance.store(nullptr, std::memory_order_release);
++            if (keyResult != INPUT_PERMISSION_DENIED && onFailure)
++                onFailure(keyResult);
++            return;
++        }
++
++        permission = {GlobalMousePermissionState::Status::Ready, true, true, true};
++        if (stateHandler)
++            stateHandler(permission);
++    }
++
++    void stop() override {
++        QMutexLocker lock(&mutex);
++        if (!running)
++            return;
++        running = false;
++        OH_Input_RemoveKeyEventMonitor(&keyCallback);
++        OH_Input_RemoveMouseEventMonitor(&mouseCallback);
++        instance.store(nullptr, std::memory_order_release);
++        onEvent = {};
++        onFailure = {};
++        gesture.reset();
++        heldButtons = Qt::NoButton;
++        modifiers = {};
++    }
++
++    void configure(const GlobalMouseConfiguration& value) override {
++        QMutexLocker lock(&mutex);
++        configuration = value;
++    }
++
++    void cancel(quint64 id) override {
++        QMutexLocker lock(&mutex);
++        gesture.cancel(id);
++    }
++
++    void beginButtonDrag(settings::SettingsGlobalMouseAction action) override {
++        QMutexLocker lock(&mutex);
++        if (!running || !configuration.captureAvailable)
++            return;
++        const auto result = gesture.beginButtonDrag(action, lastPosition);
++        if (result.event && onEvent)
++            onEvent(*result.event);
++    }
++
++    GlobalMousePermissionState permissionState() const override {
++        QMutexLocker lock(&mutex);
++        return permission;
++    }
++
++    void setStateHandler(StateHandler handler) override {
++        QMutexLocker lock(&mutex);
++        stateHandler = std::move(handler);
++    }
++
++  private:
++    static void mouseCallback(const Input_MouseEvent* event) {
++        OhosGlobalMouseBackend* backend = instance.load(std::memory_order_acquire);
++        if (backend != nullptr && event != nullptr)
++            backend->handleMouse(event);
++    }
++
++    static void keyCallback(const Input_KeyEvent* event) {
++        OhosGlobalMouseBackend* backend = instance.load(std::memory_order_acquire);
++        if (backend != nullptr && event != nullptr)
++            backend->handleKey(event);
++    }
++
++    void handleMouse(const Input_MouseEvent* event) {
++        QMutexLocker lock(&mutex);
++        if (!running)
++            return;
++        const int32_t action = OH_Input_GetMouseEventAction(event);
++        const int32_t button = OH_Input_GetMouseEventButton(event);
++        GlobalMouseInput input;
++        input.position = QPointF(OH_Input_GetMouseEventGlobalX(event),
++                                 OH_Input_GetMouseEventGlobalY(event));
++        lastPosition = input.position;
++        switch (action) {
++        case MOUSE_ACTION_MOVE:
++            input.kind = GlobalMouseInput::Kind::Move;
++            break;
++        case MOUSE_ACTION_BUTTON_DOWN:
++            input.kind = GlobalMouseInput::Kind::Press;
++            input.button = mapButton(button);
++            break;
++        case MOUSE_ACTION_BUTTON_UP:
++            input.kind = GlobalMouseInput::Kind::Release;
++            input.button = mapButton(button);
++            break;
++        case MOUSE_ACTION_CANCEL:
++            input.kind = GlobalMouseInput::Kind::Cancel;
++            break;
++        default:
++            return;
++        }
++        input.modifiers = modifiers;
++        input.heldButtons = heldButtons;
++        const auto result = gesture.handle(input, configuration);
++        if (result.event && onEvent)
++            onEvent(*result.event);
++        if (input.kind == GlobalMouseInput::Kind::Press && input.button != Qt::NoButton)
++            heldButtons |= input.button;
++        else if (input.kind == GlobalMouseInput::Kind::Release)
++            heldButtons &= ~Qt::MouseButtons(input.button);
++        else if (input.kind == GlobalMouseInput::Kind::Cancel)
++            heldButtons = Qt::NoButton;
++    }
++
++    void handleKey(const Input_KeyEvent* event) {
++        QMutexLocker lock(&mutex);
++        if (!running)
++            return;
++        const int32_t action = OH_Input_GetKeyEventAction(event);
++        if (action != KEY_ACTION_DOWN && action != KEY_ACTION_UP)
++            return;
++        const bool down = action == KEY_ACTION_DOWN;
++        switch (OH_Input_GetKeyEventKeyCode(event)) {
++        case KEYCODE_CTRL_LEFT:
++        case KEYCODE_CTRL_RIGHT:
++            modifiers.setFlag(GlobalMouseModifier::Control, down);
++            break;
++        case KEYCODE_SHIFT_LEFT:
++        case KEYCODE_SHIFT_RIGHT:
++            modifiers.setFlag(GlobalMouseModifier::Shift, down);
++            break;
++        case KEYCODE_ALT_LEFT:
++        case KEYCODE_ALT_RIGHT:
++            modifiers.setFlag(GlobalMouseModifier::Alt, down);
++            break;
++        case KEYCODE_META_LEFT:
++        case KEYCODE_META_RIGHT:
++            modifiers.setFlag(GlobalMouseModifier::Super, down);
++            break;
++        default:
++            break;
++        }
++    }
++
++    static Qt::MouseButton mapButton(int32_t button) {
++        switch (button) {
++        case MOUSE_BUTTON_LEFT:
++            return Qt::LeftButton;
++        case MOUSE_BUTTON_RIGHT:
++            return Qt::RightButton;
++        case MOUSE_BUTTON_MIDDLE:
++            return Qt::MiddleButton;
++        case MOUSE_BUTTON_FORWARD:
++            return Qt::ForwardButton;
++        case MOUSE_BUTTON_BACK:
++            return Qt::BackButton;
++        default:
++            return Qt::NoButton;
++        }
++    }
++
++    mutable QMutex mutex;
++    Handler onEvent;
++    FailureHandler onFailure;
++    StateHandler stateHandler;
++    GlobalMouseConfiguration configuration;
++    GlobalMouseGesture gesture;
++    GlobalMouseModifiers modifiers;
++    Qt::MouseButtons heldButtons;
++    QPointF lastPosition;
++    GlobalMousePermissionState permission{GlobalMousePermissionState::Status::Unavailable};
++    bool running = false;
++    static inline std::atomic<OhosGlobalMouseBackend*> instance{nullptr};
++};
++
++} // namespace
++
++std::unique_ptr<GlobalMouseBackend> createOhosGlobalMouseBackend() {
++    return std::make_unique<OhosGlobalMouseBackend>();
++}
++
++} // namespace snow_shot::presentation
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/recordingfileexport.cpp
+@@ -0,0 +1,114 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "snow_shot/platform/ohos/recordingfileexport.h"
++
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++
++#include <QDebug>
++#include <QFileInfo>
++#include <QMetaObject>
++#include <QPointer>
++#include <utility>
++
++namespace snow_shot::platform::ohos {
++
++RecordingFileExport::RecordingFileExport(QObject* parent) : QObject(parent) {}
++
++RecordingFileExport::~RecordingFileExport() {
++    m_destroying = true;
++    if (m_pickerRequestId != 0)
++        static_cast<void>(sharedUserFileSavePickerQueue().cancel(m_pickerRequestId));
++    if (m_exportRequestId != 0)
++        static_cast<void>(sharedUserFileExportQueue().cancel(m_exportRequestId));
++}
++
++void RecordingFileExport::setCompletion(Completion completion) {
++    m_completion = std::move(completion);
++}
++
++bool RecordingFileExport::start(const QString& sourcePath) {
++    if (m_active)
++        return false;
++    const QFileInfo source(sourcePath);
++    if (!source.isFile() || !source.isReadable()) {
++        finish(Result::Failed, QStringLiteral("The recording file is unavailable"));
++        return false;
++    }
++
++    m_active = true;
++    const QString suggestedName = source.completeBaseName() + QStringLiteral(".mp4");
++    const QPointer<RecordingFileExport> guard(this);
++    const quint64 id = sharedUserFileSavePickerQueue().enqueue(
++        suggestedName, {QStringLiteral("MP4|.mp4")},
++        [guard, sourcePath](QString uri, int, QString error) mutable {
++            if (!guard || guard->m_destroying)
++                return;
++            QMetaObject::invokeMethod(
++                guard.data(),
++                [guard, uri = std::move(uri), sourcePath, error = std::move(error)]() mutable {
++                    if (!guard || guard->m_destroying)
++                        return;
++                    guard->m_pickerRequestId = 0;
++                    if (uri.isEmpty()) {
++                        guard->finish(error.isEmpty() ? Result::Cancelled : Result::Failed,
++                                      std::move(error));
++                        return;
++                    }
++                    const QString normalizedUri =
++                        normalizedDocumentViewPickerUri(std::move(uri), QStringLiteral("mp4"));
++                    if (normalizedUri.isEmpty()) {
++                        guard->finish(Result::Failed,
++                                      QStringLiteral("The selected destination is not writable"));
++                        return;
++                    }
++                    const QPointer<RecordingFileExport> exportGuard(guard);
++                    const quint64 exportId = sharedUserFileExportQueue().enqueue(
++                        sourcePath, normalizedUri,
++                        [exportGuard](bool succeeded, QString exportError) mutable {
++                            if (!exportGuard || exportGuard->m_destroying)
++                                return;
++                            QMetaObject::invokeMethod(
++                                exportGuard.data(),
++                                [exportGuard, succeeded,
++                                 exportError = std::move(exportError)]() mutable {
++                                    if (!exportGuard || exportGuard->m_destroying)
++                                        return;
++                                    exportGuard->m_exportRequestId = 0;
++                                    exportGuard->finish(succeeded ? Result::Succeeded
++                                                                  : Result::Failed,
++                                                        std::move(exportError));
++                                },
++                                Qt::QueuedConnection);
++                        });
++                    if (exportId == 0) {
++                        guard->finish(Result::Failed,
++                                      QStringLiteral("The user-file export could not be queued"));
++                        return;
++                    }
++                    guard->m_exportRequestId = exportId;
++                },
++                Qt::QueuedConnection);
++        });
++    if (id == 0) {
++        finish(Result::Failed, QStringLiteral("The document picker could not be opened"));
++        return false;
++    }
++    m_pickerRequestId = id;
++    qWarning() << "SNOW_RECORDING_USER_FILE_PICKER_ENQUEUED" << id << suggestedName;
++    return true;
++}
++
++bool RecordingFileExport::active() const noexcept {
++    return m_active;
++}
++
++void RecordingFileExport::finish(Result result, QString error) {
++    if (!m_active && result != Result::Failed)
++        return;
++    m_active = false;
++    m_pickerRequestId = 0;
++    m_exportRequestId = 0;
++    if (m_completion)
++        m_completion(result, std::move(error));
++}
++
++} // namespace snow_shot::platform::ohos
+--- a/snow_shot/src/presentation/recording/recordingtrimsession.cpp
++++ b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
+@@ -397,7 +397,14 @@
+         return;
+     }
+     if (save)
++#ifdef Q_OS_HARMONY
++        // The OHOS QFileDialog returns a document URI that QSaveFile cannot
++        // write. The sandbox destination is chosen at publish time, after the
++        // staging path exists, so the two names cannot collide.
++        beginExport(ExportKind::Save, edits, {});
++#else
+         chooseSavePath(edits);
++#endif
+     else
+         beginExport(ExportKind::Copy, edits);
+ }
+@@ -464,8 +471,10 @@
+ void RecordingTrimSession::beginExport(ExportKind kind, const Selection& selection,
+                                        QString destination) {
+     if (kind == ExportKind::Save) {
++#ifndef Q_OS_HARMONY
+         if (destination.isEmpty())
+             return;
++#endif
+         const QFileInfo target(destination);
+         const QFileInfo source(m_sourcePath);
+         const QString canonicalDestination = target.canonicalFilePath();
+@@ -472,4 +481,4 @@
+-        if (target.absoluteFilePath() == source.absoluteFilePath() ||
++        if ((!destination.isEmpty() && target.absoluteFilePath() == source.absoluteFilePath()) ||
+             (!canonicalDestination.isEmpty() &&
+              canonicalDestination == source.canonicalFilePath())) {
+             if (reportError)
+@@ -499,9 +508,11 @@
+         snow_recording_clip_export_plan_is_preset_upgrade(selection.plan.get());
+     const bool keptOriginal =
+         request.upgradingOriginal &&
+-        std::ranges::any_of(m_plansKeepingOriginal, [&](const auto& plan) {
+-            return snow_recording_clip_export_plan_matches(plan.get(), selection.plan.get());
+-        });
++        std::any_of(m_plansKeepingOriginal.cbegin(), m_plansKeepingOriginal.cend(),
++                    [&](const auto& plan) {
++                        return snow_recording_clip_export_plan_matches(
++                            plan.get(), selection.plan.get());
++                    });
+     request.cacheHit = reuseSource || published || keptOriginal;
+     report(QStringLiteral("recording.trim_export_started"));
+     if (reuseSource) {
+@@ -557,6 +568,15 @@
+         }
+         request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
+     }
++#ifdef Q_OS_HARMONY
++    if (request.destination.isEmpty()) {
++        request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
++        if (request.destination.isEmpty()) {
++            finishExport(false, QStringLiteral("No writable recording directory"));
++            return;
++        }
++    }
++#endif
+     m_publication = std::make_shared<Publication>();
+     m_publishFuture = std::async(
+         std::launch::async,
+@@ -652,6 +672,9 @@
+                : error,
+            !ok && !canceled ? QtWarningMsg : QtInfoMsg);
+     const auto kind = m_request->kind;
++#ifdef Q_OS_HARMONY
++    m_copy = kind == ExportKind::Copy;
++#endif
+     const QString completedPath = m_request->destination;
+     if (!ok && m_request->upgradingOriginal && !m_detached &&
+         (!m_request->usingOriginal || sourceChanged)) {
+--- a/snow_shot/src/presentation/recording/recordingtrimsession.h
++++ b/snow_shot/src/presentation/recording/recordingtrimsession.h
+@@ -38,6 +38,7 @@
+     [[nodiscard]] QString outputPath() const;
+     [[nodiscard]] bool ready() const;
+     [[nodiscard]] QString phase() const;
++    [[nodiscard]] bool copyExport() const { return m_copy; }
+     std::function<void(const QString&)> reportError;
+     std::function<void(const QString&)> exported;
+     std::function<void()> presentationChanged;
+@@ -140,6 +141,7 @@
+     QList<PublishedClip> m_publishedClips;
+     QList<std::shared_ptr<SnowRecordingClipExportPlan>> m_plansKeepingOriginal;
+     std::optional<ExportRequest> m_request;
++    bool m_copy = false;
+     bool m_deferred = false;
+     bool m_busy = true;
+     bool m_detached = false;
+--- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
++++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
+@@ -50,7 +50,6 @@
+ #include "snow_shot/presentation/styles/themecolorscheme.h"
+ #include "snow_shot/presentation/screenrecordingfolder.h"
+ 
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
+ #include "snow_shot/platform/windowcaptureexclusion.h"
+ #if defined(Q_OS_WIN) || defined(_WIN32)
+ #include "snow_shot/platform/windows/windowchrome.h"
+@@ -57,5 +56,4 @@
+ #endif
+-#endif
+ 
+ #include "snow_capture.h"
+ #include "snow_recording.h"
+@@ -72,6 +70,7 @@
+ #include <QClipboard>
+ #include <QDir>
+ #include <QFileInfo>
++#include <QFileDialog>
+ #include <QMessageBox>
+ #include <QPushButton>
+ #include <QMimeData>
+@@ -651,6 +650,19 @@
+     }
+ 
+     void showRecordingControls() {
++#ifdef Q_OS_HARMONY
++        // A Qt::Tool area cannot take keyboard focus reliably on OHOS. Keep
++        // the area as the capture-friendly tool window and let the focusable
++        // toolbar own the recording shortcuts. Retry after the window is
++        // mapped; the first activateWindow can arrive before the native
++        // surface is ready.
++        toolbarWindow->showAndActivate();
++        QTimer::singleShot(0, toolbarWindow,
++                           [window = QPointer<ScreenRecordingToolbarWindow>(toolbarWindow)]() {
++                               if (window != nullptr && window->isVisible())
++                                   window->showAndActivate();
++                           });
++#else
+         toolbarWindow->showWithoutActivating();
+         if (!areaWindow->activateInput()) {
+             toolbarWindow->showAndActivate();
+@@ -657,4 +669,5 @@
+         }
++#endif
+     }
+ 
+     RecordingInputs inputs() const {
+@@ -1373,6 +1386,41 @@
+         return true;
+     }
+ 
++    bool ensureRecordingDirectoryAccess() {
++#if !defined(Q_OS_HARMONY)
++        return true;
++#else
++        if (automationOwned || automationCommand ||
++            !automationOptions.value(QStringLiteral("path")).toString().isEmpty()) {
++            return true;
++        }
++        const snow_shot::storage::RecordingSettings settings;
++        const QString configuredTemplate = settings.videoSaveDirectory();
++        if (configuredTemplate.isEmpty())
++            return true;
++
++        const QDateTime timestamp = QDateTime::currentDateTime();
++        const auto names = captureExportContext(configuredTemplate, settings.videoFilenameFormat());
++        const QString configuredDirectory = snow_shot::storage::expandScreenshotExportVariables(
++            configuredTemplate, timestamp, names);
++        const QString probeDirectory =
++            snow_shot::presentation::recording::screenRecordingDirectoryProbePath(
++                configuredDirectory);
++        if (snow_shot::presentation::recording::screenRecordingDirectoryWritable(probeDirectory))
++            return true;
++
++        const QString selected = QFileDialog::getExistingDirectory(
++            areaWindow, {}, probeDirectory.isEmpty() ? configuredDirectory : probeDirectory);
++        if (selected.isEmpty())
++            return false;
++        if (!snow_shot::presentation::recording::screenRecordingDirectoryWritable(selected)) {
++            showError(tr("The recording operation failed"));
++            return false;
++        }
++        return settings.setVideoSaveDirectory(selected);
++#endif
++    }
++
+     void start() {
+         if (sessionEnding)
+             return;
+@@ -1435,6 +1483,8 @@
+             setCaptureActivity(false);
+             return;
+         }
++        if (!ensureRecordingDirectoryAccess())
++            return;
+         setCaptureActivity(true);
+         // A new accepted recording owns the state even during its countdown.
+         // Earlier retained sources remain on disk; earlier exports cease being
+@@ -1969,8 +2019,20 @@
+         trimSession->exported =
+             [this, session = trimSession, autoExit = sessionOutputSettings.autoExitAfterExport,
+              notify = sessionOutputSettings.notifyAfterExport](const QString& path) {
++                const bool copy = session->copyExport();
+                 if (trimSession == session)
+                     autoExitAfterRecordingEnds(autoExit);
++                if (!copy) {
++                    // Leave trim mode before presenting the system picker. The
++                    // recording surfaces are always-on-top tool windows and can
++                    // otherwise hide the picker from the user.
++                    QTimer::singleShot(0, &owner, [this, path]() {
++                        if (uiSession != nullptr)
++                            destroyUi();
++                        emit owner.showMainWindowRequested();
++                        offerUserFileExport(path);
++                    });
++                }
+                 notifyExportCompleted(path, notify);
+             };
+     }
+@@ -2139,6 +2201,10 @@
+         finalizedOutputPath = completedPath;
+         automationRevision = snow_shot::presentation::nextAutomationRevision();
+         const QPointer<ScreenRecordingController> guard(&owner);
++        // A copy-only finish keeps the clipboard payload private; other finishes
++        // offer the user a public destination through the picker.
++        if (!shouldCopy)
++            offerUserFileExport(completedPath);
+         if (shouldCopy)
+             copyFileToClipboard(completedPath);
+         if (!guard)
+@@ -2156,6 +2222,21 @@
+             emit owner.exportNotificationRequested(path);
+     }
+ 
++    void offerUserFileExport(const QString& path) {
++#ifdef Q_OS_HARMONY
++        if (!userFileExporter || automationOwned || automationCommand) {
++            qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_SKIPPED" << path
++                       << static_cast<bool>(userFileExporter) << automationOwned
++                       << automationCommand;
++            return;
++        }
++        qWarning() << "SNOW_RECORDING_USER_FILE_EXPORT_REQUEST" << path;
++        userFileExporter(path);
++#else
++        Q_UNUSED(path);
++#endif
++    }
++
+     void autoExitAfterRecordingEnds(bool enabled) {
+         if (enabled)
+             destroyUi();
+@@ -2252,6 +2333,12 @@
+                     snow_shot::storage::RecordingSettings().notifyAfterExportCompletes();
+                 trimSession->exported = [this, marker, record, notify](const QString& path) {
+                     static_cast<void>(clearRecovery(marker, record));
++                    QTimer::singleShot(0, &owner, [this, path]() {
++                        if (uiSession != nullptr)
++                            destroyUi();
++                        emit owner.showMainWindowRequested();
++                        offerUserFileExport(path);
++                    });
+                     notifyExportCompleted(path, notify);
+                 };
+                 trimSession->open(record.sourcePath, pendingOutputPath, {}, true, false, {});
+@@ -3133,6 +3220,7 @@
+     }
+ 
+     PermissionCheck permissionCheck;
++    std::function<void(const QString&)> userFileExporter;
+     bool sessionEnding = false;
+     bool recoveryOffered = false;
+     QJsonObject automationOptions;
+@@ -3358,6 +3446,10 @@
+ }
+ #endif
+ 
++void ScreenRecordingController::setUserFileExporter(UserFileExporter exporter) {
++    m_impl->userFileExporter = std::move(exporter);
++}
++
+ void ScreenRecordingController::openAudioRecorder() {
+     m_impl->open(audioRecorderPlacement());
+ }
+--- a/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
++++ b/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
+@@ -9,6 +9,7 @@
+ #include <QDir>
+ #include <QFileInfo>
+ #include <QStandardPaths>
++#include <QTemporaryFile>
+ #include <QUrl>
+ 
+ namespace snow_shot::presentation::recording {
+@@ -15,12 +16,17 @@
+-namespace {
+-QStringList defaultRecordingDirectories() {
++QStringList screenRecordingFallbackDirectories(const QString& moviesDirectory,
++                                               const QString& documentsDirectory,
++                                               const QString& applicationDataDirectory) {
+     QStringList directories;
+-    for (QStandardPaths::StandardLocation location :
+-         {QStandardPaths::MoviesLocation, QStandardPaths::DocumentsLocation}) {
+-        const QString directory = QStandardPaths::writableLocation(location);
+-        if (!directory.isEmpty() && !directories.contains(directory, Qt::CaseInsensitive)) {
+-            directories.push_back(directory);
+-        }
++    const auto append = [&directories](const QString& path) {
++        if (!path.isEmpty() && !directories.contains(path, Qt::CaseInsensitive))
++            directories.push_back(path);
++    };
++    append(moviesDirectory);
++    append(documentsDirectory);
++    if (!applicationDataDirectory.isEmpty()) {
++        const QDir applicationData(applicationDataDirectory);
++        append(applicationData.filePath(QStringLiteral("Movies")));
++        append(applicationData.filePath(QStringLiteral("Documents")));
+     }
+     return directories;
+ }
+@@ -27,4 +33,3 @@
+-} // namespace
+ 
+ QStringList screenRecordingDirectories(const QDateTime& timestamp,
+                                        const storage::ScreenshotExportContext& names) {
+@@ -44,7 +49,11 @@
+                                   storage::containsTimeVariables(configuredTemplate))) {
+         directories.push_back(configured);
+     }
+-    for (const QString& fallback : defaultRecordingDirectories()) {
++    const QStringList fallbacks = screenRecordingFallbackDirectories(
++        QStandardPaths::writableLocation(QStandardPaths::MoviesLocation),
++        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
++        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
++    for (const QString& fallback : fallbacks) {
+         if (!directories.contains(fallback, Qt::CaseInsensitive)) {
+             directories.push_back(fallback);
+         }
+@@ -65,6 +74,34 @@
+     return directories.isEmpty() ? QString() : directories.constFirst();
+ }
+ 
++QString screenRecordingDirectoryProbePath(const QString& path) {
++    if (path.isEmpty())
++        return {};
++
++    QFileInfo info(path);
++    QString candidate = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
++    while (!candidate.isEmpty()) {
++        const QFileInfo candidateInfo(candidate);
++        if (candidateInfo.isDir())
++            return candidateInfo.absoluteFilePath();
++        const QString parent = candidateInfo.dir().absolutePath();
++        if (parent == candidate)
++            break;
++        candidate = parent;
++    }
++    return {};
++}
++
++bool screenRecordingDirectoryWritable(const QString& directory) {
++    if (directory.isEmpty() || !QFileInfo(directory).isDir())
++        return false;
++    QTemporaryFile probe(QDir(directory).filePath(QStringLiteral(".snow-shot-write-probe-XXXXXX")));
++    if (!probe.open())
++        return false;
++    probe.close();
++    return probe.remove();
++}
++
+ QString screenRecordingOutputPath(const QStringList& directories, const QString& baseName,
+                                   const QString& extension) {
+     const QString normalizedExtension =

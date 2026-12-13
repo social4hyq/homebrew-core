@@ -1,0 +1,589 @@
+OHOS: Adapt scrolling capture, the toolbar, and floating controls to OHOS.
+
+--- a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
++++ b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
+@@ -6,10 +6,40 @@
+ #include <cstdint>
+ #include <optional>
+ 
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
++#endif
++
+ namespace snow_shot::platform {
+ 
++#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget* window, bool excluded) {
++    if (window == nullptr)
++        return false;
++    const auto id = static_cast<int32_t>(window->winId());
++    if (id <= 0)
++        return false;
++    return OH_WindowManager_SetWindowPrivacyMode(id, excluded) == 0;
++}
++[[nodiscard]] inline std::optional<std::uint32_t> captureWindowId(QWidget* window) {
++    if (window == nullptr)
++        return std::nullopt;
++    const auto id = static_cast<std::uint32_t>(window->winId());
++    if (id == 0)
++        return std::nullopt;
++    return id;
++}
++#elif !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
++[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget*, bool) {
++    return false;
++}
++[[nodiscard]] inline std::optional<std::uint32_t> captureWindowId(QWidget*) {
++    return std::nullopt;
++}
++#else
+ [[nodiscard]] bool setWindowExcludedFromCapture(QWidget* window, bool excluded);
+ [[nodiscard]] std::optional<std::uint32_t> captureWindowId(QWidget* window);
++#endif
+ 
+ } // namespace snow_shot::platform
+ 
+--- a/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnailwidget.h
+@@ -25,6 +25,9 @@
+     Q_OBJECT
+ 
+   public:
++    // A parentless thumbnail is a top-level window; OHOS uses it so the preview
++    // survives while the full-screen scrolling overlay hides itself.
++    ScreenshotScrollingThumbnailWidget();
+     explicit ScreenshotScrollingThumbnailWidget(QWidget& parent);
+ 
+     [[nodiscard]] static QSize initialSize(ScreenshotScrollingRecognitionMode mode,
+@@ -55,8 +58,13 @@
+   signals:
+     void hoverSourceRectChanged(const QRect& sourceRect, std::optional<int> draggedBoundary);
+     void trimBoundaryMoved(ScreenshotScrollingTrimEdge edge, int position);
++    void previewShown();
+ 
++  private:
++    void initialize();
++
+   protected:
++    void showEvent(QShowEvent* event) override;
+     bool event(QEvent* event) override;
+     bool eventFilter(QObject* watched, QEvent* event) override;
+     void paintEvent(QPaintEvent* event) override;
+--- a/snow_shot/include/snow_shot/presentation/screenshottoolbarwindow.h
++++ b/snow_shot/include/snow_shot/presentation/screenshottoolbarwindow.h
+@@ -23,6 +23,7 @@
+     void setToolbarLayout(const snow_shot::storage::ScreenshotToolbarLayout& layout);
+     void setActionToolsLayout(const snow_shot::storage::ScreenshotToolbarLayout& layout);
+     void setScrollingScreenshotMode(bool enabled);
++    void presentForScrollingCapture(QWidget* previewOwner);
+     void setActiveTool(ScreenshotToolPalette::Tool tool);
+     void setScreenshotRegionType(ScreenshotRegionType type);
+     void setSelectionBackgroundOpacityState(int percent, bool available);
+@@ -84,6 +85,7 @@
+     QScreen* m_placementScreen = nullptr;
+     bool m_manuallyDragged = false;
+     bool m_rememberedDrawingToolRestorePending = true;
++    bool m_scrollingPresentationActive = false;
+ };
+ 
+ #endif // SNOW_SHOT_PRESENTATION_SCREENSHOTTOOLBARWINDOW_H
+--- a/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
++++ b/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
+@@ -388,6 +388,7 @@
+     [[nodiscard]] bool activateScreenshotShortcut(const QString& actionId);
+     [[nodiscard]] bool activateRememberedDrawingTool();
+     void setScrollingAutoScrollIntervalMs(int milliseconds);
++    void setScrollingAutoScrollEnabled(bool enabled);
+     [[nodiscard]] int scrollingAutoScrollIntervalMs() const;
+     void setScrollingCaptureInterface(bool enabled);
+     void setCursorVisible(bool enabled);
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/scrollinput.cpp
+@@ -0,0 +1,117 @@
++#include <QRectF>
++
++#include "snow_shot/platform/screenshotnative.h"
++
++#include <multimodalinput/oh_input_manager.h>
++#include <window_manager/oh_display_manager.h>
++
++#include <atomic>
++#include <cmath>
++#include <cstdint>
++
++// The injection-permission entry points are present in libohinput on OHOS PC
++// but are not declared by every SDK header revision. Declare the stable C
++// signatures here so the scrolling controller can request user authorization.
++extern "C" {
++Input_Result OH_Input_RequestInjection(Input_InjectAuthorizeCallback callback);
++Input_Result OH_Input_QueryAuthorizedStatus(Input_InjectionStatus* status);
++}
++
++namespace snow_shot::platform {
++namespace {
++std::atomic_bool injectionRequestInFlight{false};
++
++void onInjectionAuthorized(Input_InjectionStatus) {
++    injectionRequestInFlight.store(false, std::memory_order_release);
++}
++
++int32_t resolveDefaultDisplayId() {
++    uint64_t displayId = 0;
++    if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) == DISPLAY_MANAGER_OK) {
++        return static_cast<int32_t>(displayId);
++    }
++    return 0;
++}
++
++float scaleScrollAxisDelta(int rawDelta) {
++    if (rawDelta == 0)
++        return 0.0f;
++    // AutoScroller emits Windows-style WHEEL_DELTA steps (120 per notch).
++    // OHOS MOUSE_AXIS_SCROLL_* expects 15.0 degrees per notch.
++    const float scaled = static_cast<float>(rawDelta) / 8.0f;
++    if (std::abs(scaled) < 1.0f) {
++        return rawDelta > 0 ? 1.0f : -1.0f;
++    }
++    return scaled;
++}
++
++ScrollInputResult injectScrollStep(const QRect& selection, const QPoint& delta) {
++    struct Input_MouseEvent* event = OH_Input_CreateMouseEvent();
++    if (event == nullptr)
++        return {ScrollInputResult::Status::PostFailed, 0};
++    const QPoint center = selection.center();
++    const bool horizontal = delta.x() != 0;
++    OH_Input_SetMouseEventAction(event, MOUSE_ACTION_AXIS_UPDATE);
++    OH_Input_SetMouseEventDisplayId(event, resolveDefaultDisplayId());
++    OH_Input_SetMouseEventDisplayX(event, center.x());
++    OH_Input_SetMouseEventDisplayY(event, center.y());
++    OH_Input_SetMouseEventGlobalX(event, center.x());
++    OH_Input_SetMouseEventGlobalY(event, center.y());
++    OH_Input_SetMouseEventAxisType(event, horizontal ? MOUSE_AXIS_SCROLL_HORIZONTAL
++                                                     : MOUSE_AXIS_SCROLL_VERTICAL);
++    OH_Input_SetMouseEventAxisValue(
++        event, scaleScrollAxisDelta(horizontal ? delta.x() : delta.y()));
++    const int32_t result = OH_Input_InjectMouseEventGlobal(event);
++    OH_Input_DestroyMouseEvent(&event);
++    switch (result) {
++    case INPUT_SUCCESS:
++        return {ScrollInputResult::Status::Posted, 0};
++    case INPUT_DEVICE_NOT_SUPPORTED:
++        return {ScrollInputResult::Status::Unsupported, 0};
++    case INPUT_PARAMETER_ERROR:
++        return {ScrollInputResult::Status::InvalidRequest, 0};
++    default:
++        return {ScrollInputResult::Status::PostFailed, static_cast<quint32>(result)};
++    }
++}
++} // namespace
++
++ScreenshotScrollAuthorization screenshotScrollAuthorization() {
++    Input_InjectionStatus status = UNAUTHORIZED;
++    if (OH_Input_QueryAuthorizedStatus(&status) == INPUT_SUCCESS) {
++        if (status == AUTHORIZED)
++            return ScreenshotScrollAuthorization::Granted;
++        if (status == AUTHORIZING)
++            return ScreenshotScrollAuthorization::Pending;
++    }
++    return injectionRequestInFlight.load(std::memory_order_acquire)
++               ? ScreenshotScrollAuthorization::Pending
++               : ScreenshotScrollAuthorization::Denied;
++}
++
++ScreenshotScrollAuthorization requestScreenshotScrollAuthorization() {
++    const auto current = screenshotScrollAuthorization();
++    if (current != ScreenshotScrollAuthorization::Denied)
++        return current;
++    if (injectionRequestInFlight.exchange(true, std::memory_order_acq_rel))
++        return ScreenshotScrollAuthorization::Pending;
++    const Input_Result result = OH_Input_RequestInjection(&onInjectionAuthorized);
++    if (result != INPUT_SUCCESS)
++        injectionRequestInFlight.store(false, std::memory_order_release);
++    if (result == INPUT_INJECTION_AUTHORIZED)
++        return ScreenshotScrollAuthorization::Granted;
++    return screenshotScrollAuthorization();
++}
++
++bool screenshotScrollPermission() {
++    return screenshotScrollAuthorization() == ScreenshotScrollAuthorization::Granted;
++}
++
++ScrollInputResult sendScreenshotScroll(const QRect& selection, const QPoint& delta) {
++    if (selection.isEmpty() || delta.isNull())
++        return {ScrollInputResult::Status::InvalidRequest, 0};
++    if (!screenshotScrollPermission())
++        return {ScrollInputResult::Status::PostFailed, 0};
++    return injectScrollStep(selection, delta);
++}
++} // namespace snow_shot::platform
+--- a/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp
+@@ -8,6 +8,7 @@
+ #include "snow_shot/presentation/screenshotgeometry.h"
+ #include "snow_shot/presentation/screenshotoverlaycoordinator.h"
+ #include "snow_shot/presentation/screenshotoverlaywindow.h"
++#include "snow_shot/presentation/screenshotscrollingthumbnailwidget.h"
+ #include "snow_shot/presentation/screenshottoolpalettehost.h"
+ #include "snow_shot/presentation/screenshottoolbarwindow.h"
+ 
+@@ -14,4 +15,4 @@
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+ #include "snow_shot/platform/windowcaptureexclusion.h"
+ #if defined(Q_OS_WIN) || defined(_WIN32)
+ #include "snow_shot/platform/windows/windowchrome.h"
+@@ -255,6 +256,19 @@
+                            {QStringLiteral("mode"), static_cast<int>(mode)},
+                            {QStringLiteral("restore_colors"), restoreOriginalColors}});
+         context.overlayCoordinator.setScrollingCaptureMode(context.displaySession, true);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The OHOS compositor keeps a full-screen main window opaque, so the frozen
++        // overlay would both hide the scrolled application and become the subject of
++        // the stitched frames. Hide it; the toolbar and preview thumbnail stay on top.
++        thumbnailHost->setScrollingCaptureOverlayHidden(true);
++        presentationFlushPending = true;
++        if (ScreenshotToolbarWindow* toolbar = context.overlayCoordinator.toolbar()) {
++            // Keep the toolbar as an independent top-level window. An OHOS transient
++            // owner inherits the preview host's compositor layer, which can sit below
++            // the application being scrolled.
++            toolbar->presentForScrollingCapture(nullptr);
++        }
++#endif
+ 
+         logPreparation();
+         logScrollingEvent("scrolling.prepared", generation);
+@@ -372,9 +386,17 @@
+ 
+         if (wasActive) {
+             context.overlayCoordinator.setScrollingCaptureMode(context.displaySession, false);
+-            if (restoreScreenshotPresentation) {
+-                context.overlayCoordinator.applyDisplayModels(context.displaySession);
++            if (thumbnailHost != nullptr) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++                if (restoreScreenshotPresentation) {
++                    if (ScreenshotToolbarWindow* toolbar = context.overlayCoordinator.toolbar())
++                        toolbar->setOwnerWindow(thumbnailHost);
++                }
++#endif
++                thumbnailHost->setScrollingCaptureOverlayHidden(false, restoreScreenshotPresentation);
+             }
++            if (restoreScreenshotPresentation)
++                context.overlayCoordinator.applyDisplayModels(context.displaySession);
+         } else if (thumbnailHost != nullptr) {
+             thumbnailHost->clearScrollingThumbnail();
+         }
+@@ -391,7 +413,7 @@
+     }
+ 
+     void excludeScrollingWindowsFromCapture(ScreenshotOverlayWindow* overlay) {
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         if (context.captureUiInScrollingScreenshot() ||
+             QCoreApplication::arguments().contains(QStringLiteral("--e2e-allow-overlay-capture")))
+             return;
+@@ -514,6 +536,20 @@
+             thumbnailHost->updateScrollingThumbnail(
+                 result.previewImage, result.sourceSize, result.change, trimRange,
+                 result.previewReplaced, result.replacedPreviewRows);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // Scrolling input can raise the source application above transient overlays.
++        // Re-raise both visible scrolling surfaces after each stitched update so the
++        // controls remain reachable while the user continues capturing.
++        if (thumbnailHost != nullptr) {
++            QWidget* thumbnail = thumbnailHost->scrollingThumbnailWindow();
++            if (thumbnail != nullptr && thumbnail->isVisible())
++                thumbnail->raise();
++        }
++        if (ScreenshotToolbarWindow* toolbar = context.overlayCoordinator.toolbar()) {
++            if (toolbar->isVisible())
++                toolbar->raise();
++        }
++#endif
+         if (!previewReceived) {
+             previewReceived = true;
+             previewWatchdog.stop();
+@@ -653,7 +689,7 @@
+     }
+ 
+     void refreshToolbarExclusion() {
+-#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
++#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         if (!captureExclusion)
+             return;
+         auto* toolbar = context.overlayCoordinator.toolbar();
+@@ -737,6 +773,21 @@
+ #else
+         Q_UNUSED(attempt);
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // Give the window manager one frame to remove the overlay before the first
++        // frame is captured, otherwise frame zero is the frozen overlay itself.
++        if (presentationFlushPending) {
++            QTimer::singleShot(
++                120, &owner,
++                [this, action = std::move(action), valid = std::move(valid)]() mutable {
++                    if (!valid())
++                        return;
++                    presentationFlushPending = false;
++                    action();
++                });
++            return;
++        }
++#endif
+         presentationFlushPending = false;
+         action();
+     }
+@@ -814,6 +865,15 @@
+     ScreenshotScrollingCaptureController& owner;
+     snow_shot::capture_detail::ScreenshotScrollingAutoScroller autoScroller{
+         [this](const QRect& selection, const QPoint& delta) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++            const auto authorization = snow_shot::platform::screenshotScrollAuthorization();
++            if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Pending)
++                return;
++            if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Denied) {
++                owner.setAutoScroll(false);
++                return;
++            }
++#else
+             if (!snow_shot::platform::screenshotScrollPermission()) {
+                 autoScroller.setEnabled(false);
+                 return;
+@@ -820,5 +880,10 @@
+             }
++#endif
+             const auto result = snow_shot::platform::sendScreenshotScroll(selection, delta);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++            if (result.status != snow_shot::platform::ScrollInputResult::Status::Posted)
++                owner.setAutoScroll(false);
++#endif
+ #ifdef Q_OS_MACOS
+             if (result.status != snow_shot::platform::ScrollInputResult::Status::Posted) {
+                 handleCaptureError(generation, QStringLiteral("automatic scroll dispatch failed"));
+@@ -998,6 +1063,17 @@
+                       {{QStringLiteral("status"), enabled && m_impl->active}});
+     m_impl->lastScrollStatus = -1;
+     m_impl->autoScrollEnabled = enabled && m_impl->active;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (m_impl->autoScrollEnabled &&
++        snow_shot::platform::requestScreenshotScrollAuthorization() ==
++            snow_shot::platform::ScreenshotScrollAuthorization::Denied) {
++        m_impl->autoScrollEnabled = false;
++    }
++    if (const auto* toolbar = m_impl->context.overlayCoordinator.toolbar()) {
++        if (auto* palette = toolbar->palette())
++            palette->setScrollingAutoScrollEnabled(m_impl->autoScrollEnabled);
++    }
++#endif
+     m_impl->autoScroller.setEnabled(m_impl->autoScrollEnabled);
+     m_impl->refreshHoverEligibility();
+ }
+--- a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
++++ b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
+@@ -14,8 +14,10 @@
+ #include <QResizeEvent>
+ #include <QScrollBar>
+ #include <QScopedValueRollback>
++#include <QShowEvent>
+ #include <QSignalBlocker>
+ #include <QWheelEvent>
++#include <QWindow>
+ #include <QtMath>
+ 
+ #include <algorithm>
+@@ -96,8 +98,16 @@
+                          maximumExtent);
+ }
+ 
++ScreenshotScrollingThumbnailWidget::ScreenshotScrollingThumbnailWidget() : QWidget(nullptr) {
++    initialize();
++}
++
+ ScreenshotScrollingThumbnailWidget::ScreenshotScrollingThumbnailWidget(QWidget& parent)
+     : QWidget(&parent) {
++    initialize();
++}
++
++void ScreenshotScrollingThumbnailWidget::initialize() {
+     setObjectName(QStringLiteral("screenshot-scrolling-thumbnail"));
+ #ifdef Q_OS_WIN
+     snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
+@@ -154,6 +164,15 @@
+     update();
+ }
+ 
++void ScreenshotScrollingThumbnailWidget::showEvent(QShowEvent* event) {
++    QWidget::showEvent(event);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    qInfo() << "SNOW_OHOS_PREVIEW_SHOWN" << isVisible()
++            << (windowHandle() != nullptr && windowHandle()->isExposed());
++#endif
++    emit previewShown();
++}
++
+ void ScreenshotScrollingThumbnailWidget::cancelDrag() {
+     if (m_dragHandle) {
+         m_dragHandle.reset();
+--- a/snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp
++++ b/snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp
+@@ -17,8 +17,12 @@
+ #include <QJsonValue>
+ #include <QScreen>
+ #include <QSignalBlocker>
++#include <QTimer>
++#include <QWindow>
+ 
+ namespace {
++constexpr int kScrollingToolbarRaiseDelayMs = 120;
++
+ ScreenshotToolPalette::Options screenshotToolbarOptions() {
+     ScreenshotToolPalette::Options options;
+     options.showDragHandle = true;
+@@ -531,6 +535,9 @@
+ }
+ 
+ void ScreenshotToolbarWindow::setScrollingScreenshotMode(bool enabled) {
++    if (!enabled) {
++        m_scrollingPresentationActive = false;
++    }
+     ScreenshotToolPaletteHost* host = paletteHost();
+     if (host == nullptr || host->palette() == nullptr) {
+         return;
+@@ -549,6 +556,34 @@
+     }
+ }
+ 
++void ScreenshotToolbarWindow::presentForScrollingCapture(QWidget* previewOwner) {
++    m_scrollingPresentationActive = true;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    setOwnerWindow(previewOwner);
++#else
++    Q_UNUSED(previewOwner);
++#endif
++    const auto present = [this] {
++        if (!m_scrollingPresentationActive) {
++            return;
++        }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        qInfo() << "SNOW_OHOS_TOOLBAR_BEFORE" << isVisible()
++                << (windowHandle() != nullptr && windowHandle()->isExposed())
++                << (parentWidget() != nullptr && parentWidget()->isVisible());
++#endif
++        show();
++        raise();
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        qInfo() << "SNOW_OHOS_TOOLBAR_AFTER" << isVisible()
++                << (windowHandle() != nullptr && windowHandle()->isExposed())
++                << (parentWidget() != nullptr && parentWidget()->isVisible());
++#endif
++    };
++    present();
++    QTimer::singleShot(kScrollingToolbarRaiseDelayMs, this, present);
++}
++
+ void ScreenshotToolbarWindow::setScreenshotRegionType(ScreenshotRegionType type) {
+     if (auto* toolPalette = palette()) {
+         toolPalette->setScreenshotRegionType(type);
+--- a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettenative.cpp
++++ b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettenative.cpp
+@@ -15,7 +15,12 @@
+ #endif
+ 
+ Qt::WindowFlags screenshot_floating_palette_native::windowFlags() {
+-    Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const auto windowType = Qt::Window;
++#else
++    const auto windowType = Qt::Tool;
++#endif
++    Qt::WindowFlags flags = windowType | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                             Qt::WindowDoesNotAcceptFocus;
+ #if !defined(Q_OS_MACOS)
+     flags |= Qt::NoDropShadowWindowHint;
+--- a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
++++ b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
+@@ -56,6 +56,10 @@
+     const ScreenshotToolPalette::Options& options, QWidget* parent,
+     [[maybe_unused]] bool attachToMacOwner)
+     : QWidget(parent, native::windowFlags()) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // Use a normal app window without the restricted SYSTEM_FLOAT_WINDOW permission.
++    setProperty("_q_platform_ohos_floatWindow", false);
++#endif
+ #ifdef Q_OS_MACOS
+     snow_shot::platform::configureControlledWindowGeometry(this);
+     // Qt's transient parent alone cannot keep equal-level Cocoa tools above
+--- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
++++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
+@@ -2497,8 +2497,7 @@
+     m_scrollingScreenshotMode = enabled;
+     updateScrollingRecognitionButtons();
+     if (m_scrollingAutoScroll) {
+-        m_scrollingAutoScroll = false;
+-        updateScrollingRecognitionButtons();
++        setScrollingAutoScrollEnabled(false);
+         emit scrollingAutoScrollChanged(false);
+     }
+     if (enabled) {
+@@ -2528,9 +2527,10 @@
+     setCloudUploadBusy(m_cloudUploadBusy);
+     updateScrollingRecognitionButtons();
+     const bool saveInLayout =
+-        std::ranges::any_of(m_actionToolsLayout.positions, [](const auto& items) {
+-            return items.contains(QStringLiteral("save-as-file"));
+-        });
++        std::any_of(m_actionToolsLayout.positions.cbegin(), m_actionToolsLayout.positions.cend(),
++                    [](const auto& items) {
++                        return items.contains(QStringLiteral("save-as-file"));
++                    });
+     if (m_saveButton && !saveInLayout)
+         applyMainToolbarLayout(true);
+     else
+@@ -3254,6 +3254,11 @@
+     }
+ }
+ 
++void ScreenshotToolPalette::setScrollingAutoScrollEnabled(bool enabled) {
++    m_scrollingAutoScroll = enabled;
++    updateScrollingRecognitionButtons();
++}
++
+ void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
+     m_scrollingAutoScrollIntervalMs =
+         std::clamp(milliseconds, kScreenshotScrollingAutoScrollIntervalMinimum,
+@@ -6305,9 +6310,10 @@
+         if (group.itemIds.contains(save)) {
+             entryItemId = save;
+         } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
+-            const auto enabled = std::ranges::find_if(
+-                group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
+-            if (enabled != group.itemIds.end())
++            const auto enabled = std::find_if(
++                group.itemIds.cbegin(), group.itemIds.cend(),
++                [this](const QString& id) { return actionToolState(id).enabled; });
++            if (enabled != group.itemIds.cend())
+                 entryItemId = *enabled;
+         }
+     }
+@@ -6738,8 +6744,8 @@
+     auto actionPositions = m_actionToolsLayout.positions;
+     const QString save = QStringLiteral("save-as-file");
+     if (m_scrollingFileOnly && m_saveButton &&
+-        std::ranges::none_of(actionPositions,
+-                             [&save](const auto& items) { return items.contains(save); }))
++        std::none_of(actionPositions.cbegin(), actionPositions.cend(),
++                     [&save](const auto& items) { return items.contains(save); }))
+         actionPositions.push_back({save});
+     if (m_pinButton && m_options.actionToolsLayoutKind ==
+                            snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {
+@@ -10588,8 +10594,7 @@
+     m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
+     updateScrollingCaptureInterfaceMetrics();
+     connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {
+-        m_scrollingAutoScroll = !m_scrollingAutoScroll;
+-        updateScrollingRecognitionButtons();
++        setScrollingAutoScrollEnabled(!m_scrollingAutoScroll);
+         emit scrollingAutoScrollChanged(m_scrollingAutoScroll);
+     });
+     connect(m_scrollingVerticalButton, &adqt::widgets::AdButton::clicked, this, [this]() {

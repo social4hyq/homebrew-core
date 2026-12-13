@@ -1,0 +1,2046 @@
+OHOS: Integrate the OHOS application lifecycle, tray, hotkeys, and settings.
+
+--- a/snow_shot/include/snow_shot/presentation/mainwindow.h
++++ b/snow_shot/include/snow_shot/presentation/mainwindow.h
+@@ -41,7 +41,8 @@
+                snow_shot::presentation::settings::SettingsRuntimeSession& runtimeSession,
+                QWidget* parent = nullptr, SnowShotApiClient* translationClient = nullptr);
+ 
+-    void showAndActivate();
++    Q_INVOKABLE void showAndActivate();
++    void setVisible(bool visible) override;
+     void showGeneralSettings();
+     void showScreenshotSettings();
+     void showSettingsLocation(const QString& pageId, const QString& sectionId = {});
+--- a/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
++++ b/snow_shot/include/snow_shot/presentation/systemtraycontroller.h
+@@ -66,6 +66,10 @@
+     [[nodiscard]] QStringList menuOptions() const;
+     void setQuickActionChecked(GlobalShortcutAction action, bool checked);
+     void setFocusedFullscreenSuppressionActive(bool active);
++#ifdef Q_OS_HARMONY
++    Q_INVOKABLE void triggerOhosClick(const QString& clickType);
++    Q_INVOKABLE void triggerOhosMenuAction(const QString& menuCode);
++#endif
+ 
+   signals:
+     void notificationDeliveryFinished(const snow_shot::platform::SystemNotificationRequest& request,
+--- a/snow_shot/src/app/applicationcontroller.cpp
++++ b/snow_shot/src/app/applicationcontroller.cpp
+@@ -1,3 +1,7 @@
++#include <QStandardPaths>
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <QtCore/private/qohosappcontext_p.h>
++#endif
+ #include "snow_shot/app/edition.h"
+ #include "snow_shot/app/applicationcontroller.h"
+ #ifdef Q_OS_WIN
+@@ -236,11 +240,16 @@
+                          [this]() { ensureMainWindow().showScreenshotSettings(); });
+         QObject::connect(&systemTray, &presentation::SystemTrayController::openAboutRequested, &q,
+                          [this]() { ensureMainWindow().showAbout(); });
+-        QObject::connect(
+-            &systemTray, &presentation::SystemTrayController::openRecordingFileRequested, &q,
+-            [](const QString& path) {
++        QObject::connect(&systemTray,
++                         &presentation::SystemTrayController::openRecordingFileRequested, &q,
++                         [this](const QString& path) {
++#ifdef Q_OS_HARMONY
++                             if (auto* controller = ensureScreenshotController())
++                                 controller->exportScreenRecordingToUserFile(path);
++#else
+                 static_cast<void>(presentation::recording::revealScreenRecordingFile(path));
+-            });
++#endif
++                         });
+         QObject::connect(&systemTray, &presentation::SystemTrayController::exitRequested, &q, []() {
+             if (storage::ApplicationStorage::instance().directoryChanging())
+                 return;
+@@ -412,6 +421,18 @@
+ #endif
+         ocrOptions.offlineRoot =
+             QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        const QString ohosFilesDirectory =
++            QOhosAppContext::getProperty(QOhosAppContext::Type::filesDir);
++        const QString appDataDirectory =
++            !ohosFilesDirectory.trimmed().isEmpty()
++                ? ohosFilesDirectory
++                : (snow_shot::app::distribution::isStoreManaged()
++                       ? snow_shot::app::distribution::writableDataDirectory()
++                       : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
++        ocrOptions.offlineRoot = QDir(appDataDirectory).filePath(QStringLiteral("assets/ocr"));
++        ocrOptions.bundledRuntimeRoot = QCoreApplication::applicationDirPath();
++#endif
+         if (applicationStorage.isInitialized() &&
+             !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
+             ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
+@@ -1484,7 +1505,11 @@
+                          &permissions, &presentation::AppPermissionService::refresh);
+         permissions.refresh();
+ #endif
++#ifdef Q_OS_HARMONY
++        showMainWindow();
++#else
+         systemTray.show();
++#endif
+         globalShortcutManager.initialize();
+         globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
+         globalMouseManager.setRadialMenuAvailable(actionsAvailable());
+@@ -2363,6 +2388,14 @@
+         if (storage::ApplicationStorage::instance().directoryChanging())
+             return;
+         ensureMainWindow().showAndActivate();
++#ifdef Q_OS_HARMONY
++        // Creating the OHOS tray item currently aborts in the Qt platform plugin.
++        const bool trayEnabled = storage::ApplicationStorage::instance()
++                                     .configuration()
++                                     .value(kTrayEnabledKey)
++                                     .toBool();
++        systemTray.setEnabled(trayEnabled);
++#endif
+     }
+ 
+     void restorePinnedWindows() {
+--- a/snow_shot/src/app/cloudsettingssyncservice.cpp
++++ b/snow_shot/src/app/cloudsettingssyncservice.cpp
+@@ -66,6 +66,8 @@
+ QString platform() {
+ #ifdef Q_OS_MACOS
+     return u"macos"_s;
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    return u"ohos"_s;
+ #else
+     return u"windows"_s;
+ #endif
+--- a/snow_shot/src/app/main.cpp
++++ b/snow_shot/src/app/main.cpp
+@@ -537,8 +537,8 @@
+         snow_shot::diagnostics::DiagnosticsService::instance().startPrepared(prepareDiagnostics());
+     }
+ 
+-#ifndef Q_OS_MACOS
+-    // macOS updates use a downloaded DMG, not the standalone transaction helper.
++#if !defined(Q_OS_MACOS) && !defined(Q_OS_HARMONY)
++    // macOS and HarmonyOS do not use the standalone transaction helper.
+     if (!snow_shot::app::distribution::isStoreManaged()) {
+         const QString executableDirectory = QCoreApplication::applicationDirPath();
+         const QString updateRoot = updateInstallationRoot(executableDirectory);
+--- a/snow_shot/src/diagnostics/diagnostics.cpp
++++ b/snow_shot/src/diagnostics/diagnostics.cpp
+@@ -814,6 +814,7 @@
+                                            QStringLiteral("exit_signal"),
+                                            QStringLiteral("native_exit_reason"),
+                                            QStringLiteral("outcome"),
++                                           QStringLiteral("error"),
+                                            QStringLiteral("dump_id"),
+                                            QStringLiteral("dump_file"),
+                                            QStringLiteral("created"),
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+@@ -0,0 +1,938 @@
++#include "snow_shot/presentation/globalshortcutmanager.h"
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++
++#include "traystate_p.h"
++#include "windowregistry_p.h"
++
++#include <QCoreApplication>
++#include <QPointer>
++#include <QVariant>
++#include <QDebug>
++#include <QKeySequence>
++#include <QMetaObject>
++#include <QThread>
++#include <QTimer>
++#include <QWidget>
++#include <node_api.h>
++#include <multimodalinput/oh_key_code.h>
++#include <window_manager/oh_window.h>
++#include <cstring>
++#include <functional>
++#include <map>
++#include <mutex>
++#include <limits>
++#include <optional>
++#include <utility>
++#include <vector>
++
++namespace snow_shot::presentation {
++namespace {
++std::mutex callbackMutex;
++std::map<QString, std::pair<int, GlobalShortcutBackend::ActivationHandler>> registeredShortcuts;
++std::map<QString, int> rejectedShortcutErrors;
++GlobalShortcutBackend::AvailabilityChangedHandler availabilityChangedHandler;
++
++napi_value takePendingUserFileExports(napi_env env, napi_callback_info) {
++    const auto pending = platform::ohos::sharedUserFileExportQueue().takePending();
++    napi_value array = nullptr;
++    if (napi_create_array_with_length(env, pending.size(), &array) != napi_ok)
++        return nullptr;
++    for (size_t index = 0; index < pending.size(); ++index) {
++        const auto& request = pending[index];
++        const QByteArray source = request.sourcePath.toUtf8();
++        const QByteArray uri = request.uri.toUtf8();
++        napi_value item = nullptr;
++        napi_value id = nullptr;
++        napi_value sourcePath = nullptr;
++        napi_value targetUri = nullptr;
++        if (napi_create_object(env, &item) != napi_ok ||
++            napi_create_double(env, static_cast<double>(request.id), &id) != napi_ok ||
++            napi_create_string_utf8(env, source.constData(), static_cast<size_t>(source.size()),
++                                    &sourcePath) != napi_ok ||
++            napi_create_string_utf8(env, uri.constData(), static_cast<size_t>(uri.size()),
++                                    &targetUri) != napi_ok ||
++            napi_set_named_property(env, item, "id", id) != napi_ok ||
++            napi_set_named_property(env, item, "sourcePath", sourcePath) != napi_ok ||
++            napi_set_named_property(env, item, "uri", targetUri) != napi_ok ||
++            napi_set_element(env, array, index, item) != napi_ok)
++            return nullptr;
++    }
++    return array;
++}
++
++napi_value completeUserFileExport(napi_env env, napi_callback_info info) {
++    size_t argc = 3;
++    napi_value argv[3] = {nullptr, nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 2)
++        return nullptr;
++    double rawId = 0;
++    bool succeeded = false;
++    if (napi_get_value_double(env, argv[0], &rawId) != napi_ok || rawId <= 0 ||
++        rawId > static_cast<double>(std::numeric_limits<quint64>::max()) ||
++        napi_get_value_bool(env, argv[1], &succeeded) != napi_ok)
++        return nullptr;
++    QString error;
++    if (argc >= 3) {
++        size_t length = 0;
++        if (napi_get_value_string_utf8(env, argv[2], nullptr, 0, &length) == napi_ok) {
++            std::vector<char> buffer(length + 1);
++            if (napi_get_value_string_utf8(env, argv[2], buffer.data(), buffer.size(), &length) ==
++                napi_ok)
++                error = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++        }
++    }
++    const bool completed = platform::ohos::sharedUserFileExportQueue().complete(
++        static_cast<quint64>(rawId), succeeded, std::move(error));
++    napi_value result = nullptr;
++    if (napi_get_boolean(env, completed, &result) != napi_ok)
++        return nullptr;
++    return result;
++}
++
++napi_value takePendingUserFileSavePickers(napi_env env, napi_callback_info) {
++    const auto pending = platform::ohos::sharedUserFileSavePickerQueue().takePending();
++    napi_value array = nullptr;
++    if (napi_create_array_with_length(env, pending.size(), &array) != napi_ok)
++        return nullptr;
++    for (size_t index = 0; index < pending.size(); ++index) {
++        const auto& request = pending[index];
++        const QByteArray name = request.suggestedName.toUtf8();
++        napi_value item = nullptr;
++        napi_value id = nullptr;
++        napi_value nameValue = nullptr;
++        napi_value suffixes = nullptr;
++        if (napi_create_object(env, &item) != napi_ok ||
++            napi_create_double(env, static_cast<double>(request.id), &id) != napi_ok ||
++            napi_create_string_utf8(env, name.constData(), static_cast<size_t>(name.size()),
++                                    &nameValue) != napi_ok ||
++            napi_create_array_with_length(env, request.suffixChoices.size(), &suffixes) != napi_ok)
++            return nullptr;
++        for (qsizetype suffixIndex = 0; suffixIndex < request.suffixChoices.size(); ++suffixIndex) {
++            const QByteArray suffix = request.suffixChoices[suffixIndex].toUtf8();
++            napi_value suffixValue = nullptr;
++            if (napi_create_string_utf8(env, suffix.constData(), static_cast<size_t>(suffix.size()),
++                                        &suffixValue) != napi_ok ||
++                napi_set_element(env, suffixes, static_cast<uint32_t>(suffixIndex), suffixValue) !=
++                    napi_ok)
++                return nullptr;
++        }
++        if (napi_set_named_property(env, item, "id", id) != napi_ok ||
++            napi_set_named_property(env, item, "suggestedName", nameValue) != napi_ok ||
++            napi_set_named_property(env, item, "suffixChoices", suffixes) != napi_ok ||
++            napi_set_element(env, array, index, item) != napi_ok)
++            return nullptr;
++    }
++    return array;
++}
++
++napi_value completeUserFileSavePicker(napi_env env, napi_callback_info info) {
++    size_t argc = 4;
++    napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 3)
++        return nullptr;
++    double rawId = 0;
++    int32_t suffixIndex = -1;
++    QString uri;
++    QString error;
++    if (napi_get_value_double(env, argv[0], &rawId) != napi_ok || rawId <= 0 ||
++        napi_get_value_int32(env, argv[2], &suffixIndex) != napi_ok)
++        return nullptr;
++    size_t uriLength = 0;
++    if (napi_get_value_string_utf8(env, argv[1], nullptr, 0, &uriLength) != napi_ok)
++        return nullptr;
++    std::vector<char> uriBuffer(uriLength + 1);
++    if (napi_get_value_string_utf8(env, argv[1], uriBuffer.data(), uriBuffer.size(), &uriLength) !=
++        napi_ok)
++        return nullptr;
++    uri = QString::fromUtf8(uriBuffer.data(), static_cast<qsizetype>(uriLength));
++    if (argc >= 4) {
++        size_t errorLength = 0;
++        if (napi_get_value_string_utf8(env, argv[3], nullptr, 0, &errorLength) == napi_ok) {
++            std::vector<char> errorBuffer(errorLength + 1);
++            if (napi_get_value_string_utf8(env, argv[3], errorBuffer.data(), errorBuffer.size(),
++                                           &errorLength) == napi_ok)
++                error = QString::fromUtf8(errorBuffer.data(), static_cast<qsizetype>(errorLength));
++        }
++    }
++    const bool completed = platform::ohos::sharedUserFileSavePickerQueue().complete(
++        static_cast<quint64>(rawId), std::move(uri), suffixIndex, std::move(error));
++    napi_value result = nullptr;
++    if (napi_get_boolean(env, completed, &result) != napi_ok)
++        return nullptr;
++    return result;
++}
++
++std::optional<int32_t> nativeKey(Qt::Key key) {
++    if (key >= Qt::Key_A && key <= Qt::Key_Z)
++        return KEYCODE_A + static_cast<int>(key) - static_cast<int>(Qt::Key_A);
++    if (key >= Qt::Key_0 && key <= Qt::Key_9)
++        return KEYCODE_0 + static_cast<int>(key) - static_cast<int>(Qt::Key_0);
++    if (key >= Qt::Key_F1 && key <= Qt::Key_F12)
++        return KEYCODE_F1 + static_cast<int>(key) - static_cast<int>(Qt::Key_F1);
++    switch (key) {
++    case Qt::Key_Space:
++        return KEYCODE_SPACE;
++    case Qt::Key_Return:
++    case Qt::Key_Enter:
++        return KEYCODE_ENTER;
++    case Qt::Key_Escape:
++        return KEYCODE_ESCAPE;
++    case Qt::Key_Tab:
++        return KEYCODE_TAB;
++    case Qt::Key_Backspace:
++        return KEYCODE_DEL;
++    case Qt::Key_Delete:
++        return KEYCODE_FORWARD_DEL;
++    case Qt::Key_Left:
++        return KEYCODE_DPAD_LEFT;
++    case Qt::Key_Right:
++        return KEYCODE_DPAD_RIGHT;
++    case Qt::Key_Up:
++        return KEYCODE_DPAD_UP;
++    case Qt::Key_Down:
++        return KEYCODE_DPAD_DOWN;
++    case Qt::Key_Home:
++        return KEYCODE_MOVE_HOME;
++    case Qt::Key_End:
++        return KEYCODE_MOVE_END;
++    case Qt::Key_PageUp:
++        return KEYCODE_PAGE_UP;
++    case Qt::Key_PageDown:
++        return KEYCODE_PAGE_DOWN;
++    case Qt::Key_Comma:
++        return KEYCODE_COMMA;
++    case Qt::Key_Period:
++        return KEYCODE_PERIOD;
++    case Qt::Key_Minus:
++        return KEYCODE_MINUS;
++    case Qt::Key_Equal:
++        return KEYCODE_EQUALS;
++    case Qt::Key_BracketLeft:
++        return KEYCODE_LEFT_BRACKET;
++    case Qt::Key_BracketRight:
++        return KEYCODE_RIGHT_BRACKET;
++    case Qt::Key_Backslash:
++        return KEYCODE_BACKSLASH;
++    case Qt::Key_Semicolon:
++        return KEYCODE_SEMICOLON;
++    case Qt::Key_Apostrophe:
++        return KEYCODE_APOSTROPHE;
++    case Qt::Key_Slash:
++        return KEYCODE_SLASH;
++    case Qt::Key_QuoteLeft:
++        return KEYCODE_GRAVE;
++    default:
++        return std::nullopt;
++    }
++}
++
++struct NativeBinding {
++    int32_t key;
++    std::vector<int32_t> modifiers;
++};
++std::optional<NativeBinding> parse(const shortcuts::ShortcutBinding& binding) {
++    const QKeySequence sequence(binding.portableText);
++    if (sequence.count() != 1)
++        return std::nullopt;
++    const QKeyCombination combo = sequence[0];
++    const auto key = nativeKey(combo.key());
++    if (!key)
++        return std::nullopt;
++    NativeBinding result{*key, {}};
++    const auto modifiers = combo.keyboardModifiers();
++    if (modifiers.testFlag(Qt::ControlModifier))
++        result.modifiers.push_back(KEYCODE_CTRL_LEFT);
++    if (modifiers.testFlag(Qt::AltModifier))
++        result.modifiers.push_back(KEYCODE_ALT_LEFT);
++    if (modifiers.testFlag(Qt::ShiftModifier))
++        result.modifiers.push_back(KEYCODE_SHIFT_LEFT);
++    if (modifiers.testFlag(Qt::MetaModifier) || result.modifiers.empty() ||
++        result.modifiers.size() > 2)
++        return std::nullopt;
++    return result;
++}
++
++std::optional<NativeBinding> parsePortableTextForArkTs(const QString& portableText) {
++    const auto parts = portableText.split(u'+', Qt::SkipEmptyParts);
++    if (parts.size() < 2 || parts.size() > 3)
++        return std::nullopt;
++
++    Qt::KeyboardModifiers modifiers;
++    for (qsizetype index = 0; index < parts.size() - 1; ++index) {
++        const QString token = parts[index].trimmed().toLower();
++        if (token == QStringLiteral("ctrl") || token == QStringLiteral("control")) {
++            if (modifiers.testFlag(Qt::ControlModifier))
++                return std::nullopt;
++            modifiers |= Qt::ControlModifier;
++        } else if (token == QStringLiteral("alt")) {
++            if (modifiers.testFlag(Qt::AltModifier))
++                return std::nullopt;
++            modifiers |= Qt::AltModifier;
++        } else if (token == QStringLiteral("shift")) {
++            if (modifiers.testFlag(Qt::ShiftModifier))
++                return std::nullopt;
++            modifiers |= Qt::ShiftModifier;
++        } else {
++            return std::nullopt;
++        }
++    }
++
++    const QString token = parts.back().trimmed();
++    Qt::Key key = Qt::Key_unknown;
++    if (token.size() == 1 && token.front().isLetter()) {
++        const QChar upper = token.front().toUpper();
++        if (upper >= u'A' && upper <= u'Z')
++            key = static_cast<Qt::Key>(upper.unicode());
++    } else if (token.size() == 1 && token.front().isDigit()) {
++        key = static_cast<Qt::Key>(token.front().unicode());
++    } else {
++        const QString upper = token.toUpper();
++        if (upper.size() >= 2 && upper.front() == u'F') {
++            bool ok = false;
++            const int number = upper.mid(1).toInt(&ok);
++            if (ok && number >= 1 && number <= 12)
++                key = static_cast<Qt::Key>(static_cast<int>(Qt::Key_F1) + number - 1);
++        }
++        if (key == Qt::Key_unknown) {
++            const QString normalized = token.toLower();
++            if (normalized == QStringLiteral("space"))
++                key = Qt::Key_Space;
++            else if (normalized == QStringLiteral("return"))
++                key = Qt::Key_Return;
++            else if (normalized == QStringLiteral("enter"))
++                key = Qt::Key_Enter;
++            else if (normalized == QStringLiteral("esc") || normalized == QStringLiteral("escape"))
++                key = Qt::Key_Escape;
++            else if (normalized == QStringLiteral("tab"))
++                key = Qt::Key_Tab;
++            else if (normalized == QStringLiteral("backspace"))
++                key = Qt::Key_Backspace;
++            else if (normalized == QStringLiteral("delete") || normalized == QStringLiteral("del"))
++                key = Qt::Key_Delete;
++            else if (normalized == QStringLiteral("left"))
++                key = Qt::Key_Left;
++            else if (normalized == QStringLiteral("right"))
++                key = Qt::Key_Right;
++            else if (normalized == QStringLiteral("up"))
++                key = Qt::Key_Up;
++            else if (normalized == QStringLiteral("down"))
++                key = Qt::Key_Down;
++            else if (normalized == QStringLiteral("home"))
++                key = Qt::Key_Home;
++            else if (normalized == QStringLiteral("end"))
++                key = Qt::Key_End;
++            else if (normalized == QStringLiteral("pgup") || normalized == QStringLiteral("pageup"))
++                key = Qt::Key_PageUp;
++            else if (normalized == QStringLiteral("pgdown") ||
++                     normalized == QStringLiteral("pagedown"))
++                key = Qt::Key_PageDown;
++            else if (normalized == QStringLiteral("comma") || token == QStringLiteral(","))
++                key = Qt::Key_Comma;
++            else if (normalized == QStringLiteral("period") || token == QStringLiteral("."))
++                key = Qt::Key_Period;
++            else if (normalized == QStringLiteral("minus") || token == QStringLiteral("-"))
++                key = Qt::Key_Minus;
++            else if (normalized == QStringLiteral("equal") || token == QStringLiteral("="))
++                key = Qt::Key_Equal;
++            else if (normalized == QStringLiteral("bracketleft") || token == QStringLiteral("["))
++                key = Qt::Key_BracketLeft;
++            else if (normalized == QStringLiteral("bracketright") || token == QStringLiteral("]"))
++                key = Qt::Key_BracketRight;
++            else if (normalized == QStringLiteral("backslash") || token == QStringLiteral("\\"))
++                key = Qt::Key_Backslash;
++            else if (normalized == QStringLiteral("semicolon") || token == QStringLiteral(";"))
++                key = Qt::Key_Semicolon;
++            else if (normalized == QStringLiteral("apostrophe") || token == QStringLiteral("'"))
++                key = Qt::Key_Apostrophe;
++            else if (normalized == QStringLiteral("slash") || token == QStringLiteral("/"))
++                key = Qt::Key_Slash;
++            else if (normalized == QStringLiteral("quoteleft") || token == QStringLiteral("`"))
++                key = Qt::Key_QuoteLeft;
++        }
++    }
++
++    const auto finalKey = nativeKey(key);
++    if (!finalKey)
++        return std::nullopt;
++    NativeBinding result{*finalKey, {}};
++    if (modifiers.testFlag(Qt::ControlModifier))
++        result.modifiers.push_back(KEYCODE_CTRL_LEFT);
++    if (modifiers.testFlag(Qt::AltModifier))
++        result.modifiers.push_back(KEYCODE_ALT_LEFT);
++    if (modifiers.testFlag(Qt::ShiftModifier))
++        result.modifiers.push_back(KEYCODE_SHIFT_LEFT);
++    if (result.modifiers.empty() || result.modifiers.size() > 2)
++        return std::nullopt;
++    return result;
++}
++
++napi_value parseShortcutForArkTs(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    const QString portableText = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    const auto native = parsePortableTextForArkTs(portableText);
++    if (!native)
++        return nullptr;
++
++    napi_value item = nullptr;
++    napi_value text = nullptr;
++    napi_value preKeys = nullptr;
++    napi_value finalKey = nullptr;
++    napi_create_object(env, &item);
++    const QByteArray utf8 = portableText.toUtf8();
++    napi_create_string_utf8(env, utf8.constData(), static_cast<size_t>(utf8.size()), &text);
++    napi_create_array_with_length(env, native->modifiers.size(), &preKeys);
++    for (size_t index = 0; index < native->modifiers.size(); ++index) {
++        napi_value key = nullptr;
++        napi_create_int32(env, native->modifiers[index], &key);
++        napi_set_element(env, preKeys, index, key);
++    }
++    napi_create_int32(env, native->key, &finalKey);
++    napi_set_named_property(env, item, "portableText", text);
++    napi_set_named_property(env, item, "preKeys", preKeys);
++    napi_set_named_property(env, item, "finalKey", finalKey);
++    return item;
++}
++
++napi_value rejectHotkeyRegistration(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 2)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    int32_t errorCode = 0;
++    if (napi_get_value_int32(env, argv[1], &errorCode) != napi_ok)
++        return nullptr;
++    const QString portableText = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    int registrationId = 0;
++    {
++        const std::lock_guard lock(callbackMutex);
++        rejectedShortcutErrors.insert_or_assign(portableText, errorCode);
++        const auto found = registeredShortcuts.find(portableText);
++        if (found != registeredShortcuts.end())
++            registrationId = found->second.first;
++    }
++    auto* app = QCoreApplication::instance();
++    if (registrationId != 0 && app != nullptr) {
++        QMetaObject::invokeMethod(
++            app,
++            [registrationId] {
++                GlobalShortcutBackend::AvailabilityChangedHandler handler;
++                {
++                    const std::lock_guard lock(callbackMutex);
++                    handler = availabilityChangedHandler;
++                }
++                if (handler)
++                    handler({registrationId});
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value undefined = nullptr;
++    napi_get_undefined(env, &undefined);
++    return undefined;
++}
++
++napi_value getRegisteredHotkeys(napi_env env, napi_callback_info) {
++    std::vector<std::pair<QString, NativeBinding>> registrations;
++    {
++        const std::lock_guard lock(callbackMutex);
++        registrations.reserve(registeredShortcuts.size());
++        for (const auto& [text, registration] : registeredShortcuts) {
++            Q_UNUSED(registration);
++            if (const auto native = parse(shortcuts::ShortcutBinding(text)))
++                registrations.emplace_back(text, *native);
++        }
++    }
++    napi_value array = nullptr;
++    if (napi_create_array_with_length(env, registrations.size(), &array) != napi_ok)
++        return nullptr;
++    for (size_t index = 0; index < registrations.size(); ++index) {
++        napi_value item = nullptr;
++        napi_value text = nullptr;
++        napi_value preKeys = nullptr;
++        napi_value finalKey = nullptr;
++        napi_create_object(env, &item);
++        const auto& [portableText, native] = registrations[index];
++        const QByteArray utf8 = portableText.toUtf8();
++        napi_create_string_utf8(env, utf8.constData(), static_cast<size_t>(utf8.size()), &text);
++        napi_create_array_with_length(env, native.modifiers.size(), &preKeys);
++        for (size_t keyIndex = 0; keyIndex < native.modifiers.size(); ++keyIndex) {
++            napi_value key = nullptr;
++            napi_create_int32(env, native.modifiers[keyIndex], &key);
++            napi_set_element(env, preKeys, keyIndex, key);
++        }
++        napi_create_int32(env, native.key, &finalKey);
++        napi_set_named_property(env, item, "portableText", text);
++        napi_set_named_property(env, item, "preKeys", preKeys);
++        napi_set_named_property(env, item, "finalKey", finalKey);
++        napi_set_element(env, array, index, item);
++    }
++    return array;
++}
++
++napi_value registerNativeWindow(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    int32_t id = 0;
++    bool present = false;
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 2 ||
++        napi_get_value_int32(env, argv[0], &id) != napi_ok || id <= 0 ||
++        napi_get_value_bool(env, argv[1], &present) != napi_ok) {
++        napi_throw_type_error(env, nullptr, "registerNativeWindow expects a positive id and boolean");
++        return nullptr;
++    }
++    platform::ohos::registerOwnedWindow(id, present);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value getTrayEnabled(napi_env env, napi_callback_info) {
++    napi_value result = nullptr;
++    napi_get_boolean(env, platform::ohos::trayEnabled.load(), &result);
++    return result;
++}
++
++napi_value getTrayState(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value obj = nullptr;
++    napi_create_object(env, &obj);
++
++    napi_value enabled = nullptr;
++    napi_get_boolean(env, platform::ohos::trayEnabled.load(), &enabled);
++    napi_set_named_property(env, obj, "enabled", enabled);
++
++    const QByteArray leftBytes = snapshot.leftClickAction.toUtf8();
++    napi_value leftVal = nullptr;
++    napi_create_string_utf8(env, leftBytes.constData(), leftBytes.size(), &leftVal);
++    napi_set_named_property(env, obj, "leftClickAction", leftVal);
++
++    const QByteArray midBytes = snapshot.middleClickAction.toUtf8();
++    napi_value midVal = nullptr;
++    napi_create_string_utf8(env, midBytes.constData(), midBytes.size(), &midVal);
++    napi_set_named_property(env, obj, "middleClickAction", midVal);
++
++    napi_value menuVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.menuVersion), &menuVer);
++    napi_set_named_property(env, obj, "menuVersion", menuVer);
++
++    napi_value iconVer = nullptr;
++    napi_create_int64(env, static_cast<int64_t>(snapshot.iconVersion), &iconVer);
++    napi_set_named_property(env, obj, "iconVersion", iconVer);
++    return obj;
++}
++
++napi_value getTrayMenu(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    napi_value groupsArray = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(snapshot.menuGroups.size()), &groupsArray);
++    for (qsizetype g = 0; g < snapshot.menuGroups.size(); ++g) {
++        const auto& group = snapshot.menuGroups.at(g);
++        napi_value groupArray = nullptr;
++        napi_create_array_with_length(env, static_cast<size_t>(group.size()), &groupArray);
++        for (qsizetype i = 0; i < group.size(); ++i) {
++            const auto& item = group.at(i);
++            napi_value entry = nullptr;
++            napi_create_object(env, &entry);
++            const QByteArray codeBytes = item.menuCode.toUtf8();
++            const QByteArray titleBytes = item.title.toUtf8();
++            napi_value codeVal = nullptr;
++            napi_value titleVal = nullptr;
++            napi_value fgVal = nullptr;
++            napi_value capVal = nullptr;
++            napi_create_string_utf8(env, codeBytes.constData(), codeBytes.size(), &codeVal);
++            napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++            napi_get_boolean(env, item.needsForeground, &fgVal);
++            napi_get_boolean(env, item.isCapture, &capVal);
++            napi_set_named_property(env, entry, "menuCode", codeVal);
++            napi_set_named_property(env, entry, "title", titleVal);
++            napi_set_named_property(env, entry, "needsForeground", fgVal);
++            napi_set_named_property(env, entry, "isCapture", capVal);
++            napi_set_element(env, groupArray, static_cast<uint32_t>(i), entry);
++        }
++        napi_set_element(env, groupsArray, static_cast<uint32_t>(g), groupArray);
++    }
++    return groupsArray;
++}
++
++napi_value getTrayIconPng(napi_env env, napi_callback_info) {
++    const auto snapshot = platform::ohos::readOhosTraySnapshot();
++    if (snapshot.iconPngBytes.isEmpty()) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    void* data = nullptr;
++    napi_value buffer = nullptr;
++    if (napi_create_arraybuffer(env, static_cast<size_t>(snapshot.iconPngBytes.size()), &data,
++                                &buffer) != napi_ok ||
++        data == nullptr) {
++        napi_value undef = nullptr;
++        napi_get_undefined(env, &undef);
++        return undef;
++    }
++    std::memcpy(data, snapshot.iconPngBytes.constData(),
++                static_cast<size_t>(snapshot.iconPngBytes.size()));
++    return buffer;
++}
++
++void runTrayCaptureAfterHide(QCoreApplication* app, int32_t windowId,
++                             std::function<void()> action, int retries = 30) {
++    if (!app->property("snowOhosTrayHidden").toBool())
++        return;
++
++    bool shown = false;
++    if (windowId > 0 && OH_WindowManager_IsWindowShown(windowId, &shown) == 0 && shown) {
++        if (retries == 0) {
++            qWarning() << "SNOW_OHOS_TRAY_CAPTURE_WINDOW_STILL_SHOWN";
++            app->setProperty("snowOhosTrayHidden", false);
++            return;
++        }
++        QTimer::singleShot(16, app, [app, windowId, action = std::move(action), retries]() mutable {
++            runTrayCaptureAfterHide(app, windowId, std::move(action), retries - 1);
++        });
++        return;
++    }
++
++    // The native visibility change can precede the compositor's next frame.
++    QTimer::singleShot(34, app, [app, action = std::move(action)] {
++        if (app->property("snowOhosTrayHidden").toBool())
++            action();
++    });
++}
++
++void dispatchTrayAction(QCoreApplication* app, bool capture, std::function<void()> action) {
++    if (!capture) {
++        action();
++        return;
++    }
++    const auto object = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++    auto* window = qobject_cast<QWidget*>(object.data());
++    const auto windowId = window != nullptr ? static_cast<int32_t>(window->internalWinId()) : 0;
++    app->setProperty("snowOhosTrayHidden", true);
++    if (window != nullptr)
++        window->hide();
++    runTrayCaptureAfterHide(app, windowId, std::move(action));
++}
++
++napi_value activateTrayClick(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    QString clickType = QStringLiteral("leftClick");
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
++        size_t length = 0;
++        if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) == napi_ok && length > 0) {
++            std::vector<char> buffer(length + 1);
++            if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) ==
++                napi_ok) {
++                clickType = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++            }
++        }
++    }
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [app, clickType, capture] {
++                dispatchTrayAction(app, capture, [clickType] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosClick",
++                                                  Qt::DirectConnection, Q_ARG(QString, clickType));
++                    }
++                });
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value activateTrayMenu(napi_env env, napi_callback_info info) {
++    size_t argc = 2;
++    napi_value argv[2] = {nullptr, nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 1)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    const QString menuCode = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    bool capture = false;
++    if (argc > 1 && argv[1] != nullptr)
++        napi_get_value_bool(env, argv[1], &capture);
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(
++            app,
++            [app, menuCode, capture] {
++                dispatchTrayAction(app, capture, [menuCode] {
++                    if (const auto controller = platform::ohos::ohosTrayController()) {
++                        QMetaObject::invokeMethod(controller.data(), "triggerOhosMenuAction",
++                                                  Qt::DirectConnection, Q_ARG(QString, menuCode));
++                    }
++                });
++            },
++            Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value setTrayAvailable(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    bool available = false;
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1 ||
++        napi_get_value_bool(env, argv[0], &available) != napi_ok) {
++        napi_throw_type_error(env, nullptr, "setTrayAvailable expects a boolean");
++        return nullptr;
++    }
++    platform::ohos::trayAvailable.store(available);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value quitFromTray(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance())
++        QMetaObject::invokeMethod(app, [] { QCoreApplication::quit(); }, Qt::QueuedConnection);
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value restoreMainWindow(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance()) {
++        QMetaObject::invokeMethod(app, [app] {
++            const auto window = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++            if (window) {
++                app->setProperty("snowOhosTrayHidden", false);
++                QMetaObject::invokeMethod(window.data(), "showAndActivate", Qt::DirectConnection);
++            }
++        }, Qt::QueuedConnection);
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value hideMainWindowForHotkey(napi_env env, napi_callback_info) {
++    if (auto* app = QCoreApplication::instance()) {
++        const auto hideWindow = [app] {
++            if (!app->property("snowOhosTrayHidden").toBool())
++                return;
++            const auto window = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++            if (window)
++                QMetaObject::invokeMethod(window.data(), "hide", Qt::DirectConnection);
++        };
++        const Qt::ConnectionType connection = QThread::currentThread() == app->thread()
++                                                  ? Qt::DirectConnection
++                                                  : Qt::QueuedConnection;
++        if (!QMetaObject::invokeMethod(app, hideWindow, connection))
++            qWarning() << "SNOW_OHOS_HOTKEY_HIDE_DISPATCH_FAILED";
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
++napi_value activateRegisteredHotkey(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1)
++        return nullptr;
++    size_t length = 0;
++    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &length) != napi_ok || length == 0)
++        return nullptr;
++    std::vector<char> buffer(length + 1);
++    if (napi_get_value_string_utf8(env, argv[0], buffer.data(), buffer.size(), &length) != napi_ok)
++        return nullptr;
++    const QString shortcut = QString::fromUtf8(buffer.data(), static_cast<qsizetype>(length));
++    GlobalShortcutBackend::ActivationHandler handler;
++    int id = 0;
++    {
++        const std::lock_guard lock(callbackMutex);
++        const auto it = registeredShortcuts.find(shortcut);
++        if (it != registeredShortcuts.end()) {
++            id = it->second.first;
++            handler = it->second.second;
++        }
++    }
++    auto* app = QCoreApplication::instance();
++    if (app != nullptr && handler) {
++        const bool queued = QMetaObject::invokeMethod(
++            app, [handler = std::move(handler), id] { handler(id); }, Qt::QueuedConnection);
++        if (!queued)
++            qWarning() << "Failed to queue OHOS shortcut activation" << shortcut;
++    } else {
++        qWarning() << "SNOW_OHOS_HOTKEY_UNREGISTERED" << shortcut << "app" << (app != nullptr)
++                   << "handler" << static_cast<bool>(handler);
++    }
++    napi_value undefined = nullptr;
++    napi_get_undefined(env, &undefined);
++    return undefined;
++}
++
++napi_value takePendingNotifications(napi_env env, napi_callback_info) {
++    const auto items = platform::ohos::takePendingOhosNotifications();
++    napi_value array = nullptr;
++    napi_create_array_with_length(env, static_cast<size_t>(items.size()), &array);
++    for (qsizetype i = 0; i < items.size(); ++i) {
++        const auto& item = items.at(i);
++        napi_value obj = nullptr;
++        napi_create_object(env, &obj);
++        napi_value idVal = nullptr;
++        napi_value titleVal = nullptr;
++        napi_value bodyVal = nullptr;
++        napi_value sevVal = nullptr;
++        const QByteArray titleBytes = item.title.toUtf8();
++        const QByteArray bodyBytes = item.body.toUtf8();
++        const QByteArray sevBytes = item.severity.toUtf8();
++        napi_create_int32(env, item.id, &idVal);
++        napi_create_string_utf8(env, titleBytes.constData(), titleBytes.size(), &titleVal);
++        napi_create_string_utf8(env, bodyBytes.constData(), bodyBytes.size(), &bodyVal);
++        napi_create_string_utf8(env, sevBytes.constData(), sevBytes.size(), &sevVal);
++        napi_set_named_property(env, obj, "id", idVal);
++        napi_set_named_property(env, obj, "title", titleVal);
++        napi_set_named_property(env, obj, "body", bodyVal);
++        napi_set_named_property(env, obj, "severity", sevVal);
++        napi_set_element(env, array, static_cast<uint32_t>(i), obj);
++    }
++    return array;
++}
++
++napi_value initializeNativeHotkeys(napi_env env, napi_value exports) {
++    napi_property_descriptor properties[] = {
++        {"getRegisteredHotkeys", nullptr, getRegisteredHotkeys, nullptr, nullptr, nullptr,
++         napi_default, nullptr},
++        {"registerNativeWindow", nullptr, registerNativeWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayEnabled", nullptr, getTrayEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayState", nullptr, getTrayState, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayMenu", nullptr, getTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"getTrayIconPng", nullptr, getTrayIconPng, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayClick", nullptr, activateTrayClick, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateTrayMenu", nullptr, activateTrayMenu, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"takePendingNotifications", nullptr, takePendingNotifications, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"setTrayAvailable", nullptr, setTrayAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"quitFromTray", nullptr, quitFromTray, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"restoreMainWindow", nullptr, restoreMainWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"hideMainWindowForHotkey", nullptr, hideMainWindowForHotkey, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"activateHotkey", nullptr, activateRegisteredHotkey, nullptr, nullptr, nullptr,
++         napi_default, nullptr},
++        {"parseShortcut", nullptr, parseShortcutForArkTs, nullptr, nullptr, nullptr, napi_default,
++         nullptr},
++        {"rejectHotkeyRegistration", nullptr, rejectHotkeyRegistration, nullptr, nullptr, nullptr,
++         napi_default, nullptr},
++        {"takePendingUserFileExports", nullptr, takePendingUserFileExports, nullptr, nullptr,
++         nullptr, napi_default, nullptr},
++        {"completeUserFileExport", nullptr, completeUserFileExport, nullptr, nullptr, nullptr,
++         napi_default, nullptr},
++        {"takePendingUserFileSavePickers", nullptr, takePendingUserFileSavePickers, nullptr,
++         nullptr, nullptr, napi_default, nullptr},
++        {"completeUserFileSavePicker", nullptr, completeUserFileSavePicker, nullptr, nullptr,
++         nullptr, napi_default, nullptr},
++    };
++    napi_define_properties(env, exports, std::size(properties), properties);
++    return exports;
++}
++
++NAPI_MODULE(snow_shot, initializeNativeHotkeys)
++
++GlobalShortcutValidationResult ohosValidation(const shortcuts::ShortcutBinding& binding,
++                                          bool supported) {
++    return {binding.portableText, supported,
++            supported ? GlobalShortcutFailureReason::None
++                      : GlobalShortcutFailureReason::InvalidShortcut,
++            binding};
++}
++
++class OhosGlobalShortcutBackend final : public GlobalShortcutBackend {
++  public:
++    void setActivationHandler(ActivationHandler handler) override {
++        handler_ = std::move(handler);
++    }
++    void setAvailabilityChangedHandler(AvailabilityChangedHandler handler) override {
++        const std::lock_guard lock(callbackMutex);
++        availabilityChangedHandler = std::move(handler);
++    }
++    void refreshAvailability() override {
++        AvailabilityChangedHandler handler;
++        {
++            const std::lock_guard lock(callbackMutex);
++            rejectedShortcutErrors.clear();
++            handler = availabilityChangedHandler;
++        }
++        if (handler)
++            handler({});
++    }
++    GlobalShortcutValidationResult
++    validateShortcut(const shortcuts::ShortcutBinding& binding) const override {
++        return ohosValidation(binding, parse(binding).has_value());
++    }
++    GlobalShortcutBackendResult
++    registerShortcut(int id, const shortcuts::ShortcutBinding& binding) override {
++        if (!parse(binding))
++            return {false, GlobalShortcutFailureReason::InvalidShortcut, 0};
++        if (shortcutTexts_.contains(id))
++            unregisterShortcut(id);
++        {
++            const std::lock_guard lock(callbackMutex);
++            const auto rejected = rejectedShortcutErrors.find(binding.portableText);
++            if (rejected != rejectedShortcutErrors.end()) {
++                const bool occupied = rejected->second == 4200002 || rejected->second == 4200003;
++                return {false,
++                        occupied ? GlobalShortcutFailureReason::AlreadyInUse
++                                 : GlobalShortcutFailureReason::SystemError,
++                        static_cast<qint64>(rejected->second)};
++            }
++        }
++        shortcutTexts_.insert_or_assign(id, binding.portableText);
++        {
++            const std::lock_guard lock(callbackMutex);
++            registeredShortcuts.insert_or_assign(binding.portableText,
++                                                 std::make_pair(id, handler_));
++        }
++        // OH_Input_AddHotkeyMonitor reports success but does not deliver the
++        // callback on this device. ArkTS InputKit owns the OS subscription;
++        // this backend tracks logical registrations and dispatches NAPI events.
++        return {true, GlobalShortcutFailureReason::None, 0};
++    }
++    void unregisterShortcut(int id) override {
++        const auto text = shortcutTexts_.find(id);
++        if (text != shortcutTexts_.end()) {
++            const std::lock_guard lock(callbackMutex);
++            const auto registered = registeredShortcuts.find(text->second);
++            if (registered != registeredShortcuts.end() && registered->second.first == id)
++                registeredShortcuts.erase(registered);
++            shortcutTexts_.erase(text);
++        }
++    }
++
++  private:
++    ActivationHandler handler_;
++    std::map<int, QString> shortcutTexts_;
++};
++} // namespace
++
++std::unique_ptr<GlobalShortcutBackend> createOhosGlobalShortcutBackend() {
++    return std::make_unique<OhosGlobalShortcutBackend>();
++}
++} // namespace snow_shot::presentation
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/trayclose_p.h
+@@ -0,0 +1,14 @@
++#ifndef SNOW_SHOT_PLATFORM_OHOS_TRAYCLOSE_P_H
++#define SNOW_SHOT_PLATFORM_OHOS_TRAYCLOSE_P_H
++#include <QCloseEvent>
++#include <QWidget>
++namespace snow_shot::platform::ohos {
++inline bool closeToTray(QWidget& window, QCloseEvent& event, bool trayEnabled) {
++    if (!trayEnabled)
++        return false;
++    event.ignore();
++    window.hide();
++    return true;
++}
++} // namespace snow_shot::platform::ohos
++#endif
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/traystate_p.h
+@@ -0,0 +1,106 @@
++#ifndef SNOW_SHOT_PLATFORM_OHOS_TRAYSTATE_P_H
++#define SNOW_SHOT_PLATFORM_OHOS_TRAYSTATE_P_H
++
++#include <QByteArray>
++#include <QMutex>
++#include <QMutexLocker>
++#include <QObject>
++#include <QPointer>
++#include <QString>
++#include <QVector>
++
++#include <atomic>
++#include <cstdint>
++
++namespace snow_shot::platform::ohos {
++// ArkTS and the Qt event loop run on different threads. Keep the bridge state
++// independent of QApplication construction and never block either event loop.
++inline std::atomic_bool trayEnabled{true};
++inline std::atomic_bool trayAvailable{false};
++
++struct OhosTrayMenuItem {
++    QString menuCode;
++    QString title;
++    bool needsForeground = false;
++    bool isCapture = false;
++};
++
++struct OhosTraySnapshot {
++    uint64_t menuVersion = 0;
++    uint64_t iconVersion = 0;
++    QString leftClickAction = QStringLiteral("screenshot");
++    QString middleClickAction = QStringLiteral("screenshot_fixed");
++    QVector<QVector<OhosTrayMenuItem>> menuGroups;
++    QByteArray iconPngBytes;
++};
++
++inline QMutex traySnapshotMutex;
++inline OhosTraySnapshot traySnapshotState;
++inline QPointer<QObject> trayControllerObject;
++
++inline void setOhosTrayController(QObject* controller) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    trayControllerObject = controller;
++}
++
++inline QPointer<QObject> ohosTrayController() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    return trayControllerObject;
++}
++
++inline void updateOhosTrayMenuSnapshot(const QVector<QVector<OhosTrayMenuItem>>& menuGroups,
++                                       const QString& leftClickAction,
++                                       const QString& middleClickAction) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    traySnapshotState.menuGroups = menuGroups;
++    traySnapshotState.leftClickAction = leftClickAction;
++    traySnapshotState.middleClickAction = middleClickAction;
++    ++traySnapshotState.menuVersion;
++}
++
++inline void updateOhosTrayClickActions(const QString& leftClickAction,
++                                       const QString& middleClickAction) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    traySnapshotState.leftClickAction = leftClickAction;
++    traySnapshotState.middleClickAction = middleClickAction;
++}
++
++inline void updateOhosTrayIconSnapshot(const QByteArray& iconPngBytes) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    if (traySnapshotState.iconPngBytes == iconPngBytes && traySnapshotState.iconVersion > 0) {
++        return;
++    }
++    traySnapshotState.iconPngBytes = iconPngBytes;
++    ++traySnapshotState.iconVersion;
++}
++
++inline OhosTraySnapshot readOhosTraySnapshot() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    return traySnapshotState;
++}
++
++struct OhosTrayNotification {
++    int32_t id = 0;
++    QString title;
++    QString body;
++    QString severity;
++};
++
++inline QVector<OhosTrayNotification> pendingNotifications;
++inline int32_t nextNotificationId = 1000;
++
++inline void enqueueOhosNotification(const QString& title, const QString& body,
++                                    const QString& severity) {
++    const QMutexLocker lock(&traySnapshotMutex);
++    pendingNotifications.push_back({++nextNotificationId, title, body, severity});
++}
++
++inline QVector<OhosTrayNotification> takePendingOhosNotifications() {
++    const QMutexLocker lock(&traySnapshotMutex);
++    QVector<OhosTrayNotification> result;
++    result.swap(pendingNotifications);
++    return result;
++}
++} // namespace snow_shot::platform::ohos
++
++#endif
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/windowregistry_p.h
+@@ -0,0 +1,27 @@
++#ifndef SNOW_SHOT_PLATFORM_OHOS_WINDOWREGISTRY_P_H
++#define SNOW_SHOT_PLATFORM_OHOS_WINDOWREGISTRY_P_H
++
++#include <cstdint>
++#include <mutex>
++#include <set>
++#include <vector>
++
++namespace snow_shot::platform::ohos {
++inline std::mutex windowRegistryMutex;
++inline std::set<int32_t> ownedWindowIds;
++
++inline void registerOwnedWindow(int32_t id, bool present) {
++    const std::lock_guard lock(windowRegistryMutex);
++    if (present)
++        ownedWindowIds.insert(id);
++    else
++        ownedWindowIds.erase(id);
++}
++
++inline std::vector<int32_t> ownedWindowSnapshot() {
++    const std::lock_guard lock(windowRegistryMutex);
++    return {ownedWindowIds.begin(), ownedWindowIds.end()};
++}
++} // namespace snow_shot::platform::ohos
++
++#endif
+--- a/snow_shot/src/presentation/components/titlebarwidget.cpp
++++ b/snow_shot/src/presentation/components/titlebarwidget.cpp
+@@ -289,7 +289,7 @@
+ }
+ 
+ void TitleBarWidget::mousePressEvent(QMouseEvent* event) {
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_HARMONY)
+     if (event->button() == Qt::LeftButton) {
+         QWidget* topLevelWindow = window();
+         if (topLevelWindow != nullptr && topLevelWindow->windowHandle() != nullptr &&
+--- a/snow_shot/src/presentation/mainwindow.cpp
++++ b/snow_shot/src/presentation/mainwindow.cpp
+@@ -29,6 +29,12 @@
+ #endif
+ 
+ #include <QApplication>
++#include <QVariant>
++#ifdef Q_OS_HARMONY
++#include "../platform/ohos/trayclose_p.h"
++#include "../platform/ohos/traystate_p.h"
++#include <QShortcut>
++#endif
+ #include <QCloseEvent>
+ #include <QEvent>
+ #include <QFont>
+@@ -90,8 +96,13 @@
+ #ifdef Q_OS_MACOS
+     setWindowFlags(windowFlags() | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+     setAttribute(Qt::WA_LayoutOnEntireRect);
++#elif defined(Q_OS_HARMONY)
++    setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
+ #endif
+     setObjectName(QStringLiteral("snowShotMainWindow"));
++#ifdef Q_OS_HARMONY
++    qApp->setProperty("snowOhosMainWindow", QVariant::fromValue(QPointer<QObject>(this)));
++#endif
+     setAccessibleName(snow_shot::app::edition::isMini ? snow_shot::app::edition::productName()
+                                                       : QStringLiteral("SnowShot"));
+     setWindowTitle(snow_shot::app::edition::isMini ? snow_shot::app::edition::productName()
+@@ -109,7 +120,12 @@
+     setFont(interfaceFont);
+ 
+     snow_shot::presentation::installWindowCloseShortcut(this, [this] { close(); });
++#ifdef Q_OS_HARMONY
++    auto* closeShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+W")), this);
++    connect(closeShortcut, &QShortcut::activated, this, [this] { close(); });
++#endif
+ 
++
+     menuBar()->hide();
+     statusBar()->hide();
+ 
+@@ -123,6 +139,14 @@
+ }
+ 
+ void MainWindow::closeEvent(QCloseEvent* event) {
++#ifdef Q_OS_HARMONY
++    const bool enabled = snow_shot::storage::ApplicationStorage::instance()
++                             .configuration().value(QStringLiteral("tray/enabled")).toBool();
++    if (snow_shot::platform::ohos::closeToTray(*this, *event, enabled && snow_shot::platform::ohos::trayAvailable.load())) {
++        qApp->setProperty("snowOhosTrayHidden", true);
++        return;
++    }
++#endif
+     QMainWindow::closeEvent(event);
+     if (event->isAccepted()) {
+         m_geometryMemory.captureAcceptedClose();
+@@ -129,6 +153,14 @@
+     }
+ }
+ 
++void MainWindow::setVisible(bool visible) {
++#ifdef Q_OS_HARMONY
++    if (visible && qApp->property("snowOhosTrayHidden").toBool())
++        return;
++#endif
++    QMainWindow::setVisible(visible);
++}
++
+ bool MainWindow::event(QEvent* event) {
+     const bool handled = QMainWindow::event(event);
+ 
+@@ -530,6 +562,9 @@
+ }
+ 
+ void MainWindow::showAndActivate() {
++#ifdef Q_OS_HARMONY
++    qApp->setProperty("snowOhosTrayHidden", false);
++#endif
+     emit aboutToShowAndActivate();
+     if (isMinimized()) {
+         showNormal();
+--- a/snow_shot/src/presentation/services/globalshortcutbackend.cpp
++++ b/snow_shot/src/presentation/services/globalshortcutbackend.cpp
+@@ -37,6 +37,8 @@
+     return createWindowsGlobalShortcutBackend();
+ #elif defined(Q_OS_MACOS)
+     return createMacOSGlobalShortcutBackend();
++#elif defined(Q_OS_HARMONY)
++    return createOhosGlobalShortcutBackend();
+ #else
+     return std::make_unique<UnsupportedGlobalShortcutBackend>();
+ #endif
+--- a/snow_shot/src/presentation/services/globalshortcutbackend_p.h
++++ b/snow_shot/src/presentation/services/globalshortcutbackend_p.h
+@@ -15,6 +15,9 @@
+ #ifdef Q_OS_MACOS
+ [[nodiscard]] std::unique_ptr<GlobalShortcutBackend> createMacOSGlobalShortcutBackend();
+ #endif
++#ifdef Q_OS_HARMONY
++[[nodiscard]] std::unique_ptr<GlobalShortcutBackend> createOhosGlobalShortcutBackend();
++#endif
+ 
+ } // namespace snow_shot::presentation
+ 
+--- a/snow_shot/src/presentation/services/globalshortcutmanager.cpp
++++ b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
+@@ -493,7 +493,7 @@
+         for (GlobalShortcutAction action : ALL_ACTIONS) {
+             const auto& desired = m_shortcuts[actionIndex(action)];
+             if (registrationEligible(action) &&
+-                std::ranges::any_of(desired, [&identity](const auto& candidate) {
++                std::any_of(desired.cbegin(), desired.cend(), [&identity](const auto& candidate) {
+                     return runtimeIdentityKey(candidate) == identity;
+                 })) {
+                 return action == requester ? std::nullopt : std::optional{action};
+--- a/snow_shot/src/presentation/services/systemtraycontroller.cpp
++++ b/snow_shot/src/presentation/services/systemtraycontroller.cpp
+@@ -1,3 +1,8 @@
++#ifdef Q_OS_HARMONY
++#include "../../platform/ohos/traystate_p.h"
++#include <QBuffer>
++#include <QIODevice>
++#endif
+ #include "snow_shot/app/edition.h"
+ #include "snow_shot/presentation/systemtraycontroller.h"
+ #include "snow_shot/presentation/systemnotificationcontroller.h"
+@@ -419,8 +424,13 @@
+         }
+         q.setObjectName(QStringLiteral("systemTrayController"));
+         trayIcon->setObjectName(QStringLiteral("snowShotSystemTrayIcon"));
++#ifndef Q_OS_HARMONY
++        // updateStatusBarHoverTips() on OHOS ends in QOhosTaskPromise being
++        // destroyed without notifying the caller and aborts the process, so the
++        // tray icon is created without a hover tip there.
+         trayIcon->setToolTip(app::edition::isMini ? app::edition::productName()
+                                                   : QStringLiteral("SnowShot"));
++#endif
+ #ifdef Q_OS_MACOS
+         notifications = std::make_unique<platform::macos::SystemNotificationService>(&q);
+         using NotificationService = platform::macos::SystemNotificationService;
+@@ -436,6 +446,19 @@
+                                            platform::SystemNotificationCompletion completed) {
+                 native->show(request, std::move(completed));
+             };
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+ #else
+         const QPointer<QSystemTrayIcon> trayGuard(trayIcon);
+         platform::SystemNotificationDelivery delivery =
+@@ -487,6 +510,19 @@
+                                  auto* popup = createMenu();
+ #ifdef Q_OS_MACOS
+                                  platform::macos::showSystemTrayMenu(trayIcon, popup);
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
+ #else
+                                  popup->popupAt(
+                                      systemTrayMenuPosition(trayIcon->geometry(), QCursor::pos()));
+@@ -513,6 +549,10 @@
+                              }
+                          });
+         connectGroupManagerSignals();
++#ifdef Q_OS_HARMONY
++        platform::ohos::setOhosTrayController(&q);
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     ~Impl() {
+@@ -519,3 +559,8 @@
++#ifdef Q_OS_HARMONY
++        if (platform::ohos::ohosTrayController() == &q) {
++            platform::ohos::setOhosTrayController(nullptr);
++        }
++#endif
+         trayIcon->hide();
+         trayIcon->setContextMenu(nullptr);
+         for (const auto& popup : menus)
+@@ -771,8 +816,10 @@
+     }
+ 
+     void retranslateUi() {
++#ifndef Q_OS_HARMONY
+         if (app::edition::isMini)
+             trayIcon->setToolTip(app::edition::productName());
++#endif
+         for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
+             for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
+                 if (QAction* action = actions.value(option.id)) {
+@@ -793,6 +840,9 @@
+             }
+         }
+         requestGroupMenuRefresh();
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     void setMenuOptions(const QStringList& options, bool preserveInputPause = false) {
+@@ -849,6 +899,9 @@
+             clearManualPause(GlobalShortcutAction::ToggleGlobalMouse);
+         if (!toggleVisible)
+             clearManualPause(GlobalShortcutAction::ToggleGlobalShortcuts);
++#ifdef Q_OS_HARMONY
++        syncOhosMenuSnapshot();
++#endif
+     }
+ 
+     void updateIcon() {
+@@ -893,8 +946,152 @@
+                               QVariant::fromValue<qulonglong>(iconCache.decodeCount()));
+         trayIcon->setProperty("customIconSourcePixelSize", iconCache.sourcePixelSize());
+         trayIcon->setProperty("customIconDecodedPixelSize", iconCache.decodedPixelSize());
++#ifdef Q_OS_HARMONY
++        syncOhosIconSnapshot(icon);
++#endif
+     }
+ 
++#ifdef Q_OS_HARMONY
++    static bool isOhosCaptureMenuCode(const QString& id) {
++        return id == QStringLiteral("quick.screenshot") ||
++               id == QStringLiteral("quick.screenshot-delay") ||
++               id == QStringLiteral("quick.screenshot-fixed") ||
++               id == QStringLiteral("quick.screenshot-ocr") ||
++               id == QStringLiteral("quick.screenshot-ocr-copy") ||
++               id == QStringLiteral("quick.screenshot-translation") ||
++               id == QStringLiteral("quick.screenshot-scrolling") ||
++               id == QStringLiteral("quick.screenshot-copy") ||
++               id == QStringLiteral("quick.screenshot-save") ||
++               id == QStringLiteral("quick.screenshot-quick-save") ||
++               id == QStringLiteral("quick.screenshot-full-screen") ||
++               id == QStringLiteral("quick.screenshot-focused-window") ||
++               id == QStringLiteral("quick.screen-record") ||
++               id == QStringLiteral("quick.screen-record-copy");
++    }
++
++    static bool isOhosForegroundMenuCode(const QString& id) {
++        if (isOhosCaptureMenuCode(id))
++            return true;
++        return id == QStringLiteral("tray.show-main-window") ||
++               id == QStringLiteral("tray.window-grouping") ||
++               id == QStringLiteral("quick.open-capture-history") ||
++               id == QStringLiteral("quick.open-pin-to-screen-management") ||
++               id == QStringLiteral("quick.open-screen-recording-folder") ||
++               id == QStringLiteral("quick.radial-menu") ||
++               id == QStringLiteral("quick.global-canvas") ||
++               id == QStringLiteral("quick.stitch-selected-images") ||
++               id == QStringLiteral("quick.split-selected-images") ||
++               id == QStringLiteral("quick.edit-selected-images") ||
++               id == QStringLiteral("quick.compress-selected-images") ||
++               id == QStringLiteral("quick.translate-selected-text") ||
++               id == QStringLiteral("quick.pin-selected-files") ||
++               id.startsWith(QStringLiteral("group-action:")) ||
++               id.startsWith(QStringLiteral("group-delete:"));
++    }
++
++    void syncOhosIconSnapshot(const QIcon& icon) const {
++        const QPixmap pixmap = icon.pixmap(48, 48);
++        if (pixmap.isNull())
++            return;
++        QByteArray bytes;
++        QBuffer buffer(&bytes);
++        if (buffer.open(QIODevice::WriteOnly) && pixmap.save(&buffer, "PNG")) {
++            platform::ohos::updateOhosTrayIconSnapshot(bytes);
++        }
++    }
++
++    void syncOhosMenuSnapshot() const {
++        const QSet<QString> requested(menuOptions.cbegin(), menuOptions.cend());
++        QVector<QVector<platform::ohos::OhosTrayMenuItem>> resultGroups;
++        constexpr int kMaxStatusBarItems = 20;
++        int totalItems = 0;
++
++        const auto currentWindowGroups =
++            groupManager ? groupManager->displaySnapshot()
++                         : QVector<WindowGroupDisplayEntry>{};
++        const QString activeGroupId =
++            groupManager ? groupManager->activeGroupId() : QString();
++
++        for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
++            QVector<platform::ohos::OhosTrayMenuItem> outGroup;
++            for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++                if (totalItems >= kMaxStatusBarItems)
++                    break;
++                if (!requested.contains(option.id))
++                    continue;
++#if SNOW_SHOT_ENABLE_EXTENDED_FEATURES
++                if (option.shortcutAction == GlobalShortcutAction::TranslateSelectedText &&
++                    !snow_shot::storage::ExtendedFeaturesSettings().translationPageEnabled()) {
++                    continue;
++                }
++#endif
++                if (option.kind == settings::SettingsTrayMenuOptionKind::WindowGrouping) {
++                    if (groupManager == nullptr)
++                        continue;
++                    if (!currentWindowGroups.isEmpty() &&
++                        totalItems + currentWindowGroups.size() + 2 <= kMaxStatusBarItems) {
++                        QVector<platform::ohos::OhosTrayMenuItem> groupSection;
++                        for (const auto& wg : currentWindowGroups) {
++                            const QString prefix =
++                                (wg.id == activeGroupId) ? QStringLiteral("✓ ") : QString();
++                            groupSection.push_back({
++                                QStringLiteral("group:") + wg.id,
++                                prefix + wg.name + QStringLiteral(" (%1/%2)")
++                                                       .arg(wg.counts.nonIgnored)
++                                                       .arg(wg.counts.total),
++                                false,
++                                false,
++                            });
++                            ++totalItems;
++                        }
++                        if (!groupSection.isEmpty())
++                            resultGroups.push_back(std::move(groupSection));
++                    } else {
++                        outGroup.push_back({
++                            option.id,
++                            QCoreApplication::translate("SystemTrayController",
++                                                        "Window group: %1")
++                                .arg(groupManager->displayName(activeGroupId)),
++                            true,
++                            false,
++                        });
++                        ++totalItems;
++                    }
++                    continue;
++                }
++
++                QString label =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? manifest.shortcutActionTitle(option.shortcutAction,
++                                                         screenshotDelaySeconds)
++                        : option.label.translated();
++                if (option.checkable && checkedQuickActions.value(option.shortcutAction)) {
++                    label = QStringLiteral("✓ ") + label;
++                }
++                const QString shortcut =
++                    option.kind == settings::SettingsTrayMenuOptionKind::QuickAction
++                        ? shortcuts::formatShortcutListDisplayText(
++                              shortcutBindings.value(option.shortcutAction))
++                        : QString();
++                const QString title =
++                    shortcut.isEmpty() ? label : label + QStringLiteral(" (") + shortcut + QLatin1Char(')');
++                outGroup.push_back({
++                    option.id,
++                    title,
++                    isOhosForegroundMenuCode(option.id),
++                    isOhosCaptureMenuCode(option.id),
++                });
++                ++totalItems;
++            }
++            if (!outGroup.isEmpty())
++                resultGroups.push_back(std::move(outGroup));
++        }
++
++        platform::ohos::updateOhosTrayMenuSnapshot(resultGroups, leftClickAction,
++                                                   middleClickAction);
++    }
++#endif
++
+     SystemTrayController& q;
+     QPointer<adqt::widgets::AdContextMenu> menu;
+     QList<QPointer<adqt::widgets::AdContextMenu>> menus;
+@@ -970,6 +1167,9 @@
+     m_impl->groupManager = groupManager;
+     m_impl->connectGroupManagerSignals();
+     m_impl->requestGroupMenuRefresh();
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+ }
+ 
+ void SystemTrayController::show() {
+@@ -976,3 +1176,9 @@
++#ifdef Q_OS_HARMONY
++    platform::ohos::trayEnabled.store(m_impl->enabled);
++    m_impl->updateIcon();
++    m_impl->syncOhosMenuSnapshot();
++    return; // ArkTS owns the status-bar item, not the Qt OHOS tray plugin.
++#endif
+     if (!m_impl->enabled) {
+         m_impl->trayIcon->hide();
+         return;
+@@ -982,6 +1188,10 @@
+ }
+ 
+ void SystemTrayController::hide() {
++#ifdef Q_OS_HARMONY
++    platform::ohos::trayEnabled.store(false);
++    return;
++#endif
+     if (m_impl->menu)
+         m_impl->menu->dismissPopup();
+     m_impl->trayIcon->hide();
+@@ -1005,8 +1215,26 @@
+     if (path.isEmpty())
+         return;
+     const QString absolutePath = QFileInfo(path).absoluteFilePath();
+-    m_impl->showBalloon(tr("Video export completed"), QDir::toNativeSeparators(absolutePath),
+-                        QSystemTrayIcon::Information, BalloonKind::RecordingExport, absolutePath);
++#ifdef Q_OS_HARMONY
++    const QString message = tr("Choose a destination in Files to save the recording.");
++#elif defined(Q_OS_HARMONY)
++        platform::SystemNotificationDelivery delivery =
++            [](const platform::SystemNotificationRequest& request,
++               platform::SystemNotificationCompletion completed) {
++                const QString severity =
++                    request.severity == platform::SystemNotificationSeverity::Error
++                        ? QStringLiteral("error")
++                    : request.severity == platform::SystemNotificationSeverity::Warning
++                        ? QStringLiteral("warning")
++                        : QStringLiteral("info");
++                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
++                completed({});
++            };
++#else
++    const QString message = QDir::toNativeSeparators(absolutePath);
++#endif
++    m_impl->showBalloon(tr("Video export completed"), message, QSystemTrayIcon::Information,
++                        BalloonKind::RecordingExport, absolutePath);
+ }
+ 
+ void SystemTrayController::setEnabled(bool enabled) {
+@@ -1091,6 +1319,9 @@
+ 
+ void SystemTrayController::setLeftClickAction(const QString& action) {
+     m_impl->leftClickAction = normalizedClickAction(action, DEFAULT_LEFT_CLICK_ACTION);
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+ }
+ 
+ QString SystemTrayController::leftClickAction() const {
+@@ -1099,6 +1330,9 @@
+ 
+ void SystemTrayController::setMiddleClickAction(const QString& action) {
+     m_impl->middleClickAction = normalizedClickAction(action, DEFAULT_MIDDLE_CLICK_ACTION);
++#ifdef Q_OS_HARMONY
++    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
++#endif
+ }
+ 
+ QString SystemTrayController::middleClickAction() const {
+@@ -1151,6 +1385,9 @@
+     if (QAction* trayAction = m_impl->checkableQuickActions.value(action)) {
+         trayAction->setChecked(checked);
+     }
++#ifdef Q_OS_HARMONY
++    m_impl->syncOhosMenuSnapshot();
++#endif
+ }
+ 
+ void SystemTrayController::setFocusedFullscreenSuppressionActive(bool active) {
+@@ -1160,4 +1397,50 @@
+     m_impl->focusedFullscreenSuppressionActive = active;
+     m_impl->updateIcon();
+ }
++
++#ifdef Q_OS_HARMONY
++void SystemTrayController::triggerOhosClick(const QString& clickType) {
++    if (clickType == QStringLiteral("middleClick")) {
++        m_impl->dispatchClickAction(m_impl->middleClickAction);
++    } else {
++        m_impl->dispatchClickAction(m_impl->leftClickAction);
++    }
++}
++
++void SystemTrayController::triggerOhosMenuAction(const QString& menuCode) {
++    if (menuCode == QStringLiteral("show") || menuCode == QStringLiteral("tray.show-main-window")) {
++        emit showMainWindowRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.restart-app")) {
++        emit restartRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.exit")) {
++        emit exitRequested();
++        return;
++    }
++    if (menuCode == QStringLiteral("tray.window-grouping")) {
++        emit quickActionRequested(GlobalShortcutAction::OpenPinToScreenManagement);
++        return;
++    }
++    if (menuCode.startsWith(QStringLiteral("group:"))) {
++        if (m_impl->groupManager != nullptr) {
++            m_impl->groupManager->setActiveGroup(menuCode.mid(6));
++            m_impl->syncOhosMenuSnapshot();
++        }
++        return;
++    }
++    for (const settings::SettingsTrayMenuGroupDefinition& group : m_impl->groups) {
++        for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
++            if (option.id != menuCode)
++                continue;
++            if (option.kind == settings::SettingsTrayMenuOptionKind::QuickAction) {
++                emit quickActionRequested(option.shortcutAction);
++            }
++            return;
++        }
++    }
++}
++#endif
+ } // namespace snow_shot::presentation
+--- a/snow_shot/src/presentation/services/windowshortcutmanager.cpp
++++ b/snow_shot/src/presentation/services/windowshortcutmanager.cpp
+@@ -17,6 +17,7 @@
+ #include <QtGui/private/qguiapplication_p.h>
+ 
+ #include <algorithm>
++#include <iterator>
+ #include <utility>
+ #ifdef Q_OS_WIN
+ #include "../../platform/windows/shortcutvirtualkey.h"
+@@ -712,9 +713,11 @@
+         event.key() >= Qt::Key_Escape)
+         return false;
+     // AltGr can appear as Ctrl+Alt on Windows and still insert a printable character.
+-    if (modifiers.testFlag(Qt::AltModifier) &&
+-        std::ranges::any_of(event.text(), [](QChar character) { return character.isPrint(); }))
+-        return false;
++    if (modifiers.testFlag(Qt::AltModifier)) {
++        const QString text = event.text();
++        if (std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isPrint(); }))
++            return false;
++    }
+ 
+     using enum QKeySequence::StandardKey;
+     constexpr QKeySequence::StandardKey editingKeys[] = {
+@@ -763,7 +766,7 @@
+         SelectStartOfDocument,
+         SelectEndOfDocument,
+     };
+-    return std::ranges::none_of(editingKeys, [&event](auto key) {
++    return std::none_of(std::begin(editingKeys), std::end(editingKeys), [&event](auto key) {
+ #ifdef Q_OS_MACOS
+         if (event.matches(key))
+             return true;
+--- a/snow_shot/src/shortcuts/shortcutbinding.cpp
++++ b/snow_shot/src/shortcuts/shortcutbinding.cpp
+@@ -7,6 +7,7 @@
+ #include <QSet>
+ 
+ #include <algorithm>
++#include <array>
+ #include <cmath>
+ 
+ namespace snow_shot::shortcuts {
+@@ -347,7 +348,8 @@
+     // macOS); physical Control remains explicitly represented by Meta.
+     // Reuse the fixed expressions across all shortcut consumers. Per-thread storage
+     // keeps lazy regex compilation local while avoiding compilation on every call.
+-    static thread_local const ModifierReplacement replacements[] = {
++    static thread_local const auto replacements = [] {
++        return std::array<ModifierReplacement, 7>{{
+         {QRegularExpression(QStringLiteral("\\b(?:control|ctrl)\\b"),
+                             QRegularExpression::CaseInsensitiveOption),
+          QStringLiteral("Ctrl")},
+@@ -367,7 +369,8 @@
+          QStringLiteral("Meta")},
+         {QRegularExpression(QStringLiteral("\\bnum\\b"), QRegularExpression::CaseInsensitiveOption),
+          QStringLiteral("Num")},
+-    };
++        }};
++    }();
+     for (const auto& replacement : replacements) {
+         trimmed.replace(replacement.pattern, replacement.replacement);
+     }
+--- a/snow_shot/src/storage/configurationschema.cpp
++++ b/snow_shot/src/storage/configurationschema.cpp
+@@ -530,9 +530,17 @@
+                                                   SchemaAllowedProvider::OcrPunctuation};
+ constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
+ constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
++#ifdef Q_OS_HARMONY
++constexpr SchemaString kSchemaStrings20[] = {u"Ctrl+Alt+F1"};
++#else
+ constexpr SchemaString kSchemaStrings20[] = {u"F1"};
++#endif
+ constexpr SchemaString kSchemaStrings21[] = {u"Ctrl+F1"};
++#ifdef Q_OS_HARMONY
++constexpr SchemaString kSchemaStrings22[] = {u"Ctrl+Alt+F3"};
++#else
+ constexpr SchemaString kSchemaStrings22[] = {u"F3"};
++#endif
+ constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
+ constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
+ constexpr SchemaString kDefaultShutterSoundTargets[] = {u"direct_capture"};
+@@ -2069,6 +2077,21 @@
+     replaceDefault(QStringLiteral("global_shortcuts/pin_clipboard_content"),
+                    macGlobalShortcutDefault(QStringLiteral("Meta+3"), 20));
+ #endif
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++    const auto replaceOhosDefault = [&result](const QString& key, const QJsonArray& value) {
++        const auto found = std::find_if(result.begin(), result.end(),
++                                        [&key](const auto& entry) { return entry.key == key; });
++        if (found != result.end()) {
++            found->defaultValue = shortcutDefaults(key, value);
++        }
++    };
++    // Keep recording defaults parallel to the OHOS screenshot pair
++    // (Ctrl+Alt+F1 / Ctrl+F1), so the first-run experience is keyboard-first.
++    replaceOhosDefault(QStringLiteral("global_shortcuts/screen_record"),
++                       QJsonArray{QStringLiteral("Ctrl+Alt+F2")});
++    replaceOhosDefault(QStringLiteral("global_shortcuts/screen_record_copy"),
++                       QJsonArray{QStringLiteral("Ctrl+F2")});
++#endif
+     result.removeIf([](const ConfigurationSchemaEntry& entry) {
+         return !app::editionConfigurationKeyAvailable(entry.key);
+     });
+@@ -2176,7 +2199,8 @@
+         value, ConfigurationSchema::allowsModifierOnlyShift(key), maximumItems, &valid, &changed,
+         key == QStringLiteral("screenshot_shortcuts/toggle_guides"), policy);
+     if (key.startsWith(QStringLiteral("pin_to_screen_shortcuts/")) &&
+-        std::ranges::any_of(bindings, PinToScreenShortcutSettings::isReservedShortcut))
++        std::any_of(bindings.cbegin(), bindings.cend(),
++                    PinToScreenShortcutSettings::isReservedShortcut))
+         return {};
+     return {shortcuts::shortcutBindingsToJson(bindings), valid, changed};
+ }
+--- a/snow_shot/src/storage/settingsadapters.cpp
++++ b/snow_shot/src/storage/settingsadapters.cpp
+@@ -21,6 +21,7 @@
+ #include <QKeySequence>
+ #include <QSaveFile>
+ #include <QSet>
++#include <QStringView>
+ 
+ #include <algorithm>
+ #include <array>
+@@ -265,8 +266,8 @@
+ enum class LocalShortcutPolicy : std::uint8_t { Screenshot, Drawing, WindowCommand };
+ 
+ struct LocalShortcutGroup {
+-    QString prefix;
+-    const QStringList& ids;
++    QLatin1StringView prefix;
++    const QStringList* ids;
+     LocalShortcutPolicy policy;
+ };
+ 
+@@ -273,20 +274,18 @@
+-const std::array<LocalShortcutGroup, 5>& localShortcutGroups() {
+-    static const std::array<LocalShortcutGroup, 5> groups{{
+-        {QStringLiteral("screenshot_shortcuts/"), screenshotShortcutActionIds(),
+-         LocalShortcutPolicy::Screenshot},
+-        {QStringLiteral("drawing_shortcuts/"), drawingShortcutToolIds(),
+-         LocalShortcutPolicy::Drawing},
+-        {QStringLiteral("pin_to_screen_shortcuts/"), pinToScreenShortcutActionIds(),
+-         LocalShortcutPolicy::WindowCommand},
+-        {QStringLiteral("context_menu_shortcuts/"),
+-         {QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
+-          QStringLiteral("stitch_images"), QStringLiteral("split_images"),
+-          QStringLiteral("edit_images"), QStringLiteral("compress_images")},
+-         LocalShortcutPolicy::WindowCommand},
+-        {QStringLiteral("screen_recording_shortcuts/"), screenRecordingShortcutActionIds(),
+-         LocalShortcutPolicy::WindowCommand},
+-    }};
+-    return groups;
++std::array<LocalShortcutGroup, 5> localShortcutGroups() {
++    static const QStringList contextMenuShortcutIds{
++        QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
++        QStringLiteral("stitch_images"), QStringLiteral("split_images"),
++        QStringLiteral("edit_images"), QStringLiteral("compress_images")};
++    return {{{QLatin1StringView("screenshot_shortcuts/"), &screenshotShortcutActionIds(),
++              LocalShortcutPolicy::Screenshot},
++             {QLatin1StringView("drawing_shortcuts/"), &drawingShortcutToolIds(),
++              LocalShortcutPolicy::Drawing},
++             {QLatin1StringView("pin_to_screen_shortcuts/"), &pinToScreenShortcutActionIds(),
++              LocalShortcutPolicy::WindowCommand},
++             {QLatin1StringView("context_menu_shortcuts/"), &contextMenuShortcutIds,
++              LocalShortcutPolicy::WindowCommand},
++             {QLatin1StringView("screen_recording_shortcuts/"), &screenRecordingShortcutActionIds(),
++              LocalShortcutPolicy::WindowCommand}}};
+ }
+ 
+ const LocalShortcutGroup* localShortcutGroup(const QString& key) {
+@@ -293,7 +292,7 @@
+-    for (const auto& group : localShortcutGroups()) {
+-        if (key.startsWith(group.prefix) && group.ids.contains(key.mid(group.prefix.size()))) {
++    static const auto groups = localShortcutGroups();
++    for (const auto& group : groups) {
++        if (key.startsWith(group.prefix) && group.ids->contains(key.mid(group.prefix.size())))
+             return &group;
+-        }
+     }
+     return nullptr;
+ }
+@@ -1771,7 +1770,8 @@
+     const auto selectAll = qobject_cast<QGuiApplication*>(QCoreApplication::instance())
+                                ? QKeySequence::keyBindings(QKeySequence::SelectAll)
+                                : QList<QKeySequence>{QKeySequence(Qt::CTRL | Qt::Key_A)};
+-    return std::ranges::any_of(selectAll, [&shortcut](const QKeySequence& sequence) {
++    return std::any_of(selectAll.cbegin(), selectAll.cend(),
++                       [&shortcut](const QKeySequence& sequence) {
+         return shortcuts::bindingsConflict(
+             shortcut,
+             shortcuts::bindingFromPortableText(sequence.toString(QKeySequence::PortableText)),
+@@ -1812,8 +1812,8 @@
+     }
+ 
+     for (const auto& group : localShortcutGroups()) {
+-        for (const auto& id : group.ids) {
+-            const QString otherKey = group.prefix + id;
++        for (const auto& id : *group.ids) {
++            const QString otherKey = QString::fromLatin1(group.prefix) + id;
+             if (key == otherKey || !shortcuts::localShortcutKeysMayConflict(key, otherKey)) {
+                 continue;
+             }
+@@ -1821,7 +1821,7 @@
+                 current.value(otherKey), ConfigurationSchema::allowsModifierOnlyShift(otherKey), -1,
+                 nullptr, nullptr, otherKey == QStringLiteral("screenshot_shortcuts/toggle_guides"),
+                 shortcuts::ShortcutPolicy::Application);
+-            if (std::ranges::any_of(bindings, [&binding](const auto& existing) {
++            if (std::any_of(bindings.cbegin(), bindings.cend(), [&binding](const auto& existing) {
+                     return shortcuts::bindingsConflict(existing, binding,
+                                                        shortcuts::ShortcutPolicy::Application);
+                 })) {
+@@ -1839,7 +1839,7 @@
+         const auto* group = localShortcutGroup(it.key());
+         if (group == nullptr)
+             return false;
+-        affectedGroups.insert(group->prefix);
++        affectedGroups.insert(QString::fromLatin1(group->prefix));
+     }
+ 
+     struct Assignment {
+@@ -1849,7 +1849,7 @@
+     };
+     QList<Assignment> seen;
+     for (const auto& group : localShortcutGroups()) {
+-        const bool checkGroup = affectedGroups.contains(group.prefix);
++        const bool checkGroup = affectedGroups.contains(QString::fromLatin1(group.prefix));
+         const bool sharedScope =
+             (group.policy == LocalShortcutPolicy::Screenshot &&
+              affectedGroups.contains(QStringLiteral("pin_to_screen_shortcuts/"))) ||
+@@ -1856,4 +1856,4 @@
+-            (group.prefix == QStringLiteral("pin_to_screen_shortcuts/") &&
++            (group.prefix == QLatin1StringView("pin_to_screen_shortcuts/") &&
+              affectedGroups.contains(QStringLiteral("screenshot_shortcuts/")));
+         if (!checkGroup && !sharedScope)
+             continue;
+@@ -1860,5 +1860,5 @@
+-        for (const QString& id : group.ids) {
+-            const QString key = group.prefix + id;
++        for (const QString& id : *group.ids) {
++            const QString key = QString::fromLatin1(group.prefix) + id;
+             const auto previous = current.value(key);
+             const auto value = changes.value(key, previous);
+             const bool affected = (validateUnchanged && checkGroup) || value != previous;
+@@ -1868,7 +1868,7 @@
+                 shortcuts::ShortcutPolicy::Application);
+             for (const auto& binding : bindings) {
+                 if (changes.contains(key) &&
+-                    group.prefix == QStringLiteral("pin_to_screen_shortcuts/") &&
++                    group.prefix == QLatin1StringView("pin_to_screen_shortcuts/") &&
+                     PinToScreenShortcutSettings::isReservedShortcut(binding))
+                     return false;
+                 if (affected && group.policy == LocalShortcutPolicy::Drawing &&
+@@ -1885,7 +1885,8 @@
+                             return false;
+                         // Old configurations could explicitly share a key across these scopes.
+                         // Permit unrelated changes while the two assignments are untouched.
+-                        if (!existing.key.startsWith(group.prefix) && !changes.contains(key) &&
++                        if (!existing.key.startsWith(QString::fromLatin1(group.prefix)) &&
++                            !changes.contains(key) &&
+                             !changes.contains(existing.key))
+                             return false;
+                         return shortcuts::localShortcutKeysMayConflict(existing.key, key) &&
+@@ -2061,7 +2062,7 @@
+                                                  QKeySequence(Qt::SHIFT | Qt::Key_Insert),
+ #endif
+                                                  QKeySequence(Qt::Key_Paste)};
+-    return std::ranges::any_of(paste, [&shortcut](const QKeySequence& sequence) {
++    return std::any_of(paste.cbegin(), paste.cend(), [&shortcut](const QKeySequence& sequence) {
+         if (sequence.count() != 1)
+             return false;
+         const shortcuts::ShortcutBinding fixed{sequence.toString(QKeySequence::PortableText)};

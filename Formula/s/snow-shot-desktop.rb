@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 8
+  revision 9
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -136,6 +136,7 @@ class SnowShotDesktop < Formula
   end
 
   patch_root = Pathname(__dir__).parent.parent
+  # Each OHOS patch is based on the release source and owns a disjoint set of files.
   Dir[(patch_root/"Patches/snow-shot-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s

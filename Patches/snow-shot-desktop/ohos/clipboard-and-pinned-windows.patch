@@ -1,0 +1,1149 @@
+OHOS: Integrate the OHOS clipboard, pinned windows, and live window sources.
+
+--- a/snow_shot/include/snow_shot/presentation/screenshotclipboardservice.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotclipboardservice.h
+@@ -15,8 +15,14 @@
+ #include <atomic>
+ #include <functional>
+ #include <memory>
++#include <optional>
+ #include <utility>
+ 
++#if defined(Q_OS_HARMONY)
++#include <QMutex>
++#include <cstdint>
++#endif
++
+ class QClipboard;
+ class QMimeData;
+ class QObject;
+@@ -235,4 +241,35 @@
+     std::shared_ptr<ScreenshotClipboardCommitScopeState> m_state;
+ };
+ 
++#if defined(Q_OS_HARMONY)
++namespace snow_shot::presentation::clipboard_cache {
++// Header-local storage keeps the publisher and reader on the same instance
++// even when they are linked from different static libraries.
++[[nodiscard]] inline QMutex& mutex() {
++    static QMutex value;
++    return value;
++}
++
++[[nodiscard]] inline std::optional<QByteArray>& latestPng() {
++    static std::optional<QByteArray> value;
++    return value;
++}
++
++[[nodiscard]] inline std::uint32_t& recordedChangeCount() {
++    static std::uint32_t value = 0;
++    return value;
++}
++
++[[nodiscard]] inline quint64& publishSerial() {
++    static quint64 value = 0;
++    return value;
++}
++} // namespace snow_shot::presentation::clipboard_cache
++
++// OHOS requires the restricted READ_PASTEBOARD permission to read the system
++// clipboard. When this process published the current clipboard image, reuse
++// that payload so copy -> pin still works without the permission.
++[[nodiscard]] std::optional<QByteArray> latestPublishedClipboardPng();
++#endif
++
+ #endif // SNOW_SHOT_PRESENTATION_SCREENSHOTCLIPBOARDSERVICE_H
+--- a/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotpinnedwindow.h
+@@ -744,7 +744,8 @@
+                                 const ScreenshotExportTasks& tasks);
+     void invalidatePendingCopy();
+     void saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot, QString path,
+-                                 QString baseName = {}, bool automatic = false);
++                                 QString baseName = {}, bool automatic = false,
++                                 QString userFileUri = {});
+     [[nodiscard]] ScreenshotClipboardService::PublicationId
+     beginCopyRequest(bool closeAfter = false);
+     void copyRenderedImage(std::shared_ptr<ScreenshotExportArtifact> artifact);
+@@ -965,6 +966,7 @@
+     bool m_recognitionSavePending = false;
+     std::shared_ptr<ScreenshotExportArtifact> m_quickSaveArtifact;
+     bool m_quickSavePending = false;
++    QString m_pendingUserFileSaveUri;
+     std::unique_ptr<QObject> m_exportTaskOwner;
+     QPointer<ScreenshotCloudUploadJob> m_cloudUploadJob;
+     bool m_cloudUploadPreparing = false;
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/livewindownative.cpp
+@@ -0,0 +1,369 @@
++#include "../../presentation/pinned/livewindownative_p.h"
++#include "livewindowselection_p.h"
++
++#include <QDebug>
++#include <window_manager/oh_window.h>
++#include <multimedia/image_framework/image/pixelmap_native.h>
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <limits>
++#include <memory>
++#include <thread>
++#include <vector>
++
++namespace snow_shot::presentation {
++namespace {
++
++QRect rect(const WindowManager_Rect& value) {
++    if (!value.width || !value.height ||
++        value.width > static_cast<uint32_t>(std::numeric_limits<int>::max()) ||
++        value.height > static_cast<uint32_t>(std::numeric_limits<int>::max()))
++        return {};
++    return {value.posX, value.posY, static_cast<int>(value.width), static_cast<int>(value.height)};
++}
++
++class MainWindowList final {
++  public:
++    MainWindowList() {
++        m_result = OH_WindowManager_GetAllMainWindowInfo(&m_items, &m_size);
++    }
++    ~MainWindowList() {
++        if (m_items)
++            OH_WindowManager_ReleaseAllMainWindowInfo(m_items);
++    }
++    MainWindowList(const MainWindowList&) = delete;
++    MainWindowList& operator=(const MainWindowList&) = delete;
++    bool valid() const {
++        return m_result == 0 && m_items;
++    }
++    int32_t result() const {
++        return m_result;
++    }
++    size_t size() const {
++        return m_size;
++    }
++    const WindowManager_MainWindowInfo* begin() const {
++        return m_items;
++    }
++    const WindowManager_MainWindowInfo* end() const {
++        return m_items ? m_items + m_size : nullptr;
++    }
++
++  private:
++    WindowManager_MainWindowInfo* m_items = nullptr;
++    size_t m_size = 0;
++    int32_t m_result = -1;
++};
++
++ohos_live_window_detail::WindowLookupState windowLookup(int32_t windowId) {
++    MainWindowList windows;
++    if (!windows.valid()) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_ENUMERATION_FAILED" << windows.result()
++                   << windows.size();
++        return ohos_live_window_detail::WindowLookupState::Unavailable;
++    }
++    const bool visible =
++        std::any_of(windows.begin(), windows.end(), [windowId](const auto& window) {
++            return window.windowId == windowId && window.showing;
++        });
++    return visible ? ohos_live_window_detail::WindowLookupState::Visible
++                   : ohos_live_window_detail::WindowLookupState::Hidden;
++}
++
++bool windowBounds(int32_t windowId, QRect* bounds) {
++    if (!bounds)
++        return false;
++    WindowManager_WindowProperties properties{};
++    const int32_t result = OH_WindowManager_GetWindowProperties(windowId, &properties);
++    if (result != 0) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_PROPERTIES_FAILED" << windowId << result;
++        return false;
++    }
++    *bounds = rect(properties.windowRect);
++    return !bounds->isEmpty();
++}
++
++class OhosWindowMonitor final : public live_window_detail::NativeWindowMonitor {
++  public:
++    explicit OhosWindowMonitor(LiveWindowTarget target) : m_target(std::move(target)) {}
++
++    bool initialize(QString* error) override {
++        const auto current = inspect();
++        if (current.state == LiveWindowState::Live)
++            return true;
++        if (error)
++            *error = current.error.isEmpty()
++                         ? QStringLiteral("The selected window is no longer available")
++                         : current.error;
++        return false;
++    }
++
++    live_window_detail::NativeState inspect() override {
++        const auto windowId = static_cast<int32_t>(m_target.nativeId);
++        const auto lookup = windowLookup(windowId);
++        if (lookup == ohos_live_window_detail::WindowLookupState::Unavailable)
++            return {ohos_live_window_detail::stateForWindowLookup(lookup), {}, {}};
++        if (lookup == ohos_live_window_detail::WindowLookupState::Hidden)
++            return {LiveWindowState::Closed, {}, {}};
++        QRect bounds;
++        if (!windowBounds(windowId, &bounds))
++            return {LiveWindowState::Unavailable,
++                    {},
++                    QStringLiteral("The window content is temporarily unavailable. Retrying…")};
++        return {LiveWindowState::Live, bounds, {}};
++    }
++
++  private:
++    LiveWindowTarget m_target;
++};
++
++class OhosWindowFrame final : public live_window_detail::NativeWindowFrame {
++  public:
++    explicit OhosWindowFrame(QImage image) : m_image(std::move(image)) {}
++    QSize size() const override {
++        return m_image.size();
++    }
++    QImage image() const override {
++        return m_image;
++    }
++    const void* pixelBuffer() const override {
++        return m_image.constBits();
++    }
++
++  private:
++    QImage m_image;
++};
++
++struct PixelMapDeleter {
++    void operator()(OH_PixelmapNative* pixelmap) const noexcept {
++        if (pixelmap) {
++            static_cast<void>(OH_PixelmapNative_Release(pixelmap));
++            static_cast<void>(OH_PixelmapNative_Destroy(&pixelmap));
++        }
++    }
++};
++using PixelMap = std::unique_ptr<OH_PixelmapNative, PixelMapDeleter>;
++
++struct PixelMapOptionsDeleter {
++    void operator()(OH_Pixelmap_InitializationOptions* options) const noexcept {
++        if (options)
++            static_cast<void>(OH_PixelmapInitializationOptions_Release(options));
++    }
++};
++using PixelMapOptions = std::unique_ptr<OH_Pixelmap_InitializationOptions, PixelMapOptionsDeleter>;
++
++PixelMap makePixelMap(const QSize& size) {
++    if (size.isEmpty())
++        return {};
++    OH_Pixelmap_InitializationOptions* rawOptions = nullptr;
++    const auto createOptionsResult = OH_PixelmapInitializationOptions_Create(&rawOptions);
++    if (createOptionsResult != IMAGE_SUCCESS) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_PIXELMAP_OPTIONS_FAILED" << createOptionsResult;
++        return {};
++    }
++    PixelMapOptions options(rawOptions);
++    if (OH_PixelmapInitializationOptions_SetWidth(
++            options.get(), static_cast<uint32_t>(size.width())) != IMAGE_SUCCESS ||
++        OH_PixelmapInitializationOptions_SetHeight(
++            options.get(), static_cast<uint32_t>(size.height())) != IMAGE_SUCCESS ||
++        OH_PixelmapInitializationOptions_SetPixelFormat(options.get(), PIXEL_FORMAT_BGRA_8888) !=
++            IMAGE_SUCCESS ||
++        OH_PixelmapInitializationOptions_SetAlphaType(options.get(), PIXELMAP_ALPHA_TYPE_OPAQUE) !=
++            IMAGE_SUCCESS ||
++        OH_PixelmapInitializationOptions_SetEditable(options.get(), true) != IMAGE_SUCCESS)
++        return {};
++    OH_PixelmapNative* rawPixelmap = nullptr;
++    const auto createPixelMapResult =
++        OH_PixelmapNative_CreateEmptyPixelmap(options.get(), &rawPixelmap);
++    if (createPixelMapResult != IMAGE_SUCCESS) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_PIXELMAP_CREATE_FAILED" << createPixelMapResult;
++        return {};
++    }
++    return PixelMap(rawPixelmap);
++}
++
++QImage readPixelMap(OH_PixelmapNative* pixelmap) {
++    OH_Pixelmap_ImageInfo* rawInfo = nullptr;
++    if (!pixelmap || OH_PixelmapImageInfo_Create(&rawInfo) != IMAGE_SUCCESS)
++        return {};
++    std::unique_ptr<OH_Pixelmap_ImageInfo, decltype(&OH_PixelmapImageInfo_Release)> info(
++        rawInfo, OH_PixelmapImageInfo_Release);
++    uint32_t width = 0;
++    uint32_t height = 0;
++    uint32_t stride = 0;
++    int32_t format = PIXEL_FORMAT_UNKNOWN;
++    if (OH_PixelmapNative_GetImageInfo(pixelmap, info.get()) != IMAGE_SUCCESS ||
++        OH_PixelmapImageInfo_GetWidth(info.get(), &width) != IMAGE_SUCCESS ||
++        OH_PixelmapImageInfo_GetHeight(info.get(), &height) != IMAGE_SUCCESS ||
++        OH_PixelmapImageInfo_GetRowStride(info.get(), &stride) != IMAGE_SUCCESS ||
++        OH_PixelmapImageInfo_GetPixelFormat(info.get(), &format) != IMAGE_SUCCESS || !width ||
++        !height || width > static_cast<uint32_t>(std::numeric_limits<int>::max()) ||
++        height > static_cast<uint32_t>(std::numeric_limits<int>::max()))
++        return {};
++    QImage::Format qtFormat = QImage::Format_Invalid;
++    if (format == PIXEL_FORMAT_BGRA_8888)
++        qtFormat = QImage::Format_ARGB32;
++    else if (format == PIXEL_FORMAT_RGBA_8888)
++        qtFormat = QImage::Format_RGBA8888;
++    else if (format == PIXEL_FORMAT_RGB_888)
++        qtFormat = QImage::Format_RGB888;
++    const int bytesPerPixel = qtFormat == QImage::Format_RGB888 ? 3 : 4;
++    const auto minimumStride = static_cast<uint64_t>(width) * static_cast<uint64_t>(bytesPerPixel);
++    if (qtFormat == QImage::Format_Invalid || stride < minimumStride)
++        return {};
++    const size_t byteCount = static_cast<size_t>(stride) * height;
++    std::vector<uint8_t> bytes(byteCount);
++    size_t capacity = byteCount;
++    if (OH_PixelmapNative_ReadPixels(pixelmap, bytes.data(), &capacity) != IMAGE_SUCCESS ||
++        capacity < byteCount)
++        return {};
++    return QImage(bytes.data(), static_cast<int>(width), static_cast<int>(height),
++                  static_cast<int>(stride), qtFormat)
++        .copy();
++}
++
++class OhosWindowCapture final : public live_window_detail::NativeWindowCapture {
++  public:
++    explicit OhosWindowCapture(LiveWindowTarget target) : m_target(std::move(target)) {}
++
++    bool receive(live_window_detail::NativeCaptureFrame* frame) override {
++        if (!frame)
++            return false;
++        constexpr auto framePeriod = std::chrono::milliseconds(200);
++        const auto waitUntil = std::chrono::steady_clock::now() + framePeriod;
++        while (!m_cancelled.load() && std::chrono::steady_clock::now() < waitUntil)
++            std::this_thread::sleep_for(std::chrono::milliseconds(10));
++        if (m_cancelled.load())
++            return false;
++
++        const auto windowId = static_cast<int32_t>(m_target.nativeId);
++        QRect bounds;
++        const auto lookup = windowLookup(windowId);
++        if (lookup != ohos_live_window_detail::WindowLookupState::Visible) {
++            qWarning() << (lookup == ohos_live_window_detail::WindowLookupState::Unavailable
++                               ? "SNOW_OHOS_LIVE_WINDOW_LOOKUP_UNAVAILABLE"
++                               : "SNOW_OHOS_LIVE_WINDOW_NOT_SHOWING")
++                       << windowId;
++            return false;
++        }
++        if (!windowBounds(windowId, &bounds))
++            return false;
++        if (!m_pixelmap || m_pixelmapSize != bounds.size()) {
++            m_pixelmap = makePixelMap(bounds.size());
++            m_pixelmapSize = m_pixelmap ? bounds.size() : QSize();
++        }
++        if (!m_pixelmap) {
++            qWarning() << "SNOW_OHOS_LIVE_WINDOW_PIXELMAP_EMPTY" << windowId << bounds;
++            return false;
++        }
++        const int32_t snapshotResult = OH_WindowManager_Snapshot(windowId, m_pixelmap.get());
++        if (snapshotResult != 0) {
++            qWarning() << "SNOW_OHOS_LIVE_WINDOW_SNAPSHOT_FAILED" << windowId << snapshotResult
++                       << bounds;
++            return false;
++        }
++        auto image = readPixelMap(m_pixelmap.get());
++        if (image.isNull()) {
++            qWarning() << "SNOW_OHOS_LIVE_WINDOW_PIXELMAP_READ_FAILED" << windowId << bounds;
++            return false;
++        }
++        frame->pixels = std::make_shared<OhosWindowFrame>(std::move(image));
++        frame->desktopBounds = bounds;
++        frame->duplicate = false;
++        return true;
++    }
++
++    void cancel() override {
++        m_cancelled.store(true);
++    }
++
++  private:
++    LiveWindowTarget m_target;
++    std::atomic<bool> m_cancelled{false};
++    PixelMap m_pixelmap;
++    QSize m_pixelmapSize;
++};
++
++QVector<ohos_live_window_detail::WindowCandidate> candidatesAtDisplay(uint64_t displayId) {
++    WindowManager_Rect* rawLayout = nullptr;
++    size_t layoutSize = 0;
++    const int32_t result = OH_WindowManager_GetAllWindowLayoutInfoList(
++        static_cast<int64_t>(displayId), &rawLayout, &layoutSize);
++    if (result != 0 || !rawLayout) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_LAYOUT_FAILED" << displayId << result << layoutSize;
++        return {};
++    }
++    std::unique_ptr<WindowManager_Rect, decltype(&OH_WindowManager_ReleaseAllWindowLayoutInfoList)>
++        layout(rawLayout, OH_WindowManager_ReleaseAllWindowLayoutInfoList);
++    MainWindowList windows;
++    if (!windows.valid()) {
++        qWarning() << "SNOW_OHOS_LIVE_WINDOW_ENUMERATION_FAILED" << windows.result()
++                   << windows.size();
++        return {};
++    }
++
++    QVector<ohos_live_window_detail::WindowCandidate> candidates;
++    QVector<int32_t> matchedWindowIds;
++    for (size_t index = 0; index < layoutSize; ++index) {
++        const QRect stackedBounds = rect(layout.get()[index]);
++        if (stackedBounds.isEmpty())
++            continue;
++        for (const auto& window : windows) {
++            if (!window.showing || window.displayId != displayId || window.windowId <= 0 ||
++                matchedWindowIds.contains(window.windowId))
++                continue;
++            WindowManager_WindowProperties properties{};
++            if (OH_WindowManager_GetWindowProperties(window.windowId, &properties) != 0 ||
++                rect(properties.windowRect) != stackedBounds)
++                continue;
++            const QString title = window.label ? QString::fromUtf8(window.label) : QString();
++            candidates.append(
++                {static_cast<quintptr>(window.windowId), 0, stackedBounds, title, true});
++            matchedWindowIds.append(window.windowId);
++            break;
++        }
++    }
++    return candidates;
++}
++
++} // namespace
++
++std::optional<LiveWindowTarget> liveWindowTargetAtPoint(const QPoint& point,
++                                                        const QVector<quintptr>& excluded) {
++    MainWindowList windows;
++    if (!windows.valid())
++        return std::nullopt;
++    QVector<uint64_t> visitedDisplays;
++    for (const auto& window : windows) {
++        if (!window.showing || window.windowId <= 0 || visitedDisplays.contains(window.displayId))
++            continue;
++        visitedDisplays.append(window.displayId);
++        auto candidates = candidatesAtDisplay(window.displayId);
++        if (auto target = ohos_live_window_detail::targetAtPoint(point, excluded, candidates))
++            return target;
++    }
++    return std::nullopt;
++}
++
++namespace live_window_detail {
++std::unique_ptr<NativeWindowCapture> createNativeWindowCapture(const LiveWindowTarget& target) {
++    if (!target.nativeId ||
++        target.nativeId > static_cast<quintptr>(std::numeric_limits<int32_t>::max()))
++        return {};
++    return std::make_unique<OhosWindowCapture>(target);
++}
++
++std::unique_ptr<NativeWindowMonitor> createNativeWindowMonitor(const LiveWindowTarget& target) {
++    if (!target.nativeId ||
++        target.nativeId > static_cast<quintptr>(std::numeric_limits<int32_t>::max()))
++        return {};
++    return std::make_unique<OhosWindowMonitor>(target);
++}
++
++std::unique_ptr<NativeWindowPresentation> createNativeWindowPresentation(const LiveWindowTarget&) {
++    return {};
++}
++} // namespace live_window_detail
++} // namespace snow_shot::presentation
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/livewindowselection_p.h
+@@ -0,0 +1,46 @@
++#ifndef SNOW_SHOT_PLATFORM_OHOS_LIVEWINDOWSELECTION_P_H
++#define SNOW_SHOT_PLATFORM_OHOS_LIVEWINDOWSELECTION_P_H
++
++#include "snow_shot/presentation/livewindowsource.h"
++
++namespace snow_shot::presentation::ohos_live_window_detail {
++
++enum class WindowLookupState { Visible, Hidden, Unavailable };
++
++inline LiveWindowState stateForWindowLookup(WindowLookupState state) {
++    switch (state) {
++    case WindowLookupState::Visible:
++        return LiveWindowState::Live;
++    case WindowLookupState::Hidden:
++        return LiveWindowState::Closed;
++    case WindowLookupState::Unavailable:
++        return LiveWindowState::Unavailable;
++    }
++    return LiveWindowState::Unavailable;
++}
++
++struct WindowCandidate {
++    quintptr nativeId = 0;
++    qint64 processId = 0;
++    QRect bounds;
++    QString title;
++    bool showing = false;
++};
++
++// The input order is the native stacking order (topmost first).
++inline std::optional<LiveWindowTarget> targetAtPoint(const QPoint& point,
++                                                     const QVector<quintptr>& excluded,
++                                                     const QVector<WindowCandidate>& candidates) {
++    for (const auto& candidate : candidates) {
++        if (!candidate.nativeId || !candidate.showing || candidate.bounds.isEmpty() ||
++            excluded.contains(candidate.nativeId) || !candidate.bounds.contains(point))
++            continue;
++        return LiveWindowTarget{candidate.nativeId, candidate.processId, candidate.bounds, point,
++                                candidate.title};
++    }
++    return std::nullopt;
++}
++
++} // namespace snow_shot::presentation::ohos_live_window_detail
++
++#endif
+--- a/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
++++ b/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
+@@ -1179,7 +1179,7 @@
+     for (int index = first; index < last; ++index)
+         m_pageIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
+-        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&](int index) {
++        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&, first = first](int index) {
+             const auto& record = m_filteredRecords[first + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(
+--- a/snow_shot/src/presentation/pinned/livewindowsource.cpp
++++ b/snow_shot/src/presentation/pinned/livewindowsource.cpp
+@@ -1066,8 +1066,12 @@
+ 
+ std::shared_ptr<LiveWindowSource> createLiveWindowSource(const LiveWindowTarget& target,
+                                                          const QRect& selection) {
+-    if (!target.nativeId || target.processId <= 0 || selection.isEmpty())
++    if (!target.nativeId || selection.isEmpty())
+         return {};
++#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
++    if (target.processId <= 0)
++        return {};
++#endif
+     return std::make_shared<CapturedLiveWindowSource>(target, selection);
+ }
+ } // namespace snow_shot::presentation
+--- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
++++ b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
+@@ -62,6 +62,9 @@
+ #include "pinnedwindowplatform.h"
+ #include "screenshotpintoperfinstrumentation.h"
+ #include "snow_shot/platform/physicalcursor.h"
++#ifdef Q_OS_HARMONY
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++#endif
+ #include "snow_shot/presentation/components/icons/snowshoticons.h"
+ #include "snow_shot/presentation/screenshotcanvasrenderer.h"
+ #include "snow_shot/presentation/screenshotcanvastoolstyles.h"
+@@ -127,6 +130,7 @@
+ #include <QEnterEvent>
+ #include <QFrame>
+ #include <QFileDialog>
++#include <QFile>
+ #include <QFileInfo>
+ #include <QGuiApplication>
+ #include <QHBoxLayout>
+@@ -153,6 +157,7 @@
+ #include <QWheelEvent>
+ #include <QWindow>
+ #include <QUrl>
++#include <QStandardPaths>
+ #include <QUuid>
+ 
+ #include <algorithm>
+@@ -165,6 +170,17 @@
+ #include <limits>
+ 
+ namespace {
++#ifdef Q_OS_HARMONY
++QString stagedPinnedUserFilePath(const QString& extension) {
++    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
++    if (directory.isEmpty() || !QDir().mkpath(directory))
++        return {};
++    return QDir(directory).filePath(
++        QStringLiteral("snow-shot-pinned-export-%1.%2")
++            .arg(QUuid::createUuid().toString(QUuid::Id128), extension));
++}
++#endif
++
+ snow_shot::storage::PinnedWindowPlacement
+ decorationPlacement(snow_shot::storage::PinnedWindowPlacement placement, QScreen* fallback,
+                     bool outward) {
+@@ -991,7 +1007,16 @@
+         reconcilePlatformEnvironment(layoutChanged);
+     };
+     livePinnedWindows().push_back(QPointer<ScreenshotPinnedWindow>(this));
+-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint);
++    Qt::WindowFlags flags = Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
++#if defined(Q_OS_HARMONY)
++    // Qt's OHOS QPA promotes a top-level Qt::Tool window to a native TYPE_FLOAT
++    // window, which requires the restricted SYSTEM_FLOAT_WINDOW permission. Use
++    // an ordinary top-level window instead, matching the capture overlay.
++    flags |= Qt::Window;
++#else
++    flags |= Qt::Tool;
++#endif
++    setWindowFlags(flags);
+     // Pins may overlap the macOS menu bar and notch band. Keep the layout-managed
+     // canvas aligned with the full-window border and image coordinates there.
+     setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+@@ -1457,8 +1482,9 @@
+         {"close_other_windows", MenuCommand::CloseOtherWindows},
+         {"close_all_windows", MenuCommand::CloseAllWindows},
+     };
+-    for (const auto& [id, command] : menuCommands) {
+-        const QString actionId = QString::fromLatin1(id);
++    for (const auto& entry : menuCommands) {
++        const QString actionId = QString::fromLatin1(entry.id);
++        const MenuCommand command = entry.command;
+         ShortcutManager::Binding binding;
+         binding.id = QStringLiteral("pinned.") + actionId;
+         binding.priority = ShortcutManager::StandardPriority::ContextualFallback;
+@@ -7703,18 +7729,22 @@
+ #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
+     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
+ void ScreenshotPinnedWindow::saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot,
+-                                                     QString path, QString baseName,
+-                                                     bool automatic) {
++                                                     QString path, QString baseName, bool automatic,
++                                                     QString userFileUri) {
+     m_recognitionSaveJob.cancel();
+     const auto generation = ++m_recognitionSaveGeneration;
++    const auto recognitionKind = snapshot.kind;
+     m_recognitionSavePending = true;
+-    auto complete = [this, generation, automatic](ScreenshotExportTaskResult result) {
+-        if (m_closing || generation != m_recognitionSaveGeneration)
++    const QPointer<ScreenshotPinnedWindow> lifetime(this);
++    auto finish = [lifetime, generation, automatic,
++                   userFileUri](ScreenshotExportTaskResult result) mutable {
++        if (lifetime.isNull() || lifetime->m_closing ||
++            generation != lifetime->m_recognitionSaveGeneration)
+             return;
+-        m_recognitionSaveJob = {};
+-        m_recognitionSavePending = false;
++        lifetime->m_recognitionSaveJob = {};
++        lifetime->m_recognitionSavePending = false;
+         if (result.succeeded()) {
+-            if (!automatic)
++            if (!automatic && userFileUri.isEmpty())
+                 static_cast<void>(
+                     snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
+                         QFileInfo(result.savedPath).absolutePath()));
+@@ -7721,6 +7751,6 @@
+         } else if (result.failureStage != ScreenshotExportFailureStage::Cancelled) {
+             showPinnedRecognitionMessage(
+-                this,
++                lifetime.data(),
+                 QCoreApplication::translate("ScreenshotController",
+                                             "The recognition result could not be saved: %1")
+                     .arg(result.error),
+@@ -7727,6 +7757,123 @@
+                 true);
+         }
+     };
++    auto complete = [lifetime, generation, recognitionKind, userFileUri, snapshot,
++                     finish](ScreenshotExportTaskResult result) mutable {
++        if (lifetime.isNull() || generation != lifetime->m_recognitionSaveGeneration) {
++            if (!userFileUri.isEmpty() && result.succeeded())
++                QFile::remove(result.savedPath);
++            return;
++        }
++        if (userFileUri.isEmpty() || !result.succeeded()) {
++            finish(std::move(result));
++            return;
++        }
++
++#ifdef Q_OS_HARMONY
++        auto stagingPaths = std::make_shared<QStringList>(
++            ScreenshotRecognitionFileExport::outputPaths(result.savedPath, snapshot));
++        auto finishPublication = [lifetime, generation, stagingPaths, finish](
++                                     bool succeeded, QString error, QString publishedUri) mutable {
++            for (const QString& stagingPath : *stagingPaths)
++                QFile::remove(stagingPath);
++            if (lifetime.isNull())
++                return;
++            ScreenshotExportTaskResult finalResult;
++            if (succeeded)
++                finalResult.savedPath = std::move(publishedUri);
++            else
++                finalResult = ScreenshotExportTaskResult::failure(
++                    ScreenshotExportFailureStage::File, std::move(error));
++            QMetaObject::invokeMethod(
++                lifetime.data(),
++                [lifetime, generation, finish, finalResult = std::move(finalResult)]() mutable {
++                    if (lifetime.isNull() || lifetime->m_closing ||
++                        generation != lifetime->m_recognitionSaveGeneration)
++                        return;
++                    finish(std::move(finalResult));
++                },
++                Qt::QueuedConnection);
++        };
++        const auto primaryRequestId =
++            snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                stagingPaths->at(0), userFileUri,
++                [lifetime, stagingPaths, userFileUri, finishPublication](bool succeeded,
++                                                                         QString error) mutable {
++                    if (!succeeded) {
++                        finishPublication(false, std::move(error), {});
++                        return;
++                    }
++                    if (stagingPaths->size() < 2) {
++                        finishPublication(true, {}, userFileUri);
++                        return;
++                    }
++                    const QString companionName =
++                        QFileInfo(QUrl(userFileUri).fileName()).completeBaseName() +
++                        QStringLiteral(".txt");
++                    const quint64 pickerRequestId =
++                        snow_shot::platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++                            companionName, {QStringLiteral("Text companion|.txt")},
++                            [lifetime, stagingPaths, finishPublication](QString companionUri, int,
++                                                                        QString) mutable {
++                                if (lifetime.isNull()) {
++                                    finishPublication(false, {}, {});
++                                    return;
++                                }
++                                if (!snow_shot::platform::ohos::isDocumentViewPickerUri(
++                                        companionUri)) {
++                                    finishPublication(
++                                        false,
++                                        QCoreApplication::translate(
++                                            "ScreenshotPinnedWindow",
++                                            "The primary result was saved, but its text companion "
++                                            "was not selected"),
++                                        {});
++                                    return;
++                                }
++                                const quint64 companionRequestId =
++                                    snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                                        stagingPaths->at(1), std::move(companionUri),
++                                        [finishPublication](bool companionSaved,
++                                                            QString companionError) mutable {
++                                            if (!companionSaved)
++                                                companionError =
++                                                    QCoreApplication::translate(
++                                                        "ScreenshotPinnedWindow",
++                                                        "The primary result was saved, but its "
++                                                        "text "
++                                                        "companion could not be written: %1")
++                                                        .arg(companionError);
++                                            finishPublication(companionSaved,
++                                                              std::move(companionError), {});
++                                        });
++                                if (companionRequestId == 0)
++                                    finishPublication(
++                                        false,
++                                        QCoreApplication::translate(
++                                            "ScreenshotPinnedWindow",
++                                            "The primary result was saved, but the text companion "
++                                            "export queue is unavailable"),
++                                        {});
++                            });
++                    if (pickerRequestId == 0)
++                        finishPublication(
++                            false,
++                            QCoreApplication::translate(
++                                "ScreenshotPinnedWindow",
++                                "The primary result was saved, but its text companion picker "
++                                "could not be opened"),
++                            {});
++                });
++        if (primaryRequestId == 0)
++            finishPublication(
++                false,
++                QCoreApplication::translate("ScreenshotPinnedWindow",
++                                            "The user-file export queue is unavailable"),
++                {});
++#else
++        finish(std::move(result));
++#endif
++    };
+     // Table ZIP/XML expansion varies with cell text. Admit it exclusively until streaming
+     // workbook serialization provides a tighter bound; text exports have bounded UTF-8 copies.
+     const qint64 workingBytes =
+@@ -8617,8 +8764,82 @@
+                 QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(fileSnapshot->kind)));
+         const QPointer<ScreenshotPinnedWindow> lifetime(this);
+         setProperty("saveDialogOpen", true);
++#ifdef Q_OS_HARMONY
++        QString selectedUri = std::exchange(m_pendingUserFileSaveUri, QString());
++        if (selectedUri.isEmpty()) {
++            const QString extension =
++                ScreenshotRecognitionFileExport::extension(fileSnapshot->kind);
++            const quint64 requestId =
++                snow_shot::platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++                    QFileInfo(initialPath).fileName(),
++                    {QStringLiteral("Recognition result|.%1").arg(extension)},
++                    [lifetime](QString uri, int, QString error) mutable {
++                        if (lifetime.isNull())
++                            return;
++                        QMetaObject::invokeMethod(
++                            lifetime.data(),
++                            [lifetime, uri = std::move(uri), error = std::move(error)]() mutable {
++                                if (lifetime.isNull())
++                                    return;
++                                auto* window = lifetime.data();
++                                window->setProperty("saveDialogOpen", false);
++                                if (window->m_closing || uri.isEmpty())
++                                    return;
++                                if (!snow_shot::platform::ohos::isDocumentViewPickerUri(uri)) {
++                                    showPinnedRecognitionMessage(
++                                        window,
++                                        error.isEmpty()
++                                            ? QCoreApplication::translate(
++                                                  "ScreenshotController",
++                                                  "No valid document was selected for the "
++                                                  "recognition result")
++                                            : std::move(error),
++                                        true);
++                                    return;
++                                }
++                                window->m_pendingUserFileSaveUri = std::move(uri);
++                                window->saveAsFile();
++                            },
++                            Qt::QueuedConnection);
++                    });
++            if (requestId == 0) {
++                setProperty("saveDialogOpen", false);
++                showPinnedRecognitionMessage(
++                    this,
++                    QCoreApplication::translate("ScreenshotController",
++                                                "The document picker could not be opened"),
++                    true);
++            }
++            return;
++        }
++        setProperty("saveDialogOpen", false);
++        if (!snow_shot::platform::ohos::isDocumentViewPickerUri(selectedUri)) {
++            showPinnedRecognitionMessage(
++                this,
++                QCoreApplication::translate("ScreenshotController",
++                                            "No valid document was selected for the "
++                                            "recognition result"),
++                true);
++            return;
++        }
++        const QString stagingPath = stagedPinnedUserFilePath(
++            ScreenshotRecognitionFileExport::extension(fileSnapshot->kind));
++        if (stagingPath.isEmpty()) {
++            showPinnedRecognitionMessage(
++                this,
++                QCoreApplication::translate(
++                    "ScreenshotController",
++                    "The recognition result could not be staged for saving"),
++                true);
++            return;
++        }
++        saveRecognitionSnapshot(*fileSnapshot, stagingPath, {}, false, std::move(selectedUri));
++        return;
++#else
+         QString selectedFilter;
+         QString selectedPath = QFileDialog::getSaveFileName(
++||||||| old_base.cpp
++        const QString selectedPath = QFileDialog::getSaveFileName(
+             this, translatePinnedText("Save as file"), initialPath,
+             ScreenshotRecognitionFileExport::dialogFilter(fileSnapshot->kind), &selectedFilter,
+             QFileDialog::DontConfirmOverwrite);
+@@ -8637,6 +8858,7 @@
+             return;
+         saveRecognitionSnapshot(*fileSnapshot, primaryPath);
+         return;
++#endif
+     }
+ #endif
+     requestImageOutputArtifact([receiver = QPointer(this)](auto artifact) {
+@@ -8687,6 +8909,60 @@
+     QString selectedFilter = defaults.selectedFilter;
+     const QPointer<ScreenshotPinnedWindow> dialogLifetime(this);
+     setProperty("saveDialogOpen", true);
++#ifdef Q_OS_HARMONY
++    QString selectedPath = std::exchange(m_pendingUserFileSaveUri, QString());
++    if (selectedPath.isEmpty()) {
++        const QString suggestedName = QFileInfo(defaults.initialPath).fileName();
++        const QStringList suffixChoices{
++            QStringLiteral("PNG|.png"),   QStringLiteral("JPEG|.jpg"),
++            QStringLiteral("BMP|.bmp"),   QStringLiteral("WebP|.webp"),
++            QStringLiteral("TIFF|.tif"),  QStringLiteral("JPEG XL|.jxl"),
++            QStringLiteral("AVIF|.avif"), QStringLiteral("PDF|.pdf")};
++        const quint64 requestId =
++            snow_shot::platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++                suggestedName, suffixChoices,
++                [dialogLifetime](QString uri, int, QString error) mutable {
++                    if (dialogLifetime.isNull())
++                        return;
++                    QMetaObject::invokeMethod(
++                        dialogLifetime.data(),
++                        [dialogLifetime, uri = std::move(uri), error = std::move(error)]() mutable {
++                            if (dialogLifetime.isNull())
++                                return;
++                            auto* window = dialogLifetime.data();
++                            window->setProperty("saveDialogOpen", false);
++                            if (window->m_closing)
++                                return;
++                            if (uri.isEmpty())
++                                return;
++                            if (!snow_shot::platform::ohos::isDocumentViewPickerUri(uri)) {
++                                showPinnedRecognitionMessage(
++                                    window,
++                                    error.isEmpty()
++                                        ? QCoreApplication::translate(
++                                              "ScreenshotController",
++                                              "No valid document was selected for the screenshot")
++                                        : std::move(error),
++                                    true);
++                                return;
++                            }
++                            window->m_pendingUserFileSaveUri = std::move(uri);
++                            window->saveAsFile();
++                        },
++                        Qt::QueuedConnection);
++                });
++        if (requestId == 0) {
++            setProperty("saveDialogOpen", false);
++            showPinnedRecognitionMessage(
++                this,
++                QCoreApplication::translate("ScreenshotController",
++                                            "The document picker could not be opened"),
++                true);
++        }
++        return;
++    }
++    selectedFilter.clear();
++#else
+     const QString selectedPath = QFileDialog::getSaveFileName(
+         this, translatePinnedText("Save as file"), defaults.initialPath,
+         ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
+@@ -8693,6 +8969,7 @@
+     if (!dialogLifetime)
+         return;
+     setProperty("saveDialogOpen", false);
++#endif
+     if (m_closing)
+         return;
+     if (selectedPath.isEmpty()) {
+@@ -8704,7 +8981,25 @@
+         ScreenshotImageFileService::formatForDialogSelection(selectedPath, selectedFilter);
+     static_cast<void>(
+         outputSettings.setLastManualSaveFormat(ScreenshotImageFileService::formatKey(format)));
++#ifdef Q_OS_HARMONY
++    const bool publishToUserFile = snow_shot::platform::ohos::isDocumentViewPickerUri(selectedPath);
++    const QString stagingPath =
++        publishToUserFile ? stagedPinnedUserFilePath(ScreenshotImageFileService::extension(format))
++                          : QString();
++    const QString outputPath =
++        publishToUserFile ? stagingPath
++                          : ScreenshotImageFileService::normalizedPath(selectedPath, format);
++    if (publishToUserFile && stagingPath.isEmpty()) {
++        showPinnedRecognitionMessage(
++            this,
++            QCoreApplication::translate("ScreenshotController",
++                                        "The screenshot could not be staged for saving"),
++            true);
++        return;
++    }
++#else
+     const QString outputPath = ScreenshotImageFileService::normalizedPath(selectedPath, format);
++#endif
+     invalidatePendingCopy();
+     m_fileSaveJob.cancel();
+     m_fileSaveJob = {};
+@@ -8711,11 +9006,57 @@
+     m_exportArtifact = artifact;
+     if (!artifact->requestSaveToPath(
+             this, outputPath, format, encoding,
+-            [this, artifact, tasks, format](ScreenshotExportTaskResult result) {
+-                if (m_closing || m_exportArtifact != artifact)
++            [this, artifact, tasks, format
++#ifdef Q_OS_HARMONY
++             ,
++             dialogLifetime, publishToUserFile, stagingPath, userFileUri = selectedPath
++#endif
++    ](ScreenshotExportTaskResult result) {
++                if (m_closing || m_exportArtifact != artifact) {
++#ifdef Q_OS_HARMONY
++                    if (publishToUserFile)
++                        QFile::remove(stagingPath);
++#endif
+                     return;
++                }
++#ifdef Q_OS_HARMONY
++                if (publishToUserFile && result.succeeded()) {
++                    const quint64 requestId =
++                        snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                            stagingPath, userFileUri,
++                            [dialogLifetime, artifact, stagingPath](bool succeeded, QString error) {
++                                QFile::remove(stagingPath);
++                                if (dialogLifetime.isNull() ||
++                                    dialogLifetime->m_exportArtifact != artifact)
++                                    return;
++                                auto* window = dialogLifetime.data();
++                                window->m_exportArtifact.reset();
++                                if (window->m_closing)
++                                    return;
++                                if (!succeeded)
++                                    showPinnedRecognitionMessage(
++                                        window,
++                                        error.isEmpty()
++                                            ? QCoreApplication::translate(
++                                                  "ScreenshotController",
++                                                  "The screenshot could not be written to the "
++                                                  "selected document")
++                                            : std::move(error),
++                                        true);
++                            });
++                    if (requestId != 0)
++                        return;
++                    QFile::remove(stagingPath);
++                    result = ScreenshotExportTaskResult::failure(
++                        ScreenshotExportFailureStage::Queue,
++                        QStringLiteral("The user-file export queue is unavailable"));
++                } else if (publishToUserFile) {
++                    QFile::remove(stagingPath);
++                }
++#endif
+                 m_exportArtifact.reset();
+                 if (result.succeeded()) {
++#ifndef Q_OS_HARMONY
+                     static_cast<void>(
+                         snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
+                             QFileInfo(result.savedPath).absolutePath()));
+@@ -8722,3 +9063,4 @@
++#endif
+                     runTasks(tasks, {}, ScreenshotEncodedExport::fromSave(result, format));
+                 } else if (result.failureStage != ScreenshotExportFailureStage::Cancelled) {
+                     showPinnedRecognitionMessage(
+@@ -8733,6 +9075,10 @@
+         if (m_exportArtifact == artifact) {
+             m_exportArtifact.reset();
+         }
++#ifdef Q_OS_HARMONY
++        if (publishToUserFile)
++            QFile::remove(stagingPath);
++#endif
+         showPinnedRecognitionMessage(
+             this, translatePinnedText("The pinned image save could not be started"), true);
+     }
+--- a/snow_shot/src/presentation/services/screenshotclipboardcontent.cpp
++++ b/snow_shot/src/presentation/services/screenshotclipboardcontent.cpp
+@@ -1,4 +1,5 @@
+ #include "snow_draw_engine_qt/snow_canvas_image.h"
++#include "snow_shot/presentation/screenshotclipboardservice.h"
+ #include "snow_shot/platform/applicationqos.h"
+ #include "snow_shot/presentation/screenshotclipboardcontent.h"
+ #include "snow_shot/app/supportedpinfiles.h"
+@@ -1361,6 +1362,25 @@
+                 snapshot->detachedImage = value.value<QPixmap>().toImage();
+         }
+     }
++#if defined(Q_OS_HARMONY)
++    // Reading the system clipboard needs the restricted READ_PASTEBOARD
++    // permission. If the current image was published by this process, reuse it
++    // so copy -> pin remains functional in debug builds. An empty placeholder
++    // snapshot is created above when the MIME data has no readable payload, so
++    // test validity rather than presence here.
++    if (!snapshot.has_value() || !snapshot->isValid()) {
++        if (const auto png = latestPublishedClipboardPng(); png.has_value()) {
++            QImage image = QImage::fromData(*png, "PNG");
++            if (!image.isNull()) {
++                if (!snapshot.has_value())
++                    snapshot.emplace();
++                snapshot->detachedImage = std::move(image);
++                snapshot->devicePixelRatio = devicePixelRatio;
++                snapshot->baseColor = baseColor;
++            }
++        }
++    }
++#endif
+     return !rejected && snapshot.has_value() && snapshot->isValid() ? snapshot : std::nullopt;
+ }
+ 
+--- a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
++++ b/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
+@@ -27,6 +27,14 @@
+ #include <QVarLengthArray>
+ #include <QtEndian>
+ 
++#if defined(Q_OS_HARMONY)
++#include <database/pasteboard/oh_pasteboard.h>
++
++#include <QMutex>
++#include <cstdint>
++#include <optional>
++#endif
++
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
+@@ -36,6 +44,39 @@
+ #include <utility>
+ #include <vector>
+ 
++#if defined(Q_OS_HARMONY)
++namespace {
++std::uint32_t pasteboardChangeCount() {
++    auto* pasteboard = OH_Pasteboard_Create();
++    if (pasteboard == nullptr)
++        return 0;
++    const auto count = OH_Pasteboard_GetChangeCount(pasteboard);
++    OH_Pasteboard_Destroy(pasteboard);
++    return count;
++}
++} // namespace
++
++std::optional<QByteArray> latestPublishedClipboardPng() {
++    using namespace snow_shot::presentation::clipboard_cache;
++    QMutexLocker locker(&mutex());
++    const auto& png = latestPng();
++    qWarning("SNOW_CLIP_CACHE query present=%d bytes=%d", png.has_value(),
++             png.has_value() ? static_cast<int>(png->size()) : -1);
++    if (!png.has_value() || png->isEmpty())
++        return std::nullopt;
++    const auto currentCount = pasteboardChangeCount();
++    const auto recordedCount = recordedChangeCount();
++    // Do not serve stale content after another process changed the clipboard.
++    if (currentCount != recordedCount) {
++        qWarning("SNOW_CLIP_CACHE stale current=%u recorded=%u", currentCount, recordedCount);
++        return std::nullopt;
++    }
++    qWarning("SNOW_CLIP_CACHE hit count=%u bytes=%d", currentCount,
++             static_cast<int>(png->size()));
++    return *png;
++}
++#endif
++
+ struct ScreenshotClipboardCommitState {
+     std::atomic_bool cancelled{false};
+     std::atomic_bool finished{false};
+@@ -204,9 +245,33 @@
+ #endif
+     const auto fileUrlRead =
+         filePath.isEmpty() ? nullptr : std::make_shared<std::atomic_bool>(false);
+-    return publishQtMimeData(
++    auto attempt = publishQtMimeData(
+         clipboard, new PngClipboardMimeData(png, placement, appearance, filePath, fileUrlRead),
+         ScreenshotClipboardCommitFailure::PublishFailed, fileUrlRead.get());
++#if defined(Q_OS_HARMONY)
++    {
++        using namespace snow_shot::presentation::clipboard_cache;
++        QMutexLocker locker(&mutex());
++        latestPng() = png;
++        const auto serial = ++publishSerial();
++        qWarning("SNOW_CLIP_CACHE publish bytes=%d serial=%llu", static_cast<int>(png.size()),
++                 static_cast<unsigned long long>(serial));
++        // Qt's OHOS clipboard write crosses the JS thread; the pasteboard change
++        // counter can still describe the previous owner when setMimeData returns.
++        // Refresh it after the write settles, but never after a newer publication.
++        QTimer::singleShot(250, QCoreApplication::instance(), [serial] {
++            const auto count = pasteboardChangeCount();
++            using namespace snow_shot::presentation::clipboard_cache;
++            QMutexLocker locker(&mutex());
++            if (serial != publishSerial())
++                return;
++            recordedChangeCount() = count;
++            qWarning("SNOW_CLIP_CACHE stored count=%u serial=%llu", count,
++                     static_cast<unsigned long long>(serial));
++        });
++    }
++#endif
++    return attempt;
+ }
+ #endif
+ 

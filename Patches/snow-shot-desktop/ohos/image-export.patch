@@ -1,0 +1,827 @@
+OHOS: Export edited and captured images through the OHOS file picker.
+
+--- /dev/null
++++ b/snow_shot/include/snow_shot/platform/ohos/userfileexportqueue.h
+@@ -0,0 +1,83 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#ifndef SNOW_SHOT_PLATFORM_OHOS_USERFILEEXPORTQUEUE_H
++#define SNOW_SHOT_PLATFORM_OHOS_USERFILEEXPORTQUEUE_H
++
++#include <QString>
++#include <QStringList>
++#include <QtGlobal>
++
++#include <functional>
++#include <mutex>
++#include <vector>
++
++namespace snow_shot::platform::ohos {
++
++class UserFileExportQueue;
++
++struct UserFileExportRequest final {
++    quint64 id = 0;
++    QString sourcePath;
++    QString uri;
++};
++
++[[nodiscard]] bool isDocumentViewPickerUri(const QString& path);
++[[nodiscard]] QString documentViewPickerUriFromLocalPath(const QString& path);
++[[nodiscard]] QString normalizedDocumentViewPickerUri(QString uri, QString extension);
++[[nodiscard]] UserFileExportQueue& sharedUserFileExportQueue();
++[[nodiscard]] class UserFileSavePickerQueue& sharedUserFileSavePickerQueue();
++
++// Thread-safe handoff between the Qt worker pipeline and UIAbility's URI-aware file API.
++class UserFileExportQueue final {
++  public:
++    using Completion = std::function<void(bool, QString)>;
++
++    [[nodiscard]] quint64 enqueue(QString sourcePath, QString uri, Completion completion);
++    [[nodiscard]] std::vector<UserFileExportRequest> takePending();
++    [[nodiscard]] bool complete(quint64 id, bool succeeded, QString error = {});
++    [[nodiscard]] bool cancel(quint64 id);
++
++  private:
++    struct Entry final {
++        UserFileExportRequest request;
++        Completion completion;
++        bool pending = true;
++    };
++
++    std::mutex m_mutex;
++    quint64 m_nextId = 1;
++    std::vector<Entry> m_entries;
++};
++
++struct UserFileSavePickerRequest final {
++    quint64 id = 0;
++    QString suggestedName;
++    QStringList suffixChoices;
++};
++
++// UIAbility owns the HarmonyOS picker, so native UI code submits requests and
++// receives the authorized document URI asynchronously through this queue.
++class UserFileSavePickerQueue final {
++  public:
++    using Completion = std::function<void(QString, int, QString)>;
++
++    [[nodiscard]] quint64 enqueue(QString suggestedName, QStringList suffixChoices,
++                                  Completion completion);
++    [[nodiscard]] std::vector<UserFileSavePickerRequest> takePending();
++    [[nodiscard]] bool complete(quint64 id, QString uri, int suffixIndex, QString error = {});
++    [[nodiscard]] bool cancel(quint64 id);
++
++  private:
++    struct Entry final {
++        UserFileSavePickerRequest request;
++        Completion completion;
++        bool pending = true;
++    };
++
++    std::mutex m_mutex;
++    quint64 m_nextId = 1;
++    std::vector<Entry> m_entries;
++};
++
++} // namespace snow_shot::platform::ohos
++
++#endif
+--- /dev/null
++++ b/snow_shot/src/platform/ohos/userfileexportqueue.cpp
+@@ -0,0 +1,143 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++
++#include <algorithm>
++#include <QDir>
++#include <QUrl>
++#include <utility>
++
++namespace snow_shot::platform::ohos {
++
++bool isDocumentViewPickerUri(const QString& path) {
++    return path.startsWith(QStringLiteral("file://docs/"), Qt::CaseSensitive);
++}
++
++QString documentViewPickerUriFromLocalPath(const QString& path) {
++    static const QString userStorageRoot = QStringLiteral("/storage/Users/currentUser/");
++    if (!path.startsWith(userStorageRoot, Qt::CaseSensitive))
++        return {};
++    const QString normalized = QDir::cleanPath(path);
++    if (!normalized.startsWith(userStorageRoot, Qt::CaseSensitive))
++        return {};
++    const QByteArray encoded = QUrl::toPercentEncoding(normalized, QByteArray("/"));
++    return QStringLiteral("file://docs") + QString::fromLatin1(encoded);
++}
++
++QString normalizedDocumentViewPickerUri(QString uri, QString extension) {
++    if (!isDocumentViewPickerUri(uri) || extension.isEmpty() ||
++        extension.contains(QLatin1Char('/')) || extension.contains(QLatin1Char('\\')) ||
++        extension.startsWith(QLatin1Char('.')))
++        return {};
++    const qsizetype separator = uri.lastIndexOf(QLatin1Char('/'));
++    if (separator < 0 || separator + 1 >= uri.size())
++        return {};
++    const qsizetype dot = uri.lastIndexOf(QLatin1Char('.'));
++    if (dot > separator + 1)
++        uri.truncate(dot);
++    else if (uri.endsWith(QLatin1Char('.')))
++        uri.chop(1);
++    return uri + QLatin1Char('.') + extension;
++}
++
++UserFileExportQueue& sharedUserFileExportQueue() {
++    static UserFileExportQueue queue;
++    return queue;
++}
++
++UserFileSavePickerQueue& sharedUserFileSavePickerQueue() {
++    static UserFileSavePickerQueue queue;
++    return queue;
++}
++
++quint64 UserFileExportQueue::enqueue(QString sourcePath, QString uri, Completion completion) {
++    if (sourcePath.isEmpty() || uri.isEmpty() || !completion)
++        return 0;
++
++    std::lock_guard lock(m_mutex);
++    if (m_nextId == 0)
++        return 0;
++    const quint64 id = m_nextId++;
++    m_entries.push_back(
++        {UserFileExportRequest{id, std::move(sourcePath), std::move(uri)}, std::move(completion)});
++    return id;
++}
++
++std::vector<UserFileExportRequest> UserFileExportQueue::takePending() {
++    std::lock_guard lock(m_mutex);
++    std::vector<UserFileExportRequest> result;
++    for (auto& entry : m_entries) {
++        if (entry.pending) {
++            result.push_back(entry.request);
++            entry.pending = false;
++        }
++    }
++    return result;
++}
++
++bool UserFileExportQueue::complete(quint64 id, bool succeeded, QString error) {
++    Completion completion;
++    {
++        std::lock_guard lock(m_mutex);
++        const auto entry =
++            std::find_if(m_entries.begin(), m_entries.end(),
++                         [id](const Entry& candidate) { return candidate.request.id == id; });
++        if (entry == m_entries.end())
++            return false;
++        completion = std::move(entry->completion);
++        m_entries.erase(entry);
++    }
++    completion(succeeded, std::move(error));
++    return true;
++}
++
++bool UserFileExportQueue::cancel(quint64 id) {
++    return complete(id, false, QStringLiteral("The user-file export was cancelled"));
++}
++
++quint64 UserFileSavePickerQueue::enqueue(QString suggestedName, QStringList suffixChoices,
++                                         Completion completion) {
++    if (suggestedName.isEmpty() || suffixChoices.isEmpty() || !completion)
++        return 0;
++    std::lock_guard lock(m_mutex);
++    if (m_nextId == 0)
++        return 0;
++    const quint64 id = m_nextId++;
++    m_entries.push_back(
++        {UserFileSavePickerRequest{id, std::move(suggestedName), std::move(suffixChoices)},
++         std::move(completion)});
++    return id;
++}
++
++std::vector<UserFileSavePickerRequest> UserFileSavePickerQueue::takePending() {
++    std::lock_guard lock(m_mutex);
++    std::vector<UserFileSavePickerRequest> result;
++    for (auto& entry : m_entries) {
++        if (entry.pending) {
++            result.push_back(entry.request);
++            entry.pending = false;
++        }
++    }
++    return result;
++}
++
++bool UserFileSavePickerQueue::complete(quint64 id, QString uri, int suffixIndex, QString error) {
++    Completion completion;
++    {
++        std::lock_guard lock(m_mutex);
++        const auto entry =
++            std::find_if(m_entries.begin(), m_entries.end(),
++                         [id](const Entry& candidate) { return candidate.request.id == id; });
++        if (entry == m_entries.end())
++            return false;
++        completion = std::move(entry->completion);
++        m_entries.erase(entry);
++    }
++    completion(std::move(uri), suffixIndex, std::move(error));
++    return true;
++}
++
++bool UserFileSavePickerQueue::cancel(quint64 id) {
++    return complete(id, {}, -1, QStringLiteral("The user-file save was cancelled"));
++}
++
++} // namespace snow_shot::platform::ohos
+--- a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
++++ b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
+@@ -1579,7 +1579,7 @@
+     for (int index = firstIndex; index < lastIndex; ++index)
+         m_pageRecordIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
+-        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&](int index) {
++        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&, firstIndex = firstIndex](int index) {
+             const auto& record = m_filteredRecords[firstIndex + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(menu, [&](EntryActionId action) {
+--- a/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
++++ b/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
+@@ -6,6 +6,9 @@
+ #include "snow_shot/presentation/screenshotmanualsave.h"
+ #include "snow_shot/presentation/screenshotprintservice.h"
+ #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
++#ifdef Q_OS_HARMONY
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++#endif
+ #include <QApplication>
+ #include <QAbstractButton>
+ #include <QClipboard>
+@@ -12,3 +15,5 @@
++#include <QDir>
++#include <QFile>
+ #include <QFileDialog>
+ #include <QFileInfo>
+ #include <QMessageBox>
+@@ -15,3 +20,8 @@
++#ifdef Q_OS_HARMONY
++#include <QStandardPaths>
++#include <QUrl>
++#include <QUuid>
++#endif
+ #include <utility>
+ 
+ namespace snow_shot::presentation {
+@@ -32,6 +42,10 @@
+     QPointer<QWidget> owner;
+     std::unique_ptr<ScreenshotPrintInteractionGuard> interaction;
+     bool destinationChosen = false;
++#ifdef Q_OS_HARMONY
++    quint64 userFilePickerRequestId = 0;
++    quint64 userFileExportRequestId = 0;
++#endif
+ };
+ #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
+     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
+@@ -52,6 +66,24 @@
+                                                       timestamp)};
+ }
+ #endif
++
++#ifdef Q_OS_HARMONY
++QString stagedUserFilePath(const QString& extension) {
++    QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
++    if (directory.isEmpty() || !QDir().mkpath(directory)) {
++        const QString tempDirectory =
++            QStandardPaths::writableLocation(QStandardPaths::TempLocation);
++        if (tempDirectory.isEmpty())
++            return {};
++        directory = QDir(tempDirectory).filePath(QStringLiteral("snow-shot-user-file-staging"));
++        if (!QDir().mkpath(directory))
++            return {};
++    }
++    return QDir(directory).filePath(
++        QStringLiteral("snow-shot-image-editing-export-%1.%2")
++            .arg(QUuid::createUuid().toString(QUuid::Id128), extension));
++}
++#endif
+ } // namespace
+ 
+ struct ImageEditingExportController::Impl {
+@@ -83,6 +115,10 @@
+         return request;
+     }
+ 
++    Impl(ImageEditingExportController& controller, ScreenshotPrintService* printService,
++         ScreenshotAirDropService* airDropService, Pin action)
++        : q(controller), printing(printService), airDrop(airDropService), pin(std::move(action)) {}
++
+     void finish(QPointer<Request> request, bool success, QString error = {}) {
+         if (!current(request))
+             return;
+@@ -149,10 +185,33 @@
+             startFailed(request);
+     }
+     void submit(QPointer<Request> request, ScreenshotExportCoordinator::Work work,
+-                Operation operation, QString path) {
++                Operation operation, QString path
++#ifdef Q_OS_HARMONY
++                ,
++                QString userFileUri = {}, QStringList stagingPaths = {}
++#endif
++    ) {
+         request->job = ScreenshotExportCoordinator::shared().submit(
+             request, ScreenshotExportCoordinator::Priority::Foreground, std::move(work),
+-            [this, request, operation, path = std::move(path)](auto result) {
++            [this, request, operation, path = std::move(path)
++#ifdef Q_OS_HARMONY
++                                           ,
++             userFileUri = std::move(userFileUri), stagingPaths = std::move(stagingPaths)
++#endif
++        ](auto result) {
++#ifdef Q_OS_HARMONY
++                if (!userFileUri.isEmpty()) {
++                    if (!request || active != request || !result.succeeded()) {
++                        for (const QString& stagingPath : stagingPaths)
++                            QFile::remove(stagingPath);
++                        if (request && active == request)
++                            finish(request, false, result.error);
++                        return;
++                    }
++                    publishUserFileResult(request, std::move(userFileUri), std::move(stagingPaths));
++                    return;
++                }
++#endif
+                 if (!request || active != request)
+                     return;
+                 if (result.succeeded() && operation == Operation::Save)
+@@ -165,6 +224,134 @@
+                    QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
+                                                "Export could not be started"));
+     }
++#ifdef Q_OS_HARMONY
++    void publishUserFileResult(QPointer<Request> request, QString primaryUri,
++                               QStringList stagingPaths) {
++        const QPointer<ImageEditingExportController> lifetime(&q);
++        auto finishPublication = [lifetime, request, stagingPaths](bool succeeded,
++                                                                   QString error) mutable {
++            for (const QString& stagingPath : stagingPaths)
++                QFile::remove(stagingPath);
++            if (!lifetime)
++                return;
++            QMetaObject::invokeMethod(
++                lifetime.data(),
++                [lifetime, request, succeeded, error = std::move(error)]() mutable {
++                    if (!lifetime || !request || lifetime->m_impl->active != request)
++                        return;
++                    request->userFileExportRequestId = 0;
++                    request->userFilePickerRequestId = 0;
++                    lifetime->m_impl->finish(request, succeeded, std::move(error));
++                },
++                Qt::QueuedConnection);
++        };
++        const auto primaryId = platform::ohos::sharedUserFileExportQueue().enqueue(
++            stagingPaths.value(0), primaryUri,
++            [lifetime, request, primaryUri, stagingPaths,
++             finishPublication](bool succeeded, QString error) mutable {
++                if (!lifetime) {
++                    finishPublication(false, std::move(error));
++                    return;
++                }
++                QMetaObject::invokeMethod(
++                    lifetime.data(),
++                    [lifetime, request, primaryUri, stagingPaths, finishPublication, succeeded,
++                     error = std::move(error)]() mutable {
++                        if (!lifetime || !request || lifetime->m_impl->active != request) {
++                            finishPublication(false, {});
++                            return;
++                        }
++                        request->userFileExportRequestId = 0;
++                        if (!succeeded) {
++                            finishPublication(false, std::move(error));
++                            return;
++                        }
++                        if (stagingPaths.size() < 2) {
++                            finishPublication(true, {});
++                            return;
++                        }
++                        const QString companionName =
++                            QFileInfo(QUrl(primaryUri).fileName()).completeBaseName() +
++                            QStringLiteral(".txt");
++                        const auto pickerId =
++                            platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++                                companionName, {QStringLiteral("Text companion|.txt")},
++                                [lifetime, request, stagingPaths, finishPublication](
++                                    QString companionUri, int, QString pickerError) mutable {
++                                    if (!lifetime) {
++                                        finishPublication(false, std::move(pickerError));
++                                        return;
++                                    }
++                                    QMetaObject::invokeMethod(
++                                        lifetime.data(),
++                                        [lifetime, request, stagingPaths, finishPublication,
++                                         companionUri = std::move(companionUri),
++                                         pickerError = std::move(pickerError)]() mutable {
++                                            if (!lifetime || !request ||
++                                                lifetime->m_impl->active != request) {
++                                                finishPublication(false, {});
++                                                return;
++                                            }
++                                            request->userFilePickerRequestId = 0;
++                                            if (!platform::ohos::isDocumentViewPickerUri(
++                                                    companionUri)) {
++                                                finishPublication(
++                                                    false,
++                                                    QCoreApplication::translate(
++                                                        "ScreenshotRecognitionFileExport",
++                                                        "The primary result was saved, but its "
++                                                        "text companion was not selected"));
++                                                return;
++                                            }
++                                            const auto companionId =
++                                                platform::ohos::sharedUserFileExportQueue().enqueue(
++                                                    stagingPaths.at(1), std::move(companionUri),
++                                                    [finishPublication](
++                                                        bool companionSaved,
++                                                        QString companionError) mutable {
++                                                        if (!companionSaved)
++                                                            companionError =
++                                                                QCoreApplication::translate(
++                                                                    "ScreenshotRecognitionFileExpor"
++                                                                    "t",
++                                                                    "The primary result was saved, "
++                                                                    "but its "
++                                                                    "text companion could not be "
++                                                                    "written: %1")
++                                                                    .arg(companionError);
++                                                        finishPublication(
++                                                            companionSaved,
++                                                            std::move(companionError));
++                                                    });
++                                            request->userFileExportRequestId = companionId;
++                                            if (companionId == 0)
++                                                finishPublication(
++                                                    false,
++                                                    QCoreApplication::translate(
++                                                        "ScreenshotRecognitionFileExport",
++                                                        "The primary result was saved, but the "
++                                                        "text companion export queue is "
++                                                        "unavailable"));
++                                        },
++                                        Qt::QueuedConnection);
++                                });
++                        request->userFilePickerRequestId = pickerId;
++                        if (pickerId == 0)
++                            finishPublication(
++                                false, QCoreApplication::translate(
++                                           "ScreenshotRecognitionFileExport",
++                                           "The primary result was saved, but its text companion "
++                                           "picker could not be opened"));
++                    },
++                    Qt::QueuedConnection);
++            });
++        request->userFileExportRequestId = primaryId;
++        if (primaryId == 0)
++            finishPublication(
++                false, QCoreApplication::translate("ImageEditingWindow",
++                                                   "The user-file export queue is unavailable"));
++    }
++#endif
+     void confirmOverwrite(QPointer<Request> request, const QStringList& paths,
+                           std::function<void()> write) {
+         QStringList existing;
+@@ -212,7 +399,7 @@
+ #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
+     SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
+     void saveRecognition(QPointer<Request> request, Operation operation,
+-                         ScreenshotRecognitionFileSnapshot snapshot, QWidget* owner) {
++                         ScreenshotRecognitionFileSnapshot snapshot, [[maybe_unused]] QWidget* owner) {
+         const auto output = destination(operation);
+         const auto kind = snapshot.kind;
+         const auto write = [this, request, operation, output,
+@@ -219,6 +406,22 @@
+                             snapshot = std::move(snapshot)](QString path) {
+             if (!request || active != request)
+                 return;
++#ifdef Q_OS_HARMONY
++            QString userFileUri;
++            if (operation == Operation::Save && platform::ohos::isDocumentViewPickerUri(path)) {
++                userFileUri = path;
++                const QString extension =
++                    ScreenshotRecognitionFileExport::extension(snapshot.kind);
++                path = stagedUserFilePath(extension);
++                if (path.isEmpty()) {
++                    finish(request, false,
++                           QCoreApplication::translate(
++                               "ImageEditingWindow",
++                               "The recognition result could not be staged for saving"));
++                    return;
++                }
++            }
++#endif
+             if (operation == Operation::Save)
+                 path = ScreenshotRecognitionFileExport::normalizedPath(path, snapshot.kind);
+             const auto paths = ScreenshotRecognitionFileExport::outputPaths(path, snapshot);
+@@ -225,4 +428,8 @@
+-            auto submitSnapshot = [this, request, snapshot, output, path, operation] {
++            auto submitSnapshot = [this, request, snapshot, output, path, operation
++#ifdef Q_OS_HARMONY
++                                   , userFileUri, paths
++#endif
++            ] {
+                 if (!request || active != request)
+                     return;
+                 submit(
+@@ -248,9 +455,18 @@
+                                              : ScreenshotExportFailureStage::File,
+                                          result.error);
+                     },
+-                    operation, path);
++                    operation, path
++#ifdef Q_OS_HARMONY
++                    ,
++                    userFileUri, userFileUri.isEmpty() ? QStringList{} : paths
++#endif
++                );
+             };
+-            if (operation == Operation::Save)
++            if (operation == Operation::Save
++#ifdef Q_OS_HARMONY
++                && userFileUri.isEmpty()
++#endif
++            )
+                 confirmOverwrite(request, paths, std::move(submitSnapshot));
+             else
+                 submitSnapshot();
+@@ -259,6 +475,43 @@
+             write({});
+             return;
+         }
++#ifdef Q_OS_HARMONY
++        const auto extension = ScreenshotRecognitionFileExport::extension(kind);
++        const auto suffix = QStringLiteral(".%1").arg(extension);
++        request->userFilePickerRequestId = platform::ohos::sharedUserFileSavePickerQueue().enqueue(
++            output.name + suffix,
++            {QStringLiteral("Recognition result|.%1").arg(extension)},
++            [lifetime = QPointer<ImageEditingExportController>(&q), request,
++             write](QString uri, int, QString error) mutable {
++                if (!lifetime)
++                    return;
++                QMetaObject::invokeMethod(
++                    lifetime.data(),
++                    [lifetime, request, write, uri = std::move(uri),
++                     error = std::move(error)]() mutable {
++                        if (!lifetime || !request || lifetime->m_impl->active != request)
++                            return;
++                        request->userFilePickerRequestId = 0;
++                        if (!platform::ohos::isDocumentViewPickerUri(uri)) {
++                            lifetime->m_impl->finish(
++                                request, false,
++                                error.isEmpty() ? QCoreApplication::translate(
++                                                      "ImageEditingWindow",
++                                                      "No valid document was selected for the "
++                                                      "recognition result")
++                                                : std::move(error));
++                            return;
++                        }
++                        write(std::move(uri));
++                    },
++                    Qt::QueuedConnection);
++            });
++        if (request->userFilePickerRequestId == 0)
++            finish(request, false,
++                   QCoreApplication::translate("ImageEditingWindow",
++                                               "The document picker could not be opened"));
++        return;
++#else
+         auto* dialog = new QFileDialog(
+             owner, QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
+                                                "Save as file"));
+@@ -298,6 +551,7 @@
+                 finish(request, false);
+         });
+         dialog->show();
++#endif
+     }
+ #endif
+     void image(QPointer<Request> request, Operation operation, ScreenshotExportSource source,
+@@ -533,6 +787,18 @@
+     [[maybe_unused]] const auto completion = std::move(request->completion);
+     request->job.cancel();
+     request->save.cancel();
++#ifdef Q_OS_HARMONY
++    if (request->userFilePickerRequestId != 0) {
++        static_cast<void>(platform::ohos::sharedUserFileSavePickerQueue().cancel(
++            request->userFilePickerRequestId));
++        request->userFilePickerRequestId = 0;
++    }
++    if (request->userFileExportRequestId != 0) {
++        static_cast<void>(
++            platform::ohos::sharedUserFileExportQueue().cancel(request->userFileExportRequestId));
++        request->userFileExportRequestId = 0;
++    }
++#endif
+     if (!request)
+         return;
+     request->clipboard.cancel();
+--- a/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
++++ b/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
+@@ -5,6 +5,9 @@
+ #include "snowimageqtcodec.h"
+ #include "snow_shot/storage/exportfilename.h"
+ #include "snow_shot/storage/timevariables.h"
++#ifdef Q_OS_HARMONY
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++#endif
+ 
+ #include <QClipboard>
+ #include <QCoreApplication>
+@@ -355,15 +358,17 @@
+ }
+ 
+ QString ScreenshotImageFileService::saveDialogFilter() {
+-    return QStringList{filterForFormat(ScreenshotImageFileFormat::Png),
+-                       filterForFormat(ScreenshotImageFileFormat::Jpeg),
+-                       filterForFormat(ScreenshotImageFileFormat::Bmp),
+-                       filterForFormat(ScreenshotImageFileFormat::Webp),
+-                       filterForFormat(ScreenshotImageFileFormat::Jxl),
+-                       filterForFormat(ScreenshotImageFileFormat::Avif),
+-                       filterForFormat(ScreenshotImageFileFormat::Tiff),
+-                       filterForFormat(ScreenshotImageFileFormat::Pdf)}
+-        .join(QStringLiteral(";;"));
++    QStringList filters;
++    for (const ScreenshotImageFileFormat format :
++         {ScreenshotImageFileFormat::Png, ScreenshotImageFileFormat::Jpeg,
++          ScreenshotImageFileFormat::Bmp, ScreenshotImageFileFormat::Webp,
++          ScreenshotImageFileFormat::Jxl, ScreenshotImageFileFormat::Avif,
++          ScreenshotImageFileFormat::Tiff}) {
++        if (snow_shot::image_codec::encoderInfo(snowImageFormat(format)))
++            filters.push_back(filterForFormat(format));
++    }
++    filters.push_back(filterForFormat(ScreenshotImageFileFormat::Pdf));
++    return filters.join(QStringLiteral(";;"));
+ }
+ 
+ QStringList ScreenshotImageFileService::automaticDirectories() {
+@@ -469,6 +474,11 @@
+ }
+ 
+ QString ScreenshotImageFileService::normalizedPath(QString path, ScreenshotImageFileFormat format) {
++#ifdef Q_OS_HARMONY
++    if (snow_shot::platform::ohos::isDocumentViewPickerUri(path))
++        return snow_shot::platform::ohos::normalizedDocumentViewPickerUri(std::move(path),
++                                                                          extension(format));
++#endif
+     path = QDir::cleanPath(path.trimmed());
+     if (path.isEmpty()) {
+         return {};
+--- a/snow_shot/src/presentation/services/screenshotmanualsave.cpp
++++ b/snow_shot/src/presentation/services/screenshotmanualsave.cpp
+@@ -4,6 +4,9 @@
+ #include "snow_shot/presentation/screenshotencodingsettings.h"
+ #include "snow_shot/presentation/screenshotexportartifact.h"
+ #include "snow_shot/runtime/runtimeactivitytracker.h"
++#ifdef Q_OS_HARMONY
++#include "snow_shot/platform/ohos/userfileexportqueue.h"
++#endif
+ 
+ #include <QCoreApplication>
+ #include <QEvent>
+@@ -10,6 +13,10 @@
+ #include <QFileDialog>
++#include <QFile>
+ #include <QFileInfo>
++#include <QDir>
++#include <QStandardPaths>
+ #include <QThread>
++#include <QUuid>
+ #include <utility>
+ 
+ namespace {
+@@ -16,3 +23,14 @@
++#ifdef Q_OS_HARMONY
++QString stagedUserFilePath() {
++    const QString cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
++    if (cacheDirectory.isEmpty() || !QDir().mkpath(cacheDirectory))
++        return {};
++    return QDir(cacheDirectory)
++        .filePath(QStringLiteral("snow-shot-export-%1.tmp")
++                      .arg(QUuid::createUuid().toString(QUuid::Id128)));
++}
++#endif
++
+ class NativeSaveSession final : public QObject {
+   public:
+     NativeSaveSession(QObject* lifetime, QWidget* owner,
+@@ -55,6 +73,14 @@
+         m_finished = true;
+         if (cancelSource && m_source)
+             m_source->cancel();
++#ifdef Q_OS_HARMONY
++        if (m_pendingUserFileExportId != 0) {
++            const quint64 id = std::exchange(m_pendingUserFileExportId, 0);
++            static_cast<void>(snow_shot::platform::ohos::sharedUserFileExportQueue().cancel(id));
++        }
++        if (!m_stagingPath.isEmpty())
++            static_cast<void>(QFile::remove(m_stagingPath));
++#endif
+         if (m_dialog) {
+             disconnect(m_dialog, nullptr, this, nullptr);
+             m_dialog->reject();
+@@ -102,6 +128,21 @@
+         const auto destination =
+             screenshotManualSaveDestination(paths.first(), m_dialog->selectedNameFilter());
+         m_writing = true;
++        bool pickerUri = false;
++        QString outputPath = destination.path;
++#ifdef Q_OS_HARMONY
++        pickerUri = snow_shot::platform::ohos::isDocumentViewPickerUri(destination.path);
++        outputPath = pickerUri ? stagedUserFilePath() : destination.path;
++        if (outputPath.isEmpty()) {
++            finish(ScreenshotExportTaskResult::failure(
++                ScreenshotExportFailureStage::File,
++                QCoreApplication::translate("ScreenshotSaveAsFileDialog",
++                                            "The temporary export file is unavailable")));
++            return;
++        }
++        if (pickerUri)
++            m_stagingPath = outputPath;
++#endif
+         const QPointer<NativeSaveSession> guard(this);
+         if (m_saving)
+             m_saving();
+@@ -108,10 +149,48 @@
+         if (!guard || m_finished)
+             return;
+         if (!m_source->requestSaveToPath(
+-                this, destination.path, destination.format, m_encoding,
+-                [this](ScreenshotExportTaskResult result) {
++                this, outputPath, destination.format, m_encoding,
++                [this, guard, pickerUri,
++                 targetUri = destination.path](ScreenshotExportTaskResult result) {
+                     if (m_finished)
+                         return;
++#ifdef Q_OS_HARMONY
++                    if (result.succeeded() && pickerUri) {
++                        const quint64 id =
++                            snow_shot::platform::ohos::sharedUserFileExportQueue().enqueue(
++                                result.savedPath, targetUri,
++                                [guard](bool succeeded, QString error) mutable {
++                                    if (!guard)
++                                        return;
++                                    QMetaObject::invokeMethod(
++                                        guard,
++                                        [guard, succeeded, error = std::move(error)]() mutable {
++                                            if (!guard || guard->m_finished)
++                                                return;
++                                            guard->m_pendingUserFileExportId = 0;
++                                            guard->finish(
++                                                succeeded ? ScreenshotExportTaskResult{}
++                                                          : ScreenshotExportTaskResult::failure(
++                                                                ScreenshotExportFailureStage::File,
++                                                                std::move(error)));
++                                        },
++                                        Qt::QueuedConnection);
++                                });
++                        if (id == 0) {
++                            finish(ScreenshotExportTaskResult::failure(
++                                ScreenshotExportFailureStage::Queue,
++                                QCoreApplication::translate(
++                                    "ScreenshotSaveAsFileDialog",
++                                    "The user-file export could not be queued")));
++                            return;
++                        }
++                        m_pendingUserFileExportId = id;
++                        return;
++                    }
++#else
++                    Q_UNUSED(pickerUri)
++                    Q_UNUSED(targetUri)
++#endif
+                     if (result.succeeded())
+                         static_cast<void>(
+                             snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
+@@ -130,6 +209,14 @@
+         if (m_finished)
+             return;
+         m_finished = true;
++#ifdef Q_OS_HARMONY
++        if (m_pendingUserFileExportId != 0) {
++            const quint64 id = std::exchange(m_pendingUserFileExportId, 0);
++            static_cast<void>(snow_shot::platform::ohos::sharedUserFileExportQueue().cancel(id));
++        }
++        if (!m_stagingPath.isEmpty())
++            static_cast<void>(QFile::remove(m_stagingPath));
++#endif
+         const auto source = std::move(m_source);
+         Q_UNUSED(source);
+         auto completion = std::move(m_completion);
+@@ -156,6 +243,10 @@
+     bool m_writing = false;
+     bool m_finished = false;
+     bool m_cancelling = false;
++#ifdef Q_OS_HARMONY
++    QString m_stagingPath;
++    quint64 m_pendingUserFileExportId = 0;
++#endif
+ };
+ } // namespace
+ 

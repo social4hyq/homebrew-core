@@ -1,0 +1,284 @@
+OHOS: Cover OHOS selector, tray, and capture window behavior.
+
+--- /dev/null
++++ b/snow_shot/tests/ohos_selector_tests.cpp
+@@ -0,0 +1,80 @@
++#include "screenshotselectorohos.h"
++
++#include <cstdlib>
++#include <iostream>
++
++namespace {
++using namespace snow_shot::presentation::ohos_selector_detail;
++
++void require(bool condition, const char* message) {
++    if (!condition) {
++        std::cerr << message << '\n';
++        std::exit(1);
++    }
++}
++
++void zeroIsAValidDefaultDisplayId() {
++    require(displayIdsForLookup({}, 0) == QVector<qint64>{0},
++            "default display zero must still be enumerated");
++}
++
++void capturedDisplayZeroIsNotDiscarded() {
++    CapturedDisplayModel display;
++    display.nativeDisplayId = 0;
++    require(displayIdsForLookup({display}, 7) == QVector<qint64>{0},
++            "a captured display with native id zero must be enumerated");
++}
++
++void ownWindowsAreConsumedOnceInStackingOrder() {
++    const QRect fullScreen(0, 0, 3120, 2080);
++    const QRect toolbar(100, 100, 600, 80);
++    const QRect browser(40, 60, 1200, 900);
++    const auto filtered = withoutOwnWindows({fullScreen, fullScreen, toolbar, browser},
++                                            {fullScreen, toolbar});
++    require(filtered == QVector<QRect>({fullScreen, browser}),
++            "only the overlay and toolbar instances may be removed, not a maximized app");
++    const auto hit = windowAtPoint(QPoint(500, 500), filtered);
++    require(hit == fullScreen, "the topmost remaining window under the pointer must be selected");
++    require(windowAtPoint(QPoint(10, 10), {browser}) == std::nullopt,
++            "a point outside every candidate must not produce a selection");
++}
++
++void independentSubwindowSurfaceIsSelectedBeforeItsParent() {
++    // WindowManager's list is front-to-back. An independently surfaced dialog
++    // or popup must be the hover target over its parent, while the exposed parent
++    // remains selectable outside the subwindow bounds.
++    const QRect parent(100, 100, 800, 600);
++    const QRect popup(300, 250, 240, 180);
++    const QVector<QRect> frontToBack{popup, parent};
++    require(windowAtPoint(QPoint(320, 270), frontToBack) == popup,
++            "the topmost independent subwindow must win within its bounds");
++    require(windowAtPoint(QPoint(150, 150), frontToBack) == parent,
++            "the parent window must remain selectable outside the subwindow");
++}
++
++void desktopDisplayFallbackAndSubElementHierarchy() {
++    CapturedDisplayModel display;
++    display.physicalRect = QRect(0, 0, 1920, 1080);
++    require(displayAtPoint(QPoint(50, 50), {display}) == display.physicalRect,
++            "empty desktop hover must fall back to the containing display");
++
++    const QRect window(100, 100, 800, 600);
++    const QRect outerBlock(150, 150, 400, 300);
++    const QRect innerIcon(200, 200, 48, 48);
++    const QRect unrelated(700, 500, 100, 100);
++    const auto path =
++        subElementsAtPoint(QPoint(220, 220), window, {outerBlock, innerIcon, unrelated});
++    require(path == QVector<QRect>({innerIcon, outerBlock, window}),
++            "sub-element path must be ordered from smallest hit element to enclosing window");
++}
++} // namespace
++
++int main() {
++    zeroIsAValidDefaultDisplayId();
++    capturedDisplayZeroIsNotDiscarded();
++    ownWindowsAreConsumedOnceInStackingOrder();
++    independentSubwindowSurfaceIsSelectedBeforeItsParent();
++    desktopDisplayFallbackAndSubElementHierarchy();
++    std::cout << "OHOS selector tests passed\n";
++    return 0;
++}
+--- /dev/null
++++ b/snow_shot/tests/ohos_tray_close_tests.cpp
+@@ -0,0 +1,57 @@
++#include "../src/platform/ohos/trayclose_p.h"
++#include "../src/platform/ohos/traystate_p.h"
++#include "../src/platform/ohos/windowregistry_p.h"
++#include <QApplication>
++#include <QCloseEvent>
++#include <QWidget>
++#include <cstdio>
++#include <cstdlib>
++
++namespace {
++void require(bool condition, const char* message) {
++    if (!condition) {
++        std::fprintf(stderr, "%s\n", message);
++        std::exit(EXIT_FAILURE);
++    }
++}
++}
++
++int main(int argc, char** argv) {
++    QApplication app(argc, argv);
++    QWidget window;
++    window.show();
++    using namespace snow_shot::platform::ohos;
++    registerOwnedWindow(101, true);
++    registerOwnedWindow(101, true);
++    registerOwnedWindow(202, true);
++    require(ownedWindowSnapshot() == std::vector<int32_t>({101, 202}),
++            "Window registration must be idempotent");
++    const auto frozen = ownedWindowSnapshot();
++    registerOwnedWindow(101, false);
++    require(frozen.size() == 2 && ownedWindowSnapshot() == std::vector<int32_t>({202}),
++            "Registry snapshots must survive concurrent lifecycle changes");
++    registerOwnedWindow(202, false);
++    require(ownedWindowSnapshot().empty(), "Destroyed windows must leave the registry");
++    trayAvailable.store(false);
++    QCloseEvent unavailable;
++    require(!closeToTray(window, unavailable, trayEnabled.load() && trayAvailable.load()),
++            "Unavailable tray must not intercept close");
++    require(window.isVisible() && unavailable.isAccepted(),
++            "Registration failure must preserve normal close handling");
++    trayAvailable.store(true);
++    QCloseEvent disabled;
++    require(!snow_shot::platform::ohos::closeToTray(window, disabled, false),
++            "Disabled tray must not intercept close");
++    require(disabled.isAccepted() && window.isVisible(),
++            "Disabled tray must leave normal close processing unchanged");
++    for (int cycle = 0; cycle < 3; ++cycle) {
++        QCloseEvent close;
++        require(snow_shot::platform::ohos::closeToTray(window, close, true),
++                "Enabled tray must intercept close");
++        require(!close.isAccepted() && !window.isVisible(),
++                "Close-to-tray must ignore destruction and hide the window");
++        window.show();
++        require(window.isVisible(), "A hidden window must be restorable");
++    }
++    std::puts("SNOW_OHOS_TRAY_CLOSE_TESTS_OK");
++}
+--- a/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
++++ b/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
+@@ -27,6 +27,7 @@
+ #include <QAbstractButton>
+ #include <QEvent>
+ #include <QElapsedTimer>
++#include <QEventLoop>
+ #include <QPointer>
+ #include <QScopeGuard>
+ #include <QTemporaryDir>
+@@ -33,4 +34,5 @@
+ #include <QThread>
++#include <QTimer>
+ #include <QWindow>
+ 
+ #include <cstdlib>
+@@ -756,6 +758,74 @@
+     require(palette->activeTool() == ScreenshotToolPalette::Tool::SpeechBubble,
+             "screenshot tool synchronization recognizes Speech Bubble");
+ }
++void detachedScrollingToolbarSurvivesHiddenOwner() {
++    QWidget owner;
++    owner.show();
++    RecordingToolbarCommands commands;
++    ScreenshotToolbarWindow toolbar(commands);
++    toolbar.setOwnerWindow(&owner);
++    toolbar.show();
++    QCoreApplication::processEvents();
++
++    toolbar.setOwnerWindow(nullptr);
++    owner.hide();
++    toolbar.show();
++    toolbar.raise();
++    QCoreApplication::processEvents();
++    require(toolbar.parentWidget() == nullptr && toolbar.isWindow() && toolbar.isVisible(),
++            "the detached scrolling toolbar must survive its overlay owner hiding");
++
++    toolbar.setOwnerWindow(&owner);
++    owner.show();
++    toolbar.show();
++    QCoreApplication::processEvents();
++    require(toolbar.parentWidget() == &owner && toolbar.isVisible(),
++            "the toolbar must reattach when scrolling presentation restores");
++}
++void deferredScrollingToolbarRaisesAboveSettings() {
++    QWidget settings;
++    RecordingToolbarCommands commands;
++    ScreenshotToolbarWindow toolbar(commands);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "OHOS must create the toolbar as an independent app window from the start");
++#endif
++    toolbar.presentForScrollingCapture(&settings);
++    require(toolbar.parentWidget() == &settings,
++            "the scrolling toolbar must use the visible preview as its OHOS owner");
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "OHOS scrolling must preserve the independent app window surface");
++#endif
++
++    settings.show();
++    settings.raise();
++    settings.activateWindow();
++    QCoreApplication::processEvents();
++    require(settings.isActiveWindow(),
++            "the settings window must preempt the initial toolbar presentation");
++
++    QEventLoop loop;
++    QTimer::singleShot(250, &loop, &QEventLoop::quit);
++    loop.exec();
++    require(toolbar.isVisible() && toolbar.windowHandle()->isExposed(),
++            "the deferred scrolling presentation must keep the toolbar exposed above settings");
++
++    toolbar.setOwnerWindow(&settings);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    require((toolbar.windowFlags() & Qt::WindowType_Mask) == Qt::Window,
++            "ordinary presentation must preserve the OHOS independent window surface");
++#endif
++
++    toolbar.presentForScrollingCapture(&settings);
++    toolbar.setScrollingScreenshotMode(false);
++    toolbar.hide();
++    QEventLoop stoppedLoop;
++    QTimer::singleShot(250, &stoppedLoop, &QEventLoop::quit);
++    stoppedLoop.exec();
++    require(!toolbar.isVisible(),
++            "leaving scrolling must cancel the deferred toolbar presentation");
++}
+ #ifdef Q_OS_WIN
+ void scrollingCompositionPreservesVisibleToolbar() {
+     // Match main.cpp: native toolbars must not materialize every sibling widget.
+@@ -887,6 +957,12 @@
+         applicationStorage.shutdown();
+         return 0;
+     }
++    if (application.arguments().contains(QStringLiteral("--detached-scrolling-only"))) {
++        detachedScrollingToolbarSurvivesHiddenOwner();
++        deferredScrollingToolbarRaisesAboveSettings();
++        applicationStorage.shutdown();
++        return 0;
++    }
+     eraserSubtoolsReachToolbarCommands();
+     repeatedToolsReachMoveCommand();
+     editSelectionToolbarFollowsSetting();
+--- a/snow_shot/tests/scrolling_hover_geometry_tests.cpp
++++ b/snow_shot/tests/scrolling_hover_geometry_tests.cpp
+@@ -148,6 +148,24 @@
+             "fractional display extent at the scrollbar maximum must reach the final source pixel");
+ }
+ 
++void topLevelThumbnailSurvivesHiddenOverlay() {
++    QWidget overlay;
++    overlay.show();
++    auto* thumbnail = new ScreenshotScrollingThumbnailWidget();
++    int shownNotifications = 0;
++    QObject::connect(thumbnail, &ScreenshotScrollingThumbnailWidget::previewShown, thumbnail,
++                     [&shownNotifications] { ++shownNotifications; });
++    thumbnail->show();
++    QApplication::processEvents();
++    require(shownNotifications == 1,
++            "the preview must notify scrolling controls after its native window is shown");
++    overlay.hide();
++    QApplication::processEvents();
++    require(thumbnail->parentWidget() == nullptr && thumbnail->isWindow() && thumbnail->isVisible(),
++            "the scrolling preview must stay visible after the overlay hides");
++    delete thumbnail;
++}
++
+ void lifecycleAndTrimPriority() {
+     QWidget parent;
+     ScreenshotScrollingThumbnailWidget thumbnail(parent);
+@@ -536,6 +554,7 @@
+         terminalTrimHandleReachesRasterEdge(mode);
+         cropPreviewTracksBothHandlesAndThumbnailScrolling(mode);
+     }
++    topLevelThumbnailSurvivesHiddenOverlay();
+     lifecycleAndTrimPriority();
+     cropPreviewUsesClampedTrimAndFullCaptureSize();
+     blueHoverFillKeepsTrimHandlesVisible();

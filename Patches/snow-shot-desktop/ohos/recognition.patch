@@ -1,0 +1,721 @@
+OHOS: Adapt OCR, QR recognition, and text previews to OHOS.
+
+--- a/snow_shot/include/snow_shot/presentation/screenshotocrrecognitionservice.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotocrrecognitionservice.h
+@@ -155,6 +155,7 @@
+         // Packaged descriptor/offline payload and writable online component cache.
+         QString offlineRoot;
+         QString cacheRoot;
++        QString bundledRuntimeRoot;
+         // Resolved proxy URL for component downloads. Empty means direct access.
+         QString proxyUrl;
+         ScreenshotOcrModelType modelType = ScreenshotOcrModelType::Small;
+--- a/snow_shot/src/presentation/ocr/screenshotocrassets.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrassets.cpp
+@@ -12,6 +12,7 @@
+ #include <QEventLoop>
+ #include <QEvent>
+ #include <QFile>
++#include <QDebug>
+ #include <QFileInfo>
+ #include <QJsonArray>
+ #include <QJsonDocument>
+@@ -49,6 +50,8 @@
+ constexpr auto kPlatform = "macos-arm64";
+ #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+ constexpr auto kPlatform = "macos-x64";
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(Q_PROCESSOR_ARM_64)
++constexpr auto kPlatform = "openharmony-arm64";
+ #elif defined(Q_OS_WIN) && defined(Q_PROCESSOR_ARM_64)
+ constexpr auto kPlatform = "windows-arm64";
+ #else
+@@ -55,5 +58,10 @@
+ constexpr auto kPlatform = "windows-x64";
+ #endif
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++constexpr bool kBundledRuntime = true;
++#else
++constexpr bool kBundledRuntime = false;
++#endif
+ constexpr auto kInterruptedError = "OCR asset preparation was interrupted";
+ constexpr int kShutdownJoinTimeoutMs = 10'000;
+ 
+@@ -248,9 +256,12 @@
+     result.paragraphModel = rootObject.value(QStringLiteral("paragraph_model")).toObject();
+     result.runtimeVersion = runtime.value(QStringLiteral("version")).toString();
+     result.platform = runtime.value(QStringLiteral("platform")).toString();
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+     result.bundled = true;
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    result.executable = QStringLiteral("libsnow_ocr_inprocess.so");
++#else
+     result.executable = result.bundled
+                             ? QStringLiteral("snow-ocr-process")
+                             : QStringLiteral("snow-ocr-process-%1-%2.exe")
+@@ -257,4 +268,5 @@
+                                   .arg(result.runtimeVersion, QString::fromLatin1(kPlatform));
++#endif
+     const bool currentRuntime =
+         result.runtimeVersion == QLatin1StringView(protocol::kRuntimeVersion);
+     // The previous Windows workers speak protocol 8. Only 1.5.4 lacks language-specific models.
+@@ -261,10 +273,11 @@
+     const bool legacyRuntime =
+         !result.bundled &&
+         (result.runtimeVersion == QLatin1StringView(protocol::kWindowsV6OnlyRuntimeVersion) ||
+-         std::ranges::any_of(protocol::kWindowsLegacyFullModelRuntimeVersions,
+-                             [&result](const char* version) {
+-                                 return result.runtimeVersion == QLatin1StringView(version);
+-                             }));
++         std::any_of(std::begin(protocol::kWindowsLegacyFullModelRuntimeVersions),
++                     std::end(protocol::kWindowsLegacyFullModelRuntimeVersions),
++                     [&result](const char* version) {
++                         return result.runtimeVersion == QLatin1StringView(version);
++                     }));
+     if (rootObject.value(QStringLiteral("schema")).toInt() != (result.bundled ? 3 : 2) ||
+         (!currentRuntime && !legacyRuntime) || result.platform != QString::fromLatin1(kPlatform) ||
+         rootObject.value(QStringLiteral("default_model")).toString() != QStringLiteral("small")) {
+@@ -426,10 +439,16 @@
+ bool validateBundledRuntime(const QString& directory, const Descriptor& descriptor,
+                             QString* error) {
+     if (!validateComponent(directory, descriptor.runtimeFiles, descriptor.runtimeVersion, false,
+-                           error) ||
+-        !QFileInfo(QDir(directory).filePath(descriptor.executable)).isExecutable()) {
++                           error)) {
+         return false;
+     }
++#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
++    if (!QFileInfo(QDir(directory).filePath(descriptor.executable)).isExecutable()) {
++        if (error != nullptr)
++            *error = QStringLiteral("bundled OCR worker is not executable");
++        return false;
++    }
++#endif
+ #ifdef Q_OS_MACOS
+     // Bundled runtimes use thin, little-endian Mach-O files matching the app.
+     // Check both binaries before launching, rather than relying on Rosetta or dyld.
+@@ -938,7 +957,8 @@
+             return false;
+         auto descriptor = loadDescriptor(options.offlineRoot, error);
+         const bool requireBundledRuntime =
+-            options.requireBundledRuntime || snow_shot::app::distribution::isStoreManaged();
++            kBundledRuntime || options.requireBundledRuntime ||
++            snow_shot::app::distribution::isStoreManaged();
+         if (!descriptor.has_value()) {
+             if (requireBundledRuntime)
+                 *error = QStringLiteral("store_runtime_invalid");
+@@ -945,6 +965,9 @@
+ #ifdef Q_OS_MACOS
+             *error = QStringLiteral("bundled_runtime_invalid");
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++            *error = QStringLiteral("bundled_runtime_invalid");
++#endif
+             return false;
+         }
+         const ModelDescriptor* model = modelDescriptor(*descriptor, options.modelType);
+@@ -1001,7 +1024,7 @@
+         }
+         const bool offlineModel =
+             validateComponent(modelDirectory(options.offlineRoot, *model), model->files, model->id,
+-                              true, &validationError);
++                              !descriptor->bundled, &validationError);
+         if (offlineRuntime && offlineModel) {
+             *assets = resolved(offlineRuntimeRoot, options.offlineRoot, *descriptor, *model, true);
+             return true;
+--- a/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
+@@ -81,7 +81,7 @@
+ }
+ 
+ bool hasFiniteQuad(const QPolygonF& quad) {
+-    return quad.size() == 4 && std::ranges::all_of(quad, [](const QPointF& point) {
++    return quad.size() == 4 && std::all_of(quad.cbegin(), quad.cend(), [](const QPointF& point) {
+                return std::isfinite(point.x()) && std::isfinite(point.y());
+            });
+ }
+@@ -100,10 +100,16 @@
+             return 0;
+         // Sort around the strongest sample so angles on either side of 180° stay adjacent.
+         const qreal reference =
+-            std::ranges::max_element(samples, {}, &ParagraphBaseline::extent)->angle;
+-        std::ranges::sort(samples, {}, [reference](const ParagraphBaseline& sample) {
+-            return std::remainder(sample.angle - reference, 2 * std::numbers::pi_v<qreal>);
+-        });
++            std::max_element(samples.cbegin(), samples.cend(),
++                             [](const ParagraphBaseline& lhs, const ParagraphBaseline& rhs) {
++                                 return lhs.extent < rhs.extent;
++                             })
++                ->angle;
++        std::sort(samples.begin(), samples.end(),
++                  [reference](const ParagraphBaseline& lhs, const ParagraphBaseline& rhs) {
++                      return std::remainder(lhs.angle - reference, 2 * std::numbers::pi_v<qreal>) <
++                             std::remainder(rhs.angle - reference, 2 * std::numbers::pi_v<qreal>);
++                  });
+         qreal remaining = totalExtent / 2;
+         for (const auto& sample : samples) {
+             remaining -= sample.extent;
+--- a/snow_shot/src/presentation/ocr/screenshotocrlinegeometry.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrlinegeometry.cpp
+@@ -74,7 +74,8 @@
+ 
+ void alignSmallTilts(QVector<ScreenshotOcrLine>& lines, const QVector<DetectedLine>& peers,
+                      const QSize& imageSize) {
+-    if (std::ranges::none_of(peers, &DetectedLine::canAlign))
++    if (std::none_of(peers.cbegin(), peers.cend(),
++                     [](const DetectedLine& line) { return line.canAlign(); }))
+         return;
+     QVector<qreal> thicknesses;
+     thicknesses.reserve(peers.size());
+--- a/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp
+@@ -11,6 +11,9 @@
+ 
+ #include <QCoreApplication>
+ #include <QDebug>
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_ocr_inprocess.h"
++#endif
+ #include <QDir>
+ #include <QElapsedTimer>
+ #include <QFileInfo>
+@@ -17,3 +20,4 @@
++#include <QJsonArray>
+ #include <QJsonObject>
+ #include <QMetaObject>
+ #include <QProcess>
+@@ -37,6 +41,106 @@
+ namespace {
+ using namespace snow_shot::ocr::protocol;
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++QByteArray recognizeInProcess(SnowOcrHandle* handle, const QImage& source) {
++    QByteArray payload;
++    if (handle == nullptr || source.isNull() ||
++        !screenshotOcrImageWithinPixelLimit(source.size())) {
++        snow_shot::ocr::protocol::appendU8(payload, 0);
++        snow_shot::ocr::protocol::appendString(
++            payload, QStringLiteral("invalid in-process OCR image or engine"));
++        return payload;
++    }
++
++    const QImage bgr = source.convertToFormat(QImage::Format_BGR888);
++    if (bgr.isNull()) {
++        snow_shot::ocr::protocol::appendU8(payload, 0);
++        snow_shot::ocr::protocol::appendString(payload,
++                                               QStringLiteral("cannot convert OCR image to BGR24"));
++        return payload;
++    }
++    const qsizetype rowBytes = static_cast<qsizetype>(bgr.width()) * 3;
++    const qsizetype totalBytes = rowBytes * bgr.height();
++    QByteArray packed;
++    packed.resize(totalBytes);
++    for (int row = 0; row < bgr.height(); ++row) {
++        std::memcpy(packed.data() + static_cast<qsizetype>(row) * rowBytes, bgr.constScanLine(row),
++                    static_cast<size_t>(rowBytes));
++    }
++
++    char* resultRaw = nullptr;
++    char* errorRaw = nullptr;
++    const int code =
++        snow_ocr_recognize(handle, reinterpret_cast<const uint8_t*>(packed.constData()),
++                           static_cast<size_t>(packed.size()), static_cast<uint32_t>(bgr.width()),
++                           static_cast<uint32_t>(bgr.height()), &resultRaw, &errorRaw);
++    const auto freeString = [](char* value) { snow_ocr_string_free(value); };
++    const std::unique_ptr<char, decltype(freeString)> resultText(resultRaw, freeString);
++    const std::unique_ptr<char, decltype(freeString)> errorText(errorRaw, freeString);
++    if (code != 0 || resultText == nullptr) {
++        snow_shot::ocr::protocol::appendU8(payload, 0);
++        snow_shot::ocr::protocol::appendString(
++            payload, errorText != nullptr ? QString::fromUtf8(errorText.get())
++                                          : QStringLiteral("in-process OCR failed"));
++        return payload;
++    }
++
++    QJsonParseError parseError;
++    const QJsonDocument document =
++        QJsonDocument::fromJson(QByteArray(resultText.get()), &parseError);
++    if (parseError.error != QJsonParseError::NoError || !document.isArray() ||
++        document.array().size() > 100000) {
++        snow_shot::ocr::protocol::appendU8(payload, 0);
++        snow_shot::ocr::protocol::appendString(payload,
++                                               QStringLiteral("invalid in-process OCR response"));
++        return payload;
++    }
++
++    const QJsonArray lines = document.array();
++    QByteArray encodedLines;
++    for (const QJsonValue& value : lines) {
++        const QJsonObject line = value.toObject();
++        const QJsonArray points = line.value(QStringLiteral("points")).toArray();
++        const QString text = line.value(QStringLiteral("text")).toString();
++        const double score = line.value(QStringLiteral("score")).toDouble(-1.0);
++        if (text.isEmpty() || points.size() != 4 || !std::isfinite(score)) {
++            payload.clear();
++            snow_shot::ocr::protocol::appendU8(payload, 0);
++            snow_shot::ocr::protocol::appendString(payload,
++                                                   QStringLiteral("invalid OCR line geometry"));
++            return payload;
++        }
++        snow_shot::ocr::protocol::appendString(encodedLines, text);
++        appendF32(encodedLines, static_cast<float>(score));
++        for (const QJsonValue& pointValue : points) {
++            const QJsonArray point = pointValue.toArray();
++            if (point.size() != 2 || !point.at(0).isDouble() || !point.at(1).isDouble()) {
++                payload.clear();
++                snow_shot::ocr::protocol::appendU8(payload, 0);
++                snow_shot::ocr::protocol::appendString(payload,
++                                                       QStringLiteral("invalid OCR point"));
++                return payload;
++            }
++            const double x = point.at(0).toDouble();
++            const double y = point.at(1).toDouble();
++            if (!std::isfinite(x) || !std::isfinite(y)) {
++                payload.clear();
++                snow_shot::ocr::protocol::appendU8(payload, 0);
++                snow_shot::ocr::protocol::appendString(payload,
++                                                       QStringLiteral("non-finite OCR point"));
++                return payload;
++            }
++            appendF32(encodedLines, static_cast<float>(x));
++            appendF32(encodedLines, static_cast<float>(y));
++        }
++    }
++    snow_shot::ocr::protocol::appendU8(payload, 1);
++    snow_shot::ocr::protocol::appendString(payload, QStringLiteral("cpu"));
++    snow_shot::ocr::protocol::appendU32(payload, static_cast<quint32>(lines.size()));
++    payload.append(encodedLines);
++    return payload;
++}
++#endif
+ QImage renderFilteredImage(QImage source, const QRectF& canvasRect,
+                            const std::shared_ptr<ScreenshotOcrPresentation>& presentation,
+                            const QColor& backgroundColor, SnowCanvasRegionFilterScratch* scratch,
+@@ -99,6 +203,7 @@
+                                             : options.offlineRoot;
+             m_modelAssetOptions = {offlineRoot, options.cacheRoot, options.proxyUrl,
+                                    options.modelType};
++            m_modelAssetOptions.bundledRuntimeRoot = options.bundledRuntimeRoot;
+             m_assetManager = std::make_unique<ScreenshotOcrAssets>(m_modelAssetOptions, owner);
+             connect(m_assetManager.get(), &ScreenshotOcrAssets::statusChanged, owner,
+                     [this](const ScreenshotOcrAssetStatus& status) {
+@@ -346,6 +451,10 @@
+             m_staged.reset();
+         }
+         if (job->processSubmitted) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++            // In-process inference cannot be interrupted safely; its completion
++            // observes the cancellation flag and releases the active slot.
++#else
+             sendFrame(makeFrame(kCancel, token));
+             if (!m_configuration.residentProcess && !job->residentSubmission && m_pending.empty()) {
+                 m_processState = ProcessState::Stopping;
+@@ -354,6 +463,7 @@
+                 job->running = job->processSubmitted = false;
+                 stopTransport(ScreenshotOcrTransport::StopReason::Cancelled);
+             }
++#endif
+         }
+         QObject::disconnect(job->receiverDestroyed);
+         if (!job->request.renderOnly) {
+@@ -436,8 +546,10 @@
+             (!configuration.modelHotStart || !configuration.residentProcess))
+             m_invalidateWarmSession = true;
+         m_configuration = configuration;
++#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
+         if (accelerationChanged && processReady())
+             configureAcceleration();
++#endif
+         if (!configuration.hardwareAcceleration)
+             m_accelerationReadyPending = false;
+         m_modelType = configuration.modelType;
+@@ -592,6 +704,9 @@
+     }
+ 
+     bool ensureProcess() {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        return ensureInProcessEngine();
++#else
+         if ((!assetsReady() && !m_paragraphAssets.valid()) || m_stopping)
+             return false;
+         if (m_transport != nullptr)
+@@ -665,6 +780,7 @@
+                 processFailed("ready_timeout");
+         });
+         return true;
++#endif
+     }
+ 
+     void sendFrame(const QByteArray& frame) {
+@@ -727,6 +843,165 @@
+     bool processStopping() const {
+         return m_processState == ProcessState::Stopping;
+     }
++
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    bool ensureInProcessEngine() {
++        if (!assetsReady() || m_stopping)
++            return false;
++        if (m_ocrInprocessHandle != nullptr)
++            return true;
++        if (m_ocrInprocessStarting)
++            return true;
++        if (m_pending.empty() && !residentEffective())
++            return true;
++
++        m_ocrInprocessStarting = true;
++        m_processState = ProcessState::Starting;
++        m_sessionState = SessionState::Preparing;
++        const quint64 generation = ++m_processGeneration;
++        const QByteArray detector = m_assets.detectorModelPath.toUtf8();
++        const QByteArray recognizer = m_assets.recognizerModelPath.toUtf8();
++        const QByteArray dictionary = m_assets.dictionaryPath.toUtf8();
++        const quint64 configurationGeneration = m_configurationGeneration;
++        const uint8_t processing = m_configuration.textDetectionProcessing ==
++                                           ScreenshotOcrTextDetectionProcessing::SpeedFirst
++                                       ? 1
++                                       : 0;
++        const auto threadBudget =
++            static_cast<uint32_t>(std::clamp(QThread::idealThreadCount(), 1, 8));
++        const QPointer<ScreenshotOcrRecognitionService> service(m_owner);
++        const auto alive = m_alive;
++        m_localPool->start(QRunnable::create([service, alive, generation, configurationGeneration,
++                                              detector, recognizer, dictionary, processing,
++                                              threadBudget]() {
++            // OCR no longer uses a resize policy. ABI v1 still requires the legacy argument.
++            constexpr uint8_t legacyResizePolicy = 0;
++            char* errorRaw = nullptr;
++            SnowOcrHandle* raw = snow_ocr_create(detector.constData(), recognizer.constData(),
++                                                 dictionary.constData(), threadBudget,
++                                                 legacyResizePolicy, processing, &errorRaw);
++            const auto freeString = [](char* value) { snow_ocr_string_free(value); };
++            const std::unique_ptr<char, decltype(freeString)> errorText(errorRaw, freeString);
++            const QString error =
++                errorText != nullptr ? QString::fromUtf8(errorText.get()) : QString();
++            const std::shared_ptr<SnowOcrHandle> handle(
++                raw, [](SnowOcrHandle* value) { snow_ocr_destroy(value); });
++            QMetaObject::invokeMethod(
++                service,
++                [service, alive, generation, configurationGeneration, handle, error]() {
++                    if (!alive->load(std::memory_order_acquire) || service == nullptr ||
++                        service->m_impl == nullptr ||
++                        generation != service->m_impl->m_processGeneration)
++                        return;
++                    auto* impl = service->m_impl.get();
++                    impl->m_ocrInprocessStarting = false;
++                    if (configurationGeneration != impl->m_configurationGeneration) {
++                        impl->m_processState = ProcessState::Absent;
++                        impl->m_sessionState = SessionState::Empty;
++                        impl->scheduleReconcile();
++                        return;
++                    }
++                    if (handle == nullptr) {
++                        qWarning().noquote() << "SNOW_OCR_INPROCESS_CREATE_FAILED" << error;
++                        impl->m_processState = ProcessState::Absent;
++                        impl->m_sessionState = SessionState::Failed;
++                        snow_shot::diagnostics::logEvent(
++                            QStringLiteral("snow_shot.ocr"),
++                            QStringLiteral("ocr.inprocess_engine_failed"),
++                            {{QStringLiteral("stage"), QStringLiteral("initialization")},
++                             {QStringLiteral("outcome"), QStringLiteral("failed")}},
++                            QtWarningMsg);
++                        const auto failed = impl->m_pending;
++                        for (const auto& job : failed) {
++                            job->result.emplace();
++                            job->result->error =
++                                error.isEmpty()
++                                    ? QStringLiteral("in-process OCR initialization failed")
++                                    : error;
++                            impl->m_pending.erase(
++                                std::remove(impl->m_pending.begin(), impl->m_pending.end(), job),
++                                impl->m_pending.end());
++                            impl->deliver(job, std::move(*job->result));
++                            job->result.reset();
++                        }
++                        if (impl->residentEffective())
++                            impl->scheduleRetry(1);
++                        return;
++                    }
++                    impl->m_ocrInprocessHandle = handle;
++                    impl->m_processState = ProcessState::Ready;
++                    impl->m_sessionState = SessionState::Ready;
++                    impl->m_sessionGeneration = impl->m_configurationGeneration;
++                    impl->m_sessionUsed = false;
++                    impl->m_sessionWarm = impl->m_pending.empty();
++                    impl->m_sessionIdleGeneration = impl->m_idleGeneration;
++                    snow_shot::diagnostics::logEvent(
++                        QStringLiteral("snow_shot.ocr"),
++                        QStringLiteral("ocr.inprocess_engine_ready"),
++                        {{QStringLiteral("backend"), QStringLiteral("cpu")},
++                         {QStringLiteral("outcome"), QStringLiteral("ready")}});
++                    impl->scheduleReconcile();
++                },
++                Qt::QueuedConnection);
++        }));
++        return true;
++    }
++
++    void reconcileInProcess() {
++        if (m_sessionState != SessionState::Ready || m_runningCount != 0)
++            return;
++        if (m_sessionGeneration != m_configurationGeneration) {
++            m_ocrInprocessHandle.reset();
++            m_processState = ProcessState::Absent;
++            m_sessionState = SessionState::Empty;
++            ensureInProcessEngine();
++            return;
++        }
++        if (m_pending.empty()) {
++            if (!residentEffective()) {
++                m_ocrInprocessHandle.reset();
++                m_processState = ProcessState::Absent;
++                m_sessionState = SessionState::Empty;
++            }
++            return;
++        }
++
++        const auto job = m_pending.front();
++        m_pending.erase(m_pending.begin());
++        if (job->cancelled.load(std::memory_order_acquire)) {
++            scheduleReconcile();
++            return;
++        }
++        m_active = job;
++        job->running = true;
++        job->processSubmitted = true;
++        job->residentSubmission = residentEffective();
++        job->submittedAt = job->elapsed.elapsed();
++        job->childPid = 0;
++        m_runningCount = 1;
++        m_sessionUsed = true;
++        m_sessionWarm = false;
++        const auto engine = m_ocrInprocessHandle;
++        const QImage image = job->request.image;
++        const auto token = job->token;
++        const QPointer<ScreenshotOcrRecognitionService> service(m_owner);
++        const auto alive = m_alive;
++        m_localPool->start(QRunnable::create([service, alive, engine, image, token]() {
++            snow_shot::platform::applyApplicationQoSToCurrentThread();
++            const QByteArray payload = recognizeInProcess(engine.get(), image);
++            QMetaObject::invokeMethod(
++                service,
++                [service, alive, token, payload]() {
++                    if (!alive->load(std::memory_order_acquire) || service == nullptr ||
++                        service->m_impl == nullptr)
++                        return;
++                    service->m_impl->handleComplete(token, payload);
++                },
++                Qt::QueuedConnection);
++        }));
++    }
++#endif
++
+     bool residentEffective() const {
+         return m_configuration.residentProcess && !m_residentSuspended;
+     }
+@@ -842,6 +1117,11 @@
+                 m_processState = ProcessState::Stopping;
+                 stopTransport(ScreenshotOcrTransport::StopReason::Shutdown);
+             }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++            m_ocrInprocessHandle.reset();
++            m_processState = ProcessState::Absent;
++            m_sessionState = SessionState::Empty;
++#endif
+             return;
+         }
+         const bool undelivered =
+@@ -872,6 +1152,10 @@
+         }
+         if (!ensureProcess() || !processReady())
+             return;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        reconcileInProcess();
++        return;
++#endif
+ 
+         // Only one transfer may own the mapping, and only one copied image waits ahead.
+         std::shared_ptr<Job> nextImage;
+@@ -1409,6 +1693,7 @@
+     }
+ 
+     void processFailed(const char* stage, const QString& error = {}, QJsonObject fields = {}) {
++        qWarning() << "SNOW_OCR_PROCESS_FAILED" << stage << error << m_assets.processPath;
+         if (m_transport == nullptr || m_stopping || processStopping())
+             return;
+         fields.insert(QStringLiteral("stage"), QString::fromLatin1(stage));
+@@ -1582,6 +1867,10 @@
+     QThread* m_transportThread = nullptr;
+     std::vector<QPointer<QThread>> m_transportThreads;
+     ScreenshotOcrTransport* m_transport = nullptr;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    std::shared_ptr<SnowOcrHandle> m_ocrInprocessHandle;
++    bool m_ocrInprocessStarting = false;
++#endif
+     qsizetype m_slotBytes = 0;
+     int m_runningCount = 0, m_localRenderingCount = 0, m_processContinuations = 0;
+     QByteArray m_readBuffer;
+--- a/snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp
+@@ -86,7 +86,8 @@
+ }
+ 
+ bool glyphsUseCffOutlines(const QTextLayout& layout) {
+-    return std::ranges::any_of(layout.glyphRuns(), [](const QGlyphRun& run) {
++    const QList<QGlyphRun> glyphRuns = layout.glyphRuns();
++    return std::any_of(glyphRuns.cbegin(), glyphRuns.cend(), [](const QGlyphRun& run) {
+         const QRawFont font = run.rawFont();
+         return !font.fontTable("CFF ").isEmpty() || !font.fontTable("CFF2").isEmpty();
+     });
+@@ -239,7 +240,7 @@
+ }
+ 
+ bool hasVisibleCharacters(QStringView text) {
+-    return std::ranges::any_of(text, [](QChar character) {
++    return std::any_of(text.cbegin(), text.cend(), [](QChar character) {
+         return !character.isSpace() && character.category() != QChar::Other_Format;
+     });
+ }
+@@ -288,7 +289,8 @@
+ qreal medianByExtent(QVector<WeightedMetric>& samples) {
+     if (samples.isEmpty())
+         return 0;
+-    std::ranges::sort(samples, {}, &WeightedMetric::value);
++    std::sort(samples.begin(), samples.end(),
++              [](const WeightedMetric& a, const WeightedMetric& b) { return a.value < b.value; });
+     qreal total = 0;
+     for (const auto& sample : samples)
+         total += sample.extent;
+@@ -1305,7 +1307,11 @@
+                 const auto rect = verticalCell(static_cast<std::size_t>(column.start));
+                 return std::abs(rect.center().x() - itemPosition.x());
+             };
+-            const auto closest = std::ranges::min_element(m_verticalColumns, {}, distance);
++            const auto closest =
++                std::min_element(m_verticalColumns.cbegin(), m_verticalColumns.cend(),
++                                 [&distance](const VerticalColumn& lhs, const VerticalColumn& rhs) {
++                                     return distance(lhs) < distance(rhs);
++                                 });
+             const auto row =
+                 static_cast<int>(std::clamp(std::round(itemPosition.y() / m_verticalCellAdvance),
+                                             0.0, static_cast<qreal>(closest->length)));
+@@ -1325,8 +1331,12 @@
+             const qreal y = itemPosition.y();
+             return std::abs(std::clamp(y, row.top(), row.bottom()) - y);
+         };
+-        const auto row = std::ranges::min_element(m_reflowRows, {}, distance);
+-        const auto line = m_layout->lineAt(static_cast<int>(row - m_reflowRows.begin()));
++        const auto row =
++            std::min_element(m_reflowRows.cbegin(), m_reflowRows.cend(),
++                             [&distance](const QRectF& lhs, const QRectF& rhs) {
++                                 return distance(lhs) < distance(rhs);
++                             });
++        const auto line = m_layout->lineAt(static_cast<int>(row - m_reflowRows.cbegin()));
+         return qBound(0, line.xToCursor(itemPosition.x(), QTextLine::CursorBetweenCharacters),
+                       static_cast<int>(m_text.size()));
+     }
+@@ -1829,7 +1839,8 @@
+         return line.fontSizeCapRatio && line.sourceTextMetrics &&
+                line.sourceTextMetrics->measuredFont == font;
+     };
+-    if (translation.size() != sourceIndices.size() || std::ranges::all_of(translation, measured))
++    if (translation.size() != sourceIndices.size() ||
++        std::all_of(translation.cbegin(), translation.cend(), measured))
+         return;
+     QVector<qreal> fontSizes(source.size(), 0);
+     QVector<ScreenshotOcrSourceTextMetrics> metrics(source.size());
+--- a/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
+@@ -902,7 +902,8 @@
+     const QRectF normalized = canvasRect.normalized();
+     const bool hasSolidFill =
+         backgroundFill ||
+-        std::ranges::any_of(presentation.lines, &ScreenshotOcrLine::smartMergeTranslation);
++        std::any_of(presentation.lines.cbegin(), presentation.lines.cend(),
++                    [](const ScreenshotOcrLine& line) { return line.smartMergeTranslation; });
+     const bool valid =
+         hasSolidFill && !source.isNull() && normalized.isValid() && !normalized.isEmpty();
+     if (valid && presentation.solidBackgroundFill == backgroundFill &&
+--- a/snow_shot/src/presentation/ocr/screenshotoriginalimagepreviewwindow.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotoriginalimagepreviewwindow.cpp
+@@ -357,6 +357,13 @@
+     const qreal topEdge = std::clamp(qreal(result.y()) - gap, work.top(), work.bottom());
+     const qreal rightEdge =
+         std::clamp(qreal(result.x()) + result.width() + gap, work.left(), work.right());
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal bottomEdge =
++        std::clamp(qreal(result.y()) + result.height() + gap, work.top(), work.bottom());
++    const std::array<QSizeF, 4> available = {
++        QSizeF(leftEdge - work.left(), work.height()), QSizeF(work.width(), topEdge - work.top()),
++        QSizeF(work.right() - rightEdge, work.height()), QSizeF(work.width(), work.bottom() - bottomEdge)};
++#else
+     const std::array<QSizeF, 3> available = {QSizeF(leftEdge - work.left(), work.height()),
+                                              QSizeF(work.width(), topEdge - work.top()),
+                                              QSizeF(work.right() - rightEdge, work.height())};
+@@ -363,3 +370,4 @@
++#endif
+     std::size_t direction = 0;
+     qreal fittingScale = 0;
+     constexpr qreal minimumFittingScale = 0.5;
+@@ -374,7 +382,14 @@
+         if (preferLeft && index == 0 && fittingScale >= minimumFittingScale)
+             break;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal scale = fittingScale >= minimumFittingScale
++                            ? fittingScale
++                            : std::min({minimumFittingScale, work.width() / result.width(),
++                                        work.height() / result.height()});
++#else
+     const qreal scale = fittingScale >= minimumFittingScale ? fittingScale : 1.0;
++#endif
+     const QSize size = screenshot_pinned_resize_geometry::scaledSize(result.size(), scale);
+     const auto aligned = [](qreal preferred, qreal start, qreal end, int extent) {
+         return qRound(extent <= end - start ? std::clamp(preferred, start, end - extent)
+@@ -397,6 +412,13 @@
+         if (fittingScale >= minimumFittingScale)
+             position.setX(qRound(rightEdge));
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (direction == 3)
++        position = QPoint(aligned(result.x(), work.left(), work.right(), size.width()),
++                          qRound(bottomEdge));
++    position.setX(aligned(position.x(), work.left(), work.right(), size.width()));
++    position.setY(aligned(position.y(), work.top(), work.bottom(), size.height()));
++#endif
+     return {QRect(position, size), scale};
+ }
+ 
+--- a/snow_shot/src/presentation/ocr/screenshotqrrecognitionservice.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotqrrecognitionservice.cpp
+@@ -103,9 +103,17 @@
+         readModelFile(modelsDirectory, QStringLiteral("sr.caffemodel"), superResolutionCaffeModel);
+     if (modelsReadable) {
+         try {
++#ifdef Q_OS_HARMONY
+             created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
++                modelsDirectory.filePath(QStringLiteral("detect.prototxt")).toStdString(),
++                modelsDirectory.filePath(QStringLiteral("detect.caffemodel")).toStdString(),
++                modelsDirectory.filePath(QStringLiteral("sr.prototxt")).toStdString(),
++                modelsDirectory.filePath(QStringLiteral("sr.caffemodel")).toStdString());
++#else
++            created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
+                 std::move(detectorPrototxt), std::move(detectorCaffeModel),
+                 std::move(superResolutionPrototxt), std::move(superResolutionCaffeModel));
++#endif
+         } catch (const std::exception& exception) {
+             qWarning() << "Failed to load the WeChat QR models:" << exception.what();
+             created.loadError = recognitionModelsMissingMessage();
+--- a/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp
++++ b/snow_shot/src/presentation/ocr/screenshotrecognitionimage.cpp
+@@ -113,7 +113,8 @@
+     std::optional<ScreenshotRecognitionImageSnapshot> prepared;
+     if (!snapshot.displayedBackgroundOnly &&
+         (snapshot.filteredImage.isNull() || !snapshot.filteredCanvasRect.isValid()) &&
+-        std::ranges::any_of(snapshot.lines, &ScreenshotOcrLine::smartMergeTranslation)) {
++        std::any_of(snapshot.lines.cbegin(), snapshot.lines.cend(),
++                    [](const ScreenshotOcrLine& line) { return line.smartMergeTranslation; })) {
+         // Translation image copies can prepare their background before the live filter arrives.
+         prepared = snapshot;
+         ScreenshotOcrPresentation presentation;

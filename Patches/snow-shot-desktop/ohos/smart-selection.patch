@@ -1,0 +1,786 @@
+OHOS: Integrate OHOS smart selection and visual element detection.
+
+--- a/snow_shot/include/snow_shot/presentation/screenshotselectorcoordinator.h
++++ b/snow_shot/include/snow_shot/presentation/screenshotselectorcoordinator.h
+@@ -37,6 +37,9 @@
+     void resetHitTestState();
+     void releaseCache();
+     void destroyService();
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    void attachCapturedImages(const ScreenshotDisplaySession& displaySession);
++#endif
+ 
+     [[nodiscard]] bool
+     startRefreshWithDisplays(const QVector<std::uintptr_t>& excluded,
+--- a/snow_shot/src/presentation/core/screenshotintelligentselectionmodel.cpp
++++ b/snow_shot/src/presentation/core/screenshotintelligentselectionmodel.cpp
+@@ -203,8 +203,8 @@
+         boundedPath(canvasHitRects, selectableBounds, minimumSelectionSize);
+     if (refined.size() <= m_hitRects.size())
+         return false;
+-#ifdef Q_OS_MACOS
+-    // Newly exposed accessibility containers can occur between known frames.
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // A later pass can insert containers between already known frames.
+     // Keep every existing frame in order, including the explicitly selected one.
+     qsizetype matched = 0;
+     for (const QRectF& rect : refined) {
+--- a/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
++++ b/snow_shot/src/presentation/globalcanvas/globalcanvasplatform.cpp
+@@ -3,6 +3,8 @@
+ #include <QWidget>
+ #ifdef Q_OS_WIN
+ #include "../../platform/windows/pinnedwindownative.h"
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++#include <window_manager/oh_window.h>
+ #endif
+ 
+ namespace snow_shot::presentation {
+@@ -32,6 +34,13 @@
+         native.collectionBehavior = globalCanvasCollectionBehavior(native.collectionBehavior);
+         return native.ignoresMouseEvents == transparent;
+     }
++#elif (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
++    if (window != nullptr) {
++        if (const auto id = static_cast<int32_t>(window->winId()); id > 0) {
++            return OH_WindowManager_SetWindowTouchable(id, !transparent) == 0;
++        }
++    }
++    return false;
+ #else
+     Q_UNUSED(window);
+     Q_UNUSED(transparent);
+--- a/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorcoordinator.cpp
+@@ -4,6 +4,9 @@
+ #include "screenshotselectordisplaygeometry.h"
+ #include "screenshotselectorserviceclient.h"
+ #include "snow_shot/storage/applicationstorage.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/presentation/screenshotdisplaysession.h"
++#endif
+ 
+ #include <QMetaObject>
+ 
+@@ -117,6 +120,31 @@
+     m_serviceClient->destroyService();
+ }
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++void ScreenshotSelectorCoordinator::attachCapturedImages(
++    const ScreenshotDisplaySession& displaySession) {
++    bool attached = false;
++    displaySession.forEachActiveDisplay([&](qsizetype, const CapturedDisplayModel& captured) {
++        if (captured.image.isNull())
++            return;
++        for (auto& display : m_lastDisplays) {
++            if (display.image.isNull() && display.nativeDisplayId == captured.nativeDisplayId &&
++                display.physicalRect == captured.physicalRect) {
++                display.image = captured.image;
++                attached = true;
++                break;
++            }
++        }
++    });
++    if (attached) {
++        // The layout belongs to the desktop before the overlay was shown. Add pixels
++        // without re-enumerating or invalidating the current window hit.
++        m_serviceClient->setCapturedDisplays(m_lastDisplays);
++        scheduleRefinement();
++    }
++}
++#endif
++
+ bool ScreenshotSelectorCoordinator::dispatchRefresh(const QVector<std::uintptr_t>& excludedHwnds,
+                                                     const QVector<CapturedDisplayModel>* displays) {
+     if (m_configuredMode() == snow_shot::SmartSelectionMode::Disabled || m_refreshInFlight ||
+@@ -126,6 +154,13 @@
+     m_lastExcludedHwnds = excludedHwnds;
+     m_lastDisplays = displays != nullptr ? screenshotSelectorDisplayGeometry(*displays)
+                                          : QVector<CapturedDisplayModel>{};
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (displays != nullptr) {
++        for (qsizetype i = 0; i < m_lastDisplays.size() && i < displays->size(); ++i) {
++            m_lastDisplays[i].image = displays->at(i).image;
++        }
++    }
++#endif
+     const quint64 requestId = ++m_refreshRequestId;
+     m_refreshInFlight = true;
+     m_ready = false;
+@@ -253,7 +288,8 @@
+         return;
+     }
+     m_refinementSubmitted = true;
+-    static_cast<void>(m_serviceClient->startRefinement(m_initial));
++    if (!m_serviceClient->startRefinement(m_initial))
++        m_refinementSubmitted = false;
+ }
+ 
+ void ScreenshotSelectorCoordinator::handleResult(const ScreenshotSelectorResult& result) {
+@@ -275,7 +311,7 @@
+             return;
+         m_hitTestInFlight = false;
+         bool superseded = result.mode != m_pendingHitTestMode;
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         superseded = superseded || !m_hasTarget || result.generation != m_targetGeneration ||
+                      result.point != m_pendingHitTestPoint ||
+                      result.displayId != m_pendingDisplayId;
+--- /dev/null
++++ b/snow_shot/src/presentation/selector/screenshotselectorohos.h
+@@ -0,0 +1,106 @@
++#ifndef SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTOROHOS_H
++#define SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTOROHOS_H
++
++#include "snow_shot/presentation/screenshottypes.h"
++
++#include <QRect>
++#include <QVector>
++
++#include <algorithm>
++#include <optional>
++
++namespace snow_shot::presentation::ohos_selector_detail {
++
++inline QVector<qint64> displayIdsForLookup(const QVector<CapturedDisplayModel>& displays,
++                                           std::optional<qint64> defaultDisplayId) {
++    QVector<qint64> displayIds;
++    if (displays.isEmpty()) {
++        if (defaultDisplayId)
++            displayIds.push_back(*defaultDisplayId);
++        return displayIds;
++    }
++    displayIds.reserve(displays.size());
++    for (const CapturedDisplayModel& display : displays)
++        displayIds.push_back(static_cast<qint64>(display.nativeDisplayId));
++    return displayIds;
++}
++
++inline bool sameRect(const QRect& left, const QRect& right) {
++    return !left.isEmpty() && !right.isEmpty() && qAbs(left.x() - right.x()) <= 2 &&
++           qAbs(left.y() - right.y()) <= 2 && qAbs(left.width() - right.width()) <= 2 &&
++           qAbs(left.height() - right.height()) <= 2;
++}
++
++inline QVector<QRect> withoutOwnWindows(const QVector<QRect>& candidates,
++                                        const QVector<QRect>& own) {
++    QVector<bool> used(own.size(), false);
++    QVector<QRect> rects;
++    rects.reserve(candidates.size());
++    for (const QRect& candidate : candidates) {
++        qsizetype matched = -1;
++        for (qsizetype index = 0; index < own.size(); ++index) {
++            if (!used.at(index) && sameRect(own.at(index), candidate)) {
++                matched = index;
++                break;
++            }
++        }
++        if (matched >= 0) {
++            used[matched] = true;
++            continue;
++        }
++        rects.push_back(candidate);
++    }
++    return rects;
++}
++
++inline std::optional<QRect> windowAtPoint(const QPoint& point, const QVector<QRect>& candidates) {
++    for (const QRect& candidate : candidates) {
++        if (candidate.contains(point))
++            return candidate;
++    }
++    return std::nullopt;
++}
++
++inline std::optional<QRect> displayAtPoint(const QPoint& point,
++                                           const QVector<CapturedDisplayModel>& displays) {
++    for (const CapturedDisplayModel& display : displays) {
++        if (!display.physicalRect.isEmpty() && display.physicalRect.contains(point))
++            return display.physicalRect;
++    }
++    for (const CapturedDisplayModel& display : displays) {
++        if (!display.physicalRect.isEmpty())
++            return display.physicalRect;
++    }
++    return std::nullopt;
++}
++
++inline QVector<QRect> subElementsAtPoint(const QPoint& point, const QRect& windowRect,
++                                         const QVector<QRect>& regions) {
++    QVector<QRect> hits;
++    for (const QRect& region : regions) {
++        if (region.isEmpty() || !region.contains(point))
++            continue;
++        const QRect clipped = region.intersected(windowRect);
++        if (clipped.isEmpty() || !clipped.contains(point) || sameRect(clipped, windowRect))
++            continue;
++        hits.push_back(clipped);
++    }
++    std::stable_sort(hits.begin(), hits.end(), [](const QRect& a, const QRect& b) {
++        const qint64 areaA = static_cast<qint64>(a.width()) * a.height();
++        const qint64 areaB = static_cast<qint64>(b.width()) * b.height();
++        return areaA < areaB;
++    });
++    QVector<QRect> path;
++    path.reserve(hits.size() + 1);
++    for (const QRect& hit : hits) {
++        if (path.isEmpty() || !sameRect(path.last(), hit))
++            path.push_back(hit);
++    }
++    if (!windowRect.isEmpty())
++        path.push_back(windowRect);
++    return path;
++}
++
++} // namespace snow_shot::presentation::ohos_selector_detail
++
++#endif // SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTOROHOS_H
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
+@@ -58,7 +58,6 @@
+     return screenshotSelectorHitTestMode(snow_shot::SmartSelectionMode::WindowSubElement,
+                                          requestedMode);
+ }
+-
+ } // namespace
+ 
+ ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
+@@ -289,7 +288,470 @@
+         Qt::QueuedConnection);
+ }
+ 
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++
++#include "screenshotselectorohos.h"
++#include "../../platform/ohos/windowregistry_p.h"
++
++#include <QDebug>
++#include <QGuiApplication>
++#include <QPointer>
++#include <QScreen>
++#include <QThreadPool>
++#include <QWindow>
++
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++#include "snow_visual_region_detector.h"
++#include <opencv2/imgproc.hpp>
++#endif
++
++#include <window_manager/oh_display_manager.h>
++#include <window_manager/oh_window.h>
++
++#include <algorithm>
++#include <utility>
++
++namespace ohos_selector_detail = snow_shot::presentation::ohos_selector_detail;
++
++// OHOS PC has no UI-automation selector service for a normal HAP, but the
++// window manager publishes the visible window layout in stacking order without
++// requiring a system signature. Whole-window hits use that frozen layout;
++// sub-element hits optionally refine it using the captured pixels.
++namespace {
++std::optional<qint64> defaultDisplayId() {
++    uint64_t displayId = 0;
++    if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK)
++        return std::nullopt;
++    return static_cast<qint64>(displayId);
++}
++
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++QVector<QRect> detectOhosWindowContours(const QImage& windowImage, const QPoint& origin,
++                                       const QRect& windowRect) {
++    QVector<QRect> regions;
++    if (windowImage.isNull() || windowImage.width() < 16 || windowImage.height() < 16)
++        return regions;
++
++    // 1. OpenCV contour hierarchy for UI containers, cards, buttons, inputs, web blocks.
++    QImage rgb = windowImage.format() == QImage::Format_RGB888
++                     ? windowImage
++                     : windowImage.convertToFormat(QImage::Format_RGB888);
++    cv::Mat src(rgb.height(), rgb.width(), CV_8UC3, rgb.bits(),
++                static_cast<size_t>(rgb.bytesPerLine()));
++    cv::Mat gray;
++    cv::cvtColor(src, gray, cv::COLOR_RGB2GRAY);
++    const int scale = (gray.cols > 1280 || gray.rows > 960) ? 2 : 1;
++    cv::Mat work = gray;
++    if (scale > 1) {
++        cv::resize(gray, work, cv::Size(gray.cols / scale, gray.rows / scale), 0.0, 0.0,
++                   cv::INTER_AREA);
++    }
++    cv::Mat edges;
++    cv::Canny(work, edges, 10.0, 32.0);
++    cv::Mat closeKernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
++    cv::morphologyEx(edges, edges, cv::MORPH_CLOSE, closeKernel);
++    std::vector<std::vector<cv::Point>> contours;
++    cv::findContours(edges, contours, cv::RETR_TREE, cv::CHAIN_APPROX_SIMPLE);
++    const qint64 maxArea =
++        (static_cast<qint64>(windowRect.width()) * windowRect.height() * 92) / 100;
++    for (const auto& contour : contours) {
++        const cv::Rect box = cv::boundingRect(contour);
++        const int w = box.width * scale;
++        const int h = box.height * scale;
++        if (w < 16 || h < 16)
++            continue;
++        if (static_cast<qint64>(w) * h > maxArea)
++            continue;
++        regions.push_back(QRect(box.x * scale + origin.x(), box.y * scale + origin.y(), w, h));
++    }
++
++    // Coarse pass: group nearby text/buttons into logical web cards/toolbars/sections.
++    cv::Mat groupedEdges;
++    cv::Mat groupKernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(11, 5));
++    cv::dilate(edges, groupedEdges, groupKernel);
++    std::vector<std::vector<cv::Point>> groupedContours;
++    cv::findContours(groupedEdges, groupedContours, cv::RETR_TREE, cv::CHAIN_APPROX_SIMPLE);
++    for (const auto& contour : groupedContours) {
++        const cv::Rect box = cv::boundingRect(contour);
++        const int w = box.width * scale;
++        const int h = box.height * scale;
++        if (w < 24 || h < 20)
++            continue;
++        if (static_cast<qint64>(w) * h > maxArea)
++            continue;
++        regions.push_back(QRect(box.x * scale + origin.x(), box.y * scale + origin.y(), w, h));
++    }
++
++    return regions;
++}
++
++void appendOhosVisualRegions(const QImage& windowImage, const QPoint& origin,
++                             QVector<QRect>& regions) {
++    // Preserve the full-resolution detector for text, avatars and unbordered icons.
++    QImage bgr = windowImage.format() == QImage::Format_BGR888
++                     ? windowImage
++                     : windowImage.convertToFormat(QImage::Format_BGR888);
++    SnowDetectedRegions* raw = nullptr;
++    const int status = snow_detect_visual_regions(
++        bgr.constBits(), static_cast<size_t>(bgr.sizeInBytes()),
++        static_cast<uint32_t>(bgr.width()), static_cast<uint32_t>(bgr.height()),
++        static_cast<size_t>(bgr.bytesPerLine()), &raw);
++    const std::unique_ptr<SnowDetectedRegions, decltype(&snow_detected_regions_release)>
++        detected(raw, snow_detected_regions_release);
++    if (status == 0 && detected != nullptr) {
++        size_t count = 0;
++        const SnowDetectedRegion* data = snow_detected_regions_data(detected.get(), &count);
++        for (size_t i = 0; i < count; ++i) {
++            const QRect r(static_cast<int>(data[i].x) + origin.x(),
++                          static_cast<int>(data[i].y) + origin.y(),
++                          static_cast<int>(data[i].width),
++                          static_cast<int>(data[i].height));
++            if (!r.isEmpty())
++                regions.push_back(r);
++        }
++    }
++}
++#endif
++
++class WindowLayoutList final {
++  public:
++    explicit WindowLayoutList(qint64 displayId) {
++        m_result = OH_WindowManager_GetAllWindowLayoutInfoList(displayId, &m_items, &m_size);
++    }
++    ~WindowLayoutList() {
++        if (m_items != nullptr)
++            OH_WindowManager_ReleaseAllWindowLayoutInfoList(m_items);
++    }
++    WindowLayoutList(const WindowLayoutList&) = delete;
++    WindowLayoutList& operator=(const WindowLayoutList&) = delete;
++
++    [[nodiscard]] bool valid() const { return m_result == 0 && m_items != nullptr; }
++    [[nodiscard]] int32_t result() const { return m_result; }
++    [[nodiscard]] const WindowManager_Rect* begin() const { return m_items; }
++    [[nodiscard]] const WindowManager_Rect* end() const {
++        return m_items != nullptr ? m_items + m_size : nullptr;
++    }
++
++  private:
++    WindowManager_Rect* m_items = nullptr;
++    size_t m_size = 0;
++    int32_t m_result = -1;
++};
++
++// The capture session and the window manager both describe the default display
++// in desktop pixels whose origin is (0, 0); only the Qt logical geometry needs
++// the display pixel ratio applied.
++QRect physicalDesktopRect(const QRect& logical, QScreen* screen) {
++    if (screen == nullptr)
++        screen = QGuiApplication::primaryScreen();
++    if (screen == nullptr)
++        return logical;
++    const qreal devicePixelRatio = screen->devicePixelRatio() > 0.0
++                                       ? screen->devicePixelRatio()
++                                       : 1.0;
++    const QRect screenGeometry = screen->geometry();
++    return QRect(QPoint(qRound((logical.x() - screenGeometry.x()) * devicePixelRatio),
++                        qRound((logical.y() - screenGeometry.y()) * devicePixelRatio)),
++                 QSize(qRound(logical.width() * devicePixelRatio),
++                       qRound(logical.height() * devicePixelRatio)));
++}
++
++QVector<QRect> ownWindowRects(const QVector<std::uintptr_t>& excludedHwnds) {
++    QVector<QRect> own;
++    const QWindowList windows = QGuiApplication::topLevelWindows();
++    for (QWindow* window : windows) {
++        if (window == nullptr)
++            continue;
++        // Qt can report the pre-capture overlay as hidden while its UIAbility
++        // already has a visible native surface. Honor explicit exclusions even
++        // during that transition; do not create handles just to inspect them.
++        const bool explicitlyExcluded = window->handle() != nullptr &&
++            excludedHwnds.contains(static_cast<std::uintptr_t>(window->winId()));
++        if (window->isVisible() || explicitlyExcluded)
++            own.push_back(physicalDesktopRect(window->geometry(), window->screen()));
++    }
++    for (const int32_t id : snow_shot::platform::ohos::ownedWindowSnapshot()) {
++        bool shown = false;
++        WindowManager_WindowProperties properties{};
++        if (OH_WindowManager_IsWindowShown(id, &shown) != 0 || !shown ||
++            OH_WindowManager_GetWindowProperties(id, &properties) != 0)
++            continue;
++        const auto& rect = properties.windowRect;
++        const QRect bounds(rect.posX, rect.posY, static_cast<int>(rect.width),
++                           static_cast<int>(rect.height));
++        // One native window may already be represented by Qt's visible list.
++        // Do not consume a second matching rectangle from another application.
++        if (!bounds.isEmpty() && !own.contains(bounds))
++            own.push_back(bounds);
++    }
++    return own;
++}
++
++// Older or restricted window managers may refuse the layout list; the main
++// window enum only needs the CUSTOM_SCREEN_CAPTURE permission this app holds.
++bool enumerateMainWindows(QVector<QRect>* rects) {
++    WindowManager_MainWindowInfo* infos = nullptr;
++    size_t count = 0;
++    if (OH_WindowManager_GetAllMainWindowInfo(&infos, &count) != 0 || infos == nullptr) {
++        qWarning() << "SNOW_OHOS_SELECTOR_MAIN_WINDOW_ENUMERATION_FAILED";
++        return false;
++    }
++    for (size_t index = 0; index < count; ++index) {
++        if (!infos[index].showing)
++            continue;
++        WindowManager_WindowProperties properties{};
++        if (OH_WindowManager_GetWindowProperties(infos[index].windowId, &properties) != 0)
++            continue;
++        if (properties.windowRect.width == 0 || properties.windowRect.height == 0)
++            continue;
++        rects->push_back(QRect(properties.windowRect.posX, properties.windowRect.posY,
++                               static_cast<int>(properties.windowRect.width),
++                               static_cast<int>(properties.windowRect.height)));
++    }
++    OH_WindowManager_ReleaseAllMainWindowInfo(infos);
++    return !rects->isEmpty();
++}
++
++QVector<QRect> enumeratedWindowRects(const QVector<CapturedDisplayModel>& displays,
++                                    const QVector<std::uintptr_t>& excludedHwnds) {
++    const auto displayIds = ohos_selector_detail::displayIdsForLookup(displays, defaultDisplayId());
++    QVector<QRect> candidates;
++    for (const qint64 displayId : std::as_const(displayIds)) {
++        WindowLayoutList windows(displayId);
++        if (!windows.valid()) {
++            qWarning() << "SNOW_OHOS_SELECTOR_LAYOUT_FAILED" << displayId << windows.result();
++            continue;
++        }
++        for (const WindowManager_Rect* item = windows.begin(); item != windows.end(); ++item) {
++            if (item->width == 0 || item->height == 0)
++                continue;
++            candidates.push_back(QRect(item->posX, item->posY, static_cast<int>(item->width),
++                                       static_cast<int>(item->height)));
++        }
++    }
++    if (candidates.isEmpty() && !enumerateMainWindows(&candidates))
++        return {};
++
++    // Drop the capture overlay, toolbar and color picker. Consume one owned rect
++    // per matching candidate instead of removing every equal rect: a maximized
++    // application window can share the overlay's full-display geometry and must
++    // stay selectable after the overlay itself has been skipped.
++    return ohos_selector_detail::withoutOwnWindows(candidates, ownWindowRects(excludedHwnds));
++}
++} // namespace
++
++struct ScreenshotSelectorServiceClient::CallbackBridge {};
++
++ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
++    ScreenshotSelectorServiceClientCallbacks callbacks, QObject* parent)
++    : QObject(parent), m_bridge(std::make_unique<CallbackBridge>()),
++      m_callbacks(std::move(callbacks)) {}
++
++ScreenshotSelectorServiceClient::~ScreenshotSelectorServiceClient() = default;
++
++bool ScreenshotSelectorServiceClient::hasService() const {
++    return true;
++}
++
++bool ScreenshotSelectorServiceClient::ensureService() {
++    return true;
++}
++
++bool ScreenshotSelectorServiceClient::releaseCache() {
++    ++m_ohosRefreshGeneration;
++    invalidateRefinement();
++    m_ohosWindowRegionsCache.clear();
++    m_ohosWindowRects.clear();
++    m_ohosDisplays.clear();
++    return true;
++}
++
++void ScreenshotSelectorServiceClient::destroyService() {
++    static_cast<void>(releaseCache());
++}
++
++bool ScreenshotSelectorServiceClient::startRefresh(quint64 requestId,
++                                                   const QVector<std::uintptr_t>& excludedHwnds) {
++    return startRefreshWithDisplays(requestId, excludedHwnds, {});
++}
++
++bool ScreenshotSelectorServiceClient::startRefreshWithDisplays(
++    quint64 requestId, const QVector<std::uintptr_t>& excludedHwnds,
++    const QVector<CapturedDisplayModel>& displays) {
++    static_cast<void>(releaseCache());
++    setCapturedDisplays(displays);
++    m_ohosWindowRects = enumeratedWindowRects(m_ohosDisplays, excludedHwnds);
++    qInfo() << "SNOW_OHOS_SELECTOR_REFRESH" << requestId << m_ohosWindowRects.size()
++            << m_ohosDisplays.size();
++    QMetaObject::invokeMethod(
++        this,
++        snow_shot::runtime::trackRuntimeWork([client = this, requestId]() {
++            if (client->m_callbacks.refreshFinished)
++                client->m_callbacks.refreshFinished(requestId, true);
++        }),
++        Qt::QueuedConnection);
++    return true;
++}
++
++void ScreenshotSelectorServiceClient::setCapturedDisplays(
++    const QVector<CapturedDisplayModel>& displays) {
++    m_ohosDisplays = displays;
++}
++
++bool ScreenshotSelectorServiceClient::startHitTest(quint64 epoch, quint64 requestId,
++                                                   quint64 generation, const QPoint& point,
++                                                   ScreenshotSelectorHitTestMode mode,
++                                                   quint32 displayId) {
++    ScreenshotSelectorResult result;
++    result.epoch = epoch;
++    result.requestId = requestId;
++    result.generation = generation;
++    result.point = point;
++    result.mode = mode;
++    result.phase = ScreenshotSelectorResultPhase::Initial;
++    result.stopReason = ScreenshotSelectorStopReason::Complete;
++    result.displayId = displayId;
++    std::optional<QRect> targetRect = ohos_selector_detail::windowAtPoint(point, m_ohosWindowRects);
++    const auto displayRect = ohos_selector_detail::displayAtPoint(point, m_ohosDisplays);
++    if (targetRect && displayRect) {
++        targetRect = targetRect->intersected(*displayRect);
++    } else if (!targetRect) {
++        targetRect = displayRect;
++    }
++    if (targetRect && !targetRect->isEmpty()) {
++        if (mode == ScreenshotSelectorHitTestMode::WindowSubElement) {
++            const auto cachedIt = std::find_if(
++                m_ohosWindowRegionsCache.cbegin(), m_ohosWindowRegionsCache.cend(),
++                [&targetRect](const OhosWindowRegions& entry) {
++                    return entry.window == *targetRect;
++                });
++            if (cachedIt != m_ohosWindowRegionsCache.cend()) {
++                const QVector<QRect> hits =
++                    ohos_selector_detail::subElementsAtPoint(point, *targetRect, cachedIt->regions);
++                for (const QRect& hit : hits)
++                    result.rects.push_back(QRectF(hit));
++            } else {
++                result.rects.push_back(QRectF(*targetRect));
++            }
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++            result.canRefine = cachedIt == m_ohosWindowRegionsCache.cend() || !cachedIt->complete;
++            if (result.canRefine)
++                result.stopReason = ScreenshotSelectorStopReason::DecodingPending;
++#endif
++        } else {
++            result.rects.push_back(QRectF(*targetRect));
++        }
++    }
++    result.ok = !result.rects.isEmpty();
++    QMetaObject::invokeMethod(
++        this,
++        snow_shot::runtime::trackRuntimeWork([client = this, result]() {
++            if (client->m_callbacks.resultReady)
++                client->m_callbacks.resultReady(result);
++        }),
++        Qt::QueuedConnection);
++    return true;
++}
++
++bool ScreenshotSelectorServiceClient::startRefinement(const ScreenshotSelectorResult& initial) {
++#ifdef SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR
++    if (initial.mode != ScreenshotSelectorHitTestMode::WindowSubElement || initial.rects.isEmpty())
++        return false;
++    const QRect window = initial.rects.constLast().toAlignedRect();
++    const auto cached = std::find_if(m_ohosWindowRegionsCache.cbegin(),
++                                     m_ohosWindowRegionsCache.cend(),
++                                     [&window](const auto& entry) { return entry.window == window; });
++    if (cached != m_ohosWindowRegionsCache.cend()) {
++        m_ohosPendingRefinement = initial;
++        deliverOhosRefinement(*cached);
++        return true;
++    }
++
++    const auto display = std::find_if(m_ohosDisplays.cbegin(), m_ohosDisplays.cend(),
++                                      [&initial](const auto& candidate) {
++                                          return !candidate.image.isNull() &&
++                                                 candidate.physicalRect.contains(initial.point);
++                                      });
++    if (display == m_ohosDisplays.cend())
++        return false;
++    const QRect crop = window.translated(-display->physicalRect.topLeft())
++                           .intersected(display->image.rect());
++    if (crop.width() < 16 || crop.height() < 16)
++        return false;
++    const QPoint origin = display->physicalRect.topLeft() + crop.topLeft();
++    const quint64 generation = m_ohosRefreshGeneration;
++    const QPointer<ScreenshotSelectorServiceClient> self(this);
++    m_ohosPendingRefinement = initial;
++    m_ohosWindowRegionsCache.push_back({window, {}, false});
++
++    QThreadPool::globalInstance()->start(snow_shot::runtime::trackRuntimeWork(
++        [self, window, origin, crop, image = display->image, generation]() {
++            const auto publish = [&](const QVector<QRect>& regions, bool complete) {
++                if (self) {
++                    QMetaObject::invokeMethod(
++                        self.data(),
++                        snow_shot::runtime::trackRuntimeWork(
++                            [self, window, regions, complete, generation]() mutable {
++                                if (self && self->m_ohosRefreshGeneration == generation) {
++                                    self->publishOhosWindowRegions(window, std::move(regions),
++                                                                   complete);
++                                }
++                            }),
++                        Qt::QueuedConnection);
++                }
++            };
++            const QImage cropped = image.copy(crop);
++            auto regions = detectOhosWindowContours(cropped, origin, window);
++            publish(regions, false);
++            appendOhosVisualRegions(cropped, origin, regions);
++            qInfo() << "SNOW_OHOS_SELECTOR_REGIONS" << window << "total" << regions.size();
++            publish(regions, true);
++        }));
++    return true;
+ #else
++    return false;
++#endif
++}
++
++void ScreenshotSelectorServiceClient::publishOhosWindowRegions(
++    const QRect& window, QVector<QRect> regions, bool complete) {
++    for (auto& entry : m_ohosWindowRegionsCache) {
++        if (entry.window != window)
++            continue;
++        entry.regions = std::move(regions);
++        entry.complete = complete;
++        deliverOhosRefinement(entry);
++        return;
++    }
++}
++
++void ScreenshotSelectorServiceClient::deliverOhosRefinement(const OhosWindowRegions& entry) {
++    if (!m_ohosPendingRefinement ||
++        m_ohosPendingRefinement->rects.constLast().toAlignedRect() != entry.window)
++        return;
++    ScreenshotSelectorResult result = *m_ohosPendingRefinement;
++    if (entry.complete)
++        m_ohosPendingRefinement.reset();
++    result.phase = entry.complete ? ScreenshotSelectorResultPhase::Finished
++                                  : ScreenshotSelectorResultPhase::Refinement;
++    result.stopReason = entry.complete ? ScreenshotSelectorStopReason::Complete
++                                       : ScreenshotSelectorStopReason::DecodingPending;
++    result.canRefine = !entry.complete;
++    result.rects.clear();
++    for (const auto& hit : ohos_selector_detail::subElementsAtPoint(result.point, entry.window,
++                                                                    entry.regions)) {
++        result.rects.push_back(QRectF(hit));
++    }
++    result.ok = !result.rects.isEmpty();
++    if (m_callbacks.resultReady)
++        m_callbacks.resultReady(result);
++}
++
++void ScreenshotSelectorServiceClient::invalidateRefinement() {
++    m_ohosPendingRefinement.reset();
++}
++
++#else
+ // Native selector unavailable on unsupported platforms.
+ struct ScreenshotSelectorServiceClient::CallbackBridge {};
+ ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
+--- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
++++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
+@@ -8,6 +8,7 @@
+ #include <QObject>
+ #include <QHash>
+ #include <QPoint>
++#include <QRect>
+ #include <QRectF>
+ #include <QVector>
+ 
+@@ -15,6 +16,7 @@
+ #include <functional>
+ #include <memory>
+ #include <optional>
++#include <utility>
+ 
+ typedef struct SnowUiSelectorServiceImpl SnowUiSelectorService;
+ struct SnowUiSelectorEvent;
+@@ -45,6 +47,9 @@
+                                     quint32 displayId = 0);
+     [[nodiscard]] bool startRefinement(const ScreenshotSelectorResult& initial);
+     void invalidateRefinement();
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    void setCapturedDisplays(const QVector<CapturedDisplayModel>& displays);
++#endif
+ 
+   private:
+     struct CallbackBridge;
+@@ -60,6 +65,23 @@
+     QVector<std::uintptr_t> m_excludedWindowIds;
+     QVector<CapturedDisplayModel> m_displays;
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // The OHOS selector is in-process: the window layout snapshot taken at
++    // refresh time is reused for every pointer hit test until the next refresh.
++    QVector<QRect> m_ohosWindowRects;
++    QVector<CapturedDisplayModel> m_ohosDisplays;
++    struct OhosWindowRegions {
++        QRect window;
++        QVector<QRect> regions;
++        bool complete = false;
++    };
++    void publishOhosWindowRegions(const QRect& window, QVector<QRect> regions, bool complete);
++    void deliverOhosRefinement(const OhosWindowRegions& entry);
++
++    QVector<OhosWindowRegions> m_ohosWindowRegionsCache;
++    std::optional<ScreenshotSelectorResult> m_ohosPendingRefinement;
++    quint64 m_ohosRefreshGeneration = 0;
++#endif
+ };
+ 
+ #endif // SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTORSERVICECLIENT_H
+--- a/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
++++ b/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
+@@ -50,7 +50,11 @@
+ 
+     QVector<CapturedDisplayModel> displays;
+     m_context.displaySession.forEachActiveDisplay([&](qsizetype, const CapturedDisplayModel& d) {
+-        displays.push_back(screenshotSelectorDisplayGeometry(d));
++        CapturedDisplayModel model = screenshotSelectorDisplayGeometry(d);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        model.image = d.image;
++#endif
++        displays.push_back(std::move(model));
+     });
+     if (!m_context.selectorService.startRefreshWithDisplays(excludedHwnds(), displays)) {
+         return;
