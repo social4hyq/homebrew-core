@@ -4,7 +4,7 @@ class Dotnet < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 7
+  revision 8
   version_scheme 1
   compatibility_version 9
 
@@ -115,8 +115,8 @@ class Dotnet < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cf09ae6566016be19340d4898201db3fe0db17d17b066d0f426f746cf7d68868"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "63bb777324a40ac338cd8e026cac7dffb129430cb245c205359d0c1c6e14f0b1"
   end
 
   if OS.ohos?
@@ -811,6 +811,10 @@ class Dotnet < Formula
       assert_operator File.size(ilc), :>, 50_000_000, "keg ilc lost its single-file bundle overlay"
       assert_includes File.binread(ilc), "runtimepack.Microsoft.NETCore.App.Runtime.openharmony-arm64".b,
                       "keg ilc single-file bundle is missing Microsoft.NETCore.App.Runtime.openharmony-arm64"
+      ilcompiler_pack = libexec/"packs/runtime.openharmony-arm64.Microsoft.DotNet.ILCompiler"
+      aot_jit = Dir[ilcompiler_pack/"*/tools/libclrjit_universal_arm64_arm64.so"].first
+      assert aot_jit, "ILCompiler pack is missing the universal arm64 JIT"
+      assert_equal "\x7fELF".b, File.open(aot_jit, "rb") { |f| f.read(4) }, "universal arm64 JIT is not an ELF binary"
       crossgen2 = Dir[libexec/"packs/Microsoft.NETCore.App.Crossgen2.openharmony-arm64/*/tools/crossgen2"].first
       assert crossgen2, "Crossgen2 pack not staged in keg"
       assert_operator File.size(crossgen2), :>, 50_000_000, "keg crossgen2 lost its single-file bundle overlay"
