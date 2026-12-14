@@ -1,0 +1,155 @@
+OHOS: nix 0.30 provides libc bindings required by aarch64-linux-ohos
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -207,7 +207,7 @@
+ mermaid_to_svg = { git = "https://github.com/warpdotdev/mermaid-to-svg.git", rev = "8d3f789c2eb49335d7bf247a06bb649f59b6d4ed" }
+ mime_guess = "2.0"
+ minimp4 = "0.1.2"
+-nix = { version = "0.26.4", default-features = false, features = ["signal"] }
++nix = { version = "0.30.1", default-features = false, features = ["signal"] }
+ notify-debouncer-full = { git = "https://github.com/warpdotdev/notify", rev = "91b719849bc04ef251bcb2cc61076b099204e970" }
+ nom = "7.1.1"
+ num-traits = "0.2"
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -349,7 +349,7 @@
+  "lazy_static",
+  "line-span",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "notify-debouncer-full",
+  "persistence",
+  "priority-queue",
+@@ -2497,7 +2497,7 @@
+  "is_executable",
+  "itertools 0.14.0",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "serde",
+  "serde_json",
+  "sha2 0.10.9",
+@@ -3300,7 +3300,7 @@
+  "instant",
+  "libc",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "objc2 0.6.3",
+  "objc2-app-kit 0.3.2",
+  "objc2-core-foundation",
+@@ -7093,7 +7093,7 @@
+  "lazy_static",
+  "log",
+  "mockito",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "parking_lot",
+  "pathfinder_geometry",
+  "rand 0.8.6",
+@@ -8062,7 +8062,7 @@
+  "jsonrpc",
+  "log",
+  "lsp-types",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "node_runtime",
+  "repo_metadata",
+  "serde",
+@@ -8384,15 +8384,6 @@
+ 
+ [[package]]
+ name = "memoffset"
+-version = "0.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5de893c32cde5f383baa4c04c5d6dbdd735cfd4a794b0debdb2bb1b421da5ff4"
+-dependencies = [
+- "autocfg",
+-]
+-
+-[[package]]
+-name = "memoffset"
+ version = "0.9.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5a634b1c61a95585bd15607c6ab0c4e5b226e695ff2800ba0cdccddf208c406c"
+@@ -8481,7 +8472,7 @@
+  "log",
+  "mach2 0.4.2",
+  "memmap2",
+- "memoffset 0.9.0",
++ "memoffset",
+  "minidump-common",
+  "nix 0.28.0",
+  "procfs-core",
+@@ -8836,7 +8827,6 @@
+  "bitflags 1.3.2",
+  "cfg-if",
+  "libc",
+- "memoffset 0.7.1",
+ ]
+ 
+ [[package]]
+@@ -8861,7 +8851,7 @@
+  "cfg-if",
+  "cfg_aliases 0.2.2",
+  "libc",
+- "memoffset 0.9.0",
++ "memoffset",
+ ]
+ 
+ [[package]]
+@@ -8874,7 +8864,7 @@
+  "cfg-if",
+  "cfg_aliases 0.2.2",
+  "libc",
+- "memoffset 0.9.0",
++ "memoffset",
+ ]
+ 
+ [[package]]
+@@ -14867,7 +14857,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "89daebc3e6fd160ac4aa9fc8b3bf71e1f74fbf92367ae71fb83a037e8bf164b9"
+ dependencies = [
+- "memoffset 0.9.0",
++ "memoffset",
+  "tempfile",
+  "winapi",
+ ]
+@@ -15550,7 +15540,7 @@
+  "mockall",
+  "mockito",
+  "natural_language_detection",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "non_structural_derive",
+  "notify-debouncer-full",
+  "num-traits",
+@@ -16148,7 +16138,7 @@
+  "ignore",
+  "instant",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "serde",
+  "serde_json",
+  "string-offset",
+@@ -16296,7 +16286,7 @@
+  "log",
+  "memo-map",
+  "mio",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "ordered-float 3.9.2",
+  "parking_lot",
+  "pathfinder_color",
+@@ -16513,7 +16503,7 @@
+  "markdown_parser",
+  "memmap2",
+  "native-dialog",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "notify-rust",
+  "num-traits",
+  "objc",

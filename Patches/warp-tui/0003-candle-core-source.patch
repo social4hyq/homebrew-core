@@ -1,0 +1,24 @@
+OHOS: vendor candle-core for sched_setaffinity support
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -585,6 +585,9 @@
+ tikv-jemallocator = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
+ tikv-jemalloc-sys = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
+ 
++# OHOS uses sched_setaffinity because libc lacks pthread_setaffinity_np.
++candle-core = { path = "vendor/candle-core" }
++
+ [patch."https://github.com/warpdotdev/warp-proto-apis.git"]
+ # Uncomment for local development of warp-proto-apis
+ # warp_multi_agent_api = { path = "../warp-proto-apis/apis/multi_agent/v1/gen/rust" }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2658,8 +2658,6 @@
+ [[package]]
+ name = "candle-core"
+ version = "0.11.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
+ dependencies = [
+  "byteorder",
+  "float8",
