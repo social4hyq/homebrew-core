@@ -1,0 +1,4710 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -349,7 +349,7 @@
+  "lazy_static",
+  "line-span",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "notify-debouncer-full",
+  "persistence",
+  "priority-queue",
+@@ -673,16 +673,16 @@
+  "clipboard-win",
+  "image",
+  "log",
+- "objc2 0.6.3",
+- "objc2-app-kit 0.3.2",
++ "objc2",
++ "objc2-app-kit",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+  "parking_lot",
+  "percent-encoding",
+  "windows-sys 0.59.0",
+  "wl-clipboard-rs",
+- "x11rb",
++ "x11rb 0.13.2",
+ ]
+ 
+ [[package]]
+@@ -1245,7 +1245,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
+ dependencies = [
+- "libloading",
++ "libloading 0.8.9",
+ ]
+ 
+ [[package]]
+@@ -2352,20 +2352,11 @@
+ 
+ [[package]]
+ name = "block2"
+-version = "0.5.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2c132eebf10f5cad5289222520a4a058514204aed6d791f1cf4fe8088b82d15f"
+-dependencies = [
+- "objc2 0.5.2",
+-]
+-
+-[[package]]
+-name = "block2"
+ version = "0.6.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+ dependencies = [
+- "objc2 0.6.3",
++ "objc2",
+ ]
+ 
+ [[package]]
+@@ -2414,26 +2405,26 @@
+ 
+ [[package]]
+ name = "borsh"
+-version = "1.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "26d4d6dafc1a3bb54687538972158f07b2c948bc57d5890df22c0739098b3028"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
+ dependencies = [
+  "borsh-derive",
+- "cfg_aliases 0.1.1",
++ "bytes",
++ "cfg_aliases 0.2.2",
+ ]
+ 
+ [[package]]
+ name = "borsh-derive"
+-version = "1.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "bf4918709cc4dd777ad2b6303ed03cb37f3ca0ccede8c1b0d28ac6db8f4710e0"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b1a69e8200f49ed7aa75b19107fae0a78aaf87356cb2383f959e4933a22f44c5"
+ dependencies = [
+  "once_cell",
+- "proc-macro-crate 2.0.0",
++ "proc-macro-crate 3.3.0",
+  "proc-macro2",
+  "quote",
+- "syn 2.0.117",
+- "syn_derive",
++ "syn 3.0.6",
+ ]
+ 
+ [[package]]
+@@ -2497,7 +2488,7 @@
+  "is_executable",
+  "itertools 0.14.0",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "serde",
+  "serde_json",
+  "sha2 0.10.9",
+@@ -2631,26 +2622,24 @@
+ 
+ [[package]]
+ name = "calloop"
+-version = "0.13.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b99da2f8558ca23c71f4fd15dc57c906239752dd27ff3c00a1d56b685b7cbfec"
++version = "0.14.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e"
+ dependencies = [
+  "bitflags 2.13.0",
+- "log",
+  "polling",
+- "rustix 0.38.44",
+- "slab",
+- "thiserror 1.0.63",
++ "rustix 1.1.6",
++ "tracing",
+ ]
+ 
+ [[package]]
+ name = "calloop-wayland-source"
+-version = "0.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20"
++version = "0.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7a880c6498e560cfad23e5a13ef48fcbc3a30839df17a421c5d265c4d9458e26"
+ dependencies = [
+  "calloop",
+- "rustix 0.38.44",
++ "rustix 1.1.6",
+  "wayland-backend",
+  "wayland-client",
+ ]
+@@ -2658,8 +2647,6 @@
+ [[package]]
+ name = "candle-core"
+ version = "0.11.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
+ dependencies = [
+  "byteorder",
+  "float8",
+@@ -2910,7 +2897,7 @@
+ dependencies = [
+  "glob",
+  "libc",
+- "libloading",
++ "libloading 0.8.9",
+ ]
+ 
+ [[package]]
+@@ -3300,9 +3287,9 @@
+  "instant",
+  "libc",
+  "log",
+- "nix 0.26.4",
+- "objc2 0.6.3",
+- "objc2-app-kit 0.3.2",
++ "nix 0.30.1",
++ "objc2",
++ "objc2-app-kit",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "pathfinder_geometry",
+@@ -3317,7 +3304,7 @@
+  "warp_errors",
+  "warpui_core",
+  "windows 0.62.2",
+- "x11rb",
++ "x11rb 0.13.2",
+  "zbus",
+ ]
+ 
+@@ -3440,9 +3427,27 @@
+ 
+ [[package]]
+ name = "convert_case"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ec182b0ca2f35d8fc196cf3404988fd8b8c739a4d270ff118a398feb0cbec1ca"
++dependencies = [
++ "unicode-segmentation",
++]
++
++[[package]]
++name = "convert_case"
+ version = "0.7.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "bb402b8d4c85569410425650ce3eddc7d698ed96d39a73f941b08fb63082f1e7"
++dependencies = [
++ "unicode-segmentation",
++]
++
++[[package]]
++name = "convert_case"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "affbf0190ed2caf063e3def54ff444b449371d55c58e513a95ab98eca50adb49"
+ dependencies = [
+  "unicode-segmentation",
+ ]
+@@ -3625,7 +3630,7 @@
+ checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+ dependencies = [
+  "alsa",
+- "block2 0.6.2",
++ "block2",
+  "coreaudio-rs",
+  "dasp_sample",
+  "jni",
+@@ -3636,13 +3641,13 @@
+  "ndk-context",
+  "num-derive",
+  "num-traits",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-audio-toolbox",
+  "objc2-avf-audio",
+  "objc2-core-audio",
+  "objc2-core-audio-types",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+  "web-sys",
+  "windows 0.62.2",
+  "windows-core 0.62.2",
+@@ -3924,6 +3929,15 @@
+ ]
+ 
+ [[package]]
++name = "ctor"
++version = "1.0.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4"
++dependencies = [
++ "link-section",
++]
++
++[[package]]
+ name = "ctr"
+ version = "0.9.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -3953,9 +3967,9 @@
+ 
+ [[package]]
+ name = "cursor-icon"
+-version = "1.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "96a6ac251f4a2aca6b3f91340350eab87ae57c3f127ffeb585e92bd336717991"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+ 
+ [[package]]
+ name = "curve25519-dalek"
+@@ -4571,8 +4585,8 @@
+ checksum = "89a09f22a6c6069a18470eb92d2298acf25463f14256d24778e1230d789a2aec"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.6.2",
+- "objc2 0.6.3",
++ "block2",
++ "objc2",
+ ]
+ 
+ [[package]]
+@@ -4588,11 +4602,11 @@
+ 
+ [[package]]
+ name = "dlib"
+-version = "0.5.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "330c60081dcc4c72131f8eb70510f1ac07223e5d4163db481a04a0befcffa412"
+-dependencies = [
+- "libloading",
++version = "0.5.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
++dependencies = [
++ "libloading 0.8.9",
+ ]
+ 
+ [[package]]
+@@ -4635,8 +4649,9 @@
+ 
+ [[package]]
+ name = "dpi"
+-version = "0.1.1"
+-source = "git+https://github.com/warpdotdev/winit.git?rev=14db95a686387211d57cf2afd1d908b2d82a20fe#14db95a686387211d57cf2afd1d908b2d82a20fe"
++version = "0.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+ 
+ [[package]]
+ name = "dsl_auto_type"
+@@ -4852,6 +4867,15 @@
+ ]
+ 
+ [[package]]
++name = "env_filter"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1bf3c259d255ca70051b30e2e95b5446cdb8949ac4cd22c0d7fd634d89f568e2"
++dependencies = [
++ "log",
++]
++
++[[package]]
+ name = "env_logger"
+ version = "0.10.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -5118,7 +5142,7 @@
+ dependencies = [
+  "cfg-if",
+  "libc",
+- "libredox 0.1.3",
++ "libredox",
+  "windows-sys 0.59.0",
+ ]
+ 
+@@ -5903,13 +5927,13 @@
+ checksum = "b9247516746aa8e53411a0db9b62b0e24efbcf6a76e0ba73e5a91b512ddabed7"
+ dependencies = [
+  "crossbeam-channel",
+- "keyboard-types",
+- "objc2 0.6.3",
+- "objc2-app-kit 0.3.2",
++ "keyboard-types 0.7.0",
++ "objc2",
++ "objc2-app-kit",
+  "once_cell",
+  "thiserror 2.0.17",
+  "windows-sys 0.59.0",
+- "x11rb",
++ "x11rb 0.13.2",
+  "xkeysym",
+ ]
+ 
+@@ -6864,7 +6888,7 @@
+  "image-webp",
+  "moxcms",
+  "num-traits",
+- "png",
++ "png 0.18.1",
+  "ravif",
+  "rayon",
+  "tiff",
+@@ -7027,7 +7051,7 @@
+  "prost",
+  "rust-embed 8.7.2",
+  "serde",
+- "smol_str",
++ "smol_str 0.2.2",
+  "tokenizers 0.21.4",
+  "warp_completer",
+  "warp_errors",
+@@ -7093,7 +7117,7 @@
+  "lazy_static",
+  "log",
+  "mockito",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "parking_lot",
+  "pathfinder_geometry",
+  "rand 0.8.6",
+@@ -7615,13 +7639,23 @@
+ ]
+ 
+ [[package]]
++name = "keyboard-types"
++version = "0.8.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0fbe853b403ae61a04233030ae8a79d94975281ed9770a1f9e246732b534b28d"
++dependencies = [
++ "bitflags 2.13.0",
++ "serde",
++]
++
++[[package]]
+ name = "khronos-egl"
+ version = "6.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6aae1df220ece3c0ada96b8153459b67eebe9ae9212258bb0134ae60416fdf76"
+ dependencies = [
+  "libc",
+- "libloading",
++ "libloading 0.8.9",
+  "pkg-config",
+ ]
+ 
+@@ -7786,6 +7820,16 @@
+ ]
+ 
+ [[package]]
++name = "libloading"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
++dependencies = [
++ "cfg-if",
++ "windows-link 0.2.1",
++]
++
++[[package]]
+ name = "libm"
+ version = "0.2.15"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -7793,24 +7837,14 @@
+ 
+ [[package]]
+ name = "libredox"
+-version = "0.0.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3af92c55d7d839293953fcd0fda5ecfe93297cfde6ffbdec13b41d99c0ba6607"
++version = "0.1.25"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
+ dependencies = [
+  "bitflags 2.13.0",
+  "libc",
+- "redox_syscall 0.4.1",
+-]
+-
+-[[package]]
+-name = "libredox"
+-version = "0.1.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c0ff37bd590ca25063e35af745c343cb7a0271906fb7b37e4813e8f79f00268d"
+-dependencies = [
+- "bitflags 2.13.0",
+- "libc",
+- "redox_syscall 0.5.7",
++ "plain",
++ "redox_syscall 0.9.5",
+ ]
+ 
+ [[package]]
+@@ -7868,6 +7902,12 @@
+ version = "0.1.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29fc123b2f6600099ca18248f69e3ee02b09c4188c0d98e9a690d90dec3e408a"
++
++[[package]]
++name = "link-section"
++version = "0.19.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
+ 
+ [[package]]
+ name = "linked-hash-map"
+@@ -8062,7 +8102,7 @@
+  "jsonrpc",
+  "log",
+  "lsp-types",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "node_runtime",
+  "repo_metadata",
+  "serde",
+@@ -8130,8 +8170,8 @@
+ checksum = "65fd3f75411f4725061682ed91f131946e912859d0044d39c4ec0aac818d7621"
+ dependencies = [
+  "cc",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
++ "objc2",
++ "objc2-foundation",
+  "time",
+ ]
+ 
+@@ -8384,15 +8424,6 @@
+ 
+ [[package]]
+ name = "memoffset"
+-version = "0.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5de893c32cde5f383baa4c04c5d6dbdd735cfd4a794b0debdb2bb1b421da5ff4"
+-dependencies = [
+- "autocfg",
+-]
+-
+-[[package]]
+-name = "memoffset"
+ version = "0.9.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5a634b1c61a95585bd15607c6ab0c4e5b226e695ff2800ba0cdccddf208c406c"
+@@ -8481,7 +8512,7 @@
+  "log",
+  "mach2 0.4.2",
+  "memmap2",
+- "memoffset 0.9.0",
++ "memoffset",
+  "minidump-common",
+  "nix 0.28.0",
+  "procfs-core",
+@@ -8719,6 +8750,63 @@
+ ]
+ 
+ [[package]]
++name = "napi-build-ohos"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "617bcd176a3dc3d96c0acad112a482f592242d6fba6773a9eb8d90e042a35260"
++
++[[package]]
++name = "napi-derive-backend-ohos"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5b06bf282ab442eed04c89f8a833bd06d4cf22f18654f50d848449db9e94438a"
++dependencies = [
++ "convert_case 0.11.0",
++ "proc-macro2",
++ "quote",
++ "semver",
++ "syn 2.0.117",
++]
++
++[[package]]
++name = "napi-derive-ohos"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "419b1721d9f21d76c1a5cb38e2628211cb786b5efb9e1dd2fc049ba1cb938e47"
++dependencies = [
++ "convert_case 0.11.0",
++ "ctor 1.0.14",
++ "napi-derive-backend-ohos",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.117",
++]
++
++[[package]]
++name = "napi-ohos"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fe1a014105134b7889e85f5ab6f8ec5240db43ed37e6c4a38bd7b4a164b345e0"
++dependencies = [
++ "bitflags 2.13.0",
++ "ctor 1.0.14",
++ "futures",
++ "napi-build-ohos",
++ "napi-sys-ohos",
++ "nohash-hasher",
++ "rustc-hash 2.1.1",
++]
++
++[[package]]
++name = "napi-sys-ohos"
++version = "1.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "266964b97e57f3ca023ed13e7c78d4c8f3900aa00466bbeb8cb7746653cabc5f"
++dependencies = [
++ "libloading 0.9.1",
++]
++
++[[package]]
+ name = "nasm-rs"
+ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -8836,7 +8924,6 @@
+  "bitflags 1.3.2",
+  "cfg-if",
+  "libc",
+- "memoffset 0.7.1",
+ ]
+ 
+ [[package]]
+@@ -8861,7 +8948,7 @@
+  "cfg-if",
+  "cfg_aliases 0.2.2",
+  "libc",
+- "memoffset 0.9.0",
++ "memoffset",
+ ]
+ 
+ [[package]]
+@@ -8874,7 +8961,7 @@
+  "cfg-if",
+  "cfg_aliases 0.2.2",
+  "libc",
+- "memoffset 0.9.0",
++ "memoffset",
+ ]
+ 
+ [[package]]
+@@ -8911,6 +8998,12 @@
+ ]
+ 
+ [[package]]
++name = "nohash-hasher"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
++
++[[package]]
+ name = "nom"
+ version = "7.1.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -9207,22 +9300,6 @@
+ ]
+ 
+ [[package]]
+-name = "objc-sys"
+-version = "0.3.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310"
+-
+-[[package]]
+-name = "objc2"
+-version = "0.5.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "46a785d4eeff09c14c487497c162e92766fbb3e4059a71840cecc03d9a50b804"
+-dependencies = [
+- "objc-sys",
+- "objc2-encode",
+-]
+-
+-[[package]]
+ name = "objc2"
+ version = "0.6.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -9233,32 +9310,17 @@
+ 
+ [[package]]
+ name = "objc2-app-kit"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.5.1",
+- "libc",
+- "objc2 0.5.2",
+- "objc2-core-data",
+- "objc2-core-image",
+- "objc2-foundation 0.2.2",
+- "objc2-quartz-core 0.2.2",
+-]
+-
+-[[package]]
+-name = "objc2-app-kit"
+-version = "0.3.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
+-dependencies = [
+- "bitflags 2.13.0",
+- "objc2 0.6.3",
++ "block2",
++ "objc2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+- "objc2-foundation 0.3.2",
+- "objc2-quartz-core 0.3.2",
++ "objc2-foundation",
++ "objc2-quartz-core",
+ ]
+ 
+ [[package]]
+@@ -9269,11 +9331,11 @@
+ dependencies = [
+  "bitflags 2.13.0",
+  "libc",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-audio",
+  "objc2-core-audio-types",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9283,8 +9345,8 @@
+ checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
+ dependencies = [
+  "bitflags 2.13.0",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
++ "objc2",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9294,32 +9356,8 @@
+ checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+ dependencies = [
+  "bitflags 2.13.0",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
+-]
+-
+-[[package]]
+-name = "objc2-cloud-kit"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "74dd3b56391c7a0596a295029734d3c1c5e7e510a4cb30245f8221ccea96b009"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-core-location",
+- "objc2-foundation 0.2.2",
+-]
+-
+-[[package]]
+-name = "objc2-contacts"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a5ff520e9c33812fd374d8deecef01d4a840e7b41862d849513de77e44aa4889"
+-dependencies = [
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
++ "objc2",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9329,10 +9367,10 @@
+ checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+ dependencies = [
+  "dispatch2",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-audio-types",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9342,19 +9380,7 @@
+ checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+ dependencies = [
+  "bitflags 2.13.0",
+- "objc2 0.6.3",
+-]
+-
+-[[package]]
+-name = "objc2-core-data"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
++ "objc2",
+ ]
+ 
+ [[package]]
+@@ -9364,10 +9390,10 @@
+ checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.6.2",
++ "block2",
+  "dispatch2",
+  "libc",
+- "objc2 0.6.3",
++ "objc2",
+ ]
+ 
+ [[package]]
+@@ -9377,37 +9403,24 @@
+ checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.6.2",
++ "block2",
+  "dispatch2",
+  "libc",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+  "objc2-io-surface",
+- "objc2-metal 0.3.2",
+-]
+-
+-[[package]]
+-name = "objc2-core-image"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "55260963a527c99f1819c4f8e3b47fe04f9650694ef348ffd2227e8196d34c80"
+-dependencies = [
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
+- "objc2-metal 0.2.2",
+-]
+-
+-[[package]]
+-name = "objc2-core-location"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "000cfee34e683244f284252ee206a27953279d370e309649dc3ee317b37e5781"
+-dependencies = [
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-contacts",
+- "objc2-foundation 0.2.2",
++ "objc2-metal",
++]
++
++[[package]]
++name = "objc2-core-video"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
++dependencies = [
++ "bitflags 2.13.0",
++ "objc2-core-foundation",
++ "objc2-core-graphics",
+ ]
+ 
+ [[package]]
+@@ -9418,27 +9431,14 @@
+ 
+ [[package]]
+ name = "objc2-foundation"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.5.1",
+- "dispatch",
++ "block2",
+  "libc",
+- "objc2 0.5.2",
+-]
+-
+-[[package]]
+-name = "objc2-foundation"
+-version = "0.3.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.6.2",
+- "libc",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+ ]
+ 
+@@ -9459,32 +9459,8 @@
+ checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
+ dependencies = [
+  "bitflags 2.13.0",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+-]
+-
+-[[package]]
+-name = "objc2-link-presentation"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a1a1ae721c5e35be65f01a03b6d2ac13a54cb4fa70d8a5da293d7b0020261398"
+-dependencies = [
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-app-kit 0.2.2",
+- "objc2-foundation 0.2.2",
+-]
+-
+-[[package]]
+-name = "objc2-metal"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dd0cba1276f6023976a406a14ffa85e1fdd19df6b0f737b063b95f6c8c7aadd6"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
+ ]
+ 
+ [[package]]
+@@ -9494,23 +9470,10 @@
+ checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.6.2",
++ "block2",
+  "dispatch2",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
+-]
+-
+-[[package]]
+-name = "objc2-quartz-core"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e42bee7bff906b14b167da2bac5efe6b6a07e6f7c0a21a7308d40c960242dc7a"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
+- "objc2-metal 0.2.2",
++ "objc2",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9520,66 +9483,24 @@
+ checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
+ dependencies = [
+  "bitflags 2.13.0",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+- "objc2-foundation 0.3.2",
+- "objc2-metal 0.3.2",
+-]
+-
+-[[package]]
+-name = "objc2-symbols"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0a684efe3dec1b305badae1a28f6555f6ddd3bb2c2267896782858d5a78404dc"
+-dependencies = [
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
++ "objc2-foundation",
++ "objc2-metal",
+ ]
+ 
+ [[package]]
+ name = "objc2-ui-kit"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b8bb46798b20cd6b91cbd113524c490f1686f4c4e8f49502431415f3512e2b6f"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
+ dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-cloud-kit",
+- "objc2-core-data",
+- "objc2-core-image",
+- "objc2-core-location",
+- "objc2-foundation 0.2.2",
+- "objc2-link-presentation",
+- "objc2-quartz-core 0.2.2",
+- "objc2-symbols",
+- "objc2-uniform-type-identifiers",
+- "objc2-user-notifications",
+-]
+-
+-[[package]]
+-name = "objc2-uniform-type-identifiers"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "44fa5f9748dbfe1ca6c0b79ad20725a11eca7c2218bceb4b005cb1be26273bfe"
+-dependencies = [
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-foundation 0.2.2",
+-]
+-
+-[[package]]
+-name = "objc2-user-notifications"
+-version = "0.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "76cfcbf642358e8689af64cee815d139339f3ed8ad05103ed5eaf73db8d84cb3"
+-dependencies = [
+- "bitflags 2.13.0",
+- "block2 0.5.1",
+- "objc2 0.5.2",
+- "objc2-core-location",
+- "objc2-foundation 0.2.2",
++ "block2",
++ "objc2",
++ "objc2-core-foundation",
++ "objc2-foundation",
+ ]
+ 
+ [[package]]
+@@ -9598,6 +9519,460 @@
+ checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
+ dependencies = [
+  "memchr",
++]
++
++[[package]]
++name = "ohos-accessibility-binding"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b800bc49aee1baaca065f88b855afba6428ae0c4a8f87722a074cc2716952be3"
++dependencies = [
++ "bitflags 2.13.0",
++ "ohos-accessibility-sys",
++ "ohos-arkui-input-sys",
++ "ohos-enum-derive",
++]
++
++[[package]]
++name = "ohos-accessibility-sys"
++version = "0.0.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2b0c98fcf8ba4538109d272a1136c39ecb5e71fffaeed85a9c03f0a6636a1c68"
++dependencies = [
++ "ohos-arkui-input-sys",
++]
++
++[[package]]
++name = "ohos-arkui-binding"
++version = "0.6.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "472fea7fa0996630cb986221a163931fc924394e719bea37b7f141086bd38e76"
++dependencies = [
++ "bitflags 2.13.0",
++ "log",
++ "napi-ohos",
++ "napi-sys-ohos",
++ "ohos-accessibility-binding",
++ "ohos-arkui-input-binding",
++ "ohos-arkui-sys",
++ "ohos-drawing-binding",
++ "ohos-enum-derive",
++ "ohos-image-binding",
++ "ohos-image-native-binding",
++ "ohos-udmf-binding",
++ "ohos-xcomponent-binding",
++ "ohos-xcomponent-sys",
++]
++
++[[package]]
++name = "ohos-arkui-input-binding"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5a408a0c69b298e58549205fd471f2f7268185fd3cec12eecbb299980baca411"
++dependencies = [
++ "ohos-arkui-input-sys",
++ "ohos-enum-derive",
++]
++
++[[package]]
++name = "ohos-arkui-input-sys"
++version = "0.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "22d658c88d3692ded92e2dc17912483950b8f3abee189c8a215a8e6e63dbdf29"
++
++[[package]]
++name = "ohos-arkui-sys"
++version = "0.1.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "066381b4a1187f3ce23e868bf0cd62a44a8389998a8f58ece5153a4e8f49bb50"
++dependencies = [
++ "napi-sys-ohos",
++ "ohos-arkui-input-sys",
++ "ohos-image-native-sys",
++ "ohos-native-drawing-sys",
++ "ohos-udmf-sys",
++]
++
++[[package]]
++name = "ohos-device-binding"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d1e79e623b0d9eacee56d9968b66b4f586477201fd5fb234cccf05b5d6979baa"
++dependencies = [
++ "ohos-device-sys",
++]
++
++[[package]]
++name = "ohos-device-sys"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be3125873f2c81c78eccc7b2f2a32e37943e1d2a35132848173ad783d5320b14"
++
++[[package]]
++name = "ohos-display-binding"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a9cf91200042b54f6fff99ebce9eb3b2d137aac393a069cd3181b7c7df69bbbd"
++dependencies = [
++ "ohos-display-sys",
++ "ohos-enum-derive",
++]
++
++[[package]]
++name = "ohos-display-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fa6cca5bbc6612f386af26a41f458913aa6b9a06b90bcff36fb8a436f6996e7c"
++
++[[package]]
++name = "ohos-drawing-binding"
++version = "0.2.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "77fe7106290f36a48bf9eb77e5d2477e0b1f4eebbc859c10ec83c692beb28ed5"
++dependencies = [
++ "ohos-enum-derive",
++ "ohos-native-drawing-sys",
++]
++
++[[package]]
++name = "ohos-enum-derive"
++version = "0.1.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0751bfcba57423d5550396ef59a1f8d740f89e091143136b89f4a5a023d600a1"
++dependencies = [
++ "convert_case 0.6.0",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.117",
++]
++
++[[package]]
++name = "ohos-fileshare-binding"
++version = "0.3.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3770cc27063c058ea5e0cbd0afb1d5dab6fc2b4b940e63231e6261ca60fb3dfc"
++dependencies = [
++ "libc",
++ "ohos-fileshare-sys",
++]
++
++[[package]]
++name = "ohos-fileshare-sys"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72c2f1a2d92e939305ba7b331a0f9a027c9f84878d706c179713bf0d94ae28d4"
++
++[[package]]
++name = "ohos-fileuri-binding"
++version = "0.2.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bf58cb05d15973acfa6934f6b8e15f5e7478c09527f86743abec42dd75422c6a"
++dependencies = [
++ "libc",
++ "ohos-fileuri-sys",
++]
++
++[[package]]
++name = "ohos-fileuri-sys"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8f27ab598266685f09d91fcf5b92d26ae7fc30ffc049349703a7ee5bb995b0d7"
++
++[[package]]
++name = "ohos-hilog-binding"
++version = "0.2.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2de3051922d923427c513ec67c132e6ed88ab6e2cb8c3fd3ff2cfb5ea289ef82"
++dependencies = [
++ "env_filter",
++ "log",
++ "ohos-enum-derive",
++ "ohos-hilogs-sys",
++]
++
++[[package]]
++name = "ohos-hilogs-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "186ff2f4c7c551fdc3497d2e814744e723850651ceba1fdcf988bcf9b29cf7cb"
++
++[[package]]
++name = "ohos-image-binding"
++version = "0.1.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bae31b3124f6b43ac26632df51c0b1ea708e13b86f43f26fe9ba98970f99c4c2"
++dependencies = [
++ "napi-ohos",
++ "napi-sys-ohos",
++ "ohos-enum-derive",
++ "ohos-image-sys",
++ "ohos-resource-manager-sys",
++]
++
++[[package]]
++name = "ohos-image-native-binding"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8fb3a092294783240dccaf2167b101b1bf2d383a44b3c5ca5fee45635354886c"
++dependencies = [
++ "libc",
++ "napi-sys-ohos",
++ "ohos-enum-derive",
++ "ohos-image-native-sys",
++ "ohos-native-buffer-binding",
++ "ohos-native-buffer-sys",
++ "ohos-resource-manager-sys",
++]
++
++[[package]]
++name = "ohos-image-native-sys"
++version = "0.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7855f1b2890703d1249c154a8206a14ed1734618ac2177db4d319d80363c4ff0"
++dependencies = [
++ "napi-sys-ohos",
++ "ohos-native-buffer-sys",
++ "ohos-resource-manager-sys",
++]
++
++[[package]]
++name = "ohos-image-sys"
++version = "0.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cfb45fb8ec3a946a0910b0dc73fc334d99499e0682fa6562f38a2ec0b32201bf"
++dependencies = [
++ "napi-sys-ohos",
++ "ohos-resource-manager-sys",
++]
++
++[[package]]
++name = "ohos-ime-binding"
++version = "0.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2bb185df931a150e509cf639be6d7a8ce905cbbc7fc41b4f6659c2f06534b79c"
++dependencies = [
++ "log",
++ "ohos-enum-derive",
++ "ohos-input-method-sys",
++ "rustc-hash 2.1.1",
++]
++
++[[package]]
++name = "ohos-init-binding"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4196292a03732a0e6451f0bdf2e11452187b0030cf3a9d30d86e9b420a6b811a"
++dependencies = [
++ "ohos-init-sys",
++]
++
++[[package]]
++name = "ohos-init-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2268ec3fe2db7f5a1b5a226aa5ae5376e7f540ee27b1f397211149df6ae83fb3"
++
++[[package]]
++name = "ohos-input-method-sys"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cf38704ff06be3ca77de9595511c6462dc3c4f3cc02ebe0c0b5fa10aecc3357"
++
++[[package]]
++name = "ohos-multi-modal-input-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "74b643cfc1d62e5f3eba8effd4b6f93cd360cd28e7c9e59ce0314f12e57ba1db"
++dependencies = [
++ "ohos-image-native-sys",
++]
++
++[[package]]
++name = "ohos-native-buffer-binding"
++version = "0.2.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "04a8de72f2e89b851a59856bb9540d4890e5c9e58c42b2387d7a8affdab8edeb"
++dependencies = [
++ "ohos-native-buffer-sys",
++ "ohos-native-window-sys",
++]
++
++[[package]]
++name = "ohos-native-buffer-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6ba945cd0cf39746f6f364709ac5a9f6850e59b6d226d7a0d970d65e5ebd2d5"
++
++[[package]]
++name = "ohos-native-drawing-sys"
++version = "0.2.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cd7f1da47e1fec4c0418438135ba47dd9fc28b9adc77ca91e2aa4e1e46448331"
++dependencies = [
++ "ohos-image-native-sys",
++ "ohos-image-sys",
++]
++
++[[package]]
++name = "ohos-native-pasteboard-sys"
++version = "0.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "75263c57f264a0ffeb2c9208c5396fc7df5d31748a57db7ebd1d60e381b9db88"
++dependencies = [
++ "ohos-udmf-sys",
++]
++
++[[package]]
++name = "ohos-native-vsync-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "70cfdeabda5019a58836025428639e8267b7b040166c8673ea03ae81e1b75582"
++
++[[package]]
++name = "ohos-native-window-binding"
++version = "0.3.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "14e01224896303b4d842cef2e3b81d333e85510dbcc473ed59d5b28d3e5a5257"
++dependencies = [
++ "libc",
++ "ohos-enum-derive",
++ "ohos-native-buffer-binding",
++ "ohos-native-window-sys",
++]
++
++[[package]]
++name = "ohos-native-window-manager-sys"
++version = "0.1.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5ece4511afcda2a0612d665665c52d2118dd5bd7a8d34b5e5863e34da50f566"
++dependencies = [
++ "ohos-multi-modal-input-sys",
++]
++
++[[package]]
++name = "ohos-native-window-sys"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a41aaf0b64c8f0caa005ac1e2775cf8385f886667b62dacbc6441bf10d1d066"
++dependencies = [
++ "ohos-native-buffer-sys",
++]
++
++[[package]]
++name = "ohos-pasteboard-binding"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "841b3d81717bed8fceb1f090c5192c92dc4cbd4692e6243d03d7de4dc26e1122"
++dependencies = [
++ "ohos-enum-derive",
++ "ohos-native-pasteboard-sys",
++ "ohos-udmf-binding",
++]
++
++[[package]]
++name = "ohos-qos-binding"
++version = "0.2.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d1d4b8f3db4b9537bcf03d20b260e263cfb1c65440d0570ad2e289f3f74c8711"
++dependencies = [
++ "ohos-enum-derive",
++ "ohos-qos-sys",
++]
++
++[[package]]
++name = "ohos-qos-sys"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "142833ad305926735317dd589fed25980ccc6a82d9d21dbee36f9c4a76b42ac6"
++
++[[package]]
++name = "ohos-resource-manager-binding"
++version = "0.3.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2358ddcf48c4adb06213a4dd7df7a20a8f105cbafa6746d429d11686cc059b20"
++dependencies = [
++ "libc",
++ "napi-ohos",
++ "ohos-enum-derive",
++ "ohos-resource-manager-sys",
++]
++
++[[package]]
++name = "ohos-resource-manager-sys"
++version = "0.3.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f975fc2f533a962a33e68c7fe8ed28b332b7c8e84981865726f3e2429a06a5d2"
++dependencies = [
++ "napi-sys-ohos",
++]
++
++[[package]]
++name = "ohos-udmf-binding"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "25ee2ffc10abe560488c57a5ae2299f83c7954bcf7f10c2fdad47aae59cea243"
++dependencies = [
++ "ohos-enum-derive",
++ "ohos-image-native-binding",
++ "ohos-udmf-sys",
++]
++
++[[package]]
++name = "ohos-udmf-sys"
++version = "0.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bf00261d3d3fd5c7adebf8561c5f2febbf032d943225c73754fbddd431b242e4"
++dependencies = [
++ "ohos-image-native-sys",
++]
++
++[[package]]
++name = "ohos-vsync-binding"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e612f7c2d9425c767b4dad9758492be89889c411e22cca000540903414212a39"
++dependencies = [
++ "ohos-native-vsync-sys",
++]
++
++[[package]]
++name = "ohos-window-manager-binding"
++version = "0.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ffa6265a160b54f8ae1b5a556787f37ac00cfea1fd8b8f9195a376c6e79558b"
++dependencies = [
++ "ohos-enum-derive",
++ "ohos-image-native-binding",
++ "ohos-multi-modal-input-sys",
++ "ohos-native-window-manager-sys",
++]
++
++[[package]]
++name = "ohos-xcomponent-binding"
++version = "0.6.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0843a69b6f8304c92b0700bd290f3425452ab7b917b0d7c09e66b1164e73cd58"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "napi-sys-ohos",
++ "ohos-accessibility-binding",
++ "ohos-arkui-input-binding",
++ "ohos-enum-derive",
++ "ohos-hilog-binding",
++ "ohos-xcomponent-sys",
++ "raw-window-handle 0.6.2",
++]
++
++[[package]]
++name = "ohos-xcomponent-sys"
++version = "0.1.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f9321a352ea180c47f68532a130d1f2eabd8a5ca04e77af18dc46e3fc1cd135e"
++dependencies = [
++ "ohos-accessibility-sys",
++ "ohos-arkui-input-sys",
++ "ohos-arkui-sys",
+ ]
+ 
+ [[package]]
+@@ -9711,6 +10086,113 @@
+ ]
+ 
+ [[package]]
++name = "openharmony-ability"
++version = "1.0.0-beta.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cb0081dff8bbb05e23d56bb0ad7e54a873887b4dc416ea3eb2d4720dc95c3dce"
++dependencies = [
++ "futures-channel",
++ "log",
++ "napi-derive-ohos",
++ "napi-ohos",
++ "ohos-arkui-binding",
++ "ohos-device-binding",
++ "ohos-display-binding",
++ "ohos-image-native-binding",
++ "ohos-ime-binding",
++ "ohos-init-binding",
++ "ohos-resource-manager-binding",
++ "ohos-udmf-binding",
++ "ohos-window-manager-binding",
++ "ohos-xcomponent-binding",
++ "png 0.17.16",
++ "serde",
++ "serde_json",
++ "tokio",
++ "uuid",
++]
++
++[[package]]
++name = "openharmony-ability-derive"
++version = "1.0.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6b66144e32d0b645c0daab0528d00c6e11f1fb84a7378920ed895f5650f47654"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.117",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-app-control"
++version = "1.0.0-beta.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1f799c5367ba0115eb14780384146c911bd87d9038d04f06feebba3b04a6c27"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-clipboard"
++version = "1.0.0-beta.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "87d23a93eb876e5f35e87e4a9d44364684d1ea2f283369504b46add1eca0d191"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "ohos-pasteboard-binding",
++ "ohos-udmf-binding",
++ "openharmony-ability",
++ "png 0.17.16",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-files"
++version = "1.0.0-beta.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a87e140e0d70a41ca939c83efd2d714148b2b1eb91a8600da44fa94288465b11"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-permission"
++version = "1.0.0-beta.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6022d55922e5655e8c4950672f07c568e5882d9d32772b5b73bf977f612b4652"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-url"
++version = "1.0.0-beta.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "526099517ff2189f86664cde2dd26df62ba4fd0623097b888a6a3755cabdb4dc"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
++name = "openharmony-ability-plugin-window"
++version = "1.0.0-beta.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0b049d53b4757922b7bce8275de80af398d59ab75dab335668cafb4d686d283f"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
+ name = "openssl"
+ version = "0.10.80"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -9831,11 +10313,11 @@
+ 
+ [[package]]
+ name = "orbclient"
+-version = "0.3.47"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "52f0d54bde9774d3a51dcf281a5def240c71996bc6ca05d2c847ec8b2b216166"
+-dependencies = [
+- "libredox 0.0.2",
++version = "0.4.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "01f140a738f180203d7912dfd369936fff2fb0ad6f426c0aa007ed3e2b443e6b"
++dependencies = [
++ "libredox",
+ ]
+ 
+ [[package]]
+@@ -10402,6 +10884,19 @@
+ checksum = "38f6d39893cca0701371e3c27294f09797214b86f1fb951b89ade8ec04e2abab"
+ dependencies = [
+  "plotters-backend",
++]
++
++[[package]]
++name = "png"
++version = "0.17.16"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
++dependencies = [
++ "bitflags 1.3.2",
++ "crc32fast",
++ "fdeflate",
++ "flate2",
++ "miniz_oxide",
+ ]
+ 
+ [[package]]
+@@ -10579,8 +11074,8 @@
+  "futures",
+  "itertools 0.14.0",
+  "log",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
++ "objc2",
++ "objc2-foundation",
+  "parking_lot",
+  "pin-project",
+  "windows 0.62.2",
+@@ -10640,15 +11135,6 @@
+ dependencies = [
+  "once_cell",
+  "toml_edit 0.19.15",
+-]
+-
+-[[package]]
+-name = "proc-macro-crate"
+-version = "2.0.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7e8366a6159044a37876a2b9817124296703c586a5c92e2c53751fa06d8d43e8"
+-dependencies = [
+- "toml_edit 0.20.2",
+ ]
+ 
+ [[package]]
+@@ -11370,10 +11856,10 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "40d213455a5f1dc59214213c7330e074ddf8114c9a42411eb890c767357ce135"
+ dependencies = [
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
+- "objc2-quartz-core 0.3.2",
++ "objc2-foundation",
++ "objc2-quartz-core",
+ ]
+ 
+ [[package]]
+@@ -11439,6 +11925,16 @@
+ checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
+ 
+ [[package]]
++name = "redox_event"
++version = "0.4.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c5018d583d6d2f5499352aea8d177e9067d1eb03ab17c78169d5ba7a30001b15"
++dependencies = [
++ "bitflags 2.13.0",
++ "libredox",
++]
++
++[[package]]
+ name = "redox_syscall"
+ version = "0.2.16"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -11449,18 +11945,18 @@
+ 
+ [[package]]
+ name = "redox_syscall"
+-version = "0.4.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4722d768eff46b75989dd134e5c353f0d6296e5aaa3132e776cbdb56be7731aa"
+-dependencies = [
+- "bitflags 1.3.2",
++version = "0.5.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b6dfecf2c74bce2466cabf93f6664d6998a69eb21e39f4207930065b27b771f"
++dependencies = [
++ "bitflags 2.13.0",
+ ]
+ 
+ [[package]]
+ name = "redox_syscall"
+-version = "0.5.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9b6dfecf2c74bce2466cabf93f6664d6998a69eb21e39f4207930065b27b771f"
++version = "0.9.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+ dependencies = [
+  "bitflags 2.13.0",
+ ]
+@@ -11483,7 +11979,7 @@
+ checksum = "a4e608c6638b9c18977b00b475ac1f28d14e84b27d8d42f70e0bf1e3dec127ac"
+ dependencies = [
+  "getrandom 0.2.16",
+- "libredox 0.1.3",
++ "libredox",
+  "thiserror 2.0.17",
+ ]
+ 
+@@ -11707,7 +12203,7 @@
+  "pico-args",
+  "rgb",
+  "svgtypes",
+- "tiny-skia 0.12.0",
++ "tiny-skia",
+  "usvg",
+  "zune-jpeg 0.5.12",
+ ]
+@@ -12279,15 +12775,15 @@
+ 
+ [[package]]
+ name = "sctk-adwaita"
+-version = "0.10.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b6277f0217056f77f1d8f49f2950ac6c278c0d607c45f5ee99328d792ede24ec"
++version = "0.12.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1f8ea028b7cb32e2f577b0a55a7b54cb206376bdb1221bd5c81dcf20b68db1fb"
+ dependencies = [
+  "ab_glyph",
+  "log",
+  "memmap2",
+  "smithay-client-toolkit",
+- "tiny-skia 0.11.4",
++ "tiny-skia",
+ ]
+ 
+ [[package]]
+@@ -13151,24 +13647,24 @@
+ 
+ [[package]]
+ name = "smithay-client-toolkit"
+-version = "0.19.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3457dea1f0eb631b4034d61d4d8c32074caa6cd1ab2d59f2327bd8461e2c0016"
++version = "0.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "74dc9ee14b0fdcb535f9556141bacac070c994a977d2240ee455d7438a617f00"
+ dependencies = [
+  "bitflags 2.13.0",
+  "calloop",
+  "calloop-wayland-source",
+  "cursor-icon",
+- "libc",
+  "log",
+  "memmap2",
+- "rustix 0.38.44",
+- "thiserror 1.0.63",
+- "wayland-backend",
++ "rustix 1.1.6",
++ "thiserror 2.0.17",
+  "wayland-client",
+  "wayland-csd-frame",
+  "wayland-cursor",
+  "wayland-protocols",
++ "wayland-protocols-experimental",
++ "wayland-protocols-misc",
+  "wayland-protocols-wlr",
+  "wayland-scanner",
+  "xkeysym",
+@@ -13181,6 +13677,16 @@
+ checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
+ dependencies = [
+  "serde",
++]
++
++[[package]]
++name = "smol_str"
++version = "0.3.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
++dependencies = [
++ "borsh",
++ "serde_core",
+ ]
+ 
+ [[package]]
+@@ -13502,18 +14008,6 @@
+  "proc-macro2",
+  "quote",
+  "unicode-ident",
+-]
+-
+-[[package]]
+-name = "syn_derive"
+-version = "0.1.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1329189c02ff984e9736652b1631330da25eaa6bc639089ed4915d25446cbe7b"
+-dependencies = [
+- "proc-macro-error",
+- "proc-macro2",
+- "quote",
+- "syn 2.0.117",
+ ]
+ 
+ [[package]]
+@@ -14186,42 +14680,17 @@
+ 
+ [[package]]
+ name = "tiny-skia"
+-version = "0.11.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "83d13394d44dae3207b52a326c0c85a8bf87f1541f23b0d143811088497b09ab"
++version = "0.12.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+ dependencies = [
+  "arrayref",
+  "arrayvec",
+  "bytemuck",
+  "cfg-if",
+  "log",
+- "tiny-skia-path 0.11.4",
+-]
+-
+-[[package]]
+-name = "tiny-skia"
+-version = "0.12.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+-dependencies = [
+- "arrayref",
+- "arrayvec",
+- "bytemuck",
+- "cfg-if",
+- "log",
+- "png",
+- "tiny-skia-path 0.12.0",
+-]
+-
+-[[package]]
+-name = "tiny-skia-path"
+-version = "0.11.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93"
+-dependencies = [
+- "arrayref",
+- "bytemuck",
+- "strict-num",
++ "png 0.18.1",
++ "tiny-skia-path",
+ ]
+ 
+ [[package]]
+@@ -14501,17 +14970,6 @@
+ 
+ [[package]]
+ name = "toml_edit"
+-version = "0.20.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "396e4d48bbb2b7554c944bde63101b5ae446cff6ec4a24227428f15eb72ef338"
+-dependencies = [
+- "indexmap 2.12.0",
+- "toml_datetime 0.6.11",
+- "winnow 0.5.17",
+-]
+-
+-[[package]]
+-name = "toml_edit"
+ version = "0.22.27"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
+@@ -14867,7 +15325,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "89daebc3e6fd160ac4aa9fc8b3bf71e1f74fbf92367ae71fb83a037e8bf164b9"
+ dependencies = [
+- "memoffset 0.9.0",
++ "memoffset",
+  "tempfile",
+  "winapi",
+ ]
+@@ -15131,7 +15589,7 @@
+  "siphasher 1.0.1",
+  "strict-num",
+  "svgtypes",
+- "tiny-skia-path 0.12.0",
++ "tiny-skia-path",
+  "ttf-parser",
+  "unicode-bidi",
+  "unicode-script",
+@@ -15469,7 +15927,7 @@
+  "crash-handler",
+  "crc",
+  "csv",
+- "ctor",
++ "ctor 0.1.26",
+  "cynic",
+  "dashmap",
+  "deltae",
+@@ -15550,17 +16008,17 @@
+  "mockall",
+  "mockito",
+  "natural_language_detection",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "non_structural_derive",
+  "notify-debouncer-full",
+  "num-traits",
+  "num_cpus",
+  "oauth2",
+  "objc",
+- "objc2 0.6.3",
+- "objc2-app-kit 0.3.2",
++ "objc2",
++ "objc2-app-kit",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+  "onboarding",
+  "once_cell",
+  "opentelemetry",
+@@ -15623,7 +16081,7 @@
+  "simple_logger",
+  "siphasher 0.3.11",
+  "smallvec 1.15.1",
+- "smol_str",
++ "smol_str 0.2.2",
+  "static_assertions",
+  "string-offset",
+  "strum 0.27.1",
+@@ -15702,7 +16160,7 @@
+  "windows-result 0.2.0",
+  "winit",
+  "winreg",
+- "x11rb",
++ "x11rb 0.13.2",
+  "zbus",
+ ]
+ 
+@@ -15822,7 +16280,7 @@
+  "memo-map",
+  "regex",
+  "serde",
+- "smol_str",
++ "smol_str 0.2.2",
+  "string-offset",
+  "thiserror 2.0.17",
+  "typed-path 0.10.0",
+@@ -15860,7 +16318,7 @@
+  "line-ending",
+  "log",
+  "mockito",
+- "objc2-foundation 0.3.2",
++ "objc2-foundation",
+  "parking_lot",
+  "pin-project",
+  "rand 0.8.6",
+@@ -16136,6 +16594,23 @@
+ ]
+ 
+ [[package]]
++name = "warp_ohos"
++version = "0.0.0"
++dependencies = [
++ "log",
++ "napi-build-ohos",
++ "napi-derive-ohos",
++ "napi-ohos",
++ "ohos-hilog-binding",
++ "openharmony-ability",
++ "warp",
++ "warp_core",
++ "warp_features",
++ "warpui",
++ "winit-ohos",
++]
++
++[[package]]
+ name = "warp_ripgrep"
+ version = "0.1.0"
+ dependencies = [
+@@ -16148,7 +16623,7 @@
+  "ignore",
+  "instant",
+  "log",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "serde",
+  "serde_json",
+  "string-offset",
+@@ -16296,7 +16771,7 @@
+  "log",
+  "memo-map",
+  "mio",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "ordered-float 3.9.2",
+  "parking_lot",
+  "pathfinder_color",
+@@ -16316,7 +16791,7 @@
+  "signal-hook",
+  "signal-hook-mio",
+  "smallvec 1.15.1",
+- "smol_str",
++ "smol_str 0.2.2",
+  "static_assertions",
+  "string-offset",
+  "tempfile",
+@@ -16513,18 +16988,20 @@
+  "markdown_parser",
+  "memmap2",
+  "native-dialog",
+- "nix 0.26.4",
++ "nix 0.30.1",
+  "notify-rust",
+  "num-traits",
+  "objc",
+- "objc2 0.6.3",
+- "objc2-app-kit 0.3.2",
++ "objc2",
++ "objc2-app-kit",
+  "objc2-av-foundation",
+  "objc2-core-foundation",
+- "objc2-foundation 0.3.2",
+- "objc2-metal 0.3.2",
+- "objc2-quartz-core 0.3.2",
++ "objc2-foundation",
++ "objc2-metal",
++ "objc2-quartz-core",
+  "open",
++ "openharmony-ability",
++ "openharmony-ability-derive",
+  "ordered-float 3.9.2",
+  "owned_ttf_parser",
+  "parking_lot",
+@@ -16555,9 +17032,10 @@
+  "windows-core 0.62.2",
+  "windows-version",
+  "winit",
++ "winit-ohos",
+  "winreg",
+  "x11-dl",
+- "x11rb",
++ "x11rb 0.13.2",
+  "zbus",
+ ]
+ 
+@@ -16579,7 +17057,7 @@
+  "chrono",
+  "command",
+  "concat-idents",
+- "ctor",
++ "ctor 0.1.26",
+  "ctrlc",
+  "dashmap",
+  "derivative",
+@@ -16650,8 +17128,8 @@
+  "async-channel",
+  "gloo-storage",
+  "log",
+- "objc2 0.6.3",
+- "objc2-foundation 0.3.2",
++ "objc2",
++ "objc2-foundation",
+  "ouroboros",
+  "rand 0.8.6",
+  "ring",
+@@ -16818,9 +17296,9 @@
+ 
+ [[package]]
+ name = "wayland-backend"
+-version = "0.3.11"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "673a33c33048a5ade91a6b139580fa174e19fb0d23f396dca9fa15f2e1e49b35"
++version = "0.3.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
+ dependencies = [
+  "cc",
+  "downcast-rs 1.2.0",
+@@ -16832,9 +17310,9 @@
+ 
+ [[package]]
+ name = "wayland-client"
+-version = "0.31.11"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c66a47e840dc20793f2264eb4b3e4ecb4b75d91c0dd4af04b456128e0bdd449d"
++version = "0.31.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
+ dependencies = [
+  "bitflags 2.13.0",
+  "rustix 1.1.6",
+@@ -16866,9 +17344,9 @@
+ 
+ [[package]]
+ name = "wayland-protocols"
+-version = "0.32.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "efa790ed75fbfd71283bd2521a1cfdc022aabcc28bdcff00851f9e4ae88d9901"
++version = "0.32.13"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "23d0c813de3daa2ed6520af85a3bd49b0e722a3078506899aa9686fea58dc4b6"
+ dependencies = [
+  "bitflags 2.13.0",
+  "wayland-backend",
+@@ -16877,10 +17355,10 @@
+ ]
+ 
+ [[package]]
+-name = "wayland-protocols-plasma"
+-version = "0.3.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a07a14257c077ab3279987c4f8bb987851bf57081b93710381daea94f2c2c032"
++name = "wayland-protocols-experimental"
++version = "20251230.0.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "91c6c3e7178e553d093d46999032bc79aafea9dedd71dd702c8ace7bbc25cf13"
+ dependencies = [
+  "bitflags 2.13.0",
+  "wayland-backend",
+@@ -16890,10 +17368,10 @@
+ ]
+ 
+ [[package]]
+-name = "wayland-protocols-wlr"
+-version = "0.3.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "efd94963ed43cf9938a090ca4f7da58eb55325ec8200c3848963e98dc25b78ec"
++name = "wayland-protocols-misc"
++version = "0.3.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+ dependencies = [
+  "bitflags 2.13.0",
+  "wayland-backend",
+@@ -16903,6 +17381,32 @@
+ ]
+ 
+ [[package]]
++name = "wayland-protocols-plasma"
++version = "0.3.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a07a14257c077ab3279987c4f8bb987851bf57081b93710381daea94f2c2c032"
++dependencies = [
++ "bitflags 2.13.0",
++ "wayland-backend",
++ "wayland-client",
++ "wayland-protocols",
++ "wayland-scanner",
++]
++
++[[package]]
++name = "wayland-protocols-wlr"
++version = "0.3.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "efd94963ed43cf9938a090ca4f7da58eb55325ec8200c3848963e98dc25b78ec"
++dependencies = [
++ "bitflags 2.13.0",
++ "wayland-backend",
++ "wayland-client",
++ "wayland-protocols",
++ "wayland-scanner",
++]
++
++[[package]]
+ name = "wayland-scanner"
+ version = "0.31.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -16915,9 +17419,9 @@
+ 
+ [[package]]
+ name = "wayland-sys"
+-version = "0.31.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "34949b42822155826b41db8e5d0c1be3a2bd296c747577a43a3e6daefc296142"
++version = "0.31.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
+ dependencies = [
+  "dlib",
+  "log",
+@@ -17220,7 +17724,7 @@
+  "ash",
+  "bit-set 0.10.0",
+  "bitflags 2.13.0",
+- "block2 0.6.2",
++ "block2",
+  "bytemuck",
+  "cfg-if",
+  "cfg_aliases 0.2.2",
+@@ -17231,17 +17735,17 @@
+  "js-sys",
+  "khronos-egl",
+  "libc",
+- "libloading",
++ "libloading 0.8.9",
+  "log",
+  "naga",
+  "naga-types",
+  "ndk-sys",
+- "objc2 0.6.3",
++ "objc2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+- "objc2-foundation 0.3.2",
+- "objc2-metal 0.3.2",
+- "objc2-quartz-core 0.3.2",
++ "objc2-foundation",
++ "objc2-metal",
++ "objc2-quartz-core",
+  "once_cell",
+  "ordered-float 5.3.0",
+  "parking_lot",
+@@ -17773,53 +18277,262 @@
+ 
+ [[package]]
+ name = "winit"
+-version = "0.30.13"
+-source = "git+https://github.com/warpdotdev/winit.git?rev=14db95a686387211d57cf2afd1d908b2d82a20fe#14db95a686387211d57cf2afd1d908b2d82a20fe"
+-dependencies = [
+- "ahash",
+- "android-activity",
+- "atomic-waker",
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c4938ff06c0263c48c176c3fae59b423eec860e4b69909748d6edca118208118"
++dependencies = [
+  "bitflags 2.13.0",
+- "block2 0.5.1",
+- "bytemuck",
+- "calloop",
+  "cfg_aliases 0.2.2",
+- "concurrent-queue",
+- "core-foundation 0.9.4",
+- "core-graphics 0.23.1",
+  "cursor-icon",
+  "dpi",
+- "js-sys",
++ "libc",
++ "raw-window-handle 0.6.2",
++ "rustix 1.1.6",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-android",
++ "winit-appkit",
++ "winit-common",
++ "winit-core",
++ "winit-orbital",
++ "winit-uikit",
++ "winit-wayland",
++ "winit-web",
++ "winit-win32",
++ "winit-x11",
++]
++
++[[package]]
++name = "winit-android"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f92811aba99b276b4ee7a6c72d22f6ee8b5de205eb4b8d2609c54c3b67f5ea24"
++dependencies = [
++ "android-activity",
++ "bitflags 2.13.0",
++ "dpi",
++ "ndk",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-appkit"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "18e314ba9c98d8cea057d594fc207fe3cfd8690e62a12e47882933b4d6de86ff"
++dependencies = [
++ "bitflags 2.13.0",
++ "block2",
++ "dispatch2",
++ "dpi",
++ "objc2",
++ "objc2-app-kit",
++ "objc2-core-foundation",
++ "objc2-core-graphics",
++ "objc2-core-video",
++ "objc2-foundation",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-common",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-common"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b41025a5bc0e9ccfbf5914007803522cd5a1d058c64861ef1837d31a406e61ed"
++dependencies = [
++ "block2",
++ "dpi",
++ "memmap2",
++ "objc2",
++ "objc2-core-foundation",
++ "objc2-foundation",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-core",
++ "x11-dl",
++ "xkbcommon-dl",
++]
++
++[[package]]
++name = "winit-core"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e7b3c1dacf3fe98d1f23dee37818240febd024fb2b4e1f25317f5319ed9630bd"
++dependencies = [
++ "bitflags 2.13.0",
++ "cursor-icon",
++ "dpi",
++ "keyboard-types 0.8.3",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "web-time",
++]
++
++[[package]]
++name = "winit-ohos"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ffe86822b3d7e7dcd6255a2a5de99dcdff3064690964cde3b78c87141438f9b"
++dependencies = [
++ "dpi",
++ "futures-channel",
++ "futures-executor",
++ "ohos-display-sys",
++ "ohos-fileshare-binding",
++ "ohos-fileuri-binding",
++ "ohos-native-window-binding",
++ "ohos-qos-binding",
++ "ohos-vsync-binding",
++ "ohos-window-manager-binding",
++ "openharmony-ability",
++ "openharmony-ability-derive",
++ "openharmony-ability-plugin-app-control",
++ "openharmony-ability-plugin-clipboard",
++ "openharmony-ability-plugin-files",
++ "openharmony-ability-plugin-permission",
++ "openharmony-ability-plugin-url",
++ "openharmony-ability-plugin-window",
++ "raw-window-handle 0.6.2",
++ "tracing",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-orbital"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6379f50261b52ac039577455f9438d1499650af09c9d1f3f8aee51b73a61008a"
++dependencies = [
++ "bitflags 2.13.0",
++ "dpi",
++ "libredox",
++ "orbclient",
++ "raw-window-handle 0.6.2",
++ "redox_event",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-uikit"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1554fea33c5d684b4006d2648510e0e28b84fd9ca2bc3f98532d7270f337c88d"
++dependencies = [
++ "bitflags 2.13.0",
++ "block2",
++ "dispatch2",
++ "dpi",
++ "objc2",
++ "objc2-core-foundation",
++ "objc2-foundation",
++ "objc2-ui-kit",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-common",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-wayland"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f83fab1cac59c6d77f7bcbe5f5ec97d89f5bd9fcf3ad6fea1a05edc161a9328d"
++dependencies = [
++ "bitflags 2.13.0",
++ "calloop",
++ "cursor-icon",
++ "dpi",
++ "foldhash 0.2.0",
+  "libc",
+  "memmap2",
+- "ndk",
+- "objc2 0.5.2",
+- "objc2-app-kit 0.2.2",
+- "objc2-foundation 0.2.2",
+- "objc2-ui-kit",
+- "orbclient",
+  "percent-encoding",
+- "pin-project",
+  "raw-window-handle 0.6.2",
+- "redox_syscall 0.4.1",
+- "rustix 0.38.44",
++ "rustix 1.1.6",
+  "sctk-adwaita",
+  "smithay-client-toolkit",
+- "smol_str",
++ "smol_str 0.3.7",
+  "tracing",
+- "unicode-segmentation",
+- "wasm-bindgen",
+- "wasm-bindgen-futures",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+  "wayland-protocols-plasma",
++ "winit-common",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-web"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6e4b899cd77c58dcb7045030b88b37f0c6bbae028f85a535a214b7778249d01f"
++dependencies = [
++ "atomic-waker",
++ "bitflags 2.13.0",
++ "concurrent-queue",
++ "cursor-icon",
++ "dpi",
++ "js-sys",
++ "pin-project",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "tracing",
++ "wasm-bindgen",
++ "wasm-bindgen-futures",
+  "web-sys",
+  "web-time",
+- "windows-sys 0.52.0",
+- "windows-version",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-win32"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7c8924ba3b0511fd806238a77b92f01e634f35639f0a60d2077eb3cf588996da"
++dependencies = [
++ "bitflags 2.13.0",
++ "cursor-icon",
++ "dpi",
++ "percent-encoding",
++ "raw-window-handle 0.6.2",
++ "smol_str 0.3.7",
++ "tracing",
++ "unicode-segmentation",
++ "windows-sys 0.61.2",
++ "winit-common",
++ "winit-core",
++]
++
++[[package]]
++name = "winit-x11"
++version = "0.31.0-beta.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5c013e4f7f2bea71dac0a2267f0540135fd14311dded46c42d72b14a7d784049"
++dependencies = [
++ "bitflags 2.13.0",
++ "bytemuck",
++ "calloop",
++ "cursor-icon",
++ "dpi",
++ "libc",
++ "percent-encoding",
++ "raw-window-handle 0.6.2",
++ "rustix 1.1.6",
++ "smol_str 0.3.7",
++ "tracing",
++ "winit-common",
++ "winit-core",
+  "x11-dl",
+- "x11rb",
++ "x11rb 0.14.0",
+  "xkbcommon-dl",
+ ]
+ 
+@@ -18033,13 +18746,25 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
+ dependencies = [
++ "gethostname",
++ "rustix 1.1.6",
++ "x11rb-protocol 0.13.2",
++]
++
++[[package]]
++name = "x11rb"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
++dependencies = [
+  "as-raw-xcb-connection",
+  "gethostname",
+  "libc",
+- "libloading",
++ "libloading 0.8.9",
+  "once_cell",
+  "rustix 1.1.6",
+- "x11rb-protocol",
++ "x11rb-protocol 0.14.0",
++ "xcursor",
+ ]
+ 
+ [[package]]
+@@ -18049,6 +18774,12 @@
+ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+ 
+ [[package]]
++name = "x11rb-protocol"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
++
++[[package]]
+ name = "x25519-dalek"
+ version = "2.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -18070,12 +18801,9 @@
+ 
+ [[package]]
+ name = "xcursor"
+-version = "0.3.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "463705a63313cd4301184381c5e8042f0a7e9b4bb63653f216311d4ae74690b7"
+-dependencies = [
+- "nom 7.1.3",
+-]
++version = "0.3.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
+ 
+ [[package]]
+ name = "xdg"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -207,7 +207,7 @@
+ mermaid_to_svg = { git = "https://github.com/warpdotdev/mermaid-to-svg.git", rev = "8d3f789c2eb49335d7bf247a06bb649f59b6d4ed" }
+ mime_guess = "2.0"
+ minimp4 = "0.1.2"
+-nix = { version = "0.26.4", default-features = false, features = ["signal"] }
++nix = { version = "0.30.1", default-features = false, features = ["signal"] }
+ notify-debouncer-full = { git = "https://github.com/warpdotdev/notify", rev = "91b719849bc04ef251bcb2cc61076b099204e970" }
+ nom = "7.1.1"
+ num-traits = "0.2"
+@@ -401,7 +401,13 @@
+ sha2 = "0.10"
+ shellexpand = "3.1.1"
+ warp-command-signatures = { git = "https://github.com/warpdotdev/command-signatures.git", rev = "48fd7aa5b7b4d99f5db57d1c5a25c47c05567fcf", default-features = false }
+-winit = { git = "https://github.com/warpdotdev/winit.git", rev = "14db95a686387211d57cf2afd1d908b2d82a20fe" }
++winit = { version = "=0.31.0-beta.5", default-features = false }
++winit-ohos = "=0.31.0-beta.5"
++openharmony-ability = { version = "=1.0.0-beta.6", features = ["keyboard", "mouse", "drag", "stylus", "api-26"] }
++openharmony-ability-derive = "=1.0.0-beta.5"
++napi-ohos = "1.2"
++napi-derive-ohos = "1.2"
++ohos-hilog-binding = { version = "0.2.6", features = ["log"] }
+ x11rb = "0.13.0"
+ mockito = "1.7.0"
+ sysinfo = { version = "0.37.0", default-features = false, features = [
+@@ -440,6 +446,11 @@
+ debug = 1
+ # Force the rust compiler to create a dSYM. Starting in 1.53 the default on MacOS is "unpacked".
+ split-debuginfo = "packed"
++
++[profile.release.package.warp]
++# The monolithic app crate is extremely large. Compiling it unoptimized keeps
++# rustc memory within the OHOS CI runner limit while terminal/UI dependencies stay optimized.
++opt-level = 0
+ 
+ [profile.dev]
+ # Use line-tables-only to speed up dev builds. Change to `debug = true` if you
+@@ -585,6 +596,9 @@
+ tikv-jemallocator = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
+ tikv-jemalloc-sys = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
+ 
++# OHOS uses sched_setaffinity because libc lacks pthread_setaffinity_np.
++candle-core = { path = "vendor/candle-core" }
++
+ [patch."https://github.com/warpdotdev/warp-proto-apis.git"]
+ # Uncomment for local development of warp-proto-apis
+ # warp_multi_agent_api = { path = "../warp-proto-apis/apis/multi_agent/v1/gen/rust" }
+--- a/app/Cargo.toml
++++ b/app/Cargo.toml
+@@ -300,8 +300,12 @@
+ pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
+ security-framework-sys = "2.0.0"
+ 
+-[target.'cfg(not(target_os = "macos"))'.dependencies]
+-winit = { workspace = true }
++[target.'cfg(all(not(target_os = "macos"), not(target_env = "ohos")))'.dependencies]
++winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
++wgpu.workspace = true
++
++[target.'cfg(target_env = "ohos")'.dependencies]
++winit.workspace = true
+ wgpu.workspace = true
+ 
+ [target.'cfg(not(target_family = "wasm"))'.dependencies]
+--- a/app/src/ai/agent_sdk/driver/harness/process_control.rs
++++ b/app/src/ai/agent_sdk/driver/harness/process_control.rs
+@@ -56,7 +56,7 @@
+     let fd = shell.pty_leader_fd?;
+     // A closed or reused descriptor can fail or name an unrelated terminal's
+     // group; that value is not signaled unless `proven_kill_pgid` accepts it.
+-    nix::unistd::tcgetpgrp(fd)
++    nix::unistd::tcgetpgrp(unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) })
+         .ok()
+         .map(|pid| pid.as_raw() as u32)
+         .filter(|&pgid| pgid > 0)
+--- a/crates/warp_core/src/paths.rs
++++ b/crates/warp_core/src/paths.rs
+@@ -444,6 +444,9 @@
+ /// The resources directory is `$INSTALL_DIR/resources`, where `$INSTALL_DIR` is the directory
+ /// containing the Warp executable (e.g. `C:\Program Files\WarpDev\resources`).
+ pub fn bundled_resources_dir() -> Option<PathBuf> {
++    if let Some(dir) = std::env::var_os("WARP_RESOURCES_DIR") {
++        return Some(PathBuf::from(dir));
++    }
+     cfg_if::cfg_if! {
+         if #[cfg(target_os = "macos")] {
+             if cfg!(feature = "standalone") {
+--- /dev/null
++++ b/crates/warp_ohos/Cargo.toml
+@@ -0,0 +1,25 @@
++[package]
++name = "warp_ohos"
++version = "0.0.0"
++edition = "2024"
++publish = false
++
++[lib]
++name = "warp_ohos"
++path = "src/lib.rs"
++crate-type = ["cdylib"]
++
++[dependencies]
++log.workspace = true
++napi-derive-ohos.workspace = true
++napi-ohos.workspace = true
++ohos-hilog-binding.workspace = true
++openharmony-ability.workspace = true
++warp.workspace = true
++warp_core.workspace = true
++warp_features.workspace = true
++warpui.workspace = true
++winit-ohos.workspace = true
++
++[build-dependencies]
++napi-build-ohos = "1.2"
+--- /dev/null
++++ b/crates/warp_ohos/build.rs
+@@ -0,0 +1,5 @@
++fn main() {
++    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("ohos") {
++        napi_build_ohos::setup();
++    }
++}
+--- /dev/null
++++ b/crates/warp_ohos/src/lib.rs
+@@ -0,0 +1,99 @@
++//! OpenHarmony Ability entry point for the Warp OSS desktop client.
++
++use warp_core::AppId;
++use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpServerConfig};
++use winit_ohos::ability::{OpenHarmonyApp, ability};
++
++#[ability]
++fn warp_ohos_ability(app: OpenHarmonyApp) {
++    ohos_hilog_binding::set_global_options(ohos_hilog_binding::LogOptions {
++        domain: 0xd0000,
++        tag: "WarpOHOS",
++    });
++    ohos_hilog_binding::info(format!(
++        "warp-ohos: ability init base={:?} pref={:?} module={:?}",
++        app.base_path(),
++        app.pref_path(),
++        app.module_name()
++    ));
++
++    let previous_hook = std::panic::take_hook();
++    std::panic::set_hook(Box::new(move |info| {
++        ohos_hilog_binding::fatal(format!("warp-ohos: panic: {info}"));
++        previous_hook(info);
++    }));
++
++    if let Some(root) = app.pref_path().or_else(|| app.base_path()) {
++        let root = std::path::PathBuf::from(root);
++        let _ = std::fs::create_dir_all(&root);
++        let home = root.join("warp-home");
++        let _ = std::fs::create_dir_all(&home);
++        let _ = std::fs::create_dir_all(home.join(".config"));
++        let _ = std::fs::create_dir_all(home.join(".local/share"));
++        let _ = std::fs::create_dir_all(home.join(".local/state"));
++        let _ = std::fs::create_dir_all(home.join(".cache"));
++        unsafe {
++            std::env::set_var("HOME", &home);
++            std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
++            std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
++            std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
++            std::env::set_var("XDG_CACHE_HOME", home.join(".cache"));
++            let shell_dir = "/storage/Users/currentUser/.harmonybrew/bin";
++            let path = std::env::var("PATH").unwrap_or_default();
++            if !path.split(':').any(|p| p == shell_dir) {
++                std::env::set_var("PATH", format!("{shell_dir}:{path}:/system/bin:/bin"));
++            }
++            let zsh = format!("{shell_dir}/zsh");
++            if std::path::Path::new(&zsh).exists() {
++                std::env::set_var("SHELL", &zsh);
++                std::env::set_var("WARP_SHELL_PATH", &zsh);
++                let libs = [
++                    "/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib",
++                    "/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib",
++                ]
++                .into_iter()
++                .filter(|p| std::path::Path::new(p).exists())
++                .collect::<Vec<_>>()
++                .join(":");
++                if !libs.is_empty() {
++                    let old = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
++                    std::env::set_var(
++                        "LD_LIBRARY_PATH",
++                        if old.is_empty() { libs } else { format!("{libs}:{old}") },
++                    );
++                }
++            } else if std::path::Path::new("/system/bin/sh").exists() {
++                std::env::set_var("SHELL", "/system/bin/sh");
++            }
++            std::env::set_var("TERM", "xterm-256color");
++            std::env::set_var("COLORTERM", "truecolor");
++        }
++        ohos_hilog_binding::info(format!("warp-ohos: HOME set to {}", home.display()));
++    }
++
++    warpui::windowing::winit::set_openharmony_app(app);
++
++    let mut state = ChannelState::new(
++        Channel::Oss,
++        ChannelConfig {
++            app_id: AppId::new("dev", "warp", "WarpOss"),
++            logfile_name: "warp-oss.log".into(),
++            server_config: WarpServerConfig::production(),
++            oz_config: OzConfig::production(),
++            telemetry_config: None,
++            crash_reporting_config: None,
++            autoupdate_config: None,
++            mcp_static_config: None,
++        },
++    );
++    if cfg!(debug_assertions) {
++        state = state.with_additional_features(warp_features::DEBUG_FLAGS);
++    }
++    ChannelState::set(state);
++
++    if let Err(err) = warp::run() {
++        ohos_hilog_binding::error(format!("warp-ohos: warp::run failed: {err:#}"));
++    } else {
++        ohos_hilog_binding::info("warp-ohos: warp::run returned");
++    }
++}
+--- a/crates/warp_terminal/src/local_tty/server/event_loop.rs
++++ b/crates/warp_terminal/src/local_tty/server/event_loop.rs
+@@ -109,18 +109,24 @@
+         // Make sure a file descriptor exists where we expect the socket file
+         // descriptor to exist, and set it to close on exec (so it doesn't end up
+         // in shells that we spawn).
+-        fcntl::fcntl(RECV_SOCKET_FILENO, fcntl::F_GETFD)
+-            .expect("should have valid file descriptor");
+         fcntl::fcntl(
+-            RECV_SOCKET_FILENO,
++            unsafe { BorrowedFd::borrow_raw(RECV_SOCKET_FILENO) },
++            fcntl::F_GETFD,
++        )
++        .expect("should have valid file descriptor");
++        fcntl::fcntl(
++            unsafe { BorrowedFd::borrow_raw(RECV_SOCKET_FILENO) },
+             fcntl::F_SETFD(fcntl::FdFlag::FD_CLOEXEC),
+         )
+         .expect("should be able to set FD_CLOEXEC on unix socket");
+ 
+-        fcntl::fcntl(SEND_SOCKET_FILENO, fcntl::F_GETFD)
+-            .expect("should have valid file descriptor");
+         fcntl::fcntl(
+-            SEND_SOCKET_FILENO,
++            unsafe { BorrowedFd::borrow_raw(SEND_SOCKET_FILENO) },
++            fcntl::F_GETFD,
++        )
++        .expect("should have valid file descriptor");
++        fcntl::fcntl(
++            unsafe { BorrowedFd::borrow_raw(SEND_SOCKET_FILENO) },
+             fcntl::F_SETFD(fcntl::FdFlag::FD_CLOEXEC),
+         )
+         .expect("should be able to set FD_CLOEXEC on unix socket");
+--- a/crates/warp_terminal/src/local_tty/server/mod.rs
++++ b/crates/warp_terminal/src/local_tty/server/mod.rs
+@@ -145,6 +145,8 @@
+             socket::SockFlag::empty(),
+         )
+         .context("Failed to create Unix domain socket pair")?;
++        let (server_recv_fd, client_send_fd) =
++            (server_recv_fd.into_raw_fd(), client_send_fd.into_raw_fd());
+ 
+         let (server_send_fd, client_recv_fd) = socket::socketpair(
+             socket::AddressFamily::Unix,
+@@ -153,6 +155,8 @@
+             socket::SockFlag::empty(),
+         )
+         .context("Failed to create Unix domain socket pair")?;
++        let (server_send_fd, client_recv_fd) =
++            (server_send_fd.into_raw_fd(), client_recv_fd.into_raw_fd());
+ 
+         // Create a concurrency-safe set to track the list of terminated
+         // children that the terminal server has notified us about but
+--- a/crates/warp_terminal/src/local_tty/server/protocol.rs
++++ b/crates/warp_terminal/src/local_tty/server/protocol.rs
+@@ -23,12 +23,12 @@
+         use nix::fcntl;
+ 
+         let mut flags = fcntl::OFlag::from_bits(
+-            fcntl::fcntl(fd, fcntl::F_GETFL)
++            fcntl::fcntl(unsafe { BorrowedFd::borrow_raw(fd) }, fcntl::F_GETFL)
+                 .context("should be able to read flags from unix socket")?,
+         )
+         .ok_or_else(|| anyhow!("received invalid flags from fcntl F_GETFL"))?;
+         flags.insert(fcntl::OFlag::O_NONBLOCK);
+-        fcntl::fcntl(fd, fcntl::F_SETFL(flags))
++        fcntl::fcntl(unsafe { BorrowedFd::borrow_raw(fd) }, fcntl::F_SETFL(flags))
+             .context("should be able to set O_NONBLOCK on unix socket")?;
+ 
+         Ok(Self(fd))
+@@ -252,7 +252,10 @@
+     // our receive buffer, the control messages will be read out in the initial
+     // readmsg() call, and the follow-up readmsg calls will only return payload
+     // data.
+-    let cmsgs = msg.cmsgs().collect_vec();
++    let cmsgs = msg
++        .cmsgs()
++        .context("failed to parse control messages")?
++        .collect_vec();
+ 
+     // Parse the message header - we convert the bytes back into a usize, which
+     // tells us the size of the serialized message, in bytes.  We add the size
+--- a/crates/warp_terminal/src/local_tty/spawner.rs
++++ b/crates/warp_terminal/src/local_tty/spawner.rs
+@@ -143,7 +143,10 @@
+     /// that could leak into forked subprocesses (e.g.: file descriptors).
+     pub fn new() -> Result<Self> {
+         cfg_if::cfg_if! {
+-            if #[cfg(unix)] {
++            if #[cfg(target_env = "ohos")] {
++                // HAP processes cannot re-exec the native module as a terminal server.
++                Ok(Self { server: None })
++            } else if #[cfg(unix)] {
+                 let server = super::server::TerminalServer::new()?;
+                 Ok(Self {
+                     server: Some(server),
+--- a/crates/warp_terminal/src/local_tty/terminal_attributes.rs
++++ b/crates/warp_terminal/src/local_tty/terminal_attributes.rs
+@@ -1,4 +1,4 @@
+-use std::os::fd::RawFd;
++use std::os::fd::{BorrowedFd, RawFd};
+ use std::time::Duration;
+ 
+ use nix::Result;
+@@ -66,5 +66,5 @@
+ 
+ /// Queries the terminal attributes via the `termios` API.
+ fn fetch_termial_attributes(fd: RawFd) -> Result<Termios> {
+-    termios::tcgetattr(fd)
++    termios::tcgetattr(unsafe { BorrowedFd::borrow_raw(fd) })
+ }
+--- a/crates/warp_terminal/src/local_tty/unix.rs
++++ b/crates/warp_terminal/src/local_tty/unix.rs
+@@ -7,7 +7,7 @@
+ use std::fs::{DirBuilder, File};
+ use std::mem::MaybeUninit;
+ use std::os::unix::fs::DirBuilderExt;
+-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
++use std::os::unix::io::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
+ use std::path::{Path, PathBuf};
+ use std::{io, ptr};
+ 
+@@ -55,11 +55,11 @@
+     // across duplicated fds, so when we call `libc::dup2()` below, those fds
+     // will _not_ be closed when we exec the shell.
+     unsafe {
+-        libc::fcntl(ends.master, libc::F_SETFD, libc::FD_CLOEXEC);
+-        libc::fcntl(ends.slave, libc::F_SETFD, libc::FD_CLOEXEC);
+-    }
+-
+-    Ok((ends.master, ends.slave))
++        libc::fcntl(ends.master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
++        libc::fcntl(ends.slave.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
++    }
++
++    Ok((ends.master.into_raw_fd(), ends.slave.into_raw_fd()))
+ }
+ 
+ fn docker_sandbox_run_args(starter: &DockerSandboxShellStarter) -> Vec<std::ffi::OsString> {
+@@ -472,10 +472,14 @@
+     let _file = unsafe { File::from_raw_fd(follower) };
+ 
+     #[cfg(any(target_os = "linux", target_os = "macos"))]
+-    if let Ok(mut termios) = termios::tcgetattr(leader) {
++    if let Ok(mut termios) = termios::tcgetattr(unsafe { BorrowedFd::borrow_raw(leader) }) {
+         // Set character encoding to UTF-8.
+         termios.input_flags.set(InputFlags::IUTF8, true);
+-        let _ = termios::tcsetattr(leader, SetArg::TCSANOW, &termios);
++        let _ = termios::tcsetattr(
++            unsafe { BorrowedFd::borrow_raw(leader) },
++            SetArg::TCSANOW,
++            &termios,
++        );
+     }
+ 
+     // Detect isolation platform outside pre_exec, since detect() is not async-signal-safe.
+--- a/crates/warpui/Cargo.toml
++++ b/crates/warpui/Cargo.toml
+@@ -164,8 +164,14 @@
+ winit.workspace = true
+ wgpu.workspace = true
+ 
+-[target.'cfg(not(any(target_os = "macos", target_family = "wasm")))'.dependencies]
++[target.'cfg(not(any(target_os = "macos", target_family = "wasm", target_env = "ohos")))'.dependencies]
+ global-hotkey = "0.7.0"
++takecell = "0.1.1"
++
++[target.'cfg(target_env = "ohos")'.dependencies]
++openharmony-ability.workspace = true
++openharmony-ability-derive.workspace = true
++winit-ohos.workspace = true
+ takecell = "0.1.1"
+ 
+ [target.'cfg(target_family = "wasm")'.dependencies]
+--- a/crates/warpui/build.rs
++++ b/crates/warpui/build.rs
+@@ -19,6 +19,8 @@
+         // we can also use it on macOS, if enabled.
+         wgpu: { any(winit, feature = "experimental-wgpu-renderer") },
+         native: { not(target_family = "wasm") },
++        linux_desktop: { any(target_os = "freebsd", all(target_os = "linux", not(target_env = "ohos"))) },
++        ohos: { target_env = "ohos" },
+     }
+ 
+     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+--- a/crates/warpui/src/platform/mod.rs
++++ b/crates/warpui/src/platform/mod.rs
+@@ -1,5 +1,5 @@
+ pub mod app;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ pub mod linux;
+ #[cfg(target_os = "macos")]
+ pub mod mac;
+@@ -14,7 +14,7 @@
+     cfg_if::cfg_if! {
+         if #[cfg(target_family = "wasm")] {
+             pub use super::wasm::*;
+-        } else if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++        } else if #[cfg(any(linux_desktop, target_env = "ohos"))] {
+             pub use super::linux::*;
+         } else if #[cfg(target_os = "macos")] {
+             pub use super::mac::*;
+@@ -36,7 +36,9 @@
+     cfg_if::cfg_if! {
+         if #[cfg(target_os = "macos")] {
+             Ok(Box::new(mac::clipboard::Clipboard::new()?))
+-        } else if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++        } else if #[cfg(target_env = "ohos")] {
++            Ok(Box::new(crate::windowing::winit::ohos::OhosClipboard::new()?))
++        } else if #[cfg(linux_desktop)] {
+             Ok(Box::new(crate::windowing::winit::linux::LinuxClipboard::new()?))
+         } else if #[cfg(target_os = "windows")] {
+             Ok(Box::new(crate::windowing::winit::windows::WindowsClipboard::new()?))
+--- a/crates/warpui/src/rendering/wgpu/mod.rs
++++ b/crates/warpui/src/rendering/wgpu/mod.rs
+@@ -77,7 +77,7 @@
+         }
+ 
+         instance_lock_guard.get_or_insert_with(|| {
+-            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++            #[cfg(linux_desktop)]
+             {
+                 use crate::windowing::WindowingSystem;
+                 use crate::windowing::winit::app::WINDOWING_SYSTEM;
+@@ -145,6 +145,10 @@
+ 
+ /// Returns the set of wgpu backends that we can select from.
+ fn wgpu_backend_options() -> wgpu::Backends {
++    if cfg!(target_env = "ohos") {
++        // OpenHarmony devices use GLES; the emulator's Vulkan driver is unstable.
++        return wgpu::Backends::from_env().unwrap_or(wgpu::Backends::GL);
++    }
+     wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all())
+ }
+ 
+--- a/crates/warpui/src/rendering/wgpu/resources.rs
++++ b/crates/warpui/src/rendering/wgpu/resources.rs
+@@ -247,6 +247,40 @@
+ /// https://github.com/gfx-rs/wgpu/blob/badb3c88ea29acb159d333e2f60b1cc305bbd512/wgpu-core/src/instance.rs#L857
+ #[allow(clippy::too_many_arguments)]
+ #[cfg_attr(target_family = "wasm", allow(unused_variables))]
++#[cfg(target_env = "ohos")]
++fn ohos_gles_adapters(instance: &wgpu::Instance) -> Option<Vec<wgpu::Adapter>> {
++    use wgpu::hal::Instance as _;
++
++    let hal_instance = unsafe { instance.as_hal::<wgpu::hal::api::Gles>() }?;
++    let mut adapters = unsafe { hal_instance.enumerate_adapters(None) };
++    if adapters.is_empty() {
++        return Some(Vec::new());
++    }
++
++    // OpenHarmony's GLES compatibility layer reports GL_MAX_VARYING_COMPONENTS
++    // in a non-component unit, so wgpu-hal divides it by four and exposes only 7
++    // inter-stage variables although GLES 3 guarantees at least 15. Warp uses
++    // up to 15, so restore the specification minimum before importing adapters.
++    let minimum = wgpu::Limits::downlevel_webgl2_defaults().max_inter_stage_shader_variables;
++    for adapter in &mut adapters {
++        if adapter.capabilities.limits.max_inter_stage_shader_variables < minimum {
++            log::warn!(
++                "Correcting OpenHarmony GLES max_inter_stage_shader_variables from {} to {}",
++                adapter.capabilities.limits.max_inter_stage_shader_variables,
++                minimum
++            );
++            adapter.capabilities.limits.max_inter_stage_shader_variables = minimum;
++        }
++    }
++
++    Some(
++        adapters
++            .into_iter()
++            .map(|adapter| unsafe { instance.create_adapter_from_hal(adapter) })
++            .collect(),
++    )
++}
++
+ async fn select_adapter(
+     instance: &wgpu::Instance,
+     surface: &wgpu::Surface<'static>,
+@@ -279,10 +313,14 @@
+             let adapter = instance.request_adapter(&request_adapter_options).await.ok()?;
+             let adapters = [adapter].into_iter();
+         } else {
+-            let adapters = instance
+-                .enumerate_adapters(backends)
+-                .await
+-                .into_iter();
++            #[cfg(target_env = "ohos")]
++            let enumerated = match ohos_gles_adapters(instance) {
++                Some(adapters) => adapters,
++                None => instance.enumerate_adapters(backends).await,
++            };
++            #[cfg(not(target_env = "ohos"))]
++            let enumerated = instance.enumerate_adapters(backends).await;
++            let adapters = enumerated.into_iter();
+             }
+     }
+ 
+@@ -582,7 +620,7 @@
+ /// https://github.com/warpdotdev/warp/issues/10618
+ /// https://github.com/warpdotdev/warp/issues/4879
+ fn is_v3d_vulkan_adapter(adapter_info: &wgpu::AdapterInfo) -> bool {
+-    cfg!(target_os = "linux")
++    cfg!(all(target_os = "linux", not(target_env = "ohos")))
+         && adapter_info.backend == wgpu::Backend::Vulkan
+         && adapter_info.driver.contains("V3DV")
+         && adapter_info.name.starts_with("V3D 4.2.14.")
+--- a/crates/warpui/src/windowing/mod.rs
++++ b/crates/warpui/src/windowing/mod.rs
+@@ -2,7 +2,7 @@
+ pub mod winit;
+ 
+ pub use warpui_core::windowing::*;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ pub use winit::WindowingSystem;
+ 
+ /// The minimum width a window can be resized to.
+--- a/crates/warpui/src/windowing/winit/app.rs
++++ b/crates/warpui/src/windowing/winit/app.rs
+@@ -1,5 +1,6 @@
+ use std::mem::ManuallyDrop;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++use super::proxy::EventLoopProxy;
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ use std::sync::OnceLock;
+ 
+ use derivative::Derivative;
+@@ -12,7 +13,7 @@
+ use crate::platform::{self, NotificationInfo, TerminationMode};
+ use crate::{AppContext, AssetProvider, WindowId, keymap};
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ pub static WINDOWING_SYSTEM: OnceLock<WindowingSystem> = OnceLock::new();
+ 
+ pub type RequestPermissionsCallback =
+@@ -59,9 +60,9 @@
+     Clipboard(ClipboardEvent),
+     SetCursorShape(platform::Cursor),
+     ActiveCursorPositionUpdated,
+-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
++    #[cfg_attr(not(linux_desktop), allow(dead_code))]
+     AboutToSleep,
+-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
++    #[cfg_attr(not(linux_desktop), allow(dead_code))]
+     ResumedFromSleep,
+     /// The application is connected to the internet.
+     #[cfg_attr(any(target_os = "macos"), allow(dead_code))]
+@@ -109,7 +110,7 @@
+     Paste(ClipboardContent),
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ #[derive(Debug, PartialEq)]
+ pub enum WindowingSystem {
+     X11,
+@@ -121,7 +122,7 @@
+     assets: Box<dyn AssetProvider>,
+     is_integration_test: bool,
+     window_class: Option<String>,
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     force_x11: bool,
+ }
+ 
+@@ -136,7 +137,7 @@
+             assets,
+             is_integration_test: test_driver.is_some(),
+             window_class: None,
+-            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++            #[cfg(linux_desktop)]
+             force_x11: false,
+         }
+     }
+@@ -148,10 +149,13 @@
+         self.window_class = Some(window_class);
+     }
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     pub(crate) fn force_x11(&mut self, force_x11: bool) {
+         self.force_x11 = force_x11;
+     }
++
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn force_x11(&mut self, _force_x11: bool) {}
+ 
+     pub(crate) fn run(
+         self,
+@@ -162,84 +166,59 @@
+             assets,
+             is_integration_test,
+             window_class,
+-            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++            #[cfg(linux_desktop)]
+             force_x11,
+         } = self;
+ 
+-        let mut event_loop_builder = winit::event_loop::EventLoop::with_user_event();
+-
+-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+-        if force_x11 {
+-            winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut event_loop_builder);
++        #[cfg(target_env = "ohos")]
++        {
++            let app = super::ohos::take_openharmony_app()
++                .expect("OpenHarmony app handle must be registered before running warpui");
++            let backend = winit_ohos::EventLoop::from_openharmony_app(app)
++                .expect("should be able to create OHOS winit event loop");
++            let event_loop = winit::event_loop::EventLoop::from_backend(Box::new(backend));
++
++            crate::rendering::wgpu::init_wgpu_instance(Box::new(event_loop.owned_display_handle()));
++
++            super::delegate::mark_current_thread_as_main();
++
++            let proxy = EventLoopProxy::new(event_loop.create_proxy());
++            let ui_app =
++                Self::construct_ui_app(assets, is_integration_test, &event_loop, proxy.clone());
++            let inner_event_loop = super::EventLoop::new(
++                ui_app,
++                callbacks,
++                init_fn,
++                window_class,
++                proxy.clone(),
++            );
++            let host = super::ohos_host::OhosHost::new(inner_event_loop, proxy);
++            event_loop
++                .run_app(Box::new(host))
++                .expect("Unable to register OHOS winit event loop");
++            return;
+         }
+ 
+-        let event_loop = event_loop_builder
+-            .build()
+-            .expect("should be able to create event loop");
+-
+-        // Initialize the wgpu instance with the event loop's display handle.
+-        crate::rendering::wgpu::init_wgpu_instance(Box::new(event_loop.owned_display_handle()));
+-
+-        // Perform some platform-specific initialization.
+-        cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
+-                super::linux::maybe_register_xlib_error_hook(&event_loop);
+-                super::linux::ensure_cursor_theme();
+-            } else if #[cfg(target_family = "wasm")] {
+-                crate::platform::wasm::add_paste_listener(event_loop.create_proxy());
+-                if callbacks.on_internet_reachability_changed.is_some() {
+-                    crate::platform::wasm::add_network_connection_listener(event_loop.create_proxy());
+-                }
+-                crate::platform::wasm::add_system_theme_listener(event_loop.create_proxy());
+-                crate::platform::wasm::setup_visual_viewport_resize_listener(event_loop.create_proxy());
+-            }
++        #[cfg(not(target_env = "ohos"))]
++        {
++            let _ = (callbacks, assets, is_integration_test, window_class);
++            let _ = force_x11;
++            panic!("warpui desktop winit backend currently targets OpenHarmony");
+         }
+-
+-        // Set the current thread as the main thread (the one that hosts the
+-        // application event loop).
+-        super::delegate::mark_current_thread_as_main();
+-
+-        let ui_app = Self::construct_ui_app(assets, is_integration_test, &event_loop);
+-        let inner_event_loop = super::EventLoop::new(
+-            ui_app,
+-            callbacks,
+-            init_fn,
+-            window_class,
+-            event_loop.create_proxy(),
+-        );
+-
+-        // Prevent dropping of our internal event loop state structure during
+-        // panic unwinds.
+-        //
+-        // We've seen crashes where a panic unwind leads to the dropping of the
+-        // event loop, which ultimately causes a segfault in graphics driver
+-        // code.  Given the fact that we terminate the app via `exit(0)` and
+-        // not by returning from the event loop, we don't ever need to drop the
+-        // event loop, even during a panic unwind.
+-        let mut inner_event_loop = std::mem::ManuallyDrop::new(inner_event_loop);
+-
+-        // Temporarily allow use of the deprecated run() method until winit
+-        // 0.30 is here for good, at which point we'll migrate to the new
+-        // trait-based APIs.
+-        #[allow(deprecated)]
+-        event_loop
+-            .run(move |evt, window_target| {
+-                inner_event_loop.handle_event(evt, window_target);
+-            })
+-            .expect("Unable to run winit event loop");
+     }
+ 
+     fn construct_ui_app(
+         assets: Box<dyn AssetProvider>,
+         is_integration_test: bool,
+-        event_loop: &winit::event_loop::EventLoop<CustomEvent>,
++        event_loop: &winit::event_loop::EventLoop,
++        proxy: EventLoopProxy<CustomEvent>,
+     ) -> crate::App {
+         let platform_delegate: Box<dyn platform::Delegate> = if is_integration_test {
+-            let delegate = super::delegate::IntegrationTestDelegate::new(event_loop.create_proxy())
++            let delegate = super::delegate::IntegrationTestDelegate::new(proxy.clone())
+                 .expect("should not fail to create platform delegate");
+             Box::new(delegate)
+         } else {
+-            let mut delegate = super::delegate::AppDelegate::new(event_loop.create_proxy())
++            let mut delegate = super::delegate::AppDelegate::new(proxy.clone())
+                 .expect("should not fail to create platform delegate");
+             delegate.use_platform_clipboard();
+             Box::new(delegate)
+@@ -248,12 +227,12 @@
+         let display_handle = event_loop.owned_display_handle();
+         let window_manager: Box<dyn platform::WindowManager> = if is_integration_test {
+             Box::new(IntegrationTestWindowManager::new(
+-                event_loop.create_proxy(),
++                proxy.clone(),
+                 display_handle,
+             ))
+         } else {
+             Box::new(WindowManager::new(
+-                event_loop.create_proxy(),
++                proxy,
+                 display_handle,
+             ))
+         };
+--- a/crates/warpui/src/windowing/winit/delegate.rs
++++ b/crates/warpui/src/windowing/winit/delegate.rs
+@@ -1,6 +1,6 @@
+ #![allow(unused)]
+ 
+-#[cfg(not(target_family = "wasm"))]
++#[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
+ mod global_hotkey;
+ 
+ use std::cell::RefCell;
+@@ -16,9 +16,10 @@
+ use parking_lot::Mutex;
+ use serde::de::IntoDeserializer;
+ use warp_errors::report_error;
+-use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+-
+-#[cfg(not(target_family = "wasm"))]
++use winit::event_loop::ActiveEventLoop;
++use crate::windowing::winit::proxy::EventLoopProxy;
++
++#[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
+ use self::global_hotkey::GlobalHotKeyHandler;
+ use super::{CustomEvent, notifications};
+ use crate::Effect::Event;
+@@ -50,6 +51,18 @@
+     fn unregister(&self, _: &keymap::Keystroke) {}
+ }
+ 
++#[cfg(target_env = "ohos")]
++struct GlobalHotKeyHandler {}
++
++#[cfg(target_env = "ohos")]
++impl GlobalHotKeyHandler {
++    fn new(_event_loop_proxy: EventLoopProxy<CustomEvent>) -> Result<Self> {
++        Ok(Self {})
++    }
++    fn register(&self, _: keymap::Keystroke) {}
++    fn unregister(&self, _: &keymap::Keystroke) {}
++}
++
+ /// Stores the ID of the application's main thread, which we can reference
+ /// to determine if a given thread is the main thread or not.
+ static MAIN_THREAD_ID: OnceLock<thread::ThreadId> = OnceLock::new();
+@@ -70,7 +83,7 @@
+             .is_ok_and(|window| window.is_some())
+     }
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     {
+         // Opening in WSL is complicated for a few reasons
+         // 1. By default, wsl does not have an awareness of browsers installed in windows.
+@@ -149,14 +162,14 @@
+ 
+     #[cfg(not(any(
+         target_family = "wasm",
+-        target_os = "linux",
++        all(target_os = "linux", not(target_env = "ohos")),
+         target_os = "freebsd",
+         windows
+     )))]
+     false
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ fn use_wsl_browser() -> bool {
+     static USE_WSL_BROWSER: OnceLock<bool> = OnceLock::new();
+     USE_WSL_BROWSER
+@@ -219,6 +232,8 @@
+         cfg_if::cfg_if! {
+             if #[cfg(target_family = "wasm")] {
+                 let global_hotkey_handler = None;
++            } else if #[cfg(target_env = "ohos")] {
++                let global_hotkey_handler = None;
+             } else {
+                 let global_hotkey_handler = match GlobalHotKeyHandler::new(event_loop_proxy.clone()) {
+                     Ok(handler) => Some(handler),
+@@ -246,7 +261,14 @@
+         cfg_if::cfg_if! {
+             if #[cfg(target_family = "wasm")] {
+                 self.clipboard = Box::new(super::wasm::WebClipboard::new());
+-            } else if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            } else if #[cfg(target_env = "ohos")] {
++                match super::ohos::OhosClipboard::new() {
++                    Ok(clipboard) => self.clipboard = Box::new(clipboard),
++                    Err(err) => {
++                        report_error!(err.context("Error creating OHOS clipboard"));
++                    }
++                }
++            } else if #[cfg(linux_desktop)] {
+                 match super::linux::LinuxClipboard::new() {
+                     Ok(clipboard) => self.clipboard = Box::new(clipboard),
+                     Err(err) => {
+@@ -283,7 +305,7 @@
+ 
+     #[cfg(not(target_family = "wasm"))]
+     fn system_theme(&self) -> platform::SystemTheme {
+-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++        #[cfg(linux_desktop)]
+         match super::linux::get_system_theme() {
+             Ok(system_theme) => {
+                 return system_theme;
+@@ -326,7 +348,7 @@
+ 
+     fn open_file_path(&self, path: &Path) {
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            if #[cfg(linux_desktop)] {
+                 let _ = command::blocking::Command::new("xdg-open")
+                     .arg(path)
+                     .spawn();
+--- a/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
++++ b/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
+@@ -8,7 +8,7 @@
+ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+ use parking_lot::Mutex;
+ use warp_errors::report_error;
+-use winit::event_loop::EventLoopProxy;
++use crate::windowing::winit::proxy::EventLoopProxy;
+ 
+ use crate::keymap;
+ use crate::windowing::winit::app::CustomEvent;
+--- a/crates/warpui/src/windowing/winit/event_loop/key_events.rs
++++ b/crates/warpui/src/windowing/winit/event_loop/key_events.rs
+@@ -6,9 +6,6 @@
+ #[cfg(windows)]
+ use winit::keyboard::NativeKey;
+ use winit::keyboard::{Key, ModifiersState, NamedKey};
+-#[cfg(not(target_family = "wasm"))]
+-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+-
+ use super::WindowState;
+ use crate::event::KeyEventDetails;
+ use crate::keymap::Keystroke;
+@@ -98,7 +95,7 @@
+                 .modifiers
+                 .contains(ModifiersState::CONTROL | ModifiersState::ALT) =>
+         {
+-            input.key_without_modifiers()
++            input.key_without_modifiers.clone()
+         }
+         // On Windows, non-Latin keyboard layouts (Cyrillic, Greek, Arabic, etc.) translate
+         // the physical key to a non-ASCII character even when Ctrl/Cmd is held. That makes
+@@ -111,7 +108,7 @@
+         // into a spurious chord and the typed character would be swallowed.
+         #[cfg(windows)]
+         Key::Character(c)
+-            if (window_state.modifiers.control_key() || window_state.modifiers.super_key())
++            if (window_state.modifiers.control_key() || window_state.modifiers.meta_key())
+                 && !window_state.right_alt_pressed
+                 && !c.is_ascii() =>
+         {
+@@ -119,7 +116,7 @@
+                 .map(|s| Key::Character(s.into()))
+                 .unwrap_or_else(|| input.logical_key.clone())
+         }
+-        _ => input.logical_key,
++        _ => input.logical_key.clone(),
+     };
+     let input_key = get_input_key(&logical_key, shift);
+ 
+@@ -129,7 +126,7 @@
+         ctrl: window_state.modifiers.control_key(),
+         alt: window_state.modifiers.alt_key(),
+         shift,
+-        cmd: window_state.modifiers.super_key(),
++        cmd: window_state.modifiers.meta_key(),
+         meta: false,
+         key,
+     };
+@@ -155,8 +152,7 @@
+ #[cfg(not(target_family = "wasm"))]
+ /// Returns the base key without any modifiers applied, or `None` if it cannot be determined.
+ fn get_key_without_modifiers(input: &winit::event::KeyEvent) -> Option<String> {
+-    let unmodified = input.key_without_modifiers();
+-    let unmodified_input = get_input_key(&unmodified, false);
++    let unmodified_input = get_input_key(&input.key_without_modifiers, false);
+     convert_key(unmodified_input).map(|k| k.to_string())
+ }
+ 
+@@ -172,7 +168,7 @@
+     key_event: &winit::event::KeyEvent,
+     _modifier_state: ModifiersState,
+ ) -> Option<&str> {
+-    key_event.text_with_all_modifiers()
++    key_event.text_with_all_modifiers.as_deref()
+ }
+ 
+ #[cfg(target_family = "wasm")]
+@@ -217,7 +213,6 @@
+         Character(char) => return Some(char.to_string().into()),
+         Named(NamedKey::Enter) => "enter",
+         Named(NamedKey::Tab) => "tab",
+-        Named(NamedKey::Space) => " ",
+         Named(NamedKey::ArrowDown) => "down",
+         Named(NamedKey::ArrowLeft) => "left",
+         Named(NamedKey::ArrowRight) => "right",
+--- a/crates/warpui/src/windowing/winit/event_loop/mod.rs
++++ b/crates/warpui/src/windowing/winit/event_loop/mod.rs
+@@ -16,9 +16,9 @@
+ use wasm_bindgen::JsCast;
+ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+ use winit::event::{
+-    ElementState, Event, Ime as ImeEvent, MouseButton, StartCause, Touch, TouchPhase, WindowEvent,
++    ElementState, Ime as ImeEvent, MouseButton, StartCause, TouchPhase, WindowEvent,
+ };
+-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
++use winit::event_loop::{ActiveEventLoop, ControlFlow};
+ use winit::keyboard::{self, KeyCode};
+ use winit::window::WindowId as WinitWindowId;
+ 
+@@ -32,7 +32,7 @@
+ use crate::actions::StandardAction;
+ use crate::r#async::Timer;
+ use crate::event::ModifiersState;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ use crate::notification::RequestPermissionsOutcome;
+ use crate::platform::app::{
+     AppCallbackDispatcher, ApproveTerminateResult, TerminationRequestSource,
+@@ -40,6 +40,7 @@
+ use crate::platform::{self, NotificationInfo, OperatingSystem, TerminationMode, WindowContext};
+ use crate::rendering::wgpu::renderer;
+ use crate::windowing::winit::app::RequestPermissionsCallback;
++use crate::windowing::winit::proxy::{Event, EventLoopProxy};
+ use crate::windowing::winit::window::MIN_WINDOW_SIZE;
+ use crate::{AppContext, WindowId};
+ 
+@@ -87,8 +88,8 @@
+         KeyCode::ShiftRight => Ok(crate::platform::keyboard::KeyCode::ShiftRight),
+         KeyCode::ControlLeft => Ok(crate::platform::keyboard::KeyCode::ControlLeft),
+         KeyCode::ControlRight => Ok(crate::platform::keyboard::KeyCode::ControlRight),
+-        KeyCode::SuperLeft => Ok(crate::platform::keyboard::KeyCode::SuperLeft),
+-        KeyCode::SuperRight => Ok(crate::platform::keyboard::KeyCode::SuperRight),
++        KeyCode::MetaLeft => Ok(crate::platform::keyboard::KeyCode::SuperLeft),
++        KeyCode::MetaRight => Ok(crate::platform::keyboard::KeyCode::SuperRight),
+         // Note that the Fn key is not well identified on Windows laptops (e.g.
+         // winit wasn't able to identify it correctly on ThinkPad). But, if it's
+         // identified, we still pass it on to the UI framework.
+@@ -102,6 +103,12 @@
+     pressed_at: Instant,
+     button_pressed: MouseButton,
+     click_count: u32,
++}
++
++#[derive(Clone, Copy, Debug)]
++struct Touch {
++    location: PhysicalPosition<f64>,
++    phase: TouchPhase,
+ }
+ 
+ #[derive(Debug)]
+@@ -262,7 +269,7 @@
+ fn from_winit_modifiers_state(state: keyboard::ModifiersState) -> ModifiersState {
+     ModifiersState {
+         alt: state.alt_key(),
+-        cmd: state.super_key(),
++        cmd: state.meta_key(),
+         shift: state.shift_key(),
+         ctrl: state.control_key(),
+         // TODO(advait): Implement the function key for winit.
+@@ -448,7 +455,7 @@
+         window_state.last_touch_purpose = None;
+         return Some(ConvertedEvent::Event(crate::event::Event::RightMouseDown {
+             position: window_state.last_cursor_position.to_vec2f(),
+-            cmd: window_state.modifiers.super_key(),
++            cmd: window_state.modifiers.meta_key(),
+             shift: window_state.modifiers.shift_key(),
+             click_count: 1,
+         }));
+@@ -537,12 +544,12 @@
+     }
+ 
+     /// Handles a single [`winit::event::Event`].
+-    pub fn handle_event(&mut self, evt: Event<CustomEvent>, window_target: &ActiveEventLoop) {
++    pub fn handle_event(&mut self, evt: Event<CustomEvent>, window_target: &dyn ActiveEventLoop) {
+         window_target.set_control_flow(ControlFlow::Wait);
+ 
+         match evt {
+             Event::NewEvents(StartCause::Init) => {
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(linux_desktop)]
+                 {
+                     let windowing_system =
+                         if winit::platform::x11::ActiveEventLoopExtX11::is_x11(window_target) {
+@@ -561,7 +568,7 @@
+                 }
+ 
+                 // Start listening for various platform events.
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(linux_desktop)]
+                 {
+                     super::linux::watch_suspend_resume_changes(
+                         self.proxy.clone(),
+@@ -753,13 +760,13 @@
+                 }
+             }
+             Event::UserEvent(CustomEvent::AboutToSleep) => {
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(linux_desktop)]
+                 self.prepare_for_sleep_on_linux(window_target);
+ 
+                 self.callbacks.cpu_will_sleep();
+             }
+             Event::UserEvent(CustomEvent::ResumedFromSleep) => {
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(linux_desktop)]
+                 self.resume_from_sleep_on_linux();
+ 
+                 self.callbacks.cpu_awakened();
+@@ -883,7 +890,7 @@
+                 event:
+                     WindowEvent::ScaleFactorChanged {
+                         scale_factor,
+-                        mut inner_size_writer,
++                        mut surface_size_writer,
+                     },
+             } => {
+                 // The following correction is only needed on Windows.
+@@ -919,7 +926,7 @@
+                 }
+                 if request_new_size
+                     && let Err(err) =
+-                        inner_size_writer.request_inner_size(size.to_physical(scale_factor))
++                        surface_size_writer.request_surface_size(size.to_physical(scale_factor))
+                 {
+                     log::warn!("unable to correct window size: {err:#}");
+                 }
+@@ -960,10 +967,36 @@
+         }
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn handle_ohos_destroy_surfaces(&mut self, window_target: &dyn ActiveEventLoop) {
++        self.ui_app.update(|ctx| {
++            for window_id in ctx.window_ids() {
++                let Some(window) = ctx.windows().platform_window(window_id) else {
++                    return;
++                };
++                let winit_window = downcast_window(window.as_ref());
++                winit_window.drop_renderer(Box::new(window_target.owned_display_handle()));
++            }
++        });
++    }
++
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn handle_ohos_surface_created(&mut self) {
++        self.ui_app.update(|ctx| {
++            for window_id in ctx.window_ids() {
++                let Some(window) = ctx.windows().platform_window(window_id) else {
++                    return;
++                };
++                let winit_window = downcast_window(window.as_ref());
++                winit_window.recreate_renderer(self.downrank_non_nvidia_vulkan_adapters);
++            }
++        });
++    }
++
+     fn redraw_window(
+         &mut self,
+         window_id: winit::window::WindowId,
+-        window_target: &ActiveEventLoop,
++        window_target: &dyn ActiveEventLoop,
+     ) {
+         let Some(window_id) = self
+             .state
+@@ -984,7 +1017,7 @@
+ 
+         let window = downcast_window(window.as_ref());
+ 
+-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++        #[cfg(linux_desktop)]
+         if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
+             log::warn!(
+                 "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
+@@ -1164,7 +1197,12 @@
+                     },
+                 ))
+             }
+-            WindowEvent::CursorMoved { position, .. } => {
++            WindowEvent::PointerEntered { position, .. } => {
++                window_state.last_cursor_position = position.to_logical(scale_factor as f64);
++                None
++            }
++            WindowEvent::PointerLeft { .. } => None,
++            WindowEvent::PointerMoved { position, .. } => {
+                 window_state.last_cursor_position = position.to_logical(scale_factor as f64);
+                 match window_state.current_mouse_button_pressed {
+                     Some(MouseButton::Left) => Some(ConvertedEvent::Event(
+@@ -1175,82 +1213,74 @@
+                     )),
+                     _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
+                         position: window_state.last_cursor_position.to_vec2f(),
+-                        cmd: window_state.modifiers.super_key(),
++                        cmd: window_state.modifiers.meta_key(),
+                         shift: window_state.modifiers.shift_key(),
+                         is_synthetic: false,
+                     })),
+                 }
+             }
+-            WindowEvent::MouseInput { state, button, .. } => match state {
+-                ElementState::Pressed => {
+-                    let click_count =
+-                        window_state.determine_click_count_and_update_button_state(button);
+-                    match button {
+-                        MouseButton::Left => {
+-                            // ctrl-click should actually be registered as a right-click on mac
+-                            let ctrl_click = window_state.modifiers.control_key();
+-                            if ctrl_click && OperatingSystem::get().is_mac() {
++            WindowEvent::PointerButton { state, button, position, .. } => {
++                window_state.last_cursor_position = position.to_logical(scale_factor as f64);
++                let Some(button) = button.mouse_button() else {
++                    return None;
++                };
++                match state {
++                    ElementState::Pressed => {
++                        let click_count =
++                            window_state.determine_click_count_and_update_button_state(button);
++                        match button {
++                            MouseButton::Left => {
++                                // ctrl-click should actually be registered as a right-click on mac
++                                let ctrl_click = window_state.modifiers.control_key();
++                                if ctrl_click && OperatingSystem::get().is_mac() {
++                                    Some(ConvertedEvent::Event(crate::event::Event::RightMouseDown {
++                                        position: window_state.last_cursor_position.to_vec2f(),
++                                        cmd: window_state.modifiers.meta_key(),
++                                        shift: window_state.modifiers.shift_key(),
++                                        click_count,
++                                    }))
++                                } else {
++                                    Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
++                                        position: window_state.last_cursor_position.to_vec2f(),
++                                        click_count,
++                                        is_first_mouse: false,
++                                        modifiers: from_winit_modifiers_state(window_state.modifiers),
++                                    }))
++                                }
++                            }
++                            MouseButton::Right => {
+                                 Some(ConvertedEvent::Event(crate::event::Event::RightMouseDown {
+                                     position: window_state.last_cursor_position.to_vec2f(),
+-                                    cmd: window_state.modifiers.super_key(),
++                                    cmd: window_state.modifiers.meta_key(),
+                                     shift: window_state.modifiers.shift_key(),
+                                     click_count,
+                                 }))
+-                            } else {
+-                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
++                            }
++                            MouseButton::Middle => Some(ConvertedEvent::Event(
++                                crate::event::Event::MiddleMouseDown {
+                                     position: window_state.last_cursor_position.to_vec2f(),
++                                    cmd: window_state.modifiers.meta_key(),
++                                    shift: window_state.modifiers.shift_key(),
+                                     click_count,
+-                                    is_first_mouse: false,
++                                },
++                            )),
++                            _ => None,
++                        }
++                    }
++                    ElementState::Released => {
++                        window_state.current_mouse_button_pressed = None;
++                        match button {
++                            MouseButton::Left => {
++                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseUp {
++                                    position: window_state.last_cursor_position.to_vec2f(),
+                                     modifiers: from_winit_modifiers_state(window_state.modifiers),
+                                 }))
+                             }
++                            _ => None,
+                         }
+-                        MouseButton::Right => {
+-                            Some(ConvertedEvent::Event(crate::event::Event::RightMouseDown {
+-                                position: window_state.last_cursor_position.to_vec2f(),
+-                                cmd: window_state.modifiers.super_key(),
+-                                shift: window_state.modifiers.shift_key(),
+-                                click_count,
+-                            }))
+-                        }
+-                        MouseButton::Middle => Some(ConvertedEvent::Event(
+-                            crate::event::Event::MiddleMouseDown {
+-                                position: window_state.last_cursor_position.to_vec2f(),
+-                                cmd: window_state.modifiers.super_key(),
+-                                shift: window_state.modifiers.shift_key(),
+-                                click_count,
+-                            },
+-                        )),
+-                        _ => None,
+                     }
+                 }
+-                ElementState::Released => {
+-                    window_state.current_mouse_button_pressed = None;
+-                    match button {
+-                        MouseButton::Left => {
+-                            Some(ConvertedEvent::Event(crate::event::Event::LeftMouseUp {
+-                                position: window_state.last_cursor_position.to_vec2f(),
+-                                modifiers: from_winit_modifiers_state(window_state.modifiers),
+-                            }))
+-                        }
+-                        _ => None,
+-                    }
+-                }
+-            },
+-            // Handle and convert touch events into mouse events.
+-            WindowEvent::Touch(touch) => match touch.phase {
+-                TouchPhase::Started => convert_touch_started(touch, window_state, scale_factor),
+-                TouchPhase::Moved => {
+-                    let titlebar_height = self
+-                        .ui_app
+-                        .read(|ctx| ctx.windows().platform_window(window_state.window_id))
+-                        .map(|w| downcast_window(w.as_ref()).titlebar_height())
+-                        .unwrap_or(DEFAULT_TITLEBAR_HEIGHT);
+-                    convert_touch_moved(touch, window_state, scale_factor, titlebar_height)
+-                }
+-                TouchPhase::Ended => convert_touch_ended(touch, window_state, scale_factor),
+-                TouchPhase::Cancelled => convert_touch_cancelled(touch, window_state, scale_factor),
+-            },
++            }
+             WindowEvent::MouseWheel { delta, .. } => {
+                 let (precise, delta) = match delta {
+                     winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
+@@ -1259,6 +1289,7 @@
+                     winit::event::MouseScrollDelta::PixelDelta(px) => {
+                         (true, px.to_logical(scale_factor as f64).to_vec2f())
+                     }
++                    _ => (false, Vector2F::zero()),
+                 };
+                 Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
+                     position: window_state.last_cursor_position.to_vec2f(),
+@@ -1320,7 +1351,7 @@
+                     None => None,
+                 }
+             }
+-            WindowEvent::Resized(_) => Some(ConvertedEvent::Resize),
++            WindowEvent::SurfaceResized(_) => Some(ConvertedEvent::Resize),
+             WindowEvent::Focused(is_focused) => {
+                 // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
+                 // causes spurious focus events, and mobile doesn't have the concept of
+@@ -1352,33 +1383,6 @@
+                     self.state.pending_active_window_change = Some(ActiveWindowChange::FocusOut);
+                 }
+                 None
+-            }
+-            WindowEvent::DroppedFile(path_buf) => {
+-                let Some(path) = path_buf.as_os_str().to_str() else {
+-                    log::warn!("Failed to convert dropped file path to UTF-8: {path_buf:?}");
+-                    return None;
+-                };
+-
+-                // Add this file to the pending list
+-                window_state.pending_drag_drop_files.push(path.to_string());
+-
+-                // Only schedule a debounced event if we don't already have one running
+-                if !window_state.has_pending_drag_drop_timer {
+-                    window_state.has_pending_drag_drop_timer = true;
+-                    let proxy = self.proxy.clone();
+-                    // Wait to collect all files before sending one event for all of them
+-                    self.ui_app.update(|ctx| {
+-                        ctx.foreground_executor()
+-                            .spawn(async move {
+-                                Timer::after(DRAG_DROP_DEBOUNCE_TIMEOUT).await;
+-                                let _ = proxy.send_event(CustomEvent::DragAndDropFilesDebounced {
+-                                    window_id,
+-                                });
+-                            })
+-                            .detach();
+-                    });
+-                }
+-                None // Use debounced event instead of immediate processing
+             }
+             WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
+             _ => None,
+@@ -1424,9 +1428,9 @@
+                     )
+                     .await;
+ 
+-                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                    #[cfg(any(linux_desktop, target_env = "ohos"))]
+                     {
+-                        // On Linux, there is no concept of requesting notification permissions. This
++                        // On Linux/OHOS, there is no concept of requesting notification permissions. This
+                         // logic is hard-coded to always return an outcome of "Accepted".
+                         let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
+                             callback(RequestPermissionsOutcome::Accepted, ctx)
+@@ -1467,7 +1471,7 @@
+         window_id: crate::WindowId,
+         winit_window_id: winit::window::WindowId,
+         termination_mode: TerminationMode,
+-        window_target: &ActiveEventLoop,
++        window_target: &dyn ActiveEventLoop,
+     ) {
+         if matches!(
+             termination_mode,
+@@ -1485,7 +1489,7 @@
+         &mut self,
+         window_id: crate::WindowId,
+         winit_window_id: winit::window::WindowId,
+-        window_target: &ActiveEventLoop,
++        window_target: &dyn ActiveEventLoop,
+     ) {
+         let window_state = self.state.windows.remove(&winit_window_id);
+ 
+@@ -1585,6 +1589,7 @@
+                 window_callbacks.dispatch_event(ClearMarkedText);
+                 window_callbacks.dispatch_event(TypedCharacters { chars });
+             }
++            winit::event::Ime::DeleteSurrounding { .. } => {}
+             winit::event::Ime::Disabled => {
+                 log::debug!("IME disabled");
+                 self.ime_enabled = false;
+@@ -1825,14 +1830,14 @@
+             );
+ 
+             let is_wayland = {
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(linux_desktop)]
+                 {
+                     matches!(
+                         super::app::WINDOWING_SYSTEM.get(),
+                         Some(super::app::WindowingSystem::Wayland)
+                     )
+                 }
+-                #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
++                #[cfg(not(linux_desktop))]
+                 {
+                     false
+                 }
+@@ -1883,8 +1888,8 @@
+     ///
+     /// To work around this, we drop all rendering resources pre-suspend, and
+     /// re-create them post-resume.
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+-    fn prepare_for_sleep_on_linux(&mut self, window_target: &ActiveEventLoop) {
++    #[cfg(linux_desktop)]
++    fn prepare_for_sleep_on_linux(&mut self, window_target: &dyn ActiveEventLoop) {
+         self.ui_app.update(|ctx| {
+             for window_id in ctx.window_ids() {
+                 let Some(window) = ctx.windows().platform_window(window_id) else {
+@@ -1901,7 +1906,7 @@
+     ///
+     /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
+     /// details.
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     fn resume_from_sleep_on_linux(&mut self) {
+         self.ui_app.update(|ctx| {
+             for window_id in ctx.window_ids() {
+--- a/crates/warpui/src/windowing/winit/fonts.rs
++++ b/crates/warpui/src/windowing/winit/fonts.rs
+@@ -4,7 +4,7 @@
+ mod swash_rasterizer;
+ mod text_layout;
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ mod linux;
+ 
+ #[cfg(target_os = "windows")]
+@@ -246,7 +246,7 @@
+     fonts: Vec<FontHandle>,
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ mod loader {
+     use anyhow::Result;
+     use warp_errors::report_error;
+@@ -303,7 +303,7 @@
+     }
+ }
+ 
+-#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
++#[cfg(not(any(linux_desktop, target_env = "ohos", target_os = "windows")))]
+ mod loader {
+     use super::*;
+     #[cfg(not(target_family = "wasm"))]
+@@ -347,7 +347,7 @@
+ }
+ 
+ /// Enum indicating whether font validation should enforce that the font supports the english language.
+-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "freebsd", target_os = "windows", target_env = "ohos"))]
+ #[derive(Copy, Clone)]
+ enum ValidateFontSupportsEn {
+     Yes,
+--- a/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
++++ b/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
+@@ -2,7 +2,7 @@
+ ///
+ /// Note: Most image processing functionality is tested in ui/src/clipboard_utils_tests.rs
+ /// to avoid duplication. These tests focus on Linux-specific clipboard behavior.
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ mod clipboard_tests {
+     use crate::clipboard::{Clipboard, ClipboardContent};
+     use crate::windowing::winit::linux::LinuxClipboard;
+--- a/crates/warpui/src/windowing/winit/mod.rs
++++ b/crates/warpui/src/windowing/winit/mod.rs
+@@ -1,8 +1,12 @@
+ pub(crate) mod app;
+ pub mod delegate;
+ mod event_loop;
++#[cfg(target_env = "ohos")]
++mod ohos_host;
++pub(crate) mod proxy;
++pub mod ohos;
+ pub(crate) mod fonts;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ pub mod linux;
+ 
+ mod notifications;
+@@ -15,9 +19,14 @@
+ pub mod windows;
+ 
+ use app::CustomEvent;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(any(linux_desktop, target_env = "ohos"))]
+ pub use app::WindowingSystem;
+ use event_loop::EventLoop;
++pub use ohos::set_openharmony_app;
+ use window::Window;
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ pub use window::get_os_window_manager_name;
++#[cfg(not(linux_desktop))]
++pub fn get_os_window_manager_name() -> Option<String> {
++    None
++}
+--- a/crates/warpui/src/windowing/winit/notifications/linux.rs
++++ b/crates/warpui/src/windowing/winit/notifications/linux.rs
+@@ -1,5 +1,5 @@
+ use futures::FutureExt;
+-use winit::event_loop::EventLoopProxy;
++use crate::windowing::winit::proxy::EventLoopProxy;
+ 
+ use crate::WindowId;
+ use crate::notification::NotificationSendError;
+--- a/crates/warpui/src/windowing/winit/notifications/mod.rs
++++ b/crates/warpui/src/windowing/winit/notifications/mod.rs
+@@ -1,6 +1,6 @@
+ //! Module to display system desktop notifications through the winit windowing backend.
+ 
+-use winit::event_loop::EventLoopProxy;
++use crate::windowing::winit::proxy::EventLoopProxy;
+ 
+ use crate::platform::{
+     NotificationInfo, RequestNotificationPermissionsCallback, SendNotificationErrorCallback,
+@@ -8,8 +8,9 @@
+ use crate::windowing::winit::app::CustomEvent;
+ use crate::{WindowId, notification};
+ 
+-#[cfg_attr(any(target_os = "linux", target_os = "freebsd"), path = "linux.rs")]
++#[cfg_attr(linux_desktop, path = "linux.rs")]
+ #[cfg_attr(target_os = "windows", path = "windows.rs")]
++#[cfg_attr(target_env = "ohos", path = "ohos.rs")]
+ #[cfg_attr(target_family = "wasm", path = "wasm.rs")]
+ mod imp;
+ 
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/notifications/ohos.rs
+@@ -0,0 +1,15 @@
++use crate::WindowId;
++use crate::windowing::winit::app::CustomEvent;
++use crate::windowing::winit::notifications::NotificationInfo;
++use crate::windowing::winit::proxy::EventLoopProxy;
++
++pub(super) async fn send_notification(
++    notification_info: NotificationInfo,
++    _window_id: WindowId,
++    _proxy: EventLoopProxy<CustomEvent>,
++) {
++    log::info!(
++        "OHOS notification stub: {}",
++        notification_info.notification_content.title()
++    );
++}
+--- a/crates/warpui/src/windowing/winit/notifications/wasm.rs
++++ b/crates/warpui/src/windowing/winit/notifications/wasm.rs
+@@ -1,5 +1,5 @@
+ use wasm_bindgen_futures::JsFuture;
+-use winit::event_loop::EventLoopProxy;
++use crate::windowing::winit::proxy::EventLoopProxy;
+ 
+ use crate::WindowId;
+ use crate::notification::{NotificationSendError, RequestPermissionsOutcome};
+--- a/crates/warpui/src/windowing/winit/notifications/windows.rs
++++ b/crates/warpui/src/windowing/winit/notifications/windows.rs
+@@ -1,5 +1,5 @@
+ use tauri_winrt_notification::Toast;
+-use winit::event_loop::EventLoopProxy;
++use crate::windowing::winit::proxy::EventLoopProxy;
+ 
+ use crate::WindowId;
+ use crate::notification::NotificationSendError;
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/ohos.rs
+@@ -0,0 +1,42 @@
++//! OpenHarmony platform glue for the winit backend.
++
++use parking_lot::Mutex;
++
++use crate::clipboard::ClipboardContent;
++use crate::Clipboard;
++
++#[cfg(target_env = "ohos")]
++static OHOS_APP: Mutex<Option<openharmony_ability::OpenHarmonyApp>> = Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++pub fn set_openharmony_app(app: openharmony_ability::OpenHarmonyApp) {
++    *OHOS_APP.lock() = Some(app);
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn take_openharmony_app() -> Option<openharmony_ability::OpenHarmonyApp> {
++    OHOS_APP.lock().take()
++}
++
++/// Process-local clipboard used until the OHOS pasteboard plugin is wired up.
++pub struct OhosClipboard {
++    inner: crate::clipboard::InMemoryClipboard,
++}
++
++impl OhosClipboard {
++    pub fn new() -> anyhow::Result<Self> {
++        Ok(Self {
++            inner: Default::default(),
++        })
++    }
++}
++
++impl Clipboard for OhosClipboard {
++    fn write(&mut self, contents: ClipboardContent) {
++        self.inner.write(contents);
++    }
++
++    fn read(&mut self) -> ClipboardContent {
++        self.inner.read()
++    }
++}
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/ohos_host.rs
+@@ -0,0 +1,74 @@
++//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
++
++#![cfg(target_env = "ohos")]
++
++use std::mem::ManuallyDrop;
++
++use winit::application::ApplicationHandler;
++use winit::event::{StartCause, WindowEvent};
++use winit::event_loop::ActiveEventLoop;
++use winit::window::WindowId;
++
++use super::app::CustomEvent;
++use super::proxy::{Event, EventLoopProxy};
++use super::EventLoop as WarpEventLoop;
++
++pub(super) struct OhosHost {
++    inner: ManuallyDrop<WarpEventLoop>,
++    proxy: EventLoopProxy<CustomEvent>,
++    initialized: bool,
++}
++
++impl OhosHost {
++    pub(super) fn new(inner: WarpEventLoop, proxy: EventLoopProxy<CustomEvent>) -> Self {
++        Self {
++            inner: ManuallyDrop::new(inner),
++            proxy,
++            initialized: false,
++        }
++    }
++
++    fn drain_events(&mut self, event_loop: &dyn ActiveEventLoop) {
++        for event in self.proxy.drain_events() {
++            self.inner.handle_event(Event::UserEvent(event), event_loop);
++        }
++    }
++}
++
++impl ApplicationHandler for OhosHost {
++    fn new_events(&mut self, _event_loop: &dyn ActiveEventLoop, _cause: StartCause) {}
++
++    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
++        if !self.initialized {
++            self.initialized = true;
++            self.inner
++                .handle_event(Event::NewEvents(StartCause::Init), event_loop);
++        } else {
++            self.inner.handle_ohos_surface_created();
++        }
++        self.drain_events(event_loop);
++    }
++
++    fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
++        self.inner.handle_ohos_destroy_surfaces(event_loop);
++    }
++
++    fn window_event(
++        &mut self,
++        event_loop: &dyn ActiveEventLoop,
++        window_id: WindowId,
++        event: WindowEvent,
++    ) {
++        self.inner.handle_event(
++            Event::WindowEvent { window_id, event },
++            event_loop,
++        );
++        self.drain_events(event_loop);
++    }
++
++    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
++        self.drain_events(event_loop);
++    }
++
++    fn about_to_wait(&mut self, _event_loop: &dyn ActiveEventLoop) {}
++}
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/proxy.rs
+@@ -0,0 +1,77 @@
++use std::collections::VecDeque;
++use std::fmt;
++use std::sync::Arc;
++
++use parking_lot::Mutex;
++use winit::event::{StartCause, WindowEvent};
++use winit::event_loop::EventLoopProxy as WinitEventLoopProxy;
++use winit::window::WindowId;
++
++/// A minimal event wrapper used by the warpui winit host loop.
++///
++/// winit 0.31 removed typed user events in favour of `EventLoopProxy::wake_up` and an
++/// application-owned queue, so warpui keeps its own queue alongside the winit proxy.
++#[derive(Debug)]
++pub enum Event<T> {
++    NewEvents(StartCause),
++    UserEvent(T),
++    WindowEvent {
++        window_id: WindowId,
++        event: WindowEvent,
++    },
++    LoopExiting,
++}
++
++#[derive(Debug)]
++pub struct EventLoopClosed<T>(pub T);
++
++impl<T: fmt::Debug> fmt::Display for EventLoopClosed<T> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        write!(f, "event loop closed (event: {:?})", self.0)
++    }
++}
++
++impl<T: fmt::Debug> std::error::Error for EventLoopClosed<T> {}
++
++/// Cloneable proxy that queues events and wakes the winit event loop.
++pub struct EventLoopProxy<T> {
++    queue: Arc<Mutex<VecDeque<T>>>,
++    wake: WinitEventLoopProxy,
++}
++
++impl<T> Clone for EventLoopProxy<T> {
++    fn clone(&self) -> Self {
++        Self {
++            queue: self.queue.clone(),
++            wake: self.wake.clone(),
++        }
++    }
++}
++
++impl<T> fmt::Debug for EventLoopProxy<T> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("EventLoopProxy")
++            .field("pending", &self.queue.lock().len())
++            .finish()
++    }
++}
++
++impl<T> EventLoopProxy<T> {
++    pub fn new(wake: WinitEventLoopProxy) -> Self {
++        Self {
++            queue: Arc::new(Mutex::new(VecDeque::new())),
++            wake,
++        }
++    }
++
++    pub fn send_event(&self, event: T) -> Result<(), EventLoopClosed<T>> {
++        self.queue.lock().push_back(event);
++        self.wake.wake_up();
++        Ok(())
++    }
++
++    pub(crate) fn drain_events(&self) -> Vec<T> {
++        let mut queue = self.queue.lock();
++        queue.drain(..).collect()
++    }
++}
+--- a/crates/warpui/src/windowing/winit/window.rs
++++ b/crates/warpui/src/windowing/winit/window.rs
+@@ -1,4 +1,4 @@
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ mod x11;
+ 
+ #[cfg(windows)]
+@@ -23,13 +23,15 @@
+ #[cfg(windows)]
+ use windows::Win32::Graphics::Dwm;
+ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
+-use winit::error::ExternalError;
+-use winit::event_loop::{ActiveEventLoop, EventLoopProxy, OwnedDisplayHandle};
++use winit::event_loop::{ActiveEventLoop, OwnedDisplayHandle};
++use super::proxy::EventLoopProxy;
+ #[cfg(not(target_family = "wasm"))]
+ use winit::monitor::MonitorHandle;
+ #[cfg(windows)]
+ use winit::platform::windows::{BackdropType, WindowExtWindows};
+-use winit::window::{CursorIcon, Fullscreen, ResizeDirection, UserAttentionType, WindowLevel};
++use winit::cursor::CursorIcon;
++use winit::monitor::Fullscreen;
++use winit::window::{ResizeDirection, UserAttentionType, WindowLevel};
+ 
+ use super::app::CustomEvent;
+ #[cfg(windows)]
+@@ -84,7 +86,7 @@
+     /// We assume this won't change throughout the life of the Warp process.
+     os_window_manager_name: OnceCell<Option<String>>,
+     /// This is a client for talking to the Xorg server directly instead of through winit.
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     x11_manager: Option<x11::X11Manager>,
+     display_handle: OwnedDisplayHandle,
+ }
+@@ -137,7 +139,7 @@
+             event_loop_proxy,
+             window_ordering: Default::default(),
+             os_window_manager_name: Default::default(),
+-            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++            #[cfg(linux_desktop)]
+             x11_manager: match x11::X11Manager::new() {
+                 Ok(x11_manager) => Some(x11_manager),
+                 Err(err) => {
+@@ -156,7 +158,7 @@
+     /// space. All our app's windows must be on the same screen, and hence will have the same scale
+     /// factor. For more in-depth explanation:
+     /// https://github.com/warpdotdev/warp-internal/pull/8431#discussion_r1460629912
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     fn get_x11_backing_scale_factor(&self) -> f32 {
+         use crate::platform::WindowContext;
+ 
+@@ -314,7 +316,7 @@
+ 
+     fn active_display_bounds(&self) -> RectF {
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            if #[cfg(linux_desktop)] {
+                 self.x11_manager
+                     .as_ref()
+                     .and_then(|x11_manager| match x11_manager.get_active_monitor() {
+@@ -336,7 +338,7 @@
+ 
+     fn active_display_id(&self) -> DisplayId {
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            if #[cfg(linux_desktop)] {
+                 self.x11_manager
+                     .as_ref()
+                     .and_then(|x11_manager| match x11_manager.get_active_monitor() {
+@@ -361,7 +363,7 @@
+         // never invalidates the cache. We need to drop down to X11 directly to ensure we read a
+         // fresh value.
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            if #[cfg(linux_desktop)] {
+                 self.x11_manager
+                     .as_ref()
+                     .and_then(|x11_manager| x11_manager.list_monitor_bounds().ok())
+@@ -378,7 +380,7 @@
+ 
+     fn bounds_for_display_idx(&self, display_idx: DisplayIdx) -> Option<RectF> {
+         cfg_if::cfg_if! {
+-            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++            if #[cfg(linux_desktop)] {
+                 let idx = match display_idx {
+                     DisplayIdx::Primary => 0,
+                     DisplayIdx::External(idx) => idx + 1,
+@@ -446,7 +448,7 @@
+         self.os_window_manager_name
+             .get_or_init(|| {
+                 cfg_if::cfg_if! {
+-                    if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++                    if #[cfg(linux_desktop)] {
+                         get_os_window_manager_name_internal(self.x11_manager.as_ref())
+                     } else {
+                         None
+@@ -457,12 +459,12 @@
+     }
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ pub fn get_os_window_manager_name() -> Option<String> {
+     get_os_window_manager_name_internal(x11::X11Manager::new().ok().as_ref())
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(linux_desktop)]
+ fn get_os_window_manager_name_internal(x11_manager: Option<&x11::X11Manager>) -> Option<String> {
+     super::linux::look_for_wayland_compositor()
+         .or_else(|| x11_manager.and_then(|manager| manager.os_window_manager_name().ok()))
+@@ -470,7 +472,7 @@
+ 
+ fn is_tiling_window_manager(name: &str) -> bool {
+     cfg_if::cfg_if! {
+-        if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
++        if #[cfg(linux_desktop)] {
+             super::linux::is_tiling_window_manager(name)
+         } else {
+             let _ = name;
+@@ -652,7 +654,7 @@
+ 
+ /// If the selected adapter has a known rendering offset bug, enable native window decorations
+ /// to work around it. See: https://github.com/warpdotdev/Warp/issues/6120
+-fn enable_decorations_if_needed(window: &winit::window::Window, adapter_info: &AdapterInfo) {
++fn enable_decorations_if_needed(window: &dyn winit::window::Window, adapter_info: &AdapterInfo) {
+     if adapter_has_rendering_offset_bug(adapter_info) {
+         log::warn!(
+             "Enabling native window decorations to work around a rendering offset bug in the \
+@@ -663,16 +665,37 @@
+     }
+ }
+ 
++#[derive(Clone)]
++struct WinitSurfaceHandle {
++    window: Arc<dyn winit::window::Window>,
++}
++
++impl winit::raw_window_handle::HasWindowHandle for WinitSurfaceHandle {
++    fn window_handle(
++        &self,
++    ) -> Result<winit::raw_window_handle::WindowHandle<'_>, winit::raw_window_handle::HandleError> {
++        self.window.window_handle()
++    }
++}
++
++impl winit::raw_window_handle::HasDisplayHandle for WinitSurfaceHandle {
++    fn display_handle(
++        &self,
++    ) -> Result<winit::raw_window_handle::DisplayHandle<'_>, winit::raw_window_handle::HandleError> {
++        self.window.display_handle()
++    }
++}
++
+ struct RenderingResources {
+     resources: Resources,
+     renderer: Renderer,
+ }
+ 
+ struct Inner {
+-    window: Arc<winit::window::Window>,
++    window: Arc<dyn winit::window::Window>,
+     #[cfg(windows)]
+     is_cloaked: bool,
+-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
++    #[cfg_attr(not(linux_desktop), allow(dead_code))]
+     gpu_power_preference: GPUPowerPreference,
+     backend_preference: Option<wgpu::Backend>,
+     rendering_resources: Option<RenderingResources>,
+@@ -693,7 +716,7 @@
+ impl Inner {
+     /// Returns the physical size of the current window.
+     fn physical_size(&self) -> PhysicalSize<u32> {
+-        self.window.inner_size()
++        self.window.surface_size()
+     }
+ }
+ 
+@@ -732,7 +755,7 @@
+ 
+     pub fn open_window(
+         &self,
+-        window_target: &ActiveEventLoop,
++        window_target: &dyn ActiveEventLoop,
+         window_options: WindowOptions,
+         window_class: &Option<String>,
+         tiling_window_manager: bool,
+@@ -745,16 +768,16 @@
+             tiling_window_manager,
+         )?;
+ 
+-        let window = Arc::new(window);
++        let window: Arc<dyn winit::window::Window> = Arc::from(window);
+ 
+         // Use the window's size as the initial surface size, ensuring that the
+         // surface has a minimum size of 1 along each dimension.
+-        let initial_surface_size = window.inner_size().to_vec2f().max(Vector2F::splat(1.));
++        let initial_surface_size = window.surface_size().to_vec2f().max(Vector2F::splat(1.));
+ 
+         let gpu_power_preference = window_options.gpu_power_preference;
+         let backend_preference = window_options.backend_preference.map(to_wgpu_backend);
+         let resources = Resources::new(
+-            window.clone(),
++            WinitSurfaceHandle { window: window.clone() },
+             gpu_power_preference,
+             backend_preference,
+             &window_options.on_gpu_device_info_reported,
+@@ -762,7 +785,7 @@
+             downrank_non_nvidia_vulkan_adapters,
+         )?;
+ 
+-        enable_decorations_if_needed(&window, &resources.adapter.get_info());
++        enable_decorations_if_needed(window.as_ref(), &resources.adapter.get_info());
+ 
+         let renderer = Renderer::new(&resources, GlyphConfig::default());
+ 
+@@ -896,7 +919,7 @@
+     }
+ 
+     /// Drops the window's renderer and all associated resources.
+-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
++    #[cfg_attr(not(linux_desktop), allow(dead_code))]
+     pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
+         let mut inner = self.inner.borrow_mut();
+         let Some(inner) = inner.as_mut() else {
+@@ -913,7 +936,7 @@
+     }
+ 
+     /// Recreates the window's renderer and all associated resources.
+-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
++    #[cfg_attr(not(linux_desktop), allow(dead_code))]
+     pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
+         let mut inner = self.inner.borrow_mut();
+         let Some(inner) = inner.as_mut() else {
+@@ -924,7 +947,7 @@
+         };
+ 
+         let resources = match Resources::new(
+-            inner.window.clone(),
++            WinitSurfaceHandle { window: inner.window.clone() },
+             inner.gpu_power_preference,
+             inner.backend_preference,
+             &inner.on_gpu_device_selected,
+@@ -940,7 +963,7 @@
+             }
+         };
+ 
+-        enable_decorations_if_needed(&inner.window, &resources.adapter.get_info());
++        enable_decorations_if_needed(inner.window.as_ref(), &resources.adapter.get_info());
+ 
+         let renderer = Renderer::new(&resources, GlyphConfig::default());
+ 
+@@ -986,14 +1009,14 @@
+         };
+ 
+         if let Some(resize_direction) = &drag_resize_direction {
+-            inner
+-                .window
+-                .set_cursor(winit::window::CursorIcon::from(*resize_direction));
++            inner.window.set_cursor(winit::cursor::Cursor::Icon(
++                CursorIcon::from(*resize_direction),
++            ));
+         }
+ 
+         // Reset the cursor icon if we stopped resizing.
+         if inner.active_drag_resize_direction.is_some() && drag_resize_direction.is_none() {
+-            inner.window.set_cursor(winit::window::Cursor::default());
++            inner.window.set_cursor(winit::cursor::Cursor::default());
+         }
+ 
+         inner.active_drag_resize_direction = drag_resize_direction;
+@@ -1102,11 +1125,11 @@
+     {
+         let inner = self.inner.borrow_mut();
+         if let Some(inner) = inner.as_ref() {
+-            inner.window.set_ime_cursor_area(position, size);
+-        }
+-    }
+-
+-    pub fn drag_window(&self) -> Result<(), ExternalError> {
++            inner.window.set_ime_cursor_area(position.into(), size.into());
++        }
++    }
++
++    pub fn drag_window(&self) -> Result<(), winit::error::RequestError> {
+         let inner = self.inner.borrow();
+         let Some(inner) = inner.as_ref() else {
+             return Ok(());
+@@ -1123,7 +1146,7 @@
+ 
+     pub fn set_outer_position(&self, position: PhysicalPosition<i32>) {
+         if let Some(inner) = self.inner.borrow().as_ref() {
+-            inner.window.set_outer_position(position);
++            inner.window.set_outer_position(position.into());
+         }
+     }
+ 
+@@ -1190,10 +1213,10 @@
+     fn set_bounds(&self, bounds: RectF) {
+         if let Some(Inner { window, .. }) = self.inner.borrow().as_ref() {
+             let origin = bounds.origin();
+-            window.set_outer_position(LogicalPosition::new(origin.x(), origin.y()));
++            window.set_outer_position(Position::Logical(LogicalPosition::new(origin.x() as f64, origin.y() as f64)));
+             let size = bounds.size();
+             let requested_size = LogicalSize::new(size.x() as u32, size.y() as u32);
+-            let resize_result = window.request_inner_size(requested_size);
++            let resize_result = window.request_surface_size(Size::Logical(LogicalSize::new(size.x() as f64, size.y() as f64)));
+             match resize_result {
+                 Some(resulting_size) => {
+                     if resulting_size == requested_size.to_physical(window.scale_factor()) {
+@@ -1255,14 +1278,14 @@
+                 Cursor::DragCopy => CursorIcon::Copy,
+             };
+ 
+-            window.set_cursor(winit::window::Cursor::Icon(icon));
++            window.set_cursor(winit::cursor::Cursor::Icon(icon));
+         }
+     }
+ }
+ 
+ #[cfg(target_family = "wasm")]
+ fn create_window(
+-    window_target: &ActiveEventLoop,
++    window_target: &dyn ActiveEventLoop,
+     _window_options: &WindowOptions,
+     _window_class: &Option<String>,
+     _tiling_window_manager: bool,
+@@ -1296,15 +1319,15 @@
+ 
+ #[cfg(not(target_family = "wasm"))]
+ fn create_window(
+-    window_target: &ActiveEventLoop,
++    window_target: &dyn ActiveEventLoop,
+     window_options: &WindowOptions,
+     _window_class: &Option<String>,
+     tiling_window_manager: bool,
+-) -> Result<winit::window::Window> {
++) -> Result<Box<dyn winit::window::Window>> {
+     let decorations = !window_options.hide_title_bar;
+ 
+     let mut window_attributes = winit::window::WindowAttributes::default()
+-        .with_min_inner_size(MIN_WINDOW_SIZE)
++        .with_min_surface_size(MIN_WINDOW_SIZE)
+         .with_decorations(decorations)
+         .with_window_level(window_level_for_style(window_options.style))
+         .with_transparent(true);
+@@ -1398,7 +1421,7 @@
+     }
+ 
+     if let Some(size) = size {
+-        window_attributes.inner_size = Some(Size::Logical(LogicalSize::new(
++        window_attributes.surface_size = Some(Size::Logical(LogicalSize::new(
+             size.x() as f64,
+             size.y() as f64,
+         )));
+@@ -1414,7 +1437,7 @@
+         FullscreenState::Normal => {}
+     }
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(linux_desktop)]
+     if let Some(window_class) = _window_class.as_deref() {
+         use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+ 
+@@ -1436,7 +1459,7 @@
+         .create_window(window_attributes)
+         .map_err(Into::into);
+ 
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     if let Ok(window) = created_window.as_ref() {
+         window.set_ime_allowed(true);
+         log::debug!("IME allowed on newly created Linux window");
+@@ -1670,7 +1693,7 @@
+             .borrow()
+             .as_ref()
+             .map_or(Vector2F::zero(), |inner| {
+-                let size = inner.window.inner_size().to_logical::<f32>(scale_factor);
++                let size = inner.window.surface_size().to_logical::<f32>(scale_factor);
+                 Vector2F::new(size.width, size.height)
+             })
+     }
+@@ -1686,7 +1709,7 @@
+                 // `inner_position` seems to be correct on Windows, whereas `outer_position` seems
+                 // correct on Linux.
+                 let position_res = if cfg!(windows) {
+-                    inner.window.inner_position()
++                    inner.window.outer_position()
+                 } else {
+                     inner.window.outer_position()
+                 };

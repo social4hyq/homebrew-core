@@ -1,0 +1,265 @@
+class WarpDesktop < Formula
+  desc "Warp agentic development environment desktop app, unsigned OHOS HAP"
+  homepage "https://github.com/warpdotdev/warp"
+  url "https://github.com/warpdotdev/warp/archive/8bf2b55477e2449fe34adbfa03e774706fa45a86.tar.gz"
+  version "0.2026.12.13.dev-8bf2b55"
+  sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
+  license "AGPL-3.0-only"
+
+  depends_on "cmake" => :build
+  depends_on "gettext" => :build
+  depends_on "node" => :build
+  depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk" => :build
+  depends_on "protobuf" => :build
+  depends_on "rust" => :build
+  depends_on "unzip" => [:build, :test]
+  depends_on "zlib-ng-compat" => :build
+  depends_on "ohos-sdk-toolchains"
+  depends_on "social4hyq/core/ohos-app"
+
+  resource "command-line-tools" do
+    url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
+    sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  end
+
+  resource "bert-tiny-v3" do
+    url "https://media.githubusercontent.com/media/warpdotdev/warp/8bf2b55477e2449fe34adbfa03e774706fa45a86/crates/input_classifier/models/onnx/bert_tiny_v3.onnx"
+    sha256 "d649a9cf72bb8c188cea7f290290f12e3a3ac4031469cd5144f17a500b46b166"
+  end
+
+  resource "candle-core" do
+    url "https://static.crates.io/crates/candle-core/candle-core-0.11.1.crate"
+    sha256 "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
+  end
+
+  patch do
+    file "Patches/warp-desktop/0001-warp-ohos-desktop.patch"
+  end
+
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/warp-desktop/hap/AppScope/app.json5
+    Resources/warp-desktop/hap/AppScope/resources/base/element/string.json
+    Resources/warp-desktop/hap/AppScope/resources/base/media/app_icon.svg
+    Resources/warp-desktop/hap/build-profile.json5
+    Resources/warp-desktop/hap/entry/build-profile.json5
+    Resources/warp-desktop/hap/entry/hvigorfile.ts
+    Resources/warp-desktop/hap/entry/oh-package-lock.json5
+    Resources/warp-desktop/hap/entry/oh-package.json5
+    Resources/warp-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/warp-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/warp-desktop/hap/entry/src/main/module.json5
+    Resources/warp-desktop/hap/entry/src/main/resources/base/element/color.json
+    Resources/warp-desktop/hap/entry/src/main/resources/base/element/string.json
+    Resources/warp-desktop/hap/entry/src/main/resources/base/media/app_icon.svg
+    Resources/warp-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
+    Resources/warp-desktop/hap/hvigor/hvigor-config.json5
+    Resources/warp-desktop/hap/hvigorfile.ts
+    Resources/warp-desktop/hap/oh-package.json5
+  ].freeze
+
+  # ohpm fetches packages over the network; retry on transient failures.
+  def retrying(attempts = 3)
+    tries = 0
+    begin
+      yield
+    rescue BuildError
+      tries += 1
+      raise if tries >= attempts
+
+      sleep 30
+      retry
+    end
+  end
+
+  def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = tap_root/"Resources/warp-desktop"
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    clt = buildpath/"command-line-tools"
+    hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
+    archive = resource("command-line-tools")
+    archive.fetch
+    system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
+
+    (buildpath/"vendor").mkpath
+    resource("candle-core").stage do
+      system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0002-candle-core-ohos-affinity.patch"
+      cp_r ".", buildpath/"vendor/candle-core"
+    end
+    resource("bert-tiny-v3").stage do
+      cp "bert_tiny_v3.onnx", buildpath/"crates/input_classifier/models/onnx/bert_tiny_v3.onnx"
+    end
+
+    ndk = formula_opt_prefix("ohos-sdk")/"native"
+    ENV["OHOS_NDK_HOME"] = formula_opt_prefix("ohos-sdk").to_s
+    ENV["GETTEXT_DIR"] = formula_opt_prefix("gettext").to_s
+    ENV["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] = (ndk/"llvm/bin/clang").to_s
+    ENV["CC_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang").to_s
+    ENV["CXX_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang++").to_s
+    ENV["AR_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/llvm-ar").to_s
+    ENV["CFLAGS_aarch64_unknown_linux_ohos"] = "--target=aarch64-linux-ohos --sysroot=#{ndk}/sysroot"
+    ENV["CXXFLAGS_aarch64_unknown_linux_ohos"] = "--target=aarch64-linux-ohos --sysroot=#{ndk}/sysroot"
+    if OS.ohos?
+      # Keep rustc memory bounded in the OHOS CI container. The monolithic
+      # Warp app crate is built unoptimized via the workspace profile override;
+      # small codegen units keep parallel LLVM backend memory low.
+      ENV["CARGO_PROFILE_RELEASE_OPT_LEVEL"] = "s"
+      ENV["CARGO_PROFILE_RELEASE_LTO"] = "off"
+      ENV["CARGO_PROFILE_RELEASE_DEBUG"] = "false"
+      ENV["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
+      ENV["CARGO_PROFILE_RELEASE_INCREMENTAL"] = "false"
+      ENV["CARGO_BUILD_JOBS"] = "2"
+    end
+    system "cargo", "build", "--lib", "-p", "warp_ohos", "--release", "--locked",
+           "--target", "aarch64-unknown-linux-ohos"
+
+    hap = buildpath/"hap"
+    cp_r res/"hap", hap
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
+    inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
+                                         "\"versionName\": \"#{version}\""
+    libs = hap/"entry/libs/arm64-v8a"
+    libs.mkpath
+    cp "target/aarch64-unknown-linux-ohos/release/libwarp_ohos.so", libs/"libwarp_ohos.so"
+    cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs/"libc++_shared.so"
+    cp (formula_opt_prefix("gettext")/"lib/libintl.so.8").realpath, libs/"libintl.so.8"
+    cp (formula_opt_prefix("zlib-ng-compat")/"lib/libz.so.1").realpath, libs/"libz.so"
+    chmod 0644, [libs/"libwarp_ohos.so", libs/"libc++_shared.so", libs/"libintl.so.8", libs/"libz.so"]
+
+    clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
+    odie "staged CLT missing clang runtime" if clang_lib.nil?
+    ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
+    ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
+    ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
+    ENV.delete("NODE_OPTIONS")
+    soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
+    Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
+
+    cd hap do
+      retrying { system "node", clt/"ohpm/bin/pm-cli.js", "install" }
+      system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
+             "--mode", "module", "-p", "product=default", "--no-daemon"
+    end
+
+    libexec.install hap/"entry/build/default/outputs/default/entry-default-unsigned.hap" =>
+                    "warp-desktop-unsigned.hap"
+    hap = libexec/"warp-desktop-unsigned.hap"
+    module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "warp-desktop: HAP versionName does not match formula"
+    end
+
+    (pkgshare/"ohos").mkpath
+    requested = module_json.fetch("module").fetch("requestPermissions")
+    %w[
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.READ_PASTEBOARD
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+    ].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
+
+    hap_sha = Digest::SHA256.file(hap).hexdigest
+    descriptor = {
+      "schema_version" => 1,
+      "id"             => "social4hyq/core/warp-desktop",
+      "artifact"       => {
+        "format"       => "hap",
+        "path"         => "../../../libexec/warp-desktop-unsigned.hap",
+        "sha256"       => hap_sha,
+        "api"          => 26,
+        "abis"         => ["arm64-v8a"],
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
+      },
+      "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
+      "variants"       => {
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
+      },
+    }
+    (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+  end
+
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install warp-desktop
+
+      The default ACL variant needs a signing profile covering CUSTOM_SANDBOX,
+      READ_WRITE_USER_FILE, READ_PASTEBOARD and ALLOW_WRITABLE_CODE_MEMORY.
+
+      Experimental port: the local terminal launches the Harmonybrew zsh inside
+      the device ACL sandbox. Host clipboard integration, notifications, file
+      dialogs and Warp account/cloud AI features are not verified yet.
+    EOS
+  end
+
+  test do
+    refute_path_exists bin/"warp"
+
+    descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
+    assert_equal 1, descriptor["schema_version"]
+    assert_equal "social4hyq/core/warp-desktop", descriptor["id"]
+    assert_equal "entry", descriptor.dig("launch", "module")
+    assert_equal "EntryAbility", descriptor.dig("launch", "ability")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal({}, descriptor.dig("variants", "definitions", "basic"))
+    assert_equal "module-acl.json", descriptor.dig("variants", "definitions", "acl", "module_overlay")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
+
+    hap = libexec/"warp-desktop-unsigned.hap"
+    assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
+    assert_equal 26, descriptor.dig("artifact", "api")
+    assert_equal ["arm64-v8a"], descriptor.dig("artifact", "abis")
+    module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal "com.social4hyq.warp", descriptor.dig("artifact", "bundle_id")
+    assert_equal module_json.dig("app", "bundleName"), descriptor.dig("artifact", "bundle_id")
+    assert_equal version.to_s, module_json.dig("app", "versionName")
+    assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_equal "social4hyq", module_json.dig("app", "vendor")
+    assert module_json.fetch("module").fetch("extractNativeLibs")
+    assert_equal ["ohos.permission.INTERNET"],
+                 module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
+
+    overlay_json = JSON.parse((pkgshare/"module-acl.json").read)
+    overlay_permissions = overlay_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    %w[
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.READ_PASTEBOARD
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+    ].each { |name| assert_includes overlay_permissions, name }
+
+    listing = shell_output("unzip -Z1 #{hap}")
+    assert_match "ets/modules.abc", listing
+    assert_match "libs/arm64-v8a/libwarp_ohos.so", listing
+    assert_match "libs/arm64-v8a/libintl.so.8", listing
+    assert_match "libs/arm64-v8a/libz.so", listing
+    assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    resource_index = Utils.safe_popen_read("unzip", "-p", hap, "resources.index")
+    resource_index = resource_index.force_encoding(Encoding::BINARY)
+    assert_includes resource_index, "Warp"
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
+    library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
+    assert_includes library.force_encoding(Encoding::BINARY), "warp-ohos: ability init"
+    system "unzip", "-tq", hap
+  end
+end
