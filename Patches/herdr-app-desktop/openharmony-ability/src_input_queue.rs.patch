@@ -139,7 +139,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
              }
          }
          state.events.push_back(Entry::Input {
-@@ -139,18 +191,22 @@
+@@ -139,18 +191,29 @@
          Ok(true)
      }
 
@@ -158,15 +158,22 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +        self.resolve_key(owner, 2, |(code, down)| down && !is_enter(code))
      }
 
-+    /// The IME confirmed Enter. Returns false when this is a late duplicate of
-+    /// a raw Enter that was already released for lack of an IME callback.
++    /// The IME committed composed text: Enter selected a candidate and must not
++    /// also insert a newline.
      #[cfg(any(feature = "keyboard", test))]
 -    fn resolve_key(&self, owner: &InputOwner, resolved: u8) -> Result<(), &'static str> {
++    pub(crate) fn ime_commit(&self, owner: &InputOwner) -> Result<(), &'static str> {
++        self.resolve_key(owner, 2, |(code, down)| down && is_enter(code))
++    }
++
++    /// The IME confirmed Enter. Returns false when this is a late duplicate of
++    /// a raw Enter that was already released for lack of an IME callback.
++    #[cfg(any(feature = "keyboard", test))]
 +    pub(crate) fn ime_enter(&self, owner: &InputOwner) -> Result<bool, &'static str> {
          let mut state = self
              .state
              .lock()
-@@ -157,7 +213,5 @@
+@@ -157,7 +220,5 @@
              .map_err(|_| "Native input queue poisoned")?;
 -        // Pre/post callbacks belong to the current platform dispatch, not a timestamp.
 -        // Repeated physical transitions with identical timestamps remain distinct entries.
@@ -175,7 +182,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
              .owners
              .get(&owner.name)
              .is_some_and(|active| Arc::ptr_eq(active, &owner.lifetime))
-@@ -164,4 +218,11 @@
+@@ -164,4 +225,11 @@
          {
 +            return Ok(false);
 +        }
@@ -187,7 +194,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
              if let Some(disposition) = state
                  .current_keys
                  .remove(&owner.name)
-@@ -168,9 +229,59 @@
+@@ -168,9 +236,59 @@
 -                .and_then(|current| current.upgrade())
 +                .and_then(|(_, current)| current.upgrade())
              {
@@ -250,7 +257,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          Ok(())
      }
 
-@@ -228,6 +339,8 @@
+@@ -228,6 +346,8 @@
  mod tests {
      use super::*;
 
@@ -259,7 +266,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
      fn input<T>(delivery: Option<Delivery<T>>) -> (String, T, Option<bool>) {
          match delivery.expect("queued delivery") {
              Delivery::Input {
-@@ -263,10 +376,10 @@
+@@ -263,10 +383,10 @@
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
          for _ in 0..3 {
@@ -273,7 +280,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          queue.ime_edit(&owner).unwrap();
          queue.push(&owner, (42, "composition")).unwrap();
          for _ in 0..3 {
-@@ -278,11 +391,11 @@
+@@ -278,11 +398,11 @@
      }
 
      #[test]
@@ -288,13 +295,13 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          queue.wake()?;
          assert!(matches!(queue.pop()?, Some(Delivery::Wake)));
          assert!(queue.pop()?.is_none());
-@@ -289,4 +402,4 @@
+@@ -289,4 +409,4 @@
 -        queue.after_ime(&owner)?;
 +        queue.after_ime(&owner, K)?;
          assert_eq!(input(queue.pop()?), ("main".into(), "ctrl-w", Some(false)));
          assert!(queue.pop()?.is_none());
          Ok(())
-@@ -296,7 +409,7 @@
+@@ -296,7 +416,7 @@
      fn ime_edit_resolves_a_key_after_an_early_foreground_drain() -> Result<(), &'static str> {
          let queue = InputQueue::default();
          let owner = queue.activate("main")?;
@@ -303,7 +310,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert!(queue.pop()?.is_none());
          queue.ime_edit(&owner)?;
          queue.push(&owner, "committed text")?;
-@@ -311,12 +424,12 @@
+@@ -311,12 +431,12 @@
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
          assert!(!queue.has_pending());
@@ -319,7 +326,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(input(queue.pop().unwrap()).2, Some(false));
          assert!(!queue.has_pending());
      }
-@@ -326,9 +439,9 @@
+@@ -326,9 +446,9 @@
          let queue = InputQueue::default();
          let main = queue.activate("main").unwrap();
          let child = queue.activate("child").unwrap();
@@ -332,7 +339,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(input(queue.pop().unwrap()).2, Some(false));
          assert!(queue.pop().unwrap().is_none());
          queue.ime_edit(&child).unwrap();
-@@ -339,13 +452,13 @@
+@@ -339,13 +459,13 @@
      fn duplicate_post_callback_cannot_reclassify_an_older_consumed_key() {
          let queue = InputQueue::default();
          let owner = queue.activate("main").unwrap();
@@ -351,7 +358,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert!(queue.pop().unwrap().is_none());
      }
 
-@@ -353,12 +466,12 @@
+@@ -353,12 +473,12 @@
      fn retired_key_callbacks_cannot_change_replacement_disposition() {
          let queue = InputQueue::default();
          let old = queue.activate("main").unwrap();
@@ -368,7 +375,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
          assert_eq!(
              input(queue.pop().unwrap()),
              ("main".into(), "replacement", Some(false))
-@@ -405,4 +518,90 @@
+@@ -405,4 +525,100 @@
          assert_eq!(input(queue.pop().unwrap()).1, "replacement edit");
          assert!(queue.pop().unwrap().is_none());
      }
@@ -432,6 +439,16 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +        queue.after_ime(&owner, enter_down).unwrap();
 +        assert_eq!(input(queue.pop().unwrap()).2, Some(true));
 +        assert_eq!(input(queue.pop().unwrap()).2, Some(false));
++    }
++
++    #[test]
++    fn committed_ime_text_consumes_enter_press() {
++        let queue = InputQueue::default();
++        let owner = queue.activate("main").unwrap();
++        queue.push_key(&owner, (2054, true), "enter down").unwrap();
++        queue.ime_commit(&owner).unwrap();
++        assert_eq!(input(queue.pop().unwrap()).2, Some(true));
++        assert!(queue.pop().unwrap().is_none());
 +    }
 +
 +    #[test]

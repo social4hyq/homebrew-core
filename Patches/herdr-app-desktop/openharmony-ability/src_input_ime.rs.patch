@@ -15,7 +15,7 @@ diff --git a/src/input/ime.rs b/src/input/ime.rs
  };
 
  #[derive(Clone)]
-@@ -46,10 +46,17 @@
+@@ -46,10 +46,19 @@
      fn ime(&self, event: ImeEvent) {
          #[cfg(feature = "keyboard")]
          if !matches!(event, ImeEvent::ImeStatusEvent(_)) {
@@ -24,6 +24,8 @@ diff --git a/src/input/ime.rs b/src/input/ime.rs
 -                return;
 +            let deliver = if matches!(event, ImeEvent::EnterEvent(_)) {
 +                self.queue.ime_enter(&self.owner)
++            } else if matches!(event, ImeEvent::TextInputEvent(_)) {
++                self.queue.ime_commit(&self.owner).map(|()| true)
 +            } else {
 +                self.queue.ime_edit(&self.owner).map(|()| true)
 +            };
@@ -36,7 +38,7 @@ diff --git a/src/input/ime.rs b/src/input/ime.rs
          }
          self.send(InputEvent::Ime(event));
      }
-@@ -56,8 +63,9 @@
+@@ -56,8 +65,9 @@
 
      #[cfg(feature = "keyboard")]
 -    pub(crate) fn key(&self, event: crate::KeyboardEventData) {
@@ -47,7 +49,7 @@ diff --git a/src/input/ime.rs b/src/input/ime.rs
              InputEvent::ArkUi(crate::ArkUiInputEvent::Key(event)),
          ));
      }
-@@ -64,7 +72,7 @@
+@@ -64,7 +74,7 @@
 
      #[cfg(feature = "keyboard")]
 -    pub(crate) fn after_ime(&self) {
