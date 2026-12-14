@@ -4,6 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -137,10 +138,17 @@ class Ghostty < Formula
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "terminalFocus"
     assert_includes bytecode, "inputModeButton"
+    assert_includes bytecode, "splitButton"
+    assert_includes bytecode, "scrollUpButton"
+    assert_includes bytecode, "configLabel"
+    assert_includes bytecode, "menuButton"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
     native_library = native_library.force_encoding(Encoding::BINARY)
     assert_includes native_library, "Unable to encode the terminal key"
     assert_includes native_library, "COLORTERM=truecolor"
+    assert_includes native_library, "No slot available for a split pane"
+    assert_includes native_library, "Unable to lock the terminal surface"
+    assert_includes native_library, "Expected an accessible working directory"
     system "unzip", "-tq", hap
   end
 end

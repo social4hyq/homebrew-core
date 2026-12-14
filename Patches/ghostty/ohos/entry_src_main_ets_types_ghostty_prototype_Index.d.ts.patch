@@ -1,12 +1,34 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,30 @@
 +export const start: () => string;
++export const split: () => string;
++export const focusPane: (pane: number) => string;
++export const splitState: () => string;
++export const newTab: () => string;
++export const closeTab: () => string;
++export const switchTab: (index: number) => string;
++export const tabList: () => string;
++export const activeTab: () => string;
 +export const write: (input: string) => string;
 +export const key: (name: string, utf8: string, mods: number) => string;
 +export const resize: (columns: number, rows: number) => string;
 +export const size: () => string;
++export const frame: () => string;
++export const metrics: () => string;
++export const scroll: (delta: number) => string;
++export const scrollbar: () => string;
++export const density: (value: number) => string;
++export const setWorkingDirectory: (path: string) => string;
++export const mouseScroll: (delta: number) => string;
++export const setFontSize: (size: number) => string;
++export const setTheme: (light: boolean) => string;
++export const config: () => string;
++export const selectAll: () => string;
++export const copy: () => string;
++export const paste: (allowUnsafe?: boolean) => string;
++export const pasteText: (value: string, allowUnsafe?: boolean) => string;
 +export const screen: () => string;
 +export const screenText: () => string;
 +export const stop: () => void;
