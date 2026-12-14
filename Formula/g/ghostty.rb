@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     url :stable
@@ -258,6 +258,9 @@ class Ghostty < Formula
     app_json = buildpath/"ohos/AppScope/app.json5"
     inreplace app_json, '"versionCode": 10000', "\"versionCode\": #{version_code}"
     inreplace app_json, '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
+    icon_dir = buildpath/"ohos/AppScope/resources/base/media"
+    icon_dir.mkpath
+    cp buildpath/"images/icons/icon_256.png", icon_dir/"terminal_icon.png"
 
     package_cache = buildpath/"zig-packages"
     ZIG_RESOURCES.each do |name, package_hash|
@@ -385,6 +388,9 @@ class Ghostty < Formula
     assert_includes native_library, "Expected an accessible working directory"
     assert_includes native_library, "Expected a shell path and library directory"
     assert_includes native_library, "LD_LIBRARY_PATH"
+    assert_includes native_library, ".zshrc"
+    assert_includes native_library, ".harmonybrew/bin"
+    assert_includes native_library, "exec %s -l -i"
     assert_includes native_library, "Surface error=%s"
     system "unzip", "-tq", hap
   end

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,726 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -36,6 +36,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static float display_density = 1.0f;
 +static float configured_font_size = 26.0f;
 +static bool light_theme = false;
++
++static const char *shell_home_dir(void) {
++    static const char host_home[] = "/storage/Users/currentUser";
++    if (access(host_home, X_OK) == 0) return host_home;
++    return working_directory;
++}
 +
 +static napi_value text(napi_env env, const char *value, size_t length) {
 +    napi_value result;
@@ -222,7 +228,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        shell_lib_path[0] = '\0';
 +    }
 +    static char command[4300];
-+    snprintf(command, sizeof(command), "exec %s -i", shell_path);
++    const char *shell_home = shell_home_dir();
++    if (strstr(shell_path, "zsh") != NULL) {
++        snprintf(command, sizeof(command), "exec %s -l -i", shell_path);
++    } else {
++        snprintf(command, sizeof(command), "exec %s -i", shell_path);
++    }
 +
 +    static char home_env[4200];
 +    static char pwd_env[4200];
@@ -233,15 +244,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    static char ld_env[8400];
 +    ghostty_env_var_s env_vars[7];
 +    size_t env_count = 0;
-+    snprintf(home_env, sizeof(home_env), "HOME=%s", working_directory);
++    snprintf(home_env, sizeof(home_env), "HOME=%s", shell_home);
 +    snprintf(pwd_env, sizeof(pwd_env), "PWD=%s", working_directory);
 +    snprintf(shell_env, sizeof(shell_env), "SHELL=%s", shell_path);
-+    env_vars[env_count++] = (ghostty_env_var_s){ "HOME", working_directory };
++    env_vars[env_count++] = (ghostty_env_var_s){ "HOME", shell_home };
 +    env_vars[env_count++] = (ghostty_env_var_s){ "PWD", working_directory };
 +    env_vars[env_count++] = (ghostty_env_var_s){ "SHELL", shell_path };
 +    env_vars[env_count++] = (ghostty_env_var_s){ "TERM", "xterm-256color" };
 +    env_vars[env_count++] = (ghostty_env_var_s){ "COLORTERM", "truecolor" };
-+    env_vars[env_count++] = (ghostty_env_var_s){ "PATH", "/system/bin:/bin:/vendor/bin" };
++    env_vars[env_count++] = (ghostty_env_var_s){ "PATH", "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin:/storage/Users/currentUser/.local/bin:/storage/Users/currentUser/usr/local/bin:/usr/local/bin:/usr/bin:/bin:/system/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin" };
 +    if (shell_lib_path[0]) {
 +        env_vars[env_count++] = (ghostty_env_var_s){ "LD_LIBRARY_PATH", shell_lib_path };
 +    }
@@ -461,6 +472,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (access(shell_path, X_OK) != 0) {
 +        strcpy(shell_path, "/system/bin/sh");
 +        shell_lib_path[0] = '\0';
++    }
++    if (strstr(shell_path, "zsh") != NULL) {
++        char zshrc[4200];
++        snprintf(zshrc, sizeof(zshrc), "%s/.zshrc", shell_home_dir());
++        int fd = open(zshrc, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
++        if (fd >= 0) {
++            static const char defaults[] = "PROMPT='%# '\nHISTFILE=~/.zsh_history\n[ -f ~/.profile ] && . ~/.profile\n";
++            size_t offset = 0;
++            while (offset < sizeof(defaults) - 1) {
++                ssize_t written = write(fd, defaults + offset, sizeof(defaults) - 1 - offset);
++                if (written < 0 && errno == EINTR) continue;
++                if (written <= 0) break;
++                offset += (size_t)written;
++            }
++            close(fd);
++        }
 +    }
 +    return text(env, "", 0);
 +}
