@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,438 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -32,6 +32,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  aboutToAppear(): void {
 +    terminal.density(display.getDefaultDisplaySync().densityPixels);
 +    terminal.setWorkingDirectory(getContext(this).filesDir);
++    this.installBundledShell();
 +    this.loadSettings();
 +    this.startSession();
 +    this.refreshTabs();
@@ -78,6 +79,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.focusTerminal();
 +    } else {
 +      focusControl.requestFocus('commandInput');
++    }
++  }
++
++  private installBundledShell(): void {
++    try {
++      const zsh = '/storage/Users/currentUser/.harmonybrew/bin/zsh';
++      const libs = '/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib:/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib';
++      terminal.setShell(zsh, libs);
++    } catch (error) {
++      this.status = 'Unable to configure the host zsh';
 +    }
 +  }
 +

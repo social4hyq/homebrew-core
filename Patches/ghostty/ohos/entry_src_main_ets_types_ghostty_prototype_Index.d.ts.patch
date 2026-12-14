@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,31 @@
 +export const start: () => string;
 +export const split: () => string;
 +export const focusPane: (pane: number) => string;
@@ -21,6 +21,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const scrollbar: () => string;
 +export const density: (value: number) => string;
 +export const setWorkingDirectory: (path: string) => string;
++export const setShell: (path: string, libPath: string) => string;
 +export const mouseScroll: (delta: number) => string;
 +export const setFontSize: (size: number) => string;
 +export const setTheme: (light: boolean) => string;

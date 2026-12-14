@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,931 @@
+@@ -0,0 +1,965 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -37,6 +37,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static int right_slot = -1;
 +static int focused_pane = 0;
 +static char working_directory[4096] = "/";
++static char shell_path[4096] = "/system/bin/sh";
++static char shell_lib_path[4096] = "";
 +uint16_t terminal_cell_width = 8;
 +uint16_t terminal_cell_height = 20;
 +void terminal_platform_resize(uint16_t columns, uint16_t rows);
@@ -183,20 +185,32 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +    char home_env[4100];
 +    char pwd_env[4100];
++    char shell_env[4100];
++    char ld_env[8200];
 +    snprintf(home_env, sizeof(home_env), "HOME=%s", working_directory);
 +    snprintf(pwd_env, sizeof(pwd_env), "PWD=%s", working_directory);
++    snprintf(shell_env, sizeof(shell_env), "SHELL=%s", shell_path);
++    snprintf(ld_env, sizeof(ld_env), "LD_LIBRARY_PATH=%s", shell_lib_path);
 +
 +    session->child = forkpty(&session->master, NULL, NULL, &size);
 +    if (session->child == 0) {
 +        chdir(working_directory);
-+        char *const args[] = { "sh", "-i", NULL };
++        char *const zsh_args[] = { "zsh", "-i", NULL };
++        char *const sh_args[] = { "sh", "-i", NULL };
 +        char *const environment[] = {
 +            "TERM=xterm-256color", "COLORTERM=truecolor",
 +            "PATH=/system/bin:/bin:/vendor/bin",
-+            "SHELL=/system/bin/sh", "USER=shell", "PS1=$ ",
-+            home_env, pwd_env, NULL
++            "USER=shell", "PS1=$ ", "PROMPT=$ ",
++            home_env, pwd_env, shell_env,
++            shell_lib_path[0] ? ld_env : NULL,
++            NULL
 +        };
-+        execve("/system/bin/sh", args, environment);
++        if (strstr(shell_path, "zsh") != NULL) {
++            execve(shell_path, zsh_args, environment);
++        } else {
++            execve(shell_path, sh_args, environment);
++        }
++        execve("/system/bin/sh", sh_args, environment);
 +        static const char error[] = "Unable to start the sandbox shell\r\n";
 +        write(STDERR_FILENO, error, sizeof(error) - 1);
 +        _exit(127);
@@ -627,6 +641,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, result, NAPI_AUTO_LENGTH);
 +}
 +
++static napi_value set_shell(napi_env env, napi_callback_info info) {
++    napi_value args[2];
++    size_t argc = 2, shell_len, lib_len;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
++        napi_get_value_string_utf8(env, args[0], NULL, 0, &shell_len) != napi_ok ||
++        shell_len == 0 || shell_len >= sizeof(shell_path) ||
++        napi_get_value_string_utf8(env, args[0], shell_path, sizeof(shell_path), &shell_len) != napi_ok ||
++        napi_get_value_string_utf8(env, args[1], NULL, 0, &lib_len) != napi_ok ||
++        lib_len >= sizeof(shell_lib_path) ||
++        napi_get_value_string_utf8(env, args[1], shell_lib_path, sizeof(shell_lib_path), &lib_len) != napi_ok) {
++        return text(env, "Expected a shell path and library directory", NAPI_AUTO_LENGTH);
++    }
++    if (access(shell_path, X_OK) != 0) {
++        strcpy(shell_path, "/system/bin/sh");
++        shell_lib_path[0] = '\0';
++    }
++    return text(env, "", 0);
++}
++
 +static napi_value set_working_directory(napi_env env, napi_callback_info info) {
 +    napi_value arg;
 +    size_t argc = 1, length;
@@ -908,6 +941,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "scrollbar", .method = scrollbar },
 +        { .utf8name = "density", .method = density },
 +        { .utf8name = "setWorkingDirectory", .method = set_working_directory },
++        { .utf8name = "setShell", .method = set_shell },
 +        { .utf8name = "mouseScroll", .method = mouse_scroll },
 +        { .utf8name = "setFontSize", .method = set_font_size },
 +        { .utf8name = "setTheme", .method = set_theme },
