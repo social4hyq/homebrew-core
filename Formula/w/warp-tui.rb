@@ -6,6 +6,11 @@ class WarpTui < Formula
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-tui-v0.2026.12.13.dev-8bf2b55-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "eb67b115deed3c6fd8d813a108162be94a089085bf76425afaf9b541487db569"
+  end
+
   depends_on "cmake" => :build
   depends_on "ohos-sdk" => :build
   depends_on "protobuf" => :build
