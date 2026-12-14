@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,443 @@
+@@ -0,0 +1,440 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -71,9 +71,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.input = '';
 +    this.outputText = '';
 +    this.status = terminal.start();
-+    if (this.status.length === 0) {
-+      this.status = terminal.resize(this.columns, this.rows);
-+    }
 +    this.dimensions = terminal.size();
 +    if (this.rawMode) {
 +      this.focusTerminal();
