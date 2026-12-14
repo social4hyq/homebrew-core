@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,443 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -198,7 +198,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.rawMode) {
 +      this.focusTerminal();
 +    } else {
-+      focusControl.requestFocus('commandInput');
++      this.chromeVisible = true;
++      setTimeout(() => focusControl.requestFocus('commandInput'), 80);
 +    }
 +  }
 +
@@ -277,6 +278,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_C) {
 +      this.status = terminal.copy();
++      return true;
++    }
++    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_I) {
++      this.toggleInputMode();
 +      return true;
 +    }
 +    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_V) {
