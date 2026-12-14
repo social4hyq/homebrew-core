@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 --- /dev/null
 +++ b/ohos/entry/src/main/module.json5
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,26 @@
 +{
 +  "module": {
 +    "name": "entry",
@@ -11,6 +11,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 +    "deliveryWithInstall": true,
 +    "installationFree": false,
 +    "extractNativeLibs": true,
++    "requestPermissions": [
++      { "name": "ohos.permission.CUSTOM_SANDBOX" },
++      { "name": "ohos.permission.READ_WRITE_USER_FILE" }
++    ],
 +    "pages": "$profile:main_pages",
 +    "abilities": [{
 +      "name": "EntryAbility",

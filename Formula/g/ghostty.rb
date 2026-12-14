@@ -4,6 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
+  revision 6
 
   livecheck do
     url :stable
@@ -12,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "89dcdcdea49019bb2c941f999439e43b3e1c18f3f16edf6f241a01529b8bd8dc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f0e6a464e12169f758738eaac563396ce91188f696f4762dc99e96cf58869267"
   end
 
   depends_on "node" => :build
@@ -124,7 +125,8 @@ class Ghostty < Formula
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "social4hyq", module_json.dig("app", "vendor")
     assert module_json.fetch("module").fetch("extractNativeLibs")
-    assert_empty module_json.fetch("module").fetch("requestPermissions", [])
+    assert_equal ["ohos.permission.CUSTOM_SANDBOX", "ohos.permission.READ_WRITE_USER_FILE"],
+                 module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libghostty_prototype.so", listing
@@ -137,10 +139,20 @@ class Ghostty < Formula
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "terminalFocus"
     assert_includes bytecode, "inputModeButton"
+    assert_includes bytecode, "splitButton"
+    assert_includes bytecode, "scrollUpButton"
+    assert_includes bytecode, "configLabel"
+    assert_includes bytecode, "menuButton"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
     native_library = native_library.force_encoding(Encoding::BINARY)
     assert_includes native_library, "Unable to encode the terminal key"
     assert_includes native_library, "COLORTERM=truecolor"
+    assert_includes native_library, "No slot available for a split pane"
+    assert_includes native_library, "Unable to lock the terminal surface"
+    assert_includes native_library, "Expected an accessible working directory"
+    assert_includes native_library, "Expected a shell path and library directory"
+    assert_includes native_library, ".zshrc"
+    assert_includes native_library, "LD_LIBRARY_PATH="
     system "unzip", "-tq", hap
   end
 end
