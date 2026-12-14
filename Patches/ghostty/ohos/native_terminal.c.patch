@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,965 @@
+@@ -0,0 +1,974 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -656,6 +656,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (access(shell_path, X_OK) != 0) {
 +        strcpy(shell_path, "/system/bin/sh");
 +        shell_lib_path[0] = '\0';
++    }
++    if (strstr(shell_path, "zsh") != NULL) {
++        char zshrc[4200];
++        snprintf(zshrc, sizeof(zshrc), "%s/.zshrc", working_directory);
++        FILE *file = fopen(zshrc, "w");
++        if (file) {
++            fputs("PROMPT='%# '\nHISTFILE=~/.zsh_history\n", file);
++            fclose(file);
++        }
 +    }
 +    return text(env, "", 0);
 +}
