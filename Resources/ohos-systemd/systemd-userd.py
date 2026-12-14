@@ -286,7 +286,10 @@ class Supervisor:
             for p in sorted(self.paths["wants_dir"].iterdir()):
                 name = normalize_unit_name(p.name)
                 if name in self.states:
-                    res = await self.start_unit(name)
+                    try:
+                        res = await self.start_unit(name)
+                    except Exception:
+                        continue
                     if res.get("ok"):
                         started.append(name)
         return {"ok": True, "started": started}
@@ -354,13 +357,12 @@ class Supervisor:
         return {"ok": False, "error": f"Unknown command: {cmd}", "code": 1}
 
 
-async def serve():
+async def serve(autostart=False):
     paths = get_paths()
     paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
     paths["state_dir"].mkdir(parents=True, exist_ok=True)
     paths["log_dir"].mkdir(parents=True, exist_ok=True)
     sock_addr = paths["sock_addr"]
-    paths["daemon_pid"].write_text(f"{os.getpid()}\n", encoding="utf-8")
 
     sup = Supervisor()
     stop_event = asyncio.Event()
@@ -390,9 +392,24 @@ async def serve():
                 pass
 
     server = await asyncio.start_unix_server(client_cb, path=sock_addr)
+    # Publish the pid/owner only after the socket bind succeeds, so a losing
+    # second daemon cannot clobber the live daemon's pidfile.
+    paths["daemon_pid"].write_text(f"{os.getpid()}\n", encoding="utf-8")
+    owner = os.environ.get("OHOS_SYSTEMD_OWNER", "shell")
+    paths["daemon_owner"].write_text(
+        json.dumps({"pid": os.getpid(), "owner": owner}) + "\n",
+        encoding="utf-8",
+    )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop_event.set)
+
+    if autostart:
+        try:
+            res = await sup.start_enabled()
+            print(f"autostart: started {res.get('started', [])}", flush=True)
+        except Exception as exc:
+            print(f"autostart failed: {exc}", flush=True)
 
     try:
         await stop_event.wait()
@@ -403,12 +420,14 @@ async def serve():
         try:
             if paths["daemon_pid"].exists():
                 paths["daemon_pid"].unlink()
+            if paths["daemon_owner"].exists():
+                paths["daemon_owner"].unlink()
         except OSError:
             pass
 
 
 def main():
-    asyncio.run(serve())
+    asyncio.run(serve(autostart="--autostart" in sys.argv[1:]))
 
 
 if __name__ == "__main__":

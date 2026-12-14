@@ -1,0 +1,248 @@
+import fileIo from '@ohos.file.fs';
+import hilog from '@ohos.hilog';
+import systemdBridge from 'libsystemd_bridge.so';
+
+const DOMAIN = 0x0000;
+const TAG = 'OhosSystemdDaemon';
+
+const HOME = '/storage/Users/currentUser';
+const STATE_DIR = HOME + '/.local/state/ohos-systemd';
+const RUNTIME_DIR = STATE_DIR;
+const PID_FILE = RUNTIME_DIR + '/systemd-userd.pid';
+const OWNER_FILE = RUNTIME_DIR + '/systemd-userd.owner';
+const LOG_FILE = STATE_DIR + '/systemd-userd.log';
+
+interface DaemonOwner {
+  pid?: number;
+  owner?: string;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve: () => void) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function pathExists(path: string): boolean {
+  try {
+    return fileIo.accessSync(path);
+  } catch (error) {
+    return false;
+  }
+}
+
+function readText(path: string): string {
+  try {
+    return fileIo.readTextSync(path);
+  } catch (error) {
+    return '';
+  }
+}
+
+export function resolveHarmonybrewPrefix(): string {
+  const candidates: string[] = [
+    HOME + '/.harmonybrew',
+    '/opt/harmonybrew',
+    '/opt/homebrew'
+  ];
+  for (const prefix of candidates) {
+    if (pathExists(prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemd-userd.py') &&
+      pathExists(prefix + '/opt/python@3.15/bin/python3')) {
+      return prefix;
+    }
+  }
+  return HOME + '/.harmonybrew';
+}
+
+export class DaemonController {
+  private readonly prefix: string;
+  private readonly pythonPath: string;
+  private readonly scriptPath: string;
+  private stopping: boolean = false;
+  private busy: boolean = false;
+
+  constructor() {
+    this.prefix = resolveHarmonybrewPrefix();
+    this.pythonPath = this.prefix + '/opt/python@3.15/bin/python3';
+    this.scriptPath = this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemd-userd.py';
+  }
+
+  pid(): number {
+    const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
+    return pid;
+  }
+
+  private ownerForPid(pid: number): string {
+    const raw = readText(OWNER_FILE);
+    if (raw.length === 0) {
+      return '';
+    }
+    try {
+      const info = JSON.parse(raw) as DaemonOwner;
+      if (info.pid === pid && info.owner !== undefined) {
+        return info.owner;
+      }
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'invalid daemon owner file: %{public}s', JSON.stringify(error));
+    }
+    return '';
+  }
+
+  private buildEnvJson(): string {
+    const env: Record<string, string> = {};
+    env['HOME'] = HOME;
+    env['USER'] = 'currentUser';
+    env['LOGNAME'] = 'currentUser';
+    env['PATH'] = this.prefix + '/bin:' + this.prefix + '/sbin:/usr/local/bin:/usr/bin:/bin';
+    env['HOMEBREW_PREFIX'] = this.prefix;
+    env['XDG_CONFIG_HOME'] = HOME + '/.config';
+    env['XDG_STATE_HOME'] = HOME + '/.local/state';
+    env['XDG_RUNTIME_DIR'] = HOME + '/.local/state';
+    env['OHOS_SYSTEMD_OWNER'] = 'hap';
+    env['PYTHONUNBUFFERED'] = '1';
+    env['LANG'] = 'C.UTF-8';
+    return JSON.stringify(env) as string;
+  }
+
+  private spawnDaemon(): number {
+    if (!pathExists(this.pythonPath)) {
+      hilog.error(DOMAIN, TAG, 'python not found: %{public}s', this.pythonPath);
+      return -1;
+    }
+    if (!pathExists(this.scriptPath)) {
+      hilog.error(DOMAIN, TAG, 'systemd-userd.py not found: %{public}s', this.scriptPath);
+      return -1;
+    }
+    try {
+      const args: string[] = [this.scriptPath, '--autostart'];
+      const argsJson = JSON.stringify(args) as string;
+      // Let systemd-userd publish its own pidfile only after the socket bind
+      // succeeds; passing PID_FILE to the bridge would let a losing child
+      // clobber the live daemon's pidfile.
+      const result: number = systemdBridge.spawn(
+        this.pythonPath,
+        argsJson,
+        LOG_FILE,
+        '',
+        this.buildEnvJson()
+      );
+      hilog.info(DOMAIN, TAG, 'spawn systemd-userd -> %{public}d', result);
+      return result;
+    } catch (error) {
+      hilog.error(DOMAIN, TAG, 'spawn systemd-userd failed: %{public}s', JSON.stringify(error));
+      return -1;
+    }
+  }
+
+  private async requestForeignShutdown(pid: number): Promise<boolean> {
+    // Prefer a direct SIGTERM (works when the daemon shares our uid, e.g. a
+    // previous HAP-hosted instance). A legacy HiShell daemon lives in a
+    // different SELinux domain and may reject both signals and abstract-socket
+    // RPC from this HAP; the shell CLI migrates that daemon to the HAP.
+    const sent: number = systemdBridge.killPid(pid, 15);
+    if (sent === 0) {
+      const _waited: number = systemdBridge.killAndWait(pid, 15, 5000);
+    } else {
+      hilog.warn(DOMAIN, TAG, 'cannot signal foreign daemon %{public}d directly; trying RPC shutdown', pid);
+      try {
+        const helperArgs: string[] = [
+          this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemctl.py',
+          '--user',
+          'shutdown'
+        ];
+        systemdBridge.spawn(
+          this.pythonPath,
+          JSON.stringify(helperArgs) as string,
+          LOG_FILE,
+          '',
+          this.buildEnvJson()
+        );
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'RPC shutdown helper failed: %{public}s', JSON.stringify(error));
+      }
+    }
+
+    const deadline = Date.now() + 12000;
+    let current: number = systemdBridge.pidFromPidfile(PID_FILE);
+    while (Date.now() < deadline && current > 0) {
+      await delay(100);
+      current = systemdBridge.pidFromPidfile(PID_FILE);
+    }
+    const left: number = systemdBridge.pidFromPidfile(PID_FILE);
+    if (left > 0) {
+      const _killed: number = systemdBridge.killPid(left, 9);
+      await delay(200);
+      return systemdBridge.pidFromPidfile(PID_FILE) <= 0;
+    }
+    return true;
+  }
+
+  async ensureDaemon(): Promise<void> {
+    if (this.busy || this.stopping) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
+      if (pid > 0) {
+        const owner = this.ownerForPid(pid);
+        if (owner === 'hap') {
+          hilog.info(DOMAIN, TAG, 'daemon already hosted by HAP (pid %{public}d)', pid);
+          return;
+        }
+        hilog.info(DOMAIN, TAG, 'taking over daemon %{public}d from owner=%{public}s', pid, owner);
+        const stopped = await this.requestForeignShutdown(pid);
+        if (this.stopping) {
+          return;
+        }
+        if (!stopped) {
+          hilog.error(DOMAIN, TAG,
+            'foreign daemon pid %{public}d still owns the socket; run systemctl --user migrate-hap from a shell', pid);
+          return;
+        }
+      }
+      this.spawnDaemon();
+      let started: number = 0;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await delay(100);
+        started = systemdBridge.pidFromPidfile(PID_FILE);
+        if (started > 0 && this.ownerForPid(started) === 'hap') {
+          break;
+        }
+      }
+      if (started > 0) {
+        hilog.info(DOMAIN, TAG, 'daemon ready (pid %{public}d)', started);
+      } else {
+        hilog.error(DOMAIN, TAG, 'daemon did not stay alive; see %{public}s', LOG_FILE);
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  stopDaemon(): void {
+    this.stopping = true;
+    const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
+    if (pid <= 0) {
+      return;
+    }
+    hilog.info(DOMAIN, TAG, 'stopping daemon (pid %{public}d)', pid);
+    const result: number = systemdBridge.killAndWait(pid, 15, 5000);
+    if (result !== 0) {
+      const _killed: number = systemdBridge.killAndWait(pid, 9, 1000);
+    }
+  }
+
+  statusText(): string {
+    const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
+    if (pid <= 0) {
+      return '服务管理器未运行';
+    }
+    const owner = this.ownerForPid(pid);
+    return '服务管理器运行中 · PID ' + pid + (owner.length > 0 ? ' · ' + owner : '');
+  }
+
+  prefixPath(): string {
+    return this.prefix;
+  }
+}

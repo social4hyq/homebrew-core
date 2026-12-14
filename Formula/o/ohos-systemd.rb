@@ -5,7 +5,7 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 1
+  revision 2
 
   livecheck do
     skip "Source lives in this tap"
@@ -61,12 +61,18 @@ class OhosSystemd < Formula
         systemctl --user start <service>
         systemctl --user enable --now <service>
         journalctl --user -u <service> -f
+
+      For the resident background/tray HAP that keeps systemd-userd alive
+      outside HiShell and starts enabled units on boot, also install:
+        brew install ohos-systemd-desktop
+        ohos-app install ohos-systemd-desktop --ensure-acl
     EOS
   end
 
   test do
     assert_match "ohos-systemd", shell_output("#{bin}/systemctl --help")
     assert_match "journalctl", shell_output("#{bin}/journalctl --help")
+    assert_match "migrate-hap", shell_output("#{bin}/systemctl --help")
 
     (testpath/".config/systemd/user").mkpath
     (testpath/".config/systemd/user/hello.service").write <<~INI
