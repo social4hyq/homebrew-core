@@ -1,0 +1,1 @@
+# Project-level obfuscation rules. Keep ArkTS names readable for diagnostics.

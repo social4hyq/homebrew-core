@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from systemd_common import normalize_unit_name, rpc  # noqa: E402
+from systemd_common import ensure_daemon, normalize_unit_name, rpc, rpc_existing  # noqa: E402
 
 HELP = """systemctl [OPTIONS...] COMMAND [UNIT...]
 
@@ -39,6 +39,8 @@ Commands:
   show [UNIT...]         Show properties of units (Key=Value)
   daemon-reload          Reload unit files from disk
   default                Start all enabled units
+  migrate-hap            Move a shell-hosted daemon into the resident HAP
+  shutdown               Stop all services and stop systemd-userd
 """
 
 
@@ -148,6 +150,25 @@ def main(argv=None):
         res = rpc("start-enabled")
         if opts["json"]:
             print(json.dumps(res))
+        return 0
+
+    if cmd in ("migrate-hap", "migrate"):
+        res = ensure_daemon()
+        if opts["json"]:
+            print(json.dumps(res))
+        elif not opts["quiet"]:
+            print("systemd-userd: running")
+        return 0
+
+    if cmd in ("shutdown", "exit"):
+        try:
+            res = rpc_existing("shutdown")
+        except OSError:
+            res = {"ok": True, "note": "systemd-userd is not running"}
+        if opts["json"]:
+            print(json.dumps(res))
+        elif not opts["quiet"]:
+            print("Shutting down.")
         return 0
 
     if cmd == "list-units":

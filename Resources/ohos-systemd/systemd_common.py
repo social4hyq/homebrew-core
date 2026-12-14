@@ -5,11 +5,15 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+HAP_BUNDLE = "com.social4hyq.ohossystemd"
+REAL_HOME = Path("/storage/Users/currentUser")
 
 
 def _env_path(key, default):
@@ -49,6 +53,7 @@ def get_paths():
         "runtime_dir": runtime_dir,
         "sock_addr": f"\0ohos-systemd-{sock_tag}",
         "daemon_pid": runtime_dir / "systemd-userd.pid",
+        "daemon_owner": runtime_dir / "systemd-userd.owner",
         "daemon_log": state_dir / "systemd-userd.log",
     }
 
@@ -281,26 +286,112 @@ def _send_once(sock_addr, payload):
         return json.loads(raw.splitlines()[0])
 
 
-def ensure_daemon(paths=None):
-    paths = paths or get_paths()
-    sock_addr = paths["sock_addr"]
-    try:
-        return _send_once(sock_addr, {"cmd": "ping"})
-    except OSError:
-        pass
+def _hap_descriptor_installed(paths):
+    for prefix in (paths["prefix"], REAL_HOME / ".harmonybrew", Path("/opt/harmonybrew")):
+        if (prefix / "opt" / "ohos-systemd-desktop" / "share" / "ohos-systemd-desktop"
+                / "ohos" / "app.json").is_file():
+            return True
+    return False
 
+
+def _should_use_hap(paths):
+    return (
+        os.environ.get("OHOS_SYSTEMD_NO_HAP") != "1"
+        and paths["home"] == REAL_HOME
+        and _hap_descriptor_installed(paths)
+    )
+
+
+def _daemon_owner(paths):
+    try:
+        info = json.loads(paths["daemon_owner"].read_text(encoding="utf-8"))
+        pid_text = paths["daemon_pid"].read_text(encoding="utf-8").strip()
+        if info.get("pid") == int(pid_text):
+            return info.get("owner", "")
+    except Exception:
+        pass
+    return ""
+
+
+def _aa_binary():
+    return shutil.which("aa") or next(
+        (p for p in ("/usr/bin/aa", "/system/bin/aa") if os.path.isfile(p)), None
+    )
+
+
+def _aa_start_hap():
+    """Start/show the HAP hidden in the tray. `aa start` exits 0 even when the
+    bundle is not installed, so inspect its diagnostic output instead.
+    """
+    aa = _aa_binary()
+    if not aa:
+        return False
+    try:
+        proc = subprocess.run(
+            [aa, "start", "-a", "EntryAbility", "-b", HAP_BUNDLE, "--pb", "hide", "true"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return False
+    output = (proc.stdout or "") + (proc.stderr or "")
+    return "start ability successfully" in output
+
+
+def _wait_for_ping(paths, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            return _send_once(paths["sock_addr"], {"cmd": "ping"})
+        except OSError:
+            pass
+        time.sleep(0.1)
+    return None
+
+
+def _shutdown_daemon(paths, timeout=15.0):
+    try:
+        _send_once(paths["sock_addr"], {"cmd": "shutdown"})
+    except Exception:
+        pass
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not paths["daemon_pid"].exists():
+            try:
+                _send_once(paths["sock_addr"], {"cmd": "ping"})
+            except OSError:
+                return True
+        time.sleep(0.1)
+    try:
+        pid = int(paths["daemon_pid"].read_text(encoding="utf-8").strip())
+        os.kill(pid, 15)
+    except Exception:
+        pass
+    return False
+
+
+def _spawn_shell_daemon(paths, autostart=False):
     daemon_script = Path(__file__).resolve().parent / "systemd-userd.py"
     paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
     paths["state_dir"].mkdir(parents=True, exist_ok=True)
     log_f = open(paths["daemon_log"], "a", encoding="utf-8")
+    env = os.environ.copy()
+    env["OHOS_SYSTEMD_OWNER"] = "shell"
+    cmd = [sys.executable, str(daemon_script)]
+    if autostart:
+        cmd.append("--autostart")
     try:
         subprocess.Popen(
-            [sys.executable, str(daemon_script)],
+            cmd,
             stdin=subprocess.DEVNULL,
             stdout=log_f,
             stderr=log_f,
             start_new_session=True,
             close_fds=True,
+            env=env,
         )
     finally:
         log_f.close()
@@ -308,14 +399,50 @@ def ensure_daemon(paths=None):
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
         try:
-            return _send_once(sock_addr, {"cmd": "ping"})
+            return _send_once(paths["sock_addr"], {"cmd": "ping"})
         except OSError:
             pass
         time.sleep(0.05)
     raise RuntimeError(f"systemd-userd failed to start (log: {paths['daemon_log']})")
 
 
+def ensure_daemon(paths=None):
+    paths = paths or get_paths()
+    sock_addr = paths["sock_addr"]
+    try:
+        existing = _send_once(sock_addr, {"cmd": "ping"})
+    except OSError:
+        existing = None
+
+    use_hap = _should_use_hap(paths)
+    if existing is not None:
+        if use_hap and _daemon_owner(paths) != "hap":
+            # Migrate a legacy shell-hosted daemon into the HAP cgroup. Launch
+            # the HAP first so an absent/broken app never kills live services.
+            if _aa_start_hap():
+                _shutdown_daemon(paths)
+                _wait_for_ping(paths, 1.0)
+                _aa_start_hap()
+                hap_ping = _wait_for_ping(paths, 8.0)
+                if hap_ping is not None:
+                    return hap_ping
+                # HAP failed after the old daemon stopped; restore via shell.
+                return _spawn_shell_daemon(paths, autostart=True)
+        return existing
+
+    if use_hap and _aa_start_hap():
+        hap_ping = _wait_for_ping(paths, 8.0)
+        if hap_ping is not None:
+            return hap_ping
+    return _spawn_shell_daemon(paths, autostart=False)
+
+
 def rpc(cmd, **params):
     paths = get_paths()
     ensure_daemon(paths)
+    return _send_once(paths["sock_addr"], {"cmd": cmd, **params})
+
+
+def rpc_existing(cmd, **params):
+    paths = get_paths()
     return _send_once(paths["sock_addr"], {"cmd": cmd, **params})

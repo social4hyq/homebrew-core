@@ -141,6 +141,59 @@ class OhosSystemdTest(unittest.TestCase):
         self.assertGreaterEqual(restarts, 1)
         self.assertEqual(self.run_ctl("stop", "crashy").returncode, 0)
 
+    def test_hap_mode_autostarts_enabled_units_and_records_owner(self):
+        unit = self.home / ".config" / "systemd" / "user" / "boot-demo.service"
+        unit.write_text(
+            "[Unit]\n"
+            "Description=Boot Demo\n\n"
+            "[Service]\n"
+            f'ExecStart={sys.executable} -c "import time; time.sleep(30)"\n'
+            "Restart=no\n\n"
+            "[Install]\n"
+            "WantedBy=default.target\n",
+            encoding="utf-8",
+        )
+        wants = self.home / ".config" / "systemd" / "user" / "default.target.wants"
+        wants.mkdir(parents=True, exist_ok=True)
+        (wants / "boot-demo.service").symlink_to(unit)
+
+        env = dict(self.env)
+        env["OHOS_SYSTEMD_OWNER"] = "hap"
+        daemon = subprocess.Popen(
+            [sys.executable, str(HERE / "systemd-userd.py"), "--autostart"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            pid_file = self.home / ".run" / "ohos-systemd" / "systemd-userd.pid"
+            owner_file = self.home / ".run" / "ohos-systemd" / "systemd-userd.owner"
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and not pid_file.exists():
+                time.sleep(0.05)
+            self.assertTrue(pid_file.exists(), "daemon did not write its pidfile")
+            time.sleep(0.3)
+            self.assertEqual(self.run_ctl("is-active", "boot-demo").returncode, 0)
+            owner = json.loads(owner_file.read_text(encoding="utf-8"))
+            self.assertEqual(owner["pid"], int(pid_file.read_text(encoding="utf-8").strip()))
+            self.assertEqual(owner["owner"], "hap")
+
+            shutdown = self.run_ctl("shutdown")
+            self.assertEqual(shutdown.returncode, 0, shutdown.stderr)
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and pid_file.exists():
+                time.sleep(0.05)
+            self.assertFalse(pid_file.exists())
+            self.assertFalse(owner_file.exists())
+        finally:
+            if daemon.poll() is None:
+                daemon.terminate()
+                try:
+                    daemon.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    daemon.kill()
+
 
 if __name__ == "__main__":
     unittest.main()
