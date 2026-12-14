@@ -1,0 +1,15 @@
+OHOS: add default EGL display initialization for OpenHarmony (pkg/opengl/egl.zig)
+--- a/pkg/opengl/egl.zig
++++ b/pkg/opengl/egl.zig
+@@ -91,6 +91,11 @@
+ }
+ 
+ pub const Display = opaque {
++    pub fn initDefault() Error!*Display {
++        const display = c.eglGetDisplay(c.EGL_DEFAULT_DISPLAY) orelse return mustError();
++        return initialize(display);
++    }
++
+     pub fn initPlatform(
+         platform: c.EGLenum,
+         id: c.EGLNativeDisplayType,

@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/gtk4-layer-shell/build.zig)
+--- a/pkg/gtk4-layer-shell/build.zig
++++ b/pkg/gtk4-layer-shell/build.zig
+@@ -48,6 +48,7 @@
+             .link_libc = true,
+         }),
+     });
++    lib.root_module.pic = true;
+     b.installArtifact(lib);
+ 
+     // GTK

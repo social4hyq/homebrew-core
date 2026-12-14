@@ -1,0 +1,12 @@
+OHOS: make the shader compatible with GLSL ES 3.20 (src/renderer/shaders/glsl/bg_color.f.glsl)
+--- a/src/renderer/shaders/glsl/bg_color.f.glsl
++++ b/src/renderer/shaders/glsl/bg_color.f.glsl
+@@ -4,7 +4,7 @@
+ layout(location = 0) out vec4 out_FragColor;
+ 
+ void main() {
+-    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0;
++    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0u;
+ 
+     out_FragColor = load_color(
+             unpack4u8(bg_color_packed_4u8),

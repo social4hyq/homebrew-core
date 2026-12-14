@@ -1,0 +1,12 @@
+OHOS: link libc for wuffs on OpenHarmony so it exports no calloc/free stubs (pkg/wuffs/build.zig)
+--- a/pkg/wuffs/build.zig
++++ b/pkg/wuffs/build.zig
+@@ -86,7 +86,7 @@
+             .target = target,
+             .optimize = optimize,
+             .include_paths = include_paths,
+-            .link_libc = windows,
++            .link_libc = windows or target.result.abi == .ohos,
+             .extra_args = macro_flags,
+         });
+ 

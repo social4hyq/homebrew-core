@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/libxml2/build.zig)
+--- a/pkg/libxml2/build.zig
++++ b/pkg/libxml2/build.zig
+@@ -15,6 +15,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+ 
+     if (upstream_) |upstream| lib.root_module.addIncludePath(upstream.path("include"));
+     lib.root_module.addIncludePath(b.path("override/include"));

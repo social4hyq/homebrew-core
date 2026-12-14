@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/freetype/build.zig)
+--- a/pkg/freetype/build.zig
++++ b/pkg/freetype/build.zig
+@@ -63,6 +63,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     if (target.result.os.tag.isDarwin()) {
+         const apple_sdk = @import("apple_sdk");
+         try apple_sdk.addPaths(b, lib);

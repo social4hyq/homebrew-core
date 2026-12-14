@@ -1,0 +1,19 @@
+OHOS: build the static dependency as position-independent code (pkg/highway/build.zig)
+--- a/pkg/highway/build.zig
++++ b/pkg/highway/build.zig
+@@ -24,6 +24,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+ 
+     lib.root_module.addIncludePath(b.path("src/cpp"));
+     if (upstream_) |upstream| {
+@@ -91,7 +92,6 @@
+ 
+     if (target.result.os.tag == .freebsd or target.result.os.tag == .linux) {
+         try flags.append(b.allocator, "-fPIC");
+-        lib.root_module.pic = true;
+     }
+ 
+     if (target.result.os.tag != .windows) {

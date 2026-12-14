@@ -1,0 +1,90 @@
+OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zig)
+--- a/src/renderer/OpenGL.zig
++++ b/src/renderer/OpenGL.zig
+@@ -2,6 +2,7 @@
+ pub const OpenGL = @This();
+ 
+ const std = @import("std");
++const is_ohos = @import("builtin").target.abi == .ohos;
+ const Allocator = std.mem.Allocator;
+ const gl = @import("opengl");
+ const egl = gl.egl;
+@@ -35,9 +36,8 @@
+ 
+ const log = std.log.scoped(.opengl);
+ 
+-/// We require at least OpenGL 4.3
+-pub const MIN_VERSION_MAJOR = 4;
+-pub const MIN_VERSION_MINOR = 3;
++pub const MIN_VERSION_MAJOR = if (is_ohos) 3 else 4;
++pub const MIN_VERSION_MINOR = if (is_ohos) 2 else 3;
+ 
+ alloc: std.mem.Allocator,
+ 
+@@ -56,17 +56,18 @@
+ ) !OpenGL {
+     const display = device.display;
+ 
+-    // Bind to OpenGL API explicitly before we create the context,
+-    // as otherwise it might fallback to OpenGL ES
+-    try egl.bindApi(egl.c.EGL_OPENGL_API);
++    try egl.bindApi(if (is_ohos) egl.c.EGL_OPENGL_ES_API else egl.c.EGL_OPENGL_API);
+ 
+-    // Create our context. Contexts are surface-scoped because a
+-    // context can only be current on one thread at a time.
+-    const context = egl.Context.create(display, device.config, null, &.{
+-        egl.c.EGL_CONTEXT_MAJOR_VERSION,       MIN_VERSION_MAJOR,
+-        egl.c.EGL_CONTEXT_MINOR_VERSION,       MIN_VERSION_MINOR,
+-        egl.c.EGL_CONTEXT_OPENGL_PROFILE_MASK, egl.c.EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+-    }) catch |err| {
++    // Contexts are surface-scoped because a context can only be current on one thread.
++    const context_attributes: [:egl.c.EGL_NONE]const egl.c.EGLint = if (is_ohos)
++        &.{ egl.c.EGL_CONTEXT_CLIENT_VERSION, 3 }
++    else
++        &.{
++            egl.c.EGL_CONTEXT_MAJOR_VERSION,       MIN_VERSION_MAJOR,
++            egl.c.EGL_CONTEXT_MINOR_VERSION,       MIN_VERSION_MINOR,
++            egl.c.EGL_CONTEXT_OPENGL_PROFILE_MASK, egl.c.EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
++        };
++    const context = egl.Context.create(display, device.config, null, context_attributes) catch |err| {
+         log.warn("failed to create EGL context err={}", .{err});
+         return err;
+     };
+@@ -184,6 +185,8 @@
+         return error.OpenGLOutdated;
+     }
+ 
++    if (is_ohos) return;
++
+     // Enable debug output for the context.
+     try gl.enable(gl.c.GL_DEBUG_OUTPUT);
+ 
+@@ -281,7 +284,7 @@
+ ) !ExportedFrame {
+     // We only export DMABUFs when the apprt can present them.
+     // Otherwise, use CPU buffers.
+-    if (presentation_health == .healthy) {
++    if (!is_ohos and presentation_health == .healthy) {
+         if (target.exportDmabuf(self.device.display, self.egl_context)) |dmabuf| {
+             return .{ .dmabuf = dmabuf };
+         } else |_| {
+@@ -414,8 +417,8 @@
+     _ = self;
+     const format: gl.Texture.Format, const internal_format: gl.Texture.InternalFormat =
+         switch (atlas.format) {
+-            .grayscale => .{ .red, .red },
+-            .bgra => .{ .bgra, .srgba },
++            .grayscale => .{ .red, if (is_ohos) .r8 else .red },
++            .bgra => .{ if (is_ohos) .rgba else .bgra, .srgba },
+             else => @panic("unsupported atlas format for OpenGL texture"),
+         };
+ 
+@@ -423,7 +426,7 @@
+         .{
+             .format = format,
+             .internal_format = internal_format,
+-            .target = .rectangle,
++            .target = if (is_ohos) .@"2d" else .rectangle,
+             .min_filter = .nearest,
+             .mag_filter = .nearest,
+             .wrap_s = .clamp_to_edge,

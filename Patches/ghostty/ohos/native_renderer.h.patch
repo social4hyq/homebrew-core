@@ -1,30 +1,22 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.h
 --- /dev/null
 +++ b/ohos/native/renderer.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,21 @@
 +#ifndef GHOSTTY_OHOS_RENDERER_H
 +#define GHOSTTY_OHOS_RENDERER_H
 +
-+#include <ghostty/vt.h>
 +#include <napi/native_api.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
 +
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
 +
 +void renderer_register_xcomponent(napi_env env, napi_value exports);
-+bool renderer_open(GhosttyTerminal terminal);
-+void renderer_close(void);
-+bool renderer_draw(GhosttyTerminal terminal, const char **error);
-+void renderer_metrics(char *buffer, size_t length);
-+void renderer_set_density(float density);
-+void renderer_scroll_rows(int32_t delta);
-+void renderer_set_font_size(float size);
-+void renderer_set_theme(bool light);
-+void renderer_config(char *buffer, size_t length);
-+void renderer_set_split(GhosttyTerminal left, GhosttyTerminal right);
-+void renderer_focus_pane(int pane);
-+bool renderer_is_split(void);
++bool renderer_present_frame(const uint8_t *pixels, uint32_t width, uint32_t height);
++bool renderer_surface_size(uint64_t *width, uint64_t *height);
 +
 +#ifdef __cplusplus
 +}

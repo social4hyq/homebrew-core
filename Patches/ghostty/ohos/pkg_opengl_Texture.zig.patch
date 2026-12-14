@@ -1,0 +1,11 @@
+OHOS: support GLES texture formats and 2D atlas targets (pkg/opengl/Texture.zig)
+--- a/pkg/opengl/Texture.zig
++++ b/pkg/opengl/Texture.zig
+@@ -77,6 +77,7 @@
+ /// Internal format enum for texture images.
+ pub const InternalFormat = enum(c_int) {
+     red = c.GL_RED,
++    r8 = c.GL_R8,
+     rgb = c.GL_RGB8,
+     rgba = c.GL_RGBA8,
+ 

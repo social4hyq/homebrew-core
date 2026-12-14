@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/macos/build.zig)
+--- a/pkg/macos/build.zig
++++ b/pkg/macos/build.zig
+@@ -84,6 +84,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+ 
+     lib.root_module.addCSourceFile(.{
+         .file = b.path("os/zig_macos.c"),

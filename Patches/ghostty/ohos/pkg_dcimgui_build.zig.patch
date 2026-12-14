@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/dcimgui/build.zig)
+--- a/pkg/dcimgui/build.zig
++++ b/pkg/dcimgui/build.zig
+@@ -33,6 +33,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     b.installArtifact(lib);
+ 
+     // Zig module

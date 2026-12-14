@@ -1,47 +1,41 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,985 @@
+@@ -0,0 +1,699 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
 +#include <fcntl.h>
-+#include <ghostty/vt.h>
++#include <ghostty.h>
 +#include <napi/native_api.h>
-+#include <pty.h>
-+#include <signal.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
-+#include <sys/ioctl.h>
-+#include <sys/wait.h>
 +#include <unistd.h>
 +
 +#include "renderer.h"
 +
-+#define MAX_TABS 8
++extern bool ghostty_ohos_take_frame(
++    ghostty_surface_t surface,
++    void (*callback)(void *, const uint8_t *, uint32_t, uint32_t),
++    void *userdata);
++extern const char *ghostty_surface_last_error(void);
 +
-+typedef struct {
-+    GhosttyTerminal terminal;
-+    GhosttyFormatter formatter;
-+    GhosttyFormatter plain_formatter;
-+    pid_t child;
-+    int master;
-+    uint16_t columns;
-+    uint16_t rows;
-+} Session;
-+
-+static Session sessions[MAX_TABS];
-+static int active_tab = 0;
-+static int left_slot = 0;
-+static int right_slot = -1;
-+static int focused_pane = 0;
-+static char working_directory[4096] = "/";
++static bool ghostty_initialized = false;
++static bool running = false;
++static ghostty_app_t app = NULL;
++static ghostty_surface_t surface = NULL;
++static uint8_t *pending_pixels = NULL;
++static uint32_t pending_width = 0;
++static uint32_t pending_height = 0;
++static uint64_t last_surface_width = 800;
++static uint64_t last_surface_height = 480;
++static char working_directory[4096] = "/data/storage/el2/base/haps/entry/files";
 +static char shell_path[4096] = "/system/bin/sh";
 +static char shell_lib_path[4096] = "";
-+uint16_t terminal_cell_width = 8;
-+uint16_t terminal_cell_height = 20;
-+void terminal_platform_resize(uint16_t columns, uint16_t rows);
++static float display_density = 1.0f;
++static float configured_font_size = 26.0f;
++static bool light_theme = false;
 +
 +static napi_value text(napi_env env, const char *value, size_t length) {
 +    napi_value result;
@@ -52,598 +46,409 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return result;
 +}
 +
-+static Session *current(void) {
-+    if (right_slot >= 0) {
-+        return &sessions[focused_pane == 1 ? right_slot : left_slot];
-+    }
-+    return &sessions[active_tab];
++static void on_frame_pixels(void *userdata, const uint8_t *pixels, uint32_t width, uint32_t height) {
++    (void)userdata;
++    if (!pixels || width == 0 || height == 0) return;
++    size_t size = (size_t)width * (size_t)height * 4;
++    uint8_t *copy = malloc(size);
++    if (!copy) return;
++    memcpy(copy, pixels, size);
++    free(pending_pixels);
++    pending_pixels = copy;
++    pending_width = width;
++    pending_height = height;
 +}
 +
-+static void clear_selection(void) {
-+    Session *session = current();
-+    if (session->terminal) {
-+        ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
-+    }
++static void wakeup_cb(void *userdata) { (void)userdata; }
++
++static bool action_cb(ghostty_app_t app_handle, ghostty_target_s target, ghostty_action_s action) {
++    (void)app_handle;
++    (void)target;
++    (void)action;
++    return false;
 +}
 +
-+static int write_all(Session *session, const uint8_t *data, size_t length) {
-+    size_t offset = 0;
-+    while (offset < length) {
-+        ssize_t written = write(session->master, data + offset, length - offset);
-+        if (written > 0) {
-+            offset += (size_t)written;
-+            continue;
++static ghostty_clipboard_read_result_e read_clipboard_cb(
++    void *userdata, ghostty_clipboard_e clipboard, void *state,
++    const char *const *mimes, size_t mimes_len, bool list) {
++    (void)userdata; (void)clipboard; (void)state; (void)mimes; (void)mimes_len; (void)list;
++    return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED;
++}
++
++static void confirm_read_clipboard_cb(
++    void *userdata, const ghostty_clipboard_confirm_s *confirm,
++    void *state, ghostty_clipboard_request_e request) {
++    (void)userdata; (void)confirm; (void)state; (void)request;
++}
++
++static void write_clipboard_cb(
++    void *userdata, ghostty_clipboard_e clipboard,
++    const ghostty_clipboard_content_s *content, size_t content_len, bool confirm) {
++    (void)userdata; (void)clipboard; (void)content; (void)content_len; (void)confirm;
++}
++
++static void close_surface_cb(void *userdata, bool process_alive) {
++    (void)userdata; (void)process_alive;
++}
++
++static const struct { const char *name; uint32_t keycode; } name_keycodes[] = {
++    { "a", 38 }, { "b", 56 }, { "c", 54 }, { "d", 40 }, { "e", 26 },
++    { "f", 41 }, { "g", 42 }, { "h", 43 }, { "i", 31 }, { "j", 44 },
++    { "k", 45 }, { "l", 46 }, { "m", 58 }, { "n", 57 }, { "o", 32 },
++    { "p", 33 }, { "q", 24 }, { "r", 27 }, { "s", 39 }, { "t", 28 },
++    { "u", 30 }, { "v", 55 }, { "w", 25 }, { "x", 53 }, { "y", 29 },
++    { "z", 52 },
++    { "0", 19 }, { "1", 10 }, { "2", 11 }, { "3", 12 }, { "4", 13 },
++    { "5", 14 }, { "6", 15 }, { "7", 16 }, { "8", 17 }, { "9", 18 },
++    { "f1", 67 }, { "f2", 68 }, { "f3", 69 }, { "f4", 70 }, { "f5", 71 },
++    { "f6", 72 }, { "f7", 73 }, { "f8", 74 }, { "f9", 75 }, { "f10", 76 },
++    { "f11", 95 }, { "f12", 96 },
++    { "backspace", 22 }, { "enter", 36 }, { "space", 65 }, { "tab", 23 },
++    { "comma", 59 }, { "period", 60 }, { "grave", 49 }, { "minus", 20 },
++    { "equals", 21 }, { "left_bracket", 34 }, { "right_bracket", 35 },
++    { "backslash", 51 }, { "semicolon", 47 }, { "apostrophe", 48 },
++    { "slash", 61 }, { "escape", 9 }, { "delete", 119 }, { "insert", 118 },
++    { "home", 110 }, { "end", 115 }, { "page_up", 112 }, { "page_down", 117 },
++    { "up", 111 }, { "down", 116 }, { "left", 113 }, { "right", 114 },
++};
++
++static uint32_t keycode_for_name(const char *name) {
++    for (size_t i = 0; i < sizeof(name_keycodes) / sizeof(name_keycodes[0]); i++) {
++        if (strcmp(name, name_keycodes[i].name) == 0) {
++            return name_keycodes[i].keycode;
 +        }
-+        if (written < 0 && errno == EINTR) {
-+            continue;
-+        }
-+        return -1;
 +    }
 +    return 0;
 +}
 +
-+void terminal_platform_write(const uint8_t *data, size_t length) {
-+    Session *session = current();
-+    if (session->master >= 0) {
-+        write_all(session, data, length);
-+    }
++static void send_surface_text(const char *data, size_t length) {
++    if (!surface || length == 0) return;
++    ghostty_surface_text(surface, data, length);
 +}
 +
-+static void on_write_pty(GhosttyTerminal source, void *userdata, const uint8_t *data, size_t length) {
-+    (void)source;
-+    Session *session = userdata;
-+    if (session && session->master >= 0) {
-+        write_all(session, data, length);
++static void send_named_key(const char *name, const char *utf8, uint32_t mods) {
++    if (!surface) return;
++    uint32_t keycode = keycode_for_name(name);
++    if (keycode == 0) {
++        if (utf8 && utf8[0]) send_surface_text(utf8, strlen(utf8));
++        return;
 +    }
++    uint32_t unshifted = 0;
++    if (utf8 && utf8[0]) {
++        unsigned char c = (unsigned char)utf8[0];
++        if (utf8[1] == '\0' && c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
++        if (utf8[1] == '\0') unshifted = c;
++    }
++    ghostty_input_key_s event;
++    memset(&event, 0, sizeof(event));
++    event.action = GHOSTTY_ACTION_PRESS;
++    event.mods = (ghostty_input_mods_e)mods;
++    event.consumed_mods = GHOSTTY_MODS_NONE;
++    event.keycode = keycode;
++    event.text = (utf8 && utf8[0]) ? utf8 : NULL;
++    event.unshifted_codepoint = unshifted;
++    event.composing = false;
++    ghostty_surface_key(surface, event);
++    event.action = GHOSTTY_ACTION_RELEASE;
++    event.text = NULL;
++    event.unshifted_codepoint = 0;
++    ghostty_surface_key(surface, event);
 +}
 +
-+static bool on_size(GhosttyTerminal source, void *userdata, GhosttySizeReportSize *size) {
-+    (void)source;
-+    Session *session = userdata;
-+    if (!session || session->master < 0) {
-+        return false;
++static void free_surface(void) {
++    if (surface) {
++        ghostty_surface_free(surface);
++        surface = NULL;
 +    }
-+    size->rows = session->rows;
-+    size->columns = session->columns;
-+    size->cell_width = terminal_cell_width;
-+    size->cell_height = terminal_cell_height;
-+    return true;
++    if (app) {
++        ghostty_app_free(app);
++        app = NULL;
++    }
++    free(pending_pixels);
++    pending_pixels = NULL;
++    pending_width = 0;
++    pending_height = 0;
++    running = false;
 +}
 +
-+static bool on_device_attributes(GhosttyTerminal source, void *userdata, GhosttyDeviceAttributes *attributes) {
-+    (void)source;
-+    (void)userdata;
-+    memset(attributes, 0, sizeof(*attributes));
-+    attributes->primary.conformance_level = GHOSTTY_DA_CONFORMANCE_VT220;
-+    attributes->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
-+    attributes->primary.num_features = 1;
-+    attributes->secondary.device_type = GHOSTTY_DA_DEVICE_TYPE_VT220;
-+    return true;
++static void read_arg_string(napi_env env, napi_value value, char *buffer, size_t cap, size_t *out_len) {
++    size_t len = 0;
++    if (napi_get_value_string_utf8(env, value, NULL, 0, &len) != napi_ok || len >= cap) {
++        buffer[0] = '\0';
++        if (out_len) *out_len = 0;
++        return;
++    }
++    napi_get_value_string_utf8(env, value, buffer, cap, &len);
++    if (out_len) *out_len = len;
 +}
 +
-+static void close_session(Session *session) {
-+    if (session == current()) {
-+        renderer_close();
++static const char *start_session(void) {
++    if (running) free_surface();
++    if (access(working_directory, X_OK) != 0) {
++        strcpy(working_directory, "/data/storage/el2/base/haps/entry/files");
 +    }
-+    session->columns = 0;
-+    session->rows = 0;
-+    if (session->master >= 0) {
-+        close(session->master);
-+        session->master = -1;
++    setenv("HOME", working_directory, 1);
++    if (!ghostty_initialized) {
++        char argv0[] = "ghostty";
++        char *argv[] = { argv0, NULL };
++        if (ghostty_init(1, argv) != 0) {
++            return "Unable to initialize libghostty";
++        }
++        ghostty_initialized = true;
 +    }
-+    if (session->child > 0) {
-+        kill(session->child, SIGKILL);
-+        while (waitpid(session->child, NULL, 0) < 0 && errno == EINTR) {}
-+        session->child = -1;
-+    }
-+    if (session->plain_formatter) {
-+        ghostty_formatter_free(session->plain_formatter);
-+        session->plain_formatter = NULL;
-+    }
-+    if (session->formatter) {
-+        ghostty_formatter_free(session->formatter);
-+        session->formatter = NULL;
-+    }
-+    if (session->terminal) {
-+        ghostty_terminal_free(session->terminal);
-+        session->terminal = NULL;
-+    }
-+}
++    ghostty_config_t config = ghostty_config_new();
++    if (!config) return "Unable to create the libghostty config";
++    ghostty_config_load_default_files(config);
++    ghostty_config_finalize(config);
 +
-+static GhosttyFormatter create_formatter(Session *session, GhosttyFormatterFormat emit) {
-+    GhosttyFormatter result = NULL;
-+    GhosttyFormatterTerminalOptions options = GHOSTTY_INIT_SIZED(GhosttyFormatterTerminalOptions);
-+    options.emit = emit;
-+    options.trim = true;
-+    if (emit == GHOSTTY_FORMATTER_FORMAT_HTML) {
-+        options.extra.palette = true;
-+    }
-+    if (ghostty_formatter_terminal_new(NULL, &result, session->terminal, options) != GHOSTTY_SUCCESS) {
-+        return NULL;
-+    }
-+    return result;
-+}
++    ghostty_runtime_config_s runtime;
++    memset(&runtime, 0, sizeof(runtime));
++    runtime.userdata = NULL;
++    runtime.supports_selection_clipboard = false;
++    runtime.wakeup_cb = wakeup_cb;
++    runtime.action_cb = action_cb;
++    runtime.read_clipboard_cb = read_clipboard_cb;
++    runtime.confirm_read_clipboard_cb = confirm_read_clipboard_cb;
++    runtime.write_clipboard_cb = write_clipboard_cb;
++    runtime.close_surface_cb = close_surface_cb;
 +
-+static const char *start_session(Session *session) {
-+    const struct winsize size = { .ws_row = 24, .ws_col = 80 };
-+    session->master = -1;
-+    session->child = -1;
-+    if (ghostty_terminal_new(NULL, &session->terminal, size.ws_col, size.ws_row) != GHOSTTY_SUCCESS) {
-+        return "Unable to create the VT screen";
-+    }
-+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_USERDATA, session);
-+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write_pty);
-+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)on_size);
-+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES,
-+                         (const void *)on_device_attributes);
-+    session->formatter = create_formatter(session, GHOSTTY_FORMATTER_FORMAT_HTML);
-+    session->plain_formatter = create_formatter(session, GHOSTTY_FORMATTER_FORMAT_PLAIN);
-+    if (!session->formatter || !session->plain_formatter) {
-+        close_session(session);
-+        return "Unable to create the VT formatter";
-+    }
++    app = ghostty_app_new(&runtime, config);
++    ghostty_config_free(config);
++    if (!app) return "Unable to create the libghostty app";
++    ghostty_app_tick(app);
 +
-+    char home_env[4100];
-+    char pwd_env[4100];
-+    char shell_env[4100];
-+    char ld_env[8200];
++    if (access(shell_path, X_OK) != 0) {
++        strcpy(shell_path, "/system/bin/sh");
++        shell_lib_path[0] = '\0';
++    }
++    static char command[4300];
++    snprintf(command, sizeof(command), "exec %s -i", shell_path);
++
++    static char home_env[4200];
++    static char pwd_env[4200];
++    static char shell_env[4200];
++    static char term_env[] = "TERM=xterm-256color";
++    static char colorterm_env[] = "COLORTERM=truecolor";
++    static char path_env[] = "PATH=/system/bin:/bin:/vendor/bin";
++    static char ld_env[8400];
++    ghostty_env_var_s env_vars[7];
++    size_t env_count = 0;
 +    snprintf(home_env, sizeof(home_env), "HOME=%s", working_directory);
 +    snprintf(pwd_env, sizeof(pwd_env), "PWD=%s", working_directory);
 +    snprintf(shell_env, sizeof(shell_env), "SHELL=%s", shell_path);
-+    snprintf(ld_env, sizeof(ld_env), "LD_LIBRARY_PATH=%s", shell_lib_path);
++    env_vars[env_count++] = (ghostty_env_var_s){ "HOME", working_directory };
++    env_vars[env_count++] = (ghostty_env_var_s){ "PWD", working_directory };
++    env_vars[env_count++] = (ghostty_env_var_s){ "SHELL", shell_path };
++    env_vars[env_count++] = (ghostty_env_var_s){ "TERM", "xterm-256color" };
++    env_vars[env_count++] = (ghostty_env_var_s){ "COLORTERM", "truecolor" };
++    env_vars[env_count++] = (ghostty_env_var_s){ "PATH", "/system/bin:/bin:/vendor/bin" };
++    if (shell_lib_path[0]) {
++        env_vars[env_count++] = (ghostty_env_var_s){ "LD_LIBRARY_PATH", shell_lib_path };
++    }
++    (void)home_env; (void)pwd_env; (void)shell_env; (void)term_env;
++    (void)colorterm_env; (void)path_env; (void)ld_env;
 +
-+    session->child = forkpty(&session->master, NULL, NULL, &size);
-+    if (session->child == 0) {
-+        chdir(working_directory);
-+        char *const zsh_args[] = { "zsh", "-i", NULL };
-+        char *const sh_args[] = { "sh", "-i", NULL };
-+        char *const environment[] = {
-+            "TERM=xterm-256color", "COLORTERM=truecolor",
-+            "PATH=/system/bin:/bin:/vendor/bin",
-+            "USER=shell", "PS1=$ ", "PROMPT=$ ",
-+            home_env, pwd_env, shell_env,
-+            shell_lib_path[0] ? ld_env : NULL,
-+            NULL
-+        };
-+        if (strstr(shell_path, "zsh") != NULL) {
-+            execve(shell_path, zsh_args, environment);
-+        } else {
-+            execve(shell_path, sh_args, environment);
-+        }
-+        execve("/system/bin/sh", sh_args, environment);
-+        static const char error[] = "Unable to start the sandbox shell\r\n";
-+        write(STDERR_FILENO, error, sizeof(error) - 1);
-+        _exit(127);
++    ghostty_surface_config_s surface_config = ghostty_surface_config_new();
++    surface_config.platform_tag = GHOSTTY_PLATFORM_OHOS;
++    surface_config.userdata = NULL;
++    surface_config.scale_factor = 1.0;
++    surface_config.font_size = configured_font_size * 0.75f;
++    surface_config.working_directory = working_directory;
++    surface_config.command = command;
++    surface_config.env_vars = env_vars;
++    surface_config.env_var_count = env_count;
++    surface_config.initial_input = NULL;
++    surface_config.wait_after_command = false;
++    surface_config.context = GHOSTTY_SURFACE_CONTEXT_WINDOW;
++
++    surface = ghostty_surface_new(app, &surface_config);
++    if (!surface) {
++        char message[256];
++        snprintf(message, sizeof(message), "Surface error=%s",
++                 ghostty_surface_last_error());
++        free_surface();
++        static char returned[256];
++        snprintf(returned, sizeof(returned), "%s", message);
++        return returned;
 +    }
-+    if (session->child < 0 || fcntl(session->master, F_SETFL, O_NONBLOCK) < 0) {
-+        close_session(session);
-+        return "Unable to open the sandbox PTY";
++    uint64_t w = 0, h = 0;
++    if (!renderer_surface_size(&w, &h)) {
++        w = last_surface_width;
++        h = last_surface_height;
 +    }
-+    session->columns = size.ws_col;
-+    session->rows = size.ws_row;
++    if (w > 0 && h > 0) {
++        last_surface_width = w;
++        last_surface_height = h;
++        ghostty_surface_set_size(surface, (uint32_t)w, (uint32_t)h);
++        ghostty_surface_set_content_scale(surface, 1.0, 1.0);
++    }
++    ghostty_surface_set_focus(surface, true);
++    ghostty_surface_set_color_scheme(surface, light_theme ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK);
++    ghostty_surface_refresh(surface);
++    running = true;
 +    return NULL;
 +}
 +
-+static void activate_tab(int index) {
-+    if (index < 0 || index >= MAX_TABS) {
-+        return;
-+    }
-+    renderer_close();
-+    active_tab = index;
-+    left_slot = index;
-+    right_slot = -1;
-+    focused_pane = 0;
-+    Session *session = current();
-+    if (session->terminal) {
-+        renderer_open(session->terminal);
-+        if (session->columns > 0 && session->rows > 0) {
-+            terminal_platform_resize(session->columns, session->rows);
-+        }
-+    }
++void terminal_platform_surface_size(uint64_t width, uint64_t height) {
++    if (width == 0 || height == 0) return;
++    last_surface_width = width;
++    last_surface_height = height;
++    if (!surface) return;
++    ghostty_surface_set_size(surface, (uint32_t)width, (uint32_t)height);
++    ghostty_surface_set_content_scale(surface, 1.0, 1.0);
++    ghostty_surface_refresh(surface);
 +}
 +
 +static napi_value start(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        close_session(&sessions[i]);
-+    }
-+    active_tab = 0;
-+    left_slot = 0;
-+    right_slot = -1;
-+    focused_pane = 0;
-+    const char *error = start_session(current());
-+    if (error) {
-+        return text(env, error, NAPI_AUTO_LENGTH);
-+    }
-+    if (!renderer_open(current()->terminal)) {
-+        close_session(current());
-+        return text(env, "Unable to create the native terminal renderer", NAPI_AUTO_LENGTH);
-+    }
++    const char *error = start_session();
++    if (error) return text(env, error, NAPI_AUTO_LENGTH);
 +    return text(env, "", 0);
 +}
 +
-+static napi_value split_view(napi_env env, napi_callback_info info) {
++static napi_value stop(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    if (right_slot >= 0) {
-+        return text(env, "Already split", NAPI_AUTO_LENGTH);
-+    }
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        if (i == active_tab || sessions[i].terminal) {
-+            continue;
-+        }
-+        const char *error = start_session(&sessions[i]);
-+        if (error) {
-+            return text(env, error, NAPI_AUTO_LENGTH);
-+        }
-+        left_slot = active_tab;
-+        right_slot = i;
-+        focused_pane = 1;
-+        renderer_set_split(sessions[left_slot].terminal, sessions[right_slot].terminal);
-+        char message[32];
-+        snprintf(message, sizeof(message), "Split %d", i + 1);
-+        return text(env, message, NAPI_AUTO_LENGTH);
-+    }
-+    return text(env, "No slot available for a split pane", NAPI_AUTO_LENGTH);
-+}
-+
-+static napi_value focus_pane(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1;
-+    int32_t pane;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_int32(env, arg, &pane) != napi_ok || pane < 0 || pane > 1 || right_slot < 0) {
-+        return text(env, "Expected pane 0 or 1 in a split view", NAPI_AUTO_LENGTH);
-+    }
-+    focused_pane = pane;
-+    renderer_focus_pane(pane);
-+    return text(env, "", 0);
-+}
-+
-+static napi_value split_state(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    char result[16];
-+    snprintf(result, sizeof(result), "%d/%d", right_slot >= 0 ? 1 : 0, focused_pane);
-+    return text(env, result, NAPI_AUTO_LENGTH);
-+}
-+
-+static napi_value new_tab(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        if (!sessions[i].terminal) {
-+            const char *error = start_session(&sessions[i]);
-+            if (error) {
-+                return text(env, error, NAPI_AUTO_LENGTH);
-+            }
-+            activate_tab(i);
-+            char message[32];
-+            snprintf(message, sizeof(message), "Tab %d", i + 1);
-+            return text(env, message, NAPI_AUTO_LENGTH);
-+        }
-+    }
-+    return text(env, "The terminal tab limit has been reached", NAPI_AUTO_LENGTH);
-+}
-+
-+static napi_value close_tab(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    if (right_slot >= 0) {
-+        close_session(&sessions[right_slot]);
-+        right_slot = -1;
-+        focused_pane = 0;
-+        renderer_set_split(NULL, NULL);
-+        renderer_open(current()->terminal);
-+        return text(env, "", 0);
-+    }
-+    close_session(current());
-+    int next = -1;
-+    for (int offset = 1; offset < MAX_TABS; offset++) {
-+        int candidate = (active_tab + offset) % MAX_TABS;
-+        if (sessions[candidate].terminal) {
-+            next = candidate;
-+            break;
-+        }
-+    }
-+    if (next < 0) {
-+        const char *error = start_session(current());
-+        if (error) {
-+            return text(env, error, NAPI_AUTO_LENGTH);
-+        }
-+        next = active_tab;
-+    }
-+    activate_tab(next);
-+    return text(env, "", 0);
-+}
-+
-+static napi_value switch_tab(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1;
-+    int32_t index;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_int32(env, arg, &index) != napi_ok || index < 0 || index >= MAX_TABS ||
-+        !sessions[index].terminal) {
-+        return text(env, "Expected an open terminal tab index", NAPI_AUTO_LENGTH);
-+    }
-+    activate_tab(index);
-+    return text(env, "", 0);
-+}
-+
-+static napi_value tab_list(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    char result[MAX_TABS * 4];
-+    size_t offset = 0;
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        if (!sessions[i].terminal) {
-+            continue;
-+        }
-+        int written = snprintf(result + offset, sizeof(result) - offset, "%s%d%s",
-+                               offset ? "," : "", i, i == active_tab ? "*" : "");
-+        if (written <= 0 || (size_t)written >= sizeof(result) - offset) {
-+            break;
-+        }
-+        offset += (size_t)written;
-+    }
-+    return text(env, result, offset);
-+}
-+
-+static napi_value active_tab_index(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    char result[8];
-+    snprintf(result, sizeof(result), "%d", active_tab);
-+    return text(env, result, NAPI_AUTO_LENGTH);
-+}
-+
-+static napi_value send_input(napi_env env, napi_callback_info info) {
-+    Session *session = current();
-+    if (session->master < 0) {
-+        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
-+    }
-+    napi_value arg;
-+    size_t argc = 1, length;
-+    char buffer[4096];
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_string_utf8(env, arg, NULL, 0, &length) != napi_ok || length >= sizeof(buffer) ||
-+        napi_get_value_string_utf8(env, arg, buffer, sizeof(buffer), &length) != napi_ok) {
-+        return text(env, "Expected a command shorter than 4096 bytes", NAPI_AUTO_LENGTH);
-+    }
-+    clear_selection();
-+    if (write_all(session, (const uint8_t *)buffer, length) < 0) {
-+        return text(env, "Could not send the complete command", NAPI_AUTO_LENGTH);
-+    }
-+    return text(env, "", 0);
-+}
-+
-+static GhosttyKey key_from_name(const char *name, size_t length) {
-+    if (length == 1 && name[0] >= 'a' && name[0] <= 'z') {
-+        return GHOSTTY_KEY_A + (name[0] - 'a');
-+    }
-+    if (length == 1 && name[0] >= '0' && name[0] <= '9') {
-+        return GHOSTTY_KEY_DIGIT_0 + (name[0] - '0');
-+    }
-+    static const struct {
-+        const char *name;
-+        GhosttyKey key;
-+    } names[] = {
-+        { "backspace", GHOSTTY_KEY_BACKSPACE }, { "enter", GHOSTTY_KEY_ENTER },
-+        { "space", GHOSTTY_KEY_SPACE }, { "tab", GHOSTTY_KEY_TAB },
-+        { "comma", GHOSTTY_KEY_COMMA }, { "period", GHOSTTY_KEY_PERIOD },
-+        { "grave", GHOSTTY_KEY_BACKQUOTE }, { "minus", GHOSTTY_KEY_MINUS },
-+        { "equals", GHOSTTY_KEY_EQUAL }, { "left_bracket", GHOSTTY_KEY_BRACKET_LEFT },
-+        { "right_bracket", GHOSTTY_KEY_BRACKET_RIGHT }, { "backslash", GHOSTTY_KEY_BACKSLASH },
-+        { "semicolon", GHOSTTY_KEY_SEMICOLON }, { "apostrophe", GHOSTTY_KEY_QUOTE },
-+        { "slash", GHOSTTY_KEY_SLASH },
-+        { "escape", GHOSTTY_KEY_ESCAPE }, { "delete", GHOSTTY_KEY_DELETE },
-+        { "insert", GHOSTTY_KEY_INSERT }, { "home", GHOSTTY_KEY_HOME },
-+        { "end", GHOSTTY_KEY_END }, { "page_up", GHOSTTY_KEY_PAGE_UP },
-+        { "page_down", GHOSTTY_KEY_PAGE_DOWN }, { "up", GHOSTTY_KEY_ARROW_UP },
-+        { "down", GHOSTTY_KEY_ARROW_DOWN }, { "left", GHOSTTY_KEY_ARROW_LEFT },
-+        { "right", GHOSTTY_KEY_ARROW_RIGHT }, { "f1", GHOSTTY_KEY_F1 },
-+        { "f2", GHOSTTY_KEY_F2 }, { "f3", GHOSTTY_KEY_F3 },
-+        { "f4", GHOSTTY_KEY_F4 }, { "f5", GHOSTTY_KEY_F5 },
-+        { "f6", GHOSTTY_KEY_F6 }, { "f7", GHOSTTY_KEY_F7 },
-+        { "f8", GHOSTTY_KEY_F8 }, { "f9", GHOSTTY_KEY_F9 },
-+        { "f10", GHOSTTY_KEY_F10 }, { "f11", GHOSTTY_KEY_F11 },
-+        { "f12", GHOSTTY_KEY_F12 },
-+    };
-+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-+        if (strlen(names[i].name) == length && memcmp(names[i].name, name, length) == 0) {
-+            return names[i].key;
-+        }
-+    }
-+    return GHOSTTY_KEY_UNIDENTIFIED;
-+}
-+
-+static napi_value send_key(napi_env env, napi_callback_info info) {
-+    Session *session = current();
-+    napi_value args[3];
-+    size_t argc = 3, name_length, text_length;
-+    uint32_t mods;
-+    char name[32], utf8[16];
-+    if (session->master < 0 || !session->terminal) {
-+        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
-+    }
-+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 3 ||
-+        napi_get_value_string_utf8(env, args[0], NULL, 0, &name_length) != napi_ok ||
-+        name_length == 0 || name_length >= sizeof(name) ||
-+        napi_get_value_string_utf8(env, args[0], name, sizeof(name), &name_length) != napi_ok ||
-+        napi_get_value_string_utf8(env, args[1], NULL, 0, &text_length) != napi_ok ||
-+        text_length >= sizeof(utf8) ||
-+        napi_get_value_string_utf8(env, args[1], utf8, sizeof(utf8), &text_length) != napi_ok ||
-+        napi_get_value_uint32(env, args[2], &mods) != napi_ok) {
-+        return text(env, "Expected a key name, UTF-8 text and modifier mask", NAPI_AUTO_LENGTH);
-+    }
-+    GhosttyKey key = key_from_name(name, name_length);
-+    if (key == GHOSTTY_KEY_UNIDENTIFIED) {
-+        return text(env, "Unsupported terminal key", NAPI_AUTO_LENGTH);
-+    }
-+
-+    clear_selection();
-+    GhosttyKeyEncoder encoder = NULL;
-+    GhosttyKeyEvent event = NULL;
-+    if (ghostty_key_encoder_new(NULL, &encoder) != GHOSTTY_SUCCESS ||
-+        ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) {
-+        ghostty_key_event_free(event);
-+        ghostty_key_encoder_free(encoder);
-+        return text(env, "Unable to create the terminal key encoder", NAPI_AUTO_LENGTH);
-+    }
-+    ghostty_key_event_set_action(event, GHOSTTY_KEY_ACTION_PRESS);
-+    ghostty_key_event_set_key(event, key);
-+    ghostty_key_event_set_mods(event, (GhosttyMods)mods);
-+    if (text_length > 0) {
-+        ghostty_key_event_set_utf8(event, utf8, text_length);
-+    }
-+    ghostty_key_encoder_setopt_from_terminal(encoder, session->terminal);
-+    char buffer[128];
-+    size_t length;
-+    GhosttyResult result = ghostty_key_encoder_encode(encoder, event, buffer, sizeof(buffer), &length);
-+    ghostty_key_event_free(event);
-+    ghostty_key_encoder_free(encoder);
-+    if (result != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to encode the terminal key", NAPI_AUTO_LENGTH);
-+    }
-+    if (write_all(session, (const uint8_t *)buffer, length) < 0) {
-+        return text(env, "Could not send the terminal key", NAPI_AUTO_LENGTH);
-+    }
-+    return text(env, "", 0);
-+}
-+
-+static napi_value resize(napi_env env, napi_callback_info info) {
-+    napi_value args[2];
-+    size_t argc = 2;
-+    uint32_t columns, rows;
-+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
-+        napi_get_value_uint32(env, args[0], &columns) != napi_ok ||
-+        napi_get_value_uint32(env, args[1], &rows) != napi_ok ||
-+        columns == 0 || rows == 0 || columns > 1000 || rows > 1000) {
-+        return text(env, "Expected terminal columns and rows between 1 and 1000", NAPI_AUTO_LENGTH);
-+    }
-+    Session *session = current();
-+    if (session->master < 0 || !session->terminal) {
-+        return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
-+    }
-+    const struct winsize size = { .ws_row = (uint16_t)rows, .ws_col = (uint16_t)columns };
-+    if (ioctl(session->master, TIOCSWINSZ, &size) < 0) {
-+        char error[160];
-+        snprintf(error, sizeof(error), "Unable to resize the sandbox PTY: %s", strerror(errno));
-+        return text(env, error, NAPI_AUTO_LENGTH);
-+    }
-+    if (ghostty_terminal_resize(session->terminal, (uint16_t)columns, (uint16_t)rows,
-+                                terminal_cell_width, terminal_cell_height) != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to resize the VT screen", NAPI_AUTO_LENGTH);
-+    }
-+    session->columns = (uint16_t)columns;
-+    session->rows = (uint16_t)rows;
-+    return text(env, "", 0);
-+}
-+
-+static void resize_session(Session *session, uint16_t columns, uint16_t rows) {
-+    if (!session || session->master < 0 || !session->terminal) {
-+        return;
-+    }
-+    const struct winsize size = { .ws_row = rows, .ws_col = columns };
-+    if (ioctl(session->master, TIOCSWINSZ, &size) < 0) {
-+        return;
-+    }
-+    if (ghostty_terminal_resize(session->terminal, columns, rows,
-+                                terminal_cell_width, terminal_cell_height) != GHOSTTY_SUCCESS) {
-+        return;
-+    }
-+    session->columns = columns;
-+    session->rows = rows;
-+}
-+
-+void terminal_platform_resize(uint16_t columns, uint16_t rows) {
-+    if (right_slot >= 0) {
-+        uint16_t left_columns = columns / 2;
-+        resize_session(&sessions[left_slot], left_columns, rows);
-+        resize_session(&sessions[right_slot], columns - left_columns, rows);
-+        return;
-+    }
-+    resize_session(current(), columns, rows);
-+}
-+
-+static napi_value session_size(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    Session *session = current();
-+    char result[32];
-+    snprintf(result, sizeof(result), "%ux%u", session->columns, session->rows);
-+    return text(env, result, NAPI_AUTO_LENGTH);
-+}
-+
-+static void read_pty(Session *session) {
-+    if (session->master < 0 || !session->terminal) {
-+        return;
-+    }
-+    unsigned char buffer[4096];
-+    for (int reads = 0; session->master >= 0 && reads < 16; reads++) {
-+        ssize_t length = read(session->master, buffer, sizeof(buffer));
-+        if (length > 0) {
-+            ghostty_terminal_vt_write(session->terminal, buffer, (size_t)length);
-+            continue;
-+        }
-+        if (length == 0 || (errno != EAGAIN && errno != EINTR)) {
-+            close(session->master);
-+            session->master = -1;
-+        }
-+        break;
-+    }
-+    if (session->child > 0 && waitpid(session->child, NULL, WNOHANG) == session->child) {
-+        session->child = -1;
-+    }
++    free_surface();
++    napi_value result;
++    napi_get_undefined(env, &result);
++    return result;
 +}
 +
 +static napi_value frame(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        read_pty(&sessions[i]);
++    if (!running || !app || !surface) return text(env, "", 0);
++    ghostty_app_tick(app);
++    if (ghostty_ohos_take_frame(surface, on_frame_pixels, NULL)) {
++        // pending_pixels now owns the newest frame.
 +    }
-+    const char *error = NULL;
-+    if (!renderer_draw(current()->terminal, &error)) {
-+        return text(env, error, NAPI_AUTO_LENGTH);
++    if (pending_pixels && pending_width > 0 && pending_height > 0) {
++        if (renderer_present_frame(pending_pixels, pending_width, pending_height)) {
++            free(pending_pixels);
++            pending_pixels = NULL;
++            pending_width = 0;
++            pending_height = 0;
++        }
 +    }
 +    return text(env, "", 0);
 +}
 +
++static napi_value send_input(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1, length = 0;
++    char buffer[4096];
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_string_utf8(env, arg, NULL, 0, &length) != napi_ok ||
++        length >= sizeof(buffer) ||
++        napi_get_value_string_utf8(env, arg, buffer, sizeof(buffer), &length) != napi_ok) {
++        return text(env, "Expected input shorter than 4096 bytes", NAPI_AUTO_LENGTH);
++    }
++    if (!surface) return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
++    if (length > 0 && buffer[length - 1] == '\n') {
++        send_surface_text(buffer, length - 1);
++        send_named_key("enter", "", 0);
++    } else {
++        send_surface_text(buffer, length);
++    }
++    return text(env, "", 0);
++}
++
++static napi_value send_key(napi_env env, napi_callback_info info) {
++    napi_value args[3];
++    size_t argc = 3, name_length = 0, utf8_length = 0;
++    uint32_t mods = 0;
++    char name[64], utf8[64];
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 3 ||
++        napi_get_value_string_utf8(env, args[0], NULL, 0, &name_length) != napi_ok ||
++        name_length >= sizeof(name) ||
++        napi_get_value_string_utf8(env, args[0], name, sizeof(name), &name_length) != napi_ok ||
++        napi_get_value_string_utf8(env, args[1], NULL, 0, &utf8_length) != napi_ok ||
++        utf8_length >= sizeof(utf8) ||
++        napi_get_value_string_utf8(env, args[1], utf8, sizeof(utf8), &utf8_length) != napi_ok ||
++        napi_get_value_uint32(env, args[2], &mods) != napi_ok) {
++        return text(env, "Expected a key name, UTF-8 text and modifier mask", NAPI_AUTO_LENGTH);
++    }
++    if (!surface) return text(env, "No active shell. Restart to open a new session.", NAPI_AUTO_LENGTH);
++    send_named_key(name, utf8, mods);
++    return text(env, "", 0);
++}
++
++static napi_value resize(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "", 0);
++}
++
++static napi_value session_size(napi_env env, napi_callback_info info) {
++    (void)info;
++    char result[64] = "0x0";
++    if (surface) {
++        ghostty_surface_size_s size = ghostty_surface_size(surface);
++        snprintf(result, sizeof(result), "%ux%u", size.columns, size.rows);
++    }
++    return text(env, result, NAPI_AUTO_LENGTH);
++}
++
 +static napi_value metrics(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    char result[96];
-+    renderer_metrics(result, sizeof(result));
++    char result[128] = "0x0";
++    if (surface) {
++        ghostty_surface_size_s size = ghostty_surface_size(surface);
++        snprintf(result, sizeof(result), "%ux%u · %ux%u px · cell %ux%u",
++                 size.columns, size.rows, size.width_px, size.height_px,
++                 size.cell_width_px, size.cell_height_px);
++    }
 +    return text(env, result, NAPI_AUTO_LENGTH);
 +}
 +
 +static napi_value scroll(napi_env env, napi_callback_info info) {
 +    napi_value arg;
 +    size_t argc = 1;
-+    int32_t delta;
-+    Session *session = current();
-+    if (!session->terminal || napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++    int32_t delta = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
 +        napi_get_value_int32(env, arg, &delta) != napi_ok) {
 +        return text(env, "Expected a signed scroll delta", NAPI_AUTO_LENGTH);
 +    }
-+    GhosttyTerminalScrollViewport behavior = { .tag = GHOSTTY_SCROLL_VIEWPORT_DELTA };
-+    behavior.value.delta = delta;
-+    ghostty_terminal_scroll_viewport(session->terminal, behavior);
++    if (surface) {
++        ghostty_surface_mouse_scroll(surface, 0.0, (double)delta, 0);
++    }
 +    return text(env, "", 0);
++}
++
++static napi_value mouse_scroll(napi_env env, napi_callback_info info) {
++    return scroll(env, info);
 +}
 +
 +static napi_value scrollbar(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    Session *session = current();
-+    if (!session->terminal) {
-+        return text(env, "0/0", NAPI_AUTO_LENGTH);
++    return text(env, "0/0", NAPI_AUTO_LENGTH);
++}
++
++static napi_value density(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    double value = 1.0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_double(env, arg, &value) != napi_ok || value <= 0.0) {
++        return text(env, "Expected a positive display density", NAPI_AUTO_LENGTH);
 +    }
-+    GhosttyTerminalScrollbar value;
-+    if (ghostty_terminal_get(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &value) != GHOSTTY_SUCCESS) {
-+        return text(env, "0/0", NAPI_AUTO_LENGTH);
++    display_density = (float)value;
++    return text(env, "", 0);
++}
++
++static napi_value set_working_directory(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1, length = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_string_utf8(env, arg, NULL, 0, &length) != napi_ok ||
++        length == 0 || length >= sizeof(working_directory) ||
++        napi_get_value_string_utf8(env, arg, working_directory, sizeof(working_directory), &length) != napi_ok) {
++        return text(env, "Expected an accessible working directory", NAPI_AUTO_LENGTH);
 +    }
-+    char result[96];
-+    snprintf(result, sizeof(result), "%llu/%llu · %llu rows",
-+             (unsigned long long)value.offset, (unsigned long long)value.total,
-+             (unsigned long long)value.len);
-+    return text(env, result, NAPI_AUTO_LENGTH);
++    return text(env, "", 0);
 +}
 +
 +static napi_value set_shell(napi_env env, napi_callback_info info) {
 +    napi_value args[2];
-+    size_t argc = 2, shell_len, lib_len;
++    size_t argc = 2, shell_len = 0, lib_len = 0;
 +    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
 +        napi_get_value_string_utf8(env, args[0], NULL, 0, &shell_len) != napi_ok ||
 +        shell_len == 0 || shell_len >= sizeof(shell_path) ||
@@ -657,163 +462,128 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        strcpy(shell_path, "/system/bin/sh");
 +        shell_lib_path[0] = '\0';
 +    }
-+    if (strstr(shell_path, "zsh") != NULL) {
-+        char zshrc[4200];
-+        snprintf(zshrc, sizeof(zshrc), "%s/.zshrc", working_directory);
-+        int fd = open(zshrc, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-+        if (fd >= 0) {
-+            static const char defaults[] = "PROMPT='%# '\nHISTFILE=~/.zsh_history\n";
-+            size_t offset = 0;
-+            while (offset < sizeof(defaults) - 1) {
-+                ssize_t written = write(fd, defaults + offset, sizeof(defaults) - 1 - offset);
-+                if (written < 0 && errno == EINTR) {
-+                    continue;
-+                }
-+                if (written <= 0) {
-+                    break;
-+                }
-+                offset += (size_t)written;
-+            }
-+            close(fd);
-+        }
-+    }
-+    return text(env, "", 0);
-+}
-+
-+static napi_value set_working_directory(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1, length;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_string_utf8(env, arg, NULL, 0, &length) != napi_ok ||
-+        length == 0 || length >= sizeof(working_directory) ||
-+        napi_get_value_string_utf8(env, arg, working_directory, sizeof(working_directory), &length) != napi_ok) {
-+        return text(env, "Expected an accessible working directory", NAPI_AUTO_LENGTH);
-+    }
-+    return text(env, "", 0);
-+}
-+
-+static napi_value density(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1;
-+    double value;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_double(env, arg, &value) != napi_ok || value <= 0.0) {
-+        return text(env, "Expected a positive display density", NAPI_AUTO_LENGTH);
-+    }
-+    renderer_set_density((float)value);
-+    return text(env, "", 0);
-+}
-+
-+static napi_value mouse_scroll(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1;
-+    int32_t delta;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
-+        napi_get_value_int32(env, arg, &delta) != napi_ok) {
-+        return text(env, "Expected a signed mouse scroll delta", NAPI_AUTO_LENGTH);
-+    }
-+    renderer_scroll_rows(delta);
 +    return text(env, "", 0);
 +}
 +
 +static napi_value set_font_size(napi_env env, napi_callback_info info) {
 +    napi_value arg;
 +    size_t argc = 1;
-+    double value;
++    double value = 0;
 +    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
 +        napi_get_value_double(env, arg, &value) != napi_ok || value < 16.0 || value > 40.0) {
 +        return text(env, "Expected a font size between 16 and 40", NAPI_AUTO_LENGTH);
 +    }
-+    renderer_set_font_size((float)value);
++    configured_font_size = (float)value;
 +    return text(env, "", 0);
 +}
 +
 +static napi_value set_theme(napi_env env, napi_callback_info info) {
 +    napi_value arg;
 +    size_t argc = 1;
-+    bool light;
++    bool light = false;
 +    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
 +        napi_get_value_bool(env, arg, &light) != napi_ok) {
 +        return text(env, "Expected a light theme flag", NAPI_AUTO_LENGTH);
 +    }
-+    renderer_set_theme(light);
++    light_theme = light;
++    if (surface) {
++        ghostty_surface_set_color_scheme(surface, light ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK);
++    }
 +    return text(env, "", 0);
 +}
 +
 +static napi_value config(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    char result[64];
-+    renderer_config(result, sizeof(result));
++    snprintf(result, sizeof(result), "%.0f · %s", configured_font_size, light_theme ? "light" : "dark");
 +    return text(env, result, NAPI_AUTO_LENGTH);
 +}
 +
-+static napi_value format_screen(napi_env env, GhosttyFormatter target) {
-+    if (!target) {
++static napi_value split_state(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "0/0", NAPI_AUTO_LENGTH);
++}
++
++static napi_value split_view(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "Split is not implemented in the libghostty prototype", NAPI_AUTO_LENGTH);
++}
++
++static napi_value focus_pane(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "Split is not implemented in the libghostty prototype", NAPI_AUTO_LENGTH);
++}
++
++static napi_value new_tab(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "Tabs are not implemented in the libghostty prototype", NAPI_AUTO_LENGTH);
++}
++
++static napi_value close_tab(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "Tabs are not implemented in the libghostty prototype", NAPI_AUTO_LENGTH);
++}
++
++static napi_value switch_tab(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "Tabs are not implemented in the libghostty prototype", NAPI_AUTO_LENGTH);
++}
++
++static napi_value tab_list(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "0*", NAPI_AUTO_LENGTH);
++}
++
++static napi_value active_tab_index(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, "0", NAPI_AUTO_LENGTH);
++}
++
++static napi_value read_screen_text(napi_env env) {
++    if (!surface) return text(env, "", 0);
++    const ghostty_selection_s selection = {
++        .top_left = { .tag = GHOSTTY_POINT_VIEWPORT, .coord = GHOSTTY_POINT_COORD_TOP_LEFT },
++        .bottom_right = { .tag = GHOSTTY_POINT_VIEWPORT, .coord = GHOSTTY_POINT_COORD_BOTTOM_RIGHT },
++        .rectangle = false,
++    };
++    ghostty_text_s result;
++    memset(&result, 0, sizeof(result));
++    if (!ghostty_surface_read_text(surface, selection, &result)) {
 +        return text(env, "", 0);
 +    }
-+    uint8_t *output;
-+    size_t length;
-+    if (ghostty_formatter_format_alloc(target, NULL, &output, &length) != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to read the VT screen", NAPI_AUTO_LENGTH);
-+    }
-+    napi_value result = text(env, length ? (const char *)output : "", length);
-+    ghostty_free(NULL, output, length);
-+    return result;
++    napi_value value = text(env, result.text ? result.text : "", result.text ? result.text_len : 0);
++    ghostty_surface_free_text(surface, &result);
++    return value;
 +}
 +
 +static napi_value screen(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    return format_screen(env, current()->formatter);
++    return read_screen_text(env);
 +}
 +
 +static napi_value screen_text(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    return format_screen(env, current()->plain_formatter);
-+}
-+
-+static napi_value select_all(napi_env env, napi_callback_info info) {
-+    (void)info;
-+    Session *session = current();
-+    if (!session->terminal) {
-+        return text(env, "No active terminal", NAPI_AUTO_LENGTH);
-+    }
-+    GhosttySelection selection = GHOSTTY_INIT_SIZED(GhosttySelection);
-+    GhosttyResult result = ghostty_terminal_select_all(session->terminal, &selection);
-+    if (result != GHOSTTY_SUCCESS) {
-+        return text(env, "No selectable terminal content", NAPI_AUTO_LENGTH);
-+    }
-+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
-+    return text(env, "", 0);
++    return read_screen_text(env);
 +}
 +
 +static napi_value copy_selection(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    Session *session = current();
-+    if (!session->terminal) {
-+        return text(env, "No active terminal", NAPI_AUTO_LENGTH);
++    if (!surface) return text(env, "No active terminal", NAPI_AUTO_LENGTH);
++    if (!ghostty_surface_has_selection(surface)) return text(env, "No active selection", NAPI_AUTO_LENGTH);
++    ghostty_text_s selection;
++    memset(&selection, 0, sizeof(selection));
++    if (!ghostty_surface_read_selection(surface, &selection)) {
++        return text(env, "Unable to read the selection", NAPI_AUTO_LENGTH);
 +    }
-+    GhosttyTerminalSelectionFormatOptions options = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectionFormatOptions);
-+    options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
-+    options.unwrap = true;
-+    options.trim = true;
-+    uint8_t *output = NULL;
-+    size_t length = 0;
-+    GhosttyResult result = ghostty_terminal_selection_format_alloc(session->terminal, NULL, options, &output, &length);
-+    if (result == GHOSTTY_NO_VALUE) {
-+        return text(env, "No active selection", NAPI_AUTO_LENGTH);
-+    }
-+    if (result != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to format the selection", NAPI_AUTO_LENGTH);
-+    }
-+    char *content = malloc(length + 1);
++    char *content = malloc(selection.text_len + 1);
 +    OH_Pasteboard *pasteboard = OH_Pasteboard_Create();
 +    OH_UdmfData *data = OH_UdmfData_Create();
 +    OH_UdmfRecord *record = OH_UdmfRecord_Create();
 +    OH_UdsPlainText *plain = OH_UdsPlainText_Create();
 +    int status = -1;
 +    if (content && pasteboard && data && record && plain) {
-+        memcpy(content, output, length);
-+        content[length] = '\0';
++        memcpy(content, selection.text, selection.text_len);
++        content[selection.text_len] = '\0';
 +        if (OH_UdsPlainText_SetContent(plain, content) == 0 &&
 +            OH_UdmfRecord_AddPlainText(record, plain) == 0 &&
 +            OH_UdmfData_AddRecord(data, record) == 0) {
@@ -825,75 +595,35 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    OH_UdmfData_Destroy(data);
 +    OH_Pasteboard_Destroy(pasteboard);
 +    free(content);
-+    ghostty_free(NULL, output, length);
-+    if (status != 0) {
-+        return text(env, "Unable to update the system clipboard", NAPI_AUTO_LENGTH);
-+    }
-+    char message[64];
-+    snprintf(message, sizeof(message), "Copied %zu bytes", length);
-+    return text(env, message, NAPI_AUTO_LENGTH);
-+}
-+
-+static bool read_clipboard_text(void *userdata, GhosttyString mime, GhosttyWriter writer) {
-+    (void)mime;
-+    const char *content = userdata;
-+    return writer.write(writer.userdata, (const uint8_t *)content, strlen(content));
-+}
-+
-+static GhosttyResult paste_content(const char *content, GhosttyPasteSource source, bool allow_unsafe, bool *written) {
-+    clear_selection();
-+    static const uint8_t mime_text[] = "text/plain";
-+    GhosttyString mime = { .ptr = mime_text, .len = sizeof(mime_text) - 1 };
-+    GhosttyPaste paste = GHOSTTY_INIT_SIZED(GhosttyPaste);
-+    paste.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
-+    paste.source = source;
-+    paste.mimes = &mime;
-+    paste.mimes_len = 1;
-+    paste.reader.read = read_clipboard_text;
-+    paste.reader.userdata = (void *)content;
-+    paste.allow_unsafe = allow_unsafe;
-+    return ghostty_terminal_paste(current()->terminal, &paste, written);
++    size_t length = selection.text_len;
++    ghostty_surface_free_text(surface, &selection);
++    if (status != 0) return text(env, "Unable to update the system clipboard", NAPI_AUTO_LENGTH);
++    return text(env, "", 0);
 +}
 +
 +static napi_value paste_text(napi_env env, napi_callback_info info) {
 +    napi_value args[2];
-+    size_t argc = 2, length;
-+    bool allow_unsafe = false;
++    size_t argc = 2, length = 0;
 +    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc < 1 || argc > 2 ||
 +        napi_get_value_string_utf8(env, args[0], NULL, 0, &length) != napi_ok ||
-+        (argc == 2 && napi_get_value_bool(env, args[1], &allow_unsafe) != napi_ok) || !current()->terminal) {
-+        return text(env, "Expected paste text and an optional safety option", NAPI_AUTO_LENGTH);
++        length >= 65536) {
++        return text(env, "Expected paste text", NAPI_AUTO_LENGTH);
 +    }
 +    char *content = malloc(length + 1);
 +    if (!content || napi_get_value_string_utf8(env, args[0], content, length + 1, &length) != napi_ok) {
 +        free(content);
-+        return text(env, "Unable to read the paste text", NAPI_AUTO_LENGTH);
++        return text(env, "Unable to read paste text", NAPI_AUTO_LENGTH);
 +    }
-+    bool written = false;
-+    GhosttyResult result = paste_content(content, GHOSTTY_PASTE_SOURCE_TEXT, allow_unsafe, &written);
++    if (surface) {
++        send_surface_text(content, length);
++    }
 +    free(content);
-+    if (result == GHOSTTY_REJECTED) {
-+        return text(env, "Unsafe paste requires confirmation", NAPI_AUTO_LENGTH);
-+    }
-+    if (result != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to paste the supplied text", NAPI_AUTO_LENGTH);
-+    }
-+    if (!written) {
-+        return text(env, "The supplied paste text is empty", NAPI_AUTO_LENGTH);
-+    }
-+    char message[64];
-+    snprintf(message, sizeof(message), "Pasted %zu bytes", length);
-+    return text(env, message, NAPI_AUTO_LENGTH);
++    return text(env, "", 0);
 +}
 +
 +static napi_value paste_clipboard(napi_env env, napi_callback_info info) {
-+    napi_value arg;
-+    size_t argc = 1;
-+    bool allow_unsafe = false;
-+    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc > 1 ||
-+        (argc == 1 && napi_get_value_bool(env, arg, &allow_unsafe) != napi_ok) || !current()->terminal) {
-+        return text(env, "No active terminal or invalid paste option", NAPI_AUTO_LENGTH);
-+    }
++    (void)info;
++    if (!surface) return text(env, "No active terminal", NAPI_AUTO_LENGTH);
 +    OH_Pasteboard *pasteboard = OH_Pasteboard_Create();
 +    int status = -1;
 +    OH_UdmfData *data = pasteboard ? OH_Pasteboard_GetData(pasteboard, &status) : NULL;
@@ -908,35 +638,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        OH_Pasteboard_Destroy(pasteboard);
 +        return text(env, "The system clipboard has no plain text", NAPI_AUTO_LENGTH);
 +    }
-+    bool written = false;
-+    size_t content_length = strlen(content);
-+    GhosttyResult result = paste_content(content, GHOSTTY_PASTE_SOURCE_CLIPBOARD, allow_unsafe, &written);
++    send_surface_text(content, strlen(content));
 +    OH_UdsPlainText_Destroy(plain);
 +    OH_UdmfData_Destroy(data);
 +    OH_Pasteboard_Destroy(pasteboard);
-+    if (result == GHOSTTY_REJECTED) {
-+        return text(env, "Unsafe paste requires confirmation", NAPI_AUTO_LENGTH);
-+    }
-+    if (result != GHOSTTY_SUCCESS) {
-+        return text(env, "Unable to paste the system clipboard", NAPI_AUTO_LENGTH);
-+    }
-+    if (!written) {
-+        return text(env, "The system clipboard is empty", NAPI_AUTO_LENGTH);
-+    }
-+    char message[64];
-+    snprintf(message, sizeof(message), "Pasted %zu bytes", content_length);
-+    return text(env, message, NAPI_AUTO_LENGTH);
++    return text(env, "", 0);
 +}
 +
-+static napi_value stop(napi_env env, napi_callback_info info) {
++static napi_value select_all(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    for (int i = 0; i < MAX_TABS; i++) {
-+        close_session(&sessions[i]);
++    if (surface) {
++        ghostty_surface_binding_action(surface, "select_all", strlen("select_all"));
 +    }
-+    active_tab = 0;
-+    napi_value result;
-+    napi_get_undefined(env, &result);
-+    return result;
++    return text(env, "", 0);
 +}
 +
 +static napi_value init(napi_env env, napi_value exports) {

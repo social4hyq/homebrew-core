@@ -1,0 +1,27 @@
+OHOS: translate embedded GLSL shaders to GLSL ES 3.20 (src/renderer/opengl/shaders.zig)
+--- a/src/renderer/opengl/shaders.zig
++++ b/src/renderer/opengl/shaders.zig
+@@ -1,4 +1,5 @@
+ const std = @import("std");
++const is_ohos = @import("builtin").target.abi == .ohos;
+ const Allocator = std.mem.Allocator;
+ const assert = @import("../../quirks.zig").inlineAssert;
+ const math = @import("../../math.zig");
+@@ -345,7 +346,16 @@
+ /// quote marks. If we ever want to process `#include`s for custom shaders
+ /// then we need to write something better than this for it.
+ fn loadShaderCode(comptime path: []const u8) [:0]const u8 {
+-    return comptime processIncludes(@embedFile(path), std.fs.path.dirname(path).?);
++    return comptime blk: {
++        const source = processIncludes(@embedFile(path), std.fs.path.dirname(path).?);
++        if (!is_ohos) break :blk source;
++        assert(std.mem.startsWith(u8, source, "#version "));
++        const body = source[std.mem.indexOfScalar(u8, source, '\n').? + 1 ..];
++        break :blk std.fmt.comptimePrint(
++            "#version 320 es\n#define GHOSTTY_GLES 1\nprecision highp float;\nprecision highp int;\n{s}",
++            .{body},
++        );
++    };
+ }
+ 
+ /// Used by loadShaderCode

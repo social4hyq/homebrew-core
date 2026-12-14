@@ -1,0 +1,12 @@
+OHOS: make the shader compatible with GLSL ES 3.20 (src/renderer/shaders/glsl/image.f.glsl)
+--- a/src/renderer/shaders/glsl/image.f.glsl
++++ b/src/renderer/shaders/glsl/image.f.glsl
+@@ -7,7 +7,7 @@
+ layout(location = 0) out vec4 out_FragColor;
+ 
+ void main() {
+-    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0;
++    bool use_linear_blending = (bools & USE_LINEAR_BLENDING) != 0u;
+ 
+     vec4 rgba = texture(image, tex_coord);
+ 

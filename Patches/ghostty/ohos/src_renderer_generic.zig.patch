@@ -1,0 +1,12 @@
+OHOS: return ShadersDefunct instead of aborting when shaders fail (src/renderer/generic.zig)
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -1821,7 +1821,7 @@
+             }
+ 
+             // Our shaders should not be defunct at this point.
+-            assert(!self.shaders.defunct);
++            if (self.shaders.defunct) return error.ShadersDefunct;
+ 
+             // If we have custom shaders, make sure we have the
+             // custom shader state in our frame state, otherwise

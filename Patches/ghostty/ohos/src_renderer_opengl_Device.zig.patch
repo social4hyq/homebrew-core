@@ -1,0 +1,50 @@
+OHOS: create an OpenHarmony EGL display and GLES config (src/renderer/opengl/Device.zig)
+--- a/src/renderer/opengl/Device.zig
++++ b/src/renderer/opengl/Device.zig
+@@ -9,6 +9,7 @@
+ const Device = @This();
+ 
+ const std = @import("std");
++const builtin = @import("builtin");
+ const Allocator = std.mem.Allocator;
+ const gl = @import("opengl");
+ const egl = gl.egl;
+@@ -40,14 +41,18 @@
+ 
+     try egl.load();
+ 
+-    const display = options.display orelse egl.Display.initPlatform(
+-        egl.c.EGL_PLATFORM_SURFACELESS_MESA,
+-        egl.c.EGL_DEFAULT_DISPLAY,
+-        null,
+-    ) catch |err| {
+-        if (err == error.BadParameter) logUnsupportedPlatform();
+-        return err;
+-    };
++    const is_ohos = builtin.target.abi == .ohos;
++    const display = options.display orelse if (is_ohos)
++        try egl.Display.initDefault()
++    else
++        egl.Display.initPlatform(
++            egl.c.EGL_PLATFORM_SURFACELESS_MESA,
++            egl.c.EGL_DEFAULT_DISPLAY,
++            null,
++        ) catch |err| {
++            if (err == error.BadParameter) logUnsupportedPlatform();
++            return err;
++        };
+ 
+     log.info("EGL vendor={s}", .{display.queryString(.vendor) orelse "(unknown)"});
+     log.info("EGL extensions={s}", .{display.queryString(.extensions) orelse "(unknown)"});
+@@ -54,9 +59,7 @@
+ 
+-    // Choose a config. We need a config that is renderable with
+-    // OpenGL and a RGBA8 color buffer.
+     const config = egl.Config.choose(display, &.{
+-        egl.c.EGL_SURFACE_TYPE,    0,
+-        egl.c.EGL_RENDERABLE_TYPE, egl.c.EGL_OPENGL_BIT,
++        egl.c.EGL_SURFACE_TYPE,    if (is_ohos) egl.c.EGL_WINDOW_BIT else 0,
++        egl.c.EGL_RENDERABLE_TYPE, if (is_ohos) egl.c.EGL_OPENGL_ES3_BIT else egl.c.EGL_OPENGL_BIT,
+         egl.c.EGL_RED_SIZE,        8,
+         egl.c.EGL_GREEN_SIZE,      8,
+         egl.c.EGL_BLUE_SIZE,       8,

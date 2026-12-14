@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/fontconfig/build.zig)
+--- a/pkg/fontconfig/build.zig
++++ b/pkg/fontconfig/build.zig
+@@ -114,6 +114,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+ 
+     // For dynamic linking, we prefer dynamic linking and to search by
+     // mode first. Mode first will search all paths for a dynamic library

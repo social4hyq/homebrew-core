@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/breakpad/build.zig)
+--- a/pkg/breakpad/build.zig
++++ b/pkg/breakpad/build.zig
+@@ -13,6 +13,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     lib.root_module.addIncludePath(b.path("vendor"));
+     if (target.result.os.tag.isDarwin()) {
+         const apple_sdk = @import("apple_sdk");

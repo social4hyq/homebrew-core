@@ -1,0 +1,82 @@
+OHOS: add the headless OpenHarmony platform and frame export (src/apprt/embedded.zig)
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -382,7 +382,13 @@
+ pub const Platform = union(PlatformTag) {
+     macos: MacOS,
+     ios: IOS,
++    ohos: OHOS,
+ 
++    // OpenHarmony has no platform view pointer in the C ABI yet. The
++    // surface is created headless and attached to the native window by
++    // the embedder.
++    pub const OHOS = void;
++
+     // If our build target for libghostty is not darwin then we do
+     // not include macos support at all.
+     pub const MacOS = if (builtin.target.os.tag.isDarwin()) struct {
+@@ -424,6 +430,8 @@
+                     break :ios error.UIViewMustBeSet);
+                 break :ios .{ .ios = .{ .uiview = uiview } };
+             } else error.UnsupportedPlatform,
++
++            .ohos => .{ .ohos = {} },
+         };
+     }
+ };
+@@ -434,6 +442,7 @@
+ 
+     macos = 1,
+     ios = 2,
++    ohos = 3,
+ };
+ 
+ pub const EnvVar = extern struct {
+@@ -1838,6 +1847,12 @@
+         return .{};
+     }
+ 
++    var surface_error_buf: [128]u8 = @splat(0);
++
++    export fn ghostty_surface_last_error() [*:0]const u8 {
++        return @ptrCast(&surface_error_buf);
++    }
++
+     /// Create a new surface as part of an app.
+     export fn ghostty_surface_new(
+         app: *App,
+@@ -1844,6 +1859,10 @@
+         opts: *const apprt.Surface.Options,
+     ) ?*Surface {
+         return surface_new_(app, opts) catch |err| {
++            const name = @errorName(err);
++            @memset(&surface_error_buf, 0);
++            const n = @min(name.len, surface_error_buf.len - 1);
++            @memcpy(surface_error_buf[0..n], name[0..n]);
+             log.err("error initializing surface err={}", .{err});
+             return null;
+         };
+@@ -1860,6 +1879,23 @@
+         ptr.app.closeSurface(ptr);
+     }
+ 
++    export fn ghostty_ohos_take_frame(
++        surface: *Surface,
++        callback: *const fn (?*anyopaque, [*]const u8, u32, u32) callconv(.c) void,
++        userdata: ?*anyopaque,
++    ) bool {
++        if (comptime builtin.target.abi != .ohos) return false;
++        var frame = surface.core_surface.renderer.takeFrame() orelse return false;
++        defer frame.deinit();
++        switch (frame) {
++            .memory => |memory| {
++                callback(userdata, memory.pixels.ptr, memory.width, memory.height);
++                return true;
++            },
++            .dmabuf => return false,
++        }
++    }
++
+     /// Returns the userdata associated with the surface.
+     export fn ghostty_surface_userdata(surface: *Surface) ?*anyopaque {
+         return surface.userdata;

@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/oniguruma/build.zig)
+--- a/pkg/oniguruma/build.zig
++++ b/pkg/oniguruma/build.zig
+@@ -61,6 +61,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     const t = target.result;
+     const is_windows = t.os.tag == .windows;
+ 
