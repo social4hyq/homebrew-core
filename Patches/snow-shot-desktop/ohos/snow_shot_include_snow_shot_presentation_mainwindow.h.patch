@@ -2,13 +2,30 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/mainwindow.h to integrate t
 
 --- a/snow_shot/include/snow_shot/presentation/mainwindow.h
 +++ b/snow_shot/include/snow_shot/presentation/mainwindow.h
-@@ -41,7 +41,8 @@
+@@ -41,7 +41,9 @@
                 snow_shot::presentation::settings::SettingsRuntimeSession& runtimeSession,
                 QWidget* parent = nullptr, SnowShotApiClient* translationClient = nullptr);
  
 -    void showAndActivate();
 +    Q_INVOKABLE void showAndActivate();
 +    void setVisible(bool visible) override;
++    Q_INVOKABLE void setOhosCaptureHidden(bool hidden);
      void showGeneralSettings();
      void showScreenshotSettings();
      void showSettingsLocation(const QString& pageId, const QString& sectionId = {});
+@@ -87,6 +89,7 @@
+     bool event(QEvent* event) override;
+     void changeEvent(QEvent* event) override;
+     void closeEvent(QCloseEvent* event) override;
++    void paintEvent(QPaintEvent* event) override;
+     void resizeEvent(QResizeEvent* event) override;
+ #ifdef Q_OS_WIN
+     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+@@ -119,6 +122,7 @@
+     // alive and can persist visible-space geometry on shutdown delete.
+     snow_shot::presentation::WindowGeometryMemory m_geometryMemory;
+     bool m_isApplyingTheme = false;
++    bool m_ohosCaptureHidden = false;
+ };
+ 
+ #endif // SNOW_SHOT_PRESENTATION_MAINWINDOW_H

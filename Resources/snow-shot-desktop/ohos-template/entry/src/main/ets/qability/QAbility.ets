@@ -48,6 +48,7 @@ interface SnowShotNativeModule {
   activateTrayMenu(menuCode: string, capture?: boolean): void;
   takePendingNotifications(): Array<NativeTrayNotification>;
   restoreMainWindow(): void;
+  setMainWindowCaptureHidden(hidden: boolean): void;
   quitFromTray(): void;
   hideMainWindowForHotkey(): void;
   rejectHotkeyRegistration(portableText: string, errorCode: number): void;
@@ -165,26 +166,93 @@ export default class QAbility extends UIAbility {
     return result;
   }
 
-  private trayCapturePending: boolean = false;
+  private static trayCapturePendingUntil: number = 0;
+
+  private static isTrayCapturePending(): boolean {
+    return Date.now() < QAbility.trayCapturePendingUntil;
+  }
 
   private dispatchTrayCapture(activate: () => void, fromMenu: boolean): void {
-    if (this.trayCapturePending) {
+    if (QAbility.isTrayCapturePending()) {
       return;
     }
-    this.trayCapturePending = true;
-    this.snowShotNative?.hideMainWindowForHotkey();
+    QAbility.trayCapturePendingUntil = Date.now() + 5000;
+    const owner = QAbility.shortcutBridgeOwner ?? this;
+    owner.snowShotNative?.hideMainWindowForHotkey();
     // Wait for the system menu to dismiss before requesting foreground.
-    // The native action waits for the app window to disappear after foregrounding.
     setTimeout(() => {
-      this.context.showAbility().then(() => {
-        activate();
+      owner.context.showAbility().then(() => {
+        setTimeout(() => {
+          owner.prepareHostWindowForCapture().finally(() => {
+            activate();
+          });
+        }, 120);
       }).catch((error: BusinessError) => {
         hilog.error(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_TRAY_CAPTURE_FAILED %{public}s',
           JSON.stringify(error));
-      }).finally(() => {
-        this.trayCapturePending = false;
       });
     }, fromMenu ? 160 : 50);
+  }
+
+  private async prepareHostWindowForCapture(): Promise<void> {
+    if (this.mainWindowStage === undefined) {
+      return;
+    }
+    try {
+      const mainWindow = this.mainWindowStage.getMainWindowSync();
+      // Mirror the macOS background-window guard: keep the host window out of
+      // the frozen frame, including its OHOS container border and shadow.
+      mainWindow.setWindowContainerColor('#00000000', '#FF000000');
+      mainWindow.setWindowDecorVisible(false);
+      this.snowShotNative?.setMainWindowCaptureHidden(true);
+      try {
+        const snapshotWindow: ESObject = mainWindow as ESObject;
+        if (typeof snapshotWindow.setSnapshotSkip === 'function') {
+          snapshotWindow.setSnapshotSkip(true);
+        }
+      } catch (error) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_CAPTURE_SNAPSHOT_SKIP_FAILED %{public}s',
+          JSON.stringify(error));
+      }
+      await mainWindow.setWindowShadowEnabled(false).catch((error: BusinessError) => {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_CAPTURE_SHADOW_FAILED %{public}s',
+          JSON.stringify(error));
+      });
+      this.mainWindowCapturePrepared = true;
+    } catch (error) {
+      const e = error as BusinessError;
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_CAPTURE_BACKGROUND_FAILED %{public}s',
+        JSON.stringify(e));
+    }
+  }
+
+  private restoreHostWindowForDisplay(): void {
+    if (!this.mainWindowCapturePrepared || this.mainWindowStage === undefined) {
+      return;
+    }
+    this.mainWindowCapturePrepared = false;
+    try {
+      const mainWindow = this.mainWindowStage.getMainWindowSync();
+      mainWindow.setWindowDecorVisible(false);
+      try {
+        const snapshotWindow: ESObject = mainWindow as ESObject;
+        if (typeof snapshotWindow.setSnapshotSkip === 'function') {
+          snapshotWindow.setSnapshotSkip(false);
+        }
+      } catch (error) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_RESTORE_SNAPSHOT_SKIP_FAILED %{public}s',
+          JSON.stringify(error));
+      }
+      mainWindow.setWindowShadowEnabled(true).catch((error: BusinessError) => {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_RESTORE_SHADOW_FAILED %{public}s',
+          JSON.stringify(error));
+      });
+      this.snowShotNative?.setMainWindowCaptureHidden(false);
+    } catch (error) {
+      const e = error as BusinessError;
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'SNOW_OHOS_RESTORE_BACKGROUND_FAILED %{public}s',
+        JSON.stringify(e));
+    }
   }
 
   private dispatchTrayClick(clickType: string, action: string): void {
@@ -195,6 +263,7 @@ export default class QAbility extends UIAbility {
       this.dispatchTrayCapture(() => this.snowShotNative?.activateTrayClick(clickType, true), false);
       return;
     }
+    (QAbility.shortcutBridgeOwner ?? this).restoreHostWindowForDisplay();
     this.context.showAbility().then(() => {
       this.snowShotNative?.activateTrayClick(clickType);
     }).catch((error: BusinessError) => {
@@ -214,6 +283,7 @@ export default class QAbility extends UIAbility {
       return;
     }
     if (needsForeground) {
+      (QAbility.shortcutBridgeOwner ?? this).restoreHostWindowForDisplay();
       this.context.showAbility().then(() => {
         this.snowShotNative?.activateTrayMenu(menuCode);
       }).catch((error: BusinessError) => {
@@ -363,7 +433,11 @@ export default class QAbility extends UIAbility {
 
   private nativeWindowId?: number;
 
+  private mainWindowStage?: Window.WindowStage;
+  private mainWindowCapturePrepared: boolean = false;
+
   private registerWindowStage(windowStage: Window.WindowStage): void {
+    this.mainWindowStage = windowStage;
     this.nativeWindowId = windowStage.getMainWindowSync().getWindowProperties().id;
     this.snowShotNative?.registerNativeWindow(this.nativeWindowId, true);
   }
@@ -727,22 +801,28 @@ export default class QAbility extends UIAbility {
     }
     const activations: Array<string> = Array.from(this.pendingHotkeyActivations);
     this.pendingHotkeyActivations.clear();
-    activations.forEach((portableText: string) => {
-      this.snowShotNative?.activateHotkey(portableText);
-    });
-    if (activations.length > 0) {
-      // Foregrounding the temporary screenshot ability can make QPA rematerialize
-      // the top-level window after the pre-capture hide. Keep it hidden once the
-      // ability transition settles; the snapshot itself was already taken while
-      // the main window was hidden.
-      setTimeout(() => {
-        this.snowShotNative?.hideMainWindowForHotkey();
-      }, 300);
+    if (activations.length === 0) {
+      return;
     }
+    const owner = QAbility.shortcutBridgeOwner ?? this;
+    owner.prepareHostWindowForCapture().finally(() => {
+      setTimeout(() => {
+        activations.forEach((portableText: string) => {
+          this.snowShotNative?.activateHotkey(portableText);
+        });
+        // Foregrounding the temporary screenshot ability can make QPA rematerialize
+        // the top-level window after the pre-capture hide. Keep it hidden once the
+        // ability transition settles; the snapshot itself was already taken while
+        // the main window was hidden.
+        setTimeout(() => {
+          this.snowShotNative?.hideMainWindowForHotkey();
+        }, 300);
+      }, 300);
+    });
   }
 
   private hideMainWindowForPendingHotkeys(): void {
-    if (this.pendingHotkeyActivations.size > 0) {
+    if (QAbility.isTrayCapturePending() || this.pendingHotkeyActivations.size > 0) {
       this.snowShotNative?.hideMainWindowForHotkey();
     }
   }
@@ -831,6 +911,10 @@ export default class QAbility extends UIAbility {
   }
 
   onDestroy(): void | Promise<void> {
+    const captureOwner = QAbility.shortcutBridgeOwner;
+    if (captureOwner !== null && captureOwner !== this) {
+      captureOwner.restoreHostWindowForDisplay();
+    }
     QAbility.shortcutBridgeCandidates.delete(this);
     this.releaseGlobalShortcutBridge();
     if (QAbility.shortcutBridgeCandidates.size === 0) {
@@ -883,8 +967,10 @@ export default class QAbility extends UIAbility {
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     qpa.handleAbilityOnNewWant(this, want, launchParam);
     const owner = QAbility.shortcutBridgeOwner;
-    if (owner == null || (!owner.trayCapturePending && !owner.hotkeyForegroundRequestPending &&
+    const trayCapturePending: boolean = QAbility.isTrayCapturePending();
+    if (owner == null || (!trayCapturePending && !owner.hotkeyForegroundRequestPending &&
       owner.pendingHotkeyActivations.size === 0)) {
+      (owner ?? this).restoreHostWindowForDisplay();
       this.snowShotNative?.restoreMainWindow();
     }
   }
@@ -896,6 +982,10 @@ export default class QAbility extends UIAbility {
     qpa.handleAbilityOnForeground(this);
     QAbility.shortcutBridgeOwner?.hideMainWindowForPendingHotkeys();
     QAbility.shortcutBridgeOwner?.flushForegroundHotkeys();
+    if (QAbility.shortcutBridgeOwner === this && !QAbility.isTrayCapturePending() &&
+      this.pendingHotkeyActivations.size === 0) {
+      this.restoreHostWindowForDisplay();
+    }
   }
 
   onBackground() {
@@ -917,6 +1007,7 @@ export default class QAbility extends UIAbility {
     this.releaseGlobalShortcutBridge();
     const owner = QAbility.shortcutBridgeOwner;
     if (owner !== null && owner !== this) {
+      owner.restoreHostWindowForDisplay();
       owner.refreshGlobalShortcutSubscriptions();
     }
     qpa.handleAbilityOnWindowStageDestroy(this);

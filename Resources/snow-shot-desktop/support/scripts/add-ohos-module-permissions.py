@@ -19,6 +19,8 @@ PERMISSIONS = (
      'Capture the screen for screenshots and annotations'),
     ('ohos.permission.PRIVACY_WINDOW',
      'Exclude Snow Shot overlay and toolbar windows from screen captures'),
+    ('ohos.permission.SET_WINDOW_TRANSPARENT',
+     'Make the host window transparent while capturing the screen'),
     ('ohos.permission.MICROPHONE', 'Record microphone audio in screen recordings'),
     ('ohos.permission.INTERNET', 'Send text translation requests'),
     ('ohos.permission.GET_NETWORK_INFO', 'Check network availability for translation'),

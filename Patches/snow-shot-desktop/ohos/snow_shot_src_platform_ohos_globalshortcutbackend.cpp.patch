@@ -2,7 +2,7 @@ OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the
 
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
-@@ -0,0 +1,938 @@
+@@ -0,0 +1,968 @@
 +#include "snow_shot/presentation/globalshortcutmanager.h"
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +
@@ -613,7 +613,7 @@ OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the
 +    }
 +
 +    // The native visibility change can precede the compositor's next frame.
-+    QTimer::singleShot(34, app, [app, action = std::move(action)] {
++    QTimer::singleShot(300, app, [app, action = std::move(action)] {
 +        if (app->property("snowOhosTrayHidden").toBool())
 +            action();
 +    });
@@ -626,11 +626,12 @@ OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the
 +    }
 +    const auto object = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
 +    auto* window = qobject_cast<QWidget*>(object.data());
-+    const auto windowId = window != nullptr ? static_cast<int32_t>(window->internalWinId()) : 0;
 +    app->setProperty("snowOhosTrayHidden", true);
-+    if (window != nullptr)
-+        window->hide();
-+    runTrayCaptureAfterHide(app, windowId, std::move(action));
++    if (window != nullptr) {
++        QMetaObject::invokeMethod(window, "setOhosCaptureHidden", Qt::DirectConnection,
++                                  Q_ARG(bool, true));
++    }
++    runTrayCaptureAfterHide(app, 0, std::move(action));
 +}
 +
 +napi_value activateTrayClick(napi_env env, napi_callback_info info) {
@@ -739,6 +740,34 @@ OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the
 +    return result;
 +}
 +
++napi_value setMainWindowCaptureHidden(napi_env env, napi_callback_info info) {
++    size_t argc = 1;
++    napi_value argv[1] = {nullptr};
++    bool hidden = false;
++    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc != 1 ||
++        napi_get_value_bool(env, argv[0], &hidden) != napi_ok) {
++        napi_throw_type_error(env, nullptr, "setMainWindowCaptureHidden expects a boolean");
++        return nullptr;
++    }
++    if (auto* app = QCoreApplication::instance()) {
++        const auto apply = [app, hidden] {
++            const auto window = app->property("snowOhosMainWindow").value<QPointer<QObject>>();
++            if (window) {
++                QMetaObject::invokeMethod(window.data(), "setOhosCaptureHidden",
++                                          Qt::DirectConnection, Q_ARG(bool, hidden));
++            }
++        };
++        const Qt::ConnectionType connection = QThread::currentThread() == app->thread()
++                                                  ? Qt::DirectConnection
++                                                  : Qt::QueuedConnection;
++        if (!QMetaObject::invokeMethod(app, apply, connection))
++            qWarning() << "SNOW_OHOS_CAPTURE_HIDE_DISPATCH_FAILED";
++    }
++    napi_value result = nullptr;
++    napi_get_undefined(env, &result);
++    return result;
++}
++
 +napi_value hideMainWindowForHotkey(napi_env env, napi_callback_info) {
 +    if (auto* app = QCoreApplication::instance()) {
 +        const auto hideWindow = [app] {
@@ -839,6 +868,7 @@ OHOS: add snow_shot/src/platform/ohos/globalshortcutbackend.cpp to integrate the
 +        {"setTrayAvailable", nullptr, setTrayAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
 +        {"quitFromTray", nullptr, quitFromTray, nullptr, nullptr, nullptr, napi_default, nullptr},
 +        {"restoreMainWindow", nullptr, restoreMainWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
++        {"setMainWindowCaptureHidden", nullptr, setMainWindowCaptureHidden, nullptr, nullptr, nullptr, napi_default, nullptr},
 +        {"hideMainWindowForHotkey", nullptr, hideMainWindowForHotkey, nullptr, nullptr, nullptr, napi_default, nullptr},
 +        {"activateHotkey", nullptr, activateRegisteredHotkey, nullptr, nullptr, nullptr,
 +         napi_default, nullptr},
