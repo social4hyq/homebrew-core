@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/spirv-cross/build.zig)
+--- a/pkg/spirv-cross/build.zig
++++ b/pkg/spirv-cross/build.zig
+@@ -65,6 +65,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     if (target.result.os.tag.isDarwin()) {
+         const apple_sdk = @import("apple_sdk");
+         try apple_sdk.addPaths(b, lib);

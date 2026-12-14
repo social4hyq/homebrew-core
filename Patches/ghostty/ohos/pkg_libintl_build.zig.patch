@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/libintl/build.zig)
+--- a/pkg/libintl/build.zig
++++ b/pkg/libintl/build.zig
+@@ -39,6 +39,7 @@
+             }),
+             .linkage = .static,
+         });
++        lib.root_module.pic = true;
+         lib.root_module.addIncludePath(b.path(""));
+ 
+         if (target.result.os.tag.isDarwin()) {

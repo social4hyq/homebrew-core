@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/libpng/build.zig)
+--- a/pkg/libpng/build.zig
++++ b/pkg/libpng/build.zig
+@@ -13,6 +13,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     // For dynamic linking, we prefer dynamic linking and to search by
+     // mode first. Mode first will search all paths for a dynamic library
+     // before falling back to static.

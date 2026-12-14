@@ -1,0 +1,19 @@
+OHOS: build simdutf as PIC for OpenHarmony (pkg/simdutf/build.zig)
+--- a/pkg/simdutf/build.zig
++++ b/pkg/simdutf/build.zig
+@@ -24,6 +24,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     lib.root_module.addIncludePath(b.path("vendor"));
+ 
+     if (target.result.os.tag.isDarwin()) {
+@@ -72,6 +73,7 @@
+     }
+ 
+     if (target.result.os.tag == .freebsd or
++        target.result.abi == .ohos or
+         target.result.abi == .musl or
+         target.result.abi == .android or
+         target.result.abi == .androideabi)

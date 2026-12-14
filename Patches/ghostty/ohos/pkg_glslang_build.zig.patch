@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/glslang/build.zig)
+--- a/pkg/glslang/build.zig
++++ b/pkg/glslang/build.zig
+@@ -62,6 +62,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     if (upstream_) |upstream| lib.root_module.addIncludePath(upstream.path(""));
+     lib.root_module.addIncludePath(b.path("override"));
+     if (target.result.os.tag.isDarwin()) {

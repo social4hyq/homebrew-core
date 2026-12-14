@@ -1,0 +1,56 @@
+OHOS: add OpenHarmony NDK include paths to C dependencies (src/build/SharedDeps.zig)
+--- a/src/build/SharedDeps.zig
++++ b/src/build/SharedDeps.zig
+@@ -12,6 +12,20 @@
+ const gtk_helpers = @import("gtk.zig");
+ const translate_c = @import("translate_c");
+ 
++fn ohosSystemIncludes(
++    b: *std.Build,
++    target: std.Build.ResolvedTarget,
++) ![]const std.Build.LazyPath {
++    if (target.result.abi != .ohos) return &.{};
++
++    const native_root = b.graph.environ_map.get("OHOS_NATIVE_ROOT") orelse
++        return error.OhosNativeRootRequired;
++    const paths = try b.allocator.alloc(std.Build.LazyPath, 2);
++    paths[0] = .{ .cwd_relative = b.pathJoin(&.{ native_root, "sysroot/usr/include" }) };
++    paths[1] = .{ .cwd_relative = b.pathJoin(&.{ native_root, "sysroot/usr/include/aarch64-linux-ohos" }) };
++    return paths;
++}
++
+ config: *const Config,
+ 
+ options: *std.Build.Step.Options,
+@@ -196,6 +210,7 @@
+         .source = .{ .file = b.path("src/os/locale.c") },
+         .target = target,
+         .optimize = optimize,
++        .system_include_paths = try ohosSystemIncludes(b, target),
+     });
+ 
+     // C imports needed to manage/create PTYs
+@@ -208,6 +223,7 @@
+                 .source = .{ .file = b.path("src/pty.c") },
+                 .target = target,
+                 .optimize = optimize,
++                .system_include_paths = try ohosSystemIncludes(b, target),
+             });
+         },
+         else => {},
+@@ -226,6 +242,7 @@
+         } } },
+         .target = target,
+         .optimize = optimize,
++        .system_include_paths = try ohosSystemIncludes(b, target),
+     });
+ 
+     // Freetype. We always include this even if our font backend doesn't
+@@ -466,6 +483,7 @@
+         .target = target,
+         .optimize = optimize,
+         .include_paths = &.{b.path("src/stb")},
++        .system_include_paths = try ohosSystemIncludes(b, target),
+     });
+ 
+     // C files

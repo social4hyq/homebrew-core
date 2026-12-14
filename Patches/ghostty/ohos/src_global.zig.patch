@@ -1,0 +1,22 @@
+OHOS: force the epoll backend on OpenHarmony (src/global.zig)
+--- a/src/global.zig
++++ b/src/global.zig
+@@ -158,10 +158,14 @@
+     GlobalState.initSignals();
+ 
+     // Setup our Xev backend if we're dynamic
+-    if (comptime xev.dynamic) xev.detect() catch |err| {
+-        std.log.warn("failed to detect xev backend, falling back to " ++
+-            "most compatible backend err={}", .{err});
+-    };
++    if (comptime builtin.target.abi == .ohos) {
++        xev.backend = .epoll;
++    } else if (comptime xev.dynamic) {
++        xev.detect() catch |err| {
++            std.log.warn("failed to detect xev backend, falling back to " ++
++                "most compatible backend err={}", .{err});
++        };
++    }
+ 
+     // Output some debug information right away
+     std.log.info("ghostty version={s}", .{build_config.version_string});

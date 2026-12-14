@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/harfbuzz/build.zig)
+--- a/pkg/harfbuzz/build.zig
++++ b/pkg/harfbuzz/build.zig
+@@ -255,6 +255,7 @@
+             }),
+             .linkage = .static,
+         });
++        lib.root_module.pic = true;
+ 
+         // Freetype
+         if (self.options.freetype) |ft| {

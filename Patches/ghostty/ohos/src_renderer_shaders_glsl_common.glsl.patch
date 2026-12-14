@@ -1,0 +1,32 @@
+OHOS: make the shader compatible with GLSL ES 3.20 (src/renderer/shaders/glsl/common.glsl)
+--- a/src/renderer/shaders/glsl/common.glsl
++++ b/src/renderer/shaders/glsl/common.glsl
+@@ -12,17 +12,17 @@
+ // Global Uniforms
+ //----------------------------------------------------------------------------//
+ layout(binding = 1, std140) uniform Globals {
+-    uniform mat4 projection_matrix;
+-    uniform vec2 screen_size;
+-    uniform vec2 cell_size;
+-    uniform uint grid_size_packed_2u16;
+-    uniform vec4 grid_padding;
+-    uniform uint padding_extend;
+-    uniform float min_contrast;
+-    uniform uint cursor_pos_packed_2u16;
+-    uniform uint cursor_color_packed_4u8;
+-    uniform uint bg_color_packed_4u8;
+-    uniform uint bools;
++    mat4 projection_matrix;
++    vec2 screen_size;
++    vec2 cell_size;
++    uint grid_size_packed_2u16;
++    vec4 grid_padding;
++    uint padding_extend;
++    float min_contrast;
++    uint cursor_pos_packed_2u16;
++    uint cursor_color_packed_4u8;
++    uint bg_color_packed_4u8;
++    uint bools;
+ };
+ 
+ // Bools

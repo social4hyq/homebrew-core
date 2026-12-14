@@ -1,363 +1,60 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,714 @@
+@@ -0,0 +1,105 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
-+#include <algorithm>
-+#include <cmath>
-+#include <cstdint>
-+#include <cstdio>
 +#include <cstring>
 +#include <native_buffer/buffer_common.h>
 +#include <native_buffer/native_buffer.h>
-+#include <native_drawing/drawing_bitmap.h>
-+#include <native_drawing/drawing_brush.h>
-+#include <native_drawing/drawing_canvas.h>
-+#include <native_drawing/drawing_font.h>
-+#include <native_drawing/drawing_font_mgr.h>
-+#include <native_drawing/drawing_pen.h>
-+#include <native_drawing/drawing_rect.h>
-+#include <native_drawing/drawing_text_blob.h>
-+#include <native_drawing/drawing_typeface.h>
 +#include <native_window/buffer_handle.h>
 +#include <native_window/external_window.h>
 +
-+extern "C" {
-+extern uint16_t terminal_cell_width;
-+extern uint16_t terminal_cell_height;
-+extern void terminal_platform_resize(uint16_t columns, uint16_t rows);
-+extern void terminal_platform_write(const uint8_t *data, size_t length);
-+}
++extern "C" void terminal_platform_surface_size(uint64_t width, uint64_t height);
 +
 +namespace {
 +
-+void mark_full_dirty();
-+
 +OHNativeWindow *window = nullptr;
-+GhosttyTerminal active_terminal = nullptr;
-+GhosttyTerminal split_left = nullptr;
-+GhosttyTerminal split_right = nullptr;
-+GhosttyRenderState render_state = nullptr;
-+GhosttyRenderStateRowIterator rows = nullptr;
-+GhosttyRenderStateRowCells cells = nullptr;
-+GhosttyRenderState render_state_right = nullptr;
-+GhosttyRenderStateRowIterator rows_right = nullptr;
-+GhosttyRenderStateRowCells cells_right = nullptr;
-+GhosttySelectionGesture selection_gesture = nullptr;
-+OH_Drawing_Typeface *typeface = nullptr;
-+OH_Drawing_Typeface *cjk_typeface = nullptr;
-+OH_Drawing_Font *cjk_font = nullptr;
-+OH_Drawing_Font *fonts[4] = {};
-+OH_Drawing_Brush *brush = nullptr;
-+OH_Drawing_Pen *pen = nullptr;
 +uint64_t surface_width = 0;
 +uint64_t surface_height = 0;
-+float cell_width = 15.6f;
-+float cell_height = 38.0f;
-+float baseline = 29.0f;
-+uint16_t surface_columns = 0;
-+uint16_t surface_rows = 0;
-+float display_density = 1.0f;
-+float configured_font_size = 26.0f;
-+bool light_theme = false;
-+GhosttyMousePosition last_mouse = { 0.0f, 0.0f };
-+uint16_t selection_columns = 0;
-+float selection_width = 0.0f;
-+
-+uint32_t argb(GhosttyColorRgb color, uint8_t alpha = 255) {
-+    return (uint32_t(alpha) << 24) | (uint32_t(color.r) << 16) | (uint32_t(color.g) << 8) | color.b;
-+}
-+
-+void resize_surface() {
-+    if (!active_terminal || !window || surface_width == 0 || surface_height == 0) {
-+        return;
-+    }
-+    uint16_t columns = static_cast<uint16_t>(std::max<uint64_t>(2, surface_width / uint64_t(cell_width)));
-+    uint16_t rows_count = static_cast<uint16_t>(std::max<uint64_t>(1, surface_height / uint64_t(cell_height)));
-+    if (columns == surface_columns && rows_count == surface_rows) {
-+        return;
-+    }
-+    surface_columns = columns;
-+    surface_rows = rows_count;
-+    terminal_platform_resize(columns, rows_count);
-+}
-+
-+bool create_resources() {
-+    if (render_state) {
-+        return true;
-+    }
-+    if (ghostty_render_state_new(NULL, &render_state) != GHOSTTY_SUCCESS ||
-+        ghostty_render_state_row_iterator_new(NULL, &rows) != GHOSTTY_SUCCESS ||
-+        ghostty_render_state_row_cells_new(NULL, &cells) != GHOSTTY_SUCCESS ||
-+        ghostty_render_state_new(NULL, &render_state_right) != GHOSTTY_SUCCESS ||
-+        ghostty_render_state_row_iterator_new(NULL, &rows_right) != GHOSTTY_SUCCESS ||
-+        ghostty_render_state_row_cells_new(NULL, &cells_right) != GHOSTTY_SUCCESS ||
-+        ghostty_selection_gesture_new(NULL, &selection_gesture) != GHOSTTY_SUCCESS) {
-+        return false;
-+    }
-+    typeface = OH_Drawing_TypefaceCreateFromFile("/system/fonts/NotoSansMono[wdth,wght].ttf", 0);
-+    if (!typeface) {
-+        typeface = OH_Drawing_TypefaceCreateDefault();
-+    }
-+    OH_Drawing_FontMgr *font_mgr = OH_Drawing_FontMgrCreate();
-+    OH_Drawing_FontStyleStruct style = {};
-+    const char *languages[] = { "zh" };
-+    if (font_mgr) {
-+        cjk_typeface = OH_Drawing_FontMgrMatchFamilyStyleCharacter(
-+            font_mgr, "sans-serif", style, languages, 1, 0x4e2d);
-+        OH_Drawing_FontMgrDestroy(font_mgr);
-+    }
-+    if (!cjk_typeface) {
-+        cjk_typeface = OH_Drawing_TypefaceCreateFromFile("/system/fonts/NotoSansCJK-Regular.ttc", 0);
-+    }
-+    if (cjk_typeface) {
-+        cjk_font = OH_Drawing_FontCreate();
-+        OH_Drawing_FontSetTypeface(cjk_font, cjk_typeface);
-+        OH_Drawing_FontSetTextSize(cjk_font, configured_font_size);
-+        OH_Drawing_FontSetHinting(cjk_font, FONT_HINTING_NORMAL);
-+        OH_Drawing_FontSetEdging(cjk_font, FONT_EDGING_ANTI_ALIAS);
-+        OH_Drawing_FontSetSubpixel(cjk_font, true);
-+        OH_Drawing_FontSetBaselineSnap(cjk_font, true);
-+    }
-+    for (size_t i = 0; i < 4; i++) {
-+        fonts[i] = OH_Drawing_FontCreate();
-+        if (!fonts[i]) {
-+            return false;
-+        }
-+        OH_Drawing_FontSetTypeface(fonts[i], typeface);
-+        OH_Drawing_FontSetTextSize(fonts[i], configured_font_size);
-+        OH_Drawing_FontSetHinting(fonts[i], FONT_HINTING_NORMAL);
-+        OH_Drawing_FontSetEdging(fonts[i], FONT_EDGING_ANTI_ALIAS);
-+        OH_Drawing_FontSetSubpixel(fonts[i], true);
-+        OH_Drawing_FontSetBaselineSnap(fonts[i], true);
-+        OH_Drawing_FontSetFakeBoldText(fonts[i], (i & 1) != 0);
-+        OH_Drawing_FontSetTextSkewX(fonts[i], (i & 2) ? -0.2f : 0.0f);
-+    }
-+    brush = OH_Drawing_BrushCreate();
-+    pen = OH_Drawing_PenCreate();
-+    if (!brush || !pen) {
-+        return false;
-+    }
-+    OH_Drawing_PenSetWidth(pen, 2.0f);
-+    OH_Drawing_Font_Metrics metrics = {};
-+    OH_Drawing_FontGetMetrics(fonts[0], &metrics);
-+    float width = 0.0f;
-+    if (OH_Drawing_FontMeasureText(fonts[0], "M", 1, TEXT_ENCODING_UTF8, nullptr, &width) != OH_DRAWING_SUCCESS ||
-+        width <= 0.0f) {
-+        width = 15.6f;
-+    }
-+    cell_width = std::ceil(width);
-+    cell_height = std::ceil(metrics.descent - metrics.ascent + metrics.leading + 5.0f);
-+    baseline = std::ceil(-metrics.ascent + 2.0f);
-+    terminal_cell_width = static_cast<uint16_t>(cell_width);
-+    terminal_cell_height = static_cast<uint16_t>(cell_height);
-+    resize_surface();
-+    return true;
-+}
 +
 +void on_surface_created(OH_NativeXComponent *component, void *native_window) {
 +    window = static_cast<OHNativeWindow *>(native_window);
 +    OH_NativeXComponent_GetXComponentSize(component, native_window, &surface_width, &surface_height);
-+    OH_NativeWindow_NativeWindowHandleOpt(window, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
-+    uint64_t usage = NATIVEBUFFER_USAGE_CPU_READ_OFTEN | NATIVEBUFFER_USAGE_CPU_WRITE |
-+                     NATIVEBUFFER_USAGE_HW_RENDER | NATIVEBUFFER_USAGE_HW_TEXTURE;
-+    OH_NativeWindow_NativeWindowHandleOpt(window, SET_USAGE, usage);
-+    resize_surface();
-+    mark_full_dirty();
++    if (window) {
++        OH_NativeWindow_NativeWindowHandleOpt(window, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
++        uint64_t usage = NATIVEBUFFER_USAGE_CPU_READ_OFTEN | NATIVEBUFFER_USAGE_CPU_WRITE |
++                         NATIVEBUFFER_USAGE_HW_RENDER | NATIVEBUFFER_USAGE_HW_TEXTURE;
++        OH_NativeWindow_NativeWindowHandleOpt(window, SET_USAGE, usage);
++        if (surface_width > 0 && surface_height > 0) {
++            OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY,
++                                                  int32_t(surface_width), int32_t(surface_height));
++        }
++    }
++    terminal_platform_surface_size(surface_width, surface_height);
 +}
 +
 +void on_surface_changed(OH_NativeXComponent *component, void *native_window) {
 +    window = static_cast<OHNativeWindow *>(native_window);
 +    OH_NativeXComponent_GetXComponentSize(component, native_window, &surface_width, &surface_height);
-+    OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY,
-+                                         int32_t(surface_width), int32_t(surface_height));
-+    resize_surface();
-+    mark_full_dirty();
++    if (window && surface_width > 0 && surface_height > 0) {
++        OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY,
++                                              int32_t(surface_width), int32_t(surface_height));
++    }
++    terminal_platform_surface_size(surface_width, surface_height);
 +}
 +
 +void on_surface_destroyed(OH_NativeXComponent *, void *) {
 +    window = nullptr;
 +    surface_width = 0;
 +    surface_height = 0;
-+    surface_columns = 0;
-+    surface_rows = 0;
-+}
-+
-+void mark_full_dirty() {
-+    if (!render_state) {
-+        return;
-+    }
-+    GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL;
-+    ghostty_render_state_set(render_state, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &dirty);
-+    if (render_state_right) {
-+        ghostty_render_state_set(render_state_right, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &dirty);
-+    }
-+}
-+
-+bool mouse_tracking() {
-+    bool enabled = false;
-+    return active_terminal &&
-+           ghostty_terminal_get(active_terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &enabled) == GHOSTTY_SUCCESS &&
-+           enabled;
-+}
-+
-+void resolve_pointer(float &x, float &y) {
-+    float width = surface_width;
-+    if (split_left && split_right) {
-+        width = surface_width / 2.0f;
-+        if (x >= width) {
-+            x -= width;
-+            renderer_focus_pane(1);
-+        } else {
-+            renderer_focus_pane(0);
-+        }
-+    }
-+    selection_width = width;
-+    selection_columns = static_cast<uint16_t>(width / cell_width);
-+    y = std::clamp(y, 0.0f, float(surface_height));
-+}
-+
-+void encode_mouse(GhosttyMouseAction action, GhosttyMouseButton button, GhosttyMousePosition position, bool pressed) {
-+    GhosttyMouseEncoder encoder = nullptr;
-+    GhosttyMouseEvent event = nullptr;
-+    if (ghostty_mouse_encoder_new(NULL, &encoder) != GHOSTTY_SUCCESS ||
-+        ghostty_mouse_event_new(NULL, &event) != GHOSTTY_SUCCESS) {
-+        ghostty_mouse_event_free(event);
-+        ghostty_mouse_encoder_free(encoder);
-+        return;
-+    }
-+    GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
-+    size.screen_width = static_cast<uint32_t>(selection_width ? selection_width : surface_width);
-+    size.screen_height = static_cast<uint32_t>(surface_height);
-+    size.cell_width = static_cast<uint32_t>(cell_width);
-+    size.cell_height = static_cast<uint32_t>(cell_height);
-+    ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
-+    ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed);
-+    ghostty_mouse_encoder_setopt_from_terminal(encoder, active_terminal);
-+    ghostty_mouse_event_set_action(event, action);
-+    if (button == GHOSTTY_MOUSE_BUTTON_UNKNOWN) {
-+        ghostty_mouse_event_clear_button(event);
-+    } else {
-+        ghostty_mouse_event_set_button(event, button);
-+    }
-+    ghostty_mouse_event_set_position(event, position);
-+    char output[64];
-+    size_t length = 0;
-+    if (ghostty_mouse_encoder_encode(encoder, event, output, sizeof(output), &length) == GHOSTTY_SUCCESS && length > 0) {
-+        terminal_platform_write(reinterpret_cast<uint8_t *>(output), length);
-+    }
-+    ghostty_mouse_event_free(event);
-+    ghostty_mouse_encoder_free(encoder);
-+}
-+
-+void select_at(GhosttySelectionGestureEventType type, float x, float y, int64_t timestamp) {
-+    uint16_t columns = selection_columns ? selection_columns : surface_columns;
-+    if (columns == 0 || surface_rows == 0) {
-+        return;
-+    }
-+    uint16_t column = static_cast<uint16_t>(std::clamp(x / cell_width, 0.0f, float(columns - 1)));
-+    uint16_t row = static_cast<uint16_t>(std::clamp(y / cell_height, 0.0f, float(surface_rows - 1)));
-+    GhosttyPoint point = { .tag = GHOSTTY_POINT_TAG_VIEWPORT };
-+    point.value.coordinate.x = column;
-+    point.value.coordinate.y = row;
-+    GhosttyGridRef ref = GHOSTTY_INIT_SIZED(GhosttyGridRef);
-+    if (ghostty_terminal_grid_ref(active_terminal, point, &ref) != GHOSTTY_SUCCESS) {
-+        return;
-+    }
-+    GhosttySelectionGestureEvent event = nullptr;
-+    if (ghostty_selection_gesture_event_new(NULL, &event, type) != GHOSTTY_SUCCESS) {
-+        return;
-+    }
-+    GhosttySurfacePosition position = { .x = x, .y = y };
-+    uint64_t time_ns = static_cast<uint64_t>(timestamp);
-+    GhosttySelectionGestureGeometry geometry = {
-+        .columns = columns,
-+        .cell_width = static_cast<uint32_t>(cell_width),
-+        .padding_left = 0,
-+        .screen_height = static_cast<uint32_t>(surface_height),
-+    };
-+    ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
-+    ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &position);
-+    if (type == GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS) {
-+        ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &time_ns);
-+    }
-+    if (type == GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG) {
-+        ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geometry);
-+    }
-+    GhosttySelection selection = GHOSTTY_INIT_SIZED(GhosttySelection);
-+    GhosttyResult result = ghostty_selection_gesture_event(selection_gesture, active_terminal, event, &selection);
-+    if (result == GHOSTTY_SUCCESS) {
-+        ghostty_terminal_set(active_terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
-+    }
-+    ghostty_selection_gesture_event_free(event);
-+}
-+
-+void dispatch_mouse_event(OH_NativeXComponent *component, void *native_window) {
-+    if (!active_terminal) {
-+        return;
-+    }
-+    OH_NativeXComponent_MouseEvent event = {};
-+    if (OH_NativeXComponent_GetMouseEvent(component, native_window, &event) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
-+        return;
-+    }
-+    float x = event.x * display_density;
-+    float y = event.y * display_density;
-+    resolve_pointer(x, y);
-+    last_mouse = { x, y };
-+    GhosttyMouseButton button = GHOSTTY_MOUSE_BUTTON_UNKNOWN;
-+    if (event.button == OH_NATIVEXCOMPONENT_LEFT_BUTTON) button = GHOSTTY_MOUSE_BUTTON_LEFT;
-+    if (event.button == OH_NATIVEXCOMPONENT_RIGHT_BUTTON) button = GHOSTTY_MOUSE_BUTTON_RIGHT;
-+    if (event.button == OH_NATIVEXCOMPONENT_MIDDLE_BUTTON) button = GHOSTTY_MOUSE_BUTTON_MIDDLE;
-+    GhosttyMouseAction action = GHOSTTY_MOUSE_ACTION_MOTION;
-+    if (event.action == OH_NATIVEXCOMPONENT_MOUSE_PRESS) action = GHOSTTY_MOUSE_ACTION_PRESS;
-+    if (event.action == OH_NATIVEXCOMPONENT_MOUSE_RELEASE) action = GHOSTTY_MOUSE_ACTION_RELEASE;
-+    if (mouse_tracking()) {
-+        encode_mouse(action, button, last_mouse, action != GHOSTTY_MOUSE_ACTION_RELEASE && button != GHOSTTY_MOUSE_BUTTON_UNKNOWN);
-+        return;
-+    }
-+    if (button == GHOSTTY_MOUSE_BUTTON_LEFT && action == GHOSTTY_MOUSE_ACTION_PRESS) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS, x, y, event.timestamp);
-+    } else if (action == GHOSTTY_MOUSE_ACTION_RELEASE) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE, x, y, event.timestamp);
-+    } else if (action == GHOSTTY_MOUSE_ACTION_MOTION && event.button == OH_NATIVEXCOMPONENT_LEFT_BUTTON) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG, x, y, event.timestamp);
-+    }
-+}
-+
-+void dispatch_touch_event(OH_NativeXComponent *component, void *native_window) {
-+    if (!active_terminal) {
-+        return;
-+    }
-+    OH_NativeXComponent_TouchEvent event = {};
-+    if (OH_NativeXComponent_GetTouchEvent(component, native_window, &event) != OH_NATIVEXCOMPONENT_RESULT_SUCCESS ||
-+        event.numPoints > 1) {
-+        return;
-+    }
-+    float x = event.x * display_density;
-+    float y = event.y * display_density;
-+    resolve_pointer(x, y);
-+    last_mouse = { x, y };
-+    if (mouse_tracking()) {
-+        GhosttyMouseAction action = GHOSTTY_MOUSE_ACTION_MOTION;
-+        if (event.type == OH_NATIVEXCOMPONENT_DOWN) action = GHOSTTY_MOUSE_ACTION_PRESS;
-+        if (event.type == OH_NATIVEXCOMPONENT_UP || event.type == OH_NATIVEXCOMPONENT_CANCEL) {
-+            action = GHOSTTY_MOUSE_ACTION_RELEASE;
-+        }
-+        encode_mouse(action, GHOSTTY_MOUSE_BUTTON_LEFT, last_mouse, event.type != OH_NATIVEXCOMPONENT_UP);
-+        return;
-+    }
-+    if (event.type == OH_NATIVEXCOMPONENT_DOWN) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS, x, y, event.timeStamp);
-+    } else if (event.type == OH_NATIVEXCOMPONENT_MOVE) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG, x, y, event.timeStamp);
-+    } else if (event.type == OH_NATIVEXCOMPONENT_UP || event.type == OH_NATIVEXCOMPONENT_CANCEL) {
-+        select_at(GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE, x, y, event.timeStamp);
-+    }
++    terminal_platform_surface_size(0, 0);
 +}
 +
 +} // namespace
++
++extern "C" {
 +
 +void renderer_register_xcomponent(napi_env env, napi_value exports) {
 +    napi_value object;
@@ -370,349 +67,43 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +        .OnSurfaceCreated = on_surface_created,
 +        .OnSurfaceChanged = on_surface_changed,
 +        .OnSurfaceDestroyed = on_surface_destroyed,
-+        .DispatchTouchEvent = dispatch_touch_event,
++        .DispatchTouchEvent = nullptr,
 +    };
 +    OH_NativeXComponent_RegisterCallback(component, &callbacks);
-+    static OH_NativeXComponent_MouseEvent_Callback mouse_callbacks = {
-+        .DispatchMouseEvent = dispatch_mouse_event,
-+        .DispatchHoverEvent = nullptr,
-+    };
-+    OH_NativeXComponent_RegisterMouseEventCallback(component, &mouse_callbacks);
 +}
 +
-+bool renderer_open(GhosttyTerminal terminal) {
-+    active_terminal = terminal;
-+    return create_resources();
-+}
-+
-+void renderer_close(void) {
-+    ghostty_selection_gesture_free(selection_gesture, active_terminal);
-+    selection_gesture = nullptr;
-+    active_terminal = nullptr;
-+    split_left = nullptr;
-+    split_right = nullptr;
-+    ghostty_render_state_row_cells_free(cells);
-+    ghostty_render_state_row_cells_free(cells_right);
-+    cells = nullptr;
-+    cells_right = nullptr;
-+    ghostty_render_state_row_iterator_free(rows);
-+    ghostty_render_state_row_iterator_free(rows_right);
-+    rows = nullptr;
-+    rows_right = nullptr;
-+    ghostty_render_state_free(render_state);
-+    ghostty_render_state_free(render_state_right);
-+    render_state = nullptr;
-+    render_state_right = nullptr;
-+    for (auto &font : fonts) {
-+        OH_Drawing_FontDestroy(font);
-+        font = nullptr;
-+    }
-+    OH_Drawing_FontDestroy(cjk_font);
-+    cjk_font = nullptr;
-+    OH_Drawing_TypefaceDestroy(cjk_typeface);
-+    cjk_typeface = nullptr;
-+    OH_Drawing_TypefaceDestroy(typeface);
-+    typeface = nullptr;
-+    OH_Drawing_BrushDestroy(brush);
-+    brush = nullptr;
-+    OH_Drawing_PenDestroy(pen);
-+    pen = nullptr;
-+    surface_columns = 0;
-+    surface_rows = 0;
-+}
-+
-+static bool draw_pane(GhosttyRenderState state, GhosttyRenderStateRowIterator row_iter,
-+                      GhosttyRenderStateRowCells cell_iter, OH_Drawing_Canvas *canvas,
-+                      GhosttyTerminal terminal, float x_offset, float pane_width, bool force, const char **error) {
-+    if (!terminal || !state) {
-+        return true;
-+    }
-+    if (ghostty_render_state_update(state, terminal) != GHOSTTY_SUCCESS) {
-+        *error = "Unable to update the terminal render state";
++bool renderer_present_frame(const uint8_t *pixels, uint32_t width, uint32_t height) {
++    if (!window || !pixels || width == 0 || height == 0) {
 +        return false;
-+    }
-+    GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
-+    if (dirty == GHOSTTY_RENDER_STATE_DIRTY_FALSE && !force) {
-+        return true;
-+    }
-+    OH_Drawing_Rect *clip = OH_Drawing_RectCreate(x_offset, 0, x_offset + pane_width, surface_height);
-+    OH_Drawing_CanvasSave(canvas);
-+    OH_Drawing_CanvasClipRect(canvas, clip, INTERSECT, false);
-+
-+    GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
-+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
-+    if (light_theme) {
-+        colors.background = { 248, 248, 248 };
-+        colors.foreground = { 24, 28, 34 };
-+    } else {
-+        colors.background = { 28, 28, 30 };
-+        colors.foreground = { 226, 226, 230 };
-+    }
-+    OH_Drawing_BrushSetColor(brush, argb(colors.background));
-+    OH_Drawing_CanvasAttachBrush(canvas, brush);
-+    OH_Drawing_CanvasDrawRect(canvas, clip);
-+
-+    uint16_t columns = static_cast<uint16_t>(pane_width / cell_width);
-+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &row_iter);
-+    while (ghostty_render_state_row_iterator_next(row_iter)) {
-+        int32_t row_y = 0;
-+        ghostty_render_state_row_get(row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y, &row_y);
-+        ghostty_render_state_row_get(row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cell_iter);
-+        float y = row_y * cell_height;
-+        for (uint16_t x = 0; x < columns; x++) {
-+            if (ghostty_render_state_row_cells_select(cell_iter, x) != GHOSTTY_SUCCESS) {
-+                continue;
-+            }
-+            GhosttyStyle style = GHOSTTY_INIT_SIZED(GhosttyStyle);
-+            uint8_t utf8_data[128];
-+            GhosttyBuffer utf8 = { .ptr = utf8_data, .cap = sizeof(utf8_data), .len = 0 };
-+            bool selected = false;
-+            GhosttyRenderStateRowCellsData keys[] = {
-+                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-+                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
-+                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED,
-+            };
-+            void *values[] = { &style, &utf8, &selected };
-+            if (ghostty_render_state_row_cells_get_multi(cell_iter, 3, keys, values, nullptr) != GHOSTTY_SUCCESS) {
-+                continue;
-+            }
-+            GhosttyColorRgb foreground = colors.foreground;
-+            GhosttyColorRgb background = colors.background;
-+            ghostty_render_state_row_cells_get(cell_iter, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &foreground);
-+            ghostty_render_state_row_cells_get(cell_iter, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &background);
-+            if (style.inverse) {
-+                GhosttyColorRgb swap = foreground;
-+                foreground = background;
-+                background = swap;
-+            }
-+            float left = x_offset + x * cell_width;
-+            if (selected || argb(background) != argb(colors.background)) {
-+                OH_Drawing_Rect *rect = OH_Drawing_RectCreate(left, y, left + cell_width, y + cell_height);
-+                OH_Drawing_BrushSetColor(brush, selected ? 0xff465c78 : argb(background));
-+                OH_Drawing_CanvasAttachBrush(canvas, brush);
-+                OH_Drawing_CanvasDrawRect(canvas, rect);
-+                OH_Drawing_RectDestroy(rect);
-+            }
-+            if (utf8.len == 0 || style.invisible) {
-+                continue;
-+            }
-+            uint8_t alpha = style.faint ? 128 : 255;
-+            OH_Drawing_BrushSetColor(brush, argb(foreground, alpha));
-+            OH_Drawing_CanvasAttachBrush(canvas, brush);
-+            size_t font_index = (style.bold ? 1 : 0) | (style.italic ? 2 : 0);
-+            bool cjk = utf8.len > 2 && utf8.ptr[0] >= 0xe0 && !style.bold && !style.italic;
-+            OH_Drawing_Font *font = cjk && cjk_font ? cjk_font : fonts[font_index];
-+            OH_Drawing_TextBlob *blob = OH_Drawing_TextBlobCreateFromText(
-+                utf8.ptr, utf8.len, font, TEXT_ENCODING_UTF8);
-+            if (blob) {
-+                OH_Drawing_CanvasDrawTextBlob(canvas, blob, left, y + baseline);
-+                OH_Drawing_TextBlobDestroy(blob);
-+            }
-+            if (style.underline || style.strikethrough || style.overline) {
-+                OH_Drawing_PenSetColor(pen, argb(foreground, alpha));
-+                OH_Drawing_CanvasAttachPen(canvas, pen);
-+                float line_y = style.overline ? y + 1.0f :
-+                    (style.strikethrough ? y + cell_height * 0.55f : y + cell_height - 3.0f);
-+                OH_Drawing_CanvasDrawLine(canvas, left, line_y, left + cell_width, line_y);
-+                OH_Drawing_CanvasDetachPen(canvas);
-+            }
-+        }
-+    }
-+
-+    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-+    if (cursor.visible && cursor.viewport_has_value) {
-+        float x = x_offset + (cursor.viewport_x - (cursor.wide_tail ? 1 : 0)) * cell_width;
-+        float y = cursor.viewport_y * cell_height;
-+        uint32_t color = argb(colors.cursor_has_value ? colors.cursor : colors.foreground, 190);
-+        if (cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK ||
-+            cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW) {
-+            OH_Drawing_Rect *rect = OH_Drawing_RectCreate(x, y, x + cell_width, y + cell_height);
-+            if (cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK) {
-+                OH_Drawing_BrushSetColor(brush, color);
-+                OH_Drawing_CanvasAttachBrush(canvas, brush);
-+                OH_Drawing_CanvasDrawRect(canvas, rect);
-+            } else {
-+                OH_Drawing_PenSetColor(pen, color);
-+                OH_Drawing_CanvasAttachPen(canvas, pen);
-+                OH_Drawing_CanvasDrawRect(canvas, rect);
-+                OH_Drawing_CanvasDetachPen(canvas);
-+            }
-+            OH_Drawing_RectDestroy(rect);
-+        } else {
-+            OH_Drawing_PenSetColor(pen, color);
-+            OH_Drawing_CanvasAttachPen(canvas, pen);
-+            if (cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR) {
-+                OH_Drawing_CanvasDrawLine(canvas, x + 1, y, x + 1, y + cell_height);
-+            } else {
-+                OH_Drawing_CanvasDrawLine(canvas, x, y + cell_height - 2, x + cell_width, y + cell_height - 2);
-+            }
-+            OH_Drawing_CanvasDetachPen(canvas);
-+        }
-+    }
-+    OH_Drawing_RectDestroy(clip);
-+    OH_Drawing_CanvasRestore(canvas);
-+    ghostty_render_state_clean(state);
-+    return true;
-+}
-+
-+static bool render_state_needs_draw(GhosttyRenderState state, GhosttyTerminal terminal, const char **error) {
-+    if (!state || !terminal) {
-+        return false;
-+    }
-+    if (ghostty_render_state_update(state, terminal) != GHOSTTY_SUCCESS) {
-+        *error = "Unable to update the terminal render state";
-+        return true;
-+    }
-+    GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
-+    return dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-+}
-+
-+bool renderer_draw(GhosttyTerminal terminal, const char **error) {
-+    *error = nullptr;
-+    if (!render_state || !window) {
-+        return true;
-+    }
-+    const char *update_error = nullptr;
-+    bool needs_draw = render_state_needs_draw(render_state, split_left ? split_left : terminal, &update_error);
-+    if (split_right) {
-+        needs_draw = render_state_needs_draw(render_state_right, split_right, &update_error) || needs_draw;
-+    }
-+    if (update_error) {
-+        *error = update_error;
-+        return false;
-+    }
-+    if (!needs_draw) {
-+        return true;
 +    }
 +    OHNativeWindowBuffer *buffer = nullptr;
 +    Region region = { .rects = nullptr, .rectNumber = 0 };
 +    if (OH_NativeWindow_LockBuffer(window, region, &buffer) != 0 || !buffer) {
-+        *error = "Unable to lock the terminal surface";
 +        return false;
 +    }
 +    BufferHandle *handle = OH_NativeWindow_GetBufferHandleFromNative(buffer);
-+    if (!handle || !handle->virAddr) {
-+        OH_NativeWindow_UnlockAndFlushBuffer(window);
-+        *error = "Terminal surface has no CPU pixel buffer";
-+        return false;
++    const bool can_write = handle && handle->virAddr && handle->width > 0 && handle->height > 0 &&
++                           static_cast<uint64_t>(handle->stride) >= static_cast<uint64_t>(handle->width) * 4;
++    if (can_write) {
++        auto *destination = static_cast<uint8_t *>(handle->virAddr);
++        for (int32_t y = 0; y < handle->height; ++y) {
++            const size_t source_y = height - 1 - static_cast<uint64_t>(y) * height / handle->height;
++            auto *row = destination + static_cast<size_t>(y) * handle->stride;
++            for (int32_t x = 0; x < handle->width; ++x) {
++                const size_t source_x = static_cast<uint64_t>(x) * width / handle->width;
++                std::memcpy(row + static_cast<size_t>(x) * 4,
++                            pixels + (source_y * width + source_x) * 4, 4);
++            }
++        }
 +    }
-+    OH_Drawing_Image_Info info = {
-+        .width = handle->width,
-+        .height = handle->height,
-+        .colorType = COLOR_FORMAT_RGBA_8888,
-+        .alphaType = ALPHA_FORMAT_OPAQUE,
-+    };
-+    OH_Drawing_Bitmap *bitmap = OH_Drawing_BitmapCreateFromPixels(&info, handle->virAddr, handle->stride);
-+    OH_Drawing_Canvas *canvas = bitmap ? OH_Drawing_CanvasCreate() : nullptr;
-+    if (!canvas) {
-+        OH_Drawing_BitmapDestroy(bitmap);
-+        OH_NativeWindow_UnlockAndFlushBuffer(window);
-+        *error = "Unable to create the terminal drawing canvas";
-+        return false;
-+    }
-+    OH_Drawing_CanvasBind(canvas, bitmap);
-+    bool ok = true;
-+    if (split_left && split_right) {
-+        float pane_width = surface_width / 2.0f;
-+        ok = draw_pane(render_state, rows, cells, canvas, split_left, 0, pane_width, true, error) &&
-+             draw_pane(render_state_right, rows_right, cells_right, canvas, split_right, pane_width, pane_width, true, error);
-+        OH_Drawing_Rect *divider = OH_Drawing_RectCreate(pane_width - 1, 0, pane_width + 1, surface_height);
-+        OH_Drawing_BrushSetColor(brush, 0xff4a90d9);
-+        OH_Drawing_CanvasAttachBrush(canvas, brush);
-+        OH_Drawing_CanvasDrawRect(canvas, divider);
-+        OH_Drawing_RectDestroy(divider);
-+    } else {
-+        ok = draw_pane(render_state, rows, cells, canvas, terminal, 0, surface_width, false, error);
-+    }
-+    OH_Drawing_CanvasDestroy(canvas);
-+    OH_Drawing_BitmapDestroy(bitmap);
-+    if (OH_NativeWindow_UnlockAndFlushBuffer(window) != 0) {
-+        *error = "Unable to present the terminal frame";
-+        return false;
-+    }
-+    return ok;
++    const bool flushed = OH_NativeWindow_UnlockAndFlushBuffer(window) == 0;
++    return flushed && can_write;
 +}
 +
-+void renderer_metrics(char *buffer, size_t length) {
-+    std::snprintf(buffer, length, "%ux%u · %.0fx%.0f px", surface_columns, surface_rows, cell_width, cell_height);
++bool renderer_surface_size(uint64_t *width, uint64_t *height) {
++    if (width) *width = surface_width;
++    if (height) *height = surface_height;
++    return surface_width > 0 && surface_height > 0;
 +}
 +
-+void renderer_set_density(float density) {
-+    if (density > 0.0f) {
-+        display_density = density;
-+    }
-+}
-+
-+void renderer_set_font_size(float size) {
-+    if (size < 16.0f || size > 40.0f) {
-+        return;
-+    }
-+    configured_font_size = size;
-+    if (!fonts[0]) {
-+        return;
-+    }
-+    for (auto &font : fonts) {
-+        OH_Drawing_FontSetTextSize(font, configured_font_size);
-+    }
-+    if (cjk_font) {
-+        OH_Drawing_FontSetTextSize(cjk_font, configured_font_size);
-+    }
-+    OH_Drawing_Font_Metrics metrics = {};
-+    OH_Drawing_FontGetMetrics(fonts[0], &metrics);
-+    float width = 0.0f;
-+    if (OH_Drawing_FontMeasureText(fonts[0], "M", 1, TEXT_ENCODING_UTF8, nullptr, &width) != OH_DRAWING_SUCCESS ||
-+        width <= 0.0f) {
-+        width = configured_font_size * 0.6f;
-+    }
-+    cell_width = std::ceil(width);
-+    cell_height = std::ceil(metrics.descent - metrics.ascent + metrics.leading + 5.0f);
-+    baseline = std::ceil(-metrics.ascent + 2.0f);
-+    terminal_cell_width = static_cast<uint16_t>(cell_width);
-+    terminal_cell_height = static_cast<uint16_t>(cell_height);
-+    surface_columns = 0;
-+    surface_rows = 0;
-+    resize_surface();
-+    mark_full_dirty();
-+}
-+
-+void renderer_set_theme(bool light) {
-+    light_theme = light;
-+    mark_full_dirty();
-+}
-+
-+void renderer_config(char *buffer, size_t length) {
-+    std::snprintf(buffer, length, "%.0f · %s", configured_font_size, light_theme ? "light" : "dark");
-+}
-+
-+void renderer_set_split(GhosttyTerminal left, GhosttyTerminal right) {
-+    split_left = left;
-+    split_right = right;
-+    active_terminal = left ? left : right;
-+    mark_full_dirty();
-+}
-+
-+void renderer_focus_pane(int pane) {
-+    active_terminal = pane == 1 && split_right ? split_right : split_left;
-+}
-+
-+bool renderer_is_split(void) {
-+    return split_left && split_right;
-+}
-+
-+void renderer_scroll_rows(int32_t delta) {
-+    if (!active_terminal || delta == 0) {
-+        return;
-+    }
-+    if (mouse_tracking()) {
-+        encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS,
-+                     delta < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE,
-+                     last_mouse, false);
-+        return;
-+    }
-+    GhosttyTerminalScrollViewport behavior = { .tag = GHOSTTY_SCROLL_VIEWPORT_DELTA };
-+    behavior.value.delta = delta;
-+    ghostty_terminal_scroll_viewport(active_terminal, behavior);
-+}
++} // extern "C"

@@ -1,0 +1,20 @@
+OHOS: add OpenHarmony NDK include paths to translate-c (pkg/translate-c/build.zig)
+--- a/pkg/translate-c/build.zig
++++ b/pkg/translate-c/build.zig
+@@ -148,6 +148,16 @@
+     for (options.link_libs) |lib| translated.linkLibrary(lib);
+     for (options.include_paths) |path| translated.addIncludePath(path);
+     for (options.system_include_paths) |path| translated.addSystemIncludePath(path);
++    if (options.target.result.abi == .ohos) {
++        const native_root = b.graph.environ_map.get("OHOS_NATIVE_ROOT") orelse
++            return error.OhosNativeRootRequired;
++        translated.addSystemIncludePath(.{
++            .cwd_relative = b.pathJoin(&.{ native_root, "sysroot/usr/include" }),
++        });
++        translated.addSystemIncludePath(.{
++            .cwd_relative = b.pathJoin(&.{ native_root, "sysroot/usr/include/aarch64-linux-ohos" }),
++        });
++    }
+     for (options.link_frameworks) |framework| translated.mod.linkFramework(framework, .{});
+     return translated;
+ }

@@ -1,0 +1,11 @@
+OHOS: add the OpenHarmony platform tag to the embedded C API (include/ghostty.h)
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -70,6 +70,7 @@
+   GHOSTTY_PLATFORM_INVALID,
+   GHOSTTY_PLATFORM_MACOS,
+   GHOSTTY_PLATFORM_IOS,
++  GHOSTTY_PLATFORM_OHOS,
+ } ghostty_platform_e;
+ 
+ typedef enum {

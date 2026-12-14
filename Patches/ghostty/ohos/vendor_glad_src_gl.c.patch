@@ -1,0 +1,30 @@
+OHOS: load the GLES 3.2 subset through glad on OpenHarmony (vendor/glad/src/gl.c)
+--- a/vendor/glad/src/gl.c
++++ b/vendor/glad/src/gl.c
+@@ -784,6 +784,26 @@
+     glad_gl_load_GL_VERSION_4_2(context, load, userptr);
+     glad_gl_load_GL_VERSION_4_3(context, load, userptr);
+ 
++#ifdef __OHOS__
++    const char *driver_version = (const char *)context->GetString(GL_VERSION);
++    if (driver_version && strncmp(driver_version, "OpenGL ES ", 10) == 0) {
++        context->BindSampler = (PFNGLBINDSAMPLERPROC)load(userptr, "glBindSampler");
++        context->DeleteSamplers = (PFNGLDELETESAMPLERSPROC)load(userptr, "glDeleteSamplers");
++        context->GenSamplers = (PFNGLGENSAMPLERSPROC)load(userptr, "glGenSamplers");
++        context->SamplerParameteri = (PFNGLSAMPLERPARAMETERIPROC)load(userptr, "glSamplerParameteri");
++        context->VertexAttribDivisor = (PFNGLVERTEXATTRIBDIVISORPROC)load(userptr, "glVertexAttribDivisor");
++        context->BindVertexBuffer = (PFNGLBINDVERTEXBUFFERPROC)load(userptr, "glBindVertexBuffer");
++        context->VertexAttribBinding = (PFNGLVERTEXATTRIBBINDINGPROC)load(userptr, "glVertexAttribBinding");
++        context->VertexAttribFormat = (PFNGLVERTEXATTRIBFORMATPROC)load(userptr, "glVertexAttribFormat");
++        context->VertexAttribIFormat = (PFNGLVERTEXATTRIBIFORMATPROC)load(userptr, "glVertexAttribIFormat");
++        context->VertexBindingDivisor = (PFNGLVERTEXBINDINGDIVISORPROC)load(userptr, "glVertexBindingDivisor");
++        if (!context->BindSampler || !context->DeleteSamplers || !context->GenSamplers ||
++            !context->SamplerParameteri || !context->VertexAttribDivisor || !context->BindVertexBuffer ||
++            !context->VertexAttribBinding || !context->VertexAttribFormat || !context->VertexAttribIFormat ||
++            !context->VertexBindingDivisor) return 0;
++    }
++#endif
++
+     if (!glad_gl_find_extensions_gl(context)) return 0;
+ 
+ 

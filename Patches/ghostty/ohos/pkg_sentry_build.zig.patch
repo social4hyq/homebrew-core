@@ -1,0 +1,11 @@
+OHOS: build the static dependency as position-independent code (pkg/sentry/build.zig)
+--- a/pkg/sentry/build.zig
++++ b/pkg/sentry/build.zig
+@@ -22,6 +22,7 @@
+         }),
+         .linkage = .static,
+     });
++    lib.root_module.pic = true;
+     if (target.result.os.tag.isDarwin()) {
+         const apple_sdk = @import("apple_sdk");
+         try apple_sdk.addPaths(b, lib);
