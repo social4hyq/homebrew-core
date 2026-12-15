@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 1
+  revision 2
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r2"
@@ -221,8 +221,9 @@ class WarpDesktop < Formula
       READ_WRITE_USER_FILE, READ_PASTEBOARD and ALLOW_WRITABLE_CODE_MEMORY.
 
       Experimental port: the local terminal launches the Harmonybrew zsh inside
-      the device ACL sandbox. System clipboard text copy/paste is enabled; notifications,
-      file dialogs and Warp account/cloud AI features are not verified yet.
+      the device ACL sandbox. System clipboard, external URL opening and native file/folder
+      pickers are enabled; notifications, IME/CJK polish and Warp account/cloud AI features
+      are not verified yet.
     EOS
   end
 
