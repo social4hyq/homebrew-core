@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 15
+  revision 16
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r16"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3163cc200d4b3b14054d3c38fce39d68487a029ee0622fd9fc6bdf0ca06e43fb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r17"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "00b9a40072ed6dc9ad8d2ccd84831cafc7a606b6ff448bff8ac0a8de825adf1c"
   end
 
   depends_on "node" => :build
@@ -387,6 +387,7 @@ class Ghostty < Formula
     assert_includes bytecode, "closeConfirmAllowButton"
     assert_includes bytecode, "childExitCloseButton"
     assert_includes bytecode, "applyCursorShape"
+    assert_includes bytecode, "handleScrollbarTouch"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
@@ -404,6 +405,8 @@ class Ghostty < Formula
     assert_includes native_library, "confirm-close"
     assert_includes native_library, "config-error"
     assert_includes native_library, "Expected a light color scheme flag"
+    assert_includes native_library, "split-divider-color"
+    assert_includes native_library, "split-preserve-zoom"
     assert_includes native_library, "LD_LIBRARY_PATH"
     assert_includes native_library, ".zshrc"
     assert_includes native_library, ".harmonybrew/bin"

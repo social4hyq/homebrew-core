@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2109 @@
+@@ -0,0 +1,2140 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -181,6 +181,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private clipboardId: number = 0;
 +  private lastFrameError: string = '';
 +  private tabSignature: string = '';
++  private scrollTotal: number = 0;
++  private scrollOffset: number = 0;
++  private scrollLen: number = 0;
 +  private paletteScroller: Scroller = new Scroller();
 +  private commands: PaletteCommand[] = [];
 +  private lastWindowTitle: string = '';
@@ -469,6 +472,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const total = sb.total;
 +    const len = sb.len;
 +    const offset = sb.offset;
++    this.scrollTotal = total;
++    this.scrollOffset = offset;
++    this.scrollLen = len;
 +    if (total <= len || total === 0) {
 +      if (this.scrollVisible) {
 +        this.scrollVisible = false;
@@ -484,6 +490,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const top = maxTop * offset / Math.max(1, total - len);
 +    this.scrollThumbH = thumbH;
 +    this.scrollThumbY = 8 + top;
++  }
++
++  private handleScrollbarTouch(event: TouchEvent): void {
++    if (event.type !== TouchType.Down && event.type !== TouchType.Move) {
++      return;
++    }
++    const list = event.touches.length > 0 ? event.touches : event.changedTouches;
++    if (list.length === 0 || this.scrollTotal <= this.scrollLen) {
++      return;
++    }
++    const y = list[0].y;
++    const track = Math.max(40, this.termHeight - 16);
++    const thumbH = Math.max(20, track * this.scrollLen / this.scrollTotal);
++    const maxTop = Math.max(1, track - thumbH);
++    const top = Math.max(0, Math.min(maxTop, y - 8 - thumbH / 2));
++    const ratio = top / maxTop;
++    const maxRow = Math.max(0, this.scrollTotal - this.scrollLen);
++    const row = Math.round(ratio * maxRow);
++    terminal.bindingAction(`scroll_to_row:${row}`);
 +  }
 +
 +  private pollEvents(): void {
@@ -1527,6 +1552,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +              .backgroundColor(this.edgeColor)
 +              .borderRadius(2)
 +              .position({ x: Math.max(4, this.termWidth - 8), y: this.scrollThumbY })
++            Column()
++              .width(18)
++              .height('100%')
++              .backgroundColor('#01000000')
++              .position({ x: Math.max(0, this.termWidth - 18), y: 0 })
++              .onTouch((event: TouchEvent) => this.handleScrollbarTouch(event))
 +          }
 +
 +          if (this.notificationVisible) {
