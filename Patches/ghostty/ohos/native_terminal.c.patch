@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3676 @@
+@@ -0,0 +1,3701 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -3489,6 +3489,29 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value read_screen_text(napi_env env, napi_callback_info info) {
++    (void)info;
++    Pane *pane = focused_pane();
++    if (!pane || !pane->surface) return text_n(env, "", 0);
++    const ghostty_selection_s selection = {
++        .top_left = { .tag = GHOSTTY_POINT_VIEWPORT, .coord = GHOSTTY_POINT_COORD_TOP_LEFT },
++        .bottom_right = { .tag = GHOSTTY_POINT_VIEWPORT, .coord = GHOSTTY_POINT_COORD_BOTTOM_RIGHT },
++        .rectangle = false,
++    };
++    ghostty_text_s result;
++    memset(&result, 0, sizeof(result));
++    if (!ghostty_surface_read_text(pane->surface, selection, &result)) {
++        return text_n(env, "", 0);
++    }
++    napi_value value = text_n(env, result.text ? result.text : "", result.text ? result.text_len : 0);
++    ghostty_surface_free_text(pane->surface, &result);
++    return value;
++}
++
++static napi_value screen_text(napi_env env, napi_callback_info info) {
++    return read_screen_text(env, info);
++}
++
 +static napi_value select_all(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    Pane *pane = focused_pane();
@@ -3664,6 +3687,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "search", .method = run_search },
 +        { .utf8name = "navigateSearch", .method = navigate_search },
 +        { .utf8name = "endSearch", .method = end_search },
++        { .utf8name = "screen", .method = read_screen_text },
++        { .utf8name = "screenText", .method = screen_text },
 +    };
 +    napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
 +    return exports;
