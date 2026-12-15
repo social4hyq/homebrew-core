@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3737 @@
+@@ -0,0 +1,3816 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -221,6 +221,59 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    int tab_index;
 +    int close_mode;
 +} pending_close;
++
++static char *dup_str(const char *src);
++
++#define MAX_PALETTE_COMMANDS 256
++typedef struct {
++    char *title;
++    char *detail;
++    char *action;
++    char *action_key;
++} PaletteCommandEntry;
++static PaletteCommandEntry palette_cmds[MAX_PALETTE_COMMANDS];
++static int palette_cmd_count = 0;
++
++static void clear_palette_commands(void) {
++    for (int i = 0; i < palette_cmd_count; i++) {
++        free(palette_cmds[i].title);
++        free(palette_cmds[i].detail);
++        free(palette_cmds[i].action);
++        free(palette_cmds[i].action_key);
++    }
++    memset(palette_cmds, 0, sizeof(palette_cmds));
++    palette_cmd_count = 0;
++}
++
++static void load_palette_commands(ghostty_config_t cfg) {
++    clear_palette_commands();
++    if (!cfg) return;
++    ghostty_config_command_list_s list;
++    memset(&list, 0, sizeof(list));
++    if (!ghostty_config_get(cfg, &list, "command-palette-entry", strlen("command-palette-entry"))) {
++        return;
++    }
++    for (size_t i = 0; i < list.len && palette_cmd_count < MAX_PALETTE_COMMANDS; i++) {
++        const ghostty_command_s *cmd = &list.commands[i];
++        if (!cmd->title || !cmd->action) continue;
++        if (strncmp(cmd->action, "crash", 5) == 0) continue;
++        if (strcmp(cmd->action, "toggle_secure_input") == 0) continue;
++        if (strcmp(cmd->action, "check_for_updates") == 0) continue;
++        char *title = dup_str(cmd->title);
++        char *detail = dup_str(cmd->description ? cmd->description : "");
++        char *action = dup_str(cmd->action);
++        char *action_key = dup_str(cmd->action_key ? cmd->action_key : "");
++        if (!title || !detail || !action || !action_key) {
++            free(title); free(detail); free(action); free(action_key);
++            continue;
++        }
++        PaletteCommandEntry *e = &palette_cmds[palette_cmd_count++];
++        e->title = title;
++        e->detail = detail;
++        e->action = action;
++        e->action_key = action_key;
++    }
++}
 +
 +static Buf event_buf = { 0 };
 +static bool has_events = false;
@@ -1324,6 +1377,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    canvas_height = 0;
 +    drag_split = NULL;
 +    reset_pending_close();
++    clear_palette_commands();
 +    running = false;
 +}
 +
@@ -2024,6 +2078,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                uint32_t bell_bits = 12u;
 +                ghostty_config_get(cfg, &bell_bits, "bell-features", strlen("bell-features"));
 +                a.bell_features = bell_bits;
++                load_palette_commands(cfg);
 +            }
 +            break;
 +        default:
@@ -2389,6 +2444,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                }
 +                preserve_zoom_navigation = a->preserve_zoom;
 +                apply_bell_features(a->bell_features);
++                event_start("config-changed");
++                event_end();
 +                if (a->config_font_points > 0.0f) {
 +                    config_font_points = a->config_font_points;
 +                    base_font_px = config_font_points * 1.625f;
@@ -2617,6 +2674,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    ghostty_config_t config = load_config_from_files();
 +    if (!config) return text(env, "Unable to create the libghostty config");
 +    set_theme_from_config(config);
++    load_palette_commands(config);
 +
 +    ghostty_runtime_config_s runtime;
 +    memset(&runtime, 0, sizeof(runtime));
@@ -3665,6 +3723,26 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value palette_commands_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    Buf b;
++    buf_init(&b);
++    buf_puts(&b, "[");
++    for (int i = 0; i < palette_cmd_count; i++) {
++        if (i > 0) buf_puts(&b, ",");
++        buf_puts(&b, "{");
++        buf_kv_str(&b, "title", palette_cmds[i].title ? palette_cmds[i].title : "");
++        buf_kv_str(&b, "description", palette_cmds[i].detail ? palette_cmds[i].detail : "");
++        buf_kv_str(&b, "action", palette_cmds[i].action ? palette_cmds[i].action : "");
++        buf_kv_str(&b, "actionKey", palette_cmds[i].action_key ? palette_cmds[i].action_key : "");
++        buf_puts(&b, "}");
++    }
++    buf_puts(&b, "]");
++    napi_value result = text_n(env, b.data ? b.data : "[]", b.len);
++    buf_free(&b);
++    return result;
++}
++
 +static napi_value rect_info(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    char result[64];
@@ -3714,6 +3792,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "setTheme", .method = set_theme },
 +        { .utf8name = "setColorScheme", .method = set_color_scheme },
 +        { .utf8name = "config", .method = rect_info },
++        { .utf8name = "paletteCommands", .method = palette_commands_napi },
 +        { .utf8name = "reloadConfig", .method = reload_config_napi },
 +        { .utf8name = "configPath", .method = config_path_napi },
 +        { .utf8name = "selectAll", .method = select_all },
