@@ -290,7 +290,7 @@ class WarpDesktop < Formula
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
-    assert_includes library.force_encoding(Encoding::BINARY), "warp-ohos: ability init"
+    assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     system "unzip", "-tq", hap
   end
 end
