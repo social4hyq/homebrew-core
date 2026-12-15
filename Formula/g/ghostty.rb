@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 20
+  revision 21
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "099fa7c135a2d30a1214d7996f95a16a94e17527f47319f672c51973da164f6d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1dde0782acf8c79c1e146073e434f6b6b7d671fedd01f87259f557ddfb7579a2"
   end
 
   depends_on "node" => :build
@@ -394,6 +394,7 @@ class Ghostty < Formula
     assert_includes bytecode, "publishSystemNotification"
     assert_includes bytecode, "paletteCommands"
     assert_includes bytecode, "paletteCatalog"
+    assert_includes bytecode, "handleDrop"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
