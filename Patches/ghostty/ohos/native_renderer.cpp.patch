@@ -1,12 +1,13 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,263 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
 +#include <arkui/ui_input_event.h>
 +#include <cstring>
++#include <time.h>
 +#include <native_buffer/buffer_common.h>
 +#include <native_buffer/native_buffer.h>
 +#include <native_window/buffer_handle.h>
@@ -16,6 +17,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +extern "C" void terminal_platform_pointer_move(double x_px, double y_px, int mods);
 +extern "C" void terminal_platform_pointer_button(double x_px, double y_px, int button, int action, int mods);
 +extern "C" void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods);
++extern "C" void terminal_platform_context_menu(double x_px, double y_px);
 +
 +namespace {
 +
@@ -23,6 +25,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +uint64_t surface_width = 0;
 +uint64_t surface_height = 0;
 +int last_mouse_button = 1;
++bool touch_pressed = false;
++bool touch_moved = false;
++int64_t touch_down_ms = 0;
++float touch_start_x = 0.0f;
++float touch_start_y = 0.0f;
++
++int64_t monotonic_ms() {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
 +
 +void on_surface_created(OH_NativeXComponent *component, void *native_window) {
 +    window = static_cast<OHNativeWindow *>(native_window);
@@ -119,13 +132,31 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +    const double py = static_cast<double>(ty);
 +    switch (event.type) {
 +        case OH_NATIVEXCOMPONENT_DOWN:
++            touch_pressed = true;
++            touch_moved = false;
++            touch_down_ms = monotonic_ms();
++            touch_start_x = tx;
++            touch_start_y = ty;
 +            terminal_platform_pointer_button(px, py, 1, 1, -1);
 +            break;
 +        case OH_NATIVEXCOMPONENT_MOVE:
++            if (touch_pressed) {
++                const float dx = tx - touch_start_x;
++                const float dy = ty - touch_start_y;
++                if (dx * dx + dy * dy > 144.0f) touch_moved = true;
++            }
 +            terminal_platform_pointer_move(px, py, -1);
 +            break;
-+        case OH_NATIVEXCOMPONENT_UP:
++        case OH_NATIVEXCOMPONENT_UP: {
++            const bool long_press = touch_pressed && !touch_moved &&
++                                    (monotonic_ms() - touch_down_ms >= 550);
++            touch_pressed = false;
++            terminal_platform_pointer_button(px, py, 1, 0, -1);
++            if (long_press) terminal_platform_context_menu(px, py);
++            break;
++        }
 +        case OH_NATIVEXCOMPONENT_CANCEL:
++            touch_pressed = false;
 +            terminal_platform_pointer_button(px, py, 1, 0, -1);
 +            break;
 +        default:
