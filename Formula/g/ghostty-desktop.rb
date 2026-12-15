@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 28
+  revision 29
 
   livecheck do
     url :stable
@@ -406,6 +406,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "applyPointerStyle"
     assert_includes bytecode, "updateImePoint"
     assert_includes bytecode, "updateModifierSides"
+    assert_includes bytecode, "openConfigExternally"
+    assert_includes bytecode, "configOpenExternalButton"
     assert_includes bytecode, "ensureBellSound"
     assert_includes bytecode, "playBellSound"
     assert_includes bytecode, "urlConfirmOpenButton"

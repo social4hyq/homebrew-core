@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2880 @@
+@@ -0,0 +1,2911 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -13,7 +13,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +import resourceManager from '@ohos.resourceManager';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
-+import { common, ConfigurationConstant } from '@kit.AbilityKit';
++import { common, ConfigurationConstant, wantConstant } from '@kit.AbilityKit';
++import { fileUri } from '@kit.CoreFileKit';
 +
 +interface TabInfo {
 +  title: string;
@@ -881,6 +882,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.configText = '';
 +    }
 +    this.configEditorVisible = true;
++  }
++
++  private openConfigExternally(): void {
++    let path = this.configPath;
++    if (!path || path.length === 0) {
++      path = terminal.configPath();
++      this.configPath = path;
++    }
++    try {
++      const ctx = getContext(this) as common.UIAbilityContext;
++      const uri = fileUri.getUriFromPath(path);
++      ctx.startAbility({
++        action: 'ohos.want.action.viewData',
++        uri: uri,
++        type: 'text/plain',
++        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
++      }).then(() => {
++        this.showToast('Opening configuration in an external app');
++      }).catch(() => {
++        this.showToast('Unable to open configuration externally: ' + path);
++      });
++    } catch (error) {
++      this.showToast('Unable to open configuration externally: ' + path);
++    }
 +  }
 +
 +  private saveConfig(): void {
@@ -2836,6 +2861,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                .fontSize(10)
 +                .fontColor(this.mutedColor)
 +              Blank()
++              Button('Open Externally')
++                .id('configOpenExternalButton')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => this.openConfigExternally())
 +              Button('Cancel')
 +                .fontSize(13)
 +                .fontColor(this.foreground)
