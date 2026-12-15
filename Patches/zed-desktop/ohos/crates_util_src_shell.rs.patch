@@ -1,8 +1,7 @@
 diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
-index 65f68cd..e2b3452 100644
 --- a/crates/util/src/shell.rs
 +++ b/crates/util/src/shell.rs
-@@ -71,6 +71,11 @@ pub enum ShellKind {
+@@ -71,6 +71,11 @@
  pub fn get_system_shell() -> String {
      if cfg!(windows) {
          get_windows_system_shell()
@@ -14,7 +13,7 @@ index 65f68cd..e2b3452 100644
      } else {
          std::env::var("SHELL").unwrap_or("/bin/sh".to_string())
      }
-@@ -79,6 +84,15 @@ pub fn get_system_shell() -> String {
+@@ -79,6 +84,15 @@
  pub fn get_default_system_shell() -> String {
      if cfg!(windows) {
          get_windows_system_shell()
@@ -30,18 +29,74 @@ index 65f68cd..e2b3452 100644
      } else {
          "/bin/sh".to_string()
      }
-@@ -93,7 +107,61 @@ pub fn get_default_system_shell_preferring_bash() -> String {
+@@ -93,7 +107,7 @@
  
      #[cfg(not(windows))]
      {
 -        "/bin/sh".to_string()
 +        get_default_system_shell()
+     }
+ }
+ 
+@@ -100,3 +114,112 @@
++#[cfg(target_env = "ohos")]
++pub fn ohos_command_home() -> std::path::PathBuf {
++    std::env::var_os("HOME")
++        .map(std::path::PathBuf::from)
++        .filter(|path| path.is_dir() && path != crate::paths::home_dir())
++        .unwrap_or_else(|| crate::paths::home_dir().clone())
++}
++
++#[cfg(target_env = "ohos")]
++pub fn configure_ohos_host_environment() {
++    let host_home = std::path::Path::new("/storage/Users/currentUser");
++    if !host_home.is_dir() {
++        return;
++    }
++    let mut paths = vec![
++        std::path::PathBuf::from("/data/service/hnp/bin"),
++        host_home.join(".harmonybrew/bin"),
++        host_home.join(".harmonybrew/sbin"),
++        host_home.join(".cargo/bin"),
++        host_home.join(".local/bin"),
++        host_home.join("usr/local/bin"),
++    ];
++    if let Some(current) = std::env::var_os("PATH") {
++        paths.extend(std::env::split_paths(&current));
++    }
++    for entry in [
++        "/usr/local/bin",
++        "/usr/bin",
++        "/bin",
++        "/system/bin",
++        "/vendor/bin",
++        "/data/app/bin",
++    ] {
++        paths.push(std::path::PathBuf::from(entry));
++    }
++    let mut seen = std::collections::HashSet::new();
++    paths.retain(|path| !path.as_os_str().is_empty() && seen.insert(path.clone()));
++    if let Ok(path) = std::env::join_paths(paths) {
++        unsafe { std::env::set_var("PATH", path) };
++    }
++    unsafe {
++        std::env::set_var("HOME", host_home);
++        for (name, suffix) in [
++            ("HOMEBREW_PREFIX", ".harmonybrew"),
++            ("HOMEBREW_CELLAR", ".harmonybrew/Cellar"),
++            ("HOMEBREW_REPOSITORY", ".harmonybrew/Homebrew"),
++        ] {
++            if std::env::var_os(name).is_none() {
++                std::env::set_var(name, host_home.join(suffix));
++            }
++        }
 +    }
 +}
 +
 +#[cfg(target_env = "ohos")]
 +pub fn configure_ohos_command(command: &mut std::process::Command) {
-+    let home = crate::paths::home_dir();
++    let app_home = crate::paths::home_dir();
++    let home = ohos_command_home();
 +    let mut paths: Vec<_> = std::env::var_os("PATH")
 +        .map(|path| std::env::split_paths(&path).collect())
 +        .unwrap_or_default();
@@ -55,27 +110,27 @@ index 65f68cd..e2b3452 100644
 +            paths.push(directory);
 +        }
 +    }
-+    match std::env::join_paths(paths) {
-+        Ok(path) => {
-+            command.env("PATH", path);
-+        }
-+        Err(error) => {
-+            log::warn!("Invalid inherited OHOS PATH: {error}");
-+            let fallback_path = if std::path::Path::new("/data/service/hnp/bin").is_dir() {
-+                "/data/service/hnp/bin:/system/bin:/vendor/bin"
-+            } else {
-+                "/system/bin:/vendor/bin"
-+            };
-+            command.env("PATH", fallback_path);
-+        }
++    if let Ok(path) = std::env::join_paths(paths) {
++        command.env("PATH", path);
++    } else {
++        log::warn!("Invalid inherited OHOS PATH");
++        let fallback_path = if std::path::Path::new("/data/service/hnp/bin").is_dir() {
++            "/data/service/hnp/bin:/system/bin:/vendor/bin"
++        } else {
++            "/system/bin:/vendor/bin"
++        };
++        command.env("PATH", fallback_path);
 +    }
 +    command
-+        .current_dir(home)
-+        .env("HOME", home)
++        .current_dir(&home)
++        .env("HOME", &home)
 +        .env("SHELL", get_system_shell());
 +    if std::env::var_os("TMPDIR").is_none() {
-+        let tmp_dir = home.join(".cache").join("tmp");
-+        let _ = std::fs::create_dir_all(&tmp_dir);
++        let mut tmp_dir = home.join(".cache").join("tmp");
++        if std::fs::create_dir_all(&tmp_dir).is_err() {
++            tmp_dir = app_home.join(".cache").join("tmp");
++            let _ = std::fs::create_dir_all(&tmp_dir);
++        }
 +        command.env("TMPDIR", tmp_dir);
 +    }
 +    if std::env::var_os("SSL_CERT_FILE").is_none()
@@ -90,6 +145,9 @@ index 65f68cd..e2b3452 100644
 +    }
 +    if std::env::var_os("USER").is_none() {
 +        command.env("USER", format!("app_{}", unsafe { libc::getuid() }));
-     }
- }
- 
++    }
++}
++
+ #[cfg(windows)]
+ pub fn get_windows_bash() -> Option<String> {
+     fn find_bash_in_installation(install_root: &Path) -> Option<PathBuf> {

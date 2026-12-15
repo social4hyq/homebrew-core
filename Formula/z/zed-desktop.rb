@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -229,8 +229,11 @@ class ZedDesktop < Formula
         ohos-app install zed-desktop --ensure-acl
 
       Zed needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
-      ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Node
-      and native tools; --ensure-acl refreshes the profile against the HAP.
+      ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Node;
+      --ensure-acl refreshes the profile against the HAP. The weak-sandbox
+      permissions expose host-installed toolchains (Git, Rust, Go, Clang,
+      Python and others under ~/.harmonybrew/bin) to terminals and language
+      tools, so optional runtimes do not need to be bundled in the HAP.
     EOS
   end
 
@@ -252,6 +255,8 @@ class ZedDesktop < Formula
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     %w[
       ohos.permission.INTERNET
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.READ_PASTEBOARD
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
