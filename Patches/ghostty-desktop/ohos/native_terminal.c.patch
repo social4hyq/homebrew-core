@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4332 @@
+@@ -0,0 +1,4333 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -179,8 +179,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char compat_config_path[4300] = "";
 +static char last_error[512] = "";
 +static float display_density = 1.0f;
-+static float base_font_px = 19.5f;
-+static float config_font_points = 12.0f;
++static float base_font_px = 26.0f;
++static float config_font_points = 16.0f;
 +static uint8_t theme_bg[3] = { 0x28, 0x2c, 0x34 };
 +static uint8_t theme_fg[3] = { 0xee, 0xee, 0xee };
 +static uint8_t theme_divider[3] = { 0, 0, 0 };
@@ -836,6 +836,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    "keybind = super+backspace=text:\\x15\n"
 +    "keybind = alt+left=esc:b\n"
 +    "keybind = alt+right=esc:f\n"
++    "font-size = 16\n"
 +    "shell-integration-features = cursor,title,no-path\n";
 +
 +static void write_compat_config(void) {
