@@ -1,11 +1,27 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/EntryAbility.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,8 @@
-+import { UIAbility } from '@kit.AbilityKit';
+@@ -0,0 +1,24 @@
++import { Configuration, ConfigurationConstant, UIAbility } from '@kit.AbilityKit';
 +import { window } from '@kit.ArkUI';
 +
 +export default class EntryAbility extends UIAbility {
++  private emitColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): void {
++    try {
++      this.context.eventHub.emit('systemColorMode',
++        colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
++    } catch (error) {
++    }
++  }
++
++  onCreate(): void {
++    this.emitColorMode(this.context.config.colorMode);
++  }
++
++  onConfigurationUpdate(newConfig: Configuration): void {
++    this.emitColorMode(newConfig.colorMode);
++  }
++
 +  onWindowStageCreate(stage: window.WindowStage): void {
 +    stage.loadContent('pages/Index');
 +  }

@@ -1,13 +1,13 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,1940 @@
+@@ -0,0 +1,1982 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
-+import { common } from '@kit.AbilityKit';
++import { common, ConfigurationConstant } from '@kit.AbilityKit';
 +
 +interface TabInfo {
 +  title: string;
@@ -174,6 +174,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private tabSignature: string = '';
 +  private paletteScroller: Scroller = new Scroller();
 +  private commands: PaletteCommand[] = [];
++  private lastWindowTitle: string = '';
++  private systemDark: boolean = false;
++  private systemColorListener = (dark: boolean): void => {
++    this.systemDark = dark;
++    this.applySystemColorScheme();
++  };
 +
 +  aboutToAppear(): void {
 +    try {
@@ -185,7 +191,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.ensureShellIntegration();
 +    this.installBundledShell();
 +    this.initCommands();
++    try {
++      this.systemDark = (getContext(this) as common.UIAbilityContext).config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
++    } catch (error) {
++    }
 +    this.startSession();
++    this.applySystemColorScheme();
++    try {
++      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
++    } catch (error) {
++    }
 +    this.frameTimer = setInterval(() => {
 +      this.onFrame();
 +    }, 16);
@@ -193,6 +208,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  aboutToDisappear(): void {
++    try {
++      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
++    } catch (error) {
++    }
 +    if (this.frameTimer >= 0) {
 +      clearInterval(this.frameTimer);
 +      this.frameTimer = -1;
@@ -238,6 +257,28 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } catch (error) {
 +      this.showToast('Unable to configure the host zsh');
 +    }
++  }
++
++  private applySystemColorScheme(): void {
++    try {
++      terminal.setColorScheme(!this.systemDark);
++    } catch (error) {
++    }
++  }
++
++  private updateWindowTitle(title: string): void {
++    const effective = title.length > 0 ? title : 'Ghostty';
++    if (effective === this.lastWindowTitle) {
++      return;
++    }
++    this.lastWindowTitle = effective;
++    window.getLastWindow(getContext(this)).then((win: window.Window) => {
++      win.setWindowTitle(effective).catch(() => {
++        this.lastWindowTitle = '';
++      });
++    }).catch(() => {
++      this.lastWindowTitle = '';
++    });
 +  }
 +
 +  private startSession(): void {
@@ -302,6 +343,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (this.windowTitle !== st.windowTitle) {
 +      this.windowTitle = st.windowTitle;
++      this.updateWindowTitle(st.windowTitle);
 +    }
 +    if (this.pwd !== st.pwd) {
 +      this.pwd = st.pwd;
