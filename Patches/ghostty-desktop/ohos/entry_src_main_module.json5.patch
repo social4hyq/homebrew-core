@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 --- /dev/null
 +++ b/ohos/entry/src/main/module.json5
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,33 @@
 +{
 +  "module": {
 +    "name": "entry",
@@ -24,7 +24,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 +      "startWindowIcon": "$media:terminal_icon",
 +      "startWindowBackground": "$color:window_background",
 +      "exported": true,
-+      "skills": [{"entities":["entity.system.home"],"actions":["ohos.want.action.home"]}]
++      "skills": [
++        {"entities":["entity.system.home"],"actions":["ohos.want.action.home"]},
++        {
++          "entities": ["entity.system.browsable"],
++          "actions": ["ohos.want.action.viewData"],
++          "uris": [{"scheme": "ghostty"}, {"scheme": "ghostty-desktop"}]
++        }
++      ]
 +    }]
 +  }
 +}
