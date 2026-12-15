@@ -4114,7 +4114,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,164 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -4135,26 +4135,148 @@
 +    OHOS_APP.lock().take()
 +}
 +
-+/// Process-local clipboard used until the OHOS pasteboard plugin is wired up.
++/// System clipboard backed by the OHOS pasteboard through winit-ohos's
++/// clipboard plugin facade. The plugin's async methods are synchronous native
++/// IPC when polled, so driving them with a one-shot executor matches the
++/// blocking Clipboard trait used by Warp.
 +pub struct OhosClipboard {
-+    inner: crate::clipboard::InMemoryClipboard,
++    client: winit_ohos::plugins::clipboard::ClipboardClient,
 +}
 +
 +impl OhosClipboard {
 +    pub fn new() -> anyhow::Result<Self> {
 +        Ok(Self {
-+            inner: Default::default(),
++            client: winit_ohos::plugins::clipboard::ClipboardClient::default(),
 +        })
 +    }
 +}
 +
++fn log_clipboard_error(operation: &str, error: impl std::fmt::Display) {
++    log::warn!("OHOS clipboard {operation} failed: {error}");
++}
++
 +impl Clipboard for OhosClipboard {
 +    fn write(&mut self, contents: ClipboardContent) {
-+        self.inner.write(contents);
++        use winit_ohos::plugins::clipboard::ClipboardMimeContent;
++
++        if let Some(image) = contents.images.as_ref().and_then(|images| images.first()) {
++            if !image.data.is_empty() {
++                if let Err(error) = futures::executor::block_on(
++                    self.client.write_encoded_image(&image.data),
++                ) {
++                    log_clipboard_error("write image", error);
++                }
++                return;
++            }
++        }
++
++        let plain_text = if contents.plain_text.is_empty() {
++            contents
++                .paths
++                .as_deref()
++                .map(|paths| paths.join("\n"))
++                .unwrap_or_default()
++        } else {
++            contents.plain_text.clone()
++        };
++
++        if let Some(html) = contents.html.as_ref().filter(|html| !html.is_empty()) {
++            let mut contents = vec![ClipboardMimeContent {
++                mime: "text/html".to_owned(),
++                data: html.as_bytes().to_vec(),
++            }];
++            if !plain_text.is_empty() {
++                contents.push(ClipboardMimeContent {
++                    mime: "text/plain".to_owned(),
++                    data: plain_text.into_bytes(),
++                });
++            }
++            if let Err(error) = futures::executor::block_on(self.client.write_mime(contents)) {
++                log_clipboard_error("write html", error);
++            }
++            return;
++        }
++
++        if !plain_text.is_empty() {
++            if let Err(error) =
++                futures::executor::block_on(self.client.write_text(plain_text))
++            {
++                log_clipboard_error("write text", error);
++            }
++            return;
++        }
++
++        if let Err(error) = futures::executor::block_on(self.client.clear()) {
++            log_clipboard_error("clear", error);
++        }
 +    }
 +
 +    fn read(&mut self) -> ClipboardContent {
-+        self.inner.read()
++        let requested = [
++            "text/plain",
++            "text/html",
++            "text/uri-list",
++            "image/png",
++            "image/jpeg",
++            "image/gif",
++            "image/webp",
++            "image/bmp",
++            "image/tiff",
++        ]
++        .into_iter()
++        .map(str::to_owned)
++        .collect();
++        let response = match futures::executor::block_on(self.client.read_mime(requested, false)) {
++            Ok(response) => response,
++            Err(error) => {
++                log_clipboard_error("read", error);
++                return ClipboardContent::default();
++            }
++        };
++
++        let mut content = ClipboardContent::default();
++        let mut paths = Vec::new();
++        for entry in response.contents {
++            let mime = entry.mime.clone();
++            if mime.starts_with("image/") {
++                content
++                    .images
++                    .get_or_insert_with(Vec::new)
++                    .push(crate::clipboard::ImageData {
++                        data: entry.data,
++                        mime_type: mime,
++                        filename: None,
++                    });
++                continue;
++            }
++            match mime.as_str() {
++                "text/plain" => {
++                    content.plain_text = String::from_utf8_lossy(&entry.data).into_owned();
++                }
++                "text/html" => {
++                    content.html = Some(String::from_utf8_lossy(&entry.data).into_owned());
++                }
++                "text/uri-list" => {
++                    let text = String::from_utf8_lossy(&entry.data);
++                    for line in text.lines().map(str::trim) {
++                        if line.is_empty() || line.starts_with('#') {
++                            continue;
++                        }
++                        let path = url::Url::parse(line)
++                            .ok()
++                            .and_then(|url| url.to_file_path().ok())
++                            .map(|path| path.to_string_lossy().into_owned())
++                            .unwrap_or_else(|| line.to_owned());
++                        paths.push(path);
++                    }
++                }
++                _ => {}
++            }
++        }
++        if !paths.is_empty() {
++            content.paths = Some(paths);
++        }
++        content
 +    }
 +}
 --- /dev/null
