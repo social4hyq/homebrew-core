@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 4
+  revision 5
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd0327bc78d3ba66922d95d34533e5a572238e58efc3961d6458331bc2533011"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6343acbf53a4f7d7c6abb5616ba50c427162a7a8f1e301037f489eb5fdf82784"
   end
 
   depends_on "cmake" => :build
@@ -227,8 +227,9 @@ class WarpDesktop < Formula
 
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
-      pickers, desktop notifications, system theme following and bundled resources are
-      enabled; IME/CJK polish and Warp account/cloud AI features are not verified yet.
+      pickers, desktop notifications, system theme following, bundled resources,
+      system IME input, and CJK/emoji rendering are enabled; Warp account/cloud AI
+      features are not verified yet.
     EOS
   end
 
