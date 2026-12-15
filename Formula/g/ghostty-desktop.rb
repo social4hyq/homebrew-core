@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6a0532e58f2d1f95b2ff9ea53944afbd2b2b406e8e26ee2c16417b9a7dc9bcf0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9406bfddc7458155cfd95101d623f8a038738d1d8dd683801debb60245864323"
   end
 
   depends_on "node" => :build
