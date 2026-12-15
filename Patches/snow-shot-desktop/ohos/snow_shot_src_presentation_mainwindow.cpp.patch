@@ -2,28 +2,53 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 
 --- a/snow_shot/src/presentation/mainwindow.cpp
 +++ b/snow_shot/src/presentation/mainwindow.cpp
-@@ -31,0 +32,6 @@
+@@ -29,6 +29,15 @@
+ #endif
+ 
+ #include <QApplication>
 +#include <QVariant>
 +#ifdef Q_OS_HARMONY
 +#include "../platform/ohos/trayclose_p.h"
 +#include "../platform/ohos/traystate_p.h"
++#include <QPainter>
++#include <QPaintEvent>
 +#include <QShortcut>
++#include <QWindow>
 +#endif
-@@ -92,0 +99,2 @@
+ #include <QCloseEvent>
+ #include <QEvent>
+ #include <QFont>
+@@ -90,8 +99,14 @@
+ #ifdef Q_OS_MACOS
+     setWindowFlags(windowFlags() | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+     setAttribute(Qt::WA_LayoutOnEntireRect);
 +#elif defined(Q_OS_HARMONY)
 +    setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
-@@ -94,0 +103,3 @@
++    setAttribute(Qt::WA_TranslucentBackground);
+ #endif
+     setObjectName(QStringLiteral("snowShotMainWindow"));
 +#ifdef Q_OS_HARMONY
 +    qApp->setProperty("snowOhosMainWindow", QVariant::fromValue(QPointer<QObject>(this)));
 +#endif
-@@ -111,0 +123,4 @@
+     setAccessibleName(snow_shot::app::edition::isMini ? snow_shot::app::edition::productName()
+                                                       : QStringLiteral("SnowShot"));
+     setWindowTitle(snow_shot::app::edition::isMini ? snow_shot::app::edition::productName()
+@@ -109,6 +124,11 @@
+     setFont(interfaceFont);
+ 
+     snow_shot::presentation::installWindowCloseShortcut(this, [this] { close(); });
 +#ifdef Q_OS_HARMONY
 +    auto* closeShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+W")), this);
 +    connect(closeShortcut, &QShortcut::activated, this, [this] { close(); });
 +#endif
-@@ -112,0 +128 @@
 +
-@@ -125,0 +142,8 @@
+ 
+     menuBar()->hide();
+     statusBar()->hide();
+@@ -123,10 +143,70 @@
+ }
+ 
+ void MainWindow::closeEvent(QCloseEvent* event) {
 +#ifdef Q_OS_HARMONY
 +    const bool enabled = snow_shot::storage::ApplicationStorage::instance()
 +                             .configuration().value(QStringLiteral("tray/enabled")).toBool();
@@ -32,7 +57,12 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 +        return;
 +    }
 +#endif
-@@ -131,0 +156,8 @@
+     QMainWindow::closeEvent(event);
+     if (event->isAccepted()) {
+         m_geometryMemory.captureAcceptedClose();
+     }
++}
++
 +void MainWindow::setVisible(bool visible) {
 +#ifdef Q_OS_HARMONY
 +    if (visible && qApp->property("snowOhosTrayHidden").toBool())
@@ -41,7 +71,59 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 +    QMainWindow::setVisible(visible);
 +}
 +
-@@ -532,0 +565,3 @@
++void MainWindow::setOhosCaptureHidden(bool hidden) {
++#ifdef Q_OS_HARMONY
++    if (m_ohosCaptureHidden == hidden)
++        return;
++    m_ohosCaptureHidden = hidden;
++    QWidget* root = centralWidget();
++    if (hidden) {
++        if (QWindow* handle = windowHandle()) {
++            handle->setProperty("_q_platform_ohos_surfaceBackgroundColor",
++                                QColor(Qt::transparent));
++        }
++        if (root != nullptr)
++            root->setVisible(false);
++        update();
++        repaint();
++    } else {
++        if (QWindow* handle = windowHandle()) {
++            handle->setProperty("_q_platform_ohos_surfaceBackgroundColor",
++                                palette().color(QPalette::Window));
++        }
++        if (root != nullptr)
++            root->setVisible(true);
++        applyTheme(
++            snow_shot::presentation::styles::ThemeManager::instance().themeColorScheme());
++        update();
++        repaint();
++    }
++#else
++    Q_UNUSED(hidden);
++#endif
++}
++
++void MainWindow::paintEvent(QPaintEvent* event) {
++#ifdef Q_OS_HARMONY
++    if (m_ohosCaptureHidden) {
++        QPainter painter(this);
++        painter.setCompositionMode(QPainter::CompositionMode_Source);
++        painter.fillRect(rect(), Qt::transparent);
++        return;
++    }
++#endif
++    QMainWindow::paintEvent(event);
+ }
+ 
+ bool MainWindow::event(QEvent* event) {
+@@ -530,6 +610,10 @@
+ }
+ 
+ void MainWindow::showAndActivate() {
 +#ifdef Q_OS_HARMONY
 +    qApp->setProperty("snowOhosTrayHidden", false);
++    setOhosCaptureHidden(false);
 +#endif
+     emit aboutToShowAndActivate();
+     if (isMinimized()) {
+         showNormal();

@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 10
+  revision 11
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "00cb0f613abac715dc9fd31ccadbfa3ff9ee7dbcf816e84edf466743ea63e90d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "121cec07c4fb8af3b29ac6dd836a45239fda4038518d46021a0f3a4a85d2e6a1"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -718,6 +718,7 @@ class SnowShotDesktop < Formula
     assert_equal "QAbility", manifest.dig("module", "abilities", 0, "name")
     permissions = manifest.dig("module", "requestPermissions").map { |item| item["name"] }
     assert_includes permissions, "ohos.permission.CUSTOM_SCREEN_CAPTURE"
+    assert_includes permissions, "ohos.permission.SET_WINDOW_TRANSPARENT"
     assert_includes permissions, "ohos.permission.MICROPHONE"
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.GET_NETWORK_INFO"

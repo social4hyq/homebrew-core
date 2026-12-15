@@ -39,6 +39,7 @@ class AddOhosModulePermissionsTest(unittest.TestCase):
             names = [item['name'] for item in permissions]
             self.assertEqual(names.count('ohos.permission.CUSTOM_SCREEN_CAPTURE'), 1)
             self.assertEqual(names.count('ohos.permission.PRIVACY_WINDOW'), 1)
+            self.assertEqual(names.count('ohos.permission.SET_WINDOW_TRANSPARENT'), 1)
             self.assertEqual(names.count('ohos.permission.MICROPHONE'), 1)
             self.assertEqual(names.count('ohos.permission.INTERNET'), 1)
             self.assertEqual(names.count('ohos.permission.GET_NETWORK_INFO'), 1)
