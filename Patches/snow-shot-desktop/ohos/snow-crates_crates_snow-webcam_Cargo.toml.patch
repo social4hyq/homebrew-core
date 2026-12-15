@@ -1,0 +1,14 @@
+OHOS: add the Camera Kit native bridge build dependency for snow-webcam.
+
+--- a/snow-crates/crates/snow-webcam/Cargo.toml
++++ b/snow-crates/crates/snow-webcam/Cargo.toml
+@@ -9,6 +9,9 @@
+ snow-core = { path = "../snow-core" }
+ snow-recording-model = { path = "../snow-recording-model" }
+ 
++[build-dependencies]
++cc = "1.4.2"
++
+ [target.'cfg(windows)'.dependencies]
+ windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_Media_MediaFoundation", "Win32_System_Variant", "Devices_Enumeration", "Foundation_Collections"] }
+ windows-core.workspace = true

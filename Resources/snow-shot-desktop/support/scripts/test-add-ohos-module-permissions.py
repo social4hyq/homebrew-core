@@ -41,6 +41,7 @@ class AddOhosModulePermissionsTest(unittest.TestCase):
             self.assertEqual(names.count('ohos.permission.PRIVACY_WINDOW'), 1)
             self.assertEqual(names.count('ohos.permission.SET_WINDOW_TRANSPARENT'), 1)
             self.assertEqual(names.count('ohos.permission.MICROPHONE'), 1)
+            self.assertEqual(names.count('ohos.permission.CAMERA'), 1)
             self.assertEqual(names.count('ohos.permission.INTERNET'), 1)
             self.assertEqual(names.count('ohos.permission.GET_NETWORK_INFO'), 1)
             self.assertEqual(permissions[0]['reason'], 'Existing capture reason')

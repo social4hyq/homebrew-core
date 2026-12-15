@@ -889,7 +889,8 @@ export default class QAbility extends UIAbility {
     QAbilityStage.initQtAppContextIfNeeded(this.context.getApplicationContext());
     const atManager = abilityAccessCtrl.createAtManager();
     this.permissionRequest = atManager.requestPermissionsFromUser(
-      this.context, ['ohos.permission.CUSTOM_SCREEN_CAPTURE', 'ohos.permission.MICROPHONE']
+      this.context,
+      ['ohos.permission.CUSTOM_SCREEN_CAPTURE', 'ohos.permission.MICROPHONE', 'ohos.permission.CAMERA']
     ).then(async () => {
       qpa.handleAbilityOnCreate(this, want, launchParam);
       try {
