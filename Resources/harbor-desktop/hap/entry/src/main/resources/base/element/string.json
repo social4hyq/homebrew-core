@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "服务坞常驻服务管理器"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "后台运行 systemd-userd 并驻留在系统托盘"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "服务坞"
+    }
+  ]
+}

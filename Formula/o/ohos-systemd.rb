@@ -5,7 +5,7 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     skip "Source lives in this tap"
@@ -64,8 +64,8 @@ class OhosSystemd < Formula
 
       For the resident background/tray HAP that keeps systemd-userd alive
       outside HiShell and starts enabled units on boot, also install:
-        brew install ohos-systemd-desktop
-        ohos-app install ohos-systemd-desktop --ensure-acl
+        brew install harbor-desktop
+        ohos-app install harbor-desktop --ensure-acl
     EOS
   end
 

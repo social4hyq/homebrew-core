@@ -13,7 +13,7 @@ import { DaemonController } from '../daemon/DaemonController';
 
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemd';
-const BUNDLE_NAME = 'com.social4hyq.ohossystemd';
+const BUNDLE_NAME = 'com.social4hyq.harbor';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
@@ -124,7 +124,7 @@ export default class EntryAbility extends UIAbility {
       const iconBlack = this.makeTrayIcon($r('app.media.tray_black').id);
       const item: statusBarManager.StatusBarItem = {
         icons: { white: iconWhite, black: iconBlack },
-        quickOperation: { title: 'ohos-systemd', height: 80, abilityName: '' },
+        quickOperation: { title: '服务坞', height: 80, abilityName: '' },
         statusBarGroupMenu: [[
           {
             title: '显示窗口',
@@ -137,7 +137,7 @@ export default class EntryAbility extends UIAbility {
             menuAction: { abilityName: '', notifyOnly: true }
           }
         ]],
-        hoverTips: 'ohos-systemd 服务管理器'
+        hoverTips: '服务坞 · ohos-systemd'
       };
       try {
         statusBarManager.off('statusBarIconClick');
