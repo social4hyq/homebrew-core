@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 33
+  revision 34
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3c8b60cda808b20d247b287d389b13451246bd76097564387d9aa952fbaf7fd7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "51a4cff0277652bdadb4c78fc0a0fe953e47fe8d952aa00be80e9259effbeaf7"
   end
 
   depends_on "node" => :build
@@ -364,6 +364,7 @@ class GhosttyDesktop < Formula
     assert module_json.fetch("module").fetch("extractNativeLibs")
     assert_equal ["ohos.permission.CUSTOM_SANDBOX", "ohos.permission.READ_WRITE_USER_FILE"],
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
+    assert_equal "singleton", module_json.dig("module", "abilities", 0, "launchType")
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libghostty_prototype.so", listing
@@ -410,6 +411,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "configOpenExternalButton"
     assert_includes bytecode, "handleGhosttyUri"
     assert_includes bytecode, "ghosttyUri"
+    assert_includes bytecode, "ghostty://focus"
     assert_includes bytecode, "appBackgroundListener"
     assert_includes bytecode, "saveSession"
     assert_includes bytecode, "saveWindowState"
