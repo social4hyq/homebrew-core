@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 28
+  revision 29
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fc2190b420dacb58b9c7ff84761dd198343ec2aea9332715b184115e9432f173"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "88c3473a9aaddcb006ddba0bac5ce73e09f372e96df1560dc77dacc8161b4678"
   end
 
   depends_on "node" => :build
@@ -406,6 +406,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "applyPointerStyle"
     assert_includes bytecode, "updateImePoint"
     assert_includes bytecode, "updateModifierSides"
+    assert_includes bytecode, "openConfigExternally"
+    assert_includes bytecode, "configOpenExternalButton"
     assert_includes bytecode, "ensureBellSound"
     assert_includes bytecode, "playBellSound"
     assert_includes bytecode, "urlConfirmOpenButton"
