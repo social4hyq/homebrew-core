@@ -117,6 +117,22 @@ test("sign: no signer configured fails with ERR_BACKEND_UNAVAILABLE", () => {
   assert.match(res.stderr, /ERR_BACKEND_UNAVAILABLE/);
 });
 
+test("sign: legacy SDK signer path is replaced by bundled Java signer", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ohos-hap-bundle-"));
+  fs.cpSync(__dirname, path.join(root, "ohos-hap"), { recursive: true });
+  const bundled = path.join(root, "hap-sign-tool-java");
+  fs.copyFileSync(signer, bundled); fs.chmodSync(bundled, 0o755);
+  const req = baseRequest({ output_path: path.join(tmp, "signed-bundled.hap") });
+  const rf = path.join(tmp, "req-bundled.json"); fs.writeFileSync(rf, JSON.stringify(req));
+  const res = spawnSync(process.execPath, [path.join(root, "ohos-hap", "ohos-hap.cjs"), "sign", "--request", rf], {
+    encoding: "utf8", env: { ...process.env, HAP_SIGN_TOOL: "/opt/ohos-sdk-toolchains/lib/hap-sign-tool" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.ok, true);
+  assert.equal(doc.verification.structure_ok, true);
+});
+
 test("verify: non-zip file fails", () => {
   const bad = mkfile("bad.hap", "not a zip at all but long enough to be a file for the check");
   const res = run(["verify", "--hap", bad]);

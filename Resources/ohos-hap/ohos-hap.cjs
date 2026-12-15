@@ -120,7 +120,16 @@ function cmdSign(o) {
   const storePassword = resolveEnvRef(profile.store_password_ref);
   const keyPassword = profile.key_password_ref ? resolveEnvRef(profile.key_password_ref) : storePassword;
 
-  const signer = o.signer || process.env.HAP_SIGN_TOOL || profile.signer_path;
+  let signer = o.signer || process.env.HAP_SIGN_TOOL || profile.signer_path;
+  // The C++ hap-sign-tool in ohos-sdk-toolchains cannot sign ELF entries
+  // nested in HNP packages; replace ohos-app's auto-discovered SDK signer
+  // with the bundled Java signer, preserving explicit and profile overrides.
+  const legacySdkSigner = "/ohos-sdk-toolchains/lib/hap-sign-tool";
+  if (!o.signer && !profile.signer_path && process.env.HAP_SIGN_TOOL &&
+      process.env.HAP_SIGN_TOOL.endsWith(legacySdkSigner)) {
+    const bundled = path.join(__dirname, "..", "hap-sign-tool-java");
+    if (fs.existsSync(bundled)) signer = bundled;
+  }
   if (!signer) fail("ERR_BACKEND_UNAVAILABLE", "no hap-sign-tool configured (--signer / HAP_SIGN_TOOL / profile.signer_path)");
   const argv = [signer, "sign-app", "-mode", "localSign", "-compatibleVersion", "26", "-signCode", "1",
     "-keyAlias", material.keyAlias, "-keyPwd", keyPassword, "-keystorePwd", storePassword,

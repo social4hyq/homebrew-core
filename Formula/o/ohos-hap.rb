@@ -9,7 +9,7 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 11
+  revision 12
 
   livecheck do
     skip "Version tracks the L0 contract, not the npm package"
@@ -23,7 +23,15 @@ class OhosHap < Formula
   depends_on "bash" # auth/profile run bash
   depends_on "node"
   depends_on "ohos-sdk-toolchains" # hdc / hap-sign-tool / PermissionDefinitions for the vendor toolchain adapter
+  depends_on "openjdk@21" # Java hap-sign-tool signs ELF files nested in HNP packages
   depends_on "unzip" # inspect reads module.json from the final signed HAP
+
+  # The SDK's C++ hap-sign-tool cannot sign ELF entries inside HNP packages;
+  # this pinned Java build from the OpenHarmony hapsigner repo can.
+  resource "hap-sign-tool-java" do
+    url "https://raw.githubusercontent.com/openharmony/developtools_hapsigner/24ef0c843d94f68d16975cac42e377f31def48c6/dist/hap-sign-tool.jar"
+    sha256 "9cee965bb292080a0d29fb48450091f5dcc9d010bb18da39175f581ffed7c4f4"
+  end
 
   # The DevEco signing runtime (npm) and hap-sign-tool are supplied by
   # ohos-sdk-toolchains / the CI image. This formula only ships the contract
@@ -52,6 +60,15 @@ class OhosHap < Formula
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
+
+    jar = resource("hap-sign-tool-java")
+    jar.fetch
+    cp jar.cached_download, libexec/"hap-sign-tool.jar"
+    (libexec/"hap-sign-tool-java").write <<~SH
+      #!/bin/sh
+      exec "#{formula_opt_bin("openjdk@21")/"java"}" -jar "#{libexec/"hap-sign-tool.jar"}" "$@"
+    SH
+    chmod 0755, libexec/"hap-sign-tool-java"
 
     # Self-contained DevEco CLI runtime (no public devecocli command). The
     # downloaded tarball is the npm package itself; its package.json supplies
@@ -146,5 +163,8 @@ class OhosHap < Formula
     # Contract tests use a fake signer; no real DevEco CLI or device needed.
     system formula_opt_bin("node")/"node", libexec/"ohos-hap/test-ohos-hap.cjs"
     system formula_opt_bin("node")/"node", libexec/"ohos-hap/test-profile-refresh.cjs"
+    assert_equal "9cee965bb292080a0d29fb48450091f5dcc9d010bb18da39175f581ffed7c4f4",
+                 Digest::SHA256.file(libexec/"hap-sign-tool.jar").hexdigest
+    assert_match "-jar", (libexec/"hap-sign-tool-java").read
   end
 end
