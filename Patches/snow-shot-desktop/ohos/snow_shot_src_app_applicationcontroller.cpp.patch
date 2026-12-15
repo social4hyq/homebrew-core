@@ -50,7 +50,21 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp to integrate the OHOS ap
          if (applicationStorage.isInitialized() &&
              !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
              ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1484,7 +1505,11 @@
+@@ -1163,8 +1184,11 @@
+     }
+ 
+     void reconcileMcpConfiguration() {
+-        const bool enabled =
+-            storage::ApplicationStorage::instance().configuration().value(kMcpEnabledKey).toBool();
++        const bool enabled = app::edition::mcpIntegration &&
++                             storage::ApplicationStorage::instance()
++                                 .configuration()
++                                 .value(kMcpEnabledKey)
++                                 .toBool();
+         if (!enabled)
+             app.setProperty("snowShotMcpStartError", QVariant());
+         if (mcpLifecycle)
+@@ -1484,7 +1508,11 @@
                           &permissions, &presentation::AppPermissionService::refresh);
          permissions.refresh();
  #endif
@@ -62,7 +76,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp to integrate the OHOS ap
          globalShortcutManager.initialize();
          globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
          globalMouseManager.setRadialMenuAvailable(actionsAvailable());
-@@ -2363,6 +2388,14 @@
+@@ -2363,6 +2391,14 @@
          if (storage::ApplicationStorage::instance().directoryChanging())
              return;
          ensureMainWindow().showAndActivate();

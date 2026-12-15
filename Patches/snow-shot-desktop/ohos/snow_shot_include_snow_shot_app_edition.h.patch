@@ -1,0 +1,19 @@
+OHOS: add edition metadata for the local MCP integration capability.
+
+--- a/snow_shot/include/snow_shot/app/edition.h
++++ b/snow_shot/include/snow_shot/app/edition.h
+@@ -42,6 +42,14 @@
+ inline constexpr bool textTranslation = SNOW_SHOT_ENABLE_TEXT_TRANSLATION != 0;
+ inline constexpr bool apiConfiguration = SNOW_SHOT_ENABLE_API_CONFIGURATION != 0;
+ inline constexpr bool extendedFeatures = SNOW_SHOT_ENABLE_EXTENDED_FEATURES != 0;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++// OHOS app sandboxes cannot expose the local stdio bridge endpoint to an
++// external MCP client, so keep the integration unavailable until a platform
++// bridge is delivered.
++inline constexpr bool mcpIntegration = false;
++#else
++inline constexpr bool mcpIntegration = true;
++#endif
+ 
+ [[nodiscard]] inline QString productName() {
+     return isMini ? QCoreApplication::translate("EditionMetadata", "Snow Shot Mini")

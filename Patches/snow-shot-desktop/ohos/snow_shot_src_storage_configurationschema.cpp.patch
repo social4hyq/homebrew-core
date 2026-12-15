@@ -2,19 +2,52 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp to integrate the OHOS 
 
 --- a/snow_shot/src/storage/configurationschema.cpp
 +++ b/snow_shot/src/storage/configurationschema.cpp
-@@ -532,0 +533,3 @@
+@@ -35,6 +35,7 @@
+ #include <QRegularExpression>
+ #include <QSet>
+ #include <QHash>
++#include <QDir>
+ #include <QStandardPaths>
+ 
+ #include <algorithm>
+@@ -452,6 +453,15 @@
+ }
+ 
+ QString defaultOutputDirectory(QStandardPaths::StandardLocation primary) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
++    if (!appData.isEmpty() && (primary == QStandardPaths::PicturesLocation ||
++                               primary == QStandardPaths::MoviesLocation)) {
++        return QDir(appData).filePath(primary == QStandardPaths::MoviesLocation
++                                          ? QStringLiteral("Movies")
++                                          : QStringLiteral("Pictures"));
++    }
++#endif
+     QString root = QStandardPaths::writableLocation(primary);
+     if (root.isEmpty()) {
+         root = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+@@ -530,9 +540,17 @@
+                                                   SchemaAllowedProvider::OcrPunctuation};
+ constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
+ constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
 +#ifdef Q_OS_HARMONY
 +constexpr SchemaString kSchemaStrings20[] = {u"Ctrl+Alt+F1"};
 +#else
-@@ -533,0 +537 @@
+ constexpr SchemaString kSchemaStrings20[] = {u"F1"};
 +#endif
-@@ -534,0 +539,3 @@
+ constexpr SchemaString kSchemaStrings21[] = {u"Ctrl+F1"};
 +#ifdef Q_OS_HARMONY
 +constexpr SchemaString kSchemaStrings22[] = {u"Ctrl+Alt+F3"};
 +#else
-@@ -535,0 +543 @@
+ constexpr SchemaString kSchemaStrings22[] = {u"F3"};
 +#endif
-@@ -2071,0 +2080,15 @@
+ constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
+ constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
+ constexpr SchemaString kDefaultShutterSoundTargets[] = {u"direct_capture"};
+@@ -2069,6 +2087,21 @@
+     replaceDefault(QStringLiteral("global_shortcuts/pin_clipboard_content"),
+                    macGlobalShortcutDefault(QStringLiteral("Meta+3"), 20));
+ #endif
 +#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
 +    const auto replaceOhosDefault = [&result](const QString& key, const QJsonArray& value) {
 +        const auto found = std::find_if(result.begin(), result.end(),
@@ -30,7 +63,16 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp to integrate the OHOS 
 +    replaceOhosDefault(QStringLiteral("global_shortcuts/screen_record_copy"),
 +                       QJsonArray{QStringLiteral("Ctrl+F2")});
 +#endif
-@@ -2179 +2202,2 @@
+     result.removeIf([](const ConfigurationSchemaEntry& entry) {
+         return !app::editionConfigurationKeyAvailable(entry.key);
+     });
+@@ -2176,7 +2209,8 @@
+         value, ConfigurationSchema::allowsModifierOnlyShift(key), maximumItems, &valid, &changed,
+         key == QStringLiteral("screenshot_shortcuts/toggle_guides"), policy);
+     if (key.startsWith(QStringLiteral("pin_to_screen_shortcuts/")) &&
 -        std::ranges::any_of(bindings, PinToScreenShortcutSettings::isReservedShortcut))
 +        std::any_of(bindings.cbegin(), bindings.cend(),
 +                    PinToScreenShortcutSettings::isReservedShortcut))
+         return {};
+     return {shortcuts::shortcutBindingsToJson(bindings), valid, changed};
+ }

@@ -2,11 +2,20 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp t
 
 --- a/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
-@@ -7,0 +8,3 @@
+@@ -5,6 +5,9 @@
+ #include "snowimageqtcodec.h"
+ #include "snow_shot/storage/exportfilename.h"
+ #include "snow_shot/storage/timevariables.h"
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
-@@ -358,9 +361,11 @@
+ 
+ #include <QClipboard>
+ #include <QCoreApplication>
+@@ -355,15 +358,17 @@
+ }
+ 
+ QString ScreenshotImageFileService::saveDialogFilter() {
 -    return QStringList{filterForFormat(ScreenshotImageFileFormat::Png),
 -                       filterForFormat(ScreenshotImageFileFormat::Jpeg),
 -                       filterForFormat(ScreenshotImageFileFormat::Bmp),
@@ -27,9 +36,39 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp t
 +    }
 +    filters.push_back(filterForFormat(ScreenshotImageFileFormat::Pdf));
 +    return filters.join(QStringLiteral(";;"));
-@@ -471,0 +477,5 @@
+ }
+ 
+ QStringList ScreenshotImageFileService::automaticDirectories() {
+@@ -378,6 +383,20 @@
+             directories.push_back(directory);
+         }
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // The app sandbox can only write inside its own files directory. Keep the
++    // user-configured directory attempts for compatibility, then fall back to
++    // an app-local Pictures directory so automatic saves still succeed.
++    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
++    if (!appData.isEmpty()) {
++        for (const QString& directory :
++             {QDir(appData).filePath(QStringLiteral("Pictures")), appData}) {
++            if (!directories.contains(directory, Qt::CaseInsensitive)) {
++                directories.push_back(directory);
++            }
++        }
++    }
++#endif
+     return directories;
+ }
+ 
+@@ -469,6 +488,11 @@
+ }
+ 
+ QString ScreenshotImageFileService::normalizedPath(QString path, ScreenshotImageFileFormat format) {
 +#ifdef Q_OS_HARMONY
 +    if (snow_shot::platform::ohos::isDocumentViewPickerUri(path))
 +        return snow_shot::platform::ohos::normalizedDocumentViewPickerUri(std::move(path),
 +                                                                          extension(format));
 +#endif
+     path = QDir::cleanPath(path.trimmed());
+     if (path.isEmpty()) {
+         return {};
