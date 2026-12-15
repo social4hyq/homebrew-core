@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 11
+  revision 12
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "121cec07c4fb8af3b29ac6dd836a45239fda4038518d46021a0f3a4a85d2e6a1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "82b7b8b67b7cecacc89d75cfa7d830058098c8699a9c68ce303627f698fd7974"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -135,6 +135,14 @@ class SnowShotDesktop < Formula
   resource "node-addon-api" do
     url "https://github.com/nodejs/node-addon-api/archive/refs/tags/v8.9.2.tar.gz"
     sha256 "762e7b50e05b21017776add0811b8bca184276332a7716ad631fea6d3421e269"
+  end
+
+  # ffmpeg 9.1 and libheif bottles still link against x265 4.3's API 217
+  # (libx265.so.217), while current x265 bottles ship SONAME libx265.so.224.
+  # Ship a matching x265 shared library so the bundled codec stack loads.
+  resource "x265-compat" do
+    url "https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz"
+    sha256 "83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121"
   end
 
   if OS.ohos?
@@ -536,6 +544,98 @@ class SnowShotDesktop < Formula
     cp tls_plugin, libs/"tls/libqopensslbackend.so"
   end
 
+  def x265_compat_required?
+    x265_lib = formula_opt_lib("x265")
+    return false unless (x265_lib/"libx265.so").exist?
+
+    patchelf = formula_opt_prefix("patchelf")/"bin/patchelf"
+    libraries = [
+      formula_opt_lib("ffmpeg")/"libavcodec.so",
+      formula_opt_lib("libheif")/"libheif.so",
+    ].select(&:exist?)
+    libraries.any? do |library|
+      needed = Utils.safe_popen_read(patchelf.to_s, "--print-needed", library.to_s).lines.map(&:strip)
+      needed.grep(/\Alibx265\.so\.\d+\z/).any? { |name| !(x265_lib/name).exist? }
+    end
+  end
+
+  def build_x265_compat_library(qt_sdk, native_sdk)
+    source_root = buildpath/"x265-compat-source"
+    build_root = buildpath/"x265-compat-build"
+    lib_dir = buildpath/"x265-compat/lib"
+    library = lib_dir/"libx265.so.217"
+    return lib_dir if library.file?
+
+    unless (source_root/"source/CMakeLists.txt").file?
+      rm_r source_root if source_root.exist?
+      mkdir_p source_root
+      resource("x265-compat").stage do
+        root = Pathname.new(".")
+        unless (root/"source/CMakeLists.txt").file?
+          root = Dir.children(".").map { |entry| Pathname.new(entry) }
+                    .find { |entry| (entry/"source/CMakeLists.txt").file? }
+        end
+        odie "could not find x265 4.3 source root" unless root
+        cp_r root.children, source_root
+      end
+    end
+
+    unless (build_root/"8bit/CMakeCache.txt").file?
+      rm_r build_root if build_root.exist?
+      mkdir_p build_root/"8bit"
+      cmake_common = [
+        "-G", "Ninja",
+        "-DCMAKE_MAKE_PROGRAM=#{formula_opt_prefix("ninja")}/bin/ninja",
+        "-DCMAKE_TOOLCHAIN_FILE=#{qt_sdk}/lib/cmake/Qt6/qt.toolchain.cmake",
+        "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{native_sdk}/native/build/cmake/ohos.toolchain.cmake",
+        "-DOHOS_ARCH=arm64-v8a",
+        "-DCMAKE_BUILD_TYPE=Release"
+      ]
+      high_bit_depth = %w[
+        -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF -DENABLE_SHARED=OFF -DENABLE_CLI=OFF
+      ]
+      with_env(CFLAGS: "", CXXFLAGS: "", CPPFLAGS: "", LDFLAGS: "",
+               CMAKE_PREFIX_PATH: nil, PKG_CONFIG_PATH: nil) do
+        x265_source = (source_root/"source").to_s
+        system "cmake", "-S", x265_source, "-B", (build_root/"10bit").to_s,
+               *cmake_common, "-DENABLE_HDR10_PLUS=ON", *high_bit_depth
+        system "cmake", "--build", (build_root/"10bit").to_s, "--parallel"
+        cp build_root/"10bit/libx265.a", build_root/"8bit/libx265_main10.a"
+        system "cmake", "-S", x265_source, "-B", (build_root/"12bit").to_s,
+               *cmake_common, "-DMAIN12=ON", *high_bit_depth
+        system "cmake", "--build", (build_root/"12bit").to_s, "--parallel"
+        cp build_root/"12bit/libx265.a", build_root/"8bit/libx265_main12.a"
+        system "cmake", "-S", x265_source, "-B", (build_root/"8bit").to_s,
+               *cmake_common,
+               "-DENABLE_SHARED=ON", "-DENABLE_CLI=OFF",
+               "-DLINKED_10BIT=ON", "-DLINKED_12BIT=ON",
+               "-DEXTRA_LINK_FLAGS=-L.", "-DEXTRA_LIB=x265_main10.a;x265_main12.a",
+               "-DCMAKE_SHARED_LINKER_FLAGS=-L#{qt_sdk}/lib -lc++_shared"
+        system "cmake", "--build", (build_root/"8bit").to_s, "--parallel"
+      end
+    end
+
+    built = [build_root/"8bit/libx265.so.217", build_root/"8bit/libx265.so"].find(&:file?)
+    odie "x265 compatibility build did not produce libx265.so.217" unless built
+
+    rm_r lib_dir if lib_dir.exist?
+    mkdir_p lib_dir
+    cp built, library
+    patchelf = formula_opt_prefix("patchelf")/"bin/patchelf"
+    system patchelf, "--set-soname", "libx265.so.217",
+           "--force-rpath", "--set-rpath", "$ORIGIN", library
+    sign_tool = native_sdk/"bin/binary-sign-tool"
+    objcopy = native_sdk/"native/llvm/bin/llvm-objcopy"
+    if sign_tool.executable? && objcopy.executable?
+      system objcopy, "--remove-section=.codesign", library
+      signed = Pathname("#{library}.signed")
+      system sign_tool, "sign", "-selfSign", "1", "-inFile", library, "-outFile", signed
+      mv signed, library
+      chmod 0755, library
+    end
+    lib_dir
+  end
+
   def package_hap(qt_sdk, command_line_tools, native_sdk, qt_tls)
     sdk_overlay = buildpath/"hap-sdk/default/openharmony"
     mkdir_p sdk_overlay
@@ -568,10 +668,15 @@ class SnowShotDesktop < Formula
     res = Pathname(__FILE__).parent.parent.parent/"Resources/snow-shot-desktop"
     stage = buildpath/"hap-proj"
     app_lib = buildpath/"build/snow_shot/libsnow_shot.so"
-    runtime_lib_dirs = [app_lib.dirname.to_s] + recursive_dependencies.filter_map do |dependency|
+    runtime_lib_dirs = [app_lib.dirname.to_s]
+    if x265_compat_required?
+      runtime_lib_dirs << build_x265_compat_library(qt_sdk, native_sdk).to_s
+    end
+    runtime_lib_dirs += recursive_dependencies.filter_map do |dependency|
       library_directory = dependency.to_formula.opt_lib
       library_directory.to_s if library_directory.directory?
-    end.uniq
+    end
+    runtime_lib_dirs = runtime_lib_dirs.uniq
     (buildpath/"hd.json").write <<~JSON
       {
         "application-binary": "#{app_lib}",

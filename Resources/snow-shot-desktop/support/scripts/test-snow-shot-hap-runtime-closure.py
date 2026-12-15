@@ -13,6 +13,7 @@ from pathlib import Path
 
 
 NEEDED_PATTERN = re.compile(r"\(NEEDED\).*?\[(.*?)\]")
+SONAME_PATTERN = re.compile(r"\(SONAME\).*?\[(.*?)\]")
 APP_ELF = "libs/arm64-v8a/libsnow_shot.so"
 QPA_ELF = "libs/arm64-v8a/libqohos.so"
 
@@ -22,6 +23,29 @@ def dynamic_needed(readelf: Path, elf: Path) -> list[str]:
         [str(readelf), "-d", str(elf)], check=True, capture_output=True, text=True
     )
     return NEEDED_PATTERN.findall(result.stdout)
+
+
+def dynamic_soname(readelf: Path, elf: Path) -> str | None:
+    result = subprocess.run(
+        [str(readelf), "-d", str(elf)], check=True, capture_output=True, text=True
+    )
+    matches = SONAME_PATTERN.findall(result.stdout)
+    return matches[0] if matches else None
+
+
+def dynamic_symbols(readelf: Path, elf: Path) -> set[str]:
+    result = subprocess.run(
+        [str(readelf), "--dyn-syms", "-W", str(elf)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    symbols: set[str] = set()
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if fields:
+            symbols.add(fields[-1])
+    return symbols
 
 
 def reject_compatibility_libraries(names: list[str]) -> None:
@@ -100,6 +124,18 @@ def main() -> None:
                 visited.add(resolved)
                 extracted = temp_dir / resolved
                 extracted.write_bytes(libs[resolved])
+                soname = dynamic_soname(args.readelf, extracted)
+                if soname is not None and soname != resolved:
+                    raise SystemExit(
+                        f"HAP library {resolved} has mismatched SONAME {soname}"
+                    )
+                if resolved.startswith("libx265.so."):
+                    api = resolved.rsplit(".", 1)[-1]
+                    symbol = f"x265_api_get_{api}"
+                    if symbol not in dynamic_symbols(args.readelf, extracted):
+                        raise SystemExit(
+                            f"HAP library {resolved} does not export {symbol}"
+                        )
                 needed = dynamic_needed(args.readelf, extracted)
                 reject_compatibility_libraries(needed)
                 pending.extend(needed)
