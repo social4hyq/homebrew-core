@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3071 @@
+@@ -0,0 +1,3093 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -1795,6 +1795,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (keyCode >= KeyCode.KEYCODE_F1 && keyCode <= KeyCode.KEYCODE_F12) {
 +      return `f${keyCode - KeyCode.KEYCODE_F1 + 1}`;
 +    }
++    if (keyCode >= KeyCode.KEYCODE_F13 && keyCode <= KeyCode.KEYCODE_F24) {
++      return `f${keyCode - KeyCode.KEYCODE_F13 + 13}`;
++    }
 +    if (keyCode >= KeyCode.KEYCODE_NUMPAD_0 && keyCode <= KeyCode.KEYCODE_NUMPAD_9) {
 +      return `numpad_${keyCode - KeyCode.KEYCODE_NUMPAD_0}`;
 +    }
@@ -1834,6 +1837,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      case KeyCode.KEYCODE_NUMPAD_DOT: return 'numpad_decimal';
 +      case KeyCode.KEYCODE_NUMPAD_ENTER: return 'numpad_enter';
 +      case KeyCode.KEYCODE_NUMPAD_EQUALS: return 'numpad_equal';
++      case KeyCode.KEYCODE_NUMPAD_COMMA: return 'numpad_comma';
++      case KeyCode.KEYCODE_NUMPAD_LEFT_PAREN: return 'numpad_paren_left';
++      case KeyCode.KEYCODE_NUMPAD_RIGHT_PAREN: return 'numpad_paren_right';
++      case KeyCode.KEYCODE_MEDIA_PLAY_PAUSE:
++      case KeyCode.KEYCODE_PLAYPAUSE:
++      case KeyCode.KEYCODE_MEDIA_PLAY:
++      case KeyCode.KEYCODE_MEDIA_PAUSE: return 'media_play_pause';
++      case KeyCode.KEYCODE_MEDIA_STOP: return 'media_stop';
++      case KeyCode.KEYCODE_MEDIA_NEXT: return 'media_track_next';
++      case KeyCode.KEYCODE_MEDIA_PREVIOUS: return 'media_track_previous';
++      case KeyCode.KEYCODE_MEDIA_EJECT: return 'eject';
++      case KeyCode.KEYCODE_VOLUME_UP: return 'audio_volume_up';
++      case KeyCode.KEYCODE_VOLUME_DOWN: return 'audio_volume_down';
++      case KeyCode.KEYCODE_VOLUME_MUTE: return 'audio_volume_mute';
++      case KeyCode.KEYCODE_POWER: return 'power';
++      case KeyCode.KEYCODE_SLEEP: return 'sleep';
++      case KeyCode.KEYCODE_WAKEUP: return 'wake_up';
++      case KeyCode.KEYCODE_PRINT: return 'print_screen';
++      case KeyCode.KEYCODE_SCROLL_LOCK: return 'scroll_lock';
 +      default: return '';
 +    }
 +  }

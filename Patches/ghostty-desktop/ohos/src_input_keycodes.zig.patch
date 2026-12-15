@@ -1,0 +1,35 @@
+OHOS: map media keys and extended keypad keys (src/input/keycodes.zig)
+--- a/src/input/keycodes.zig
++++ b/src/input/keycodes.zig
+@@ -165,6 +165,31 @@
+         .{ "ShiftRight", .shift_right },
+         .{ "AltRight", .alt_right },
+         .{ "MetaRight", .meta_right },
++        .{ "NumpadComma", .numpad_comma },
++        .{ "NumpadParenLeft", .numpad_paren_left },
++        .{ "NumpadParenRight", .numpad_paren_right },
++        .{ "MediaPlayPause", .media_play_pause },
++        .{ "MediaSelect", .media_select },
++        .{ "MediaStop", .media_stop },
++        .{ "MediaTrackNext", .media_track_next },
++        .{ "MediaTrackPrevious", .media_track_previous },
++        .{ "Eject", .eject },
++        .{ "LaunchApp1", .launch_app_1 },
++        .{ "LaunchApp2", .launch_app_2 },
++        .{ "LaunchMail", .launch_mail },
++        .{ "AudioVolumeDown", .audio_volume_down },
++        .{ "AudioVolumeMute", .audio_volume_mute },
++        .{ "AudioVolumeUp", .audio_volume_up },
++        .{ "Power", .power },
++        .{ "Sleep", .sleep },
++        .{ "WakeUp", .wake_up },
++        .{ "BrowserBack", .browser_back },
++        .{ "BrowserFavorites", .browser_favorites },
++        .{ "BrowserForward", .browser_forward },
++        .{ "BrowserHome", .browser_home },
++        .{ "BrowserRefresh", .browser_refresh },
++        .{ "BrowserSearch", .browser_search },
++        .{ "BrowserStop", .browser_stop },
+     });
+ };
+ 

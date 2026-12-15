@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 32
+  revision 33
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9406bfddc7458155cfd95101d623f8a038738d1d8dd683801debb60245864323"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3c8b60cda808b20d247b287d389b13451246bd76097564387d9aa952fbaf7fd7"
   end
 
   depends_on "node" => :build
@@ -414,6 +414,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "saveSession"
     assert_includes bytecode, "saveWindowState"
     assert_includes bytecode, "restoreWindowState"
+    assert_includes bytecode, "media_play_pause"
+    assert_includes bytecode, "numpad_comma"
     assert_includes bytecode, "ensureBellSound"
     assert_includes bytecode, "playBellSound"
     assert_includes bytecode, "urlConfirmOpenButton"
@@ -445,6 +447,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "font-size = 16"
     assert_includes native_library, "no-cursor,no-title"
     assert_includes native_library, "GSESS1"
+    assert_includes native_library, "media_play_pause"
+    assert_includes native_library, "audio_volume_up"
     assert_includes native_library, "ghostty-session.txt"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4674 @@
+@@ -0,0 +1,4683 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -2963,6 +2963,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    { "numpad_8", 80 }, { "numpad_9", 81 }, { "numpad_add", 86 }, { "numpad_subtract", 82 },
 +    { "numpad_multiply", 63 }, { "numpad_divide", 106 }, { "numpad_decimal", 91 },
 +    { "numpad_enter", 104 }, { "numpad_equal", 117 },
++    { "numpad_comma", 129 }, { "numpad_paren_left", 187 }, { "numpad_paren_right", 188 },
++    { "f13", 191 }, { "f14", 192 }, { "f15", 193 }, { "f16", 194 },
++    { "f17", 195 }, { "f18", 196 }, { "f19", 197 }, { "f20", 198 },
++    { "f21", 199 }, { "f22", 200 }, { "f23", 201 }, { "f24", 202 },
++    { "media_play_pause", 172 }, { "media_stop", 174 },
++    { "media_track_next", 171 }, { "media_track_previous", 173 },
++    { "audio_volume_up", 123 }, { "audio_volume_down", 122 }, { "audio_volume_mute", 121 },
++    { "eject", 169 }, { "power", 124 }, { "sleep", 150 }, { "wake_up", 151 },
++    { "print_screen", 107 }, { "scroll_lock", 78 },
 +};
 +
 +static uint32_t keycode_for_name(const char *name) {
