@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 1
+  revision 2
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b0b2a1296e8d7768fc6bceb9e8a85617e6601e751073a873872a6b2b91baebf2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ce75256732846cb046da460c0338cd90e42576ff5c84303063e0cb6ba77d0f23"
   end
 
   depends_on "node" => :build
@@ -220,9 +220,20 @@ class HarborDesktop < Formula
     assert_match "startBackgroundRunning", ability_source
     assert_match "addToStatusBar", ability_source
     assert_match "windowStageClose", ability_source
+    assert_match "updateStatusBarMenu", ability_source
+    assert_match "subMenu", ability_source
+    assert_match "启动已启用服务", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "OHOS_SYSTEMD_OWNER", daemon_source
     assert_match "--autostart", daemon_source
+    assert_match "listUnits", daemon_source
+    assert_match "readLogTail", daemon_source
+    bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
+    assert_match "runCapture", bridge_source
+    index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
+    assert_match "启动已启用服务", index_source
+    assert_match "最近日志", index_source
+    assert_match "搜索服务名称", index_source
     assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"
   end
 end

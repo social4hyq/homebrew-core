@@ -9,7 +9,7 @@ import { BusinessError } from '@ohos.base';
 import image from '@ohos.multimedia.image';
 import emitter from '@ohos.events.emitter';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
-import { DaemonController } from '../daemon/DaemonController';
+import { DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemd';
@@ -22,6 +22,9 @@ export default class EntryAbility extends UIAbility {
   private trayRegistered: boolean = false;
   private keepAliveStarted: boolean = false;
   private cleanedUp: boolean = false;
+  private trayTimer: number = -1;
+  private trayMenuSignature: string = '';
+  private trayBusy: boolean = false;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     const autoStartup = launchParam !== undefined &&
@@ -102,6 +105,10 @@ export default class EntryAbility extends UIAbility {
       return;
     }
     this.cleanedUp = true;
+    if (this.trayTimer >= 0) {
+      clearInterval(this.trayTimer);
+      this.trayTimer = -1;
+    }
     this.daemon.stopDaemon();
     this.stopKeepAlive();
     try {
@@ -117,6 +124,153 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private shortServiceName(name: string): string {
+    if (name.endsWith('.service')) {
+      return name.substring(0, name.length - 8);
+    }
+    return name;
+  }
+
+  private serviceMark(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return '●';
+    }
+    if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
+      return '◐';
+    }
+    if (unit.active_state === 'failed') {
+      return '!';
+    }
+    return '○';
+  }
+
+  private serviceStatusText(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return '运行中';
+    }
+    if (unit.active_state === 'activating') {
+      return '重启中';
+    }
+    if (unit.active_state === 'deactivating') {
+      return '停止中';
+    }
+    if (unit.active_state === 'failed') {
+      return '失败';
+    }
+    return '已停止';
+  }
+
+  private trayAction(): statusBarManager.StatusBarMenuAction {
+    return { abilityName: '', notifyOnly: true };
+  }
+
+  private buildTrayMenus(units: ServiceUnit[]): statusBarManager.StatusBarGroupMenu[] {
+    const groups: statusBarManager.StatusBarGroupMenu[] = [];
+    const primary: statusBarManager.StatusBarMenuItem[] = [
+      { title: '显示服务坞主窗口', menuCode: 'show', menuAction: this.trayAction() },
+      { title: '刷新服务状态', menuCode: 'refresh', menuAction: this.trayAction() }
+    ];
+    groups.push(primary);
+
+    let activeCount = 0;
+    let enabledCount = 0;
+    for (const unit of units) {
+      if (unit.active_state === 'active') {
+        activeCount++;
+      }
+      if (unit.enabled === 'enabled') {
+        enabledCount++;
+      }
+    }
+
+    let shown = 0;
+    for (const unit of units) {
+      if (shown >= 6) {
+        break;
+      }
+      const shortName = this.shortServiceName(unit.name);
+      const toggleTitle = unit.enabled === 'enabled' ? '禁用开机自启' : '启用开机自启';
+      const subMenu: statusBarManager.StatusBarSubMenuItem[] = [
+        { subTitle: '启动服务', menuCode: 'start:' + unit.name, menuAction: this.trayAction() },
+        { subTitle: '停止服务', menuCode: 'stop:' + unit.name, menuAction: this.trayAction() },
+        { subTitle: '重启服务', menuCode: 'restart:' + unit.name, menuAction: this.trayAction() },
+        { subTitle: toggleTitle, menuCode: 'toggle:' + unit.name, menuAction: this.trayAction() }
+      ];
+      const item: statusBarManager.StatusBarMenuItem = {
+        title: this.serviceMark(unit) + ' ' + shortName + ' · ' + this.serviceStatusText(unit),
+        menuCode: 'svc:' + unit.name,
+        subMenu: subMenu,
+        menuAction: this.trayAction()
+      };
+      groups.push([item]);
+      shown++;
+    }
+
+    const batch: statusBarManager.StatusBarMenuItem[] = [
+      {
+        title: '启动已启用服务 (' + activeCount + '/' + enabledCount + ')',
+        menuCode: 'start-enabled',
+        menuAction: this.trayAction()
+      },
+      { title: '重新加载服务配置', menuCode: 'reload', menuAction: this.trayAction() }
+    ];
+    groups.push(batch);
+    groups.push([{ title: '退出服务坞', menuCode: 'quit', menuAction: this.trayAction() }]);
+    return groups;
+  }
+
+  private refreshTrayMenu(force: boolean): void {
+    if (!this.trayRegistered || this.trayBusy || this.cleanedUp) {
+      return;
+    }
+    this.trayBusy = true;
+    try {
+      const units = this.daemon.listUnits();
+      const signatureParts: string[] = [];
+      for (const unit of units) {
+        signatureParts.push(unit.name + ':' + unit.active_state + ':' + unit.enabled + ':' + unit.pid);
+      }
+      const signature = signatureParts.join('|');
+      if (!force && signature === this.trayMenuSignature) {
+        return;
+      }
+      this.trayMenuSignature = signature;
+      statusBarManager.updateStatusBarMenu(this.context, this.buildTrayMenus(units));
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'refreshTrayMenu failed: %{public}s', JSON.stringify(error));
+    } finally {
+      this.trayBusy = false;
+    }
+  }
+
+  private handleTrayCommand(code: string): void {
+    if (code === 'show') {
+      this.showWindow();
+    } else if (code === 'quit') {
+      this.quitFromTray();
+    } else if (code === 'refresh') {
+      this.refreshTrayMenu(true);
+    } else if (code === 'start-enabled') {
+      this.daemon.startEnabled();
+      this.refreshTrayMenu(true);
+    } else if (code === 'reload') {
+      this.daemon.reloadUnits();
+      this.refreshTrayMenu(true);
+    } else if (code.startsWith('start:')) {
+      this.daemon.startUnit(code.substring(6));
+      this.refreshTrayMenu(true);
+    } else if (code.startsWith('stop:')) {
+      this.daemon.stopUnit(code.substring(5));
+      this.refreshTrayMenu(true);
+    } else if (code.startsWith('restart:')) {
+      this.daemon.restartUnit(code.substring(8));
+      this.refreshTrayMenu(true);
+    } else if (code.startsWith('toggle:')) {
+      this.daemon.toggleUnit(code.substring(7));
+      this.refreshTrayMenu(true);
+    }
+  }
+
   // The status bar icon is also what makes context.hideAbility() available.
   private setupTray(): void {
     try {
@@ -124,19 +278,8 @@ export default class EntryAbility extends UIAbility {
       const iconBlack = this.makeTrayIcon($r('app.media.tray_black').id);
       const item: statusBarManager.StatusBarItem = {
         icons: { white: iconWhite, black: iconBlack },
-        quickOperation: { title: '服务坞', height: 80, abilityName: '' },
-        statusBarGroupMenu: [[
-          {
-            title: '显示窗口',
-            menuCode: 'show',
-            menuAction: { abilityName: '', notifyOnly: true }
-          },
-          {
-            title: '退出',
-            menuCode: 'quit',
-            menuAction: { abilityName: '', notifyOnly: true }
-          }
-        ]],
+        quickOperation: { title: '服务坞', height: 84, abilityName: '' },
+        statusBarGroupMenu: this.buildTrayMenus([]),
         hoverTips: '服务坞 · ohos-systemd'
       };
       try {
@@ -152,15 +295,17 @@ export default class EntryAbility extends UIAbility {
       });
       statusBarManager.on('rightMenuClick', (event: emitter.EventData) => {
         const code = event.data !== undefined ? event.data['menuCode'] as string : '';
-        if (code === 'show') {
-          this.showWindow();
-        } else if (code === 'quit') {
-          this.quitFromTray();
-        }
+        this.handleTrayCommand(code);
       });
       statusBarManager.addToStatusBar(this.context, item);
       this.trayRegistered = true;
       hilog.info(DOMAIN, TAG, 'status bar tray registered');
+      this.refreshTrayMenu(true);
+      if (this.trayTimer < 0) {
+        this.trayTimer = setInterval(() => {
+          this.refreshTrayMenu(false);
+        }, 4000);
+      }
     } catch (error) {
       hilog.error(DOMAIN, TAG, 'setupTray failed: %{public}s', JSON.stringify(error));
     }
