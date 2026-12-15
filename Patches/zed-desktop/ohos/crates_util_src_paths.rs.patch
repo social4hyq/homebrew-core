@@ -1,0 +1,62 @@
+diff --git a/crates/util/src/paths.rs b/crates/util/src/paths.rs
+index 5382f05..7c0c16a 100644
+--- a/crates/util/src/paths.rs
++++ b/crates/util/src/paths.rs
+@@ -35,12 +35,36 @@ pub fn home_dir() -> &'static PathBuf {
+             } else {
+                 PathBuf::from("/home/zed")
+             }
++        } else if cfg!(target_env = "ohos") {
++            std::env::var_os("HOME")
++                .map(PathBuf::from)
++                .filter(|path| is_ohos_application_home(path))
++                .unwrap_or_else(|| PathBuf::from("/data/storage/el2/base/files"))
+         } else {
+             dirs::home_dir().expect("failed to determine home directory")
+         }
+     })
+ }
+ 
++fn is_ohos_application_home(path: &Path) -> bool {
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::MetadataExt;
++
++        // Shared document storage remaps ownership and modes, so it cannot protect SSH files.
++        path.is_absolute()
++            && path != Path::new("/")
++            && path.metadata().is_ok_and(|metadata| {
++                metadata.is_dir() && metadata.uid() == unsafe { libc::getuid() }
++            })
++    }
++    #[cfg(not(unix))]
++    {
++        let _ = path;
++        false
++    }
++}
++
+ pub trait PathExt {
+     /// Compacts a given file path by replacing the user's home directory
+     /// prefix with a tilde (`~`).
+@@ -1607,6 +1631,20 @@ mod tests {
+     use super::*;
+     use util_macros::perf;
+ 
++    #[cfg(unix)]
++    #[test]
++    fn test_ohos_application_home() -> anyhow::Result<()> {
++        let directory = tempfile::tempdir()?;
++        assert!(is_ohos_application_home(directory.path()));
++        assert!(!is_ohos_application_home(Path::new("/")));
++        assert!(!is_ohos_application_home(Path::new("relative")));
++        assert!(!is_ohos_application_home(&directory.path().join("missing")));
++        let file = directory.path().join("file");
++        std::fs::write(&file, "")?;
++        assert!(!is_ohos_application_home(&file));
++        Ok(())
++    }
++
+     #[test]
+     fn test_lenient_path_matcher() {
+         for path_style in [PathStyle::Unix, PathStyle::Windows] {

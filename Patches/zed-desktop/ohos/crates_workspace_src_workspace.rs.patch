@@ -1,0 +1,344 @@
+diff --git a/crates/workspace/src/workspace.rs b/crates/workspace/src/workspace.rs
+index 8342c4c..4bc33c6 100644
+--- a/crates/workspace/src/workspace.rs
++++ b/crates/workspace/src/workspace.rs
+@@ -3910,18 +3910,22 @@ impl Workspace {
+             // if the workspace will be reachable again, either via session
+             // restore or by reopening its folder paths. Otherwise prompt, so
+             // we don't orphan the buffers.
+-            let allow_hot_exit_serialization = close_intent == CloseIntent::Quit
+-                || save_last_workspace
+-                || this
+-                    .read_with(cx, |workspace, cx| {
+-                        workspace
+-                            .project
+-                            .read(cx)
+-                            .visible_worktrees(cx)
+-                            .next()
+-                            .is_some()
+-                    })
+-                    .unwrap_or(false);
++            // OHOS task-center dismissal also arrives as CloseWindow. Require a save
++            // decision there even when the session database can preserve the buffers.
++            let allow_hot_exit_serialization = !(cfg!(target_env = "ohos")
++                && close_intent == CloseIntent::CloseWindow)
++                && (close_intent == CloseIntent::Quit
++                    || save_last_workspace
++                    || this
++                        .read_with(cx, |workspace, cx| {
++                            workspace
++                                .project
++                                .read(cx)
++                                .visible_worktrees(cx)
++                                .next()
++                                .is_some()
++                        })
++                        .unwrap_or(false));
+             let save_result = this
+                 .update_in(cx, |this, window, cx| {
+                     this.save_all_internal(
+@@ -10795,13 +10799,18 @@ pub async fn restore_multiworkspace(
+         state,
+     } = multi_workspace;
+ 
++    // Opening the workspace can persist intermediate native geometry while its
++    // items are still loading. Capture the previous session before that starts.
++    let native_window_state =
++        cx.update(|cx| capture_native_window_state(active_workspace.workspace_id, cx));
++
+     let workspace_result = cx
+         .update(|cx| open_saved_workspace(&active_workspace, app_state.clone(), false, cx))
+         .await;
+ 
+     let window_handle = match workspace_result {
+         Ok(handle) => {
+-            restore_native_window_state(handle, active_workspace.workspace_id, cx);
++            restore_native_window_state(handle, native_window_state, cx);
+             handle
+                 .update(cx, |_, window, _cx| {
+                     window.activate_window();
+@@ -10965,20 +10974,25 @@ pub async fn apply_restored_multiworkspace_state(
+     }
+ }
+ 
++pub fn capture_native_window_state(
++    workspace_id: WorkspaceId,
++    cx: &App,
++) -> Option<(Option<Uuid>, Option<Vec<u8>>)> {
++    WorkspaceDb::global(cx)
++        .native_window_state(workspace_id)
++        .log_err()
++        .flatten()
++}
++
+ pub fn restore_native_window_state(
+     window_handle: WindowHandle<MultiWorkspace>,
+-    workspace_id: WorkspaceId,
++    native_window_state: Option<(Option<Uuid>, Option<Vec<u8>>)>,
+     cx: &mut AsyncApp,
+ ) {
+     if window_bounds_env_override().is_some() {
+         return;
+     }
+-    let Some((Some(display), Some(native_window_state))) = cx
+-        .update(|cx| WorkspaceDb::global(cx))
+-        .native_window_state(workspace_id)
+-        .log_err()
+-        .flatten()
+-    else {
++    let Some((Some(display), Some(native_window_state))) = native_window_state else {
+         return;
+     };
+     let display_connected = cx.update(|cx| {
+@@ -12392,33 +12406,42 @@ pub fn join_in_room_project(
+ }
+ 
+ pub fn reload(cx: &mut App) {
+-    let should_confirm = WorkspaceSettings::get_global(cx).confirm_quit;
+-    let mut workspace_windows = cx
+-        .windows()
+-        .into_iter()
+-        .filter_map(|window| window.downcast::<MultiWorkspace>())
+-        .collect::<Vec<_>>();
++    cx.spawn(async move |cx| {
++        // Global action handlers run while the dispatching window is borrowed.
++        // Wait until dispatch completes before borrowing it to show a prompt.
++        let (workspace_windows, prompt) = cx.update(|cx| {
++            let should_confirm = WorkspaceSettings::get_global(cx).confirm_quit;
++            let mut workspace_windows = cx
++                .windows()
++                .into_iter()
++                .filter_map(|window| window.downcast::<MultiWorkspace>())
++                .collect::<Vec<_>>();
+ 
+-    // If multiple windows have unsaved changes, and need a save prompt,
+-    // prompt in the active window before switching to a different window.
+-    workspace_windows.sort_by_key(|window| window.is_active(cx) == Some(false));
++            // If multiple windows have unsaved changes, and need a save prompt,
++            // prompt in the active window before switching to a different window.
++            workspace_windows.sort_by_key(|window| window.is_active(cx) == Some(false));
+ 
+-    let mut prompt = None;
+-    if let (true, Some(window)) = (should_confirm, workspace_windows.first()) {
+-        prompt = window
+-            .update(cx, |_, window, cx| {
+-                window.prompt(
+-                    PromptLevel::Info,
+-                    "Are you sure you want to restart?",
+-                    None,
+-                    &["Restart", "Cancel"],
+-                    cx,
++            let prompt = if let (true, Some(window)) = (should_confirm, workspace_windows.first()) {
++                Some(
++                    window
++                        .update(cx, |_, window, cx| {
++                            window.prompt(
++                                PromptLevel::Info,
++                                "Are you sure you want to restart?",
++                                None,
++                                &["Restart", "Cancel"],
++                                cx,
++                            )
++                        })
++                        .context("showing restart confirmation")?,
+                 )
+-            })
+-            .ok();
+-    }
++            } else {
++                None
++            };
++
++            anyhow::Ok((workspace_windows, prompt))
++        })?;
+ 
+-    cx.spawn(async move |cx| {
+         if let Some(prompt) = prompt {
+             let answer = prompt.await?;
+             if answer != 0 {
+@@ -12616,7 +12639,13 @@ pub(crate) fn client_side_decorations_with_rounded_corners(
+     window: &mut Window,
+     cx: &mut App,
+ ) -> Stateful<Div> {
+-    let decorations = window.window_decorations();
++    // OHOS keeps the native frame and resize regions when its title bar is hidden.
++    // Drawing the Linux client frame here adds an inset shadow inside that frame.
++    let decorations = if cfg!(target_env = "ohos") {
++        Decorations::Server
++    } else {
++        window.window_decorations()
++    };
+     let is_resizable = window.is_resizable();
+     let tiling = match decorations {
+         Decorations::Server => Tiling::default(),
+@@ -13165,6 +13194,60 @@ mod tests {
+     use util::path;
+     use util::rel_path::rel_path;
+ 
++    #[gpui::test]
++    async fn test_reload_action_waits_for_confirmation(cx: &mut TestAppContext) {
++        init_test(cx);
++        let fs = FakeFs::new(cx.executor());
++        let project = Project::test(fs, None, cx).await;
++        let workspace_window =
++            cx.add_window(|window, cx| MultiWorkspace::test_new(project, window, cx));
++        cx.update(|cx| {
++            SettingsStore::update_global(cx, |settings, cx| {
++                settings.update_user_settings(cx, |settings| {
++                    settings.workspace.confirm_quit = Some(true);
++                });
++            });
++            cx.on_action(|_: &Reload, cx| reload(cx));
++        });
++        cx.run_until_parked();
++
++        let mut restart = cx.expect_restart();
++        workspace_window
++            .update(cx, |_, window, cx| {
++                window.dispatch_action(Reload.boxed_clone(), cx);
++            })
++            .expect("workspace window should be open");
++        cx.run_until_parked();
++        assert!(cx.has_pending_prompt());
++        assert!(
++            restart
++                .try_recv()
++                .expect("restart channel is open")
++                .is_none()
++        );
++
++        cx.simulate_prompt_answer("Cancel");
++        cx.run_until_parked();
++        assert!(!cx.has_pending_prompt());
++        assert!(
++            restart
++                .try_recv()
++                .expect("restart channel is open")
++                .is_none()
++        );
++
++        workspace_window
++            .update(cx, |_, window, cx| {
++                window.dispatch_action(Reload.boxed_clone(), cx);
++            })
++            .expect("cancelled reload should leave the workspace window open");
++        cx.run_until_parked();
++        assert!(cx.has_pending_prompt());
++        cx.simulate_prompt_answer("Restart");
++        cx.run_until_parked();
++        restart.await.expect("confirmed reload should restart");
++    }
++
+     #[test]
+     fn test_resize_edge_corners_and_tiling() {
+         let shadow_size = theme::CLIENT_SIDE_DECORATION_SHADOW;
+@@ -14164,7 +14247,7 @@ mod tests {
+     }
+ 
+     #[gpui::test]
+-    async fn test_close_window_with_worktrees_hot_exits(cx: &mut TestAppContext) {
++    async fn test_close_window_with_serializable_items(cx: &mut TestAppContext) {
+         init_test(cx);
+ 
+         // Register TestItem as a serializable item
+@@ -14179,7 +14262,6 @@ mod tests {
+         let (workspace, cx) =
+             cx.add_window_view(|window, cx| Workspace::test_new(project.clone(), window, cx));
+ 
+-        // When there are dirty untitled items, but they can serialize, then there is no prompt.
+         let item1 = cx.new(|cx| {
+             TestItem::new(cx)
+                 .with_dirty(true)
+@@ -14198,7 +14280,13 @@ mod tests {
+         let task = workspace.update_in(cx, |w, window, cx| {
+             w.prepare_to_close(CloseIntent::CloseWindow, window, cx)
+         });
+-        assert!(task.await.unwrap());
++        if cfg!(target_env = "ohos") {
++            cx.executor().run_until_parked();
++            assert!(cx.has_pending_prompt());
++            cx.simulate_prompt_answer("Discard all");
++            cx.executor().run_until_parked();
++        }
++        assert!(task.await.expect("prepare window close"));
+     }
+ 
+     // See https://github.com/zed-industries/zed/issues/55726.
+@@ -14245,26 +14333,17 @@ mod tests {
+         assert!(task.await.unwrap());
+     }
+ 
+-    #[cfg(target_os = "macos")]
+     #[gpui::test]
+     async fn test_cancelled_close_window_resets_removing(cx: &mut TestAppContext) {
+         init_test(cx);
+ 
+-        cx.update(|cx| {
+-            register_serializable_item::<TestItem>(cx);
+-        });
+-
+         let fs = FakeFs::new(cx.executor());
+         let project = Project::test(fs, None, cx).await;
+         let (multi_workspace, cx) =
+             cx.add_window_view(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+         let workspace = multi_workspace.read_with(cx, |mw, _| mw.workspace().clone());
+ 
+-        let item = cx.new(|cx| {
+-            TestItem::new(cx)
+-                .with_dirty(true)
+-                .with_serialize(|| Some(Task::ready(Ok(()))))
+-        });
++        let item = cx.new(|cx| TestItem::new(cx).with_dirty(true));
+         workspace.update_in(cx, |w, window, cx| {
+             w.add_item_to_active_pane(Box::new(item.clone()), None, true, window, cx);
+         });
+@@ -14275,12 +14354,35 @@ mod tests {
+         cx.executor().run_until_parked();
+ 
+         assert!(cx.has_pending_prompt());
++        multi_workspace.update_in(cx, |mw, window, cx| {
++            mw.close_window(&CloseWindow, window, cx);
++        });
++        cx.executor().run_until_parked();
+         cx.simulate_prompt_answer("Cancel");
+         cx.executor().run_until_parked();
+ 
++        assert!(
++            !cx.has_pending_prompt(),
++            "one cancellation must finish the close request"
++        );
+         assert!(!workspace.read_with(cx, |workspace, _| workspace.removing));
+         let remaining_windows = cx.update(|_window, cx| cx.windows().len());
+         assert_eq!(remaining_windows, 1);
++        cx.update(|window, cx| {
++            assert!(item.read(cx).focus_handle(cx).is_focused(window));
++            assert!(item.read(cx).is_dirty(cx));
++        });
++
++        multi_workspace.update_in(cx, |mw, window, cx| {
++            mw.close_window(&CloseWindow, window, cx);
++        });
++        cx.executor().run_until_parked();
++        assert!(
++            cx.has_pending_prompt(),
++            "a cancelled close must be retryable"
++        );
++        cx.simulate_prompt_answer("Cancel");
++        cx.executor().run_until_parked();
+     }
+ 
+     #[gpui::test]
+@@ -14315,6 +14417,13 @@ mod tests {
+         assert!(!workspace.read_with(cx, |workspace, _| workspace.removing));
+         let remaining_windows = cx.update(|_window, cx| cx.windows().len());
+         assert_eq!(remaining_windows, 1);
++        multi_workspace.update_in(cx, |workspace, window, cx| {
++            workspace.close_window(&CloseWindow, window, cx);
++        });
++        cx.executor().run_until_parked();
++        assert!(cx.has_pending_prompt(), "a failed close must be retryable");
++        cx.simulate_prompt_answer("Cancel");
++        cx.executor().run_until_parked();
+     }
+ 
+     #[gpui::test]

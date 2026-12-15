@@ -1,0 +1,278 @@
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 0ff98bb..36ca06e 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -8,8 +8,8 @@ use crate::subscription::SingleSubscriberSet;
+ use crate::taffy::TaffyLayoutEngine;
+ use crate::{
+     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
+-    AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
+-    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
++    AsyncWindowContext, AtlasTile, AvailableSpace, Axis, Background, BorderStyle, Bounds,
++    BoxShadow, Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
+     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
+     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
+     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
+@@ -18,14 +18,14 @@ use crate::{
+     PathHash, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
+     PlatformWindow, Point, PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render,
+     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
+-    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
+-    SharedString, Size, SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style,
+-    SubpixelSprite, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, Task,
+-    TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
+-    TextStyleRefinement, ThermalState, TransformationMatrix, Underline, UnderlineStyle,
+-    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations,
+-    WindowInsets, WindowOptions, WindowParams, WindowTextSystem, WindowVisibility, point,
+-    prelude::*, px, rems, size, transparent_black,
++    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene,
++    ScrollEvent, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId,
++    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
++    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
++    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
++    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
++    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
++    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+ };
+ 
+ use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
+@@ -1275,6 +1275,15 @@ pub struct Window {
+     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
+     focus_lost_path: SmallVec<[FocusId; 8]>,
+     default_prevented: bool,
++    /// Which input-delta axes and destination scroll axes have already been consumed by a
++    /// scrollable element for the current wheel event.
++    ///
++    /// Scroll-wheel callbacks still bubble normally. This only prevents a scrollable
++    /// ancestor from applying the same input axis, or scrolling the same destination axis, a
++    /// second time. Tracking both matters because single-axis containers may map a delta from the
++    /// other input axis.
++    default_scroll_delta_consumption: DefaultScrollDeltaConsumption,
++    scroll_container_stack: SmallVec<[HitboxId; 8]>,
+     mouse_position: Point<Pixels>,
+     mouse_hit_test: HitTest,
+     modifiers: Modifiers,
+@@ -1325,6 +1334,41 @@ pub struct Window {
+     pub(crate) a11y: A11y,
+ }
+ 
++#[derive(Clone, Copy, Debug, Default)]
++struct ConsumedAxes {
++    horizontal: bool,
++    vertical: bool,
++}
++
++impl ConsumedAxes {
++    fn is_consumed(self, axis: Axis) -> bool {
++        match axis {
++            Axis::Horizontal => self.horizontal,
++            Axis::Vertical => self.vertical,
++        }
++    }
++
++    fn consume(&mut self, axis: Axis) {
++        match axis {
++            Axis::Horizontal => self.horizontal = true,
++            Axis::Vertical => self.vertical = true,
++        }
++    }
++}
++
++#[derive(Clone, Debug, Default)]
++struct DefaultScrollDeltaConsumption {
++    input: ConsumedAxes,
++    scroll: ConsumedAxes,
++    chain: Option<SmallVec<[HitboxId; 8]>>,
++}
++
++#[derive(Clone, Debug)]
++pub(crate) struct DefaultScrollContainer {
++    hitbox_id: HitboxId,
++    chain: SmallVec<[HitboxId; 8]>,
++}
++
+ #[derive(Clone, Debug, Default)]
+ struct ModifierState {
+     modifiers: Modifiers,
+@@ -2474,6 +2518,8 @@ impl Window {
+             focus_lost_listeners: SingleSubscriberSet::new(),
+             focus_lost_path: SmallVec::new(),
+             default_prevented: true,
++            default_scroll_delta_consumption: DefaultScrollDeltaConsumption::default(),
++            scroll_container_stack: SmallVec::new(),
+             mouse_position,
+             mouse_hit_test: HitTest::default(),
+             modifiers,
+@@ -3403,6 +3449,12 @@ impl Window {
+         self.platform_window.show_window_menu(position)
+     }
+ 
++    /// Opens a native application menu at content-local logical coordinates.
++    /// A missing name opens all application menus. Returns false if unsupported.
++    pub fn show_app_menu(&self, position: Point<Pixels>, menu_name: Option<&str>) -> bool {
++        self.platform_window.show_app_menu(position, menu_name)
++    }
++
+     /// Handle window movement for Linux and macOS.
+     /// Tells the compositor to take control of window movement (Wayland and X11)
+     ///
+@@ -6228,6 +6280,13 @@ impl Window {
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
++            // Native file drags may arrive without mouse events in this window.
++            // Drop targets must still receive mouse hover styling and hit testing.
++            PlatformInput::FileDrop(
++                FileDropEvent::Entered { .. }
++                | FileDropEvent::Pending { .. }
++                | FileDropEvent::Submit { .. },
++            ) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
+             _ => self.last_input_modality,
+         };
+@@ -6565,6 +6624,10 @@ impl Window {
+     }
+ 
+     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
++        if event.is::<ScrollEvent>() {
++            self.default_scroll_delta_consumption = DefaultScrollDeltaConsumption::default();
++        }
++
+         self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+ 
+         #[cfg(any(feature = "inspector", debug_assertions))]
+@@ -6623,6 +6686,58 @@ impl Window {
+         self.reset_cursor_style(cx);
+     }
+ 
++    pub(crate) fn default_scroll_input_consumed(&self, axis: Axis) -> bool {
++        self.default_scroll_delta_consumption
++            .input
++            .is_consumed(axis)
++    }
++
++    pub(crate) fn default_scroll_axis_consumed(&self, axis: Axis) -> bool {
++        self.default_scroll_delta_consumption
++            .scroll
++            .is_consumed(axis)
++    }
++
++    pub(crate) fn consume_default_scroll_delta(&mut self, input_axis: Axis, scroll_axis: Axis) {
++        self.default_scroll_delta_consumption
++            .input
++            .consume(input_axis);
++        self.default_scroll_delta_consumption
++            .scroll
++            .consume(scroll_axis);
++    }
++
++    pub(crate) fn default_scroll_container(&self, hitbox_id: HitboxId) -> DefaultScrollContainer {
++        let mut chain = SmallVec::with_capacity(self.scroll_container_stack.len() + 1);
++        chain.push(hitbox_id);
++        chain.extend(self.scroll_container_stack.iter().rev().copied());
++        DefaultScrollContainer { hitbox_id, chain }
++    }
++
++    pub(crate) fn with_scroll_container<R>(
++        &mut self,
++        hitbox_id: HitboxId,
++        f: impl FnOnce(&mut Self) -> R,
++    ) -> R {
++        self.scroll_container_stack.push(hitbox_id);
++        let result = f(self);
++        let popped = self.scroll_container_stack.pop();
++        debug_assert_eq!(popped, Some(hitbox_id));
++        result
++    }
++
++    pub(crate) fn default_scroll_container_should_handle(
++        &mut self,
++        container: &DefaultScrollContainer,
++    ) -> bool {
++        if let Some(chain) = &self.default_scroll_delta_consumption.chain {
++            chain.contains(&container.hitbox_id)
++        } else {
++            self.default_scroll_delta_consumption.chain = Some(container.chain.clone());
++            true
++        }
++    }
++
+     // If modifiers are not excessive (e.g. AltGr), and the input handler is accepting text input,
+     // we prefer the text input over bindings.
+     fn input_preference(&mut self, event: &dyn Any, cx: &mut App) -> InputPreference {
+@@ -6968,7 +7083,8 @@ impl Window {
+         self.pending_input.is_none()
+     }
+ 
+-    pub(crate) fn clear_pending_keystrokes(&mut self, cx: &mut App) {
++    /// Discard shortcut prefixes when native UI takes input without changing GPUI focus.
++    pub fn clear_pending_keystrokes(&mut self, cx: &mut App) {
+         if self.pending_input.take().is_some() {
+             self.defer_pending_input_changed(cx);
+         }
+@@ -8540,6 +8656,65 @@ mod tests {
+         size,
+     };
+ 
++    #[gpui::test]
++    fn test_external_file_drop_after_keyboard_input(cx: &mut TestAppContext) {
++        struct DropTarget(Rc<Cell<bool>>);
++
++        impl Render for DropTarget {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                div().relative().size_full().group("drop-target").child(
++                    div()
++                        .absolute()
++                        .size_full()
++                        .invisible()
++                        .group_drag_over::<ExternalPaths>("drop-target", |style| style.visible())
++                        .on_drop({
++                            let dropped = self.0.clone();
++                            move |_: &ExternalPaths, _, _| dropped.set(true)
++                        }),
++                )
++            }
++        }
++
++        let dropped = Rc::new(Cell::new(false));
++        let window = cx.add_window({
++            let dropped = dropped.clone();
++            move |_, _| DropTarget(dropped)
++        });
++        let result = cx.update_window(window.into(), |_, window, cx| {
++            window.draw(cx).clear(cx);
++            window.dispatch_event(
++                PlatformInput::KeyDown(crate::KeyDownEvent {
++                    keystroke: Keystroke {
++                        key: "escape".into(),
++                        key_char: None,
++                        modifiers: Default::default(),
++                    },
++                    is_held: false,
++                    prefer_character_input: false,
++                }),
++                cx,
++            );
++            window.draw(cx).clear(cx);
++            let position = point(px(30.), px(30.));
++            window.dispatch_event(
++                FileDropEvent::Entered {
++                    position,
++                    paths: ExternalPaths([PathBuf::from("/tmp/dropped.txt")].into_iter().collect()),
++                }
++                .to_platform_input(),
++                cx,
++            );
++            window.draw(cx).clear(cx);
++            window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
++        });
++        assert!(result.is_ok(), "failed to dispatch file drop: {result:?}");
++        assert!(
++            dropped.get(),
++            "external files must reach the visible drop target"
++        );
++    }
++
+     #[gpui::test]
+     async fn test_focus_handle_release(cx: &mut TestAppContext) {
+         let (handle, survivor) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));

@@ -1,0 +1,19 @@
+diff --git a/crates/languages/src/vtsls.rs b/crates/languages/src/vtsls.rs
+index d0a7d67..e97c34b 100644
+--- a/crates/languages/src/vtsls.rs
++++ b/crates/languages/src/vtsls.rs
+@@ -299,6 +299,14 @@ impl LspAdapter for VtslsLspAdapter {
+             }
+         });
+ 
++        // TypeScript's automatic typings installer rejects the `openharmony` platform
++        // while choosing its global cache directory, terminating the semantic server.
++        #[cfg(target_env = "ohos")]
++        merge_json_value_into(
++            json!({ "typescript": { "disableAutomaticTypeAcquisition": true } }),
++            &mut default_workspace_configuration,
++        );
++
+         let override_options = cx.update(|cx| {
+             language_server_settings(delegate.as_ref(), &SERVER_NAME, cx)
+                 .and_then(|s| s.settings.clone())

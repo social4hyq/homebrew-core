@@ -1,0 +1,11 @@
+diff --git a/zed-ohos/ohos/entry/src/main/ets/types/libzed/oh-package.json5 b/zed-ohos/ohos/entry/src/main/ets/types/libzed/oh-package.json5
+new file mode 100644
+index 0000000..52a35a1
+--- /dev/null
++++ b/zed-ohos/ohos/entry/src/main/ets/types/libzed/oh-package.json5
+@@ -0,0 +1,5 @@
++{
++  "name": "libzed.so",
++  "version": "0.1.0",
++  "types": "./Index.d.ts"
++}

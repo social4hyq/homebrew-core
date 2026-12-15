@@ -1,0 +1,10 @@
+diff --git a/zed-ohos/ohos/entry/src/main/resources/base/profile/workspace_start_window.json b/zed-ohos/ohos/entry/src/main/resources/base/profile/workspace_start_window.json
+new file mode 100644
+index 0000000..fbcc1ec
+--- /dev/null
++++ b/zed-ohos/ohos/entry/src/main/resources/base/profile/workspace_start_window.json
+@@ -0,0 +1,4 @@
++{
++  "startWindowType": "OPTIONAL_SHOW",
++  "startWindowBackgroundColor": "$color:start_window_background"
++}

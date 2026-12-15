@@ -1,0 +1,18 @@
+diff --git a/zed-ohos/ohos/entry/src/main/resources/base/element/string.json b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
+new file mode 100644
+index 0000000..f4798d4
+--- /dev/null
++++ b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
+@@ -0,0 +1,12 @@
++{
++  "string": [
++    {
++      "name": "microphone_permission_reason",
++      "value": "Test the microphone in audio settings"
++    },
++    {
++      "name": "pasteboard_permission_reason",
++      "value": "Paste text and files into the editor"
++    }
++  ]
++}

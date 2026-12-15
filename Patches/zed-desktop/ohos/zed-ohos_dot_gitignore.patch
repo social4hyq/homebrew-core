@@ -1,0 +1,14 @@
+diff --git a/zed-ohos/.gitignore b/zed-ohos/.gitignore
+new file mode 100644
+index 0000000..8c8273e
+--- /dev/null
++++ b/zed-ohos/.gitignore
+@@ -0,0 +1,8 @@
++/.hvigor/
++/target/
++/dist/
++/ohos/.hvigor/
++/ohos/.build/
++/ohos/**/build/
++/ohos/**/oh_modules/
++/ohos/signing/

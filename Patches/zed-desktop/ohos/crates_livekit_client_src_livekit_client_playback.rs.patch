@@ -1,0 +1,185 @@
+diff --git a/crates/livekit_client/src/livekit_client/playback.rs b/crates/livekit_client/src/livekit_client/playback.rs
+index 9fe89fe..adcde5b 100644
+--- a/crates/livekit_client/src/livekit_client/playback.rs
++++ b/crates/livekit_client/src/livekit_client/playback.rs
+@@ -1,7 +1,11 @@
+ use anyhow::{Context as _, Result};
+ 
+ use audio::{AudioSettings, CHANNEL_COUNT, SAMPLE_RATE};
++#[cfg(target_env = "ohos")]
++use audio::DeviceId;
++#[cfg(not(target_env = "ohos"))]
+ use cpal::DeviceId;
++#[cfg(not(target_env = "ohos"))]
+ use cpal::traits::{DeviceTrait, StreamTrait as _};
+ use futures::channel::mpsc::Sender;
+ use futures::{Stream, StreamExt as _};
+@@ -224,6 +228,72 @@ impl AudioStack {
+         ))
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    async fn play_output(
++        executor: BackgroundExecutor,
++        apm: Arc<Mutex<apm::AudioProcessingModule>>,
++        mixer: Arc<Mutex<audio_mixer::AudioMixer>>,
++        sample_rate: u32,
++        num_channels: u32,
++        output_audio_device: Option<DeviceId>,
++    ) -> Result<()> {
++        let _app_nap_guard = executor.prevent_app_nap("Audio playback in progress");
++        let output = audio::open_test_output(output_audio_device)?;
++        struct OhosMixerSource {
++            mixer: Arc<Mutex<audio_mixer::AudioMixer>>,
++            apm: Arc<Mutex<apm::AudioProcessingModule>>,
++            sample_rate: u32,
++            num_channels: u32,
++            buf: VecDeque<f32>,
++        }
++        impl Iterator for OhosMixerSource {
++            type Item = f32;
++            fn next(&mut self) -> Option<Self::Item> {
++                if let Some(sample) = self.buf.pop_front() {
++                    return Some(sample);
++                }
++                let mut mixed = self.mixer.lock().mix(self.num_channels as usize).to_vec();
++                self.apm
++                    .lock()
++                    .process_reverse_stream(
++                        &mut mixed,
++                        self.sample_rate as i32,
++                        self.num_channels as i32,
++                    )
++                    .ok();
++                self.buf
++                    .extend(mixed.into_iter().map(|s| f32::from(s) / f32::from(i16::MAX)));
++                self.buf.pop_front()
++            }
++        }
++        impl rodio::Source for OhosMixerSource {
++            fn current_span_len(&self) -> Option<usize> {
++                None
++            }
++            fn channels(&self) -> rodio::ChannelCount {
++                rodio::ChannelCount::new(self.num_channels as u16).unwrap_or(CHANNEL_COUNT)
++            }
++            fn sample_rate(&self) -> rodio::SampleRate {
++                rodio::SampleRate::new(self.sample_rate).unwrap_or(SAMPLE_RATE)
++            }
++            fn total_duration(&self) -> Option<Duration> {
++                None
++            }
++        }
++        output.mixer().add(OhosMixerSource {
++            mixer,
++            apm,
++            sample_rate,
++            num_channels,
++            buf: VecDeque::new(),
++        });
++        let mut device_change_listener = DeviceChangeListener::new(false)?;
++        device_change_listener.next().await;
++        drop(output);
++        Ok(())
++    }
++
++    #[cfg(not(target_env = "ohos"))]
+     async fn play_output(
+         executor: BackgroundExecutor,
+         apm: Arc<Mutex<apm::AudioProcessingModule>>,
+@@ -309,6 +379,62 @@ impl AudioStack {
+         }
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    async fn capture_input(
++        executor: BackgroundExecutor,
++        apm: Arc<Mutex<apm::AudioProcessingModule>>,
++        mut frame_tx: Sender<TimestampedFrame>,
++        sample_rate: u32,
++        num_channels: u32,
++        input_audio_device: Option<DeviceId>,
++    ) -> Result<()> {
++        use rodio::Source as _;
++        let mut stream = audio::open_input_stream(input_audio_device)?;
++        let input_channels = u32::from(stream.channels().get());
++        let input_sample_rate = stream.sample_rate().get();
++        let ten_ms_buffer_size = (input_channels * input_sample_rate / 100) as usize;
++        let mut resampler = audio_resampler::AudioResampler::default();
++        executor
++            .spawn_with_priority(Priority::RealtimeAudio, async move {
++                let mut buf = Vec::with_capacity(ten_ms_buffer_size);
++                while let Some(sample) = stream.next() {
++                    let pcm = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
++                    buf.push(pcm);
++                    if buf.len() == ten_ms_buffer_size {
++                        let captured_at = Instant::now();
++                        let mut sampled = resampler
++                            .remix_and_resample(
++                                buf.as_slice(),
++                                input_sample_rate / 100,
++                                input_channels,
++                                input_sample_rate,
++                                num_channels,
++                                sample_rate,
++                            )
++                            .to_owned();
++                        apm.lock()
++                            .process_stream(&mut sampled, sample_rate as i32, num_channels as i32)
++                            .log_err();
++                        buf.clear();
++                        frame_tx
++                            .try_send(TimestampedFrame {
++                                frame: AudioFrame {
++                                    data: Cow::Owned(sampled),
++                                    sample_rate,
++                                    num_channels,
++                                    samples_per_channel: sample_rate / 100,
++                                },
++                                captured_at,
++                            })
++                            .ok();
++                    }
++                }
++            })
++            .await;
++        Ok(())
++    }
++
++    #[cfg(not(target_env = "ohos"))]
+     async fn capture_input(
+         executor: BackgroundExecutor,
+         apm: Arc<Mutex<apm::AudioProcessingModule>>,
+@@ -787,7 +913,31 @@ fn video_frame_buffer_to_webrtc(frame: ScreenCaptureFrame) -> Option<impl AsRef<
+     }
+ }
+ 
+-#[cfg(not(target_os = "macos"))]
++#[cfg(target_env = "ohos")]
++fn video_frame_buffer_to_webrtc(frame: ScreenCaptureFrame) -> Option<impl AsRef<dyn VideoBuffer>> {
++    use libwebrtc::native::yuv_helper::abgr_to_nv12;
++    use livekit::webrtc::prelude::NV12Buffer;
++
++    let image = frame.0;
++    let width = image.width();
++    let height = image.height();
++    let mut buffer = NV12Buffer::new(width, height);
++    let (stride_y, stride_uv) = buffer.strides();
++    let (data_y, data_uv) = buffer.data_mut();
++    abgr_to_nv12(
++        image.as_raw(),
++        width * 4,
++        data_y,
++        stride_y,
++        data_uv,
++        stride_uv,
++        width as i32,
++        height as i32,
++    );
++    Some(buffer)
++}
++
++#[cfg(all(not(target_os = "macos"), not(target_env = "ohos")))]
+ fn video_frame_buffer_to_webrtc(frame: ScreenCaptureFrame) -> Option<impl AsRef<dyn VideoBuffer>> {
+     use libwebrtc::native::yuv_helper::{abgr_to_nv12, argb_to_nv12};
+     use livekit::webrtc::prelude::NV12Buffer;

@@ -1,0 +1,24 @@
+diff --git a/zed-ohos/ohos/entry/oh-package.json5 b/zed-ohos/ohos/entry/oh-package.json5
+new file mode 100644
+index 0000000..89bcf0d
+--- /dev/null
++++ b/zed-ohos/ohos/entry/oh-package.json5
+@@ -0,0 +1,18 @@
++{
++  "name": "entry",
++  "version": "0.1.0",
++  "dependencies": {
++    "@ohos-rs/ability": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-app-control": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-clipboard": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-files": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-menu": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-notification": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-permission": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-system-state": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-url": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-window": "1.0.0-beta.5",
++    "@ohos-rs/ability-plugin-updater": "1.0.0-beta.5",
++    "libzed.so": "file:./src/main/ets/types/libzed"
++  }
++}

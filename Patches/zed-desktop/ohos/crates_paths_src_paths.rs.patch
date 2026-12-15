@@ -1,0 +1,26 @@
+diff --git a/crates/paths/src/paths.rs b/crates/paths/src/paths.rs
+index 0829caa..2c8ac74 100644
+--- a/crates/paths/src/paths.rs
++++ b/crates/paths/src/paths.rs
+@@ -169,6 +169,10 @@ pub fn data_dir() -> &'static PathBuf {
+ pub fn state_dir() -> &'static PathBuf {
+     static STATE_DIR: OnceLock<PathBuf> = OnceLock::new();
+     STATE_DIR.get_or_init(|| {
++        if cfg!(target_env = "ohos") {
++            return data_dir().join("state");
++        }
++
+         if cfg!(target_os = "macos") {
+             return home_dir().join(".local").join("state").join(APP_NAME);
+         }
+@@ -193,6 +197,10 @@ pub fn state_dir() -> &'static PathBuf {
+ pub fn temp_dir() -> &'static PathBuf {
+     static TEMP_DIR: OnceLock<PathBuf> = OnceLock::new();
+     TEMP_DIR.get_or_init(|| {
++        if cfg!(target_env = "ohos") {
++            return data_dir().join("cache");
++        }
++
+         if cfg!(target_os = "macos") {
+             return dirs::cache_dir()
+                 .expect("failed to determine cachesDirectory directory")

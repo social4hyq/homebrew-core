@@ -1,0 +1,10 @@
+diff --git a/zed-ohos/ohos/hvigor/hvigor-config.json5 b/zed-ohos/ohos/hvigor/hvigor-config.json5
+new file mode 100644
+index 0000000..eab9ccb
+--- /dev/null
++++ b/zed-ohos/ohos/hvigor/hvigor-config.json5
+@@ -0,0 +1,4 @@
++{
++  "modelVersion": "6.0.0",
++  "dependencies": {}
++}

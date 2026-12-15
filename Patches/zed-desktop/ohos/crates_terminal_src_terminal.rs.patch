@@ -1,0 +1,45 @@
+diff --git a/crates/terminal/src/terminal.rs b/crates/terminal/src/terminal.rs
+index a2c7c3f..3188cbc 100644
+--- a/crates/terminal/src/terminal.rs
++++ b/crates/terminal/src/terminal.rs
+@@ -1,6 +1,8 @@
+ mod mappings;
+ 
+ mod alacritty;
++#[cfg(any(target_env = "ohos", all(test, unix)))]
++mod ohos_pty;
+ mod pty_info;
+ pub mod terminal_settings;
+ 
+@@ -1279,7 +1281,8 @@ impl TerminalBuilder {
+                 );
+ 
+                 //Setup the pty...
+-                let pty = match open_pty(&pty_options, TerminalBounds::default(), window_id) {
++                let drain_on_exit = pty_options.drain_on_exit;
++                let pty = match open_pty(pty_options, TerminalBounds::default(), window_id) {
+                     Ok(pty) => pty,
+                     Err(error) => {
+                         bail!(TerminalError {
+@@ -1295,8 +1298,7 @@ impl TerminalBuilder {
+                 let pty_info = PtyProcessInfo::new(ProcessIdGetter::from(&pty));
+ 
+                 //And connect them together
+-                let pty_tx =
+-                    spawn_event_loop(term.clone(), events_tx, pty, pty_options.drain_on_exit)?;
++                let pty_tx = spawn_event_loop(term.clone(), events_tx, pty, drain_on_exit)?;
+ 
+                 (
+                     TerminalType::Pty {
+@@ -2810,7 +2812,10 @@ impl Terminal {
+                             .push_back(InternalEvent::SetSelection(Some(selection)));
+                     }
+                 }
+-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++                #[cfg(all(
++                    any(target_os = "linux", target_os = "freebsd"),
++                    not(target_env = "ohos")
++                ))]
+                 MouseButton::Middle => {
+                     if mode == MouseInputMode::ReportToTerminal
+                         && let Some(item) = cx.read_from_primary()

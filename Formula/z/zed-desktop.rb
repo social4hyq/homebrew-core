@@ -1,0 +1,254 @@
+class ZedDesktop < Formula
+  desc "High-performance multiplayer code editor, unsigned OHOS HAP"
+  homepage "https://zed.dev"
+  url "https://github.com/zed-industries/zed/archive/e442ac5b7dd64dba7b898dcce325ec5ef79b0d11.tar.gz"
+  version "1.32.0"
+  sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
+  license "GPL-3.0-or-later"
+
+  livecheck do
+    url "https://github.com/zed-industries/zed.git"
+    regex(/^v?(\d+(?:\.\d+)+)$/i)
+    strategy :git
+  end
+
+  depends_on "cmake" => :build
+  depends_on "node" => [:build, :test]
+  depends_on "ohos-sdk" => :build
+  depends_on "python@3.15" => :build
+  depends_on "rust" => :build
+  depends_on "social4hyq/core/ohos-hap-clt" => :build
+  depends_on "unzip" => [:build, :test]
+  depends_on "ohos-sdk-toolchains"
+
+  patch_root = Pathname(__dir__).parent.parent
+
+  # GPUI's OpenHarmony backend adapted for Zed's GPUI interfaces.
+  resource "gpui-ohos" do
+    url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
+    sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
+  end
+
+  # The OpenHarmony arm64 Node runtime zed-ohos packages into an HNP for the
+  # terminal and language servers; package-node.py disables libuv's io_uring
+  # setup because OHOS seccomp traps syscall 425 with SIGSYS.
+  resource "node-runtime" do
+    url "https://ohos-node.com/dist/v24.22.1/node-v24.22.1-openharmony-arm64.tar.xz"
+    sha256 "ed7bee632e3a80c6a8df02cab690fef9781b8ae54754fe4ee7137ace5aa56658"
+  end
+
+  # Publicly mirrored official CLT; ohos-hap-clt verifies the archive digest.
+  resource "command-line-tools" do
+    url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
+    sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  end
+
+  Dir[(patch_root/"Patches/zed-desktop/ohos/*.patch").to_s].each do |path|
+    patch do
+      file Pathname(path).relative_path_from(patch_root).to_s
+    end
+  end
+
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/zed-desktop/assets/zed_icon.png
+  ].freeze
+
+  # ohpm fetches packages over the network; retry on transient 5xx.
+  def retrying(attempts = 3)
+    tries = 0
+    begin
+      yield
+    rescue BuildError
+      tries += 1
+      raise if tries >= attempts
+
+      sleep 30
+      retry
+    end
+  end
+
+  def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = tap_root/"Resources/zed-desktop"
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    clt = buildpath/"command-line-tools"
+    hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
+    archive = resource("command-line-tools")
+    archive.fetch
+    system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
+
+    resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
+    node_archive = resource("node-runtime")
+    node_archive.fetch
+
+    ndk = formula_opt_prefix("ohos-sdk")/"native"
+    ENV["OHOS_NDK_HOME"] = formula_opt_prefix("ohos-sdk").to_s
+    ENV.prepend_path "PATH", (ndk/"llvm/bin").to_s
+    ENV["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] =
+      (ndk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
+    ENV["CC_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang").to_s
+    ENV["CXX_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang++").to_s
+    ENV["AR_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/llvm-ar").to_s
+    ENV["RANLIB_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/llvm-ranlib").to_s
+    cflags = "--target=aarch64-linux-ohos --sysroot=#{ndk}/sysroot"
+    ENV["CFLAGS_aarch64_unknown_linux_ohos"] = cflags
+    ENV["CXXFLAGS_aarch64_unknown_linux_ohos"] = cflags
+
+    # rustc asks the linker for libgcc_s, which the NDK does not have: give it
+    # an empty one. Keep the target flags from zed/.cargo/config.toml, which
+    # would otherwise be replaced by environment rustflags.
+    stubs = buildpath/"target/ohos-stubs"
+    stubs.mkpath
+    (stubs/"empty.c").write "/* stub */\n"
+    system ndk/"llvm/bin/clang", "--target=aarch64-linux-ohos", "--sysroot=#{ndk}/sysroot",
+           "-shared", "-fPIC", "-o", stubs/"libgcc_s.so", stubs/"empty.c"
+    ENV["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS"] = [
+      "-C", "symbol-mangling-version=v0",
+      "--cfg", "tokio_unstable",
+      "--cfg", "gles",
+      "-C", "target-feature=+fp16",
+      "-L", "native=#{stubs}"
+    ].join(" ")
+
+    retrying do
+      cd "zed-ohos" do
+        system "cargo", "build", "--release", "--lib", "--locked", "--target", "aarch64-unknown-linux-ohos"
+      end
+    end
+
+    hap = buildpath/"zed-ohos/ohos"
+    major, minor, patch = version.to_s.split(".").map(&:to_i)
+    version_code = format("%<major>02d%<minor>04d%<patch>05d",
+                          major: major, minor: minor, patch: patch).to_i / 100
+    inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
+    inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
+                                         "\"versionName\": \"#{version}\""
+
+    media = [
+      hap/"AppScope/resources/base/media",
+      hap/"entry/src/main/resources/base/media",
+    ]
+    media.each do |dir|
+      dir.mkpath
+      cp res/"assets/zed_icon.png", dir/"zed_icon.png"
+    end
+
+    libs = hap/"entry/libs/arm64-v8a"
+    libs.mkpath
+    cp "zed-ohos/target/aarch64-unknown-linux-ohos/release/libzed.so", libs/"libzed.so"
+    system ndk/"llvm/bin/llvm-strip", "--strip-unneeded", libs/"libzed.so"
+    cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs
+
+    clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
+    odie "staged CLT missing clang runtime" if clang_lib.nil?
+    ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
+    ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
+    ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
+    ENV.delete("NODE_OPTIONS")
+    soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
+    Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
+
+    cd hap do
+      retrying { system "node", clt/"ohpm/bin/pm-cli.js", "install", "--all" }
+      system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
+             "--mode", "module", "-p", "product=default", "--no-daemon"
+    end
+
+    hap_built = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
+    odie "hvigor did not produce #{hap_built}" unless hap_built.file?
+    packaged = buildpath/"zed-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           "zed-ohos/script/package-node.py",
+           "--sdk", (clt/"sdk/default/openharmony").to_s,
+           "--archive", node_archive.cached_download.to_s,
+           "--hap", hap_built.to_s,
+           "--output", packaged.to_s
+
+    libexec.install packaged => "zed-desktop-unsigned.hap"
+    hap = libexec/"zed-desktop-unsigned.hap"
+    hap_sha = Digest::SHA256.file(hap).hexdigest
+
+    (pkgshare/"ohos").mkpath
+    module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "zed-desktop: HAP versionName does not match formula"
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
+    descriptor = {
+      "schema_version" => 1,
+      "id"             => "social4hyq/core/zed-desktop",
+      "artifact"       => {
+        "format"       => "hap",
+        "path"         => "../../../libexec/zed-desktop-unsigned.hap",
+        "sha256"       => hap_sha,
+        "api"          => 26,
+        "abis"         => ["arm64-v8a"],
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
+      },
+      "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
+      "variants"       => {
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
+      },
+    }
+    (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+  end
+
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install zed-desktop --ensure-acl
+
+      Zed needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
+      ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Node
+      and native tools; --ensure-acl refreshes the profile against the HAP.
+    EOS
+  end
+
+  test do
+    descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
+    assert_equal 1, descriptor["schema_version"]
+    assert_equal "social4hyq/core/zed-desktop", descriptor["id"]
+    hap = libexec/"zed-desktop-unsigned.hap"
+    assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
+    assert_equal "com.social4hyq.zed", descriptor.dig("artifact", "bundle_id")
+    assert_equal "entry", descriptor.dig("launch", "module")
+    assert_equal "EntryAbility", descriptor.dig("launch", "ability")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
+
+    manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal "entry", manifest.dig("module", "name")
+    permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    %w[
+      ohos.permission.INTERNET
+      ohos.permission.READ_PASTEBOARD
+      ohos.permission.FILE_ACCESS_PERSIST
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+      ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
+    ].each { |name| assert_includes permissions, name }
+    assert_equal "com.social4hyq.zed", manifest.dig("app", "bundleName")
+    assert_equal version.to_s, manifest.dig("app", "versionName")
+    assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+
+    listing = shell_output("unzip -Z1 #{hap}")
+    assert_match "libs/arm64-v8a/libzed.so", listing
+    assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    assert_match %r{hnp/arm64-v8a/zed-node\.hnp}, listing
+    assert_match %r{hnp/arm64-v8a/zed-shell\.hnp}, listing
+    assert_equal 2, manifest.dig("module", "hnpPackages").length
+    assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
+    system "unzip", "-tq", hap
+  end
+end

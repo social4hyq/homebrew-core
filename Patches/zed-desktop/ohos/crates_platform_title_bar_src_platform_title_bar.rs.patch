@@ -1,0 +1,40 @@
+diff --git a/crates/platform_title_bar/src/platform_title_bar.rs b/crates/platform_title_bar/src/platform_title_bar.rs
+index 1620341..6227b6e 100644
+--- a/crates/platform_title_bar/src/platform_title_bar.rs
++++ b/crates/platform_title_bar/src/platform_title_bar.rs
+@@ -256,10 +256,25 @@ impl Render for PlatformTitleBar {
+                         this.should_move = false;
+                     }),
+                 )
+-                .on_mouse_down(
++                .on_mouse_up_out(
+                     gpui::MouseButton::Left,
+                     cx.listener(move |this, _ev, _window, _cx| {
+-                        this.should_move = true;
++                        this.should_move = false;
++                    }),
++                )
++                .on_mouse_down(
++                    gpui::MouseButton::Left,
++                    cx.listener(move |this, _ev, window, _cx| {
++                        this.should_move = !window.default_prevented();
++                        // OHOS needs the press position before a fast pointer move
++                        // can leave the title bar and bypass its move listener.
++                        #[cfg(target_env = "ohos")]
++                        if this.should_move {
++                            window.start_window_move();
++                        }
++                        // Activating or dragging the window must preserve the
++                        // editor's focus instead of focusing the toolbar ancestor.
++                        window.prevent_default();
+                     }),
+                 )
+                 .on_mouse_move(cx.listener(move |this, _ev, window, _| {
+@@ -315,6 +330,7 @@ impl Render for PlatformTitleBar {
+                 }
+             })
+             .map(|el| match decorations {
++                _ if cfg!(target_env = "ohos") => el,
+                 Decorations::Server => el,
+                 Decorations::Client { tiling, .. } => el
+                     .when(

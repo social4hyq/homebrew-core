@@ -1,0 +1,25 @@
+diff --git a/crates/zed/src/lib.rs b/crates/zed/src/lib.rs
+new file mode 100644
+index 0000000..c31fa8c
+--- /dev/null
++++ b/crates/zed/src/lib.rs
+@@ -0,0 +1,19 @@
++#[cfg(target_env = "ohos")]
++include!("main.rs");
++
++#[cfg(target_env = "ohos")]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn pthread_mutexattr_setrobust(
++    _attr: *mut std::ffi::c_void,
++    _robustness: std::ffi::c_int,
++) -> std::ffi::c_int {
++    0
++}
++
++#[cfg(target_env = "ohos")]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn pthread_mutex_consistent(
++    _mutex: *mut std::ffi::c_void,
++) -> std::ffi::c_int {
++    0
++}

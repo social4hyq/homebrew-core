@@ -1,0 +1,22 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 0336da5..e96902c 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,9 @@
+ [workspace]
+ resolver = "2"
++exclude = [
++    "zed-ohos",
++    "vendor/gpui-ohos",
++]
+ members = [
+     "crates/acp_thread",
+     "crates/acp_tools",
+@@ -1080,6 +1084,7 @@ crash-context = { git = "https://github.com/rust-minidump/minidump-writer", rev
+ # https://github.com/dtolnay/cxx/issues/1752
+ scratch = { path = "tooling/corgi/patches/scratch" }
+ 
++
+ [profile.dev]
+ split-debuginfo = "unpacked"
+ incremental = true

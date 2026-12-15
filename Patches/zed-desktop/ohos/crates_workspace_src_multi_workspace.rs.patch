@@ -1,0 +1,83 @@
+diff --git a/crates/workspace/src/multi_workspace.rs b/crates/workspace/src/multi_workspace.rs
+index 8b9afec..0322f86 100644
+--- a/crates/workspace/src/multi_workspace.rs
++++ b/crates/workspace/src/multi_workspace.rs
+@@ -343,6 +343,7 @@ pub struct MultiWorkspace {
+     sidebar_overlay: Option<AnyView>,
+     pending_bindings_popup: Option<AnyView>,
+     pending_removal_tasks: Vec<Task<()>>,
++    closing: bool,
+     _serialize_task: Option<Task<()>>,
+     _subscriptions: Vec<Subscription>,
+     previous_focus_handle: Option<FocusHandle>,
+@@ -405,6 +406,7 @@ impl MultiWorkspace {
+             sidebar_overlay: None,
+             pending_bindings_popup: None,
+             pending_removal_tasks: Vec::new(),
++            closing: false,
+             _serialize_task: None,
+             _subscriptions: vec![release_subscription, settings_subscription],
+             previous_focus_handle: None,
+@@ -594,27 +596,38 @@ impl MultiWorkspace {
+     }
+ 
+     pub fn close_window(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
++        if self.closing {
++            return;
++        }
+         let Some(window_handle) = window.window_handle().downcast::<Self>() else {
+             log::error!("cannot close a window whose root is not a MultiWorkspace");
+             return;
+         };
+-        cx.spawn(async move |_, cx| {
+-            if !crate::prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
+-                .await
+-                .context("preparing the window to close")?
+-            {
+-                return anyhow::Ok(());
+-            }
++        self.closing = true;
++        cx.spawn(async move |this, cx| {
++            let result = async {
++                if !crate::prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
++                    .await
++                    .context("preparing the window to close")?
++                {
++                    return anyhow::Ok(());
++                }
+ 
+-            crate::flush_windows_serialization(&[window_handle], cx).await;
++                crate::flush_windows_serialization(&[window_handle], cx).await;
+ 
+-            window_handle
+-                .update(cx, |_, window, _cx| {
+-                    window.remove_window();
+-                })
+-                .context("removing the closed window")?;
++                window_handle
++                    .update(cx, |_, window, _cx| {
++                        window.remove_window();
++                    })
++                    .context("removing the closed window")?;
+ 
+-            anyhow::Ok(())
++                anyhow::Ok(())
++            }
++            .await;
++            if let Some(this) = this.upgrade() {
++                this.update(cx, |this, _cx| this.closing = false);
++            }
++            result
+         })
+         .detach_and_log_err(cx);
+     }
+@@ -1596,7 +1609,8 @@ impl MultiWorkspace {
+     pub fn flush_serialization(&mut self, cx: &mut Context<Self>) -> Task<()> {
+         self._serialize_task.take();
+         let serialization = self.serialize_now(cx);
+-        cx.spawn(async move |_, _| serialization.await)
++        // Shutdown blocks the foreground executor while waiting for these writes.
++        cx.background_spawn(serialization)
+     }
+ 
+     pub fn flush_pending_serialization(

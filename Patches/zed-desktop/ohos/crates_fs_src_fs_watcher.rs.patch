@@ -1,0 +1,21 @@
+diff --git a/crates/fs/src/fs_watcher.rs b/crates/fs/src/fs_watcher.rs
+index 339c76a..4b3a160 100644
+--- a/crates/fs/src/fs_watcher.rs
++++ b/crates/fs/src/fs_watcher.rs
+@@ -378,6 +378,8 @@ fn detect_requires_poll_watcher_linux(path: &Path) -> bool {
+     const SMB_SUPER_MAGIC: u64 = 0x0000_517B;
+     const SMB2_MAGIC: u64 = 0xFE53_4D42;
+     const FUSE_SUPER_MAGIC: u64 = 0x6573_5546;
++    // ShareFS does not forward inotify events from changes to its lower inode tree.
++    const SHAREFS_SUPER_MAGIC: u64 = 0x2023_0212;
+ 
+     let fs_type = (stat.f_type as u64) & 0xFFFF_FFFF;
+     if fs_type == FUSE_SUPER_MAGIC && is_virtiofs(path) {
+@@ -390,6 +392,7 @@ fn detect_requires_poll_watcher_linux(path: &Path) -> bool {
+         || fs_type == SMB_SUPER_MAGIC
+         || fs_type == SMB2_MAGIC
+         || fs_type == FUSE_SUPER_MAGIC
++        || fs_type == SHAREFS_SUPER_MAGIC
+     {
+         log::info!(
+             "Detected network/virtual filesystem (type 0x{:x}) at {}, using poll watcher",

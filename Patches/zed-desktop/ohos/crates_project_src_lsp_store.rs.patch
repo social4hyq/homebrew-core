@@ -1,0 +1,18 @@
+diff --git a/crates/project/src/lsp_store.rs b/crates/project/src/lsp_store.rs
+index a78c8d9..deae9f9 100644
+--- a/crates/project/src/lsp_store.rs
++++ b/crates/project/src/lsp_store.rs
+@@ -17150,6 +17150,13 @@ impl LspAdapterDelegate for LocalLspAdapterDelegate {
+         package_name: &str,
+     ) -> Result<Option<(PathBuf, Version)>> {
+         let local_package_directory = self.worktree_root_path();
++        let local_package_directory = if self.fs.is_file(local_package_directory).await {
++            local_package_directory
++                .parent()
++                .context("single-file worktree has no parent directory")?
++        } else {
++            local_package_directory
++        };
+         let node_modules_directory = local_package_directory.join("node_modules");
+ 
+         if let Some(version) =

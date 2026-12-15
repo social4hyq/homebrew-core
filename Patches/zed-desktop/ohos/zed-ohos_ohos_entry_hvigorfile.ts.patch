@@ -1,0 +1,12 @@
+diff --git a/zed-ohos/ohos/entry/hvigorfile.ts b/zed-ohos/ohos/entry/hvigorfile.ts
+new file mode 100644
+index 0000000..24315bf
+--- /dev/null
++++ b/zed-ohos/ohos/entry/hvigorfile.ts
+@@ -0,0 +1,6 @@
++import { hapTasks } from "@ohos/hvigor-ohos-plugin";
++
++export default {
++  system: hapTasks,
++  plugins: [],
++};

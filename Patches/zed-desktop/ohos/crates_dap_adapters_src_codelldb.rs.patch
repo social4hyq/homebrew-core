@@ -1,0 +1,116 @@
+diff --git a/crates/dap_adapters/src/codelldb.rs b/crates/dap_adapters/src/codelldb.rs
+index 1437c12..7727fd0 100644
+--- a/crates/dap_adapters/src/codelldb.rs
++++ b/crates/dap_adapters/src/codelldb.rs
+@@ -17,6 +17,72 @@ pub(crate) struct CodeLldbDebugAdapter {
+     path_to_codelldb: OnceLock<String>,
+ }
+ 
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use gpui::TestAppContext;
++    use task::TcpArgumentsTemplate;
++
++    #[gpui::test]
++    async fn codelldb_tcp_connection_skips_binary_installation(cx: &mut TestAppContext) {
++        async {
++            let adapter = CodeLldbDebugAdapter::default();
++            let definition = DebugTaskDefinition {
++                label: "Remote native debugger".into(),
++                adapter: adapter.name(),
++                config: json!({"request": "launch", "program": "/remote/app"}),
++                tcp_connection: Some(TcpArgumentsTemplate {
++                    host: Some("192.0.2.1".parse()?),
++                    port: Some(4711),
++                    timeout: Some(5000),
++                }),
++            };
++            let binary = adapter
++                .get_binary(
++                    &crate::test_mocks::MockDelegate::new(),
++                    &definition,
++                    None,
++                    None,
++                    None,
++                    &mut cx.to_async(),
++                )
++                .await?;
++            assert!(binary.command.is_none());
++            assert!(binary.arguments.is_empty());
++            let connection = binary.connection.context("TCP adapter connection")?;
++            assert_eq!(connection.host, "192.0.2.1".parse::<std::net::IpAddr>()?);
++            assert_eq!(connection.port, 4711);
++            assert_eq!(connection.timeout, Some(5000));
++            assert_eq!(binary.request_args.configuration["program"], "/remote/app");
++
++            for port in [None, Some(0)] {
++                let mut definition = definition.clone();
++                definition
++                    .tcp_connection
++                    .as_mut()
++                    .context("TCP configuration")?
++                    .port = port;
++                assert!(
++                    adapter
++                        .get_binary(
++                            &crate::test_mocks::MockDelegate::new(),
++                            &definition,
++                            None,
++                            None,
++                            None,
++                            &mut cx.to_async(),
++                        )
++                        .await
++                        .is_err()
++                );
++            }
++            Ok::<(), anyhow::Error>(())
++        }
++        .await
++        .expect("TCP adapter regression");
++    }
++}
++
+ impl CodeLldbDebugAdapter {
+     const ADAPTER_NAME: &'static str = "CodeLLDB";
+ 
+@@ -338,11 +404,38 @@ impl DebugAdapter for CodeLldbDebugAdapter {
+         user_env: Option<HashMap<String, String>>,
+         _: &mut AsyncApp,
+     ) -> Result<DebugAdapterBinary> {
++        if let Some(connection) = config.tcp_connection.as_ref() {
++            let port = connection
++                .port
++                .context("CodeLLDB tcp_connection requires the running adapter's port")?;
++            anyhow::ensure!(port != 0, "CodeLLDB tcp_connection port must not be zero");
++            return Ok(DebugAdapterBinary {
++                command: None,
++                arguments: Vec::new(),
++                cwd: None,
++                envs: HashMap::default(),
++                connection: Some(adapters::TcpArguments {
++                    host: connection
++                        .host
++                        .unwrap_or(std::net::Ipv4Addr::LOCALHOST.into()),
++                    port,
++                    timeout: connection.timeout,
++                    stdio_proxy: None,
++                }),
++                request_args: self
++                    .request_args(delegate, config.config.clone(), &config.label)
++                    .await?,
++            });
++        }
+         let mut command = user_installed_path
+             .map(|p| p.to_string_lossy().into_owned())
+             .or(self.path_to_codelldb.get().cloned());
+ 
+         if command.is_none() {
++            anyhow::ensure!(
++                !cfg!(target_env = "ohos"),
++                "CodeLLDB's downloadable Linux binaries cannot run on OpenHarmony. Configure an OHOS build with dap.CodeLLDB.binary, or connect to an existing debug adapter using tcp_connection."
++            );
+             delegate.output_to_console(format!("Checking latest version of {}...", self.name()));
+             let adapter_path = paths::debug_adapters_dir().join(&Self::ADAPTER_NAME);
+             let version_path = match self.fetch_latest_adapter_version(delegate).await {

@@ -1,0 +1,12 @@
+diff --git a/crates/ui/src/components/context_menu.rs b/crates/ui/src/components/context_menu.rs
+index e53e2e8..cef20de 100644
+--- a/crates/ui/src/components/context_menu.rs
++++ b/crates/ui/src/components/context_menu.rs
+@@ -1365,6 +1365,7 @@ impl ContextMenu {
+             this.close_submenu(false, cx);
+ 
+             if should_dismiss_parent {
++                this.clicked = true;
+                 cx.emit(DismissEvent);
+             }
+         });

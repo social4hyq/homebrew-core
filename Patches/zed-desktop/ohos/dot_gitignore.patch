@@ -1,0 +1,12 @@
+diff --git a/.gitignore b/.gitignore
+index 05b1ccf..d8be6b6 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -60,5 +60,7 @@ crates/docs_preprocessor/actions.json
+ # NixOS integration test state
+ .nixos-test-history
+ 
++**/dist
++
+ .local*
+ .cache

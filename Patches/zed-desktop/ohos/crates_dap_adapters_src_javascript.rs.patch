@@ -1,0 +1,99 @@
+diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/javascript.rs
+index de4337a..77312ab 100644
+--- a/crates/dap_adapters/src/javascript.rs
++++ b/crates/dap_adapters/src/javascript.rs
+@@ -98,7 +98,14 @@ impl JsDebugAdapter {
+         let tcp_connection = task_definition.tcp_connection.clone().unwrap_or_default();
+         let (host, port, timeout) = crate::configure_tcp_connection(tcp_connection).await?;
+ 
+-        let mut envs = user_env.unwrap_or_default();
++        let node_binary = delegate.node_runtime().binary_path().await?;
++        #[cfg(target_env = "ohos")]
++        let mut envs: HashMap<String, String> = node_runtime::npm_command_env(&node_binary)
++            .into_iter()
++            .collect();
++        #[cfg(not(target_env = "ohos"))]
++        let mut envs = HashMap::default();
++        envs.extend(user_env.unwrap_or_default());
+ 
+         let mut configuration = task_definition.config.clone();
+         if let Some(configuration) = configuration.as_object_mut() {
+@@ -150,6 +157,9 @@ impl JsDebugAdapter {
+                 .entry("cwd")
+                 .or_insert(delegate.worktree_root_path().to_string_lossy().into());
+ 
++            #[cfg(target_env = "ohos")]
++            configure_ohos_node_debugging(configuration, &node_binary);
++
+             configuration
+                 .entry("console")
+                 .or_insert("externalTerminal".into());
+@@ -190,14 +200,7 @@ impl JsDebugAdapter {
+         };
+ 
+         Ok(DebugAdapterBinary {
+-            command: Some(
+-                delegate
+-                    .node_runtime()
+-                    .binary_path()
+-                    .await?
+-                    .to_string_lossy()
+-                    .into_owned(),
+-            ),
++            command: Some(node_binary.to_string_lossy().into_owned()),
+             arguments,
+             cwd: Some(delegate.worktree_root_path().to_path_buf()),
+             envs,
+@@ -616,3 +619,52 @@ fn normalize_task_type(task_type: &mut Value) {
+ 
+     *task_type = Value::String(new_name);
+ }
++
++#[cfg(any(target_env = "ohos", test))]
++fn configure_ohos_node_debugging(
++    configuration: &mut serde_json::Map<String, Value>,
++    node_binary: &std::path::Path,
++) {
++    if configuration
++        .get("type")
++        .and_then(Value::as_str)
++        .is_none_or(|kind| kind == "pwa-node")
++    {
++        // js-debug otherwise searches desktop installation paths for Node and
++        // asks Zed to open an external terminal for an ordinary script launch.
++        configuration
++            .entry("runtimeExecutable")
++            .or_insert_with(|| node_binary.to_string_lossy().into_owned().into());
++        configuration
++            .entry("console")
++            .or_insert("internalConsole".into());
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn ohos_node_defaults_preserve_explicit_runtimes_and_browser_sessions() {
++        let node = std::path::Path::new("/data/service/hnp/bin/zed-node");
++        let mut defaults = serde_json::Map::new();
++        configure_ohos_node_debugging(&mut defaults, node);
++        assert_eq!(
++            defaults["runtimeExecutable"],
++            node.to_string_lossy().as_ref()
++        );
++        assert_eq!(defaults["console"], "internalConsole");
++
++        for value in [
++            json!({"type": "pwa-node", "runtimeExecutable": "/custom/node", "console": "integratedTerminal"}),
++            json!({"type": "pwa-chrome", "url": "http://localhost:3000"}),
++        ] {
++            let mut configuration =
++                serde_json::from_value::<serde_json::Map<String, Value>>(value.clone())
++                    .expect("test configuration");
++            configure_ohos_node_debugging(&mut configuration, node);
++            assert_eq!(Value::Object(configuration), value);
++        }
++    }
++}
