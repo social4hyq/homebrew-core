@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2214 @@
+@@ -0,0 +1,2350 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -100,6 +100,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  title: string;
 +  detail: string;
 +  shortcut: string;
++  action?: string;
++  actionKey?: string;
++}
++
++interface CoreCommand {
++  title: string;
++  description?: string;
++  action?: string;
++  actionKey?: string;
 +}
 +
 +interface Rgb {
@@ -192,6 +201,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private scrollLen: number = 0;
 +  private paletteScroller: Scroller = new Scroller();
 +  private commands: PaletteCommand[] = [];
++  private coreCommands: PaletteCommand[] = [];
++  private coreCommandsLoaded: boolean = false;
 +  private lastWindowTitle: string = '';
 +  private systemDark: boolean = false;
 +  private bellTimer: number = -1;
@@ -213,6 +224,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.ensureShellIntegration();
 +    this.installBundledShell();
 +    this.initCommands();
++    this.loadCoreCommands();
 +    try {
 +      this.systemDark = (getContext(this) as common.UIAbilityContext).config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
 +    } catch (error) {
@@ -596,6 +608,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.closeConfirmKind = ev.kind ?? 'pane';
 +      this.closeConfirmTitle = ev.title ?? '';
 +      this.closeConfirmVisible = true;
++    } else if (type === 'config-changed') {
++      this.loadCoreCommands();
 +    } else if (type === 'config-error') {
 +      const msg = ev.message ?? 'Configuration error';
 +      const count = ev.count ?? 1;
@@ -976,15 +990,123 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    ];
 +  }
 +
-+  private filteredCommands(): PaletteCommand[] {
-+    const query = this.paletteQuery.trim().toLowerCase();
-+    if (query.length === 0) {
++  private loadCoreCommands(): void {
++    try {
++      const raw = terminal.paletteCommands();
++      const items = JSON.parse(raw) as CoreCommand[];
++      const list: PaletteCommand[] = [];
++      for (let i = 0; i < items.length; i++) {
++        const item = items[i];
++        if (!item.title || !item.action) {
++          continue;
++        }
++        list.push({
++          id: `core-${i}`,
++          category: 'Ghostty',
++          title: item.title,
++          detail: item.description ?? '',
++          shortcut: '',
++          action: item.action,
++          actionKey: item.actionKey ?? ''
++        });
++      }
++      this.coreCommands = list;
++      this.coreCommandsLoaded = true;
++    } catch (error) {
++      this.coreCommandsLoaded = false;
++    }
++  }
++
++  private staticActionKey(id: string): string {
++    if (id === 'new-tab') return 'new_tab';
++    if (id === 'new-window') return 'new_window';
++    if (id === 'close-pane') return 'close_surface';
++    if (id === 'close-tab') return 'close_tab';
++    if (id === 'close-window') return 'close_window';
++    if (id === 'new-split-right' || id === 'new-split-down' || id === 'new-split-left' || id === 'new-split-up') return 'new_split';
++    if (id === 'goto-split-previous' || id === 'goto-split-next' || id === 'goto-split-left' ||
++      id === 'goto-split-right' || id === 'goto-split-up' || id === 'goto-split-down') return 'goto_split';
++    if (id === 'toggle-split-zoom') return 'toggle_split_zoom';
++    if (id === 'equalize-splits') return 'equalize_splits';
++    if (id === 'resize-split-left' || id === 'resize-split-right' || id === 'resize-split-up' || id === 'resize-split-down') return 'resize_split';
++    if (id === 'next-tab') return 'next_tab';
++    if (id === 'previous-tab') return 'previous_tab';
++    if (id === 'move-tab-left' || id === 'move-tab-right') return 'move_tab';
++    if (id === 'copy') return 'copy_to_clipboard';
++    if (id === 'paste') return 'paste_from_clipboard';
++    if (id === 'select-all') return 'select_all';
++    if (id === 'clear-screen') return 'clear_screen';
++    if (id === 'reset-terminal') return 'reset';
++    if (id === 'toggle-readonly') return 'toggle_readonly';
++    if (id === 'increase-font') return 'increase_font_size';
++    if (id === 'decrease-font') return 'decrease_font_size';
++    if (id === 'reset-font') return 'reset_font_size';
++    if (id === 'find') return 'start_search';
++    if (id === 'find-selection') return 'search_selection';
++    if (id === 'find-next' || id === 'find-previous') return 'navigate_search';
++    if (id === 'command-palette') return 'toggle_command_palette';
++    if (id === 'toggle-fullscreen') return 'toggle_fullscreen';
++    if (id === 'toggle-maximize') return 'toggle_maximize';
++    if (id === 'prompt-surface-title') return 'prompt_surface_title';
++    if (id === 'prompt-tab-title') return 'prompt_tab_title';
++    if (id === 'prompt-window-title') return 'prompt_window_title';
++    if (id === 'copy-title') return 'copy_title_to_clipboard';
++    if (id === 'open-config') return 'open_config';
++    if (id === 'reload-config') return 'reload_config';
++    return '';
++  }
++
++  private paletteCatalog(): PaletteCommand[] {
++    if (!this.coreCommandsLoaded) {
 +      return this.commands;
 +    }
 +    const result: PaletteCommand[] = [];
++    const seenKeys: string[] = [];
++    for (let i = 0; i < this.coreCommands.length; i++) {
++      const core = this.coreCommands[i];
++      const key = core.actionKey ?? '';
++      let category = 'Ghostty';
++      let shortcut = '';
++      for (let j = 0; j < this.commands.length; j++) {
++        const meta = this.commands[j];
++        if (this.staticActionKey(meta.id) === key && key.length > 0) {
++          category = meta.category;
++          shortcut = meta.shortcut;
++          break;
++        }
++      }
++      result.push({
++        id: core.id,
++        category: category,
++        title: core.title,
++        detail: core.detail,
++        shortcut: shortcut,
++        action: core.action,
++        actionKey: key
++      });
++      if (key.length > 0) {
++        seenKeys.push(key);
++      }
++    }
 +    for (let i = 0; i < this.commands.length; i++) {
 +      const cmd = this.commands[i];
-+      const hay = (cmd.category + ' ' + cmd.title + ' ' + cmd.detail + ' ' + cmd.id).toLowerCase();
++      if (this.staticActionKey(cmd.id).length === 0) {
++        result.push(cmd);
++      }
++    }
++    return result;
++  }
++
++  private filteredCommands(): PaletteCommand[] {
++    const catalog = this.paletteCatalog();
++    const query = this.paletteQuery.trim().toLowerCase();
++    if (query.length === 0) {
++      return catalog;
++    }
++    const result: PaletteCommand[] = [];
++    for (let i = 0; i < catalog.length; i++) {
++      const cmd = catalog[i];
++      const hay = (cmd.category + ' ' + cmd.title + ' ' + cmd.detail + ' ' + cmd.id + ' ' + (cmd.action ?? '')).toLowerCase();
 +      if (hay.includes(query)) {
 +        result.push(cmd);
 +      }
@@ -1004,6 +1126,20 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.paletteVisible = false;
 +    this.paletteQuery = '';
 +    this.paletteIndex = 0;
++    if (id.startsWith('core-')) {
++      for (let i = 0; i < this.coreCommands.length; i++) {
++        const cmd = this.coreCommands[i];
++        if (cmd.id === id && cmd.action && cmd.action.length > 0) {
++          this.runNative(terminal.bindingAction(cmd.action));
++          break;
++        }
++      }
++      if (!this.imeMode && !this.configEditorVisible && !this.renameVisible &&
++        !this.clipboardConfirmVisible && !this.closeConfirmVisible) {
++        setTimeout(() => this.focusTerminal(), 30);
++      }
++      return;
++    }
 +    if (id === 'new-tab') {
 +      this.runNative(terminal.newTab());
 +    } else if (id === 'new-window') {
