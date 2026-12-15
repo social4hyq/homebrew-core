@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -19,8 +19,10 @@ class ZedDesktop < Formula
   end
 
   depends_on "cmake" => :build
+  depends_on "ninja" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-sdk" => :build
+  depends_on "perl" => :build
   depends_on "python@3.15" => :build
   depends_on "rust" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
@@ -176,13 +178,28 @@ class ZedDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
+    native_tools = buildpath/"target/native-tools"
+    native_sdk = (clt/"sdk/default/openharmony").to_s
+    python = formula_opt_bin("python@3.15")/"python3"
+    system python,
+           "zed-ohos/script/build-git.py",
+           "--sdk", native_sdk,
+           "--workdir", (native_tools/"git-build").to_s
+    system python,
+           "zed-ohos/script/build-ssh.py",
+           "--sdk", native_sdk,
+           "--workdir", (native_tools/"ssh-build").to_s,
+           "--git-workdir", (native_tools/"git-build").to_s
+
     hap_built = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     odie "hvigor did not produce #{hap_built}" unless hap_built.file?
     packaged = buildpath/"zed-desktop-unsigned.hap"
-    system formula_opt_bin("python@3.15")/"python3",
+    system python,
            "zed-ohos/script/package-node.py",
-           "--sdk", (clt/"sdk/default/openharmony").to_s,
+           "--sdk", native_sdk,
            "--archive", node_archive.cached_download.to_s,
+           "--git-runtime", (native_tools/"git-build/zed-git").to_s,
+           "--ssh-runtime", (native_tools/"ssh-build/zed-openssh").to_s,
            "--hap", hap_built.to_s,
            "--output", packaged.to_s
 
