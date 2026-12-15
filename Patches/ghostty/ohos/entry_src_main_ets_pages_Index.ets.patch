@@ -1,81 +1,227 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,440 @@
+@@ -0,0 +1,1899 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
-+import dataPreferences from '@ohos.data.preferences';
++import fs from '@ohos.file.fs';
++import { window } from '@kit.ArkUI';
++import { common } from '@kit.AbilityKit';
++
++interface TabInfo {
++  title: string;
++  pwd: string;
++  bell: boolean;
++  progressState: number;
++  progress: number;
++  panes: number;
++  zoomed: boolean;
++}
++
++interface SearchInfo {
++  active: boolean;
++  needle: string;
++  total: number;
++  selected: number;
++}
++
++interface ScrollbarInfo {
++  total: number;
++  offset: number;
++  len: number;
++}
++
++interface CellsInfo {
++  columns: number;
++  rows: number;
++  width: number;
++  height: number;
++  cellWidth: number;
++  cellHeight: number;
++}
++
++interface GhosttyState {
++  tabs: TabInfo[];
++  activeTab: number;
++  tabCount: number;
++  paneCount: number;
++  activePane: number;
++  paneTitle: string;
++  tabTitle: string;
++  windowTitle: string;
++  pwd: string;
++  hoverUrl: string;
++  background: string;
++  foreground: string;
++  configPath: string;
++  search: SearchInfo;
++  scrollbar: ScrollbarInfo;
++  cells: CellsInfo;
++  hasSelection: boolean;
++  readonly: boolean;
++  fontPoints: number;
++}
++
++interface UiEvent {
++  type: string;
++  id?: number;
++  kind?: string;
++  preview?: string;
++  url?: string;
++  title?: string;
++  body?: string;
++  exitCode?: number;
++  runtimeMs?: number;
++  durationMs?: number;
++  x?: number;
++  y?: number;
++  active?: boolean;
++  needle?: string;
++  current?: string;
++}
++
++interface PaletteCommand {
++  id: string;
++  category: string;
++  title: string;
++  detail: string;
++  shortcut: string;
++}
++
++interface Rgb {
++  r: number;
++  g: number;
++  b: number;
++}
 +
 +@Entry
 +@Component
 +struct Index {
 +  @State outputText: string = '';
-+  @State input: string = '';
-+  @State status: string = '';
-+  @State dimensions: string = '80x24';
-+  @State scrollPosition: string = '0/0';
-+  @State tabs: string[] = [];
++  @State tabs: TabInfo[] = [];
 +  @State activeTab: number = 0;
-+  @State rawMode: boolean = true;
-+  @State fontSize: number = 26;
-+  @State lightTheme: boolean = false;
-+  @State configLabel: string = '26 · dark';
-+  @State splitLabel: string = '0/0';
-+  @State chromeVisible: boolean = false;
-+  private settings?: dataPreferences.Preferences;
-+  private timer: number = -1;
-+  private columns: number = 80;
-+  private rows: number = 24;
++  @State tabCount: number = 0;
++  @State paneCount: number = 1;
++  @State paneTitle: string = 'Shell';
++  @State windowTitle: string = 'Ghostty';
++  @State pwd: string = '';
++  @State bgMain: string = '#282c34';
++  @State foreground: string = '#eeeeee';
++  @State isLight: boolean = false;
++  @State chromeBg: string = '#20242b';
++  @State chromeActive: string = '#343a44';
++  @State overlayBg: string = '#1f232a';
++  @State hoverBg: string = '#303640';
++  @State edgeColor: string = '#3d434d';
++  @State mutedColor: string = '#9aa1ab';
++  @State accent: string = '#4c9aff';
++  @State isFullscreen: boolean = false;
++  @State isMaximized: boolean = false;
++
++  @State searchActive: boolean = false;
++  @State searchText: string = '';
++  @State searchTotal: number = -1;
++  @State searchSelected: number = -1;
++  @State hoverUrl: string = '';
++  @State scrollVisible: boolean = false;
++  @State scrollThumbY: number = 0;
++  @State scrollThumbH: number = 40;
++
++  @State menuVisible: boolean = false;
++  @State paletteVisible: boolean = false;
++  @State paletteQuery: string = '';
++  @State paletteIndex: number = 0;
++  @State contextMenuVisible: boolean = false;
++  @State contextX: number = 0;
++  @State contextY: number = 0;
++  @State clipboardConfirmVisible: boolean = false;
++  @State clipboardPreview: string = '';
++  @State clipboardKind: string = '';
++  @State clipboardName: string = '';
++  @State configEditorVisible: boolean = false;
++  @State configText: string = '';
++  @State configPath: string = '';
++  @State renameVisible: boolean = false;
++  @State renameKind: string = 'tab';
++  @State renameValue: string = '';
++  @State toastVisible: boolean = false;
++  @State toastText: string = '';
++  @State notificationVisible: boolean = false;
++  @State notificationTitle: string = '';
++  @State notificationBody: string = '';
++  @State imeMode: boolean = false;
++  @State imeText: string = '';
++  @State keySequenceActive: boolean = false;
++  @State readonlyMode: boolean = false;
++  @State hasSelection: boolean = false;
++
++  @State termWidth: number = 800;
++  @State termHeight: number = 480;
++
++  private frameTimer: number = -1;
++  private toastTimer: number = -1;
++  private notificationTimer: number = -1;
++  private tickCount: number = 0;
++  private currentMods: number = 0;
++  private clipboardId: number = 0;
 +  private lastFrameError: string = '';
++  private tabSignature: string = '';
++  private paletteScroller: Scroller = new Scroller();
++  private commands: PaletteCommand[] = [];
 +
 +  aboutToAppear(): void {
-+    terminal.density(display.getDefaultDisplaySync().densityPixels);
++    try {
++      terminal.density(display.getDefaultDisplaySync().densityPixels);
++    } catch (error) {
++      terminal.density(1.0);
++    }
 +    terminal.setWorkingDirectory(getContext(this).filesDir);
++    this.ensureShellIntegration();
 +    this.installBundledShell();
-+    this.loadSettings();
++    this.initCommands();
 +    this.startSession();
-+    this.refreshTabs();
-+    this.timer = setInterval(() => {
-+      const error = terminal.frame();
-+      if (error.length > 0) {
-+        if (error !== this.status) {
-+          this.status = error;
-+        }
-+      } else if (this.lastFrameError.length > 0 && this.status === this.lastFrameError) {
-+        this.status = '';
-+      }
-+      this.lastFrameError = error;
-+      const dimensions = terminal.metrics();
-+      if (dimensions !== this.dimensions) {
-+        this.dimensions = dimensions;
-+      }
-+      const scrollPosition = terminal.scrollbar();
-+      if (scrollPosition !== this.scrollPosition) {
-+        this.scrollPosition = scrollPosition;
-+      }
-+      const splitLabel = terminal.splitState();
-+      if (splitLabel !== this.splitLabel) {
-+        this.splitLabel = splitLabel;
-+      }
++    this.frameTimer = setInterval(() => {
++      this.onFrame();
 +    }, 16);
++    setTimeout(() => this.focusTerminal(), 120);
 +  }
 +
 +  aboutToDisappear(): void {
-+    clearInterval(this.timer);
++    if (this.frameTimer >= 0) {
++      clearInterval(this.frameTimer);
++      this.frameTimer = -1;
++    }
++    if (this.toastTimer >= 0) {
++      clearTimeout(this.toastTimer);
++      this.toastTimer = -1;
++    }
++    if (this.notificationTimer >= 0) {
++      clearTimeout(this.notificationTimer);
++      this.notificationTimer = -1;
++    }
 +    terminal.stop();
 +  }
 +
-+  private startSession(): void {
-+    terminal.stop();
-+    this.input = '';
-+    this.outputText = '';
-+    this.status = terminal.start();
-+    this.dimensions = terminal.size();
-+    if (this.rawMode) {
-+      this.focusTerminal();
-+    } else {
-+      focusControl.requestFocus('commandInput');
++  private writeRawResource(path: string, data: Uint8Array): void {
++    const file = fs.openSync(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
++    const bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
++    fs.writeSync(file.fd, bytes);
++    fs.closeSync(file);
++  }
++
++  private ensureShellIntegration(): void {
++    try {
++      const ctx = getContext(this);
++      const base = ctx.filesDir + '/ghostty-resources/shell-integration/zsh';
++      fs.mkdirSync(base, true);
++      const rm = ctx.resourceManager;
++      const zshenv = rm.getRawFileContentSync('ghostty-resources/shell-integration/zsh/zshenv');
++      this.writeRawResource(base + '/.zshenv', zshenv);
++      const integration = rm.getRawFileContentSync('ghostty-resources/shell-integration/zsh/ghostty-integration');
++      this.writeRawResource(base + '/ghostty-integration', integration);
++    } catch (error) {
++      // Shell integration is optional; the fallback shell still works.
 +    }
 +  }
 +
@@ -85,119 +231,678 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      const libs = '/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib:/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib';
 +      terminal.setShell(zsh, libs);
 +    } catch (error) {
-+      this.status = 'Unable to configure the host zsh';
++      this.showToast('Unable to configure the host zsh');
 +    }
 +  }
 +
-+  private async loadSettings(): Promise<void> {
++  private startSession(): void {
++    terminal.stop();
++    const error = terminal.start();
++    if (error.length > 0) {
++      this.showToast(error);
++    }
++    this.refreshState();
++    this.focusTerminal();
++  }
++
++  private onFrame(): void {
++    const error = terminal.frame();
++    if (error.length > 0) {
++      if (error !== this.lastFrameError) {
++        this.showToast(error);
++      }
++    }
++    this.lastFrameError = error;
++    this.tickCount++;
++    if (this.tickCount % 2 === 0) {
++      this.pollEvents();
++      this.refreshState();
++    }
++  }
++
++  private refreshState(): void {
 +    try {
-+      this.settings = await dataPreferences.getPreferences(getContext(this), 'ghostty-settings');
-+      const size = Number(await this.settings.get('font.size', 26));
-+      this.fontSize = size >= 16 && size <= 40 ? size : 26;
-+      this.lightTheme = (await this.settings.get('light.theme', false)) === true;
-+      terminal.setFontSize(this.fontSize);
-+      terminal.setTheme(this.lightTheme);
-+      this.configLabel = terminal.config();
++      const raw = terminal.state();
++      if (raw.length === 0) {
++        return;
++      }
++      const st = JSON.parse(raw) as GhosttyState;
++      this.applyState(st);
 +    } catch (error) {
-+      this.status = 'Unable to load terminal settings';
++      // Ignore transient parsing failures.
 +    }
 +  }
 +
-+  private async saveSettings(): Promise<void> {
-+    if (!this.settings) {
++  private applyState(st: GhosttyState): void {
++    let sig = '';
++    for (let i = 0; i < st.tabs.length; i++) {
++      const t = st.tabs[i];
++      sig += `${t.title}\u0001${t.pwd}\u0001${t.bell ? 1 : 0}\u0001${t.progressState}\u0001${t.progress}\u0001${t.panes}\u0001${t.zoomed ? 1 : 0}\u0002`;
++    }
++    if (sig !== this.tabSignature) {
++      this.tabSignature = sig;
++      this.tabs = st.tabs;
++    }
++    if (this.activeTab !== st.activeTab) {
++      this.activeTab = st.activeTab;
++    }
++    if (this.tabCount !== st.tabCount) {
++      this.tabCount = st.tabCount;
++    }
++    if (this.paneCount !== st.paneCount) {
++      this.paneCount = st.paneCount;
++    }
++    if (this.paneTitle !== st.paneTitle) {
++      this.paneTitle = st.paneTitle;
++    }
++    if (this.windowTitle !== st.windowTitle) {
++      this.windowTitle = st.windowTitle;
++    }
++    if (this.pwd !== st.pwd) {
++      this.pwd = st.pwd;
++    }
++    if (this.hoverUrl !== st.hoverUrl) {
++      this.hoverUrl = st.hoverUrl;
++    }
++    if (this.readonlyMode !== st.readonly) {
++      this.readonlyMode = st.readonly;
++    }
++    if (this.hasSelection !== st.hasSelection) {
++      this.hasSelection = st.hasSelection;
++    }
++    if (st.configPath && this.configPath !== st.configPath) {
++      this.configPath = st.configPath;
++    }
++    if (st.background !== this.bgMain || st.foreground !== this.foreground) {
++      this.bgMain = st.background;
++      this.foreground = st.foreground;
++      this.recomputeTheme();
++    }
++    if (st.search) {
++      if (this.searchActive !== st.search.active) {
++        this.searchActive = st.search.active;
++        if (!st.search.active) {
++          this.searchText = '';
++        }
++      }
++      if (this.searchTotal !== st.search.total) {
++        this.searchTotal = st.search.total;
++      }
++      if (this.searchSelected !== st.search.selected) {
++        this.searchSelected = st.search.selected;
++      }
++    }
++    this.updateScrollbar(st.scrollbar);
++  }
++
++  private updateScrollbar(sb: ScrollbarInfo): void {
++    const total = sb.total;
++    const len = sb.len;
++    const offset = sb.offset;
++    if (total <= len || total === 0) {
++      if (this.scrollVisible) {
++        this.scrollVisible = false;
++      }
 +      return;
 +    }
++    if (!this.scrollVisible) {
++      this.scrollVisible = true;
++    }
++    const track = Math.max(40, this.termHeight - 16);
++    const thumbH = Math.max(20, track * len / total);
++    const maxTop = Math.max(0, track - thumbH);
++    const top = maxTop * offset / Math.max(1, total - len);
++    this.scrollThumbH = thumbH;
++    this.scrollThumbY = 8 + top;
++  }
++
++  private pollEvents(): void {
 +    try {
-+      await this.settings.put('font.size', this.fontSize);
-+      await this.settings.put('light.theme', this.lightTheme);
-+      await this.settings.flush();
++      const raw = terminal.pollEvents();
++      if (raw.length === 0 || raw === '[]') {
++        return;
++      }
++      const events = JSON.parse(raw) as UiEvent[];
++      for (let i = 0; i < events.length; i++) {
++        this.handleEvent(events[i]);
++      }
 +    } catch (error) {
-+      this.status = 'Unable to save terminal settings';
++      // Ignore malformed events.
 +    }
 +  }
 +
-+  private changeFontSize(delta: number): void {
-+    const next = Math.max(16, Math.min(40, this.fontSize + delta));
-+    if (next === this.fontSize) {
++  private handleEvent(ev: UiEvent): void {
++    const type = ev.type;
++    if (type === 'command-palette') {
++      this.openPalette();
++    } else if (type === 'open-config') {
++      this.openConfigEditor();
++    } else if (type === 'toggle-fullscreen') {
++      this.toggleFullscreen();
++    } else if (type === 'toggle-maximize') {
++      this.toggleMaximize();
++    } else if (type === 'quit') {
++      this.quitApp();
++    } else if (type === 'open-url') {
++      this.openUrl(ev.url ?? '', ev.kind ?? 'unknown');
++    } else if (type === 'start-search') {
++      if (ev.needle && ev.needle.length > 0) {
++        this.searchText = ev.needle;
++      }
++      this.searchActive = true;
++      setTimeout(() => this.focusSearchInput(), 30);
++    } else if (type === 'end-search') {
++      this.searchActive = false;
++      this.searchText = '';
++      this.focusTerminal();
++    } else if (type === 'bell') {
++      this.showToast('Bell · ' + (ev.title ?? ''));
++    } else if (type === 'notification') {
++      this.showNotification(ev.title ?? 'Ghostty', ev.body ?? '');
++    } else if (type === 'command-finished') {
++      const code = ev.exitCode ?? 0;
++      if (code !== 0 && code !== -1) {
++        this.showToast(`Command finished with exit code ${code}`);
++      }
++    } else if (type === 'child-exited') {
++      const code = ev.exitCode ?? 0;
++      this.showToast(`Process exited (${code})`);
++    } else if (type === 'context-menu') {
++      this.openContextMenu(ev.x ?? 120, ev.y ?? 120);
++    } else if (type === 'clipboard-confirm') {
++      this.openClipboardConfirm(ev);
++    } else if (type === 'prompt-title') {
++      this.openRename(ev.kind ?? 'tab', ev.current ?? '');
++    } else if (type === 'key-sequence') {
++      this.keySequenceActive = ev.active === true;
++    }
++  }
++
++  private openClipboardConfirm(ev: UiEvent): void {
++    this.clipboardId = ev.id ?? 0;
++    this.clipboardKind = ev.kind ?? 'read';
++    let preview = ev.preview ?? '';
++    if (preview.length > 600) {
++      preview = preview.substring(0, 600) + '…';
++    }
++    this.clipboardPreview = preview;
++    this.clipboardConfirmVisible = true;
++  }
++
++  private finishClipboard(allow: boolean): void {
++    if (!this.clipboardConfirmVisible) {
 +      return;
 +    }
-+    this.fontSize = next;
-+    this.status = terminal.setFontSize(next);
-+    this.configLabel = terminal.config();
-+    this.saveSettings();
-+  }
-+
-+  private toggleTheme(): void {
-+    this.lightTheme = !this.lightTheme;
-+    this.status = terminal.setTheme(this.lightTheme);
-+    this.configLabel = terminal.config();
-+    this.saveSettings();
-+  }
-+
-+  private splitView(): void {
-+    this.status = terminal.split();
-+    this.splitLabel = terminal.splitState();
++    terminal.confirmClipboard(this.clipboardId, allow);
++    this.clipboardConfirmVisible = false;
++    this.clipboardPreview = '';
 +    this.focusTerminal();
 +  }
 +
-+  private togglePane(): void {
-+    const next = this.splitLabel.endsWith('0') ? 1 : 0;
-+    this.status = terminal.focusPane(next);
-+    this.splitLabel = terminal.splitState();
++  private openRename(kind: string, current: string): void {
++    this.renameKind = kind;
++    this.renameValue = current;
++    this.renameVisible = true;
++    setTimeout(() => focusControl.requestFocus('renameInput'), 40);
++  }
++
++  private applyRename(): void {
++    const value = this.renameValue;
++    if (this.renameKind === 'tab') {
++      terminal.bindingAction('set_tab_title:' + value);
++    } else if (this.renameKind === 'window') {
++      terminal.bindingAction('set_window_title:' + value);
++    } else {
++      terminal.bindingAction('set_surface_title:' + value);
++    }
++    this.renameVisible = false;
 +    this.focusTerminal();
 +  }
 +
-+  private refreshTabs(): void {
-+    const list = terminal.tabList();
-+    this.tabs = list.length > 0 ? list.split(',') : [];
-+    this.activeTab = Number(terminal.activeTab());
++  private openConfigEditor(): void {
++    let path = this.configPath;
++    if (!path || path.length === 0) {
++      path = terminal.configPath();
++      this.configPath = path;
++    }
++    try {
++      this.configText = fs.readTextSync(path);
++    } catch (error) {
++      this.configText = '';
++    }
++    this.configEditorVisible = true;
 +  }
 +
-+  private newTab(): void {
-+    this.status = terminal.newTab();
-+    this.refreshTabs();
-+    this.focusTerminal();
++  private saveConfig(): void {
++    let path = this.configPath;
++    if (!path || path.length === 0) {
++      path = terminal.configPath();
++    }
++    try {
++      const file = fs.openSync(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
++      fs.writeSync(file.fd, this.configText);
++      fs.closeSync(file);
++      terminal.reloadConfig();
++      this.configEditorVisible = false;
++      this.showToast('Configuration saved and reloaded');
++      this.focusTerminal();
++    } catch (error) {
++      this.showToast('Unable to save configuration: ' + path);
++    }
 +  }
 +
-+  private closeTab(): void {
-+    this.status = terminal.closeTab();
-+    this.refreshTabs();
-+    this.focusTerminal();
++  private recomputeTheme(): void {
++    const bg = this.parseHex(this.bgMain);
++    const fg = this.parseHex(this.foreground);
++    const luma = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114;
++    this.isLight = luma > 140;
++    this.chromeBg = this.toHex(this.shift(bg, this.isLight ? -14 : 14));
++    this.chromeActive = this.toHex(this.shift(bg, this.isLight ? -30 : 32));
++    this.overlayBg = this.toHex(this.shift(bg, this.isLight ? -10 : 22));
++    this.hoverBg = this.toHex(this.shift(bg, this.isLight ? -24 : 38));
++    this.edgeColor = this.toHex(this.blend(fg, bg, 0.72));
++    this.mutedColor = this.toHex(this.blend(fg, bg, 0.42));
++    this.accent = this.isLight ? '#0a66d8' : '#5aa7ff';
 +  }
 +
-+  private switchTab(index: number): void {
-+    this.status = terminal.switchTab(index);
-+    this.refreshTabs();
-+    this.focusTerminal();
++  private parseHex(hex: string): Rgb {
++    let s = hex;
++    if (s.startsWith('#')) {
++      s = s.substring(1);
++    }
++    if (s.length >= 6) {
++      const r = parseInt(s.substring(0, 2), 16);
++      const g = parseInt(s.substring(2, 4), 16);
++      const b = parseInt(s.substring(4, 6), 16);
++      if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
++        return { r: r, g: g, b: b };
++      }
++    }
++    return { r: 40, g: 44, b: 52 };
 +  }
 +
-+  private submit(): void {
-+    this.status = this.rawMode ? terminal.key('enter', '', 0) : terminal.write(this.input + '\n');
-+    this.input = '';
++  private shift(c: Rgb, delta: number): Rgb {
++    const r = Math.max(0, Math.min(255, c.r + delta));
++    const g = Math.max(0, Math.min(255, c.g + delta));
++    const b = Math.max(0, Math.min(255, c.b + delta));
++    return { r: r, g: g, b: b };
 +  }
 +
-+  private interrupt(): void {
-+    this.status = terminal.key('c', 'c', 2);
-+    this.input = '';
++  private blend(a: Rgb, b: Rgb, amount: number): Rgb {
++    const inv = 1.0 - amount;
++    return {
++      r: Math.round(a.r * inv + b.r * amount),
++      g: Math.round(a.g * inv + b.g * amount),
++      b: Math.round(a.b * inv + b.b * amount)
++    };
 +  }
 +
-+  private sendKey(name: string): void {
-+    this.status = terminal.key(name, '', 0);
++  private toHex(c: Rgb): string {
++    const r = Math.max(0, Math.min(255, Math.round(c.r))).toString(16).padStart(2, '0');
++    const g = Math.max(0, Math.min(255, Math.round(c.g))).toString(16).padStart(2, '0');
++    const b = Math.max(0, Math.min(255, Math.round(c.b))).toString(16).padStart(2, '0');
++    return `#${r}${g}${b}`;
++  }
++
++  private showToast(message: string): void {
++    if (!message) {
++      return;
++    }
++    this.toastText = message;
++    this.toastVisible = true;
++    if (this.toastTimer >= 0) {
++      clearTimeout(this.toastTimer);
++    }
++    this.toastTimer = setTimeout(() => {
++      this.toastVisible = false;
++      this.toastTimer = -1;
++    }, 3200);
++  }
++
++  private showNotification(title: string, body: string): void {
++    this.notificationTitle = title;
++    this.notificationBody = body;
++    this.notificationVisible = true;
++    if (this.notificationTimer >= 0) {
++      clearTimeout(this.notificationTimer);
++    }
++    this.notificationTimer = setTimeout(() => {
++      this.notificationVisible = false;
++      this.notificationTimer = -1;
++    }, 4500);
 +  }
 +
 +  private focusTerminal(): void {
 +    focusControl.requestFocus('terminalFocus');
 +  }
 +
-+  private toggleInputMode(): void {
-+    this.rawMode = !this.rawMode;
-+    this.input = '';
-+    if (this.rawMode) {
-+      this.focusTerminal();
++  private focusSearchInput(): void {
++    focusControl.requestFocus('searchInput');
++  }
++
++  private toggleImeMode(): void {
++    this.imeMode = !this.imeMode;
++    if (this.imeMode) {
++      setTimeout(() => focusControl.requestFocus('imeInput'), 40);
 +    } else {
-+      this.chromeVisible = true;
-+      setTimeout(() => focusControl.requestFocus('commandInput'), 80);
++      terminal.preedit('');
++      this.imeText = '';
++      this.focusTerminal();
 +    }
++  }
++
++  private toggleFullscreen(): void {
++    window.getLastWindow(getContext(this)).then((win: window.Window) => {
++      this.isFullscreen = !this.isFullscreen;
++      win.setWindowLayoutFullScreen(this.isFullscreen).catch(() => {
++        this.showToast('Unable to toggle fullscreen');
++      });
++    }).catch(() => {
++      this.showToast('Unable to access the window');
++    });
++  }
++
++  private toggleMaximize(): void {
++    window.getLastWindow(getContext(this)).then((win: window.Window) => {
++      if (this.isMaximized) {
++        this.isMaximized = false;
++        win.recover().catch(() => {});
++      } else {
++        this.isMaximized = true;
++        win.maximize().catch(() => {});
++      }
++    }).catch(() => {});
++  }
++
++  private openUrl(url: string, kind: string): void {
++    if (!url) {
++      return;
++    }
++    const lower = url.toLowerCase();
++    if (lower.startsWith('http://') || lower.startsWith('https://')) {
++      const ctx = getContext(this) as common.UIAbilityContext;
++      ctx.openLink(url).catch(() => {
++        this.showToast('Unable to open URL: ' + url);
++      });
++    } else if (lower.startsWith('mailto:')) {
++      const ctx = getContext(this) as common.UIAbilityContext;
++      ctx.openLink(url).catch(() => {
++        this.showToast('Unable to open URL: ' + url);
++      });
++    } else if (kind === 'unknown' || kind === 'text' || kind === 'html') {
++      this.showToast(url);
++    } else {
++      this.showToast('Blocked link: ' + url);
++    }
++  }
++
++  private quitApp(): void {
++    const ctx = getContext(this) as common.UIAbilityContext;
++    ctx.terminateSelf().catch(() => {});
++  }
++
++  private openContextMenu(x: number, y: number): void {
++    this.menuVisible = false;
++    this.paletteVisible = false;
++    const maxX = Math.max(8, this.termWidth - 230);
++    const maxY = Math.max(8, this.termHeight - 340);
++    this.contextX = Math.max(8, Math.min(maxX, x));
++    this.contextY = Math.max(8, Math.min(maxY, y));
++    this.contextMenuVisible = true;
++  }
++
++  private closeContextMenu(): void {
++    this.contextMenuVisible = false;
++  }
++
++  private openPalette(): void {
++    this.menuVisible = false;
++    this.contextMenuVisible = false;
++    this.paletteVisible = true;
++    this.paletteQuery = '';
++    this.paletteIndex = 0;
++    setTimeout(() => focusControl.requestFocus('paletteInput'), 50);
++  }
++
++  private closePalette(): void {
++    this.paletteVisible = false;
++    this.paletteQuery = '';
++    this.paletteIndex = 0;
++    this.focusTerminal();
++  }
++
++  private closeMenu(): void {
++    this.menuVisible = false;
++    this.focusTerminal();
++  }
++
++  private initCommands(): void {
++    this.commands = [
++      { id: 'new-tab', category: 'File', title: 'New Tab', detail: 'Open a new terminal tab', shortcut: 'Ctrl+Shift+T  ⌘T' },
++      { id: 'new-window', category: 'File', title: 'New Window', detail: 'Open a new terminal window', shortcut: 'Ctrl+Shift+N  ⌘N' },
++      { id: 'close-pane', category: 'File', title: 'Close Terminal Pane', detail: 'Close the focused split or terminal', shortcut: 'Ctrl+Shift+W  ⌘W' },
++      { id: 'close-tab', category: 'File', title: 'Close Tab', detail: 'Close the current tab and its splits', shortcut: '⌘⌥W' },
++      { id: 'close-window', category: 'File', title: 'Close Window', detail: 'Close all tabs and quit', shortcut: '⌘⇧W' },
++      { id: 'new-split-right', category: 'Split', title: 'New Split Right', detail: 'Split the focused terminal to the right', shortcut: 'Ctrl+Shift+O  ⌘D' },
++      { id: 'new-split-down', category: 'Split', title: 'New Split Down', detail: 'Split the focused terminal downward', shortcut: 'Ctrl+Shift+E  ⌘⇧D' },
++      { id: 'new-split-left', category: 'Split', title: 'New Split Left', detail: 'Split the focused terminal to the left', shortcut: '' },
++      { id: 'new-split-up', category: 'Split', title: 'New Split Up', detail: 'Split the focused terminal upward', shortcut: '' },
++      { id: 'goto-split-previous', category: 'Split', title: 'Focus Previous Split', detail: 'Move focus to the previous split', shortcut: 'Ctrl+Super+[' },
++      { id: 'goto-split-next', category: 'Split', title: 'Focus Next Split', detail: 'Move focus to the next split', shortcut: 'Ctrl+Super+]' },
++      { id: 'goto-split-left', category: 'Split', title: 'Focus Split Left', detail: 'Move focus to the split on the left', shortcut: 'Ctrl+Alt+←  ⌘⌥←' },
++      { id: 'goto-split-right', category: 'Split', title: 'Focus Split Right', detail: 'Move focus to the split on the right', shortcut: 'Ctrl+Alt+→  ⌘⌥→' },
++      { id: 'goto-split-up', category: 'Split', title: 'Focus Split Up', detail: 'Move focus to the split above', shortcut: 'Ctrl+Alt+↑  ⌘⌥↑' },
++      { id: 'goto-split-down', category: 'Split', title: 'Focus Split Down', detail: 'Move focus to the split below', shortcut: 'Ctrl+Alt+↓  ⌘⌥↓' },
++      { id: 'toggle-split-zoom', category: 'Split', title: 'Toggle Split Zoom', detail: 'Zoom the focused split to fill the tab', shortcut: '⌘⏎' },
++      { id: 'equalize-splits', category: 'Split', title: 'Equalize Splits', detail: 'Give every split an equal size', shortcut: '⌘⌃=' },
++      { id: 'resize-split-left', category: 'Split', title: 'Resize Split Left', detail: 'Move the nearest divider left', shortcut: '⌘⌃←' },
++      { id: 'resize-split-right', category: 'Split', title: 'Resize Split Right', detail: 'Move the nearest divider right', shortcut: '⌘⌃→' },
++      { id: 'resize-split-up', category: 'Split', title: 'Resize Split Up', detail: 'Move the nearest divider up', shortcut: '⌘⌃↑' },
++      { id: 'resize-split-down', category: 'Split', title: 'Resize Split Down', detail: 'Move the nearest divider down', shortcut: '⌘⌃↓' },
++      { id: 'next-tab', category: 'Tab', title: 'Next Tab', detail: 'Switch to the next tab', shortcut: 'Ctrl+Tab  Ctrl+Shift+→' },
++      { id: 'previous-tab', category: 'Tab', title: 'Previous Tab', detail: 'Switch to the previous tab', shortcut: 'Ctrl+Shift+Tab  Ctrl+Shift+←' },
++      { id: 'move-tab-left', category: 'Tab', title: 'Move Tab Left', detail: 'Move the current tab one position left', shortcut: 'Ctrl+Shift+PageUp' },
++      { id: 'move-tab-right', category: 'Tab', title: 'Move Tab Right', detail: 'Move the current tab one position right', shortcut: 'Ctrl+Shift+PageDown' },
++      { id: 'copy', category: 'Edit', title: 'Copy', detail: 'Copy the selected text to the clipboard', shortcut: 'Ctrl+Shift+C  ⌘C' },
++      { id: 'paste', category: 'Edit', title: 'Paste', detail: 'Paste clipboard contents into the terminal', shortcut: 'Ctrl+Shift+V  ⌘V' },
++      { id: 'select-all', category: 'Edit', title: 'Select All', detail: 'Select all terminal output', shortcut: 'Ctrl+Shift+A  ⌘A' },
++      { id: 'clear-screen', category: 'Edit', title: 'Clear Screen', detail: 'Clear the screen and scrollback', shortcut: '⌘K' },
++      { id: 'reset-terminal', category: 'Edit', title: 'Reset Terminal', detail: 'Reset terminal state', shortcut: '' },
++      { id: 'toggle-readonly', category: 'Terminal', title: 'Toggle Read-Only', detail: 'Prevent input from being sent to the shell', shortcut: '' },
++      { id: 'increase-font', category: 'View', title: 'Increase Font Size', detail: 'Make the terminal font larger', shortcut: 'Ctrl+Shift+=  ⌘=' },
++      { id: 'decrease-font', category: 'View', title: 'Decrease Font Size', detail: 'Make the terminal font smaller', shortcut: 'Ctrl+-  ⌘-' },
++      { id: 'reset-font', category: 'View', title: 'Reset Font Size', detail: 'Restore the configured font size', shortcut: 'Ctrl+0  ⌘0' },
++      { id: 'find', category: 'View', title: 'Find', detail: 'Search the terminal buffer', shortcut: 'Ctrl+Shift+F  ⌘F' },
++      { id: 'find-selection', category: 'View', title: 'Find Selection', detail: 'Search for the current selection', shortcut: '⌘E' },
++      { id: 'find-next', category: 'View', title: 'Find Next', detail: 'Jump to the next search match', shortcut: '⌘G' },
++      { id: 'find-previous', category: 'View', title: 'Find Previous', detail: 'Jump to the previous search match', shortcut: '⌘⇧G' },
++      { id: 'command-palette', category: 'View', title: 'Command Palette', detail: 'Search and run Ghostty commands', shortcut: 'Ctrl+Shift+P  ⌘⇧P' },
++      { id: 'toggle-fullscreen', category: 'View', title: 'Toggle Fullscreen', detail: 'Enter or leave fullscreen', shortcut: 'Ctrl+Enter  ⌘⇧⏎' },
++      { id: 'toggle-maximize', category: 'View', title: 'Toggle Maximize', detail: 'Maximize or restore the window', shortcut: '' },
++      { id: 'toggle-ime', category: 'View', title: 'Toggle Input Method', detail: 'Show or hide the IME composition bar', shortcut: '' },
++      { id: 'prompt-surface-title', category: 'Terminal', title: 'Prompt Surface Title', detail: 'Rename the focused terminal surface', shortcut: '' },
++      { id: 'prompt-tab-title', category: 'Terminal', title: 'Prompt Tab Title', detail: 'Rename the current tab', shortcut: '' },
++      { id: 'prompt-window-title', category: 'Terminal', title: 'Prompt Window Title', detail: 'Rename the current window', shortcut: '' },
++      { id: 'copy-title', category: 'Terminal', title: 'Copy Title to Clipboard', detail: 'Copy the current terminal title', shortcut: '' },
++      { id: 'open-config', category: 'Config', title: 'Open Configuration', detail: 'Edit the Ghostty configuration file', shortcut: '⌘,' },
++      { id: 'reload-config', category: 'Config', title: 'Reload Configuration', detail: 'Reload the Ghostty configuration file', shortcut: '⌘⇧,' },
++      { id: 'about', category: 'Help', title: 'About Ghostty', detail: 'Ghostty 1.4.0 · libghostty core', shortcut: '' }
++    ];
++  }
++
++  private filteredCommands(): PaletteCommand[] {
++    const query = this.paletteQuery.trim().toLowerCase();
++    if (query.length === 0) {
++      return this.commands;
++    }
++    const result: PaletteCommand[] = [];
++    for (let i = 0; i < this.commands.length; i++) {
++      const cmd = this.commands[i];
++      const hay = (cmd.category + ' ' + cmd.title + ' ' + cmd.detail + ' ' + cmd.id).toLowerCase();
++      if (hay.includes(query)) {
++        result.push(cmd);
++      }
++    }
++    return result;
++  }
++
++  private runNative(result: string): void {
++    if (result && result.length > 0) {
++      this.showToast(result);
++    }
++  }
++
++  private executeCommand(id: string): void {
++    this.menuVisible = false;
++    this.contextMenuVisible = false;
++    this.paletteVisible = false;
++    this.paletteQuery = '';
++    this.paletteIndex = 0;
++    if (id === 'new-tab') {
++      this.runNative(terminal.newTab());
++    } else if (id === 'new-window') {
++      this.runNative(terminal.bindingAction('new_window'));
++    } else if (id === 'close-pane') {
++      this.runNative(terminal.closePane());
++    } else if (id === 'close-tab') {
++      this.runNative(terminal.closeTab());
++    } else if (id === 'close-window') {
++      this.runNative(terminal.bindingAction('close_window'));
++    } else if (id === 'new-split-right') {
++      this.runNative(terminal.splitPane('right'));
++    } else if (id === 'new-split-down') {
++      this.runNative(terminal.splitPane('down'));
++    } else if (id === 'new-split-left') {
++      this.runNative(terminal.splitPane('left'));
++    } else if (id === 'new-split-up') {
++      this.runNative(terminal.splitPane('up'));
++    } else if (id === 'goto-split-previous') {
++      this.runNative(terminal.bindingAction('goto_split:previous'));
++    } else if (id === 'goto-split-next') {
++      this.runNative(terminal.bindingAction('goto_split:next'));
++    } else if (id === 'goto-split-left') {
++      this.runNative(terminal.bindingAction('goto_split:left'));
++    } else if (id === 'goto-split-right') {
++      this.runNative(terminal.bindingAction('goto_split:right'));
++    } else if (id === 'goto-split-up') {
++      this.runNative(terminal.bindingAction('goto_split:up'));
++    } else if (id === 'goto-split-down') {
++      this.runNative(terminal.bindingAction('goto_split:down'));
++    } else if (id === 'toggle-split-zoom') {
++      this.runNative(terminal.toggleSplitZoom());
++    } else if (id === 'equalize-splits') {
++      this.runNative(terminal.equalizeSplits());
++    } else if (id === 'resize-split-left') {
++      this.runNative(terminal.bindingAction('resize_split:left,10'));
++    } else if (id === 'resize-split-right') {
++      this.runNative(terminal.bindingAction('resize_split:right,10'));
++    } else if (id === 'resize-split-up') {
++      this.runNative(terminal.bindingAction('resize_split:up,10'));
++    } else if (id === 'resize-split-down') {
++      this.runNative(terminal.bindingAction('resize_split:down,10'));
++    } else if (id === 'next-tab') {
++      this.runNative(terminal.bindingAction('next_tab'));
++    } else if (id === 'previous-tab') {
++      this.runNative(terminal.bindingAction('previous_tab'));
++    } else if (id === 'move-tab-left') {
++      this.runNative(terminal.moveTab(-1));
++    } else if (id === 'move-tab-right') {
++      this.runNative(terminal.moveTab(1));
++    } else if (id === 'copy') {
++      const res = terminal.copy();
++      if (res.length > 0 && res !== 'No active selection') {
++        this.showToast(res);
++      }
++    } else if (id === 'paste') {
++      this.runNative(terminal.paste());
++    } else if (id === 'select-all') {
++      this.runNative(terminal.selectAll());
++    } else if (id === 'clear-screen') {
++      this.runNative(terminal.bindingAction('clear_screen'));
++    } else if (id === 'reset-terminal') {
++      this.runNative(terminal.bindingAction('reset'));
++    } else if (id === 'toggle-readonly') {
++      this.runNative(terminal.bindingAction('toggle_readonly'));
++    } else if (id === 'increase-font') {
++      this.runNative(terminal.bindingAction('increase_font_size:1'));
++    } else if (id === 'decrease-font') {
++      this.runNative(terminal.bindingAction('decrease_font_size:1'));
++    } else if (id === 'reset-font') {
++      this.runNative(terminal.bindingAction('reset_font_size'));
++    } else if (id === 'find') {
++      this.runNative(terminal.bindingAction('start_search'));
++    } else if (id === 'find-selection') {
++      this.runNative(terminal.bindingAction('search_selection'));
++    } else if (id === 'find-next') {
++      this.runNative(terminal.navigateSearch(true));
++    } else if (id === 'find-previous') {
++      this.runNative(terminal.navigateSearch(false));
++    } else if (id === 'command-palette') {
++      this.openPalette();
++      return;
++    } else if (id === 'toggle-fullscreen') {
++      this.runNative(terminal.bindingAction('toggle_fullscreen'));
++    } else if (id === 'toggle-maximize') {
++      this.toggleMaximize();
++    } else if (id === 'toggle-ime') {
++      this.toggleImeMode();
++      return;
++    } else if (id === 'prompt-surface-title') {
++      this.runNative(terminal.bindingAction('prompt_surface_title'));
++    } else if (id === 'prompt-tab-title') {
++      this.runNative(terminal.bindingAction('prompt_tab_title'));
++    } else if (id === 'prompt-window-title') {
++      this.runNative(terminal.bindingAction('prompt_window_title'));
++    } else if (id === 'copy-title') {
++      this.runNative(terminal.bindingAction('copy_title_to_clipboard'));
++    } else if (id === 'open-config') {
++      this.openConfigEditor();
++      return;
++    } else if (id === 'reload-config') {
++      this.runNative(terminal.reloadConfig());
++      this.showToast('Configuration reloaded');
++    } else if (id === 'about') {
++      this.showToast('Ghostty 1.4.0 · full libghostty core · OpenHarmony');
++    }
++    this.contextMenuVisible = false;
++    if (!this.imeMode && !this.configEditorVisible && !this.renameVisible && !this.clipboardConfirmVisible) {
++      setTimeout(() => this.focusTerminal(), 30);
++    }
++  }
++
++  private handlePaletteKey(event: KeyEvent): boolean {
++    if (event.type !== KeyType.Down) {
++      return false;
++    }
++    const list = this.filteredCommands();
++    if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++      this.closePalette();
++      return true;
++    }
++    if (event.keyCode === KeyCode.KEYCODE_DPAD_DOWN) {
++      if (list.length > 0) {
++        this.paletteIndex = (this.paletteIndex + 1) % list.length;
++        this.paletteScroller.scrollToIndex(this.paletteIndex);
++      }
++      return true;
++    }
++    if (event.keyCode === KeyCode.KEYCODE_DPAD_UP) {
++      if (list.length > 0) {
++        this.paletteIndex = (this.paletteIndex - 1 + list.length) % list.length;
++        this.paletteScroller.scrollToIndex(this.paletteIndex);
++      }
++      return true;
++    }
++    return false;
++  }
++
++  private runPaletteSelection(): void {
++    const list = this.filteredCommands();
++    if (list.length === 0) {
++      return;
++    }
++    const idx = Math.max(0, Math.min(list.length - 1, this.paletteIndex));
++    this.executeCommand(list[idx].id);
 +  }
 +
 +  private keyName(keyCode: number): string {
@@ -209,6 +914,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (keyCode >= KeyCode.KEYCODE_F1 && keyCode <= KeyCode.KEYCODE_F12) {
 +      return `f${keyCode - KeyCode.KEYCODE_F1 + 1}`;
++    }
++    if (keyCode >= KeyCode.KEYCODE_NUMPAD_0 && keyCode <= KeyCode.KEYCODE_NUMPAD_9) {
++      return `numpad_${keyCode - KeyCode.KEYCODE_NUMPAD_0}`;
 +    }
 +    switch (keyCode) {
 +      case KeyCode.KEYCODE_DPAD_UP: return 'up';
@@ -239,61 +947,59 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      case KeyCode.KEYCODE_PAGE_UP: return 'page_up';
 +      case KeyCode.KEYCODE_PAGE_DOWN: return 'page_down';
 +      case KeyCode.KEYCODE_INSERT: return 'insert';
++      case KeyCode.KEYCODE_NUMPAD_DIVIDE: return 'numpad_divide';
++      case KeyCode.KEYCODE_NUMPAD_MULTIPLY: return 'numpad_multiply';
++      case KeyCode.KEYCODE_NUMPAD_SUBTRACT: return 'numpad_subtract';
++      case KeyCode.KEYCODE_NUMPAD_ADD: return 'numpad_add';
++      case KeyCode.KEYCODE_NUMPAD_DOT: return 'numpad_decimal';
++      case KeyCode.KEYCODE_NUMPAD_ENTER: return 'numpad_enter';
++      case KeyCode.KEYCODE_NUMPAD_EQUALS: return 'numpad_equal';
 +      default: return '';
 +    }
 +  }
 +
-+  private handleKey(event: KeyEvent): boolean {
-+    if (event.type !== KeyType.Down) {
-+      return false;
-+    }
++  private modifierOnly(keyCode: number): boolean {
++    return keyCode === KeyCode.KEYCODE_CTRL_LEFT || keyCode === KeyCode.KEYCODE_CTRL_RIGHT ||
++      keyCode === KeyCode.KEYCODE_SHIFT_LEFT || keyCode === KeyCode.KEYCODE_SHIFT_RIGHT ||
++      keyCode === KeyCode.KEYCODE_ALT_LEFT || keyCode === KeyCode.KEYCODE_ALT_RIGHT ||
++      keyCode === KeyCode.KEYCODE_META_LEFT || keyCode === KeyCode.KEYCODE_META_RIGHT ||
++      keyCode === KeyCode.KEYCODE_CAPS_LOCK || keyCode === KeyCode.KEYCODE_FUNCTION ||
++      keyCode === KeyCode.KEYCODE_FN;
++  }
++
++  private modsFromEvent(event: KeyEvent): number {
 +    let mods = 0;
 +    if (event.getModifierKeyState !== undefined) {
-+      if (event.getModifierKeyState(['Shift'])) mods += 1;
-+      if (event.getModifierKeyState(['Ctrl'])) mods += 2;
-+      if (event.getModifierKeyState(['Alt'])) mods += 4;
++      try {
++        if (event.getModifierKeyState(['Shift'])) mods += 1;
++        if (event.getModifierKeyState(['Ctrl'])) mods += 2;
++        if (event.getModifierKeyState(['Alt'])) mods += 4;
++      } catch (error) {
++      }
 +    }
-+    if (mods === 2 && event.keyCode === KeyCode.KEYCODE_PAGE_DOWN) {
-+      this.togglePane();
++    if (event.metaKey !== undefined && event.metaKey > 0) {
++      mods += 8;
++    }
++    return mods;
++  }
++
++  private handleKey(event: KeyEvent): boolean {
++    const mods = this.modsFromEvent(event);
++    this.currentMods = mods;
++    if (event.type !== KeyType.Down) {
++      if (event.keyCode === KeyCode.KEYCODE_DEL || event.keyCode === KeyCode.KEYCODE_FORWARD_DEL) {
++        return false;
++      }
++      return false;
++    }
++    if (this.modifierOnly(event.keyCode)) {
 +      return true;
 +    }
-+    if (mods === 2 && event.keyCode === KeyCode.KEYCODE_T) {
-+      this.newTab();
-+      return true;
++    if (this.paletteVisible || this.menuVisible || this.contextMenuVisible ||
++      this.clipboardConfirmVisible || this.renameVisible || this.configEditorVisible) {
++      return false;
 +    }
-+    if (mods === 2 && event.keyCode === KeyCode.KEYCODE_W) {
-+      this.closeTab();
-+      return true;
-+    }
-+    if (mods === 2 && event.keyCode >= KeyCode.KEYCODE_1 && event.keyCode <= KeyCode.KEYCODE_8) {
-+      this.switchTab(event.keyCode - KeyCode.KEYCODE_1);
-+      return true;
-+    }
-+    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_A) {
-+      this.status = terminal.selectAll();
-+      return true;
-+    }
-+    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_C) {
-+      this.status = terminal.copy();
-+      return true;
-+    }
-+    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_I) {
-+      this.toggleInputMode();
-+      return true;
-+    }
-+    if (mods === 3 && event.keyCode === KeyCode.KEYCODE_V) {
-+      this.status = 'Use the Paste button for system clipboard access';
-+      return true;
-+    }
-+    if (mods === 1 && event.keyCode === KeyCode.KEYCODE_PAGE_UP) {
-+      this.status = terminal.scroll(-this.rows);
-+      return true;
-+    }
-+    if (mods === 1 && event.keyCode === KeyCode.KEYCODE_PAGE_DOWN) {
-+      this.status = terminal.scroll(this.rows);
-+      return true;
-+    }
-+    const name = this.keyName(event.keyCode);
++    let name = this.keyName(event.keyCode);
 +    const unicode = event.unicode ?? 0;
 +    let utf8 = unicode >= 32 && unicode !== 127 ? String.fromCodePoint(unicode) : '';
 +    if (utf8.length === 0) {
@@ -309,7 +1015,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        case KeyCode.KEYCODE_RIGHT_BRACKET: utf8 = shifted ? '}' : ']'; break;
 +        case KeyCode.KEYCODE_BACKSLASH: utf8 = shifted ? '|' : '\\'; break;
 +        case KeyCode.KEYCODE_SEMICOLON: utf8 = shifted ? ':' : ';'; break;
-+        case KeyCode.KEYCODE_APOSTROPHE: utf8 = shifted ? '"' : "'"; break;
++        case KeyCode.KEYCODE_APOSTROPHE: utf8 = shifted ? '"' : '\''; break;
 +        case KeyCode.KEYCODE_SLASH: utf8 = shifted ? '?' : '/'; break;
 +        case KeyCode.KEYCODE_AT: utf8 = '@'; break;
 +        case KeyCode.KEYCODE_PLUS: utf8 = '+'; break;
@@ -318,127 +1024,880 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (utf8.length === 0 && name.length === 1) {
 +      utf8 = (mods & 1) !== 0 && name >= 'a' && name <= 'z' ? name.toUpperCase() : name;
 +    }
-+    if (name.length > 0) {
-+      this.status = terminal.key(name, utf8, mods);
-+      return true;
++    if (name.length === 0 && utf8.length === 0) {
++      return false;
 +    }
-+    if (utf8.length > 0 && mods === 0) {
-+      this.status = terminal.write(utf8);
-+      return true;
++    const err = terminal.key(name, utf8, mods);
++    if (err.length > 0) {
++      this.showToast(err);
 +    }
-+    return false;
++    return true;
++  }
++
++  private handleMouse(event: MouseEvent): void {
++    if (this.menuVisible || this.paletteVisible || this.configEditorVisible ||
++      this.clipboardConfirmVisible || this.renameVisible) {
++      return;
++    }
++    if (this.contextMenuVisible) {
++      this.closeContextMenu();
++      this.focusTerminal();
++    }
++    if (event.action === MouseAction.Press || event.action === MouseAction.Release) {
++      this.focusTerminal();
++      let button = 1;
++      if (event.button === MouseButton.Right) {
++        button = 2;
++      } else if (event.button === MouseButton.Middle) {
++        button = 3;
++      }
++      const action = event.action === MouseAction.Press ? 1 : 0;
++      terminal.pointerButton(event.x, event.y, button, action, this.currentMods);
++    } else if (event.action === MouseAction.Move) {
++      terminal.pointerMove(event.x, event.y, this.currentMods);
++    }
++  }
++
++  private handleTouch(event: TouchEvent): void {
++    if (event.source !== SourceType.TouchScreen) {
++      return;
++    }
++    if (!event.changedTouches || event.changedTouches.length === 0) {
++      return;
++    }
++    const touch = event.changedTouches[0];
++    if (event.type === TouchType.Down) {
++      this.focusTerminal();
++      terminal.pointerButton(touch.x, touch.y, 1, 1, this.currentMods);
++    } else if (event.type === TouchType.Move) {
++      terminal.pointerMove(touch.x, touch.y, this.currentMods);
++    } else if (event.type === TouchType.Up) {
++      terminal.pointerButton(touch.x, touch.y, 1, 0, this.currentMods);
++    }
++  }
++
++  private handleAxis(event: AxisEvent): void {
++    const dx = Math.round((event.axisHorizontal ?? 0) * 3);
++    const dy = Math.round((event.axisVertical ?? 0) * 3);
++    if (dx !== 0 || dy !== 0) {
++      terminal.pointerScroll(event.x, event.y, -dx, dy, this.currentMods);
++    }
++  }
++
++  private selectTab(index: number): void {
++    this.runNative(terminal.switchTab(index));
++    this.focusTerminal();
++  }
++
++  private submitSearch(): void {
++    if (this.searchText.length > 0) {
++      terminal.search(this.searchText);
++    }
++  }
++
++  private closeSearch(): void {
++    terminal.endSearch();
++    this.searchActive = false;
++    this.searchText = '';
++    this.focusTerminal();
++  }
++
++  private submitIme(): void {
++    const text = this.imeText;
++    this.imeText = '';
++    terminal.preedit('');
++    if (text.length > 0) {
++      this.runNative(terminal.write(text + '\n'));
++    }
++    this.focusTerminal();
++  }
++
++  @Builder
++  TabChip(tab: TabInfo, index: number) {
++    Row() {
++      if (tab.bell) {
++        Text('●')
++          .fontSize(8)
++          .fontColor(this.accent)
++          .margin({ right: 5 })
++      }
++      if (tab.progressState !== 0) {
++        Text(tab.progress >= 0 ? `${tab.progress}%` : '…')
++          .fontSize(9)
++          .fontColor(this.accent)
++          .margin({ right: 5 })
++      }
++      Text(tab.title.length > 0 ? tab.title : 'Shell')
++        .fontSize(12)
++        .fontColor(this.foreground)
++        .maxLines(1)
++        .textOverflow({ overflow: TextOverflow.Ellipsis })
++        .constraintSize({ maxWidth: 150 })
++      if (tab.zoomed) {
++        Text('⤢')
++          .fontSize(10)
++          .fontColor(this.mutedColor)
++          .margin({ left: 5 })
++      }
++      Text('×')
++        .fontSize(14)
++        .fontColor(this.mutedColor)
++        .margin({ left: 8 })
++        .onClick(() => {
++          terminal.switchTab(index);
++          terminal.closeTab();
++          this.refreshState();
++        })
++    }
++    .height(30)
++    .padding({ left: 10, right: 8 })
++    .margin({ left: 4, right: 2, top: 4, bottom: 4 })
++    .borderRadius(7)
++    .backgroundColor(index === this.activeTab ? this.chromeActive : this.chromeBg)
++    .onClick(() => this.selectTab(index))
++  }
++
++  @Builder
++  MenuRow(label: string, shortcut: string, commandId: string) {
++    Row() {
++      Text(label)
++        .fontSize(13)
++        .fontColor(this.foreground)
++        .layoutWeight(1)
++      if (shortcut.length > 0) {
++        Text(shortcut)
++          .fontSize(10)
++          .fontColor(this.mutedColor)
++          .margin({ left: 12 })
++      }
++    }
++    .width('100%')
++    .height(30)
++    .padding({ left: 12, right: 12 })
++    .onClick(() => this.executeCommand(commandId))
++  }
++
++  @Builder
++  MenuSeparator() {
++    Divider()
++      .color(this.edgeColor)
++      .strokeWidth(1)
++      .margin({ top: 4, bottom: 4 })
++  }
++
++  @Builder
++  ContextRow(label: string, commandId: string) {
++    Row() {
++      Text(label)
++        .fontSize(13)
++        .fontColor(this.foreground)
++    }
++    .width('100%')
++    .height(30)
++    .padding({ left: 12, right: 12 })
++    .onClick(() => this.executeCommand(commandId))
 +  }
 +
 +  build() {
-+    Column({ space: this.chromeVisible ? 10 : 0 }) {
-+      Row() {
-+        Blank()
-+        Text(this.tabs.length > 1 ? `Tabs ${this.tabs.length}` : '').fontSize(11).fontColor('#8E8E93')
-+        Button('⋯').id('menuButton').fontSize(14)
-+          .fontColor('#D1D1D6')
-+          .backgroundColor('#2C2C2E')
-+          .padding({ left: 10, right: 10, top: 2, bottom: 2 })
-+          .onClick(() => { this.chromeVisible = !this.chromeVisible; })
-+      }
-+      .width('100%')
-+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-+
-+      if (this.chromeVisible) {
++    Stack({ alignContent: Alignment.TopStart }) {
++      Column() {
 +        Row() {
-+          Text(this.scrollPosition).fontSize(12).fontColor('#8EA3B0')
-+          Text(this.dimensions).fontSize(12).fontColor('#8EA3B0').margin({ left: 12 })
-+          Text(this.configLabel).id('configLabel').fontSize(12).fontColor('#8EA3B0').margin({ left: 12 })
-+          Blank()
-+          Button('A-').id('fontDecreaseButton').fontSize(12).onClick(() => this.changeFontSize(-2))
-+          Button('A+').id('fontIncreaseButton').fontSize(12).onClick(() => this.changeFontSize(2))
-+          Button(this.lightTheme ? 'Light' : 'Dark').id('themeButton').fontSize(12).onClick(() => this.toggleTheme())
-+          Button(this.rawMode ? 'Raw' : 'IME').id('inputModeButton').onClick(() => this.toggleInputMode())
-+          Button('Restart').id('restartButton').onClick(() => this.startSession())
-+        }.width('100%').padding({ left: 12, right: 12 })
-+        Row({ space: 6 }) {
-+          ForEach(this.tabs, (tab: string, index: number) => {
-+            Button(`Tab ${index + 1}`)
-+              .id(`tabButton${index}`)
-+              .fontSize(12)
-+              .fontColor(tab.endsWith('*') ? '#FFFFFF' : '#8EA3B0')
-+              .onClick(() => this.switchTab(index))
-+          }, (tab: string) => tab)
-+          Button('+').id('newTabButton').fontSize(12).onClick(() => this.newTab())
-+          Button('×').id('closeTabButton').fontSize(12).onClick(() => this.closeTab())
-+          Text(this.splitLabel).id('splitLabel').fontSize(12).fontColor('#8EA3B0')
-+          Button('Split').id('splitButton').fontSize(12).onClick(() => this.splitView())
-+          Button('Pane').id('paneButton').fontSize(12).onClick(() => this.togglePane())
-+          Button('ScrollUp').id('scrollUpButton').fontSize(12).onClick(() => { this.status = terminal.mouseScroll(-5); })
-+          Button('ScrollDown').id('scrollDownButton').fontSize(12).onClick(() => { this.status = terminal.mouseScroll(5); })
-+        }.width('100%').padding({ left: 12, right: 12 })
-+      }
-+
-+      XComponent({ id: 'terminalOutput', type: XComponentType.SURFACE, libraryname: 'ghostty_prototype' })
-+        .layoutWeight(1)
-+        .width('100%')
-+        .focusable(false)
-+        .accessibilityText(this.outputText)
-+        .onClick(() => this.focusTerminal())
-+        .onAxisEvent((event: AxisEvent) => {
-+          const delta = Math.round(event.axisVertical ?? 0);
-+          if (delta !== 0) {
-+            this.status = terminal.mouseScroll(delta);
++          Scroll() {
++            Row() {
++              ForEach(this.tabs, (tab: TabInfo, index: number) => {
++                this.TabChip(tab, index)
++              }, (tab: TabInfo, index: number) => `${index}-${tab.title}-${tab.bell ? 1 : 0}-${tab.progressState}-${tab.zoomed ? 1 : 0}`)
++            }
++            .width('100%')
++            .justifyContent(FlexAlign.Start)
++            .alignItems(VerticalAlign.Center)
 +          }
-+        })
++          .scrollable(ScrollDirection.Horizontal)
++          .scrollBar(BarState.Off)
++          .layoutWeight(1)
++          .height('100%')
 +
-+      if (this.chromeVisible && this.status.length > 0) {
-+        Text(this.status).fontColor('#FFB4A2').width('100%').padding({ left: 12, right: 12 })
-+      }
-+
-+      if (this.chromeVisible) {
-+        Row({ space: 6 }) {
-+          Button('Esc').onClick(() => this.sendKey('escape'))
-+          Button('Tab').onClick(() => this.sendKey('tab'))
-+          Button('Up').onClick(() => this.sendKey('up'))
-+          Button('Down').onClick(() => this.sendKey('down'))
-+          Button('Left').onClick(() => this.sendKey('left'))
-+          Button('Right').onClick(() => this.sendKey('right'))
-+          Button('Ctrl+C').id('interruptButton').onClick(() => this.interrupt())
-+        }.width('100%').padding({ left: 12, right: 12 })
-+        Row({ space: 8 }) {
-+          TextInput({ text: this.input, placeholder: this.rawMode ? 'Switch to IME for composition' : 'IME input; Enter to send' })
-+            .id('commandInput')
-+            .enabled(!this.rawMode)
-+            .layoutWeight(1)
-+            .fontColor('#E2EAF0')
-+            .placeholderColor('#8EA3B0')
-+            .backgroundColor('#1B2430')
-+            .onChange((value: string) => { this.input = value; })
-+            .onPaste((value: string, _event: PasteEvent) => {
-+              this.status = terminal.pasteText(value);
-+              this.input = '';
++          Button('+')
++            .id('newTabButton')
++            .fontSize(17)
++            .fontColor(this.foreground)
++            .backgroundColor(Color.Transparent)
++            .width(32)
++            .height(30)
++            .margin({ left: 2, right: 2 })
++            .onClick(() => {
++              this.runNative(terminal.newTab());
 +              this.focusTerminal();
 +            })
-+            .onSubmit(() => this.submit())
-+          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
-+            .id('pasteButton')
-+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
-+              this.status = result === PasteButtonOnClickResult.SUCCESS
-+                ? terminal.paste()
-+                : 'Paste authorization failed';
++
++          Button('⋯')
++            .id('menuButton')
++            .fontSize(18)
++            .fontColor(this.foreground)
++            .backgroundColor(Color.Transparent)
++            .width(36)
++            .height(30)
++            .margin({ right: 4 })
++            .onClick(() => {
++              this.menuVisible = !this.menuVisible;
++              this.paletteVisible = false;
++              this.contextMenuVisible = false;
 +            })
-+          Button('Send').id('sendButton').onClick(() => this.submit())
-+        }.width('100%').padding({ left: 12, right: 12, bottom: 12 })
++        }
++        .width('100%')
++        .height(38)
++        .backgroundColor(this.chromeBg)
++        .border({ width: { bottom: 1 }, color: this.edgeColor })
++
++        Stack() {
++          XComponent({ id: 'terminalOutput', type: XComponentType.SURFACE, libraryname: 'ghostty_prototype' })
++            .width('100%')
++            .height('100%')
++            .focusable(false)
++            .accessibilityText(this.outputText)
++            .onMouse((event: MouseEvent) => this.handleMouse(event))
++            .onTouch((event: TouchEvent) => this.handleTouch(event))
++            .onAxisEvent((event: AxisEvent) => this.handleAxis(event))
++
++          if (this.tabCount === 0) {
++            Column() {
++              Text('Ghostty')
++                .fontSize(26)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              Text('No open terminals')
++                .fontSize(13)
++                .fontColor(this.mutedColor)
++                .margin({ top: 8 })
++              Button('New Tab')
++                .id('emptyNewTabButton')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .margin({ top: 18 })
++                .onClick(() => {
++                  this.runNative(terminal.newTab());
++                  this.focusTerminal();
++                })
++            }
++            .width('100%')
++            .height('100%')
++            .justifyContent(FlexAlign.Center)
++            .alignItems(HorizontalAlign.Center)
++            .backgroundColor(this.bgMain)
++          }
++
++          if (this.searchActive) {
++            Row({ space: 6 }) {
++              TextInput({ text: this.searchText, placeholder: 'Find…' })
++                .id('searchInput')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .placeholderColor(this.mutedColor)
++                .backgroundColor(Color.Transparent)
++                .layoutWeight(1)
++                .height(30)
++                .padding({ left: 8, right: 8 })
++                .onChange((value: string) => {
++                  this.searchText = value;
++                  this.submitSearch();
++                })
++                .onSubmit(() => {
++                  this.submitSearch();
++                })
++                .onKeyEvent((event: KeyEvent): boolean => {
++                  if (event.type !== KeyType.Down) {
++                    return false;
++                  }
++                  if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++                    this.closeSearch();
++                    return true;
++                  }
++                  if (event.keyCode === KeyCode.KEYCODE_ENTER) {
++                    if (event.getModifierKeyState !== undefined && event.getModifierKeyState(['Shift'])) {
++                      terminal.navigateSearch(false);
++                    } else {
++                      terminal.navigateSearch(true);
++                    }
++                    return true;
++                  }
++                  return false;
++                })
++              Text(this.searchTotal > 0 ? `${Math.max(0, this.searchSelected + 1)}/${this.searchTotal}` : '0/0')
++                .fontSize(11)
++                .fontColor(this.mutedColor)
++                .width(42)
++                .textAlign(TextAlign.Center)
++              Button('‹')
++                .fontSize(14)
++                .fontColor(this.foreground)
++                .backgroundColor(Color.Transparent)
++                .width(26)
++                .height(26)
++                .padding(0)
++                .onClick(() => terminal.navigateSearch(false))
++              Button('›')
++                .fontSize(14)
++                .fontColor(this.foreground)
++                .backgroundColor(Color.Transparent)
++                .width(26)
++                .height(26)
++                .padding(0)
++                .onClick(() => terminal.navigateSearch(true))
++              Button('×')
++                .id('searchCloseButton')
++                .fontSize(15)
++                .fontColor(this.mutedColor)
++                .backgroundColor(Color.Transparent)
++                .width(26)
++                .height(26)
++                .padding(0)
++                .onClick(() => this.closeSearch())
++            }
++            .width(360)
++            .height(38)
++            .padding({ left: 6, right: 4 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(9)
++            .border({ width: 1, color: this.edgeColor })
++            .shadow({ radius: 16, color: '#55000000', offsetY: 4 })
++            .position({ x: Math.max(8, this.termWidth - 372), y: 10 })
++          }
++
++          if (this.hoverUrl.length > 0) {
++            Row() {
++              Text(this.hoverUrl)
++                .fontSize(11)
++                .fontColor(this.foreground)
++                .maxLines(1)
++                .textOverflow({ overflow: TextOverflow.Ellipsis })
++                .constraintSize({ maxWidth: 520 })
++            }
++            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(6)
++            .border({ width: 1, color: this.edgeColor })
++            .position({ x: 12, y: Math.max(8, this.termHeight - 34) })
++          }
++
++          if (this.keySequenceActive) {
++            Row() {
++              Text('Key sequence active…')
++                .fontSize(11)
++                .fontColor(this.foreground)
++            }
++            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(6)
++            .position({ x: 12, y: 12 })
++          }
++
++          if (this.scrollVisible) {
++            Column()
++              .width(4)
++              .height(this.scrollThumbH)
++              .backgroundColor(this.edgeColor)
++              .borderRadius(2)
++              .position({ x: Math.max(4, this.termWidth - 8), y: this.scrollThumbY })
++          }
++
++          if (this.notificationVisible) {
++            Column() {
++              Text(this.notificationTitle)
++                .fontSize(12)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              if (this.notificationBody.length > 0) {
++                Text(this.notificationBody)
++                  .fontSize(11)
++                  .fontColor(this.mutedColor)
++                  .margin({ top: 3 })
++                  .maxLines(3)
++                  .textOverflow({ overflow: TextOverflow.Ellipsis })
++              }
++            }
++            .alignItems(HorizontalAlign.Start)
++            .width(360)
++            .padding(10)
++            .backgroundColor(this.overlayBg)
++            .borderRadius(9)
++            .border({ width: 1, color: this.edgeColor })
++            .shadow({ radius: 14, color: '#55000000', offsetY: 4 })
++            .position({ x: Math.max(8, (this.termWidth - 360) / 2), y: 12 })
++            .onClick(() => {
++              this.notificationVisible = false;
++            })
++          }
++
++          if (this.toastVisible) {
++            Row() {
++              Text(this.toastText)
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .maxLines(2)
++                .textOverflow({ overflow: TextOverflow.Ellipsis })
++            }
++            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(8)
++            .border({ width: 1, color: this.edgeColor })
++            .shadow({ radius: 12, color: '#44000000', offsetY: 3 })
++            .constraintSize({ maxWidth: 480 })
++            .position({ x: 14, y: Math.max(8, this.termHeight - 46) })
++            .onClick(() => {
++              this.toastVisible = false;
++            })
++          }
++        }
++        .width('100%')
++        .layoutWeight(1)
++        .backgroundColor(this.bgMain)
++        .onAreaChange((_oldValue: Area, newValue: Area) => {
++          this.termWidth = Number(newValue.width);
++          this.termHeight = Number(newValue.height);
++          this.updateScrollbarFromState();
++        })
++
++        if (this.imeMode) {
++          Row({ space: 8 }) {
++            TextInput({ text: this.imeText, placeholder: 'Input method composition…' })
++              .id('imeInput')
++              .layoutWeight(1)
++              .height(34)
++              .fontSize(13)
++              .fontColor(this.foreground)
++              .placeholderColor(this.mutedColor)
++              .backgroundColor(this.overlayBg)
++              .borderRadius(6)
++              .onChange((value: string) => {
++                this.imeText = value;
++                terminal.preedit(value);
++              })
++              .onSubmit(() => this.submitIme())
++              .onKeyEvent((event: KeyEvent): boolean => {
++                if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++                  this.toggleImeMode();
++                  return true;
++                }
++                return false;
++              })
++            Button('Send')
++              .id('imeSendButton')
++              .fontSize(12)
++              .fontColor(this.foreground)
++              .backgroundColor(this.chromeActive)
++              .height(34)
++              .onClick(() => this.submitIme())
++            Button('×')
++              .id('imeCloseButton')
++              .fontSize(15)
++              .fontColor(this.mutedColor)
++              .backgroundColor(Color.Transparent)
++              .height(34)
++              .width(30)
++              .onClick(() => this.toggleImeMode())
++          }
++          .width('100%')
++          .padding({ left: 10, right: 8, top: 5, bottom: 5 })
++          .backgroundColor(this.chromeBg)
++          .border({ width: { top: 1 }, color: this.edgeColor })
++        }
 +      }
-+    }
-+      .id('terminalFocus')
 +      .width('100%')
 +      .height('100%')
-+      .backgroundColor('#1C1C1E')
++      .backgroundColor(this.bgMain)
++      .id('terminalFocus')
 +      .focusable(true)
 +      .defaultFocus(true)
-+      .onClick(() => this.focusTerminal())
-+      .onAxisEvent((event: AxisEvent) => {
-+        const delta = Math.round((event.axisVertical ?? 0) * 3);
-+        if (delta !== 0) {
-+          this.status = terminal.mouseScroll(delta);
++      .onKeyEvent((event: KeyEvent): boolean => {
++        if (this.imeMode) {
++          return false;
++        }
++        return this.handleKey(event);
++      })
++      .onClick(() => {
++        if (!this.menuVisible && !this.paletteVisible && !this.contextMenuVisible &&
++          !this.configEditorVisible && !this.clipboardConfirmVisible && !this.renameVisible && !this.imeMode) {
++          this.focusTerminal();
 +        }
 +      })
-+      .onKeyEvent((event: KeyEvent): boolean => this.rawMode ? this.handleKey(event) : false)
++
++      if (this.menuVisible) {
++        Stack({ alignContent: Alignment.TopEnd }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#33000000')
++            .onClick(() => this.closeMenu())
++          Column() {
++            Row() {
++              Text('Ghostty')
++                .fontSize(13)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              Blank()
++              Text(this.windowTitle)
++                .fontSize(10)
++                .fontColor(this.mutedColor)
++                .maxLines(1)
++                .textOverflow({ overflow: TextOverflow.Ellipsis })
++                .constraintSize({ maxWidth: 160 })
++            }
++            .width('100%')
++            .height(30)
++            .padding({ left: 12, right: 12 })
++            this.MenuSeparator()
++            Scroll() {
++              Column() {
++                this.MenuRow('New Tab', '⌘T', 'new-tab')
++                this.MenuRow('New Split Right', '⌘D', 'new-split-right')
++                this.MenuRow('New Split Down', '⌘⇧D', 'new-split-down')
++                this.MenuSeparator()
++                this.MenuRow('Command Palette…', '⌘⇧P', 'command-palette')
++                this.MenuRow('Find…', '⌘F', 'find')
++                this.MenuRow('Toggle Split Zoom', '⌘⏎', 'toggle-split-zoom')
++                this.MenuRow('Equalize Splits', '⌘⌃=', 'equalize-splits')
++                this.MenuSeparator()
++                this.MenuRow('Copy', '⌘C', 'copy')
++                this.MenuRow('Paste', '⌘V', 'paste')
++                this.MenuRow('Select All', '⌘A', 'select-all')
++                this.MenuSeparator()
++                this.MenuRow('Increase Font Size', '⌘=', 'increase-font')
++                this.MenuRow('Decrease Font Size', '⌘-', 'decrease-font')
++                this.MenuRow('Reset Font Size', '⌘0', 'reset-font')
++                this.MenuSeparator()
++                this.MenuRow('Open Configuration…', '⌘,', 'open-config')
++                this.MenuRow('Reload Configuration', '⌘⇧,', 'reload-config')
++                this.MenuRow('Toggle Input Method', '', 'toggle-ime')
++                this.MenuRow('Toggle Fullscreen', '⌘⇧⏎', 'toggle-fullscreen')
++                this.MenuSeparator()
++                this.MenuRow('Close Split', '⌘W', 'close-pane')
++                this.MenuRow('Close Tab', '⌘⌥W', 'close-tab')
++                this.MenuRow('About Ghostty', '', 'about')
++              }
++            }
++            .scrollBar(BarState.Off)
++            .constraintSize({ maxHeight: Math.max(240, this.termHeight - 96) })
++          }
++          .width(310)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(11)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 22, color: '#66000000', offsetY: 8 })
++          .margin({ top: 42, right: 8 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.paletteVisible) {
++        Stack({ alignContent: Alignment.Top }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#66000000')
++            .onClick(() => this.closePalette())
++          Column() {
++            TextInput({ text: this.paletteQuery, placeholder: 'Type a command…' })
++              .id('paletteInput')
++              .fontSize(15)
++              .fontColor(this.foreground)
++              .placeholderColor(this.mutedColor)
++              .backgroundColor(Color.Transparent)
++              .width('100%')
++              .height(46)
++              .padding({ left: 16, right: 16 })
++              .onChange((value: string) => {
++                this.paletteQuery = value;
++                this.paletteIndex = 0;
++              })
++              .onSubmit(() => this.runPaletteSelection())
++              .onKeyEvent((event: KeyEvent): boolean => this.handlePaletteKey(event))
++            Divider().color(this.edgeColor).strokeWidth(1)
++            List({ scroller: this.paletteScroller }) {
++              ForEach(this.filteredCommands(), (cmd: PaletteCommand, index: number) => {
++                ListItem() {
++                  Row() {
++                    Text(cmd.category)
++                      .fontSize(10)
++                      .fontColor(this.mutedColor)
++                      .width(62)
++                    Column() {
++                      Text(cmd.title)
++                        .fontSize(13)
++                        .fontColor(this.foreground)
++                      if (cmd.detail.length > 0) {
++                        Text(cmd.detail)
++                          .fontSize(10)
++                          .fontColor(this.mutedColor)
++                          .margin({ top: 1 })
++                          .maxLines(1)
++                          .textOverflow({ overflow: TextOverflow.Ellipsis })
++                      }
++                    }
++                    .alignItems(HorizontalAlign.Start)
++                    .layoutWeight(1)
++                    if (cmd.shortcut.length > 0) {
++                      Text(cmd.shortcut)
++                        .fontSize(10)
++                        .fontColor(this.mutedColor)
++                        .margin({ left: 10 })
++                    }
++                  }
++                  .width('100%')
++                  .height(46)
++                  .padding({ left: 14, right: 14 })
++                  .backgroundColor(index === this.paletteIndex ? this.chromeActive : Color.Transparent)
++                  .onClick(() => {
++                    this.paletteIndex = index;
++                    this.runPaletteSelection();
++                  })
++                }
++              }, (cmd: PaletteCommand) => cmd.id)
++            }
++            .width('100%')
++            .height(360)
++            .scrollBar(BarState.Auto)
++            .edgeEffect(EdgeEffect.Spring)
++          }
++          .width(620)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 28, color: '#77000000', offsetY: 10 })
++          .margin({ top: 58 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.contextMenuVisible) {
++        Stack({ alignContent: Alignment.TopStart }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#01000000')
++            .onClick(() => {
++              this.closeContextMenu();
++              this.focusTerminal();
++            })
++          Column() {
++            this.ContextRow('Copy', 'copy')
++            this.ContextRow('Paste', 'paste')
++            this.ContextRow('Select All', 'select-all')
++            this.ContextRow('Find Selection', 'find-selection')
++            this.MenuSeparator()
++            this.ContextRow('New Split Right', 'new-split-right')
++            this.ContextRow('New Split Down', 'new-split-down')
++            this.ContextRow('Toggle Split Zoom', 'toggle-split-zoom')
++            this.ContextRow('Close Split', 'close-pane')
++            this.MenuSeparator()
++            this.ContextRow('Clear Screen', 'clear-screen')
++            this.ContextRow('Reset Terminal', 'reset-terminal')
++            this.ContextRow('Reload Configuration', 'reload-config')
++          }
++          .width(230)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(9)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 18, color: '#66000000', offsetY: 6 })
++          .position({ x: this.contextX, y: 38 + this.contextY })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.clipboardConfirmVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++          Column() {
++            Text(this.clipboardKind === 'write' ? 'Allow clipboard write?' : 'Allow clipboard access?')
++              .fontSize(16)
++              .fontWeight(FontWeight.Medium)
++              .fontColor(this.foreground)
++            Text(this.clipboardPreview.length > 0 ? this.clipboardPreview : '(empty clipboard)')
++              .fontSize(12)
++              .fontColor(this.mutedColor)
++              .margin({ top: 12 })
++              .maxLines(8)
++              .textOverflow({ overflow: TextOverflow.Ellipsis })
++              .width('100%')
++              .padding(10)
++              .backgroundColor(this.chromeBg)
++              .borderRadius(6)
++              .border({ width: 1, color: this.edgeColor })
++            Row({ space: 10 }) {
++              Blank()
++              Button('Deny')
++                .id('clipboardDenyButton')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => this.finishClipboard(false))
++              Button('Allow')
++                .id('clipboardAllowButton')
++                .fontSize(13)
++                .fontColor('#ffffff')
++                .backgroundColor(this.accent)
++                .onClick(() => this.finishClipboard(true))
++            }
++            .width('100%')
++            .margin({ top: 16 })
++          }
++          .width(460)
++          .padding(18)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.renameVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++            .onClick(() => {
++              this.renameVisible = false;
++              this.focusTerminal();
++            })
++          Column() {
++            Text(this.renameKind === 'tab' ? 'Set Tab Title' : this.renameKind === 'window' ? 'Set Window Title' : 'Set Surface Title')
++              .fontSize(15)
++              .fontWeight(FontWeight.Medium)
++              .fontColor(this.foreground)
++              .width('100%')
++            TextInput({ text: this.renameValue, placeholder: 'Title' })
++              .id('renameInput')
++              .fontSize(13)
++              .fontColor(this.foreground)
++              .placeholderColor(this.mutedColor)
++              .backgroundColor(this.chromeBg)
++              .borderRadius(6)
++              .margin({ top: 12 })
++              .onChange((value: string) => {
++                this.renameValue = value;
++              })
++              .onSubmit(() => this.applyRename())
++            Row({ space: 10 }) {
++              Blank()
++              Button('Cancel')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => {
++                  this.renameVisible = false;
++                  this.focusTerminal();
++                })
++              Button('Save')
++                .id('renameSaveButton')
++                .fontSize(13)
++                .fontColor('#ffffff')
++                .backgroundColor(this.accent)
++                .onClick(() => this.applyRename())
++            }
++            .width('100%')
++            .margin({ top: 14 })
++          }
++          .width(380)
++          .padding(18)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.configEditorVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++          Column() {
++            Row() {
++              Text('Ghostty Configuration')
++                .fontSize(15)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              Blank()
++              Text(this.configPath)
++                .fontSize(10)
++                .fontColor(this.mutedColor)
++                .maxLines(1)
++                .textOverflow({ overflow: TextOverflow.Ellipsis })
++                .constraintSize({ maxWidth: 380 })
++            }
++            .width('100%')
++            TextArea({ text: this.configText, placeholder: '# Ghostty config' })
++              .id('configTextArea')
++              .fontSize(12)
++              .fontColor(this.foreground)
++              .placeholderColor(this.mutedColor)
++              .backgroundColor(this.chromeBg)
++              .borderRadius(7)
++              .layoutWeight(1)
++              .width('100%')
++              .margin({ top: 12, bottom: 12 })
++              .onChange((value: string) => {
++                this.configText = value;
++              })
++            Row({ space: 10 }) {
++              Text('Saving reloads the running terminal.')
++                .fontSize(10)
++                .fontColor(this.mutedColor)
++              Blank()
++              Button('Cancel')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => {
++                  this.configEditorVisible = false;
++                  this.focusTerminal();
++                })
++              Button('Save & Reload')
++                .id('configSaveButton')
++                .fontSize(13)
++                .fontColor('#ffffff')
++                .backgroundColor(this.accent)
++                .onClick(() => this.saveConfig())
++            }
++            .width('100%')
++          }
++          .width('86%')
++          .height('84%')
++          .padding(18)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++    }
++    .width('100%')
++    .height('100%')
++    .backgroundColor(this.bgMain)
++  }
++
++  private updateScrollbarFromState(): void {
++    try {
++      const raw = terminal.state();
++      if (raw.length === 0) {
++        return;
++      }
++      const st = JSON.parse(raw) as GhosttyState;
++      this.updateScrollbar(st.scrollbar);
++    } catch (error) {
++    }
 +  }
 +}
