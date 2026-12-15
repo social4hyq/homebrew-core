@@ -2716,7 +2716,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,129 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use openharmony_ability_plugin_notification::NotificationBridgePlugin;
@@ -2792,6 +2792,14 @@
 +            std::env::set_var("COLORTERM", "truecolor");
 +        }
 +        ohos_hilog_binding::info(format!("warp-ohos: HOME set to {}", home.display()));
++    }
++
++    if let Err(error) = app.set_touch_input_delivery(
++        winit_ohos::ability::TouchInputDelivery::ArkUiGestures,
++    ) {
++        ohos_hilog_binding::error(format!(
++            "warp-ohos: failed to configure touch input delivery: {error}"
++        ));
 +    }
 +
 +    if let Err(error) = app.register_plugin(NotificationBridgePlugin) {
@@ -3167,7 +3175,7 @@
  use std::sync::OnceLock;
  
  use derivative::Derivative;
-@@ -12,7 +13,7 @@
+@@ -12,7 +13,7 @@ use crate::notification::RequestPermissionsOutcome;
  use crate::platform::{self, NotificationInfo, TerminationMode};
  use crate::{AppContext, AssetProvider, WindowId, keymap};
  
@@ -3176,7 +3184,7 @@
  pub static WINDOWING_SYSTEM: OnceLock<WindowingSystem> = OnceLock::new();
  
  pub type RequestPermissionsCallback =
-@@ -59,9 +60,9 @@
+@@ -59,9 +60,9 @@ pub enum CustomEvent {
      Clipboard(ClipboardEvent),
      SetCursorShape(platform::Cursor),
      ActiveCursorPositionUpdated,
@@ -3188,7 +3196,19 @@
      ResumedFromSleep,
      /// The application is connected to the internet.
      #[cfg_attr(any(target_os = "macos"), allow(dead_code))]
-@@ -109,7 +110,7 @@
+@@ -101,6 +102,11 @@ pub enum CustomEvent {
+     MomentumScroll {
+         window_id: winit::window::WindowId,
+     },
++    /// Discard any marked text for a window after focus moved elsewhere.
++    #[cfg_attr(not(target_env = "ohos"), allow(dead_code))]
++    CloseIme {
++        window_id: WindowId,
++    },
+ }
+ 
+ #[derive(Debug)]
+@@ -109,7 +115,7 @@ pub enum ClipboardEvent {
      Paste(ClipboardContent),
  }
  
@@ -3197,7 +3217,7 @@
  #[derive(Debug, PartialEq)]
  pub enum WindowingSystem {
      X11,
-@@ -121,7 +122,7 @@
+@@ -121,7 +127,7 @@ pub struct App {
      assets: Box<dyn AssetProvider>,
      is_integration_test: bool,
      window_class: Option<String>,
@@ -3206,7 +3226,7 @@
      force_x11: bool,
  }
  
-@@ -136,7 +137,7 @@
+@@ -136,7 +142,7 @@ impl App {
              assets,
              is_integration_test: test_driver.is_some(),
              window_class: None,
@@ -3215,7 +3235,7 @@
              force_x11: false,
          }
      }
-@@ -148,10 +149,13 @@
+@@ -148,11 +154,14 @@ impl App {
          self.window_class = Some(window_class);
      }
  
@@ -3224,13 +3244,14 @@
      pub(crate) fn force_x11(&mut self, force_x11: bool) {
          self.force_x11 = force_x11;
      }
-+
+ 
 +    #[cfg(target_env = "ohos")]
 +    pub(crate) fn force_x11(&mut self, _force_x11: bool) {}
- 
++
      pub(crate) fn run(
          self,
-@@ -162,84 +166,59 @@
+         init_fn: impl FnOnce(&mut AppContext, LocalBoxFuture<'static, crate::App>) + 'static,
+@@ -162,84 +171,59 @@ impl App {
              assets,
              is_integration_test,
              window_class,
@@ -3352,7 +3373,7 @@
                  .expect("should not fail to create platform delegate");
              delegate.use_platform_clipboard();
              Box::new(delegate)
-@@ -248,12 +227,12 @@
+@@ -248,12 +232,12 @@ impl App {
          let display_handle = event_loop.owned_display_handle();
          let window_manager: Box<dyn platform::WindowManager> = if is_integration_test {
              Box::new(IntegrationTestWindowManager::new(
@@ -3377,21 +3398,20 @@
  mod global_hotkey;
  
  use std::cell::RefCell;
-@@ -16,9 +16,10 @@
+@@ -16,9 +16,10 @@ use itertools::Itertools;
  use parking_lot::Mutex;
  use serde::de::IntoDeserializer;
  use warp_errors::report_error;
 -use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
--
--#[cfg(not(target_family = "wasm"))]
 +use winit::event_loop::ActiveEventLoop;
 +use crate::windowing::winit::proxy::EventLoopProxy;
-+
+ 
+-#[cfg(not(target_family = "wasm"))]
 +#[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
  use self::global_hotkey::GlobalHotKeyHandler;
  use super::{CustomEvent, notifications};
  use crate::Effect::Event;
-@@ -50,12 +51,29 @@
+@@ -50,12 +51,29 @@ impl GlobalHotKeyHandler {
      fn unregister(&self, _: &keymap::Keystroke) {}
  }
  
@@ -3421,7 +3441,7 @@
      #[cfg(target_family = "wasm")]
      {
          let Some(window) = web_sys::window() else {
-@@ -70,7 +88,7 @@
+@@ -70,7 +88,7 @@ pub fn open_url_in_system(url: &str) -> bool {
              .is_ok_and(|window| window.is_some())
      }
  
@@ -3430,7 +3450,7 @@
      {
          // Opening in WSL is complicated for a few reasons
          // 1. By default, wsl does not have an awareness of browsers installed in windows.
-@@ -149,14 +167,14 @@
+@@ -149,14 +167,14 @@ pub fn open_url_in_system(url: &str) -> bool {
  
      #[cfg(not(any(
          target_family = "wasm",
@@ -3447,7 +3467,7 @@
  fn use_wsl_browser() -> bool {
      static USE_WSL_BROWSER: OnceLock<bool> = OnceLock::new();
      USE_WSL_BROWSER
-@@ -219,6 +237,8 @@
+@@ -219,6 +237,8 @@ impl AppDelegate {
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  let global_hotkey_handler = None;
@@ -3456,7 +3476,7 @@
              } else {
                  let global_hotkey_handler = match GlobalHotKeyHandler::new(event_loop_proxy.clone()) {
                      Ok(handler) => Some(handler),
-@@ -246,7 +266,14 @@
+@@ -246,7 +266,14 @@ impl AppDelegate {
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  self.clipboard = Box::new(super::wasm::WebClipboard::new());
@@ -3472,7 +3492,7 @@
                  match super::linux::LinuxClipboard::new() {
                      Ok(clipboard) => self.clipboard = Box::new(clipboard),
                      Err(err) => {
-@@ -283,7 +310,12 @@
+@@ -283,7 +310,12 @@ impl platform::Delegate for AppDelegate {
  
      #[cfg(not(target_family = "wasm"))]
      fn system_theme(&self) -> platform::SystemTheme {
@@ -3486,7 +3506,7 @@
          match super::linux::get_system_theme() {
              Ok(system_theme) => {
                  return system_theme;
-@@ -326,7 +358,9 @@
+@@ -326,7 +358,9 @@ impl platform::Delegate for AppDelegate {
  
      fn open_file_path(&self, path: &Path) {
          cfg_if::cfg_if! {
@@ -3497,7 +3517,7 @@
                  let _ = command::blocking::Command::new("xdg-open")
                      .arg(path)
                      .spawn();
-@@ -357,7 +391,75 @@
+@@ -357,7 +391,75 @@ impl platform::Delegate for AppDelegate {
          // TODO(wasm): Investigate implementing this by creating a <input> element
          // and calling `click` on it.
  
@@ -3574,7 +3594,7 @@
          {
              // This callback is called either on the “File Picker” background thread or, if starting
              // that thread fails, on this thread. Wrap this type in order to make ownership work.
-@@ -450,7 +552,58 @@
+@@ -450,7 +552,58 @@ impl platform::Delegate for AppDelegate {
          callback: SaveFilePickerCallback,
          config: SaveFilePickerConfiguration,
      ) {
@@ -3634,7 +3654,39 @@
          {
              let event_loop_proxy = self.event_loop_proxy.clone();
              std::thread::Builder::new()
-@@ -576,16 +729,33 @@
+@@ -529,13 +682,27 @@ impl platform::Delegate for AppDelegate {
+             .send_event(CustomEvent::SetCursorShape(cursor));
+     }
+ 
+-    fn close_ime_async(&self, _window_id: WindowId) {
+-        // TODO(wasm): implement this.
++    fn close_ime_async(&self, window_id: WindowId) {
++        #[cfg(target_env = "ohos")]
++        {
++            self.event_loop_proxy
++                .send_event(CustomEvent::CloseIme { window_id });
++        }
++        #[cfg(not(target_env = "ohos"))]
++        {
++            let _ = window_id;
++        }
+     }
+ 
+     fn is_ime_open(&self) -> bool {
+-        // TODO(wasm): implement this.
+-        false
++        #[cfg(target_env = "ohos")]
++        {
++            super::ohos::is_ime_open()
++        }
++        #[cfg(not(target_env = "ohos"))]
++        {
++            false
++        }
+     }
+ 
+     fn open_character_palette(&self) {
+@@ -576,16 +743,33 @@ impl platform::Delegate for AppDelegate {
      }
  
      fn open_file_path_in_explorer(&self, path: &Path) {
@@ -3649,11 +3701,7 @@
 +                path.to_path_buf()
 +            } else if let Some(parent) = path.parent() {
 +                parent.to_path_buf()
-             } else {
--                log::info!("Parent directory is not a valid directory, not opening file")
--            }
--        } else {
--            log::info!("Neither file nor parent was a valid directory, not opening file");
++            } else {
 +                log::info!("Neither file nor parent was a valid directory, not revealing file");
 +                return;
 +            };
@@ -3671,9 +3719,12 @@
 +                } else {
 +                    log::info!("Parent directory is not a valid directory, not opening file")
 +                }
-+            } else {
+             } else {
+-                log::info!("Parent directory is not a valid directory, not opening file")
 +                log::info!("Neither file nor parent was a valid directory, not opening file");
-+            }
+             }
+-        } else {
+-            log::info!("Neither file nor parent was a valid directory, not opening file");
          }
      }
  
@@ -3765,7 +3816,7 @@
          Named(NamedKey::ArrowRight) => "right",
 --- a/crates/warpui/src/windowing/winit/event_loop/mod.rs
 +++ b/crates/warpui/src/windowing/winit/event_loop/mod.rs
-@@ -16,9 +16,9 @@
+@@ -16,9 +16,9 @@ use warp_errors::report_error;
  use wasm_bindgen::JsCast;
  use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
  use winit::event::{
@@ -3777,7 +3828,7 @@
  use winit::keyboard::{self, KeyCode};
  use winit::window::WindowId as WinitWindowId;
  
-@@ -32,7 +32,7 @@
+@@ -32,7 +32,7 @@ use crate::Event::{ClearMarkedText, SetMarkedText, TypedCharacters};
  use crate::actions::StandardAction;
  use crate::r#async::Timer;
  use crate::event::ModifiersState;
@@ -3786,7 +3837,7 @@
  use crate::notification::RequestPermissionsOutcome;
  use crate::platform::app::{
      AppCallbackDispatcher, ApproveTerminateResult, TerminationRequestSource,
-@@ -40,6 +40,7 @@
+@@ -40,6 +40,7 @@ use crate::platform::app::{
  use crate::platform::{self, NotificationInfo, OperatingSystem, TerminationMode, WindowContext};
  use crate::rendering::wgpu::renderer;
  use crate::windowing::winit::app::RequestPermissionsCallback;
@@ -3794,7 +3845,7 @@
  use crate::windowing::winit::window::MIN_WINDOW_SIZE;
  use crate::{AppContext, WindowId};
  
-@@ -87,8 +88,8 @@
+@@ -87,8 +88,8 @@ fn try_from_winit_keycode(keycode: &KeyCode) -> Result<crate::platform::keyboard
          KeyCode::ShiftRight => Ok(crate::platform::keyboard::KeyCode::ShiftRight),
          KeyCode::ControlLeft => Ok(crate::platform::keyboard::KeyCode::ControlLeft),
          KeyCode::ControlRight => Ok(crate::platform::keyboard::KeyCode::ControlRight),
@@ -3805,20 +3856,20 @@
          // Note that the Fn key is not well identified on Windows laptops (e.g.
          // winit wasn't able to identify it correctly on ThinkPad). But, if it's
          // identified, we still pass it on to the UI framework.
-@@ -102,6 +103,12 @@
-     pressed_at: Instant,
-     button_pressed: MouseButton,
+@@ -104,6 +105,12 @@ struct MouseButtonPressState {
      click_count: u32,
-+}
-+
+ }
+ 
 +#[derive(Clone, Copy, Debug)]
 +struct Touch {
 +    location: PhysicalPosition<f64>,
 +    phase: TouchPhase,
- }
- 
++}
++
  #[derive(Debug)]
-@@ -262,7 +269,7 @@
+ /// Purpose of the touch event.
+ enum TouchPurpose {
+@@ -262,7 +269,7 @@ enum ActiveWindowChange {
  fn from_winit_modifiers_state(state: keyboard::ModifiersState) -> ModifiersState {
      ModifiersState {
          alt: state.alt_key(),
@@ -3827,7 +3878,7 @@
          shift: state.shift_key(),
          ctrl: state.control_key(),
          // TODO(advait): Implement the function key for winit.
-@@ -448,7 +455,7 @@
+@@ -448,7 +455,7 @@ fn convert_touch_ended(
          window_state.last_touch_purpose = None;
          return Some(ConvertedEvent::Event(crate::event::Event::RightMouseDown {
              position: window_state.last_cursor_position.to_vec2f(),
@@ -3836,7 +3887,7 @@
              shift: window_state.modifiers.shift_key(),
              click_count: 1,
          }));
-@@ -537,12 +544,12 @@
+@@ -537,12 +544,12 @@ impl EventLoop {
      }
  
      /// Handles a single [`winit::event::Event`].
@@ -3851,7 +3902,7 @@
                  {
                      let windowing_system =
                          if winit::platform::x11::ActiveEventLoopExtX11::is_x11(window_target) {
-@@ -561,7 +568,7 @@
+@@ -561,7 +568,7 @@ impl EventLoop {
                  }
  
                  // Start listening for various platform events.
@@ -3860,7 +3911,15 @@
                  {
                      super::linux::watch_suspend_resume_changes(
                          self.proxy.clone(),
-@@ -753,13 +760,13 @@
+@@ -748,18 +755,21 @@ impl EventLoop {
+                 });
+             }
+             Event::UserEvent(CustomEvent::ActiveCursorPositionUpdated) => {
++                #[cfg(target_env = "ohos")]
++                self.update_ime_position();
++                #[cfg(not(target_env = "ohos"))]
+                 if self.ime_enabled {
+                     self.update_ime_position();
                  }
              }
              Event::UserEvent(CustomEvent::AboutToSleep) => {
@@ -3876,7 +3935,25 @@
                  self.resume_from_sleep_on_linux();
  
                  self.callbacks.cpu_awakened();
-@@ -883,7 +890,7 @@
+@@ -803,6 +813,17 @@ impl EventLoop {
+             Event::UserEvent(CustomEvent::VisualViewportResized { width, height }) => {
+                 self.handle_visual_viewport_resize(width, height);
+             }
++            Event::UserEvent(CustomEvent::CloseIme { window_id }) => {
++                if let Some(window) = self
++                    .ui_app
++                    .read(|ctx| ctx.windows().platform_window(window_id))
++                {
++                    let mut window_callbacks = self.callbacks.for_window(window.as_ref());
++                    window_callbacks.dispatch_event(ClearMarkedText);
++                }
++                #[cfg(target_env = "ohos")]
++                super::ohos::set_ime_open(false);
++            }
+             Event::UserEvent(CustomEvent::MomentumScroll { window_id }) => {
+                 let Some(window_state) = self.state.windows.get_mut(&window_id) else {
+                     return;
+@@ -883,7 +904,7 @@ impl EventLoop {
                  event:
                      WindowEvent::ScaleFactorChanged {
                          scale_factor,
@@ -3885,7 +3962,7 @@
                      },
              } => {
                  // The following correction is only needed on Windows.
-@@ -919,7 +926,7 @@
+@@ -919,7 +940,7 @@ impl EventLoop {
                  }
                  if request_new_size
                      && let Err(err) =
@@ -3894,7 +3971,7 @@
                  {
                      log::warn!("unable to correct window size: {err:#}");
                  }
-@@ -960,10 +967,36 @@
+@@ -960,10 +981,36 @@ impl EventLoop {
          }
      }
  
@@ -3932,7 +4009,7 @@
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1017,7 @@
+@@ -984,7 +1031,7 @@ impl EventLoop {
  
          let window = downcast_window(window.as_ref());
  
@@ -3941,7 +4018,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1164,7 +1197,12 @@
+@@ -1164,7 +1211,12 @@ impl EventLoop {
                      },
                  ))
              }
@@ -3955,7 +4032,7 @@
                  window_state.last_cursor_position = position.to_logical(scale_factor as f64);
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
-@@ -1175,82 +1213,74 @@
+@@ -1175,82 +1227,74 @@ impl EventLoop {
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4088,7 +4165,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1289,7 @@
+@@ -1259,6 +1303,7 @@ impl EventLoop {
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -4096,7 +4173,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1351,7 @@
+@@ -1320,7 +1365,7 @@ impl EventLoop {
                      None => None,
                  }
              }
@@ -4105,11 +4182,10 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1352,33 +1383,6 @@
-                     self.state.pending_active_window_change = Some(ActiveWindowChange::FocusOut);
+@@ -1353,33 +1398,6 @@ impl EventLoop {
                  }
                  None
--            }
+             }
 -            WindowEvent::DroppedFile(path_buf) => {
 -                let Some(path) = path_buf.as_os_str().to_str() else {
 -                    log::warn!("Failed to convert dropped file path to UTF-8: {path_buf:?}");
@@ -4136,10 +4212,11 @@
 -                    });
 -                }
 -                None // Use debounced event instead of immediate processing
-             }
+-            }
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
-@@ -1424,9 +1428,9 @@
+         }
+@@ -1424,9 +1442,9 @@ impl EventLoop {
                      )
                      .await;
  
@@ -4151,7 +4228,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,7 +1471,7 @@
+@@ -1467,7 +1485,7 @@ impl EventLoop {
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -4160,7 +4237,7 @@
      ) {
          if matches!(
              termination_mode,
-@@ -1485,7 +1489,7 @@
+@@ -1485,7 +1503,7 @@ impl EventLoop {
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -4169,15 +4246,43 @@
      ) {
          let window_state = self.state.windows.remove(&winit_window_id);
  
-@@ -1585,6 +1589,7 @@
+@@ -1539,6 +1557,14 @@ impl EventLoop {
+                 }
+             }
+             winit::event::Ime::Preedit(preedit_text, cursor_position) => {
++                #[cfg(target_env = "ohos")]
++                {
++                    super::ohos::set_ime_open(!preedit_text.is_empty());
++                    if !self.ime_enabled {
++                        self.ime_enabled = true;
++                        self.update_ime_position();
++                    }
++                }
+                 if !self.ime_enabled {
+                     return;
+                 }
+@@ -1567,6 +1593,8 @@ impl EventLoop {
+                 });
+             }
+             winit::event::Ime::Commit(chars) => {
++                #[cfg(target_env = "ohos")]
++                super::ohos::set_ime_open(false);
+                 log::debug!("IME commit: chars_len={}", chars.len());
+ 
+                 let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
+@@ -1585,8 +1613,11 @@ impl EventLoop {
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
 +            winit::event::Ime::DeleteSurrounding { .. } => {}
              winit::event::Ime::Disabled => {
                  log::debug!("IME disabled");
++                #[cfg(target_env = "ohos")]
++                super::ohos::set_ime_open(false);
                  self.ime_enabled = false;
-@@ -1825,14 +1830,14 @@
+                 self.last_ime_cursor_area = None;
+             }
+@@ -1825,14 +1856,14 @@ impl EventLoop {
              );
  
              let is_wayland = {
@@ -4194,7 +4299,7 @@
                  {
                      false
                  }
-@@ -1883,8 +1888,8 @@
+@@ -1883,8 +1914,8 @@ impl EventLoop {
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -4205,7 +4310,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +1906,7 @@
+@@ -1901,7 +1932,7 @@ impl EventLoop {
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -4216,39 +4321,47 @@
              for window_id in ctx.window_ids() {
 --- a/crates/warpui/src/windowing/winit/fonts.rs
 +++ b/crates/warpui/src/windowing/winit/fonts.rs
-@@ -4,7 +4,7 @@
+@@ -4,8 +4,10 @@ mod str_index_map;
  mod swash_rasterizer;
  mod text_layout;
  
 -#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+#[cfg(any(linux_desktop, target_env = "ohos"))]
++#[cfg(linux_desktop)]
  mod linux;
++#[cfg(target_env = "ohos")]
++mod ohos;
  
  #[cfg(target_os = "windows")]
-@@ -246,7 +246,7 @@
+ mod windows;
+@@ -246,7 +248,7 @@ struct FontFamily {
      fonts: Vec<FontHandle>,
  }
  
 -#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+#[cfg(any(linux_desktop, target_env = "ohos"))]
++#[cfg(linux_desktop)]
  mod loader {
      use anyhow::Result;
      use warp_errors::report_error;
-@@ -303,7 +303,7 @@
+@@ -303,7 +305,12 @@ mod loader {
      }
  }
  
 -#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
++#[cfg(target_env = "ohos")]
++mod loader {
++    pub use super::ohos::{fallback_fonts, load_all_system_fonts, load_system_font};
++}
++
 +#[cfg(not(any(linux_desktop, target_env = "ohos", target_os = "windows")))]
  mod loader {
      use super::*;
      #[cfg(not(target_family = "wasm"))]
-@@ -347,7 +347,7 @@
+@@ -347,7 +354,7 @@ fn load_font_family_from_bytes(name: &str, font_bytes: Vec<Vec<u8>>) -> Result<F
  }
  
  /// Enum indicating whether font validation should enforce that the font supports the english language.
 -#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
-+#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "freebsd", target_os = "windows", target_env = "ohos"))]
++#[cfg(any(linux_desktop, target_os = "windows"))]
  #[derive(Copy, Clone)]
  enum ValidateFontSupportsEn {
      Yes,
@@ -4444,7 +4557,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,303 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -4456,6 +4569,13 @@
 +static OHOS_APP: Mutex<Option<openharmony_ability::OpenHarmonyApp>> = Mutex::new(None);
 +
 +#[cfg(target_env = "ohos")]
++static IME_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++#[cfg(target_env = "ohos")]
++static IME_KEY_CONSUMPTION_FIX_REQUESTED: std::sync::atomic::AtomicBool =
++    std::sync::atomic::AtomicBool::new(true);
++
++#[cfg(target_env = "ohos")]
 +pub fn set_openharmony_app(app: openharmony_ability::OpenHarmonyApp) {
 +    *OHOS_APP.lock() = Some(app);
 +}
@@ -4463,6 +4583,54 @@
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn openharmony_app() -> Option<openharmony_ability::OpenHarmonyApp> {
 +    OHOS_APP.lock().clone()
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn set_ime_open(open: bool) {
++    IME_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn is_ime_open() -> bool {
++    IME_OPEN.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// winit-ohos enables API-26 hardware key consumption when it attaches the
++/// native IME. On HarmonyOS PC that causes plain Enter presses to be consumed
++/// by the IME without delivering an IME enter callback, so the window never
++/// receives Enter. Request a one-time reattach with key consumption disabled.
++#[cfg(target_env = "ohos")]
++pub(crate) fn request_ime_key_consumption_fix() {
++    IME_KEY_CONSUMPTION_FIX_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn apply_ime_key_consumption_fix() {
++    use std::sync::atomic::Ordering;
++
++    if !IME_KEY_CONSUMPTION_FIX_REQUESTED.load(Ordering::Relaxed) {
++        return;
++    }
++    let Some(app) = openharmony_app() else {
++        return;
++    };
++    if app
++        .with_ime_for(0, |ime| ime.set_consume_key_events(false))
++        .is_err()
++    {
++        return;
++    }
++    if app.try_detach_ime_for(0).is_err() {
++        return;
++    }
++    if app.try_attach_ime_for(0).is_err() {
++        return;
++    }
++    if let Err(error) = app.try_show_keyboard_for(0) {
++        log::warn!("OHOS IME reattach after disabling key consumption: {error}");
++    }
++    IME_KEY_CONSUMPTION_FIX_REQUESTED.store(false, Ordering::Relaxed);
++    log::info!("OHOS IME hardware key consumption disabled");
 +}
 +
 +fn spawn_plugin_task(
@@ -4695,7 +4863,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,102 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -4778,6 +4946,9 @@
 +        window_id: WindowId,
 +        event: WindowEvent,
 +    ) {
++        if matches!(event, WindowEvent::Focused(true)) {
++            super::ohos::request_ime_key_consumption_fix();
++        }
 +        self.inner.handle_event(
 +            Event::WindowEvent { window_id, event },
 +            event_loop,
@@ -4792,6 +4963,7 @@
 +    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
 +        self.check_system_theme(event_loop);
 +        self.drain_events(event_loop);
++        super::ohos::apply_ime_key_consumption_fix();
 +    }
 +}
 --- /dev/null
@@ -4882,7 +5054,7 @@
  mod x11;
  
  #[cfg(windows)]
-@@ -23,13 +23,15 @@
+@@ -23,13 +23,15 @@ use wgpu::{AdapterInfo, CompositeAlphaMode};
  #[cfg(windows)]
  use windows::Win32::Graphics::Dwm;
  use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
@@ -4901,7 +5073,7 @@
  
  use super::app::CustomEvent;
  #[cfg(windows)]
-@@ -84,7 +86,7 @@
+@@ -84,7 +86,7 @@ pub(crate) struct WindowManager {
      /// We assume this won't change throughout the life of the Warp process.
      os_window_manager_name: OnceCell<Option<String>>,
      /// This is a client for talking to the Xorg server directly instead of through winit.
@@ -4910,7 +5082,7 @@
      x11_manager: Option<x11::X11Manager>,
      display_handle: OwnedDisplayHandle,
  }
-@@ -137,7 +139,7 @@
+@@ -137,7 +139,7 @@ impl WindowManager {
              event_loop_proxy,
              window_ordering: Default::default(),
              os_window_manager_name: Default::default(),
@@ -4919,7 +5091,7 @@
              x11_manager: match x11::X11Manager::new() {
                  Ok(x11_manager) => Some(x11_manager),
                  Err(err) => {
-@@ -156,7 +158,7 @@
+@@ -156,7 +158,7 @@ impl WindowManager {
      /// space. All our app's windows must be on the same screen, and hence will have the same scale
      /// factor. For more in-depth explanation:
      /// https://github.com/warpdotdev/warp-internal/pull/8431#discussion_r1460629912
@@ -4928,7 +5100,7 @@
      fn get_x11_backing_scale_factor(&self) -> f32 {
          use crate::platform::WindowContext;
  
-@@ -314,7 +316,7 @@
+@@ -314,7 +316,7 @@ impl platform::WindowManager for WindowManager {
  
      fn active_display_bounds(&self) -> RectF {
          cfg_if::cfg_if! {
@@ -4937,7 +5109,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| match x11_manager.get_active_monitor() {
-@@ -336,7 +338,7 @@
+@@ -336,7 +338,7 @@ impl platform::WindowManager for WindowManager {
  
      fn active_display_id(&self) -> DisplayId {
          cfg_if::cfg_if! {
@@ -4946,7 +5118,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| match x11_manager.get_active_monitor() {
-@@ -361,7 +363,7 @@
+@@ -361,7 +363,7 @@ impl platform::WindowManager for WindowManager {
          // never invalidates the cache. We need to drop down to X11 directly to ensure we read a
          // fresh value.
          cfg_if::cfg_if! {
@@ -4955,7 +5127,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| x11_manager.list_monitor_bounds().ok())
-@@ -378,7 +380,7 @@
+@@ -378,7 +380,7 @@ impl platform::WindowManager for WindowManager {
  
      fn bounds_for_display_idx(&self, display_idx: DisplayIdx) -> Option<RectF> {
          cfg_if::cfg_if! {
@@ -4964,7 +5136,7 @@
                  let idx = match display_idx {
                      DisplayIdx::Primary => 0,
                      DisplayIdx::External(idx) => idx + 1,
-@@ -446,7 +448,7 @@
+@@ -446,7 +448,7 @@ impl platform::WindowManager for WindowManager {
          self.os_window_manager_name
              .get_or_init(|| {
                  cfg_if::cfg_if! {
@@ -4973,7 +5145,7 @@
                          get_os_window_manager_name_internal(self.x11_manager.as_ref())
                      } else {
                          None
-@@ -457,12 +459,12 @@
+@@ -457,12 +459,12 @@ impl platform::WindowManager for WindowManager {
      }
  }
  
@@ -4988,7 +5160,7 @@
  fn get_os_window_manager_name_internal(x11_manager: Option<&x11::X11Manager>) -> Option<String> {
      super::linux::look_for_wayland_compositor()
          .or_else(|| x11_manager.and_then(|manager| manager.os_window_manager_name().ok()))
-@@ -470,7 +472,7 @@
+@@ -470,7 +472,7 @@ fn get_os_window_manager_name_internal(x11_manager: Option<&x11::X11Manager>) ->
  
  fn is_tiling_window_manager(name: &str) -> bool {
      cfg_if::cfg_if! {
@@ -4997,7 +5169,7 @@
              super::linux::is_tiling_window_manager(name)
          } else {
              let _ = name;
-@@ -652,7 +654,7 @@
+@@ -652,7 +654,7 @@ fn window_level_for_style(style: WindowStyle) -> WindowLevel {
  
  /// If the selected adapter has a known rendering offset bug, enable native window decorations
  /// to work around it. See: https://github.com/warpdotdev/Warp/issues/6120
@@ -5006,7 +5178,7 @@
      if adapter_has_rendering_offset_bug(adapter_info) {
          log::warn!(
              "Enabling native window decorations to work around a rendering offset bug in the \
-@@ -663,16 +665,37 @@
+@@ -663,16 +665,37 @@ fn enable_decorations_if_needed(window: &winit::window::Window, adapter_info: &A
      }
  }
  
@@ -5046,7 +5218,7 @@
      gpu_power_preference: GPUPowerPreference,
      backend_preference: Option<wgpu::Backend>,
      rendering_resources: Option<RenderingResources>,
-@@ -693,7 +716,7 @@
+@@ -693,7 +716,7 @@ struct Inner {
  impl Inner {
      /// Returns the physical size of the current window.
      fn physical_size(&self) -> PhysicalSize<u32> {
@@ -5055,7 +5227,7 @@
      }
  }
  
-@@ -732,7 +755,7 @@
+@@ -732,7 +755,7 @@ impl Window {
  
      pub fn open_window(
          &self,
@@ -5064,7 +5236,7 @@
          window_options: WindowOptions,
          window_class: &Option<String>,
          tiling_window_manager: bool,
-@@ -745,16 +768,16 @@
+@@ -745,16 +768,16 @@ impl Window {
              tiling_window_manager,
          )?;
  
@@ -5084,7 +5256,7 @@
              gpu_power_preference,
              backend_preference,
              &window_options.on_gpu_device_info_reported,
-@@ -762,7 +785,7 @@
+@@ -762,7 +785,7 @@ impl Window {
              downrank_non_nvidia_vulkan_adapters,
          )?;
  
@@ -5093,7 +5265,7 @@
  
          let renderer = Renderer::new(&resources, GlyphConfig::default());
  
-@@ -896,7 +919,7 @@
+@@ -896,7 +919,7 @@ impl Window {
      }
  
      /// Drops the window's renderer and all associated resources.
@@ -5102,7 +5274,7 @@
      pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -913,7 +936,7 @@
+@@ -913,7 +936,7 @@ impl Window {
      }
  
      /// Recreates the window's renderer and all associated resources.
@@ -5111,7 +5283,7 @@
      pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -924,7 +947,7 @@
+@@ -924,7 +947,7 @@ impl Window {
          };
  
          let resources = match Resources::new(
@@ -5120,7 +5292,7 @@
              inner.gpu_power_preference,
              inner.backend_preference,
              &inner.on_gpu_device_selected,
-@@ -940,7 +963,7 @@
+@@ -940,7 +963,7 @@ impl Window {
              }
          };
  
@@ -5129,7 +5301,7 @@
  
          let renderer = Renderer::new(&resources, GlyphConfig::default());
  
-@@ -986,14 +1009,14 @@
+@@ -986,14 +1009,14 @@ impl Window {
          };
  
          if let Some(resize_direction) = &drag_resize_direction {
@@ -5148,24 +5320,21 @@
          }
  
          inner.active_drag_resize_direction = drag_resize_direction;
-@@ -1102,11 +1125,11 @@
+@@ -1102,11 +1125,11 @@ impl Window {
      {
          let inner = self.inner.borrow_mut();
          if let Some(inner) = inner.as_ref() {
 -            inner.window.set_ime_cursor_area(position, size);
--        }
--    }
--
--    pub fn drag_window(&self) -> Result<(), ExternalError> {
 +            inner.window.set_ime_cursor_area(position.into(), size.into());
-+        }
-+    }
-+
+         }
+     }
+ 
+-    pub fn drag_window(&self) -> Result<(), ExternalError> {
 +    pub fn drag_window(&self) -> Result<(), winit::error::RequestError> {
          let inner = self.inner.borrow();
          let Some(inner) = inner.as_ref() else {
              return Ok(());
-@@ -1123,7 +1146,7 @@
+@@ -1123,7 +1146,7 @@ impl Window {
  
      pub fn set_outer_position(&self, position: PhysicalPosition<i32>) {
          if let Some(inner) = self.inner.borrow().as_ref() {
@@ -5174,7 +5343,7 @@
          }
      }
  
-@@ -1190,10 +1213,10 @@
+@@ -1190,10 +1213,10 @@ impl Window {
      fn set_bounds(&self, bounds: RectF) {
          if let Some(Inner { window, .. }) = self.inner.borrow().as_ref() {
              let origin = bounds.origin();
@@ -5187,7 +5356,7 @@
              match resize_result {
                  Some(resulting_size) => {
                      if resulting_size == requested_size.to_physical(window.scale_factor()) {
-@@ -1255,14 +1278,14 @@
+@@ -1255,14 +1278,14 @@ impl Window {
                  Cursor::DragCopy => CursorIcon::Copy,
              };
  
@@ -5204,7 +5373,7 @@
      _window_options: &WindowOptions,
      _window_class: &Option<String>,
      _tiling_window_manager: bool,
-@@ -1296,15 +1319,15 @@
+@@ -1296,15 +1319,15 @@ fn create_window(
  
  #[cfg(not(target_family = "wasm"))]
  fn create_window(
@@ -5223,7 +5392,7 @@
          .with_decorations(decorations)
          .with_window_level(window_level_for_style(window_options.style))
          .with_transparent(true);
-@@ -1398,7 +1421,7 @@
+@@ -1398,7 +1421,7 @@ fn create_window(
      }
  
      if let Some(size) = size {
@@ -5232,7 +5401,7 @@
              size.x() as f64,
              size.y() as f64,
          )));
-@@ -1414,7 +1437,7 @@
+@@ -1414,7 +1437,7 @@ fn create_window(
          FullscreenState::Normal => {}
      }
  
@@ -5241,7 +5410,7 @@
      if let Some(window_class) = _window_class.as_deref() {
          use winit::platform::x11::{WindowAttributesExtX11, WindowType};
  
-@@ -1436,7 +1459,7 @@
+@@ -1436,12 +1459,19 @@ fn create_window(
          .create_window(window_attributes)
          .map_err(Into::into);
  
@@ -5250,7 +5419,19 @@
      if let Ok(window) = created_window.as_ref() {
          window.set_ime_allowed(true);
          log::debug!("IME allowed on newly created Linux window");
-@@ -1670,7 +1693,7 @@
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    if let Ok(window) = created_window.as_ref() {
++        window.set_ime_allowed(true);
++        super::ohos::request_ime_key_consumption_fix();
++        log::debug!("IME allowed on newly created OHOS window");
++    }
++
+     #[cfg(windows)]
+     {
+         use super::windows::WindowExt;
+@@ -1670,7 +1700,7 @@ impl platform::WindowContext for Window {
              .borrow()
              .as_ref()
              .map_or(Vector2F::zero(), |inner| {
@@ -5259,7 +5440,7 @@
                  Vector2F::new(size.width, size.height)
              })
      }
-@@ -1686,7 +1709,7 @@
+@@ -1686,7 +1716,7 @@ impl platform::WindowContext for Window {
                  // `inner_position` seems to be correct on Windows, whereas `outer_position` seems
                  // correct on Linux.
                  let position_res = if cfg!(windows) {
@@ -5268,3 +5449,246 @@
                  } else {
                      inner.window.outer_position()
                  };
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/fonts/ohos.rs
+@@ -0,0 +1,228 @@
++//! Loads system fonts on OpenHarmony without relying on fontconfig.
++//!
++//! OHOS does not ship a fontconfig configuration/library usable by Warp, so we
++//! enumerate fonts from the well-known system font directory with `fontdb` and
++//! build a small, curated fallback chain for common scripts, CJK and emoji.
++
++use std::collections::BTreeMap;
++use std::path::{Path, PathBuf};
++use std::sync::LazyLock;
++
++use anyhow::{Result, bail};
++use fontdb::Source;
++
++use super::font_handle::FontHandle;
++use super::{FontFamily, LoadedSystemFonts};
++use crate::fonts::{FontInfo, Properties};
++
++const SYSTEM_FONT_DIRS: &[&str] = &["/system/fonts"];
++
++/// Ordered fallback chain. Keep the most common terminal/UI fallback fonts
++/// first so glyph lookups for CJK, emoji and symbols resolve quickly.
++const FALLBACK_FONT_FILES: &[&str] = &[
++    "HarmonyOS_Sans_SC.ttf",
++    "NotoSansCJK-Regular.ttc",
++    "HMOSColorEmojiCompat.ttf",
++    "NotoSansSymbols2-Regular.ttf",
++    "NotoSansSymbols-Regular.ttf",
++    "DejaVuMathTeXGyre.ttf",
++    "HMSymbolVF.ttf",
++    "HMOSColorEmojiFlags.ttf",
++    "HarmonyOS_Sans.ttf",
++    "HarmonyOS_Sans_TC.ttf",
++    "NotoNaskhArabicUI[wght].ttf",
++    "HarmonyOS_Sans_Naskh_Arabic_UI.ttf",
++    "NotoSansDevanagariUI-Regular.ttf",
++    "NotoSansBengaliUI-Regular.ttf",
++    "NotoSansThai[wdth,wght].ttf",
++    "NotoSansHebrew[wdth,wght].ttf",
++    "NotoSansTamilUI-Regular.ttf",
++    "NotoSansTeluguUI-Regular.ttf",
++    "NotoSansKannadaUI-Regular.ttf",
++    "NotoSansMalayalamUI-Regular.ttf",
++    "NotoSansGujaratiUI-Regular.ttf",
++    "NotoSansGurmukhiUI-Regular.ttf",
++    "NotoSansSinhalaUI-Regular.ttf",
++    "NotoSansKhmer[wdth,wght].ttf",
++    "NotoSansLao[wdth,wght].ttf",
++    "NotoSansMyanmar[wdth,wght].ttf",
++    "NotoSansEthiopic[wdth,wght].ttf",
++    "NotoSansArmenian[wdth,wght].ttf",
++    "NotoSansGeorgian[wdth,wght].ttf",
++    "NotoSansMongolian-Regular.ttf",
++    "NotoSerifTibetan[wght].ttf",
++    "NotoSansSyriacEastern[wght].ttf",
++    "NotoSansThaana[wght].ttf",
++    "NotoSansMono[wdth,wght].ttf",
++    "NotoSans[wdth,wght].ttf",
++    "NotoSansMath-Regular.ttf",
++];
++
++#[derive(Clone)]
++struct SystemFace {
++    path: PathBuf,
++    index: u32,
++    families: Vec<String>,
++    monospaced: bool,
++}
++
++struct SystemFontIndex {
++    families: BTreeMap<String, Vec<SystemFace>>,
++    fallback: Vec<SystemFace>,
++}
++
++static SYSTEM_FONTS: LazyLock<SystemFontIndex> = LazyLock::new(load_index);
++
++fn load_index() -> SystemFontIndex {
++    let mut db = fontdb::Database::new();
++    for dir in SYSTEM_FONT_DIRS {
++        let dir = Path::new(dir);
++        if dir.is_dir() {
++            db.load_fonts_dir(dir);
++        }
++    }
++
++    let mut families: BTreeMap<String, Vec<SystemFace>> = BTreeMap::new();
++    let mut all_faces = Vec::new();
++
++    for face in db.faces() {
++        let path = match &face.source {
++            Source::File(path) => path.clone(),
++            Source::SharedFile(path, _) => path.clone(),
++            Source::Binary(_) => continue,
++        };
++        if face.families.is_empty() {
++            continue;
++        }
++
++        let names: Vec<String> = face
++            .families
++            .iter()
++            .map(|(name, _)| name.clone())
++            .collect();
++        let system_face = SystemFace {
++            path,
++            index: face.index,
++            families: names,
++            monospaced: face.monospaced,
++        };
++
++        // The first family is the English/typographic family name; use it for
++        // the font picker to avoid duplicate localized entries.
++        let primary_name = system_face.families[0].clone();
++        families
++            .entry(primary_name)
++            .or_default()
++            .push(system_face.clone());
++        all_faces.push(system_face);
++    }
++
++    all_faces.sort_by_key(|face| {
++        let file_name = face
++            .path
++            .file_name()
++            .map(|name| name.to_string_lossy().into_owned())
++            .unwrap_or_default();
++        let priority = FALLBACK_FONT_FILES
++            .iter()
++            .position(|candidate| *candidate == file_name)
++            .unwrap_or(usize::MAX);
++        (priority, file_name, face.index)
++    });
++    let fallback: Vec<SystemFace> = all_faces
++        .into_iter()
++        .filter(|face| {
++            face.path
++                .file_name()
++                .and_then(|name| name.to_str())
++                .is_some_and(|name| FALLBACK_FONT_FILES.contains(&name))
++        })
++        .collect();
++
++    log::info!(
++        "OHOS system font index: {} families, {} fallback faces",
++        families.len(),
++        fallback.len()
++    );
++
++    SystemFontIndex { families, fallback }
++}
++
++fn family_from_faces(name: &str, faces: &[SystemFace]) -> Result<FontFamily> {
++    let mut fonts = Vec::new();
++    for face in faces {
++        let handle = FontHandle::new(face.path.clone(), face.index, face.monospaced);
++        match handle.validate_font_data() {
++            Ok(()) => {
++                fonts.push(handle);
++            }
++            Err(error) => {
++                log::debug!(
++                    "Skipping OHOS system font family {name} ({}): {error:?}",
++                    face.path.display()
++                );
++            }
++        }
++    }
++    if fonts.is_empty() {
++        bail!("Font family {name} does not contain any valid fonts");
++    }
++    Ok(FontFamily {
++        name: name.to_owned(),
++        fonts,
++    })
++}
++
++pub fn load_all_system_fonts() -> LoadedSystemFonts {
++    let index = &*SYSTEM_FONTS;
++    let mut families = Vec::new();
++    for (name, faces) in &index.families {
++        let mut fonts = Vec::new();
++        let mut is_monospace = false;
++        for face in faces {
++            let handle = FontHandle::new(face.path.clone(), face.index, face.monospaced);
++            if handle.validate_font_data().is_ok() {
++                is_monospace |= face.monospaced;
++                fonts.push(handle);
++            }
++        }
++        if !fonts.is_empty() {
++            families.push((
++                FontInfo {
++                    family_name: name.clone(),
++                    is_monospace,
++                },
++                FontFamily {
++                    name: name.clone(),
++                    fonts,
++                },
++            ));
++        }
++    }
++    log::info!("Loaded {} font families", families.len());
++    LoadedSystemFonts(families)
++}
++
++pub fn load_system_font(family_name: &str) -> Result<FontFamily> {
++    let index = &*SYSTEM_FONTS;
++    let Some(faces) = index.families.get(family_name) else {
++        bail!("Font family {family_name} is not available");
++    };
++    family_from_faces(family_name, faces)
++}
++
++pub fn fallback_fonts(family_name: &str, _properties: Properties) -> Result<Vec<FontHandle>> {
++    let index = &*SYSTEM_FONTS;
++    let mut fonts = Vec::new();
++    for face in &index.fallback {
++        if face.families.iter().any(|name| name == family_name) {
++            continue;
++        }
++        fonts.push(FontHandle::new(
++            face.path.clone(),
++            face.index,
++            face.monospaced,
++        ));
++    }
++    Ok(fonts)
++}
+--- a/crates/warpui_core/src/image_cache.rs
++++ b/crates/warpui_core/src/image_cache.rs
+@@ -25,6 +25,9 @@ const MIN_REFRESH_DELAY_MS: u32 = 50;
+ 
+ static SVG_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+     let mut fontdb = usvg::fontdb::Database::new();
++    #[cfg(target_env = "ohos")]
++    fontdb.load_fonts_dir("/system/fonts");
++    #[cfg(not(target_env = "ohos"))]
+     fontdb.load_system_fonts();
+     load_svg_fallback_fonts(&mut fontdb);
+     Arc::new(fontdb)
