@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3093 @@
+@@ -0,0 +1,3121 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -13,7 +13,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +import resourceManager from '@ohos.resourceManager';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
-+import { common, ConfigurationConstant, wantConstant } from '@kit.AbilityKit';
++import { common, ConfigurationConstant, wantConstant, wantAgent, WantAgent } from '@kit.AbilityKit';
 +import { fileUri } from '@kit.CoreFileKit';
 +
 +interface TabInfo {
@@ -1033,6 +1033,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else if (command === 'reload-config' || command === 'reload_config') {
 +      this.runNative(terminal.reloadConfig());
 +      this.showToast('Configuration reloaded');
++    } else if (command === 'focus') {
++      this.focusTerminal();
 +    } else if (command === 'split-right') {
 +      this.runNative(terminal.split());
 +      this.focusTerminal();
@@ -1155,20 +1157,46 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  private publishSystemNotification(title: string, body: string): void {
-+    try {
-+      const request: notificationManager.NotificationRequest = {
-+        id: this.notificationId++,
-+        content: {
-+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-+          normal: {
-+            title: title.length > 0 ? title : 'Ghostty',
-+            text: body.length > 0 ? body : ' '
-+          }
++    const id = this.notificationId++;
++    const content: notificationManager.NotificationContent = {
++      notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
++      normal: {
++        title: title.length > 0 ? title : 'Ghostty',
++        text: body.length > 0 ? body : ' '
++      }
++    };
++    const publish = (agent?: WantAgent): void => {
++      try {
++        const request: notificationManager.NotificationRequest = {
++          id: id,
++          content: content,
++          tapDismissed: true
++        };
++        if (agent) {
++          request.wantAgent = agent;
 +        }
-+      };
-+      notificationManager.publish(request).catch(() => {
++        notificationManager.publish(request).catch(() => {
++        });
++      } catch (error) {
++      }
++    };
++    try {
++      wantAgent.getWantAgent({
++        wants: [{
++          bundleName: 'com.social4hyq.ghosttyprototype',
++          abilityName: 'EntryAbility',
++          uri: 'ghostty://focus'
++        }],
++        operationType: wantAgent.OperationType.START_ABILITY,
++        requestCode: 0,
++        wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
++      }).then((agent: WantAgent) => {
++        publish(agent);
++      }).catch(() => {
++        publish();
 +      });
 +    } catch (error) {
++      publish();
 +    }
 +  }
 +
