@@ -1,0 +1,23 @@
+OHOS: adapt snow-crates/crates/snow-capture/src/monitor.rs for native OHOS display identities.
+
+--- a/snow-crates/crates/snow-capture/src/monitor.rs
++++ b/snow-crates/crates/snow-capture/src/monitor.rs
+@@ -94,6 +94,18 @@
+         }
+     }
+ 
++    /// Native display identity on platforms that address displays by integer ID.
++    pub fn native_display_id(&self) -> Option<u32> {
++        #[cfg(any(target_os = "macos", target_env = "ohos"))]
++        {
++            u32::try_from(self.handle).ok()
++        }
++        #[cfg(not(any(target_os = "macos", target_env = "ohos")))]
++        {
++            None
++        }
++    }
++
+     /// Logical desktop bounds and oriented pixel dimensions from the same native enumeration.
+     pub fn desktop_geometry(&self) -> Option<MonitorDesktopGeometry> {
+         self.desktop_geometry

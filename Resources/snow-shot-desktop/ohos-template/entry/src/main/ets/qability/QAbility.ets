@@ -39,6 +39,8 @@ interface NativeTrayNotification {
 
 interface SnowShotNativeModule {
   registerNativeWindow(id: number, present: boolean): void;
+  setFocusedWindowForCapture(id: number, x: number, y: number, width: number, height: number,
+    displayId: number): void;
   getTrayEnabled(): boolean;
   setTrayAvailable(available: boolean): void;
   getTrayState(): NativeTrayState;
@@ -178,12 +180,14 @@ export default class QAbility extends UIAbility {
     }
     QAbility.trayCapturePendingUntil = Date.now() + 5000;
     const owner = QAbility.shortcutBridgeOwner ?? this;
+    const resolution = owner.beginFocusedWindowResolution(owner);
     owner.snowShotNative?.hideMainWindowForHotkey();
     // Wait for the system menu to dismiss before requesting foreground.
     setTimeout(() => {
       owner.context.showAbility().then(() => {
         setTimeout(() => {
-          owner.prepareHostWindowForCapture().finally(() => {
+          resolution.then(() => owner.prepareHostWindowForCapture(),
+            () => owner.prepareHostWindowForCapture()).finally(() => {
             activate();
           });
         }, 120);
@@ -446,6 +450,7 @@ export default class QAbility extends UIAbility {
   private permissionRequest?: Promise<void>;
   private snowShotNative: SnowShotNativeModule | null = null;
   private pendingHotkeyActivations: Set<string> = new Set<string>();
+  private focusedWindowResolution: Promise<void> = Promise.resolve();
   private shortcutSyncTimer?: number;
   private shortcutSubscriptions: Map<string, ArkHotkeySubscription> = new Map();
   private failedShortcutTexts: Map<string, number> = new Map();
@@ -805,7 +810,8 @@ export default class QAbility extends UIAbility {
       return;
     }
     const owner = QAbility.shortcutBridgeOwner ?? this;
-    owner.prepareHostWindowForCapture().finally(() => {
+    const resolution = owner.focusedWindowResolution;
+    owner.prepareHostWindowForCapture().then(() => resolution, () => resolution).finally(() => {
       setTimeout(() => {
         activations.forEach((portableText: string) => {
           this.snowShotNative?.activateHotkey(portableText);
@@ -827,7 +833,69 @@ export default class QAbility extends UIAbility {
     }
   }
 
+  private async resolveFocusedWindowForCapture(): Promise<void> {
+    try {
+      if (this.mainWindowStage === undefined || this.nativeWindowId === undefined) {
+        this.snowShotNative?.setFocusedWindowForCapture(0, 0, 0, 0, 0, 0);
+        return;
+      }
+      const ownWindow = this.mainWindowStage.getMainWindowSync();
+      const ownProps = ownWindow.getWindowProperties();
+      const displayId: number = ownProps.displayId ?? 0;
+      const mainWindows = await Window.getAllMainWindowInfo();
+      const candidates = mainWindows.filter((item: Window.MainWindowInfo): boolean =>
+        item.showing && item.displayId === displayId && item.windowId > 0 &&
+        item.windowId !== this.nativeWindowId);
+      if (candidates.length === 0) {
+        this.snowShotNative?.setFocusedWindowForCapture(0, 0, 0, 0, 0, displayId);
+        return;
+      }
+      const layouts = await Window.getAllWindowLayoutInfo(displayId);
+      const rankings = await Promise.all(candidates.map(
+        async (candidate: Window.MainWindowInfo): Promise<number> => {
+          try {
+            const above = await Window.getAllWindowLayoutInfo(displayId, {
+              foregroundAboveWindow: candidate.windowId
+            });
+            return above.length;
+          } catch (error) {
+            // Skip windows that cannot be ranked by the layout query.
+            return -1;
+          }
+        }));
+      let best: Window.MainWindowInfo | null = null;
+      let bestAbove = Number.MAX_SAFE_INTEGER;
+      for (let index = 0; index < candidates.length; ++index) {
+        const above = rankings[index];
+        if (above >= 0 && above < bestAbove) {
+          bestAbove = above;
+          best = candidates[index];
+        }
+      }
+      if (best === null || bestAbove < 0 || bestAbove >= layouts.length) {
+        this.snowShotNative?.setFocusedWindowForCapture(0, 0, 0, 0, 0, displayId);
+        return;
+      }
+      const rect = layouts[bestAbove].windowRect;
+      if (rect.width <= 0 || rect.height <= 0) {
+        this.snowShotNative?.setFocusedWindowForCapture(0, 0, 0, 0, 0, displayId);
+        return;
+      }
+      this.snowShotNative?.setFocusedWindowForCapture(
+        best.windowId, rect.left, rect.top, rect.width, rect.height, displayId);
+    } catch (error) {
+      this.snowShotNative?.setFocusedWindowForCapture(0, 0, 0, 0, 0, 0);
+    }
+  }
+
+  private beginFocusedWindowResolution(owner: QAbility): Promise<void> {
+    owner.focusedWindowResolution = owner.resolveFocusedWindowForCapture();
+    return owner.focusedWindowResolution;
+  }
+
   private requestGlobalHotkey(portableText: string): void {
+    const owner = QAbility.shortcutBridgeOwner ?? this;
+    this.beginFocusedWindowResolution(owner);
     this.pendingHotkeyActivations.add(portableText);
     if (QAbility.foregroundPickerAbility !== null) {
       this.flushForegroundHotkeys();

@@ -327,7 +327,16 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      if(WIN32)
          install(RUNTIME_DEPENDENCY_SET snow_shot_image_runtime_dependencies
              DIRECTORIES
-@@ -14718,6 +14862,11 @@
+@@ -13406,6 +13550,8 @@
+     target_link_libraries(snow_shot_history_pin PRIVATE "-framework AppKit")
+ elseif(WIN32)
+     target_link_libraries(snow_shot_history_pin PRIVATE user32)
++elseif(OHOS)
++    target_link_libraries(snow_shot_history_pin PRIVATE Qt6::GuiPrivate)
+ endif()
+ target_link_libraries(snow_shot_settings PRIVATE snow_shot_history_pin snow_shot_clipboard_placement)
+ 
+@@ -14718,6 +14864,11 @@
      target_link_libraries(snow_shot_live_window PRIVATE "-framework AppKit"
          "-framework ApplicationServices" "-framework QuartzCore" "-framework CoreVideo"
          "-framework IOSurface")

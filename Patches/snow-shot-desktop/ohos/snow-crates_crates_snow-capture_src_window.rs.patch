@@ -1,0 +1,63 @@
+OHOS: adapt snow-crates/crates/snow-capture/src/window.rs for OHOS window identities.
+
+--- a/snow-crates/crates/snow-capture/src/window.rs
++++ b/snow-crates/crates/snow-capture/src/window.rs
+@@ -7,6 +7,7 @@
+ pub enum WindowId {
+     Windows { handle: isize },
+     MacOS { id: u32 },
++    Ohos { id: i32 },
+ }
+ pub(crate) type WindowKey = WindowId;
+ impl WindowId {
+@@ -16,6 +17,9 @@
+     pub const fn from_macos_id(id: u32) -> Self {
+         Self::MacOS { id }
+     }
++    pub const fn from_ohos_id(id: i32) -> Self {
++        Self::Ohos { id }
++    }
+     pub fn windows_handle(self) -> CaptureResult<isize> {
+         match self {
+             Self::Windows { handle } => Ok(handle),
+@@ -32,6 +36,14 @@
+             )),
+         }
+     }
++    pub fn ohos_id(self) -> CaptureResult<i32> {
++        match self {
++            Self::Ohos { id } => Ok(id),
++            _ => Err(CaptureError::InvalidTarget(
++                "expected an OHOS window identity".into(),
++            )),
++        }
++    }
+     pub fn session_id(&self) -> String {
+         match self {
+             Self::Windows { handle } => format!("windows:{:016x}", *handle as usize as u64),
+@@ -38,4 +50,5 @@
+             Self::MacOS { id } => format!("macos:{id}"),
++            Self::Ohos { id } => format!("ohos:{id}"),
+         }
+     }
+     pub(crate) const fn key(&self) -> WindowKey {
+@@ -49,8 +62,12 @@
+     fn native_window_namespaces_do_not_alias() {
+         let windows = WindowId::from_windows_handle(42);
+         let macos = WindowId::from_macos_id(42);
++        let ohos = WindowId::from_ohos_id(42);
+         assert_ne!(windows, macos);
++        assert_ne!(windows, ohos);
++        assert_ne!(macos, ohos);
+         assert_ne!(windows.session_id(), macos.session_id());
++        assert_ne!(windows.session_id(), ohos.session_id());
+         assert!(windows.macos_id().is_err());
+         assert!(macos.windows_handle().is_err());
+         assert_eq!(macos.macos_id().unwrap(), 42);
+@@ -57,2 +74,6 @@
++        assert!(ohos.windows_handle().is_err());
++        assert!(ohos.macos_id().is_err());
++        assert_eq!(ohos.ohos_id().unwrap(), 42);
++        assert_eq!(ohos.session_id(), "ohos:42");
+     }
+ }

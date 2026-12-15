@@ -18,7 +18,7 @@ OHOS: adapt snow-crates/crates/snow-capture/build.rs to support the OHOS Rust ru
      if target_os != "windows" {
          return;
      }
-@@ -103,6 +108,24 @@
+@@ -103,6 +108,25 @@
      }
  }
  
@@ -37,6 +37,7 @@ OHOS: adapt snow-crates/crates/snow-capture/build.rs to support the OHOS Rust ru
 +        .file("native/ohos_capture.cpp")
 +        .compile("snow_capture_ohos");
 +    println!("cargo:rustc-link-lib=dylib=native_display_manager");
++    println!("cargo:rustc-link-lib=dylib=native_window_manager");
 +    println!("cargo:rustc-link-lib=dylib=pixelmap");
 +}
 +

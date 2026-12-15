@@ -2,70 +2,92 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
 
 --- a/snow_shot/src/presentation/capture/directcapturenative.cpp
 +++ b/snow_shot/src/presentation/capture/directcapturenative.cpp
-@@ -8,6 +8,12 @@
+@@ -7,10 +7,43 @@
+ #include <limits>
  #include <memory>
  #include <QCoreApplication>
++#include <QDebug>
  #include <utility>
-+
+ 
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+#include <window_manager/oh_display_manager.h>
-+#include <window_manager/oh_window.h>
-+#include <window_manager/oh_window_comm.h>
++#include "../../platform/ohos/windowregistry_p.h"
++extern "C" void snow_capture_ohos_set_window_geometry(int32_t window_id, int32_t x, int32_t y,
++                                                      uint32_t width, uint32_t height);
++extern "C" void snow_capture_ohos_clear_window_geometry(int32_t window_id);
 +#endif
- 
++
  namespace snow_shot::presentation {
++namespace {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++struct OhosWindowGeometryHint {
++    int32_t windowId = 0;
  
-@@ -18,6 +24,53 @@
++    ~OhosWindowGeometryHint() {
++        if (windowId > 0)
++            snow_capture_ohos_clear_window_geometry(windowId);
++    }
++
++    void apply(const DirectCaptureRequest& request, bool focusedWindow) {
++        if (!focusedWindow || request.window == 0 ||
++            request.window > static_cast<quintptr>(std::numeric_limits<int32_t>::max()))
++            return;
++        const auto focused = platform::ohos::focusedWindowCaptureSnapshot();
++        const auto targetWindowId = static_cast<int32_t>(request.window);
++        if (focused.windowId != targetWindowId || focused.width == 0 || focused.height == 0)
++            return;
++        snow_capture_ohos_set_window_geometry(targetWindowId, focused.x, focused.y,
++                                              focused.width, focused.height);
++        windowId = targetWindowId;
++    }
++};
++#endif
++} // namespace
++
+ DirectCaptureFrame captureDirectTarget(const DirectCaptureRequest& request) {
+     DirectCaptureFrame result;
+     const bool focusedWindow = request.target == DirectCaptureTarget::FocusedWindow;
+@@ -18,6 +51,10 @@
      if (focusedWindow ? request.window == 0 : request.monitorName.isEmpty()) {
          return result;
      }
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    if (focusedWindow) {
-+        uint64_t displayId = 0;
-+        if (OH_NativeDisplayManager_GetDefaultDisplayId(&displayId) != DISPLAY_MANAGER_OK) {
-+            result.failure = CaptureFailure(QStringLiteral("display_unavailable"));
-+            return result;
-+        }
-+        QRect windowRect;
-+        WindowManager_WindowProperties props{};
-+        if (OH_WindowManager_GetWindowProperties(static_cast<int32_t>(request.window),
-+                                                 &props) == 0) {
-+            windowRect = QRect(props.windowRect.posX, props.windowRect.posY,
-+                               static_cast<int>(props.windowRect.width),
-+                               static_cast<int>(props.windowRect.height));
-+        }
-+        if (windowRect.isEmpty()) {
-+            result.failure = CaptureFailure(QStringLiteral("window_unavailable"));
-+            return result;
-+        }
-+        if (request.admitRaster && !request.admitRaster(windowRect.size())) {
-+            result.failure = CaptureFailure(QStringLiteral("resource_limit"));
-+            return result;
-+        }
-+        DirectCaptureRequest monitorReq = request;
-+        monitorReq.target = DirectCaptureTarget::CurrentMonitor;
-+        monitorReq.window = 0;
-+        monitorReq.monitorName = QStringLiteral("display:%1").arg(displayId);
-+        monitorReq.admitRaster = {};
-+        DirectCaptureFrame screenFrame = captureDirectTarget(monitorReq);
-+        if (screenFrame.image.isNull()) {
-+            result.failure = screenFrame.failure;
-+            return result;
-+        }
-+        const QRect clipped = windowRect.intersected(screenFrame.image.rect());
-+        if (clipped.isEmpty()) {
-+            result.failure = CaptureFailure(QStringLiteral("window_out_of_bounds"));
-+            return result;
-+        }
-+        result.image = screenFrame.image.copy(clipped);
-+        result.physicalBounds = clipped;
-+        result.logicalBounds = clipped;
-+        result.identity = QStringLiteral("window:%1").arg(request.window);
-+        result.backend = screenFrame.backend;
-+        result.displays = std::move(screenFrame.displays);
-+        return result;
-+    }
++    OhosWindowGeometryHint geometryHint;
++    geometryHint.apply(request, focusedWindow);
 +#endif
      SnowCaptureDesktopSessionConfig config{};
      config.capture_retry_count = 1;
      if (!focusedWindow)
+@@ -111,7 +148,7 @@
+             capture::FrameAlphaMode::Opaque);
+         display.physicalBounds =
+             QRect(info.x, info.y, static_cast<int>(info.width), static_cast<int>(info.height));
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         SnowCaptureFrameGeometry geometry{};
+         geometry.version = SNOW_CAPTURE_FRAME_GEOMETRY_VERSION;
+         geometry.struct_size = sizeof(geometry);
+@@ -119,6 +156,7 @@
+             result.failure = lastCaptureFailure();
+             break;
+         }
++#ifdef Q_OS_MACOS
+         const auto logicalBounds = capture::logicalFrameRect(geometry);
+         if (!logicalBounds) {
+             result.failure = QCoreApplication::translate(
+@@ -126,6 +164,7 @@
+             break;
+         }
+         display.logicalBounds = *logicalBounds;
++#endif
+         display.nativeDisplayId = geometry.display_id;
+ #endif
+         display.stableId = QString::fromUtf8(info.stable_id);
+@@ -132,7 +171,7 @@
+         display.name = QString::fromUtf8(info.name);
+         bool currentMonitor =
+             display.name == request.monitorName || display.stableId == request.monitorName;
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         currentMonitor =
+             currentMonitor ||
+             request.monitorName == QStringLiteral("display:%1").arg(display.nativeDisplayId);
