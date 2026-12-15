@@ -1,5 +1,6 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { AbilityConstant, abilityAccessCtrl, Permissions, Want } from '@kit.AbilityKit';
+import { fileIo } from '@kit.CoreFileKit';
+import { AbilityConstant, abilityAccessCtrl, bundleManager, Permissions, Want } from '@kit.AbilityKit';
 import {
   BridgeLifecycleEvent,
   BridgePluginHookContext,
@@ -34,7 +35,76 @@ export default class EntryAbility extends NativeAbility {
   public moduleName: string = 'warp_ohos';
   public defaultPage: boolean = true;
 
+  private copyBundledResources(): void {
+    const bundleInfo = bundleManager.getBundleInfoForSelfSync(
+      bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT,
+    );
+    const version: string = bundleInfo.versionName;
+    const destination = `${this.context.filesDir}/warp-resources`;
+    const marker = `${destination}/.bundled-version`;
+    try {
+      if (fileIo.readTextSync(marker) === version) {
+        return;
+      }
+    } catch (_) {
+      // Marker is absent on first launch or after an upgrade.
+    }
+
+    const resourceManager = this.context.resourceManager;
+    const writeFile = (path: string, content: Uint8Array): void => {
+      const file = fileIo.openSync(
+        path,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE,
+      );
+      try {
+        fileIo.writeSync(file.fd, content.buffer as ArrayBuffer);
+      } finally {
+        fileIo.closeSync(file);
+      }
+    };
+    const copyDirectory = (rawPath: string, destinationPath: string): void => {
+      try {
+        fileIo.mkdirSync(destinationPath, true);
+      } catch (_) {
+        // Directory already exists.
+      }
+      const entries = resourceManager.getRawFileListSync(rawPath);
+      for (const entry of entries) {
+        const rawChild = `${rawPath}/${entry}`;
+        const destinationChild = `${destinationPath}/${entry}`;
+        let isDirectory = false;
+        try {
+          resourceManager.getRawFileListSync(rawChild);
+          isDirectory = true;
+        } catch (_) {
+          isDirectory = false;
+        }
+        if (isDirectory) {
+          copyDirectory(rawChild, destinationChild);
+        } else {
+          writeFile(destinationChild, resourceManager.getRawFileContentSync(rawChild));
+        }
+      }
+    };
+
+    try {
+      copyDirectory('warp-resources', destination);
+      const markerFile = fileIo.openSync(
+        marker,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.READ_WRITE,
+      );
+      try {
+        fileIo.writeSync(markerFile.fd, version);
+      } finally {
+        fileIo.closeSync(markerFile);
+      }
+    } catch (error) {
+      console.warn(`WarpOHOS bundled resources copy failed: ${String(error)}`);
+    }
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.copyBundledResources();
     super.onCreate(want, launchParam);
     const permissions: Array<Permissions> = ['ohos.permission.READ_PASTEBOARD'];
     abilityAccessCtrl.createAtManager()
