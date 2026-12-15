@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/script/package-node.py b/zed-ohos/script/package-node.py
 new file mode 100644
-index 0000000..065a217
+index 0000000..596afec
 --- /dev/null
 +++ b/zed-ohos/script/package-node.py
-@@ -0,0 +1,1131 @@
+@@ -0,0 +1,1147 @@
 +#!/usr/bin/env python3
 +"""Package Node, a shell and optional native tools into a Zed OpenHarmony HAP."""
 +
@@ -407,9 +407,16 @@ index 0000000..065a217
 +
 +    OHOS seccomp traps io_uring_setup (syscall 425) with SIGSYS, and libuv's
 +    epoll batching calls it unconditionally unless __OHOS__ is compiled in.
-+    Returning -1 from uv__io_uring_setup makes libuv take its existing
-+    uv__iou_init fallback without changing the packaged binary's layout.
++    The compiler also inlines uv__io_uring_setup into uv__iou_init, so patching
++    only the out-of-line helper leaves a direct syscall(425) at runtime.
++    Returning -1 from uv__io_uring_setup and returning immediately from
++    uv__iou_init makes libuv take its existing epoll-only fallback without
++    changing the packaged binary's layout.
 +    """
++    patches = {
++        "uv__io_uring_setup": bytes.fromhex("00008012c0035fd6"),  # mov w0, #-1; ret
++        "uv__iou_init": bytes.fromhex("c0035fd6"),  # ret
++    }
 +    data = bytearray(binary.read_bytes())
 +    if data[:6] != b"\x7fELF\x02\x01" or data[18:20] != b"\xb7\x00":
 +        raise ValueError(f"Node runtime is not a little-endian AArch64 ELF: {binary}")
@@ -427,6 +434,8 @@ index 0000000..065a217
 +            "type": fields[1], "flags": fields[2], "addr": fields[3],
 +            "offset": fields[4], "size": fields[5], "link": fields[6], "entsize": fields[9],
 +        })
++    found = {}
++    changed = False
 +    for section in sections:
 +        if section["type"] not in (2, 11) or section["entsize"] != 24:
 +            continue
@@ -434,7 +443,11 @@ index 0000000..065a217
 +        strings = data[strings_section["offset"]:strings_section["offset"] + strings_section["size"]]
 +        for offset in range(section["offset"], section["offset"] + section["size"], section["entsize"]):
 +            name_offset, _, _, section_index, value, _ = struct.unpack_from("<IBBHQQ", data, offset)
-+            if strings[name_offset:strings.find(b"\0", name_offset)] != b"uv__io_uring_setup":
++            end = strings.find(b"\0", name_offset)
++            if end < 0:
++                continue
++            name = bytes(strings[name_offset:end]).decode("ascii", "replace")
++            if name not in patches:
 +                continue
 +            if section_index >= len(sections):
 +                continue
@@ -442,14 +455,17 @@ index 0000000..065a217
 +            if not (target["flags"] & 0x4) or value < target["addr"]:
 +                continue
 +            file_offset = target["offset"] + value - target["addr"]
-+            patch = bytes.fromhex("00008012c0035fd6")  # mov w0, #-1; ret
-+            if data[file_offset:file_offset + 8] == patch:
-+                return file_offset
-+            data[file_offset:file_offset + 8] = patch
-+            binary.write_bytes(data)
-+            return file_offset
-+    raise ValueError("Node runtime is missing uv__io_uring_setup; cannot apply OHOS seccomp fallback")
-+
++            patch = patches[name]
++            if data[file_offset:file_offset + len(patch)] != patch:
++                data[file_offset:file_offset + len(patch)] = patch
++                changed = True
++            found[name] = file_offset
++    missing = sorted(set(patches).difference(found))
++    if missing:
++        raise ValueError(f"Node runtime is missing {', '.join(missing)}; cannot apply OHOS seccomp fallback")
++    if changed:
++        binary.write_bytes(data)
++    return found
 +
 +def stage_runtime(archive_path: Path, stage: Path, sdk: Path):
 +    with archive_path.open("rb") as source:
