@@ -1,10 +1,11 @@
 class HarborDesktop < Formula
-  desc "Harbor service-manager HAP: resident background/tray host for ohos-systemd on HarmonyOS PC"
+  desc "Harbor service-manager HAP: resident tray host for ohos-systemd"
   homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/b0ffcb655f8367e23c65f5c462a945156213959d.tar.gz"
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
+  revision 1
 
   livecheck do
     skip "Source lives in this tap"
@@ -116,8 +117,8 @@ class HarborDesktop < Formula
 
     built_hap = hap_dir/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     odie "harbor-desktop: HAP build did not produce #{built_hap}" unless built_hap.file?
+    libexec.install built_hap => "harbor-desktop-unsigned.hap"
     hap = libexec/"harbor-desktop-unsigned.hap"
-    cp built_hap, hap
 
     # The base HAP only asks for normal permissions. The ACL variant adds the
     # two system_basic permissions needed to host host-side binaries/files.
