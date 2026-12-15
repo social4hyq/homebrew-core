@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2712 @@
+@@ -0,0 +1,2771 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -43,6 +43,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  y: number;
 +  width: number;
 +  height: number;
++}
++
++interface ImePoint {
++  x?: number;
++  y?: number;
++  width?: number;
++  height?: number;
 +}
 +
 +interface CellsInfo {
@@ -201,6 +208,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State paneExitRuntimeMs: number = 0;
 +  @State bellFlash: boolean = false;
 +  @State resizeOverlays: ResizeOverlayPane[] = [];
++  @State imeX: number = 0;
++  @State imeY: number = 0;
++  @State imeW: number = 0;
++  @State imeH: number = 0;
 +
 +  @State termWidth: number = 800;
 +  @State termHeight: number = 480;
@@ -441,6 +452,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.tickCount % 2 === 0) {
 +      this.pollEvents();
 +      this.refreshState();
++    }
++    if (this.imeMode && this.tickCount % 4 === 0) {
++      this.updateImePoint();
 +    }
 +    if (this.tickCount % 32 === 0 && this.tabCount > 0 && !this.paneExited) {
 +      try {
@@ -919,10 +933,33 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    focusControl.requestFocus('searchInput');
 +  }
 +
++  private updateImePoint(): void {
++    try {
++      const raw = terminal.imePoint();
++      if (!raw || raw === '{}') {
++        return;
++      }
++      const pt = JSON.parse(raw) as ImePoint;
++      const nx = Number(pt.x ?? 0);
++      const ny = Number(pt.y ?? 0);
++      const nw = Number(pt.width ?? 0);
++      const nh = Number(pt.height ?? 0);
++      if (nx !== this.imeX) this.imeX = nx;
++      if (ny !== this.imeY) this.imeY = ny;
++      if (nw !== this.imeW) this.imeW = nw;
++      if (nh !== this.imeH) this.imeH = nh;
++    } catch (error) {
++    }
++  }
++
 +  private toggleImeMode(): void {
 +    this.imeMode = !this.imeMode;
 +    if (this.imeMode) {
-+      setTimeout(() => focusControl.requestFocus('imeInput'), 40);
++      this.updateImePoint();
++      setTimeout(() => {
++        this.updateImePoint();
++        focusControl.requestFocus('imeInput');
++      }, 40);
 +    } else {
 +      terminal.preedit('');
 +      this.imeText = '';
@@ -1752,7 +1789,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (text.length > 0) {
 +      this.runNative(terminal.write(text + '\n'));
 +    }
-+    this.focusTerminal();
++    if (this.imeMode) {
++      this.updateImePoint();
++      setTimeout(() => {
++        this.updateImePoint();
++        focusControl.requestFocus('imeInput');
++      }, 60);
++    } else {
++      this.focusTerminal();
++    }
 +  }
 +
 +  @Builder
@@ -1915,6 +1960,35 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .height(o.height)
 +            .hitTestBehavior(HitTestMode.None)
 +          }, (o: ResizeOverlayPane) => `${o.x}-${o.y}-${o.width}-${o.height}-${o.columns}-${o.rows}`)
++
++          if (this.imeMode) {
++            TextInput({ text: this.imeText })
++              .id('imeInput')
++              .width(Math.max(2, this.imeW))
++              .height(Math.max(14, this.imeH))
++              .position({
++                x: Math.max(0, this.imeX - 1),
++                y: Math.max(0, this.imeY - Math.max(14, this.imeH))
++              })
++              .padding(0)
++              .fontSize(1)
++              .fontColor(Color.Transparent)
++              .caretColor(Color.Transparent)
++              .backgroundColor('#01000000')
++              .border({ width: 0 })
++              .onChange((value: string) => {
++                this.imeText = value;
++                terminal.preedit(value);
++              })
++              .onSubmit(() => this.submitIme())
++              .onKeyEvent((event: KeyEvent): boolean => {
++                if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++                  this.toggleImeMode();
++                  return true;
++                }
++                return false;
++              })
++          }
 +
 +          if (this.tabCount === 0) {
 +            Column() {
@@ -2161,45 +2235,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +
 +        if (this.imeMode) {
 +          Row({ space: 8 }) {
-+            TextInput({ text: this.imeText, placeholder: 'Input method composition…' })
-+              .id('imeInput')
++            Text('Inline IME · composition appears at the cursor')
++              .fontSize(11)
++              .fontColor(this.mutedColor)
 +              .layoutWeight(1)
-+              .height(34)
-+              .fontSize(13)
-+              .fontColor(this.foreground)
-+              .placeholderColor(this.mutedColor)
-+              .backgroundColor(this.overlayBg)
-+              .borderRadius(6)
-+              .onChange((value: string) => {
-+                this.imeText = value;
-+                terminal.preedit(value);
-+              })
-+              .onSubmit(() => this.submitIme())
-+              .onKeyEvent((event: KeyEvent): boolean => {
-+                if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
-+                  this.toggleImeMode();
-+                  return true;
-+                }
-+                return false;
-+              })
++              .maxLines(1)
++              .textOverflow({ overflow: TextOverflow.Ellipsis })
 +            Button('Send')
 +              .id('imeSendButton')
 +              .fontSize(12)
 +              .fontColor(this.foreground)
 +              .backgroundColor(this.chromeActive)
-+              .height(34)
++              .height(30)
 +              .onClick(() => this.submitIme())
 +            Button('×')
 +              .id('imeCloseButton')
 +              .fontSize(15)
 +              .fontColor(this.mutedColor)
 +              .backgroundColor(Color.Transparent)
-+              .height(34)
++              .height(30)
 +              .width(30)
 +              .onClick(() => this.toggleImeMode())
 +          }
 +          .width('100%')
-+          .padding({ left: 10, right: 8, top: 5, bottom: 5 })
++          .padding({ left: 10, right: 8, top: 4, bottom: 4 })
 +          .backgroundColor(this.chromeBg)
 +          .border({ width: { top: 1 }, color: this.edgeColor })
 +        }
