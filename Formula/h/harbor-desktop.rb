@@ -11,6 +11,11 @@ class HarborDesktop < Formula
     skip "Source lives in this tap"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b0b2a1296e8d7768fc6bceb9e8a85617e6601e751073a873872a6b2b91baebf2"
+  end
+
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
