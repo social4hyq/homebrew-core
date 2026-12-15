@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9820500fbb3f12dc6e23e8ea7b670473c3327a8adc6cd64728708504e3d4b856"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d4198e5b44299b92ec183b0eeda9cdc1e6190bc213c5e022f66bd3fe00a1c9d1"
   end
 
   depends_on "python@3.15"
@@ -64,8 +64,8 @@ class OhosSystemd < Formula
 
       For the resident background/tray HAP that keeps systemd-userd alive
       outside HiShell and starts enabled units on boot, also install:
-        brew install ohos-systemd-desktop
-        ohos-app install ohos-systemd-desktop --ensure-acl
+        brew install harbor-desktop
+        ohos-app install harbor-desktop --ensure-acl
     EOS
   end
 

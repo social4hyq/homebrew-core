@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-HAP_BUNDLE = "com.social4hyq.ohossystemd"
+HAP_BUNDLE = "com.social4hyq.harbor"
 REAL_HOME = Path("/storage/Users/currentUser")
 
 
@@ -288,7 +288,7 @@ def _send_once(sock_addr, payload):
 
 def _hap_descriptor_installed(paths):
     for prefix in (paths["prefix"], REAL_HOME / ".harmonybrew", Path("/opt/harmonybrew")):
-        if (prefix / "opt" / "ohos-systemd-desktop" / "share" / "ohos-systemd-desktop"
+        if (prefix / "opt" / "harbor-desktop" / "share" / "harbor-desktop"
                 / "ohos" / "app.json").is_file():
             return True
     return False

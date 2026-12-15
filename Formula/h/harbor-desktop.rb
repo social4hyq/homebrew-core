@@ -1,5 +1,5 @@
-class OhosSystemdDesktop < Formula
-  desc "Resident background/tray HAP for ohos-systemd on HarmonyOS PC"
+class HarborDesktop < Formula
+  desc "Harbor service-manager HAP: resident background/tray host for ohos-systemd on HarmonyOS PC"
   homepage "https://github.com/social4hyq/homebrew-core"
   url "https://github.com/social4hyq/homebrew-core/archive/b0ffcb655f8367e23c65f5c462a945156213959d.tar.gz"
   version "0.1.0"
@@ -18,37 +18,37 @@ class OhosSystemdDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
-    Resources/ohos-systemd-desktop/hap/AppScope/app.json5
-    Resources/ohos-systemd-desktop/hap/AppScope/resources/base/element/string.json
-    Resources/ohos-systemd-desktop/hap/AppScope/resources/base/media/background.png
-    Resources/ohos-systemd-desktop/hap/AppScope/resources/base/media/foreground.png
-    Resources/ohos-systemd-desktop/hap/AppScope/resources/base/media/layered_image.json
-    Resources/ohos-systemd-desktop/hap/build-profile.json5
-    Resources/ohos-systemd-desktop/hap/entry/build-profile.json5
-    Resources/ohos-systemd-desktop/hap/entry/hvigorfile.ts
-    Resources/ohos-systemd-desktop/hap/entry/obfuscation-rules.txt
-    Resources/ohos-systemd-desktop/hap/entry/oh-package.json5
-    Resources/ohos-systemd-desktop/hap/entry/src/main/cpp/systemd_bridge.c
-    Resources/ohos-systemd-desktop/hap/entry/src/main/cpp/types/libsystemd_bridge/index.d.ts
-    Resources/ohos-systemd-desktop/hap/entry/src/main/cpp/types/libsystemd_bridge/oh-package.json5
-    Resources/ohos-systemd-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets
-    Resources/ohos-systemd-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
-    Resources/ohos-systemd-desktop/hap/entry/src/main/ets/pages/Index.ets
-    Resources/ohos-systemd-desktop/hap/entry/src/main/ets/statusbar/StatusBarAbility.ets
-    Resources/ohos-systemd-desktop/hap/entry/src/main/ets/statusbar/StatusBarPage.ets
-    Resources/ohos-systemd-desktop/hap/entry/src/main/module.json5
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/element/color.json
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/element/string.json
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/background.png
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/foreground.png
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/layered_image.json
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/startIcon.png
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/tray_black.png
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/media/tray_white.png
-    Resources/ohos-systemd-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
-    Resources/ohos-systemd-desktop/hap/hvigor/hvigor-config.json5
-    Resources/ohos-systemd-desktop/hap/hvigorfile.ts
-    Resources/ohos-systemd-desktop/hap/oh-package.json5
+    Resources/harbor-desktop/hap/AppScope/app.json5
+    Resources/harbor-desktop/hap/AppScope/resources/base/element/string.json
+    Resources/harbor-desktop/hap/AppScope/resources/base/media/background.png
+    Resources/harbor-desktop/hap/AppScope/resources/base/media/foreground.png
+    Resources/harbor-desktop/hap/AppScope/resources/base/media/layered_image.json
+    Resources/harbor-desktop/hap/build-profile.json5
+    Resources/harbor-desktop/hap/entry/build-profile.json5
+    Resources/harbor-desktop/hap/entry/hvigorfile.ts
+    Resources/harbor-desktop/hap/entry/obfuscation-rules.txt
+    Resources/harbor-desktop/hap/entry/oh-package.json5
+    Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c
+    Resources/harbor-desktop/hap/entry/src/main/cpp/types/libsystemd_bridge/index.d.ts
+    Resources/harbor-desktop/hap/entry/src/main/cpp/types/libsystemd_bridge/oh-package.json5
+    Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets
+    Resources/harbor-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarAbility.ets
+    Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarPage.ets
+    Resources/harbor-desktop/hap/entry/src/main/module.json5
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/element/color.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/element/string.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/background.png
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/foreground.png
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/layered_image.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/startIcon.png
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/tray_black.png
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/media/tray_white.png
+    Resources/harbor-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
+    Resources/harbor-desktop/hap/hvigor/hvigor-config.json5
+    Resources/harbor-desktop/hap/hvigorfile.ts
+    Resources/harbor-desktop/hap/oh-package.json5
   ].freeze
 
   resource "command-line-tools" do
@@ -58,10 +58,10 @@ class OhosSystemdDesktop < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    staged = buildpath/"ohos-systemd-desktop"
+    staged = buildpath/"harbor-desktop"
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/ohos-systemd-desktop"))
+      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/harbor-desktop"))
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
@@ -115,8 +115,8 @@ class OhosSystemdDesktop < Formula
     end
 
     built_hap = hap_dir/"entry/build/default/outputs/default/entry-default-unsigned.hap"
-    odie "ohos-systemd-desktop: HAP build did not produce #{built_hap}" unless built_hap.file?
-    hap = libexec/"ohos-systemd-desktop-unsigned.hap"
+    odie "harbor-desktop: HAP build did not produce #{built_hap}" unless built_hap.file?
+    hap = libexec/"harbor-desktop-unsigned.hap"
     cp built_hap, hap
 
     # The base HAP only asks for normal permissions. The ACL variant adds the
@@ -124,7 +124,7 @@ class OhosSystemdDesktop < Formula
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     app_manifest = module_json.fetch("app")
     if app_manifest.fetch("versionName") != version.to_s
-      odie "ohos-systemd-desktop: HAP versionName does not match formula"
+      odie "harbor-desktop: HAP versionName does not match formula"
     end
     requested = module_json.fetch("module").fetch("requestPermissions")
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
@@ -135,10 +135,10 @@ class OhosSystemdDesktop < Formula
 
     descriptor = {
       "schema_version" => 1,
-      "id"             => "social4hyq/core/ohos-systemd-desktop",
+      "id"             => "social4hyq/core/harbor-desktop",
       "artifact"       => {
         "format"       => "hap",
-        "path"         => "../../../libexec/ohos-systemd-desktop-unsigned.hap",
+        "path"         => "../../../libexec/harbor-desktop-unsigned.hap",
         "sha256"       => Digest::SHA256.file(hap).hexdigest,
         "api"          => 12,
         "abis"         => ["arm64-v8a"],
@@ -165,8 +165,8 @@ class OhosSystemdDesktop < Formula
     <<~EOS
       Deploy the resident background/tray HAP (keeps systemd-userd alive
       outside HiShell and starts enabled units on launch):
-        ohos-app install ohos-systemd-desktop --ensure-acl
-      Then enable "开机自启动" for ohos-systemd in system settings. On boot it
+        ohos-app install harbor-desktop --ensure-acl
+      Then enable "开机自启动" for 服务坞 (Harbor) in system settings. On boot it
       starts hidden in the tray and runs enabled services without a terminal.
       To move an already-running shell-hosted daemon into the HAP, run:
         systemctl --user migrate-hap
@@ -174,7 +174,7 @@ class OhosSystemdDesktop < Formula
   end
 
   test do
-    hap = libexec/"ohos-systemd-desktop-unsigned.hap"
+    hap = libexec/"harbor-desktop-unsigned.hap"
     assert_path_exists hap
     listing = Utils.safe_popen_read("unzip", "-l", hap)
     assert_match "module.json", listing
@@ -183,7 +183,7 @@ class OhosSystemdDesktop < Formula
 
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     module_data = module_json.fetch("module")
-    assert_equal "com.social4hyq.ohossystemd", module_json.dig("app", "bundleName")
+    assert_equal "com.social4hyq.harbor", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     permissions = module_data.fetch("requestPermissions").map { |permission| permission["name"] }
     assert_includes permissions, "ohos.permission.INTERNET"
@@ -195,9 +195,9 @@ class OhosSystemdDesktop < Formula
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
-    assert_equal "social4hyq/core/ohos-systemd-desktop", descriptor["id"]
+    assert_equal "social4hyq/core/harbor-desktop", descriptor["id"]
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
-    assert_equal "com.social4hyq.ohossystemd", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.harbor", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -209,12 +209,12 @@ class OhosSystemdDesktop < Formula
                  descriptor.dig("variants", "definitions", "acl", "sha256")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    ability_source = (tap_root/"Resources/ohos-systemd-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
+    ability_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
     assert_match "AUTO_STARTUP", ability_source
     assert_match "startBackgroundRunning", ability_source
     assert_match "addToStatusBar", ability_source
     assert_match "windowStageClose", ability_source
-    daemon_source = (tap_root/"Resources/ohos-systemd-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
+    daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "OHOS_SYSTEMD_OWNER", daemon_source
     assert_match "--autostart", daemon_source
     assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"

@@ -4,7 +4,7 @@ struct StatusBarPage {
   build() {
     Row() {
       Column() {
-        Text('ohos-systemd')
+        Text('服务坞')
           .fontSize(14)
           .fontColor('#172D31')
       }

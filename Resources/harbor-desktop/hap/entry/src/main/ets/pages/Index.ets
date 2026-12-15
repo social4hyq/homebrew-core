@@ -18,11 +18,11 @@ struct Index {
 
   build() {
     Column({ space: 16 }) {
-      Text('ohos-systemd')
+      Text('服务坞')
         .fontSize(30)
         .fontWeight(FontWeight.Bold)
         .fontColor('#172D31')
-      Text('用户态服务管理器 · 后台驻留')
+      Text('Harbor · ohos-systemd 用户态服务管理器')
         .fontSize(16)
         .fontColor('#516A6D')
       Text(this.statusText)

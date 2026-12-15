@@ -1,7 +1,7 @@
 {
   "name": "entry",
   "version": "1.0.0",
-  "description": "ohos-systemd resident service manager module",
+  "description": "Harbor resident service manager module",
   "main": "",
   "author": "",
   "license": "MIT",
