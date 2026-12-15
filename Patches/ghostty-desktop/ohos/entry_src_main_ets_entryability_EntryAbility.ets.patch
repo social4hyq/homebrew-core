@@ -1,11 +1,23 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/EntryAbility.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,24 @@
-+import { Configuration, ConfigurationConstant, UIAbility } from '@kit.AbilityKit';
+@@ -0,0 +1,49 @@
++import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 +import { window } from '@kit.ArkUI';
 +
 +export default class EntryAbility extends UIAbility {
++  private pendingUri: string = '';
++
++  private emitUri(uri: string): void {
++    if (!uri) {
++      return;
++    }
++    try {
++      this.context.eventHub.emit('ghosttyUri', uri);
++    } catch (error) {
++    }
++  }
++
 +  private emitColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): void {
 +    try {
 +      this.context.eventHub.emit('systemColorMode',
@@ -14,8 +26,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/
 +    }
 +  }
 +
-+  onCreate(): void {
++  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
 +    this.emitColorMode(this.context.config.colorMode);
++    this.pendingUri = want.uri ?? '';
++  }
++
++  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
++    if (want.uri) {
++      this.emitUri(want.uri);
++    }
 +  }
 +
 +  onConfigurationUpdate(newConfig: Configuration): void {
@@ -23,6 +42,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/
 +  }
 +
 +  onWindowStageCreate(stage: window.WindowStage): void {
-+    stage.loadContent('pages/Index');
++    stage.loadContent('pages/Index', (err) => {
++      if (!err && this.pendingUri.length > 0) {
++        const uri = this.pendingUri;
++        this.pendingUri = '';
++        setTimeout(() => this.emitUri(uri), 250);
++      }
++    });
 +  }
 +}

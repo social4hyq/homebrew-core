@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2911 @@
+@@ -0,0 +1,2954 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -255,6 +255,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.systemDark = dark;
 +    this.applySystemColorScheme();
 +  };
++  private ghosttyUriListener = (uri: string): void => {
++    this.handleGhosttyUri(uri);
++  };
 +
 +  aboutToAppear(): void {
 +    try {
@@ -276,6 +279,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.applySystemColorScheme();
 +    try {
 +      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
++      getContext(this).eventHub.on('ghosttyUri', this.ghosttyUriListener);
 +    } catch (error) {
 +    }
 +    this.frameTimer = setInterval(() => {
@@ -287,6 +291,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  aboutToDisappear(): void {
 +    try {
 +      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
++      getContext(this).eventHub.off('ghosttyUri', this.ghosttyUriListener);
 +    } catch (error) {
 +    }
 +    try {
@@ -882,6 +887,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.configText = '';
 +    }
 +    this.configEditorVisible = true;
++  }
++
++  private handleGhosttyUri(raw: string): void {
++    const uri = raw.trim();
++    const lower = uri.toLowerCase();
++    let rest = '';
++    if (lower.startsWith('ghostty://')) {
++      rest = uri.substring(10);
++    } else if (lower.startsWith('ghostty-desktop://')) {
++      rest = uri.substring(18);
++    } else {
++      return;
++    }
++    const query = rest.indexOf('?');
++    if (query >= 0) {
++      rest = rest.substring(0, query);
++    }
++    while (rest.endsWith('/')) {
++      rest = rest.substring(0, rest.length - 1);
++    }
++    const command = rest.toLowerCase();
++    if (command === 'new-tab' || command === 'new_tab' || command === 'new-window' || command === 'new_window') {
++      this.runNative(terminal.newTab());
++      this.focusTerminal();
++    } else if (command === 'show-config' || command === 'open-config' || command === 'config') {
++      this.openConfigEditor();
++    } else if (command === 'reload-config' || command === 'reload_config') {
++      this.runNative(terminal.reloadConfig());
++      this.showToast('Configuration reloaded');
++    } else if (command === 'split-right') {
++      this.runNative(terminal.split());
++      this.focusTerminal();
++    } else if (command === 'split-down') {
++      this.runNative(terminal.splitPane('down'));
++      this.focusTerminal();
++    } else if (command.length > 0) {
++      this.showToast('Unknown Ghostty URI: ' + raw);
++    }
 +  }
 +
 +  private openConfigExternally(): void {
