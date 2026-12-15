@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2972 @@
+@@ -0,0 +1,3071 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -49,6 +49,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +}
 +
 +interface ImePoint {
++  x?: number;
++  y?: number;
++  width?: number;
++  height?: number;
++}
++
++interface WindowState {
 +  x?: number;
 +  y?: number;
 +  width?: number;
@@ -246,6 +253,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private lastMouseShape: number = -1;
 +  private lastDividerHover: number = 0;
 +  private resizeOverlaySignature: string = '';
++  private lastSavedWindowState: string = '';
 +  private rightShiftDown: boolean = false;
 +  private rightCtrlDown: boolean = false;
 +  private rightAltDown: boolean = false;
@@ -263,6 +271,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      terminal.saveSession();
 +    } catch (error) {
 +    }
++    this.saveWindowState();
 +  };
 +
 +  aboutToAppear(): void {
@@ -283,6 +292,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    this.startSession();
 +    this.applySystemColorScheme();
++    setTimeout(() => this.restoreWindowState(), 150);
 +    try {
 +      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.on('ghosttyUri', this.ghosttyUriListener);
@@ -326,7 +336,93 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      terminal.saveSession();
 +    } catch (error) {
 +    }
++    this.saveWindowState();
 +    terminal.stop();
++  }
++
++  private windowStatePath(): string {
++    return getContext(this).filesDir + '/window-state.json';
++  }
++
++  private saveWindowState(): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          const props = win.getWindowProperties();
++          const rect = props.windowRect;
++          if (!rect || rect.width < 400 || rect.height < 300) {
++            return;
++          }
++          const disp = display.getDefaultDisplaySync();
++          if (rect.width >= disp.width && rect.height >= disp.height) {
++            return;
++          }
++          const state: WindowState = {
++            x: Math.round(rect.left),
++            y: Math.round(rect.top),
++            width: Math.round(rect.width),
++            height: Math.round(rect.height)
++          };
++          const data = JSON.stringify(state);
++          if (data === this.lastSavedWindowState) {
++            return;
++          }
++          this.lastSavedWindowState = data;
++          this.writeTextResource(this.windowStatePath(), data);
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private writeTextResource(path: string, data: string): void {
++    try {
++      const file = fs.openSync(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
++      fs.writeSync(file.fd, data);
++      fs.closeSync(file);
++    } catch (error) {
++    }
++  }
++
++  private restoreWindowState(): void {
++    try {
++      const path = this.windowStatePath();
++      let raw = '';
++      try {
++        raw = fs.readTextSync(path);
++      } catch (error) {
++        return;
++      }
++      if (!raw || raw.length === 0) {
++        return;
++      }
++      const state = JSON.parse(raw) as WindowState;
++      let x = Math.round(Number(state.x ?? NaN));
++      let y = Math.round(Number(state.y ?? NaN));
++      let w = Math.round(Number(state.width ?? NaN));
++      let h = Math.round(Number(state.height ?? NaN));
++      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) {
++        return;
++      }
++      if (w < 400 || h < 300) {
++        return;
++      }
++      const disp = display.getDefaultDisplaySync();
++      const maxW = Math.max(400, disp.width);
++      const maxH = Math.max(300, disp.height);
++      if (w > maxW) w = maxW;
++      if (h > maxH) h = maxH;
++      if (x < 0) x = 0;
++      if (y < 0) y = 0;
++      if (x > maxW - 160) x = maxW - 160;
++      if (y > maxH - 120) y = maxH - 120;
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        win.moveWindowTo(x, y).catch(() => {});
++        win.resize(w, h).catch(() => {});
++      }).catch(() => {});
++    } catch (error) {
++    }
 +  }
 +
 +  private ensureBellSound(): void {
@@ -558,11 +654,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.imeMode && this.tickCount % 4 === 0) {
 +      this.updateImePoint();
 +    }
-+    if (this.tickCount % 120 === 0 && this.tabCount > 0) {
-+      try {
-+        terminal.saveSession();
-+      } catch (error) {
++    if (this.tickCount % 120 === 0) {
++      if (this.tabCount > 0) {
++        try {
++          terminal.saveSession();
++        } catch (error) {
++        }
 +      }
++      this.saveWindowState();
 +    }
 +    if (this.tickCount % 32 === 0 && this.tabCount > 0 && !this.paneExited) {
 +      try {
