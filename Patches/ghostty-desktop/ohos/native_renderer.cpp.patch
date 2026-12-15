@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,273 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
@@ -17,6 +17,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +extern "C" void terminal_platform_pointer_move(double x_px, double y_px, int mods);
 +extern "C" void terminal_platform_pointer_button(double x_px, double y_px, int button, int action, int mods);
 +extern "C" void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods);
++extern "C" void terminal_platform_pointer_pinch(double x_px, double y_px, double scale, int action);
 +extern "C" void terminal_platform_context_menu(double x_px, double y_px);
 +extern "C" void terminal_platform_hover(bool is_hover);
 +
@@ -179,11 +180,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +    if (type != ARKUI_UIINPUTEVENT_TYPE_AXIS && event_type != ARKUI_UIINPUTEVENT_TYPE_AXIS) {
 +        return;
 +    }
++    const float x = OH_ArkUI_PointerEvent_GetX(event);
++    const float y = OH_ArkUI_PointerEvent_GetY(event);
++    if (OH_ArkUI_AxisEvent_HasAxis(event, UI_AXIS_TYPE_PINCH_AXIS)) {
++        const double scale = OH_ArkUI_AxisEvent_GetPinchAxisScaleValue(event);
++        if (scale > 0.0) {
++            const int32_t action = OH_ArkUI_AxisEvent_GetAxisAction(event);
++            terminal_platform_pointer_pinch(x, y, scale, action);
++            return;
++        }
++    }
 +    const double dy = OH_ArkUI_AxisEvent_GetVerticalAxisValue(event);
 +    const double dx = OH_ArkUI_AxisEvent_GetHorizontalAxisValue(event);
 +    if (dx == 0.0 && dy == 0.0) return;
-+    const float x = OH_ArkUI_PointerEvent_GetX(event);
-+    const float y = OH_ArkUI_PointerEvent_GetY(event);
 +    uint64_t keys = 0;
 +    int mods = -1;
 +    if (OH_ArkUI_UIInputEvent_GetModifierKeyStates(event, &keys) == 0) {

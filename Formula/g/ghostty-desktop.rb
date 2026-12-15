@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 34
+  revision 35
 
   livecheck do
     url :stable
@@ -451,6 +451,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "GSESS1"
     assert_includes native_library, "media_play_pause"
     assert_includes native_library, "audio_volume_up"
+    assert_includes native_library, "set_font_size:%.2f"
     assert_includes native_library, "ghostty-session.txt"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"

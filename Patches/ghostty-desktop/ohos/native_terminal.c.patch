@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4683 @@
+@@ -0,0 +1,4724 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -4271,6 +4271,47 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        event_int("y", (long long)vy);
 +        event_end();
 +    }
++}
++
++static double pinch_last_scale = 1.0;
++
++static void apply_font_points_to_surfaces(double points) {
++    if (points < 8.0) points = 8.0;
++    if (points > 80.0) points = 80.0;
++    config_font_points = (float)points;
++    base_font_px = config_font_points * 1.625f;
++    char action[64];
++    snprintf(action, sizeof(action), "set_font_size:%.2f", points);
++    for (int t = 0; t < tab_count; t++) {
++        Pane *leaves[MAX_LEAVES];
++        int count = collect_leaves(tabs[t].root, leaves, MAX_LEAVES);
++        for (int i = 0; i < count; i++) {
++            Pane *p = leaves[i];
++            if (p && p->surface) {
++                ghostty_surface_binding_action(p->surface, action, strlen(action));
++            }
++        }
++    }
++}
++
++void terminal_platform_pointer_pinch(double x_px, double y_px, double scale, int action) {
++    (void)x_px;
++    (void)y_px;
++    if (!running || !app) return;
++    if (action == 1) {
++        pinch_last_scale = 1.0;
++    } else if (action == 3 || action == 4) {
++        pinch_last_scale = 1.0;
++        return;
++    }
++    if (!(scale > 0.0)) return;
++    if (!(pinch_last_scale > 0.0)) pinch_last_scale = 1.0;
++    double ratio = scale / pinch_last_scale;
++    pinch_last_scale = scale;
++    if (ratio > 2.0) ratio = 2.0;
++    if (ratio < 0.5) ratio = 0.5;
++    if (fabs(ratio - 1.0) < 0.0005) return;
++    apply_font_points_to_surfaces((double)config_font_points * ratio);
 +}
 +
 +static void pointer_scroll_px(double x_px, double y_px, double dx, double dy, uint32_t mods) {
