@@ -1,13 +1,14 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2403 @@
+@@ -0,0 +1,2429 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
 +import pointer from '@ohos.multimodalInput.pointer';
 +import { notificationManager } from '@kit.NotificationKit';
 +import { unifiedDataChannel } from '@kit.ArkData';
++import resourceManager from '@ohos.resourceManager';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
 +import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -277,16 +278,39 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    fs.closeSync(file);
 +  }
 +
++  private ensureDir(path: string): void {
++    try {
++      fs.mkdirSync(path, true);
++    } catch (error) {
++    }
++  }
++
++  private writeIntegrationFile(rm: resourceManager.ResourceManager, name: string, dest: string): void {
++    try {
++      const data = rm.getRawFileContentSync(name);
++      this.writeRawResource(dest, data);
++    } catch (error) {
++    }
++  }
++
 +  private ensureShellIntegration(): void {
 +    try {
 +      const ctx = getContext(this);
-+      const base = ctx.filesDir + '/ghostty-resources/shell-integration/zsh';
-+      fs.mkdirSync(base, true);
++      const root = ctx.filesDir + '/ghostty-resources/shell-integration';
++      this.ensureDir(root + '/zsh');
++      this.ensureDir(root + '/bash');
++      this.ensureDir(root + '/fish/vendor_conf.d');
 +      const rm = ctx.resourceManager;
-+      const zshenv = rm.getRawFileContentSync('ghostty-resources/shell-integration/zsh/zshenv');
-+      this.writeRawResource(base + '/.zshenv', zshenv);
-+      const integration = rm.getRawFileContentSync('ghostty-resources/shell-integration/zsh/ghostty-integration');
-+      this.writeRawResource(base + '/ghostty-integration', integration);
++      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/zsh/zshenv', root + '/zsh/.zshenv');
++      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/zsh/ghostty-integration',
++        root + '/zsh/ghostty-integration');
++      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/bash/ghostty.bash',
++        root + '/bash/ghostty.bash');
++      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/bash/bash-preexec.sh',
++        root + '/bash/bash-preexec.sh');
++      this.writeIntegrationFile(rm,
++        'ghostty-resources/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish',
++        root + '/fish/vendor_conf.d/ghostty-shell-integration.fish');
 +    } catch (error) {
 +      // Shell integration is optional; the fallback shell still works.
 +    }
@@ -295,7 +319,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private installBundledShell(): void {
 +    try {
 +      const zsh = '/storage/Users/currentUser/.harmonybrew/bin/zsh';
-+      const libs = '/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib:/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib';
++      const libs = '/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib:' +
++        '/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib:' +
++        '/storage/Users/currentUser/.harmonybrew/opt/readline/lib';
 +      terminal.setShell(zsh, libs);
 +    } catch (error) {
 +      this.showToast('Unable to configure the host zsh');

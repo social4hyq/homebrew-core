@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 21
+  revision 22
 
   livecheck do
     url :stable
@@ -370,6 +370,9 @@ class Ghostty < Formula
     assert_match "ets/modules.abc", listing
     assert_match "resources/rawfile/ghostty-resources/shell-integration/zsh/ghostty-integration", listing
     assert_match "resources/rawfile/ghostty-resources/shell-integration/zsh/zshenv", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/bash/ghostty.bash", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/bash/bash-preexec.sh", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish", listing
     resource_index = Utils.safe_popen_read("unzip", "-p", hap, "resources.index")
     resource_index = resource_index.force_encoding(Encoding::BINARY)
     assert_includes resource_index, "Ghostty"
@@ -395,6 +398,7 @@ class Ghostty < Formula
     assert_includes bytecode, "paletteCommands"
     assert_includes bytecode, "paletteCatalog"
     assert_includes bytecode, "handleDrop"
+    assert_includes bytecode, "writeIntegrationFile"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
@@ -408,6 +412,9 @@ class Ghostty < Formula
     assert_includes native_library, "keybind = super+t=new_tab"
     assert_includes native_library, "shell-integration-features = cursor,title,no-path"
     assert_includes native_library, "ghostty-resources/shell-integration/zsh"
+    assert_includes native_library, "GHOSTTY_BASH_INJECT"
+    assert_includes native_library, "GHOSTTY_SHELL_INTEGRATION_XDG_DIR"
+    assert_includes native_library, "exec %s --posix -l -i"
     assert_includes native_library, "clipboard-confirm"
     assert_includes native_library, "confirm-close"
     assert_includes native_library, "config-error"
