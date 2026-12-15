@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2140 @@
+@@ -0,0 +1,2155 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -364,6 +364,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.tickCount % 2 === 0) {
 +      this.pollEvents();
 +      this.refreshState();
++    }
++    if (this.tickCount % 32 === 0 && this.tabCount > 0 && !this.paneExited) {
++      try {
++        const screenText = terminal.screenText();
++        if (screenText !== this.outputText) {
++          this.outputText = screenText;
++        }
++      } catch (error) {
++      }
 +    }
 +  }
 +
@@ -1169,6 +1178,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (event.metaKey !== undefined && event.metaKey > 0) {
 +      mods += 8;
++    }
++    if (event.isCapsLockOn === true) {
++      mods += 16;
++    }
++    if (event.isNumLockOn === true) {
++      mods += 32;
 +    }
 +    return mods;
 +  }
