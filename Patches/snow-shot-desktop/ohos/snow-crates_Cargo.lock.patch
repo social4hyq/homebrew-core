@@ -139,7 +139,15 @@ OHOS: adapt snow-crates/Cargo.lock to support the OHOS Rust runtime and capture 
   "criterion",
   "proptest",
   "snow-core",
-@@ -2612,7 +2597,7 @@
+@@ -2497,6 +2482,7 @@
+ name = "snow-webcam"
+ version = "0.1.0"
+ dependencies = [
++ "cc",
+  "crossbeam-channel",
+  "snow-core",
+  "snow-macos",
+@@ -2612,7 +2598,7 @@
  checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
  dependencies = [
   "fastrand",

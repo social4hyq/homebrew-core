@@ -14,9 +14,9 @@ OHOS: add recording platform capability gating for OHOS.
 +
 +inline constexpr RecordingPlatformCapabilities recordingPlatformCapabilities() {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    // OHOS has no native webcam, global pointer-position feed, or global
-+    // mouse/keyboard observation hooks for recording overlays.
-+    return {false, false, false};
++    // OHOS captures webcam frames through Camera Kit. It still lacks global
++    // pointer-position and mouse/keyboard observation hooks for overlays.
++    return {true, false, false};
 +#else
 +    return {true, true, true};
 +#endif
