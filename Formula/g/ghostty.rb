@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 22
+  revision 23
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r22"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1dde0782acf8c79c1e146073e434f6b6b7d671fedd01f87259f557ddfb7579a2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r23"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3098b67eb6354498569a9fcfad4ddf8245b6fafc61ea6309759c5f19ed31b28d"
   end
 
   depends_on "node" => :build
@@ -372,7 +372,8 @@ class Ghostty < Formula
     assert_match "resources/rawfile/ghostty-resources/shell-integration/zsh/zshenv", listing
     assert_match "resources/rawfile/ghostty-resources/shell-integration/bash/ghostty.bash", listing
     assert_match "resources/rawfile/ghostty-resources/shell-integration/bash/bash-preexec.sh", listing
-    assert_match "resources/rawfile/ghostty-resources/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/fish/" \
+                 "vendor_conf.d/ghostty-shell-integration.fish", listing
     resource_index = Utils.safe_popen_read("unzip", "-p", hap, "resources.index")
     resource_index = resource_index.force_encoding(Encoding::BINARY)
     assert_includes resource_index, "Ghostty"
@@ -399,6 +400,8 @@ class Ghostty < Formula
     assert_includes bytecode, "paletteCatalog"
     assert_includes bytecode, "handleDrop"
     assert_includes bytecode, "writeIntegrationFile"
+    assert_includes bytecode, "finishUrlConfirm"
+    assert_includes bytecode, "urlConfirmOpenButton"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2429 @@
+@@ -0,0 +1,2583 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -166,6 +166,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State closeConfirmVisible: boolean = false;
 +  @State closeConfirmKind: string = 'pane';
 +  @State closeConfirmTitle: string = '';
++  @State urlConfirmVisible: boolean = false;
++  @State urlConfirmUrl: string = '';
++  @State urlConfirmKind: string = '';
 +  @State configEditorVisible: boolean = false;
 +  @State configText: string = '';
 +  @State configPath: string = '';
@@ -203,6 +206,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private scrollLen: number = 0;
 +  private paletteScroller: Scroller = new Scroller();
 +  private commands: PaletteCommand[] = [];
++  private trustedUrlOrigins: string[] = [];
 +  private coreCommands: PaletteCommand[] = [];
 +  private coreCommandsLoaded: boolean = false;
 +  private lastWindowTitle: string = '';
@@ -901,26 +905,118 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }).catch(() => {});
 +  }
 +
-+  private openUrl(url: string, kind: string): void {
-+    if (!url) {
++  private urlAuthority(url: string): string {
++    const lower = url.toLowerCase();
++    if (lower.startsWith('mailto:')) {
++      const address = lower.substring(7).split('?')[0].split(',')[0];
++      const at = address.lastIndexOf('@');
++      return at >= 0 ? address.substring(at + 1) : address;
++    }
++    const sep = lower.indexOf('://');
++    if (sep < 0) {
++      return '';
++    }
++    const rest = lower.substring(sep + 3);
++    let end = rest.length;
++    const slash = rest.indexOf('/');
++    const query = rest.indexOf('?');
++    const hash = rest.indexOf('#');
++    if (slash >= 0 && slash < end) end = slash;
++    if (query >= 0 && query < end) end = query;
++    if (hash >= 0 && hash < end) end = hash;
++    let authority = rest.substring(0, end);
++    const at = authority.lastIndexOf('@');
++    if (at >= 0) {
++      authority = authority.substring(at + 1);
++    }
++    return authority;
++  }
++
++  private urlTrustKey(url: string): string {
++    const lower = url.toLowerCase();
++    const auth = this.urlAuthority(url);
++    if (auth.length === 0) {
++      return '';
++    }
++    if (lower.startsWith('mailto:')) {
++      return 'mailto:' + auth;
++    }
++    const sep = lower.indexOf('://');
++    return sep > 0 ? lower.substring(0, sep) + '://' + auth : auth;
++  }
++
++  private hasControlCharacters(text: string): boolean {
++    for (let i = 0; i < text.length; i++) {
++      const code = text.charCodeAt(i);
++      if (code < 32 || code === 127) {
++        return true;
++      }
++    }
++    return false;
++  }
++
++  private launchExternalUrl(url: string): void {
++    const ctx = getContext(this) as common.UIAbilityContext;
++    ctx.openLink(url).catch(() => {
++      this.showToast('Unable to open URL: ' + url);
++    });
++  }
++
++  private openUrl(rawUrl: string, kind: string): void {
++    const url = rawUrl.trim();
++    if (url.length === 0) {
 +      return;
 +    }
 +    const lower = url.toLowerCase();
-+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
-+      const ctx = getContext(this) as common.UIAbilityContext;
-+      ctx.openLink(url).catch(() => {
-+        this.showToast('Unable to open URL: ' + url);
-+      });
-+    } else if (lower.startsWith('mailto:')) {
-+      const ctx = getContext(this) as common.UIAbilityContext;
-+      ctx.openLink(url).catch(() => {
-+        this.showToast('Unable to open URL: ' + url);
-+      });
-+    } else if (kind === 'unknown' || kind === 'text' || kind === 'html') {
-+      this.showToast(url);
-+    } else {
-+      this.showToast('Blocked link: ' + url);
++    if (this.hasControlCharacters(url) || /\s/.test(url)) {
++      this.showToast('Blocked unsafe link: ' + url);
++      return;
 +    }
++    if (lower.startsWith('file:') || lower.startsWith('/') || lower.startsWith('./') || lower.startsWith('../')) {
++      this.showToast('Local file links are not opened automatically: ' + url);
++      return;
++    }
++    const isHttp = lower.startsWith('http://') || lower.startsWith('https://');
++    const isMailto = lower.startsWith('mailto:');
++    if (!isHttp && !isMailto) {
++      if (lower.indexOf(':') < 0 && (kind === 'unknown' || kind === 'text' || kind === 'html')) {
++        this.showToast(url);
++      } else {
++        this.showToast('Blocked unsafe link: ' + url);
++      }
++      return;
++    }
++    const authority = this.urlAuthority(url);
++    if (authority.length === 0 || authority.startsWith(':')) {
++      this.showToast('Blocked malformed link: ' + url);
++      return;
++    }
++    const trustKey = this.urlTrustKey(url);
++    if (trustKey.length > 0 && this.trustedUrlOrigins.includes(trustKey)) {
++      this.launchExternalUrl(url);
++      return;
++    }
++    this.menuVisible = false;
++    this.paletteVisible = false;
++    this.contextMenuVisible = false;
++    this.urlConfirmUrl = url;
++    this.urlConfirmKind = kind;
++    this.urlConfirmVisible = true;
++  }
++
++  private finishUrlConfirm(allow: boolean): void {
++    const url = this.urlConfirmUrl;
++    const trustKey = this.urlTrustKey(url);
++    this.urlConfirmVisible = false;
++    this.urlConfirmUrl = '';
++    this.urlConfirmKind = '';
++    if (allow && url.length > 0) {
++      if (trustKey.length > 0 && !this.trustedUrlOrigins.includes(trustKey)) {
++        this.trustedUrlOrigins.push(trustKey);
++      }
++      this.launchExternalUrl(url);
++    }
++    this.focusTerminal();
 +  }
 +
 +  private quitApp(): void {
@@ -1995,7 +2091,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      .onClick(() => {
 +        if (!this.menuVisible && !this.paletteVisible && !this.contextMenuVisible &&
 +          !this.configEditorVisible && !this.clipboardConfirmVisible && !this.closeConfirmVisible &&
-+          !this.renameVisible && !this.imeMode) {
++          !this.urlConfirmVisible && !this.renameVisible && !this.imeMode) {
 +          this.focusTerminal();
 +        }
 +      })
@@ -2278,6 +2374,64 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .margin({ top: 18 })
 +          }
 +          .width(400)
++          .padding(18)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.urlConfirmVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++            .onClick(() => this.finishUrlConfirm(false))
++          Column() {
++            Text('Open External Link?')
++              .fontSize(16)
++              .fontWeight(FontWeight.Medium)
++              .fontColor(this.foreground)
++            Text(this.urlConfirmUrl)
++              .id('urlConfirmText')
++              .fontSize(12)
++              .fontColor(this.mutedColor)
++              .margin({ top: 12 })
++              .maxLines(4)
++              .textOverflow({ overflow: TextOverflow.Ellipsis })
++              .width('100%')
++              .padding(10)
++              .backgroundColor(this.chromeBg)
++              .borderRadius(6)
++              .border({ width: 1, color: this.edgeColor })
++            Text('This link will open outside Ghostty. The origin will be remembered for this session.')
++              .fontSize(11)
++              .fontColor(this.mutedColor)
++              .margin({ top: 10 })
++              .width('100%')
++            Row({ space: 10 }) {
++              Blank()
++              Button('Cancel')
++                .id('urlConfirmCancelButton')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => this.finishUrlConfirm(false))
++              Button('Open Link')
++                .id('urlConfirmOpenButton')
++                .fontSize(13)
++                .fontColor('#ffffff')
++                .backgroundColor(this.accent)
++                .onClick(() => this.finishUrlConfirm(true))
++            }
++            .width('100%')
++            .margin({ top: 16 })
++          }
++          .width(480)
 +          .padding(18)
 +          .backgroundColor(this.overlayBg)
 +          .borderRadius(12)
