@@ -1,0 +1,61 @@
+diff --git a/src/input/ime.rs b/src/input/ime.rs
+--- a/src/input/ime.rs
++++ b/src/input/ime.rs
+@@ -3,11 +3,11 @@
+ use napi_ohos::{Error, Result};
+ use ohos_ime_binding::{AttachOptions, IME};
+
+-use crate::{waker::InputWake, Event, OpenHarmonyApp};
++use crate::{Event, OpenHarmonyApp, waker::InputWake};
+
+ use super::{
+-    queue::{Delivery, InputOwner, InputQueue},
+     ImeEvent, InputEvent,
++    queue::{Delivery, InputOwner, InputQueue},
+ };
+
+ #[derive(Clone)]
+@@ -46,10 +46,19 @@
+     fn ime(&self, event: ImeEvent) {
+         #[cfg(feature = "keyboard")]
+         if !matches!(event, ImeEvent::ImeStatusEvent(_)) {
+-            if let Err(error) = self.queue.ime_edit(&self.owner) {
+-                crate::warn!("{error}");
+-                return;
++            let deliver = if matches!(event, ImeEvent::EnterEvent(_)) {
++                self.queue.ime_enter(&self.owner)
++            } else if matches!(event, ImeEvent::TextInputEvent(_)) {
++                self.queue.ime_commit(&self.owner).map(|()| true)
++            } else {
++                self.queue.ime_edit(&self.owner).map(|()| true)
++            };
++            match deliver {
++                Ok(true) => self.send(InputEvent::Ime(event)),
++                Ok(false) => {}
++                Err(error) => crate::warn!("{error}"),
+             }
++            return;
+         }
+         self.send(InputEvent::Ime(event));
+     }
+@@ -56,8 +65,9 @@
+
+     #[cfg(feature = "keyboard")]
+-    pub(crate) fn key(&self, event: crate::KeyboardEventData) {
++    pub(crate) fn key(&self, id: super::queue::KeyId, event: crate::KeyboardEventData) {
+         self.enqueue(self.queue.push_key(
+             &self.owner,
++            id,
+             InputEvent::ArkUi(crate::ArkUiInputEvent::Key(event)),
+         ));
+     }
+@@ -64,7 +74,7 @@
+
+     #[cfg(feature = "keyboard")]
+-    pub(crate) fn after_ime(&self) {
+-        if let Err(error) = self.queue.after_ime(&self.owner) {
++    pub(crate) fn after_ime(&self, id: super::queue::KeyId) {
++        if let Err(error) = self.queue.after_ime(&self.owner, id) {
+             crate::warn!("{error}");
+         }
+     }
