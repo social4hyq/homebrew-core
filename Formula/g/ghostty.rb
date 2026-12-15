@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 13
+  revision 14
 
   livecheck do
     url :stable
@@ -386,6 +386,7 @@ class Ghostty < Formula
     assert_includes bytecode, "clipboardAllowButton"
     assert_includes bytecode, "closeConfirmAllowButton"
     assert_includes bytecode, "childExitCloseButton"
+    assert_includes bytecode, "applyCursorShape"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")

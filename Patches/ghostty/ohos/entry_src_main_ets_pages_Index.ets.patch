@@ -1,10 +1,11 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2041 @@
+@@ -0,0 +1,2106 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
++import pointer from '@ohos.multimodalInput.pointer';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
 +import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -63,6 +64,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  exited: boolean;
 +  exitCode: number;
 +  exitRuntimeMs: number;
++  mouseShape: number;
++  mouseHidden: boolean;
 +  fontPoints: number;
 +}
 +
@@ -182,6 +185,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private commands: PaletteCommand[] = [];
 +  private lastWindowTitle: string = '';
 +  private systemDark: boolean = false;
++  private lastMouseShape: number = -1;
++  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
 +    this.applySystemColorScheme();
@@ -216,6 +221,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  aboutToDisappear(): void {
 +    try {
 +      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
++    } catch (error) {
++    }
++    try {
++      pointer.setPointerVisibleSync(true);
 +    } catch (error) {
 +    }
 +    if (this.frameTimer >= 0) {
@@ -262,6 +271,49 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      terminal.setShell(zsh, libs);
 +    } catch (error) {
 +      this.showToast('Unable to configure the host zsh');
++    }
++  }
++
++  private applyCursorShape(shape: number): void {
++    let style = pointer.PointerStyle.DEFAULT;
++    if (shape === 2) {
++      style = pointer.PointerStyle.HELP;
++    } else if (shape === 3) {
++      style = pointer.PointerStyle.HAND_POINTING;
++    } else if (shape === 4) {
++      style = pointer.PointerStyle.RUNNING;
++    } else if (shape === 5) {
++      style = pointer.PointerStyle.LOADING;
++    } else if (shape === 7) {
++      style = pointer.PointerStyle.CROSS;
++    } else if (shape === 8 || shape === 9) {
++      style = pointer.PointerStyle.TEXT_CURSOR;
++    } else if (shape === 11) {
++      style = pointer.PointerStyle.CURSOR_COPY;
++    } else if (shape === 12 || shape === 17) {
++      style = pointer.PointerStyle.MOVE;
++    } else if (shape === 13 || shape === 14) {
++      style = pointer.PointerStyle.CURSOR_FORBID;
++    } else if (shape === 15) {
++      style = pointer.PointerStyle.HAND_OPEN;
++    } else if (shape === 16) {
++      style = pointer.PointerStyle.HAND_GRABBING;
++    } else if (shape === 18 || shape === 21 || shape === 23 || shape === 28) {
++      style = pointer.PointerStyle.RESIZE_LEFT_RIGHT;
++    } else if (shape === 19 || shape === 20 || shape === 22 || shape === 29) {
++      style = pointer.PointerStyle.RESIZE_UP_DOWN;
++    } else if (shape === 24 || shape === 27 || shape === 30) {
++      style = pointer.PointerStyle.NORTH_EAST_SOUTH_WEST;
++    } else if (shape === 25 || shape === 26 || shape === 31) {
++      style = pointer.PointerStyle.NORTH_WEST_SOUTH_EAST;
++    } else if (shape === 32) {
++      style = pointer.PointerStyle.ZOOM_IN;
++    } else if (shape === 33) {
++      style = pointer.PointerStyle.ZOOM_OUT;
++    }
++    try {
++      this.getUIContext().getCursorController().setCursor(style);
++    } catch (error) {
 +    }
 +  }
 +
@@ -374,6 +426,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const exitRuntimeMs = st.exitRuntimeMs ?? 0;
 +    if (this.paneExitRuntimeMs !== exitRuntimeMs) {
 +      this.paneExitRuntimeMs = exitRuntimeMs;
++    }
++    const shape = st.mouseShape ?? 0;
++    if (this.lastMouseShape !== shape) {
++      this.lastMouseShape = shape;
++      this.applyCursorShape(shape);
++    }
++    const hidden = st.mouseHidden === true;
++    if (this.lastMouseHidden !== hidden) {
++      this.lastMouseHidden = hidden;
++      try {
++        pointer.setPointerVisibleSync(!hidden);
++      } catch (error) {
++      }
 +    }
 +    if (st.configPath && this.configPath !== st.configPath) {
 +      this.configPath = st.configPath;
