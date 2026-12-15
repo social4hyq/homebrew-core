@@ -1,0 +1,9 @@
+diff --git a/zed-ohos/ohos/AppScope/resources/base/element/string.json b/zed-ohos/ohos/AppScope/resources/base/element/string.json
+new file mode 100644
+index 0000000..9c90ffc
+--- /dev/null
++++ b/zed-ohos/ohos/AppScope/resources/base/element/string.json
+@@ -0,0 +1,3 @@
++{
++  "string": [{ "name": "app_name", "value": "Zed" }]
++}

@@ -1,0 +1,10 @@
+diff --git a/zed-ohos/ohos/entry/build-profile.json5 b/zed-ohos/ohos/entry/build-profile.json5
+new file mode 100644
+index 0000000..74b3a0b
+--- /dev/null
++++ b/zed-ohos/ohos/entry/build-profile.json5
+@@ -0,0 +1,4 @@
++{
++  "apiType": "stageMode",
++  "targets": [{ "name": "default" }]
++}

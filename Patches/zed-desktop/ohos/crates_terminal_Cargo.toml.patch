@@ -1,0 +1,20 @@
+diff --git a/crates/terminal/Cargo.toml b/crates/terminal/Cargo.toml
+index a464536..b73fd6a 100644
+--- a/crates/terminal/Cargo.toml
++++ b/crates/terminal/Cargo.toml
+@@ -50,6 +50,15 @@ percent-encoding.workspace = true
+ [target.'cfg(windows)'.dependencies]
+ windows.workspace = true
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++polling = "3.11"
++signal-hook = "0.4"
++
++[target.'cfg(unix)'.dev-dependencies]
++polling = "3.11"
++signal-hook = "0.4"
++tempfile.workspace = true
++
+ [dev-dependencies]
+ gpui = { workspace = true, features = ["test-support"] }
+ rand.workspace = true

@@ -1,0 +1,46 @@
+diff --git a/crates/zed/src/zed.rs b/crates/zed/src/zed.rs
+index f763a8c..5044440 100644
+--- a/crates/zed/src/zed.rs
++++ b/crates/zed/src/zed.rs
+@@ -371,7 +371,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+ 
+     let use_system_window_tabs = WorkspaceSettings::get_global(cx).use_system_window_tabs;
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(all(
++        any(target_os = "linux", target_os = "freebsd"),
++        not(target_env = "ohos")
++    ))]
+     static APP_ICON: std::sync::LazyLock<Option<std::sync::Arc<image::RgbaImage>>> =
+         std::sync::LazyLock::new(|| {
+             // this shouldn't fail since decode is checked in build.rs
+@@ -406,7 +409,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+         display_id: display.map(|display| display.id()),
+         window_background: cx.theme().window_background_appearance(),
+         app_id: Some(app_id.to_owned()),
+-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++        #[cfg(all(
++            any(target_os = "linux", target_os = "freebsd"),
++            not(target_env = "ohos")
++        ))]
+         icon: APP_ICON.as_ref().cloned(),
+         window_decorations: Some(window_decorations),
+         window_min_size: Some(gpui::Size {
+@@ -1387,7 +1393,7 @@ fn register_actions(
+             }
+         });
+ 
+-    #[cfg(not(target_os = "windows"))]
++    #[cfg(not(any(target_os = "windows", target_env = "ohos")))]
+     workspace.register_action(install_cli);
+ 
+     if workspace.project().read(cx).is_via_remote_server() {
+@@ -1751,7 +1757,7 @@ fn open_about_window(cx: &mut App) {
+     .log_err();
+ }
+ 
+-#[cfg(not(target_os = "windows"))]
++#[cfg(not(any(target_os = "windows", target_env = "ohos")))]
+ fn install_cli(
+     _: &mut Workspace,
+     _: &install_cli::InstallCliBinary,

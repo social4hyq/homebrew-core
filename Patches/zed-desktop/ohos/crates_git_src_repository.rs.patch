@@ -1,0 +1,13 @@
+diff --git a/crates/git/src/repository.rs b/crates/git/src/repository.rs
+index be442f7..978b051 100644
+--- a/crates/git/src/repository.rs
++++ b/crates/git/src/repository.rs
+@@ -3978,7 +3978,7 @@ impl GitBinary {
+                 .env("GIT_CONFIG_VALUE_0", gpg_wrapper);
+         }
+ 
+-        #[cfg(target_os = "windows")]
++        #[cfg(any(target_os = "windows", target_env = "ohos"))]
+         command.env("ZED_ASKPASS_SOCKET", ask_pass.socket_path());
+         let git_process = command.spawn()?;
+ 

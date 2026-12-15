@@ -1,0 +1,69 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 04d05f7..2c2faad 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1357,8 +1357,10 @@ dependencies = [
+  "crossbeam-queue",
+  "futures 0.3.34",
+  "gpui",
++ "libloading",
+  "libwebrtc",
+  "log",
++ "ohos-audio-sys",
+  "parking_lot",
+  "rodio",
+  "settings",
+@@ -12261,6 +12263,19 @@ dependencies = [
+  "web-time",
+ ]
+ 
++[[package]]
++name = "ohos-audio-base-sys"
++version = "0.1.0"
++source = "git+https://github.com/ohos-rs/ohos-native-bindings.git?rev=b732254b974f5a0a85c58cd1c20744b3f32e81fd#b732254b974f5a0a85c58cd1c20744b3f32e81fd"
++
++[[package]]
++name = "ohos-audio-sys"
++version = "0.1.4"
++source = "git+https://github.com/ohos-rs/ohos-native-bindings.git?rev=b732254b974f5a0a85c58cd1c20744b3f32e81fd#b732254b974f5a0a85c58cd1c20744b3f32e81fd"
++dependencies = [
++ "ohos-audio-base-sys",
++]
++
+ [[package]]
+ name = "ollama"
+ version = "0.1.0"
+@@ -18300,14 +18315,17 @@ dependencies = [
+  "log",
+  "parking_lot",
+  "percent-encoding",
++ "polling",
+  "rand 0.9.4",
+  "regex",
+  "release_channel",
+  "schemars 1.0.4",
+  "serde",
+  "settings",
++ "signal-hook",
+  "sysinfo 0.39.6",
+  "task",
++ "tempfile",
+  "theme",
+  "theme_settings",
+  "thiserror 2.0.21",
+@@ -22808,6 +22826,7 @@ dependencies = [
+  "gpui_tokio",
+  "hang_telemetry",
+  "http_client",
++ "http_client_tls",
+  "image",
+  "image_viewer",
+  "input_latency_ui",
+@@ -22825,6 +22844,7 @@ dependencies = [
+  "language_selector",
+  "language_tools",
+  "languages",
++ "libc",
+  "line_ending_selector",
+  "log",
+  "lsp_command_selector",

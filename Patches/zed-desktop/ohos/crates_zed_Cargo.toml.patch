@@ -1,0 +1,70 @@
+diff --git a/crates/zed/Cargo.toml b/crates/zed/Cargo.toml
+index d189d73..e05b5e3 100644
+--- a/crates/zed/Cargo.toml
++++ b/crates/zed/Cargo.toml
+@@ -62,6 +62,10 @@ name = "zed-visual-test-runner"
+ path = "src/visual_test_runner.rs"
+ required-features = ["visual-tests"]
+ 
++[lib]
++path = "src/lib.rs"
++crate-type = ["rlib"]
++
+ [dependencies]
+ acp_thread.workspace = true
+ acp_tools.workspace = true
+@@ -120,13 +124,8 @@ git_hosting_providers.workspace = true
+ git_ui = { workspace = true, features = ["call"] }
+ git_ui_core.workspace = true
+ go_to_line.workspace = true
+-gpui = { workspace = true, features = ["profiler", "stacker"] }
+-gpui_platform = { workspace = true, features = [
+-    "screen-capture",
+-    "font-kit",
+-    "wayland",
+-    "x11",
+-] }
++gpui = { workspace = true, features = ["profiler"] }
++gpui_platform = { workspace = true, features = ["screen-capture", "font-kit"] }
+ gpui_tokio.workspace = true
+ hang_telemetry.workspace = true
+ image = { workspace = true, optional = true }
+@@ -244,24 +243,30 @@ etw_tracing.workspace = true
+ windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_Pipes"] }
+ gpui = { workspace = true, features = ["profiler", "windows-manifest"] }
+ 
+-[target.'cfg(target_os = "windows")'.build-dependencies]
+-windows_resources.workspace = true
++[target.'cfg(not(target_env = "ohos"))'.dependencies]
++gpui = { workspace = true, features = ["stacker"] }
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(target_env = "ohos")'.dependencies]
++http_client_tls.workspace = true
++libc.workspace = true
++util = { workspace = true, features = ["debug-embed"] }
++
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ sandbox_linux.workspace = true
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
++[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
+ gpui = { workspace = true, features = ["profiler", "wayland", "x11"] }
++gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+ ashpd = { workspace = true, features = ["notification"] }
+ image.workspace = true
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.build-dependencies]
++[build-dependencies]
+ image.workspace = true
+-
+-
+-[target.'cfg(target_os = "linux")'.build-dependencies]
+ pkg-config = "0.3.22"
+ 
++[target.'cfg(target_os = "windows")'.build-dependencies]
++windows_resources.workspace = true
++
+ [dev-dependencies]
+ activity_indicator = { workspace = true, features = ["test-support"] }
+ call = { workspace = true, features = ["test-support"] }

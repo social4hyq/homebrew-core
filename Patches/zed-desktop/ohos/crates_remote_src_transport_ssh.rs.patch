@@ -1,0 +1,31 @@
+diff --git a/crates/remote/src/transport/ssh.rs b/crates/remote/src/transport/ssh.rs
+index 1693f5e..f59ef43 100644
+--- a/crates/remote/src/transport/ssh.rs
++++ b/crates/remote/src/transport/ssh.rs
+@@ -308,6 +308,7 @@ struct MasterProcess {
+ impl MasterProcess {
+     pub fn new(
+         askpass_script_path: &std::ffi::OsStr,
++        #[cfg(target_env = "ohos")] askpass_socket_path: &std::ffi::OsStr,
+         additional_args: Vec<String>,
+         socket_path: &std::path::Path,
+         destination_args: Vec<String>,
+@@ -332,6 +333,9 @@ impl MasterProcess {
+             .args(additional_args)
+             .args(args);
+ 
++        #[cfg(target_env = "ohos")]
++        master_process.env("ZED_ASKPASS_SOCKET", askpass_socket_path);
++
+         master_process.arg(format!("ControlPath={}", socket_path.display()));
+ 
+         let process = master_process.args(destination_args).spawn()?;
+@@ -844,6 +848,8 @@ impl SshRemoteConnection {
+             let socket_path = temp_dir.path().join("ssh.sock");
+             let mut master_process = MasterProcess::new(
+                 askpass.script_path().as_ref(),
++                #[cfg(target_env = "ohos")]
++                askpass.socket_path().as_ref(),
+                 connection_options.additional_args(),
+                 &socket_path,
+                 connection_options.ssh_destination_args(),

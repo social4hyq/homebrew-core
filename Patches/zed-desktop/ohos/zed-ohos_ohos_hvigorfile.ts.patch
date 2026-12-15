@@ -1,0 +1,12 @@
+diff --git a/zed-ohos/ohos/hvigorfile.ts b/zed-ohos/ohos/hvigorfile.ts
+new file mode 100644
+index 0000000..8e132e5
+--- /dev/null
++++ b/zed-ohos/ohos/hvigorfile.ts
+@@ -0,0 +1,6 @@
++import { appTasks } from "@ohos/hvigor-ohos-plugin";
++
++export default {
++  system: appTasks,
++  plugins: [],
++};

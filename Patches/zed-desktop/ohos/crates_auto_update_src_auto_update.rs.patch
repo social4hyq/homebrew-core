@@ -1,0 +1,74 @@
+diff --git a/crates/auto_update/src/auto_update.rs b/crates/auto_update/src/auto_update.rs
+index 38324d5..8eade4f 100644
+--- a/crates/auto_update/src/auto_update.rs
++++ b/crates/auto_update/src/auto_update.rs
+@@ -307,7 +307,69 @@ pub fn init(client: Arc<Client>, cx: &mut App) {
+     cx.set_global(GlobalAutoUpdate(Some(auto_updater)));
+ }
+ 
++type PlatformUpdateChecker = Box<
++    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<bool>> + Send + 'static>>
++        + Send
++        + Sync,
++>;
++
++static PLATFORM_UPDATE_CHECKER: std::sync::OnceLock<PlatformUpdateChecker> =
++    std::sync::OnceLock::new();
++
++pub fn set_platform_update_checker(
++    checker: impl Fn() -> std::pin::Pin<
++        Box<dyn std::future::Future<Output = anyhow::Result<bool>> + Send + 'static>,
++    >
++    + Send
++    + Sync
++    + 'static,
++) {
++    let _ = PLATFORM_UPDATE_CHECKER.set(Box::new(checker));
++}
++
+ pub fn check(_: &Check, window: &mut Window, cx: &mut App) {
++    if let Some(checker) = PLATFORM_UPDATE_CHECKER.get() {
++        let check_task = cx.background_spawn(checker());
++        window
++            .spawn(cx, async move |cx| {
++                match check_task.await {
++                    Ok(true) => {}
++                    Ok(false) => {
++                        let message = option_env!("ZED_UPDATE_EXPLANATION")
++                            .map(ToOwned::to_owned)
++                            .or_else(|| env::var("ZED_UPDATE_EXPLANATION").ok())
++                            .unwrap_or_else(|| "Zed is up to date.".to_owned());
++                        let _ = cx.update(|window, cx| {
++                            drop(window.prompt(
++                                gpui::PromptLevel::Info,
++                                "No updates available",
++                                Some(&message),
++                                &["OK"],
++                                cx,
++                            ));
++                        });
++                    }
++                    Err(error) => {
++                        let detail = option_env!("ZED_UPDATE_EXPLANATION")
++                            .map(ToOwned::to_owned)
++                            .or_else(|| env::var("ZED_UPDATE_EXPLANATION").ok())
++                            .unwrap_or_else(|| error.to_string());
++                        let _ = cx.update(|window, cx| {
++                            drop(window.prompt(
++                                gpui::PromptLevel::Info,
++                                "Could not check for updates",
++                                Some(&detail),
++                                &["OK"],
++                                cx,
++                            ));
++                        });
++                    }
++                }
++            })
++            .detach();
++        return;
++    }
++
+     if let Some(message) = option_env!("ZED_UPDATE_EXPLANATION")
+         .map(ToOwned::to_owned)
+         .or_else(|| env::var("ZED_UPDATE_EXPLANATION").ok())

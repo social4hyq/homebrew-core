@@ -1,0 +1,188 @@
+diff --git a/crates/node_runtime/src/node_runtime.rs b/crates/node_runtime/src/node_runtime.rs
+index d9de016..08b731e 100644
+--- a/crates/node_runtime/src/node_runtime.rs
++++ b/crates/node_runtime/src/node_runtime.rs
+@@ -1,5 +1,7 @@
+ use anyhow::{Context as _, Result, anyhow, bail};
++#[cfg(not(target_env = "ohos"))]
+ use async_compression::futures::bufread::GzipDecoder;
++#[cfg(not(target_env = "ohos"))]
+ use async_tar::Archive;
+ use chrono::{DateTime, Utc};
+ use futures::{AsyncReadExt, FutureExt as _, channel::oneshot, future::Shared};
+@@ -7,12 +9,13 @@ use http_client::{Host, HttpClient, Url};
+ use log::Level;
+ use semver::{Version, VersionReq};
+ use serde::Deserialize;
++#[cfg(not(target_env = "ohos"))]
+ use smol::io::BufReader;
+ use smol::{fs, lock::Mutex};
+ use std::collections::HashMap;
+ use std::fmt::Display;
+ use std::{
+-    env::{self, consts},
++    env,
+     ffi::{OsStr, OsString},
+     io,
+     net::{IpAddr, Ipv4Addr},
+@@ -21,7 +24,8 @@ use std::{
+     sync::Arc,
+ };
+ use util::ResultExt;
+-use util::archive::extract_zip;
++#[cfg(not(target_env = "ohos"))]
++use {std::env::consts, util::archive::extract_zip};
+ 
+ const NODE_CA_CERTS_ENV_VAR: &str = "NODE_EXTRA_CA_CERTS";
+ 
+@@ -176,8 +180,8 @@ impl NodeRuntime {
+                     // and/or have shared tracking of when internet is available.
+                     Box::new(UnavailableNodeRuntime {
+                         error_message: format!(
+-                            "failure while downloading and/or installing Zed managed Node.js, \
+-                            restart Zed to retry: {}",
++                            "failure while initializing Zed managed Node.js, \
++                            restart Zed to retry: {:#}",
+                             err
+                         )
+                         .into(),
+@@ -415,6 +419,7 @@ fn should_install_npm_package_version(
+     }
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ enum ArchiveType {
+     TarGz,
+     Zip,
+@@ -603,9 +608,11 @@ trait NodeRuntimeTrait: Send + Sync {
+ #[derive(Clone)]
+ struct ManagedNodeRuntime {
+     installation_path: PathBuf,
++    configuration_path: PathBuf,
+ }
+ 
+ impl ManagedNodeRuntime {
++    #[cfg(not(target_env = "ohos"))]
+     const VERSION: &str = "v24.22.1";
+ 
+     #[cfg(not(windows))]
+@@ -613,11 +620,43 @@ impl ManagedNodeRuntime {
+     #[cfg(windows)]
+     const NODE_PATH: &str = "node.exe";
+ 
+-    #[cfg(not(windows))]
++    #[cfg(all(not(windows), not(target_env = "ohos")))]
+     const NPM_PATH: &str = "bin/npm";
++    #[cfg(target_env = "ohos")]
++    const NPM_PATH: &str = "lib/node_modules/npm/bin/npm-cli.js";
+     #[cfg(windows)]
+     const NPM_PATH: &str = "node_modules/npm/bin/npm-cli.js";
+ 
++    #[cfg(target_env = "ohos")]
++    async fn install_if_needed(_http: &Arc<dyn HttpClient>) -> Result<Self> {
++        // OHOS signs executable code at package installation. Downloading an ELF into app data
++        // cannot replace the HNP shipped by the application, even if its target is OHOS.
++        let node_binary = fs::canonicalize("/data/service/hnp/bin/zed-node")
++            .await
++            .context("The OHOS application has no packaged Node.js runtime. Install a Zed HAP containing the Node HNP, or configure node.path and node.npm_path")?;
++        let installation_path = node_binary
++            .parent()
++            .and_then(Path::parent)
++            .context("The packaged Node.js executable has no installation directory")?
++            .to_path_buf();
++        let configuration_path = paths::data_dir().join("node").join("ohos");
++        fs::create_dir_all(configuration_path.join("cache")).await?;
++        fs::create_dir_all(paths::temp_dir()).await?;
++        fs::write(configuration_path.join("blank_user_npmrc"), []).await?;
++        fs::write(configuration_path.join("blank_global_npmrc"), []).await?;
++
++        let runtime = Self {
++            installation_path,
++            configuration_path,
++        };
++        runtime
++            .run_npm_subcommand(None, None, "--version", &[])
++            .await
++            .context("The packaged OHOS Node.js runtime failed its npm startup check")?;
++        Ok(runtime)
++    }
++
++    #[cfg(not(target_env = "ohos"))]
+     async fn install_if_needed(http: &Arc<dyn HttpClient>) -> Result<Self> {
+         log::info!("Node runtime install_if_needed");
+ 
+@@ -728,6 +767,7 @@ impl ManagedNodeRuntime {
+         _ = fs::write(node_dir.join("blank_global_npmrc"), []).await;
+ 
+         anyhow::Ok(ManagedNodeRuntime {
++            configuration_path: node_dir.clone(),
+             installation_path: node_dir,
+         })
+     }
+@@ -825,9 +865,9 @@ impl NodeRuntimeTrait for ManagedNodeRuntime {
+         let command_args = build_npm_command_args(
+             Some(&npm_file),
+             Some(&directory),
+-            &self.installation_path.join("cache"),
+-            Some(&self.installation_path.join("blank_user_npmrc")),
+-            Some(&self.installation_path.join("blank_global_npmrc")),
++            &self.configuration_path.join("cache"),
++            Some(&self.configuration_path.join("blank_user_npmrc")),
++            Some(&self.configuration_path.join("blank_global_npmrc")),
+             proxy,
+             subcommand,
+             args,
+@@ -1348,6 +1388,53 @@ pub fn npm_command_env(node_binary: &Path) -> HashMap<String, String> {
+         }
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    {
++        let mut paths: Vec<PathBuf> = env::split_paths(&env_path).collect();
++        for directory in ["/data/service/hnp/bin", "/system/bin", "/vendor/bin"] {
++            let directory = PathBuf::from(directory);
++            if !paths.contains(&directory) {
++                paths.push(directory);
++            }
++        }
++        if let Ok(joined) = env::join_paths(paths) {
++            command_env.insert("PATH".into(), joined.to_string_lossy().into_owned());
++        }
++        command_env.insert(
++            "HOME".into(),
++            paths::home_dir().to_string_lossy().into_owned(),
++        );
++        command_env.insert(
++            "TMPDIR".into(),
++            paths::temp_dir().to_string_lossy().into_owned(),
++        );
++        if let Some(node_home) = node_binary.parent().and_then(Path::parent)
++            && node_home.join("include/node/config.gypi").is_file()
++        {
++            command_env.insert(
++                "npm_package_config_node_gyp_nodedir".into(),
++                node_home.to_string_lossy().into_owned(),
++            );
++        }
++        let cert_file = Path::new("/etc/ssl/certs/cacert.pem");
++        if cert_file.is_file() {
++            if env::var_os("SSL_CERT_FILE").is_none() {
++                command_env.insert("SSL_CERT_FILE".into(), "/etc/ssl/certs/cacert.pem".into());
++            }
++            if !command_env.contains_key(NODE_CA_CERTS_ENV_VAR) {
++                command_env.insert(
++                    NODE_CA_CERTS_ENV_VAR.into(),
++                    "/etc/ssl/certs/cacert.pem".into(),
++                );
++            }
++        }
++        if env::var_os("SSL_CERT_DIR").is_none()
++            && Path::new("/etc/security/certificates").is_dir()
++        {
++            command_env.insert("SSL_CERT_DIR".into(), "/etc/security/certificates".into());
++        }
++    }
++
+     #[cfg(windows)]
+     {
+         if let Some(val) = env::var("SYSTEMROOT")

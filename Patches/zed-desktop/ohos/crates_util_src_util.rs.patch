@@ -1,0 +1,21 @@
+diff --git a/crates/util/src/util.rs b/crates/util/src/util.rs
+index a06f850..8f0981f 100644
+--- a/crates/util/src/util.rs
++++ b/crates/util/src/util.rs
+@@ -271,7 +271,7 @@ pub fn increase_open_file_limit() -> Result<()> {
+     Ok(())
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_env = "ohos")))]
+ fn load_shell_from_passwd() -> Result<()> {
+     let buflen = match unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) } {
+         n if n < 0 => 1024,
+@@ -395,6 +395,7 @@ pub fn get_zed_cli_path() -> Result<PathBuf> {
+ pub async fn load_login_shell_environment() -> Result<()> {
+     use anyhow::Context as _;
+ 
++    #[cfg(not(target_env = "ohos"))]
+     load_shell_from_passwd().log_err();
+ 
+     // If possible, we want to `cd` in the user's `$HOME` to trigger programs

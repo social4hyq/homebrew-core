@@ -1,0 +1,46 @@
+diff --git a/zed-ohos/ohos/build-profile.json5 b/zed-ohos/ohos/build-profile.json5
+new file mode 100644
+index 0000000..b826332
+--- /dev/null
++++ b/zed-ohos/ohos/build-profile.json5
+@@ -0,0 +1,40 @@
++{
++  "app": {
++    "products": [
++      {
++        "name": "default",
++        "targetSdkVersion": "26.0.0",
++        "compatibleSdkVersion": "26.0.0",
++        "runtimeOS": "HarmonyOS",
++        "buildOption": {
++          "strictMode": {
++            "caseSensitiveCheck": true,
++            "useNormalizedOHMUrl": true
++          }
++        }
++      }
++    ],
++    "buildModeSet": [
++      {
++        "name": "debug"
++      },
++      {
++        "name": "release"
++      }
++    ]
++  },
++  "modules": [
++    {
++      "name": "entry",
++      "srcPath": "./entry",
++      "targets": [
++        {
++          "name": "default",
++          "applyToProducts": [
++            "default"
++          ]
++        }
++      ]
++    }
++  ]
++}

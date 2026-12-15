@@ -1,0 +1,18 @@
+diff --git a/crates/audio/src/audio_settings.rs b/crates/audio/src/audio_settings.rs
+index 7f01fc9..d15fea6 100644
+--- a/crates/audio/src/audio_settings.rs
++++ b/crates/audio/src/audio_settings.rs
+@@ -1,8 +1,12 @@
+ use std::str::FromStr;
+ 
+-use cpal::DeviceId;
+ use settings::{RegisterSetting, Settings};
+ 
++#[cfg(not(target_env = "ohos"))]
++pub use cpal::DeviceId;
++#[cfg(target_env = "ohos")]
++pub type DeviceId = String;
++
+ #[derive(Clone, Debug, RegisterSetting)]
+ pub struct AudioSettings {
+     /// Select specific output audio device.

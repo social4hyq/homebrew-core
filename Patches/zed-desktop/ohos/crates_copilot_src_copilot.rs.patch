@@ -1,0 +1,61 @@
+diff --git a/crates/copilot/src/copilot.rs b/crates/copilot/src/copilot.rs
+index 7ff12f6..2fb82bd 100644
+--- a/crates/copilot/src/copilot.rs
++++ b/crates/copilot/src/copilot.rs
+@@ -575,9 +575,8 @@ impl Copilot {
+         cx: &mut AsyncApp,
+     ) {
+         let start_language_server = async {
+-            let server_path = get_copilot_lsp(fs, node_runtime).await?;
++            let (server_path, arguments) = get_copilot_lsp(fs, node_runtime).await?;
+ 
+-            let arguments: Vec<OsString> = vec!["--stdio".into()];
+             let binary = LanguageServerBinary {
+                 path: server_path,
+                 arguments,
+@@ -1331,7 +1330,10 @@ async fn clear_copilot_dir() {
+     remove_matching(paths::copilot_dir(), |_| true).await
+ }
+ 
+-async fn get_copilot_lsp(fs: Arc<dyn Fs>, node_runtime: NodeRuntime) -> anyhow::Result<PathBuf> {
++async fn get_copilot_lsp(
++    fs: Arc<dyn Fs>,
++    node_runtime: NodeRuntime,
++) -> anyhow::Result<(PathBuf, Vec<OsString>)> {
+     const PACKAGE_NAME: &str = "@github/copilot-language-server";
+     const SERVER_PATH: &str =
+         "node_modules/@github/copilot-language-server/dist/language-server.js";
+@@ -1344,7 +1346,12 @@ async fn get_copilot_lsp(fs: Arc<dyn Fs>, node_runtime: NodeRuntime) -> anyhow::
+ 
+     fs.create_dir(paths::copilot_dir()).await?;
+ 
+-    let should_install = !fs.is_file(&binary_path).await
++    let missing_required_binary = if cfg!(target_env = "ohos") {
++        !fs.is_file(&server_path).await
++    } else {
++        !fs.is_file(&binary_path).await
++    };
++    let should_install = missing_required_binary
+         || node_runtime
+             .should_install_npm_package(
+                 PACKAGE_NAME,
+@@ -1359,11 +1366,16 @@ async fn get_copilot_lsp(fs: Arc<dyn Fs>, node_runtime: NodeRuntime) -> anyhow::
+             .await?;
+     }
+ 
+-    if fs.is_file(&binary_path).await {
+-        return Ok(binary_path);
++    if !cfg!(target_env = "ohos") && fs.is_file(&binary_path).await {
++        return Ok((binary_path, vec!["--stdio".into()]));
++    }
++
++    if fs.is_file(&server_path).await {
++        let node_binary = node_runtime.binary_path().await?;
++        return Ok((node_binary, vec![server_path.into(), "--stdio".into()]));
+     }
+ 
+-    anyhow::bail!("GitHub Copilot native language server binary was not installed")
++    anyhow::bail!("GitHub Copilot language server was not installed")
+ }
+ 
+ fn copilot_lsp_native_binary_path() -> anyhow::Result<PathBuf> {

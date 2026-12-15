@@ -1,0 +1,13 @@
+diff --git a/crates/gpui/Cargo.toml b/crates/gpui/Cargo.toml
+index 415400b..ecaaf4d 100644
+--- a/crates/gpui/Cargo.toml
++++ b/crates/gpui/Cargo.toml
+@@ -157,7 +157,7 @@ log.workspace = true
+ objc2 = { workspace = true, optional = true }
+ objc2-metal = { version = "0.3", optional = true }
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))'.dependencies]
++[target.'cfg(all(any(target_os = "linux", target_os = "freebsd", target_os = "windows"), not(target_env = "ohos")))'.dependencies]
+ scap = { workspace = true, optional = true }
+ 
+ [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]

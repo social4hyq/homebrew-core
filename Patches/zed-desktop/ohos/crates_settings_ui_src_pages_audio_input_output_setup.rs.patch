@@ -1,0 +1,11 @@
+diff --git a/crates/settings_ui/src/pages/audio_input_output_setup.rs b/crates/settings_ui/src/pages/audio_input_output_setup.rs
+index 3381792..237fa4c 100644
+--- a/crates/settings_ui/src/pages/audio_input_output_setup.rs
++++ b/crates/settings_ui/src/pages/audio_input_output_setup.rs
+@@ -1,5 +1,4 @@
+-use audio::{AudioDeviceInfo, AvailableAudioDevices};
+-use cpal::DeviceId;
++use audio::{AudioDeviceInfo, AvailableAudioDevices, DeviceId};
+ use gpui::{AnyElement, App, ElementId, ReadGlobal, SharedString, Window};
+ use settings::{AudioInputDeviceName, AudioOutputDeviceName, SettingsStore};
+ use std::str::FromStr;

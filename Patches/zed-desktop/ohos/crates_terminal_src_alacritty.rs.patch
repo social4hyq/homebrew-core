@@ -1,0 +1,68 @@
+diff --git a/crates/terminal/src/alacritty.rs b/crates/terminal/src/alacritty.rs
+index 5f47be7..4c944dc 100644
+--- a/crates/terminal/src/alacritty.rs
++++ b/crates/terminal/src/alacritty.rs
+@@ -6,6 +6,10 @@ use std::{borrow::Cow, io, ops::RangeInclusive, path::PathBuf, sync::Arc};
+ 
+ mod hyperlinks;
+ 
++#[cfg(target_env = "ohos")]
++use crate::ohos_pty as tty;
++#[cfg(not(target_env = "ohos"))]
++use alacritty_terminal::tty;
+ use alacritty_terminal::{
+     event::{Event as AlacTermEvent, EventListener, Notify, WindowSize},
+     event_loop::{EventLoop, Msg, Notifier},
+@@ -21,7 +25,6 @@ use alacritty_terminal::{
+         cell::{Cell as AlacCell, Flags, Hyperlink as AlacHyperlink},
+         search::{Match, RegexIter, RegexSearch},
+     },
+-    tty,
+     vi_mode::{ViModeCursor, ViMotion as AlacViMotion},
+     vte::ansi::{
+         ClearMode, CursorShape as AlacCursorShape, CursorStyle as AlacCursorStyle,
+@@ -168,6 +171,23 @@ pub(super) fn pty_options(
+     #[cfg(not(windows))] child_signal_mask: Option<tty::SignalMask>,
+     #[cfg(windows)] escape_args: bool,
+ ) -> tty::Options {
++    #[cfg(target_env = "ohos")]
++    {
++        let (program, args) =
++            shell.unwrap_or_else(|| (util::shell::get_system_shell(), vec!["-i".to_owned()]));
++        let mut command = std::process::Command::new(program);
++        util::shell::configure_ohos_command(&mut command);
++        command.args(args).envs(env);
++        if let Some(directory) = working_directory {
++            command.current_dir(directory);
++        }
++        tty::Options {
++            command,
++            child_signal_mask,
++            drain_on_exit: true,
++        }
++    }
++    #[cfg(not(target_env = "ohos"))]
+     tty::Options {
+         shell: shell.map(|(program, args)| tty::Shell::new(program, args)),
+         working_directory,
+@@ -181,11 +201,18 @@ pub(super) fn pty_options(
+ }
+ 
+ pub(super) fn open_pty(
+-    options: &tty::Options,
++    options: tty::Options,
+     bounds: TerminalBounds,
+     window_id: u64,
+ ) -> io::Result<AlacrittyPty> {
+-    tty::new(options, window_size_from_terminal_bounds(bounds), window_id)
++    #[cfg(target_env = "ohos")]
++    return tty::new(options, window_size_from_terminal_bounds(bounds), window_id);
++    #[cfg(not(target_env = "ohos"))]
++    return tty::new(
++        &options,
++        window_size_from_terminal_bounds(bounds),
++        window_id,
++    );
+ }
+ 
+ pub(super) fn new_term(

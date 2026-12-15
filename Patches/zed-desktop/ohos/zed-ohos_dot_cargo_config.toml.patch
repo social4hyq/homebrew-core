@@ -1,0 +1,9 @@
+diff --git a/zed-ohos/.cargo/config.toml b/zed-ohos/.cargo/config.toml
+new file mode 100644
+index 0000000..ecbaa08
+--- /dev/null
++++ b/zed-ohos/.cargo/config.toml
+@@ -0,0 +1,3 @@
++[env]
++OHOS_DEVICE_TYPE = { value = "desktop", force = false }
++ZED_UPDATE_EXPLANATION = { value = "Update Zed by installing a newer HarmonyOS application package.", force = false }

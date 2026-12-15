@@ -1,0 +1,23 @@
+diff --git a/crates/call/Cargo.toml b/crates/call/Cargo.toml
+index eafb713..c57914d 100644
+--- a/crates/call/Cargo.toml
++++ b/crates/call/Cargo.toml
+@@ -31,7 +31,7 @@ collections.workspace = true
+ fs.workspace = true
+ futures.workspace = true
+ feature_flags.workspace = true
+-gpui = { workspace = true, features = ["screen-capture"] }
++gpui = { workspace = true }
+ gpui_tokio.workspace = true
+ language.workspace = true
+ livekit_client.workspace = true
+@@ -44,6 +44,9 @@ telemetry.workspace = true
+ util.workspace = true
+ workspace.workspace = true
+ 
++[target.'cfg(not(target_env = "ohos"))'.dependencies]
++gpui = { workspace = true, features = ["screen-capture"] }
++
+ [dev-dependencies]
+ client = { workspace = true, features = ["test-support"] }
+ collections = { workspace = true, features = ["test-support"] }
