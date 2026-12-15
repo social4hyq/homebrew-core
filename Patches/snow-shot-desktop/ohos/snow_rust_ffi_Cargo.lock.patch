@@ -59,3 +59,11 @@ OHOS: adapt snow_rust_ffi/Cargo.lock to support the OHOS Rust runtime and captur
 -
 -[[package]]
 -name = "shlex"
+@@ -1167,6 +1151,7 @@
+ version = "0.1.0"
+ dependencies = [
+  "anyhow",
++ "cc",
+  "snow-core",
+  "snow-macos",
+  "snow-media",

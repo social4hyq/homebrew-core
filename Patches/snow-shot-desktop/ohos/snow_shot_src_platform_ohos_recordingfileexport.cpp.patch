@@ -1,8 +1,8 @@
-OHOS: add snow_shot/src/platform/ohos/recordingfileexport.cpp to support OHOS screen recording.
+OHOS: adapt snow_shot/src/platform/ohos/recordingfileexport.cpp to support OHOS screen recording.
 
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/recordingfileexport.cpp
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,121 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#include "snow_shot/platform/ohos/recordingfileexport.h"
 +
@@ -40,16 +40,23 @@ OHOS: add snow_shot/src/platform/ohos/recordingfileexport.cpp to support OHOS sc
 +    }
 +
 +    m_active = true;
-+    const QString suggestedName = source.completeBaseName() + QStringLiteral(".mp4");
++    const QString suffix = source.suffix().toLower();
++    const QString extension = suffix.isEmpty() ? QStringLiteral("mp4") : suffix;
++    const QString filter =
++        extension == QStringLiteral("m4a") ? QStringLiteral("M4A|.m4a")
++        : extension == QStringLiteral("mp4") ? QStringLiteral("MP4|.mp4")
++        : QStringLiteral("%1|.%2").arg(extension.toUpper(), extension);
++    const QString suggestedName = source.completeBaseName() + QLatin1Char('.') + extension;
 +    const QPointer<RecordingFileExport> guard(this);
 +    const quint64 id = sharedUserFileSavePickerQueue().enqueue(
-+        suggestedName, {QStringLiteral("MP4|.mp4")},
-+        [guard, sourcePath](QString uri, int, QString error) mutable {
++        suggestedName, {filter},
++        [guard, sourcePath, extension](QString uri, int, QString error) mutable {
 +            if (!guard || guard->m_destroying)
 +                return;
 +            QMetaObject::invokeMethod(
 +                guard.data(),
-+                [guard, uri = std::move(uri), sourcePath, error = std::move(error)]() mutable {
++                [guard, uri = std::move(uri), sourcePath, extension,
++                 error = std::move(error)]() mutable {
 +                    if (!guard || guard->m_destroying)
 +                        return;
 +                    guard->m_pickerRequestId = 0;
@@ -59,7 +66,7 @@ OHOS: add snow_shot/src/platform/ohos/recordingfileexport.cpp to support OHOS sc
 +                        return;
 +                    }
 +                    const QString normalizedUri =
-+                        normalizedDocumentViewPickerUri(std::move(uri), QStringLiteral("mp4"));
++                        normalizedDocumentViewPickerUri(std::move(uri), extension);
 +                    if (normalizedUri.isEmpty()) {
 +                        guard->finish(Result::Failed,
 +                                      QStringLiteral("The selected destination is not writable"));
