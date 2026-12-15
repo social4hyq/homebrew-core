@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3570 @@
+@@ -0,0 +1,3586 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -64,6 +64,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    long long search_selected;
 +    int progress_state;
 +    int progress;
++    bool exited;
++    uint32_t exit_code;
++    uint64_t exit_runtime_ms;
 +};
 +
 +typedef enum {
@@ -2348,11 +2351,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
-+            if (a->child_exited.timetime_ms > 0) {
-+                event_start("child-exited");
-+                event_int("exitCode", a->child_exited.exit_code);
-+                event_int("runtimeMs", (long long)a->child_exited.timetime_ms);
-+                event_end();
++            if (pane) {
++                pane->exited = true;
++                pane->exit_code = a->child_exited.exit_code;
++                pane->exit_runtime_ms = a->child_exited.timetime_ms;
 +            }
 +            break;
 +
@@ -2624,6 +2626,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        free(input);
 +        return text(env, "No active terminal. Open a new tab with +.");
 +    }
++    if (pane->exited) {
++        free(input);
++        close_pane(pane);
++        return text(env, "");
++    }
 +    if (len > 0 && input[len - 1] == '\n') {
 +        if (len > 1) ghostty_surface_text(pane->surface, input, len - 1);
 +        send_named_key(pane, "enter", "", 0);
@@ -2653,6 +2660,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        free(name);
 +        free(utf8);
 +        return text(env, "No active terminal. Open a new tab with +.");
++    }
++    if (pane->exited) {
++        free(name);
++        free(utf8);
++        close_pane(pane);
++        return text(env, "");
 +    }
 +    current_mods = mods;
 +    send_named_key(pane, name, utf8, mods);
@@ -3070,6 +3083,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +    buf_kv_bool(&b, "hasSelection", apane && apane->surface ? ghostty_surface_has_selection(apane->surface) : false);
 +    buf_kv_bool(&b, "readonly", apane ? apane->readonly : false);
++    buf_kv_bool(&b, "exited", apane ? apane->exited : false);
++    buf_kv_int(&b, "exitCode", apane ? (long long)apane->exit_code : 0);
++    buf_kv_int(&b, "exitRuntimeMs", apane ? (long long)apane->exit_runtime_ms : 0);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
 +    buf_puts(&b, "}");
 +    napi_value result = text_n(env, b.data ? b.data : "{}", b.len);
