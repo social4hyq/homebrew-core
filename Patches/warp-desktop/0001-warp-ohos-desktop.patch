@@ -3194,7 +3194,7 @@
 -            winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut event_loop_builder);
 +        #[cfg(target_env = "ohos")]
 +        {
-+            let app = super::ohos::take_openharmony_app()
++            let app = super::ohos::openharmony_app()
 +                .expect("OpenHarmony app handle must be registered before running warpui");
 +            let backend = winit_ohos::EventLoop::from_openharmony_app(app)
 +                .expect("should be able to create OHOS winit event loop");
@@ -3339,7 +3339,7 @@
  use self::global_hotkey::GlobalHotKeyHandler;
  use super::{CustomEvent, notifications};
  use crate::Effect::Event;
-@@ -50,6 +51,18 @@
+@@ -50,12 +51,29 @@
      fn unregister(&self, _: &keymap::Keystroke) {}
  }
  
@@ -3358,7 +3358,18 @@
  /// Stores the ID of the application's main thread, which we can reference
  /// to determine if a given thread is the main thread or not.
  static MAIN_THREAD_ID: OnceLock<thread::ThreadId> = OnceLock::new();
-@@ -70,7 +83,7 @@
+ 
+ /// Open a URL using the platform's default handler.
+ pub fn open_url_in_system(url: &str) -> bool {
++    #[cfg(target_env = "ohos")]
++    {
++        return super::ohos::open_url_in_system(url);
++    }
++
+     #[cfg(target_family = "wasm")]
+     {
+         let Some(window) = web_sys::window() else {
+@@ -70,7 +88,7 @@
              .is_ok_and(|window| window.is_some())
      }
  
@@ -3367,7 +3378,7 @@
      {
          // Opening in WSL is complicated for a few reasons
          // 1. By default, wsl does not have an awareness of browsers installed in windows.
-@@ -149,14 +162,14 @@
+@@ -149,14 +167,14 @@
  
      #[cfg(not(any(
          target_family = "wasm",
@@ -3384,7 +3395,7 @@
  fn use_wsl_browser() -> bool {
      static USE_WSL_BROWSER: OnceLock<bool> = OnceLock::new();
      USE_WSL_BROWSER
-@@ -219,6 +232,8 @@
+@@ -219,6 +237,8 @@
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  let global_hotkey_handler = None;
@@ -3393,7 +3404,7 @@
              } else {
                  let global_hotkey_handler = match GlobalHotKeyHandler::new(event_loop_proxy.clone()) {
                      Ok(handler) => Some(handler),
-@@ -246,7 +261,14 @@
+@@ -246,7 +266,14 @@
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  self.clipboard = Box::new(super::wasm::WebClipboard::new());
@@ -3409,7 +3420,7 @@
                  match super::linux::LinuxClipboard::new() {
                      Ok(clipboard) => self.clipboard = Box::new(clipboard),
                      Err(err) => {
-@@ -283,7 +305,7 @@
+@@ -283,7 +310,7 @@
  
      #[cfg(not(target_family = "wasm"))]
      fn system_theme(&self) -> platform::SystemTheme {
@@ -3418,15 +3429,197 @@
          match super::linux::get_system_theme() {
              Ok(system_theme) => {
                  return system_theme;
-@@ -326,7 +348,7 @@
+@@ -326,7 +353,9 @@
  
      fn open_file_path(&self, path: &Path) {
          cfg_if::cfg_if! {
 -            if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
-+            if #[cfg(linux_desktop)] {
++            if #[cfg(target_env = "ohos")] {
++                super::ohos::open_file_in_system(path);
++            } else if #[cfg(linux_desktop)] {
                  let _ = command::blocking::Command::new("xdg-open")
                      .arg(path)
                      .spawn();
+@@ -357,7 +386,75 @@
+         // TODO(wasm): Investigate implementing this by creating a <input> element
+         // and calling `click` on it.
+ 
+-        #[cfg(not(target_family = "wasm"))]
++        #[cfg(target_env = "ohos")]
++        {
++            use winit_ohos::plugins::files::{
++                FileDialogFilter, FileDialogOptions, FilesExt, dialog_type,
++            };
++
++            let callback = Arc::new(takecell::TakeOwnCell::new(callback));
++            let callback_clone = callback.clone();
++            let event_loop_proxy = self.event_loop_proxy.clone();
++            let thread_result = std::thread::Builder::new()
++                .name("File Picker".to_string())
++                .spawn(move || {
++                    let result = (|| {
++                        let app = super::ohos::openharmony_app().ok_or_else(|| {
++                            FilePickerError::DialogFailed(
++                                "OHOS app handle is unavailable".to_owned(),
++                            )
++                        })?;
++                        let dialog_kind = if file_picker_config.allows_folder() {
++                            dialog_type::OPEN_FOLDER
++                        } else {
++                            dialog_type::OPEN_FILE
++                        };
++                        let filters = file_picker_config
++                            .file_types()
++                            .iter()
++                            .map(|file_type| {
++                                FileDialogFilter::new()
++                                    .name(file_type.display_name())
++                                    .pattern(file_type.extensions().join(";"))
++                            })
++                            .collect();
++                        let options = FileDialogOptions::new(dialog_kind)
++                            .allow_many(
++                                file_picker_config.allows_multi_select()
++                                    && !file_picker_config.allows_folder(),
++                            )
++                            .filters(filters);
++                        futures::executor::block_on(app.show_file_dialog(options))
++                            .map(|response| {
++                                response
++                                    .files
++                                    .into_iter()
++                                    .map(|uri| super::ohos::file_uri_to_path(&uri))
++                                    .collect()
++                            })
++                            .map_err(|error| FilePickerError::DialogFailed(error.to_string()))
++                    })();
++                    event_loop_proxy.send_event(CustomEvent::UpdateUIApp(Box::new(move |app| {
++                        if let Some(callback) = callback_clone.take() {
++                            callback(result, app);
++                        }
++                    })));
++                });
++            if let Err(error) = thread_result {
++                self.event_loop_proxy
++                    .send_event(CustomEvent::UpdateUIApp(Box::new(move |app| {
++                        if let Some(callback) = callback.take() {
++                            callback(
++                                Err(FilePickerError::ThreadSpawnFailed(Arc::new(error))),
++                                app,
++                            );
++                        }
++                    })));
++            }
++            return;
++        }
++
++        #[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
+         {
+             // This callback is called either on the “File Picker” background thread or, if starting
+             // that thread fails, on this thread. Wrap this type in order to make ownership work.
+@@ -450,7 +547,58 @@
+         callback: SaveFilePickerCallback,
+         config: SaveFilePickerConfiguration,
+     ) {
+-        #[cfg(not(target_family = "wasm"))]
++        #[cfg(target_env = "ohos")]
++        {
++            use winit_ohos::plugins::files::{FileDialogOptions, FilesExt, dialog_type};
++
++            let callback = Arc::new(takecell::TakeOwnCell::new(callback));
++            let callback_clone = callback.clone();
++            let event_loop_proxy = self.event_loop_proxy.clone();
++            let thread_result = std::thread::Builder::new()
++                .name("Save File Picker".to_string())
++                .spawn(move || {
++                    let path = (|| {
++                        let app = super::ohos::openharmony_app()?;
++                        let mut options = FileDialogOptions::new(dialog_type::SAVE_FILE);
++                        if let Some(filename) = config.default_filename.as_deref() {
++                            options = options.suggested_name(filename);
++                        }
++                        if let Some(directory) = config.default_directory.as_deref()
++                            && let Ok(uri) = url::Url::from_file_path(directory)
++                        {
++                            options = options.default_location(uri.to_string());
++                        }
++                        match futures::executor::block_on(app.show_file_dialog(options)) {
++                            Ok(response) => response
++                                .files
++                                .into_iter()
++                                .next()
++                                .map(|uri| super::ohos::file_uri_to_path(&uri)),
++                            Err(error) => {
++                                log::warn!("OHOS save file dialog failed: {error}");
++                                None
++                            }
++                        }
++                    })();
++                    event_loop_proxy.send_event(CustomEvent::UpdateUIApp(Box::new(move |app| {
++                        if let Some(callback) = callback_clone.take() {
++                            callback(path, app);
++                        }
++                    })));
++                });
++            if let Err(error) = thread_result {
++                log::warn!("OHOS save file picker thread failed: {error}");
++                self.event_loop_proxy
++                    .send_event(CustomEvent::UpdateUIApp(Box::new(move |app| {
++                        if let Some(callback) = callback.take() {
++                            callback(None, app);
++                        }
++                    })));
++            }
++            return;
++        }
++
++        #[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
+         {
+             let event_loop_proxy = self.event_loop_proxy.clone();
+             std::thread::Builder::new()
+@@ -576,16 +724,33 @@
+     }
+ 
+     fn open_file_path_in_explorer(&self, path: &Path) {
+-        if path.is_dir() {
+-            self.open_file_path(path);
+-        } else if let Some(parent_path) = path.parent() {
+-            if parent_path.is_dir() {
+-                self.open_file_path(parent_path);
++        #[cfg(target_env = "ohos")]
++        {
++            let target = if path.is_dir() {
++                path.to_path_buf()
++            } else if let Some(parent) = path.parent() {
++                parent.to_path_buf()
+             } else {
+-                log::info!("Parent directory is not a valid directory, not opening file")
+-            }
+-        } else {
+-            log::info!("Neither file nor parent was a valid directory, not opening file");
++                log::info!("Neither file nor parent was a valid directory, not revealing file");
++                return;
++            };
++            super::ohos::reveal_in_file_manager(&target);
++            return;
++        }
++
++        #[cfg(not(target_env = "ohos"))]
++        {
++            if path.is_dir() {
++                self.open_file_path(path);
++            } else if let Some(parent_path) = path.parent() {
++                if parent_path.is_dir() {
++                    self.open_file_path(parent_path);
++                } else {
++                    log::info!("Parent directory is not a valid directory, not opening file")
++                }
++            } else {
++                log::info!("Neither file nor parent was a valid directory, not opening file");
++            }
+         }
+     }
+ 
 --- a/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
 +++ b/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
 @@ -8,7 +8,7 @@
@@ -4114,7 +4307,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,238 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -4131,8 +4324,82 @@
 +}
 +
 +#[cfg(target_env = "ohos")]
-+pub(crate) fn take_openharmony_app() -> Option<openharmony_ability::OpenHarmonyApp> {
-+    OHOS_APP.lock().take()
++pub(crate) fn openharmony_app() -> Option<openharmony_ability::OpenHarmonyApp> {
++    OHOS_APP.lock().clone()
++}
++
++fn spawn_plugin_task(
++    name: &'static str,
++    task: impl FnOnce(openharmony_ability::OpenHarmonyApp) + Send + 'static,
++) -> bool {
++    let Some(app) = openharmony_app() else {
++        log::warn!("OHOS {name}: OpenHarmony app handle is unavailable");
++        return false;
++    };
++    match std::thread::Builder::new()
++        .name(name.to_owned())
++        .spawn(move || task(app))
++    {
++        Ok(_) => true,
++        Err(error) => {
++            log::warn!("OHOS {name}: unable to spawn worker thread: {error}");
++            false
++        }
++    }
++}
++
++pub(crate) fn open_url_in_system(url: &str) -> bool {
++    use winit_ohos::plugins::url::UrlExt;
++
++    let url = url.to_owned();
++    spawn_plugin_task("Open URL", move |app| {
++        if let Err(error) = futures::executor::block_on(app.open_url(url)) {
++            log::warn!("OHOS open_url failed: {error}");
++        }
++    })
++}
++
++pub(crate) fn open_file_in_system(path: &std::path::Path) {
++    use winit_ohos::plugins::url::UrlExt;
++
++    let uri = match url::Url::from_file_path(path) {
++        Ok(uri) => uri.to_string(),
++        Err(()) => {
++            log::warn!("OHOS open_file: path is not absolute: {}", path.display());
++            return;
++        }
++    };
++    spawn_plugin_task("Open File", move |app| {
++        if let Err(error) = futures::executor::block_on(app.open_file(uri)) {
++            log::warn!("OHOS open_file failed: {error}");
++        }
++    });
++}
++
++pub(crate) fn reveal_in_file_manager(path: &std::path::Path) {
++    use winit_ohos::plugins::url::UrlExt;
++
++    let path = path.to_string_lossy().into_owned();
++    spawn_plugin_task("Reveal File", move |app| {
++        if let Err(error) = futures::executor::block_on(app.reveal_in_dir(path)) {
++            log::warn!("OHOS reveal_in_dir failed: {error}");
++        }
++    });
++}
++
++/// Converts picker URIs into paths usable by Warp's file APIs.
++pub(crate) fn file_uri_to_path(uri: &str) -> String {
++    if let Some(path) = uri.strip_prefix("file://docs")
++        && path.starts_with('/')
++    {
++        return path.to_owned();
++    }
++    if let Ok(parsed) = url::Url::parse(uri)
++        && let Ok(path) = parsed.to_file_path()
++    {
++        return path.to_string_lossy().into_owned();
++    }
++    uri.to_owned()
 +}
 +
 +/// System clipboard backed by the OHOS pasteboard through winit-ohos's
