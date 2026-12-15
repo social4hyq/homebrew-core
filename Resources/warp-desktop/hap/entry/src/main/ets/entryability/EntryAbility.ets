@@ -1,4 +1,5 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { AbilityConstant, abilityAccessCtrl, Permissions, Want } from '@kit.AbilityKit';
 import {
   BridgeLifecycleEvent,
   BridgePluginHookContext,
@@ -32,6 +33,20 @@ class WarpWindowPlugin extends WindowPlugin {
 export default class EntryAbility extends NativeAbility {
   public moduleName: string = 'warp_ohos';
   public defaultPage: boolean = true;
+
+  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onCreate(want, launchParam);
+    const permissions: Array<Permissions> = ['ohos.permission.READ_PASTEBOARD'];
+    abilityAccessCtrl.createAtManager()
+      .requestPermissionsFromUser(this.context, permissions)
+      .then((result) => {
+        console.info(`WarpOHOS clipboard permission authResults=${JSON.stringify(result.authResults)}`);
+      })
+      .catch((error: Error) => {
+        console.warn(`WarpOHOS clipboard permission request failed: ${error.message}`);
+      });
+  }
+
   public bridgePlugins = [
     new LazyPlugin(() => new MenuPlugin()),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'warp-ohos' })),
