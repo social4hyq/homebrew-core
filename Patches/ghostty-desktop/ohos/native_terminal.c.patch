@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3903 @@
+@@ -0,0 +1,4309 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -130,8 +130,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    float config_font_points;
 +    bool has_theme;
 +    bool has_divider;
++    bool has_unfocused_fill;
++    uint8_t unfocused_fill[3];
++    float unfocused_opacity;
 +    bool preserve_zoom;
 +    uint32_t bell_features;
++    ghostty_config_t config_clone;
 +} PendingAction;
 +
 +typedef struct {
@@ -161,6 +165,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool ghostty_initialized = false;
 +static bool running = false;
 +static ghostty_app_t app = NULL;
++static ghostty_config_t current_config = NULL;
 +static Tab tabs[MAX_TABS];
 +static int tab_count = 0;
 +static int active_tab = -1;
@@ -180,6 +185,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static uint8_t theme_fg[3] = { 0xee, 0xee, 0xee };
 +static uint8_t theme_divider[3] = { 0, 0, 0 };
 +static bool theme_divider_set = false;
++static double unfocused_split_opacity = 0.7;
++static uint8_t theme_unfocused_fill[3] = { 0x28, 0x2c, 0x34 };
++static bool theme_unfocused_fill_set = false;
 +static bool preserve_zoom_navigation = false;
 +static bool bell_system = false;
 +static bool bell_audio = false;
@@ -282,6 +290,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static Node *drag_split = NULL;
 +static uint64_t drag_last_w = 0;
 +static uint64_t drag_last_h = 0;
++static int divider_hover = 0;
 +
 +/* Current modifier state derived from the last key event. */
 +static uint32_t current_mods = 0;
@@ -743,6 +752,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    free(a->s2);
 +    a->s1 = NULL;
 +    a->s2 = NULL;
++    if (a->config_clone) {
++        ghostty_config_free(a->config_clone);
++        a->config_clone = NULL;
++    }
 +}
 +
 +static void queue_action(PendingAction *a) {
@@ -862,6 +875,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        theme_divider_set = true;
 +    } else {
 +        theme_divider_set = false;
++    }
++    double uopacity = 0.7;
++    if (cfg && ghostty_config_get(cfg, &uopacity, "unfocused-split-opacity",
++                                  strlen("unfocused-split-opacity"))) {
++        if (uopacity < 0.15) uopacity = 0.15;
++        if (uopacity > 1.0) uopacity = 1.0;
++    } else {
++        uopacity = 0.7;
++    }
++    unfocused_split_opacity = uopacity;
++    ghostty_config_color_s ufill;
++    if (cfg && ghostty_config_get(cfg, &ufill, "unfocused-split-fill",
++                                  strlen("unfocused-split-fill"))) {
++        theme_unfocused_fill[0] = ufill.r;
++        theme_unfocused_fill[1] = ufill.g;
++        theme_unfocused_fill[2] = ufill.b;
++        theme_unfocused_fill_set = true;
++    } else {
++        theme_unfocused_fill_set = false;
 +    }
 +    uint32_t preserve_bits = 0;
 +    if (cfg && ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
@@ -1443,6 +1475,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        ghostty_app_free(app);
 +        app = NULL;
 +    }
++    if (current_config) {
++        ghostty_config_free(current_config);
++        current_config = NULL;
++    }
 +    for (int i = 0; i < pending_action_count; i++) free_pending_action(&pending_actions[i]);
 +    pending_action_count = 0;
 +    for (int i = 0; i < MAX_PENDING_CLIPBOARD; i++) {
@@ -1460,6 +1496,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    canvas_width = 0;
 +    canvas_height = 0;
 +    drag_split = NULL;
++    divider_hover = 0;
 +    reset_pending_close();
 +    clear_palette_commands();
 +    running = false;
@@ -1479,6 +1516,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return s;
 +}
 +
++static uint64_t divider_visible_px(void) {
++    double density = display_density > 0.0f ? (double)display_density : 1.0;
++    long px = lround(density);
++    if (px < 1) px = 1;
++    if (px > 4) px = 4;
++    return (uint64_t)px;
++}
++
++static void split_axis_rects(uint64_t total, double ratio, uint64_t *a_size, uint64_t *gap) {
++    uint64_t gap_px = divider_visible_px();
++    if (total <= gap_px + 2) {
++        *a_size = total > 1 ? total / 2 : total;
++        *gap = 0;
++        return;
++    }
++    uint64_t center = split_a_size(total, ratio);
++    uint64_t half = gap_px / 2;
++    if (center < half + 1) center = half + 1;
++    uint64_t max_center = total - (gap_px - half) - 1;
++    if (center > max_center) center = max_center;
++    *a_size = center - half;
++    *gap = gap_px;
++}
++
 +static void layout_node(Node *n, uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
 +    if (!n) return;
 +    n->rx = x;
@@ -1487,13 +1548,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    n->rh = h;
 +    if (n->kind == NODE_SPLIT) {
 +        if (n->horizontal) {
-+            uint64_t wa = split_a_size(w, n->ratio);
++            uint64_t wa = 0, gap = 0;
++            split_axis_rects(w, n->ratio, &wa, &gap);
 +            layout_node(n->a, x, y, wa, h);
-+            layout_node(n->b, x + wa, y, w - wa, h);
++            layout_node(n->b, x + wa + gap, y, w - wa - gap, h);
 +        } else {
-+            uint64_t ha = split_a_size(h, n->ratio);
++            uint64_t ha = 0, gap = 0;
++            split_axis_rects(h, n->ratio, &ha, &gap);
 +            layout_node(n->a, x, y, w, ha);
-+            layout_node(n->b, x, y + ha, w, h - ha);
++            layout_node(n->b, x, y + ha + gap, w, h - ha - gap);
 +        }
 +    }
 +}
@@ -1555,20 +1618,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    child = find_divider_at(n->a, x, y, out_horizontal);
 +    if (child) return child;
 +    if (n->horizontal) {
-+        uint64_t wa = split_a_size(n->rw, n->ratio);
-+        uint64_t px = n->rx + wa;
-+        uint64_t lo = px > 4 ? px - 4 : n->rx;
-+        uint64_t hi = px + 4;
-+        if (x >= lo && x <= hi && y >= n->ry && y < n->ry + n->rh) {
++        uint64_t wa = 0, gap = 0;
++        split_axis_rects(n->rw, n->ratio, &wa, &gap);
++        uint64_t px0 = n->rx + wa;
++        uint64_t px1 = px0 + (gap > 0 ? gap : 1);
++        uint64_t lo = px0 > 4 ? px0 - 4 : n->rx;
++        uint64_t hi = px1 + 4;
++        if (x >= lo && x < hi && y >= n->ry && y < n->ry + n->rh) {
 +            if (out_horizontal) *out_horizontal = true;
 +            return n;
 +        }
 +    } else {
-+        uint64_t ha = split_a_size(n->rh, n->ratio);
-+        uint64_t py = n->ry + ha;
-+        uint64_t lo = py > 4 ? py - 4 : n->ry;
-+        uint64_t hi = py + 4;
-+        if (y >= lo && y <= hi && x >= n->rx && x < n->rx + n->rw) {
++        uint64_t ha = 0, gap = 0;
++        split_axis_rects(n->rh, n->ratio, &ha, &gap);
++        uint64_t py0 = n->ry + ha;
++        uint64_t py1 = py0 + (gap > 0 ? gap : 1);
++        uint64_t lo = py0 > 4 ? py0 - 4 : n->ry;
++        uint64_t hi = py1 + 4;
++        if (y >= lo && y < hi && x >= n->rx && x < n->rx + n->rw) {
 +            if (out_horizontal) *out_horizontal = false;
 +            return n;
 +        }
@@ -1582,37 +1649,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        draw_divider(canvas, cw, ch, n->a, r, g, b);
 +        draw_divider(canvas, cw, ch, n->b, r, g, b);
 +        if (n->horizontal) {
-+            uint64_t wa = split_a_size(n->rw, n->ratio);
-+            uint64_t px = n->rx + wa;
-+            if (px >= cw) return;
++            uint64_t wa = 0, gap = 0;
++            split_axis_rects(n->rw, n->ratio, &wa, &gap);
++            if (gap == 0) gap = 1;
++            uint64_t px0 = n->rx + wa;
 +            uint64_t y0 = n->ry;
 +            uint64_t y1 = n->ry + n->rh;
 +            if (y1 > ch) y1 = ch;
 +            for (uint64_t y = y0; y < y1; y++) {
 +                if (y >= ch) break;
 +                size_t row = (size_t)(ch - 1 - y);
-+                size_t idx = (row * cw + (size_t)px) * 4;
-+                canvas[idx + 0] = r;
-+                canvas[idx + 1] = g;
-+                canvas[idx + 2] = b;
-+                canvas[idx + 3] = 255;
++                for (uint64_t x = px0; x < px0 + gap; x++) {
++                    if (x >= cw) break;
++                    size_t idx = (row * cw + (size_t)x) * 4;
++                    canvas[idx + 0] = r;
++                    canvas[idx + 1] = g;
++                    canvas[idx + 2] = b;
++                    canvas[idx + 3] = 255;
++                }
 +            }
 +        } else {
-+            uint64_t ha = split_a_size(n->rh, n->ratio);
-+            uint64_t py = n->ry + ha;
-+            if (py >= ch) return;
++            uint64_t ha = 0, gap = 0;
++            split_axis_rects(n->rh, n->ratio, &ha, &gap);
++            if (gap == 0) gap = 1;
++            uint64_t py0 = n->ry + ha;
 +            uint64_t x0 = n->rx;
 +            uint64_t x1 = n->rx + n->rw;
 +            if (x1 > cw) x1 = cw;
-+            size_t row = (size_t)(ch - 1 - py);
-+            if (row >= ch) return;
-+            for (uint64_t x = x0; x < x1; x++) {
-+                if (x >= cw) break;
-+                size_t idx = (row * cw + (size_t)x) * 4;
-+                canvas[idx + 0] = r;
-+                canvas[idx + 1] = g;
-+                canvas[idx + 2] = b;
-+                canvas[idx + 3] = 255;
++            for (uint64_t y = py0; y < py0 + gap; y++) {
++                if (y >= ch) break;
++                size_t row = (size_t)(ch - 1 - y);
++                for (uint64_t x = x0; x < x1; x++) {
++                    if (x >= cw) break;
++                    size_t idx = (row * cw + (size_t)x) * 4;
++                    canvas[idx + 0] = r;
++                    canvas[idx + 1] = g;
++                    canvas[idx + 2] = b;
++                    canvas[idx + 3] = 255;
++                }
 +            }
 +        }
 +    }
@@ -1638,13 +1712,66 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (p->last_w != (uint32_t)n->rw || p->last_h != (uint32_t)n->rh || p->last_w == 0 || p->last_h == 0) {
 +            p->last_w = (uint32_t)n->rw;
 +            p->last_h = (uint32_t)n->rh;
-+            free(p->frame);
-+            p->frame = NULL;
-+            p->frame_w = 0;
-+            p->frame_h = 0;
++            /* Keep the previous frame as a preview until the resized surface
++               produces a matching frame; this avoids blanking the whole
++               window during split-divider drags. */
 +            ghostty_surface_set_size(p->surface, (uint32_t)n->rw, (uint32_t)n->rh);
 +            ghostty_surface_set_content_scale(p->surface, 1.0, 1.0);
 +            ghostty_surface_refresh(p->surface);
++        }
++    }
++}
++
++static void blit_scaled_frame(uint8_t *canvas, uint32_t w, uint32_t h,
++                              const uint8_t *frame, uint32_t fw, uint32_t fh,
++                              uint64_t dst_x, uint64_t dst_y, uint64_t dw, uint64_t dh) {
++    if (!canvas || !frame || fw == 0 || fh == 0 || dw == 0 || dh == 0) return;
++    uint64_t dst_top_row = h > dst_y + dh ? h - dst_y - dh : 0;
++    for (uint64_t dy = 0; dy < dh; dy++) {
++        uint64_t row_y = dst_y + dy;
++        if (row_y >= h) break;
++        uint64_t sy = dy * fh / dh;
++        if (sy >= fh) sy = fh - 1;
++        const uint32_t *src_row = (const uint32_t *)(frame + (size_t)sy * fw * 4u);
++        uint32_t *dst_row = (uint32_t *)(canvas + ((size_t)(dst_top_row + dy) * w + dst_x) * 4u);
++        for (uint64_t dx = 0; dx < dw; dx++) {
++            if (dst_x + dx >= w) break;
++            uint64_t sx = dx * fw / dw;
++            if (sx >= fw) sx = fw - 1;
++            dst_row[dx] = src_row[sx];
++        }
++    }
++}
++
++static void macos_split_divider_color(uint8_t *r, uint8_t *g, uint8_t *b) {
++    if (theme_divider_set) {
++        *r = theme_divider[0];
++        *g = theme_divider[1];
++        *b = theme_divider[2];
++        return;
++    }
++    /* High-contrast black default, matching the visible macOS divider while
++       remaining clearly distinguishable from the default dark background. */
++    *r = 0;
++    *g = 0;
++    *b = 0;
++}
++
++static void blend_canvas_rect(uint8_t *canvas, uint32_t cw, uint32_t ch,
++                              uint64_t rx, uint64_t ry, uint64_t rw, uint64_t rh,
++                              uint8_t fr, uint8_t fg, uint8_t fb, double alpha) {
++    if (!canvas || alpha <= 0.0) return;
++    if (rx >= cw || ry >= ch) return;
++    if (rx + rw > cw) rw = cw - rx;
++    if (ry + rh > ch) rh = ch - ry;
++    for (uint64_t y = ry; y < ry + rh; y++) {
++        size_t row = (size_t)(ch - 1 - y);
++        for (uint64_t x = rx; x < rx + rw; x++) {
++            size_t idx = (row * cw + (size_t)x) * 4u;
++            canvas[idx + 0] = (uint8_t)lround((double)canvas[idx + 0] * (1.0 - alpha) + (double)fr * alpha);
++            canvas[idx + 1] = (uint8_t)lround((double)canvas[idx + 1] * (1.0 - alpha) + (double)fg * alpha);
++            canvas[idx + 2] = (uint8_t)lround((double)canvas[idx + 2] * (1.0 - alpha) + (double)fb * alpha);
++            canvas[idx + 3] = 255;
 +        }
 +    }
 +}
@@ -1695,27 +1822,41 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +    for (int i = 0; i < count; i++) {
 +        Pane *p = leaves[i];
-+        if (!p || !p->frame || !p->node) continue;
++        if (!p || !p->frame || !p->node || p->frame_w == 0 || p->frame_h == 0) continue;
 +        Node *n = p->node;
-+        if (n->rw != p->frame_w || n->rh != p->frame_h) continue;
-+        uint64_t dst_top_row = (uint64_t)h - n->ry - n->rh;
-+        for (uint64_t sy = 0; sy < n->rh; sy++) {
-+            uint64_t dy = dst_top_row + sy;
-+            if (dy >= h) break;
-+            const uint8_t *src = p->frame + (size_t)sy * (size_t)n->rw * 4u;
-+            uint8_t *dst = canvas_pixels + ((size_t)dy * (size_t)w + (size_t)n->rx) * 4u;
-+            memcpy(dst, src, (size_t)n->rw * 4u);
++        if (n->rw == 0 || n->rh == 0) continue;
++        if (n->rw == p->frame_w && n->rh == p->frame_h) {
++            uint64_t dst_top_row = (uint64_t)h - n->ry - n->rh;
++            for (uint64_t sy = 0; sy < n->rh; sy++) {
++                uint64_t dy = dst_top_row + sy;
++                if (dy >= h) break;
++                const uint8_t *src = p->frame + (size_t)sy * (size_t)n->rw * 4u;
++                uint8_t *dst = canvas_pixels + ((size_t)dy * (size_t)w + (size_t)n->rx) * 4u;
++                memcpy(dst, src, (size_t)n->rw * 4u);
++            }
++        } else {
++            blit_scaled_frame(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                              p->frame, p->frame_w, p->frame_h,
++                              n->rx, n->ry, n->rw, n->rh);
 +        }
 +    }
 +    if (!tab->zoomed && tab->root && tab->root->kind == NODE_SPLIT) {
-+        uint8_t dr = (uint8_t)((theme_bg[0] * 2 + theme_fg[0]) / 3);
-+        uint8_t dg = (uint8_t)((theme_bg[1] * 2 + theme_fg[1]) / 3);
-+        uint8_t db = (uint8_t)((theme_bg[2] * 2 + theme_fg[2]) / 3);
-+        if (theme_divider_set) {
-+            dr = theme_divider[0];
-+            dg = theme_divider[1];
-+            db = theme_divider[2];
++        if (unfocused_split_opacity < 0.999) {
++            double alpha = 1.0 - unfocused_split_opacity;
++            uint8_t fr = theme_unfocused_fill_set ? theme_unfocused_fill[0] : theme_bg[0];
++            uint8_t fg = theme_unfocused_fill_set ? theme_unfocused_fill[1] : theme_bg[1];
++            uint8_t fb = theme_unfocused_fill_set ? theme_unfocused_fill[2] : theme_bg[2];
++            for (int i = 0; i < count; i++) {
++                Pane *p = leaves[i];
++                if (!p || !p->node || p->focus_state) continue;
++                Node *n = p->node;
++                if (n->rw == 0 || n->rh == 0) continue;
++                blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                  n->rx, n->ry, n->rw, n->rh, fr, fg, fb, alpha);
++            }
 +        }
++        uint8_t dr = 0, dg = 0, db = 0;
++        macos_split_divider_color(&dr, &dg, &db);
 +        draw_divider(canvas_pixels, (uint32_t)w, (uint32_t)h, tab->root, dr, dg, db);
 +    }
 +    renderer_present_frame(canvas_pixels, (uint32_t)w, (uint32_t)h);
@@ -2129,6 +2270,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_CONFIG_CHANGE:
 +            a.has_theme = action.action.config_change.config != NULL;
 +            if (action.action.config_change.config) {
++                a.config_clone = ghostty_config_clone(action.action.config_change.config);
 +                ghostty_config_color_s bg;
 +                ghostty_config_color_s fg;
 +                float font = 0.0f;
@@ -2152,6 +2294,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                    a.divider[2] = divider.b;
 +                } else {
 +                    a.has_divider = false;
++                }
++                double uopacity = 0.7;
++                if (ghostty_config_get(cfg, &uopacity, "unfocused-split-opacity",
++                                       strlen("unfocused-split-opacity"))) {
++                    if (uopacity < 0.15) uopacity = 0.15;
++                    if (uopacity > 1.0) uopacity = 1.0;
++                } else {
++                    uopacity = 0.7;
++                }
++                a.unfocused_opacity = (float)uopacity;
++                ghostty_config_color_s ufill;
++                if (ghostty_config_get(cfg, &ufill, "unfocused-split-fill",
++                                       strlen("unfocused-split-fill"))) {
++                    a.has_unfocused_fill = true;
++                    a.unfocused_fill[0] = ufill.r;
++                    a.unfocused_fill[1] = ufill.g;
++                    a.unfocused_fill[2] = ufill.b;
++                } else {
++                    a.has_unfocused_fill = false;
 +                }
 +                uint32_t preserve_bits = 0;
 +                if (ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
@@ -2219,6 +2380,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (idx < 0) idx = 0;
 +    active_tab = idx;
 +    tabs[active_tab].bell = false;
++    divider_hover = 0;
 +    apply_focus_states();
 +}
 +
@@ -2235,6 +2397,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +    tabs[target] = temp;
 +    active_tab = target;
++    apply_focus_states();
++}
++
++static void reorderTab(int from, int to) {
++    if (from == to || from < 0 || to < 0 || from >= tab_count || to >= tab_count) return;
++    Tab temp = tabs[from];
++    if (from < to) {
++        for (int i = from; i < to; i++) tabs[i] = tabs[i + 1];
++    } else {
++        for (int i = from; i > to; i--) tabs[i] = tabs[i - 1];
++    }
++    tabs[to] = temp;
++    if (active_tab == from) {
++        active_tab = to;
++    } else if (from < active_tab && active_tab <= to) {
++        active_tab--;
++    } else if (from > active_tab && active_tab >= to) {
++        active_tab++;
++    }
 +    apply_focus_states();
 +}
 +
@@ -2517,6 +2698,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_CONFIG_CHANGE:
++            if (a->config_clone) {
++                if (current_config) ghostty_config_free(current_config);
++                current_config = a->config_clone;
++                a->config_clone = NULL;
++            }
++            unfocused_split_opacity = a->unfocused_opacity > 0.0f ? (double)a->unfocused_opacity : 0.7;
++            theme_unfocused_fill_set = a->has_unfocused_fill;
++            if (a->has_unfocused_fill) {
++                theme_unfocused_fill[0] = a->unfocused_fill[0];
++                theme_unfocused_fill[1] = a->unfocused_fill[1];
++                theme_unfocused_fill[2] = a->unfocused_fill[2];
++            }
 +            if (a->has_theme) {
 +                theme_bg[0] = a->bg[0]; theme_bg[1] = a->bg[1]; theme_bg[2] = a->bg[2];
 +                theme_fg[0] = a->fg[0]; theme_fg[1] = a->fg[1]; theme_fg[2] = a->fg[2];
@@ -2723,6 +2916,159 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    ghostty_surface_key(pane->surface, event);
 +}
 +
++static const char *physical_key_label(ghostty_input_key_e key) {
++    switch (key) {
++        case GHOSTTY_KEY_A: return "A";
++        case GHOSTTY_KEY_B: return "B";
++        case GHOSTTY_KEY_C: return "C";
++        case GHOSTTY_KEY_D: return "D";
++        case GHOSTTY_KEY_E: return "E";
++        case GHOSTTY_KEY_F: return "F";
++        case GHOSTTY_KEY_G: return "G";
++        case GHOSTTY_KEY_H: return "H";
++        case GHOSTTY_KEY_I: return "I";
++        case GHOSTTY_KEY_J: return "J";
++        case GHOSTTY_KEY_K: return "K";
++        case GHOSTTY_KEY_L: return "L";
++        case GHOSTTY_KEY_M: return "M";
++        case GHOSTTY_KEY_N: return "N";
++        case GHOSTTY_KEY_O: return "O";
++        case GHOSTTY_KEY_P: return "P";
++        case GHOSTTY_KEY_Q: return "Q";
++        case GHOSTTY_KEY_R: return "R";
++        case GHOSTTY_KEY_S: return "S";
++        case GHOSTTY_KEY_T: return "T";
++        case GHOSTTY_KEY_U: return "U";
++        case GHOSTTY_KEY_V: return "V";
++        case GHOSTTY_KEY_W: return "W";
++        case GHOSTTY_KEY_X: return "X";
++        case GHOSTTY_KEY_Y: return "Y";
++        case GHOSTTY_KEY_Z: return "Z";
++        case GHOSTTY_KEY_DIGIT_0: return "0";
++        case GHOSTTY_KEY_DIGIT_1: return "1";
++        case GHOSTTY_KEY_DIGIT_2: return "2";
++        case GHOSTTY_KEY_DIGIT_3: return "3";
++        case GHOSTTY_KEY_DIGIT_4: return "4";
++        case GHOSTTY_KEY_DIGIT_5: return "5";
++        case GHOSTTY_KEY_DIGIT_6: return "6";
++        case GHOSTTY_KEY_DIGIT_7: return "7";
++        case GHOSTTY_KEY_DIGIT_8: return "8";
++        case GHOSTTY_KEY_DIGIT_9: return "9";
++        case GHOSTTY_KEY_COMMA: return ",";
++        case GHOSTTY_KEY_PERIOD: return ".";
++        case GHOSTTY_KEY_EQUAL: return "=";
++        case GHOSTTY_KEY_MINUS: return "-";
++        case GHOSTTY_KEY_SLASH: return "/";
++        case GHOSTTY_KEY_BACKSLASH: return "\\";
++        case GHOSTTY_KEY_BRACKET_LEFT: return "[";
++        case GHOSTTY_KEY_BRACKET_RIGHT: return "]";
++        case GHOSTTY_KEY_BACKQUOTE: return "`";
++        case GHOSTTY_KEY_SEMICOLON: return ";";
++        case GHOSTTY_KEY_QUOTE: return "'";
++        case GHOSTTY_KEY_SPACE: return "Space";
++        case GHOSTTY_KEY_TAB: return "Tab";
++        case GHOSTTY_KEY_ENTER: return "⏎";
++        case GHOSTTY_KEY_ESCAPE: return "Esc";
++        case GHOSTTY_KEY_BACKSPACE: return "⌫";
++        case GHOSTTY_KEY_DELETE: return "⌦";
++        case GHOSTTY_KEY_INSERT: return "Ins";
++        case GHOSTTY_KEY_HOME: return "Home";
++        case GHOSTTY_KEY_END: return "End";
++        case GHOSTTY_KEY_PAGE_UP: return "PgUp";
++        case GHOSTTY_KEY_PAGE_DOWN: return "PgDn";
++        case GHOSTTY_KEY_ARROW_UP: return "↑";
++        case GHOSTTY_KEY_ARROW_DOWN: return "↓";
++        case GHOSTTY_KEY_ARROW_LEFT: return "←";
++        case GHOSTTY_KEY_ARROW_RIGHT: return "→";
++        case GHOSTTY_KEY_F1: return "F1";
++        case GHOSTTY_KEY_F2: return "F2";
++        case GHOSTTY_KEY_F3: return "F3";
++        case GHOSTTY_KEY_F4: return "F4";
++        case GHOSTTY_KEY_F5: return "F5";
++        case GHOSTTY_KEY_F6: return "F6";
++        case GHOSTTY_KEY_F7: return "F7";
++        case GHOSTTY_KEY_F8: return "F8";
++        case GHOSTTY_KEY_F9: return "F9";
++        case GHOSTTY_KEY_F10: return "F10";
++        case GHOSTTY_KEY_F11: return "F11";
++        case GHOSTTY_KEY_F12: return "F12";
++        case GHOSTTY_KEY_NUMPAD_0: return "Num0";
++        case GHOSTTY_KEY_NUMPAD_1: return "Num1";
++        case GHOSTTY_KEY_NUMPAD_2: return "Num2";
++        case GHOSTTY_KEY_NUMPAD_3: return "Num3";
++        case GHOSTTY_KEY_NUMPAD_4: return "Num4";
++        case GHOSTTY_KEY_NUMPAD_5: return "Num5";
++        case GHOSTTY_KEY_NUMPAD_6: return "Num6";
++        case GHOSTTY_KEY_NUMPAD_7: return "Num7";
++        case GHOSTTY_KEY_NUMPAD_8: return "Num8";
++        case GHOSTTY_KEY_NUMPAD_9: return "Num9";
++        case GHOSTTY_KEY_NUMPAD_ADD: return "Num+";
++        case GHOSTTY_KEY_NUMPAD_SUBTRACT: return "Num-";
++        case GHOSTTY_KEY_NUMPAD_MULTIPLY: return "Num*";
++        case GHOSTTY_KEY_NUMPAD_DIVIDE: return "Num/";
++        case GHOSTTY_KEY_NUMPAD_DECIMAL: return "Num.";
++        case GHOSTTY_KEY_NUMPAD_COMMA: return "Num,";
++        case GHOSTTY_KEY_NUMPAD_EQUAL: return "Num=";
++        case GHOSTTY_KEY_NUMPAD_ENTER: return "Num⏎";
++        default: return "";
++    }
++}
++
++static napi_value binding_label_napi(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    char *action = NULL;
++    size_t len = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        !read_napi_string(env, arg, &action, &len) || len == 0 || !current_config) {
++        free(action);
++        return text(env, "");
++    }
++    ghostty_input_trigger_s trigger = ghostty_config_trigger(current_config, action, len);
++    free(action);
++    char out[64];
++    size_t pos = 0;
++    if (trigger.tag == GHOSTTY_TRIGGER_CATCH_ALL) {
++        return text(env, "");
++    }
++    uint32_t mods = (uint32_t)trigger.mods;
++    if (mods & (GHOSTTY_MODS_SUPER | GHOSTTY_MODS_SUPER_RIGHT)) {
++        const char *glyph = "⌘";
++        size_t n = strlen(glyph);
++        if (pos + n < sizeof(out)) { memcpy(out + pos, glyph, n); pos += n; }
++    }
++    if (mods & (GHOSTTY_MODS_CTRL | GHOSTTY_MODS_CTRL_RIGHT)) {
++        const char *glyph = "⌃";
++        size_t n = strlen(glyph);
++        if (pos + n < sizeof(out)) { memcpy(out + pos, glyph, n); pos += n; }
++    }
++    if (mods & (GHOSTTY_MODS_ALT | GHOSTTY_MODS_ALT_RIGHT)) {
++        const char *glyph = "⌥";
++        size_t n = strlen(glyph);
++        if (pos + n < sizeof(out)) { memcpy(out + pos, glyph, n); pos += n; }
++    }
++    if (mods & (GHOSTTY_MODS_SHIFT | GHOSTTY_MODS_SHIFT_RIGHT)) {
++        const char *glyph = "⇧";
++        size_t n = strlen(glyph);
++        if (pos + n < sizeof(out)) { memcpy(out + pos, glyph, n); pos += n; }
++    }
++    if (trigger.tag == GHOSTTY_TRIGGER_PHYSICAL) {
++        const char *label = physical_key_label(trigger.key.physical);
++        size_t n = strlen(label);
++        if (n > 0 && pos + n < sizeof(out)) { memcpy(out + pos, label, n); pos += n; }
++    } else if (trigger.tag == GHOSTTY_TRIGGER_UNICODE) {
++        uint32_t cp = trigger.key.unicode;
++        if (cp >= 32 && cp < 127) {
++            if (pos + 1 < sizeof(out)) out[pos++] = (char)cp;
++        } else if (cp > 0 && pos + 8 < sizeof(out)) {
++            int n = snprintf(out + pos, sizeof(out) - pos, "U+%04X", cp);
++            if (n > 0) pos += (size_t)n;
++        }
++    }
++    out[pos] = '\0';
++    return text_n(env, out, pos);
++}
++
 +/* ------------------------------------------------------------------ */
 +/* NAPI implementation                                                 */
 +/* ------------------------------------------------------------------ */
@@ -2758,6 +3104,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +    ghostty_config_t config = load_config_from_files();
 +    if (!config) return text(env, "Unable to create the libghostty config");
++    if (current_config) ghostty_config_free(current_config);
++    current_config = ghostty_config_clone(config);
 +    set_theme_from_config(config);
 +    load_palette_commands(config);
 +
@@ -3119,6 +3467,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (index >= 0 && index < tab_count) {
 +        active_tab = index;
 +        tabs[active_tab].bell = false;
++        divider_hover = 0;
 +        apply_focus_states();
 +    }
 +    return text(env, "");
@@ -3133,6 +3482,20 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        return text(env, "Expected a signed tab offset");
 +    }
 +    moveActiveTab(delta);
++    return text(env, "");
++}
++
++static napi_value move_tab_to(napi_env env, napi_callback_info info) {
++    napi_value args[2];
++    size_t argc = 2;
++    int32_t from = 0;
++    int32_t to = 0;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
++        napi_get_value_int32(env, args[0], &from) != napi_ok ||
++        napi_get_value_int32(env, args[1], &to) != napi_ok) {
++        return text(env, "Expected tab indices");
++    }
++    reorderTab(from, to);
 +    return text(env, "");
 +}
 +
@@ -3346,8 +3709,35 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_int(&b, "exitCode", apane ? (long long)apane->exit_code : 0);
 +    buf_kv_int(&b, "exitRuntimeMs", apane ? (long long)apane->exit_runtime_ms : 0);
 +    buf_kv_int(&b, "mouseShape", apane ? apane->mouse_shape : 0);
++    buf_kv_int(&b, "dividerHover", divider_hover);
 +    buf_kv_bool(&b, "mouseHidden", apane ? apane->mouse_hidden : false);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
++    buf_puts(&b, ",\"resizeOverlay\":[");
++    if (drag_split && atab && !atab->zoomed) {
++        Pane *overlay_leaves[MAX_LEAVES];
++        int overlay_count = collect_leaves(drag_split, overlay_leaves, MAX_LEAVES);
++        bool first_overlay = true;
++        double density = display_density > 0.0f ? display_density : 1.0;
++        for (int i = 0; i < overlay_count; i++) {
++            Pane *p = overlay_leaves[i];
++            if (!p || !p->surface || !p->node) continue;
++            Node *n = p->node;
++            if (n->rw == 0 || n->rh == 0) continue;
++            ghostty_surface_size_s sz = ghostty_surface_size(p->surface);
++            if (sz.columns == 0 || sz.rows == 0) continue;
++            if (!first_overlay) buf_puts(&b, ",");
++            first_overlay = false;
++            buf_puts(&b, "{");
++            buf_kv_int(&b, "columns", sz.columns);
++            buf_kv_int(&b, "rows", sz.rows);
++            buf_kv_int(&b, "x", (long long)lround((double)n->rx / density));
++            buf_kv_int(&b, "y", (long long)lround((double)n->ry / density));
++            buf_kv_int(&b, "width", (long long)lround((double)n->rw / density));
++            buf_kv_int(&b, "height", (long long)lround((double)n->rh / density));
++            buf_puts(&b, "}");
++        }
++    }
++    buf_puts(&b, "]");
 +    buf_puts(&b, "}");
 +    napi_value result = text_n(env, b.data ? b.data : "{}", b.len);
 +    buf_free(&b);
@@ -3433,12 +3823,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (ratio < 0.05) ratio = 0.05;
 +        if (ratio > 0.95) ratio = 0.95;
 +        drag_split->ratio = ratio;
++        divider_hover = drag_split->horizontal ? 1 : 2;
 +        return;
 +    }
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root) return;
 +    if (last_surface_width == 0 || last_surface_height == 0) return;
 +    layout_tab(tab, last_surface_width, last_surface_height, true);
++    if (!tab->zoomed && tab->root->kind == NODE_SPLIT) {
++        bool on_horizontal = true;
++        if (find_divider_at(tab->root, px, py, &on_horizontal)) {
++            divider_hover = on_horizontal ? 1 : 2;
++            return;
++        }
++    }
++    divider_hover = 0;
 +    Pane *pane = pane_at_pixel(px, py);
 +    if (!pane && tab->active) pane = tab->active;
 +    if (pane && pane->surface && pane->node) {
@@ -3471,6 +3870,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        Node *split = find_divider_at(tab->root, px, py, &horizontal);
 +        if (split) {
 +            drag_split = split;
++            divider_hover = horizontal ? 1 : 2;
 +            return;
 +        }
 +    }
@@ -3533,6 +3933,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods) {
 +    uint32_t m = mods < 0 ? current_mods : (uint32_t)mods;
 +    pointer_scroll_px(x_px, y_px, dx, dy, m);
++}
++
++void terminal_platform_hover(bool is_hover) {
++    if (!is_hover && !drag_split) divider_hover = 0;
 +}
 +
 +void terminal_platform_context_menu(double x_px, double y_px) {
@@ -3857,12 +4261,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "setShell", .method = set_shell },
 +        { .utf8name = "setModifiers", .method = set_modifiers },
 +        { .utf8name = "bindingAction", .method = binding_action },
++        { .utf8name = "bindingLabel", .method = binding_label_napi },
 +        { .utf8name = "newTab", .method = new_tab },
 +        { .utf8name = "closeTab", .method = close_tab },
 +        { .utf8name = "closeTabAt", .method = close_tab_at },
 +        { .utf8name = "confirmClose", .method = confirm_close },
 +        { .utf8name = "switchTab", .method = switch_tab },
 +        { .utf8name = "moveTab", .method = move_tab },
++        { .utf8name = "moveTabTo", .method = move_tab_to },
 +        { .utf8name = "split", .method = split_view },
 +        { .utf8name = "splitPane", .method = split_pane_direction },
 +        { .utf8name = "closePane", .method = close_pane_napi },

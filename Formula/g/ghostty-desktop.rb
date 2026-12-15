@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 24
+  revision 25
 
   livecheck do
     url :stable
@@ -401,6 +401,9 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "handleDrop"
     assert_includes bytecode, "writeIntegrationFile"
     assert_includes bytecode, "finishUrlConfirm"
+    assert_includes bytecode, "menuKey"
+    assert_includes bytecode, "handleTabTouch"
+    assert_includes bytecode, "applyPointerStyle"
     assert_includes bytecode, "urlConfirmOpenButton"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
@@ -425,6 +428,12 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "split-divider-color"
     assert_includes native_library, "split-preserve-zoom"
     assert_includes native_library, "bell-features"
+    assert_includes native_library, "bindingLabel"
+    assert_includes native_library, "Expected tab indices"
+    assert_includes native_library, "dividerHover"
+    assert_includes native_library, "resizeOverlay"
+    assert_includes native_library, "unfocused-split-opacity"
+    assert_includes native_library, "unfocused-split-fill"
     assert_includes native_library, "LD_LIBRARY_PATH"
     assert_includes native_library, ".zshrc"
     assert_includes native_library, ".harmonybrew/bin"
