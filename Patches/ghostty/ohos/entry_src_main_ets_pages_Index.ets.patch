@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,1982 @@
+@@ -0,0 +1,2041 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -60,6 +60,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  cells: CellsInfo;
 +  hasSelection: boolean;
 +  readonly: boolean;
++  exited: boolean;
++  exitCode: number;
++  exitRuntimeMs: number;
 +  fontPoints: number;
 +}
 +
@@ -160,6 +163,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State keySequenceActive: boolean = false;
 +  @State readonlyMode: boolean = false;
 +  @State hasSelection: boolean = false;
++  @State paneExited: boolean = false;
++  @State paneExitCode: number = 0;
++  @State paneExitRuntimeMs: number = 0;
 +
 +  @State termWidth: number = 800;
 +  @State termHeight: number = 480;
@@ -357,6 +363,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.hasSelection !== st.hasSelection) {
 +      this.hasSelection = st.hasSelection;
 +    }
++    const exited = st.exited === true;
++    if (this.paneExited !== exited) {
++      this.paneExited = exited;
++    }
++    const exitCode = st.exitCode ?? 0;
++    if (this.paneExitCode !== exitCode) {
++      this.paneExitCode = exitCode;
++    }
++    const exitRuntimeMs = st.exitRuntimeMs ?? 0;
++    if (this.paneExitRuntimeMs !== exitRuntimeMs) {
++      this.paneExitRuntimeMs = exitRuntimeMs;
++    }
 +    if (st.configPath && this.configPath !== st.configPath) {
 +      this.configPath = st.configPath;
 +    }
@@ -451,9 +469,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      if (code !== 0 && code !== -1) {
 +        this.showToast(`Command finished with exit code ${code}`);
 +      }
-+    } else if (type === 'child-exited') {
-+      const code = ev.exitCode ?? 0;
-+      this.showToast(`Process exited (${code})`);
 +    } else if (type === 'context-menu') {
 +      this.openContextMenu(ev.x ?? 120, ev.y ?? 120);
 +    } else if (type === 'clipboard-confirm') {
@@ -1118,6 +1133,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    return true;
 +  }
 +
++  private exitMessage(): string {
++    const suffix = ' Press any key to close the terminal.';
++    if (this.paneExitCode !== 0) {
++      if (this.paneExitRuntimeMs > 0) {
++        const secs = (this.paneExitRuntimeMs / 1000).toFixed(1);
++        return `Process exited after ${secs}s (code ${this.paneExitCode}).` + suffix;
++      }
++      return `Process exited (code ${this.paneExitCode}).` + suffix;
++    }
++    if (this.paneExitRuntimeMs > 0 && this.paneExitRuntimeMs < 1000) {
++      return 'Process exited.' + suffix;
++    }
++    return 'Process exited.' + suffix;
++  }
++
 +  private selectTab(index: number): void {
 +    this.runNative(terminal.switchTab(index));
 +    this.focusTerminal();
@@ -1457,6 +1487,35 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .onClick(() => {
 +              this.notificationVisible = false;
 +            })
++          }
++
++          if (this.paneExited) {
++            Row() {
++              Text(this.exitMessage())
++                .fontSize(12)
++                .fontColor(this.paneExitCode !== 0 ? '#ffd6d6' : this.foreground)
++                .layoutWeight(1)
++                .maxLines(2)
++                .textOverflow({ overflow: TextOverflow.Ellipsis })
++              Button('Close')
++                .id('childExitCloseButton')
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .height(28)
++                .margin({ left: 10 })
++                .onClick(() => {
++                  this.runNative(terminal.closePane());
++                  this.refreshState();
++                  this.focusTerminal();
++                })
++            }
++            .width('100%')
++            .height(40)
++            .padding({ left: 14, right: 12 })
++            .backgroundColor(this.paneExitCode !== 0 ? '#4a2020' : this.overlayBg)
++            .border({ width: { top: 1 }, color: this.edgeColor })
++            .position({ x: 0, y: Math.max(0, this.termHeight - 40) })
 +          }
 +
 +          if (this.toastVisible) {
