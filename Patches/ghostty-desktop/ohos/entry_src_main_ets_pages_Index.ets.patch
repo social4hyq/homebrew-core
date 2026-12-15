@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2583 @@
+@@ -0,0 +1,2712 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -36,6 +36,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  len: number;
 +}
 +
++interface ResizeOverlayPane {
++  columns: number;
++  rows: number;
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++}
++
 +interface CellsInfo {
 +  columns: number;
 +  rows: number;
@@ -68,6 +77,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  exitCode: number;
 +  exitRuntimeMs: number;
 +  mouseShape: number;
++  dividerHover?: number;
++  resizeOverlay?: ResizeOverlayPane[];
 +  mouseHidden: boolean;
 +  fontPoints: number;
 +}
@@ -189,6 +200,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State paneExitCode: number = 0;
 +  @State paneExitRuntimeMs: number = 0;
 +  @State bellFlash: boolean = false;
++  @State resizeOverlays: ResizeOverlayPane[] = [];
 +
 +  @State termWidth: number = 800;
 +  @State termHeight: number = 480;
@@ -207,6 +219,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private paletteScroller: Scroller = new Scroller();
 +  private commands: PaletteCommand[] = [];
 +  private trustedUrlOrigins: string[] = [];
++  private tabTouchIndex: number = -1;
++  private tabTouchStartX: number = 0;
++  private tabTouchStartMs: number = 0;
++  private tabClickSuppressed: boolean = false;
 +  private coreCommands: PaletteCommand[] = [];
 +  private coreCommandsLoaded: boolean = false;
 +  private lastWindowTitle: string = '';
@@ -214,6 +230,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private bellTimer: number = -1;
 +  private notificationId: number = 1000;
 +  private lastMouseShape: number = -1;
++  private lastDividerHover: number = 0;
++  private resizeOverlaySignature: string = '';
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
@@ -369,6 +387,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else if (shape === 33) {
 +      style = pointer.PointerStyle.ZOOM_OUT;
 +    }
++    this.applyPointerStyle(style);
++  }
++
++  private applyPointerStyle(style: pointer.PointerStyle): void {
 +    try {
 +      this.getUIContext().getCursorController().setCursor(style);
 +    } catch (error) {
@@ -495,8 +517,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.paneExitRuntimeMs = exitRuntimeMs;
 +    }
 +    const shape = st.mouseShape ?? 0;
-+    if (this.lastMouseShape !== shape) {
++    const shapeChanged = this.lastMouseShape !== shape;
++    if (shapeChanged) {
 +      this.lastMouseShape = shape;
++    }
++    const dividerHover = st.dividerHover ?? 0;
++    const dividerChanged = this.lastDividerHover !== dividerHover;
++    if (dividerChanged) {
++      this.lastDividerHover = dividerHover;
++    }
++    if (dividerHover === 1) {
++      if (dividerChanged) {
++        this.applyPointerStyle(pointer.PointerStyle.RESIZE_LEFT_RIGHT);
++      }
++    } else if (dividerHover === 2) {
++      if (dividerChanged) {
++        this.applyPointerStyle(pointer.PointerStyle.RESIZE_UP_DOWN);
++      }
++    } else if (shapeChanged || dividerChanged) {
 +      this.applyCursorShape(shape);
 +    }
 +    const hidden = st.mouseHidden === true;
@@ -506,6 +544,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        pointer.setPointerVisibleSync(!hidden);
 +      } catch (error) {
 +      }
++    }
++    const overlays = st.resizeOverlay ?? [];
++    let overlaySig = '';
++    for (let i = 0; i < overlays.length; i++) {
++      const o = overlays[i];
++      overlaySig += `${o.columns},${o.rows},${o.x},${o.y},${o.width},${o.height};`;
++    }
++    if (overlaySig !== this.resizeOverlaySignature) {
++      this.resizeOverlaySignature = overlaySig;
++      this.resizeOverlays = overlays;
 +    }
 +    if (st.configPath && this.configPath !== st.configPath) {
 +      this.configPath = st.configPath;
@@ -1038,6 +1086,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.contextMenuVisible = false;
 +  }
 +
++  private menuKey(action: string, fallback: string): string {
++    try {
++      const label = terminal.bindingLabel(action);
++      if (label.length > 0) {
++        return label;
++      }
++    } catch (error) {
++    }
++    return fallback;
++  }
++
 +  private openPalette(): void {
 +    this.menuVisible = false;
 +    this.contextMenuVisible = false;
@@ -1198,12 +1257,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          break;
 +        }
 +      }
++      let dynamicShortcut = '';
++      if (core.action && core.action.length > 0) {
++        dynamicShortcut = this.menuKey(core.action, '');
++      }
 +      result.push({
 +        id: core.id,
 +        category: category,
 +        title: core.title,
 +        detail: core.detail,
-+        shortcut: shortcut,
++        shortcut: dynamicShortcut.length > 0 ? dynamicShortcut : shortcut,
 +        action: core.action,
 +        actionKey: key
 +      });
@@ -1565,7 +1628,55 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    return 'Process exited.' + suffix;
 +  }
 +
++  private handleTabTouch(event: TouchEvent, index: number): void {
++    if (event.type === TouchType.Down) {
++      const list = event.touches.length > 0 ? event.touches : event.changedTouches;
++      this.tabTouchIndex = index;
++      this.tabTouchStartX = list.length > 0 ? list[0].windowX : 0;
++      this.tabTouchStartMs = Date.now();
++      return;
++    }
++    if (event.type === TouchType.Move) {
++      if (this.tabTouchIndex < 0 || Date.now() - this.tabTouchStartMs < 250) {
++        return;
++      }
++      const list = event.touches.length > 0 ? event.touches : event.changedTouches;
++      if (list.length === 0) {
++        return;
++      }
++      const dx = list[0].windowX - this.tabTouchStartX;
++      if (Math.abs(dx) >= 48) {
++        const dir = dx > 0 ? 1 : -1;
++        const target = this.tabTouchIndex + dir;
++        if (target >= 0 && target < this.tabCount) {
++          const from = this.tabTouchIndex;
++          this.runNative(terminal.moveTabTo(from, target));
++          this.tabTouchIndex = target;
++          this.tabTouchStartX = list[0].windowX;
++          this.tabClickSuppressed = true;
++          setTimeout(() => {
++            this.tabClickSuppressed = false;
++          }, 260);
++          this.refreshState();
++        }
++      }
++      return;
++    }
++    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
++      if (this.tabClickSuppressed) {
++        setTimeout(() => {
++          this.tabClickSuppressed = false;
++        }, 260);
++      }
++      this.tabTouchIndex = -1;
++    }
++  }
++
 +  private selectTab(index: number): void {
++    if (this.tabClickSuppressed) {
++      this.tabClickSuppressed = false;
++      return;
++    }
 +    this.runNative(terminal.switchTab(index));
 +    this.focusTerminal();
 +  }
@@ -1685,6 +1796,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    .margin({ left: 4, right: 2, top: 4, bottom: 4 })
 +    .borderRadius(7)
 +    .backgroundColor(index === this.activeTab ? this.chromeActive : this.chromeBg)
++    .onTouch((event: TouchEvent) => this.handleTabTouch(event, index))
 +    .onClick(() => this.selectTab(index))
 +  }
 +
@@ -1786,6 +1898,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .height('100%')
 +            .focusable(false)
 +            .accessibilityText(this.outputText)
++
++          ForEach(this.resizeOverlays, (o: ResizeOverlayPane) => {
++            Stack({ alignContent: Alignment.Center }) {
++              Text(`${o.columns} ⨯ ${o.rows}`)
++                .fontSize(13)
++                .fontWeight(FontWeight.Normal)
++                .fontColor(this.isLight ? '#000000' : '#ffffff')
++                .padding(5)
++                .backgroundColor(this.isLight ? '#f2f2f2' : '#1e1e1e')
++                .borderRadius(4)
++                .shadow({ radius: 3, color: '#55000000', offsetX: 0, offsetY: 0 })
++            }
++            .position({ x: o.x, y: o.y })
++            .width(o.width)
++            .height(o.height)
++            .hitTestBehavior(HitTestMode.None)
++          }, (o: ResizeOverlayPane) => `${o.x}-${o.y}-${o.width}-${o.height}-${o.columns}-${o.rows}`)
 +
 +          if (this.tabCount === 0) {
 +            Column() {
@@ -2123,30 +2252,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            this.MenuSeparator()
 +            Scroll() {
 +              Column() {
-+                this.MenuRow('New Tab', '⌘T', 'new-tab')
-+                this.MenuRow('New Split Right', '⌘D', 'new-split-right')
-+                this.MenuRow('New Split Down', '⌘⇧D', 'new-split-down')
++                this.MenuRow('New Tab', this.menuKey('new_tab', '⌘T'), 'new-tab')
++                this.MenuRow('New Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
++                this.MenuRow('New Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
 +                this.MenuSeparator()
-+                this.MenuRow('Command Palette…', '⌘⇧P', 'command-palette')
-+                this.MenuRow('Find…', '⌘F', 'find')
-+                this.MenuRow('Toggle Split Zoom', '⌘⏎', 'toggle-split-zoom')
-+                this.MenuRow('Equalize Splits', '⌘⌃=', 'equalize-splits')
++                this.MenuRow('Command Palette…', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
++                this.MenuRow('Find…', this.menuKey('start_search', '⌘F'), 'find')
++                this.MenuRow('Toggle Split Zoom', this.menuKey('toggle_split_zoom', '⌘⏎'), 'toggle-split-zoom')
++                this.MenuRow('Equalize Splits', this.menuKey('equalize_splits', '⌘⌃='), 'equalize-splits')
 +                this.MenuSeparator()
-+                this.MenuRow('Copy', '⌘C', 'copy')
-+                this.MenuRow('Paste', '⌘V', 'paste')
-+                this.MenuRow('Select All', '⌘A', 'select-all')
++                this.MenuRow('Copy', this.menuKey('copy_to_clipboard:mixed', '⌘C'), 'copy')
++                this.MenuRow('Paste', this.menuKey('paste_from_clipboard', '⌘V'), 'paste')
++                this.MenuRow('Select All', this.menuKey('select_all', '⌘A'), 'select-all')
 +                this.MenuSeparator()
-+                this.MenuRow('Increase Font Size', '⌘=', 'increase-font')
-+                this.MenuRow('Decrease Font Size', '⌘-', 'decrease-font')
-+                this.MenuRow('Reset Font Size', '⌘0', 'reset-font')
++                this.MenuRow('Increase Font Size', this.menuKey('increase_font_size:1', '⌘='), 'increase-font')
++                this.MenuRow('Decrease Font Size', this.menuKey('decrease_font_size:1', '⌘-'), 'decrease-font')
++                this.MenuRow('Reset Font Size', this.menuKey('reset_font_size', '⌘0'), 'reset-font')
 +                this.MenuSeparator()
-+                this.MenuRow('Open Configuration…', '⌘,', 'open-config')
-+                this.MenuRow('Reload Configuration', '⌘⇧,', 'reload-config')
++                this.MenuRow('Open Configuration…', this.menuKey('open_config', '⌘,'), 'open-config')
++                this.MenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
 +                this.MenuRow('Toggle Input Method', '', 'toggle-ime')
-+                this.MenuRow('Toggle Fullscreen', '⌘⇧⏎', 'toggle-fullscreen')
++                this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
 +                this.MenuSeparator()
-+                this.MenuRow('Close Split', '⌘W', 'close-pane')
-+                this.MenuRow('Close Tab', '⌘⌥W', 'close-tab')
++                this.MenuRow('Close Split', this.menuKey('close_surface', '⌘W'), 'close-pane')
++                this.MenuRow('Close Tab', this.menuKey('close_tab:this', '⌘⌥W'), 'close-tab')
 +                this.MenuRow('About Ghostty', '', 'about')
 +              }
 +            }
