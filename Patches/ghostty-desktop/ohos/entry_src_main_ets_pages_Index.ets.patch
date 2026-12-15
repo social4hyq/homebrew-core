@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2854 @@
+@@ -0,0 +1,2880 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -245,6 +245,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private lastMouseShape: number = -1;
 +  private lastDividerHover: number = 0;
 +  private resizeOverlaySignature: string = '';
++  private rightShiftDown: boolean = false;
++  private rightCtrlDown: boolean = false;
++  private rightAltDown: boolean = false;
++  private rightMetaDown: boolean = false;
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
@@ -1658,6 +1662,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      keyCode === KeyCode.KEYCODE_FN;
 +  }
 +
++  private updateModifierSides(event: KeyEvent): void {
++    const down = event.type === KeyType.Down;
++    const up = event.type === KeyType.Up;
++    if (!down && !up) {
++      return;
++    }
++    if (event.keyCode === KeyCode.KEYCODE_SHIFT_RIGHT) {
++      this.rightShiftDown = down;
++    } else if (event.keyCode === KeyCode.KEYCODE_CTRL_RIGHT) {
++      this.rightCtrlDown = down;
++    } else if (event.keyCode === KeyCode.KEYCODE_ALT_RIGHT) {
++      this.rightAltDown = down;
++    } else if (event.keyCode === KeyCode.KEYCODE_META_RIGHT) {
++      this.rightMetaDown = down;
++    }
++  }
++
 +  private modsFromEvent(event: KeyEvent): number {
 +    let mods = 0;
 +    if (event.getModifierKeyState !== undefined) {
@@ -1677,10 +1698,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (event.isNumLockOn === true) {
 +      mods += 32;
 +    }
++    if (this.rightShiftDown) mods += 64;
++    if (this.rightCtrlDown) mods += 128;
++    if (this.rightAltDown) mods += 256;
++    if (this.rightMetaDown) mods += 512;
 +    return mods;
 +  }
 +
 +  private handleKey(event: KeyEvent): boolean {
++    this.updateModifierSides(event);
 +    const mods = this.modsFromEvent(event);
 +    this.currentMods = mods;
 +    terminal.setModifiers(mods);
