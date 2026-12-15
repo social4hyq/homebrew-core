@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 27
+  revision 28
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "866e45758506633ea91b03cc6cd52d7e4f94483c9cb6988af917e54a6adb3273"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fc2190b420dacb58b9c7ff84761dd198343ec2aea9332715b184115e9432f173"
   end
 
   depends_on "node" => :build
@@ -405,6 +405,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "handleTabTouch"
     assert_includes bytecode, "applyPointerStyle"
     assert_includes bytecode, "updateImePoint"
+    assert_includes bytecode, "updateModifierSides"
     assert_includes bytecode, "ensureBellSound"
     assert_includes bytecode, "playBellSound"
     assert_includes bytecode, "urlConfirmOpenButton"
@@ -434,6 +435,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "bindingLabel"
     assert_includes native_library, "imePoint"
     assert_includes native_library, "font-size = 16"
+    assert_includes native_library, "no-cursor,no-title"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"
     assert_includes native_library, "resizeOverlay"

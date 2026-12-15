@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4333 @@
+@@ -0,0 +1,4401 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -133,6 +133,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    bool has_unfocused_fill;
 +    uint8_t unfocused_fill[3];
 +    float unfocused_opacity;
++    uint32_t shell_features;
++    bool shell_integration_enabled;
 +    bool preserve_zoom;
 +    uint32_t bell_features;
 +    ghostty_config_t config_clone;
@@ -189,11 +191,46 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static uint8_t theme_unfocused_fill[3] = { 0x28, 0x2c, 0x34 };
 +static bool theme_unfocused_fill_set = false;
 +static bool preserve_zoom_navigation = false;
++static bool shell_integration_enabled = true;
++static uint32_t shell_feature_bits = 5u;
++static char shell_features_env[128] = "cursor:steady,title";
 +static bool bell_system = false;
 +static bool bell_audio = false;
 +static bool bell_attention = true;
 +static bool bell_title = true;
 +static bool bell_border = false;
++
++static void apply_shell_feature_bits(uint32_t bits) {
++    shell_feature_bits = bits;
++    char buf[128];
++    size_t pos = 0;
++    buf[0] = '\0';
++    if (bits & 1u) {
++        const char *feature = "cursor";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++        const char *variant = ":steady";
++        n = strlen(variant);
++        memcpy(buf + pos, variant, n); pos += n;
++    }
++    if (bits & 4u) {
++        if (pos > 0) buf[pos++] = ',';
++        const char *feature = "title";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++    }
++    if (bits & 2u) {
++        if (pos > 0) buf[pos++] = ',';
++        const char *feature = "sudo";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++    }
++    buf[pos] = '\0';
++    if (pos == 0) {
++        snprintf(buf, sizeof(buf), "no-cursor,no-title");
++    }
++    snprintf(shell_features_env, sizeof(shell_features_env), "%s", buf);
++}
 +
 +static void apply_bell_features(uint32_t bits) {
 +    bell_system = (bits & 1u) != 0;
@@ -896,6 +933,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    } else {
 +        theme_unfocused_fill_set = false;
 +    }
++    uint32_t sfeatures = 5u;
++    if (cfg && ghostty_config_get(cfg, &sfeatures, "shell-integration-features",
++                                  strlen("shell-integration-features"))) {
++        apply_shell_feature_bits(sfeatures);
++    } else {
++        apply_shell_feature_bits(5u);
++    }
++    const char *sintegration = NULL;
++    if (cfg && ghostty_config_get(cfg, &sintegration, "shell-integration",
++                                  strlen("shell-integration")) && sintegration &&
++        strcmp(sintegration, "none") == 0) {
++        shell_integration_enabled = false;
++    } else {
++        shell_integration_enabled = true;
++    }
 +    uint32_t preserve_bits = 0;
 +    if (cfg && ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
 +        preserve_zoom_navigation = (preserve_bits & 1u) != 0;
@@ -1041,8 +1093,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin:"
 +        "/storage/Users/currentUser/.local/bin:/storage/Users/currentUser/usr/local/bin:"
 +        "/usr/local/bin:/usr/bin:/bin:/system/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin" };
-+    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_FEATURES", "cursor:steady,title" };
-+    if (shell_basename_is(shell_path, "zsh") && zdotdir_buf && zdotdir_cap > 0) {
++    if (shell_integration_enabled && n < max) {
++        env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_FEATURES", shell_features_env };
++    }
++    if (shell_integration_enabled && shell_basename_is(shell_path, "zsh") && zdotdir_buf && zdotdir_cap > 0) {
 +        snprintf(zdotdir_buf, zdotdir_cap,
 +                 "%s/ghostty-resources/shell-integration/zsh", working_directory);
 +        char probe[4400];
@@ -1050,7 +1104,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (access(probe, R_OK) == 0 && n < max) {
 +            env_vars[n++] = (ghostty_env_var_s){ "ZDOTDIR", zdotdir_buf };
 +        }
-+    } else if (shell_basename_is(shell_path, "bash") && paths) {
++    } else if (shell_integration_enabled && shell_basename_is(shell_path, "bash") && paths) {
 +        snprintf(paths->bash_env, sizeof(paths->bash_env),
 +                 "%s/ghostty-resources/shell-integration/bash/ghostty.bash", working_directory);
 +        if (access(paths->bash_env, R_OK) == 0) {
@@ -1060,7 +1114,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "HISTFILE", paths->bash_hist };
 +            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_BASH_UNEXPORT_HISTFILE", "1" };
 +        }
-+    } else if (shell_basename_is(shell_path, "fish") && paths) {
++    } else if (shell_integration_enabled && shell_basename_is(shell_path, "fish") && paths) {
 +        snprintf(paths->fish_dir, sizeof(paths->fish_dir),
 +                 "%s/ghostty-resources/shell-integration", working_directory);
 +        char probe[4400];
@@ -2315,6 +2369,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                } else {
 +                    a.has_unfocused_fill = false;
 +                }
++                uint32_t sfeatures = 5u;
++                ghostty_config_get(cfg, &sfeatures, "shell-integration-features",
++                                   strlen("shell-integration-features"));
++                a.shell_features = sfeatures;
++                const char *sintegration = NULL;
++                if (ghostty_config_get(cfg, &sintegration, "shell-integration",
++                                       strlen("shell-integration")) && sintegration &&
++                    strcmp(sintegration, "none") == 0) {
++                    a.shell_integration_enabled = false;
++                } else {
++                    a.shell_integration_enabled = true;
++                }
 +                uint32_t preserve_bits = 0;
 +                if (ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
 +                    a.preserve_zoom = (preserve_bits & 1u) != 0;
@@ -2706,6 +2772,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            }
 +            unfocused_split_opacity = a->unfocused_opacity > 0.0f ? (double)a->unfocused_opacity : 0.7;
 +            theme_unfocused_fill_set = a->has_unfocused_fill;
++            apply_shell_feature_bits(a->shell_features ? a->shell_features : 5u);
++            shell_integration_enabled = a->shell_integration_enabled;
 +            if (a->has_unfocused_fill) {
 +                theme_unfocused_fill[0] = a->unfocused_fill[0];
 +                theme_unfocused_fill[1] = a->unfocused_fill[1];
