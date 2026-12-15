@@ -1,0 +1,13 @@
+OHOS: adapt snow-crates/crates/snow-capture-c/src/frame_geometry.rs for OHOS display IDs.
+
+--- a/snow-crates/crates/snow-capture-c/src/frame_geometry.rs
++++ b/snow-crates/crates/snow-capture-c/src/frame_geometry.rs
+@@ -66,7 +66,7 @@
+         set_last_error("screenshot display is unavailable");
+         return 0;
+     };
+-    let id = frame.entry.id.macos_display_id().unwrap_or(0);
++    let id = frame.entry.id.native_display_id().unwrap_or(0);
+     unsafe {
+         write(
+             out,

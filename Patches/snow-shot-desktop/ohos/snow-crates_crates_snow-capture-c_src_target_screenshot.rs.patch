@@ -1,0 +1,13 @@
+OHOS: adapt snow-crates/crates/snow-capture-c/src/target_screenshot.rs for OHOS display IDs.
+
+--- a/snow-crates/crates/snow-capture-c/src/target_screenshot.rs
++++ b/snow-crates/crates/snow-capture-c/src/target_screenshot.rs
+@@ -85,7 +85,7 @@
+         || entry.stable_id.to_bytes() == identity.as_bytes()
+         || entry
+             .id
+-            .macos_display_id()
++            .native_display_id()
+             .is_some_and(|id| identity == format!("display:{id}"))
+ }
+ 

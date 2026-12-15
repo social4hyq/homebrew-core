@@ -2,7 +2,38 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotcaptureworker.cpp to su
 
 --- a/snow_shot/src/presentation/capture/screenshotcaptureworker.cpp
 +++ b/snow_shot/src/presentation/capture/screenshotcaptureworker.cpp
-@@ -387,7 +387,8 @@
+@@ -239,7 +239,7 @@
+         display.name = QString::fromUtf8(info.name != nullptr ? info.name : "");
+         display.physicalRect =
+             QRect(info.x, info.y, static_cast<int>(info.width), static_cast<int>(info.height));
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_MACOS) || defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
+         SnowCaptureFrameGeometry geometry{};
+         geometry.version = SNOW_CAPTURE_FRAME_GEOMETRY_VERSION;
+         geometry.struct_size = sizeof(geometry);
+@@ -247,6 +247,7 @@
+             valid = false;
+             break;
+         }
++#ifdef Q_OS_MACOS
+         const auto logicalRect = snow_shot::presentation::capture::logicalFrameRect(geometry);
+         if (!logicalRect || geometry.display_id == 0) {
+             valid = false;
+@@ -254,7 +255,6 @@
+         }
+         display.capturedLogicalRect = *logicalRect;
+         display.physicalRect.moveTopLeft(display.capturedLogicalRect.topLeft());
+-        display.nativeDisplayId = geometry.display_id;
+         display.backingScale = geometry.backing_scale;
+         display.canvasUsesPoints = true;
+ #endif
+@@ -261,3 +261,5 @@
++        display.nativeDisplayId = geometry.display_id;
++#endif
+         display.canvasRect = display.physicalRect;
+         display.image = std::move(image);
+         if (request.captureCursor && request.cursorSnapshot) {
+@@ -387,7 +389,8 @@
                         {QStringLiteral("outcome"), result.succeeded ? QStringLiteral("succeeded")
                                                     : coordinator.isNull()
                                                         ? QStringLiteral("cancelled")

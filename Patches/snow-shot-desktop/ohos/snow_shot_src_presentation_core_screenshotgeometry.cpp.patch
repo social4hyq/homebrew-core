@@ -12,7 +12,17 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
  
  #include <QGuiApplication>
  #include <QScreen>
-@@ -574,7 +577,12 @@
+@@ -8,6 +11,9 @@
+ #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+ #include <QtGui/qscreen_platform.h>
+ #endif
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++#include <QtGui/qpa/qplatformscreen_p.h>
++#endif
+ #ifdef Q_OS_MACOS
+ #import <AppKit/AppKit.h>
+ #endif
+@@ -574,7 +580,12 @@
      if (display == nullptr) {
          return localPosition;
      }
@@ -24,3 +34,29 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
 +#endif
  }
  } // namespace
+ 
+@@ -883,6 +894,10 @@
+         display.canvasUsesPoints = true;
+         display.canvasRect = display.logicalRect;
+     }
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // OHOS display IDs are zero-based and remain physical-pixel canvases.
++    display.nativeDisplayId = static_cast<quint32>(nativeDisplayIdForScreen(screen));
++    display.stableId = QStringLiteral("display:%1").arg(display.nativeDisplayId);
+ #endif
+     return display;
+ }
+@@ -895,6 +910,13 @@
+ #elif defined(Q_OS_WIN)
+     if (auto* native = screen.nativeInterface<QNativeInterface::QWindowsScreen>())
+         return reinterpret_cast<quintptr>(native->handle());
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (auto* native = screen.nativeInterface<QNativeInterface::Private::QOhosScreen>()) {
++        const double id = native->displayId();
++        if (std::isfinite(id) && id >= 0.0 &&
++            id <= static_cast<double>(std::numeric_limits<quint32>::max()))
++            return static_cast<quint32>(id);
++    }
+ #else
+     Q_UNUSED(screen);
+ #endif

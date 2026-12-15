@@ -1,0 +1,13 @@
+OHOS: adapt snow-crates/crates/snow-capture-c/src/desktop_layout.rs for OHOS display IDs.
+
+--- a/snow-crates/crates/snow-capture-c/src/desktop_layout.rs
++++ b/snow-crates/crates/snow-capture-c/src/desktop_layout.rs
+@@ -41,7 +41,7 @@
+         struct_size: std::mem::size_of::<SnowCaptureDisplayDescriptor>() as u32,
+         stable_id: entry.stable_id.as_ptr(),
+         name: entry.name.as_ptr(),
+-        display_id: entry.id.macos_display_id().unwrap_or(0),
++        display_id: entry.id.native_display_id().unwrap_or(0),
+         coordinate_space: u32::from(native.is_some()),
+         x,
+         y,

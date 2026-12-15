@@ -40,6 +40,8 @@ interface NativeTrayNotification {
 
 declare const snowShotNative: {
   registerNativeWindow(id: number, present: boolean): void;
+  setFocusedWindowForCapture(id: number, x: number, y: number, width: number, height: number,
+    displayId: number): void;
   getTrayEnabled(): boolean;
   setTrayAvailable(available: boolean): void;
   getTrayState(): NativeTrayState;
