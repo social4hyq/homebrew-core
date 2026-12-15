@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3313 @@
+@@ -0,0 +1,3361 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -2946,6 +2946,125 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static void pointer_move_px(double x_px, double y_px, uint32_t mods) {
++    if (x_px < 0.0) x_px = 0.0;
++    if (y_px < 0.0) y_px = 0.0;
++    uint64_t px = (uint64_t)x_px;
++    uint64_t py = (uint64_t)y_px;
++    if (drag_split) {
++        double ratio;
++        if (drag_split->horizontal) {
++            uint64_t rx = px > drag_split->rx ? px - drag_split->rx : 0;
++            ratio = drag_split->rw ? (double)rx / (double)drag_split->rw : 0.5;
++        } else {
++            uint64_t ry = py > drag_split->ry ? py - drag_split->ry : 0;
++            ratio = drag_split->rh ? (double)ry / (double)drag_split->rh : 0.5;
++        }
++        if (ratio < 0.05) ratio = 0.05;
++        if (ratio > 0.95) ratio = 0.95;
++        drag_split->ratio = ratio;
++        return;
++    }
++    Tab *tab = active_tab_ptr();
++    if (!tab || !tab->root) return;
++    if (last_surface_width == 0 || last_surface_height == 0) return;
++    layout_tab(tab, last_surface_width, last_surface_height, true);
++    Pane *pane = pane_at_pixel(px, py);
++    if (!pane && tab->active) pane = tab->active;
++    if (pane && pane->surface && pane->node) {
++        double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
++        double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
++        ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
++    }
++}
++
++static void pointer_button_px(double x_px, double y_px, int button, int action, uint32_t mods) {
++    if (!running || !app) return;
++    if (x_px < 0.0) x_px = 0.0;
++    if (y_px < 0.0) y_px = 0.0;
++    uint64_t px = (uint64_t)x_px;
++    uint64_t py = (uint64_t)y_px;
++    Tab *tab = active_tab_ptr();
++    if (!tab || !tab->root) return;
++    if (last_surface_width == 0 || last_surface_height == 0) return;
++    layout_tab(tab, last_surface_width, last_surface_height, true);
++    bool press = action != 0;
++    ghostty_input_mouse_state_e state = press ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE;
++    ghostty_input_mouse_button_e gbutton = GHOSTTY_MOUSE_LEFT;
++    if (button == 2) gbutton = GHOSTTY_MOUSE_RIGHT;
++    else if (button == 3) gbutton = GHOSTTY_MOUSE_MIDDLE;
++    else if (button == 4) gbutton = GHOSTTY_MOUSE_FOUR;
++    else if (button == 5) gbutton = GHOSTTY_MOUSE_FIVE;
++
++    if (button == 1 && press && !tab->zoomed) {
++        bool horizontal = true;
++        Node *split = find_divider_at(tab->root, px, py, &horizontal);
++        if (split) {
++            drag_split = split;
++            return;
++        }
++    }
++    if (drag_split) {
++        if (!press) drag_split = NULL;
++        return;
++    }
++
++    Pane *pane = pane_at_pixel(px, py);
++    if (!pane && tab->active) pane = tab->active;
++    if (!pane || !pane->surface || !pane->node) return;
++    if (press && pane != tab->active) {
++        tab->active = pane;
++        tab->bell = false;
++        apply_focus_states();
++    }
++    double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
++    double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
++    ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
++    bool handled = ghostty_surface_mouse_button(pane->surface, state, gbutton, (int)mods);
++    if (button == 2 && press && !handled) {
++        double vx = display_density > 0.0f ? x_px / display_density : x_px;
++        double vy = display_density > 0.0f ? y_px / display_density : y_px;
++        event_start("context-menu");
++        event_int("x", (long long)vx);
++        event_int("y", (long long)vy);
++        event_end();
++    }
++}
++
++static void pointer_scroll_px(double x_px, double y_px, double dx, double dy, uint32_t mods) {
++    if (x_px < 0.0) x_px = 0.0;
++    if (y_px < 0.0) y_px = 0.0;
++    uint64_t px = (uint64_t)x_px;
++    uint64_t py = (uint64_t)y_px;
++    Tab *tab = active_tab_ptr();
++    if (!tab || !tab->root || last_surface_width == 0 || last_surface_height == 0) return;
++    layout_tab(tab, last_surface_width, last_surface_height, true);
++    Pane *pane = pane_at_pixel(px, py);
++    if (!pane) pane = tab->active;
++    if (pane && pane->surface && pane->node) {
++        double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
++        double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
++        ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
++        ghostty_surface_mouse_scroll(pane->surface, dx, dy, 0);
++    }
++}
++
++/* Native XComponent pointer callbacks from renderer.cpp. Coordinates are pixels. */
++void terminal_platform_pointer_move(double x_px, double y_px, int mods) {
++    uint32_t m = mods < 0 ? current_mods : (uint32_t)mods;
++    pointer_move_px(x_px, y_px, m);
++}
++
++void terminal_platform_pointer_button(double x_px, double y_px, int button, int action, int mods) {
++    uint32_t m = mods < 0 ? current_mods : (uint32_t)mods;
++    pointer_button_px(x_px, y_px, button, action, m);
++}
++
++void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods) {
++    uint32_t m = mods < 0 ? current_mods : (uint32_t)mods;
++    pointer_scroll_px(x_px, y_px, dx, dy, m);
++}
++
 +static napi_value pointer_move(napi_env env, napi_callback_info info) {
 +    napi_value args[3];
 +    size_t argc = 3;
@@ -2957,34 +3076,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        napi_get_value_uint32(env, args[2], &mods) != napi_ok) {
 +        return text(env, "Expected pointer coordinates and modifiers");
 +    }
-+    uint64_t px = (uint64_t)(x * display_density);
-+    uint64_t py = (uint64_t)(y * display_density);
-+    if (drag_split) {
-+        double ratio;
-+        if (drag_split->horizontal) {
-+            uint64_t rx = px > (uint64_t)((double)drag_split->rx) ? px - drag_split->rx : 0;
-+            ratio = drag_split->rw ? (double)rx / (double)drag_split->rw : 0.5;
-+        } else {
-+            uint64_t ry = py > (uint64_t)((double)drag_split->ry) ? py - drag_split->ry : 0;
-+            ratio = drag_split->rh ? (double)ry / (double)drag_split->rh : 0.5;
-+        }
-+        if (ratio < 0.05) ratio = 0.05;
-+        if (ratio > 0.95) ratio = 0.95;
-+        drag_split->ratio = ratio;
-+        return text(env, "");
-+    }
-+    Tab *tab = active_tab_ptr();
-+    if (!tab) return text(env, "");
-+    if (!tab->root) return text(env, "");
-+    if (last_surface_width == 0 || last_surface_height == 0) return text(env, "");
-+    layout_tab(tab, last_surface_width, last_surface_height, true);
-+    Pane *pane = pane_at_pixel(px, py);
-+    if (!pane && tab->active) pane = tab->active;
-+    if (pane && pane->surface && pane->node) {
-+        double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
-+        double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
-+        ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
-+    }
++    pointer_move_px(x * display_density, y * display_density, mods);
 +    return text(env, "");
 +}
 +
@@ -3003,51 +3095,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        napi_get_value_uint32(env, args[4], &mods) != napi_ok) {
 +        return text(env, "Expected pointer button event");
 +    }
-+    uint64_t px = (uint64_t)(x * display_density);
-+    uint64_t py = (uint64_t)(y * display_density);
-+    Tab *tab = active_tab_ptr();
-+    if (!tab || !tab->root) return text(env, "");
-+    if (last_surface_width == 0 || last_surface_height == 0) return text(env, "");
-+    layout_tab(tab, last_surface_width, last_surface_height, true);
-+    bool press = action != 0;
-+    ghostty_input_mouse_state_e state = press ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE;
-+    ghostty_input_mouse_button_e gbutton = GHOSTTY_MOUSE_LEFT;
-+    if (button == 2) gbutton = GHOSTTY_MOUSE_RIGHT;
-+    else if (button == 3) gbutton = GHOSTTY_MOUSE_MIDDLE;
-+    else if (button == 4) gbutton = GHOSTTY_MOUSE_FOUR;
-+    else if (button == 5) gbutton = GHOSTTY_MOUSE_FIVE;
-+
-+    if (button == 1 && press && !tab->zoomed) {
-+        bool horizontal = true;
-+        Node *split = find_divider_at(tab->root, px, py, &horizontal);
-+        if (split) {
-+            drag_split = split;
-+            return text(env, "");
-+        }
-+    }
-+    if (drag_split) {
-+        if (!press) drag_split = NULL;
-+        return text(env, "");
-+    }
-+
-+    Pane *pane = pane_at_pixel(px, py);
-+    if (!pane && tab->active) pane = tab->active;
-+    if (!pane || !pane->surface || !pane->node) return text(env, "");
-+    if (press && pane != tab->active) {
-+        tab->active = pane;
-+        tab->bell = false;
-+        apply_focus_states();
-+    }
-+    double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
-+    double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
-+    ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
-+    bool handled = ghostty_surface_mouse_button(pane->surface, state, gbutton, (int)mods);
-+    if (button == 2 && press && !handled) {
-+        event_start("context-menu");
-+        event_int("x", (long long)x);
-+        event_int("y", (long long)y);
-+        event_end();
-+    }
++    pointer_button_px(x * display_density, y * display_density, button, action, mods);
 +    return text(env, "");
 +}
 +
@@ -3064,18 +3112,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        napi_get_value_uint32(env, args[4], &mods) != napi_ok) {
 +        return text(env, "Expected pointer scroll event");
 +    }
-+    uint64_t px = (uint64_t)(x * display_density);
-+    uint64_t py = (uint64_t)(y * display_density);
-+    Tab *tab = active_tab_ptr();
-+    if (!tab || !tab->root || last_surface_width == 0 || last_surface_height == 0) return text(env, "");
-+    layout_tab(tab, last_surface_width, last_surface_height, true);
-+    Pane *pane = pane_at_pixel(px, py);
-+    if (!pane) pane = tab->active;
-+    if (pane && pane->surface && pane->node) {
-+        double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
-+        double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
-+        ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
-+        ghostty_surface_mouse_scroll(pane->surface, dx, dy, 0);
++    pointer_scroll_px(x * display_density, y * display_density, dx, dy, mods);
++    return text(env, "");
++}
++
++static napi_value set_modifiers(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    uint32_t mods = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) == napi_ok && argc == 1 &&
++        napi_get_value_uint32(env, arg, &mods) == napi_ok) {
++        current_mods = mods;
 +    }
 +    return text(env, "");
 +}
@@ -3272,6 +3319,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "density", .method = density },
 +        { .utf8name = "setWorkingDirectory", .method = set_working_directory },
 +        { .utf8name = "setShell", .method = set_shell },
++        { .utf8name = "setModifiers", .method = set_modifiers },
 +        { .utf8name = "bindingAction", .method = binding_action },
 +        { .utf8name = "newTab", .method = new_tab },
 +        { .utf8name = "closeTab", .method = close_tab },

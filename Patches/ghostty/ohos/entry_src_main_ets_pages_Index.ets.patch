@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,1899 @@
+@@ -0,0 +1,1847 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -986,6 +986,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private handleKey(event: KeyEvent): boolean {
 +    const mods = this.modsFromEvent(event);
 +    this.currentMods = mods;
++    terminal.setModifiers(mods);
 +    if (event.type !== KeyType.Down) {
 +      if (event.keyCode === KeyCode.KEYCODE_DEL || event.keyCode === KeyCode.KEYCODE_FORWARD_DEL) {
 +        return false;
@@ -1032,56 +1033,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.showToast(err);
 +    }
 +    return true;
-+  }
-+
-+  private handleMouse(event: MouseEvent): void {
-+    if (this.menuVisible || this.paletteVisible || this.configEditorVisible ||
-+      this.clipboardConfirmVisible || this.renameVisible) {
-+      return;
-+    }
-+    if (this.contextMenuVisible) {
-+      this.closeContextMenu();
-+      this.focusTerminal();
-+    }
-+    if (event.action === MouseAction.Press || event.action === MouseAction.Release) {
-+      this.focusTerminal();
-+      let button = 1;
-+      if (event.button === MouseButton.Right) {
-+        button = 2;
-+      } else if (event.button === MouseButton.Middle) {
-+        button = 3;
-+      }
-+      const action = event.action === MouseAction.Press ? 1 : 0;
-+      terminal.pointerButton(event.x, event.y, button, action, this.currentMods);
-+    } else if (event.action === MouseAction.Move) {
-+      terminal.pointerMove(event.x, event.y, this.currentMods);
-+    }
-+  }
-+
-+  private handleTouch(event: TouchEvent): void {
-+    if (event.source !== SourceType.TouchScreen) {
-+      return;
-+    }
-+    if (!event.changedTouches || event.changedTouches.length === 0) {
-+      return;
-+    }
-+    const touch = event.changedTouches[0];
-+    if (event.type === TouchType.Down) {
-+      this.focusTerminal();
-+      terminal.pointerButton(touch.x, touch.y, 1, 1, this.currentMods);
-+    } else if (event.type === TouchType.Move) {
-+      terminal.pointerMove(touch.x, touch.y, this.currentMods);
-+    } else if (event.type === TouchType.Up) {
-+      terminal.pointerButton(touch.x, touch.y, 1, 0, this.currentMods);
-+    }
-+  }
-+
-+  private handleAxis(event: AxisEvent): void {
-+    const dx = Math.round((event.axisHorizontal ?? 0) * 3);
-+    const dy = Math.round((event.axisVertical ?? 0) * 3);
-+    if (dx !== 0 || dy !== 0) {
-+      terminal.pointerScroll(event.x, event.y, -dx, dy, this.currentMods);
-+    }
 +  }
 +
 +  private selectTab(index: number): void {
@@ -1255,9 +1206,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .height('100%')
 +            .focusable(false)
 +            .accessibilityText(this.outputText)
-+            .onMouse((event: MouseEvent) => this.handleMouse(event))
-+            .onTouch((event: TouchEvent) => this.handleTouch(event))
-+            .onAxisEvent((event: AxisEvent) => this.handleAxis(event))
 +
 +          if (this.tabCount === 0) {
 +            Column() {
