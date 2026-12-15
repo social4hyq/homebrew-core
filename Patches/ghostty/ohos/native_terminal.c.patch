@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3625 @@
+@@ -0,0 +1,3676 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -126,8 +126,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    ghostty_surface_message_childexited_s child_exited;
 +    uint8_t bg[3];
 +    uint8_t fg[3];
++    uint8_t divider[3];
 +    float config_font_points;
 +    bool has_theme;
++    bool has_divider;
++    bool preserve_zoom;
 +} PendingAction;
 +
 +typedef struct {
@@ -174,6 +177,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static float config_font_points = 12.0f;
 +static uint8_t theme_bg[3] = { 0x28, 0x2c, 0x34 };
 +static uint8_t theme_fg[3] = { 0xee, 0xee, 0xee };
++static uint8_t theme_divider[3] = { 0, 0, 0 };
++static bool theme_divider_set = false;
++static bool preserve_zoom_navigation = false;
 +static char theme_bg_hex[8] = "#282c34";
 +static char theme_fg_hex[8] = "#eeeeee";
 +static uint64_t last_surface_width = 800;
@@ -780,6 +786,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        theme_fg[0] = fg.r;
 +        theme_fg[1] = fg.g;
 +        theme_fg[2] = fg.b;
++    }
++    ghostty_config_color_s divider;
++    if (cfg && ghostty_config_get(cfg, &divider, "split-divider-color", strlen("split-divider-color"))) {
++        theme_divider[0] = divider.r;
++        theme_divider[1] = divider.g;
++        theme_divider[2] = divider.b;
++        theme_divider_set = true;
++    } else {
++        theme_divider_set = false;
++    }
++    uint32_t preserve_bits = 0;
++    if (cfg && ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
++        preserve_zoom_navigation = (preserve_bits & 1u) != 0;
++    } else {
++        preserve_zoom_navigation = false;
 +    }
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
@@ -1533,6 +1554,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        uint8_t dr = (uint8_t)((theme_bg[0] * 2 + theme_fg[0]) / 3);
 +        uint8_t dg = (uint8_t)((theme_bg[1] * 2 + theme_fg[1]) / 3);
 +        uint8_t db = (uint8_t)((theme_bg[2] * 2 + theme_fg[2]) / 3);
++        if (theme_divider_set) {
++            dr = theme_divider[0];
++            dg = theme_divider[1];
++            db = theme_divider[2];
++        }
 +        draw_divider(canvas_pixels, (uint32_t)w, (uint32_t)h, tab->root, dr, dg, db);
 +    }
 +    renderer_present_frame(canvas_pixels, (uint32_t)w, (uint32_t)h);
@@ -1961,6 +1987,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                if (ghostty_config_get(cfg, &font, "font-size", strlen("font-size"))) {
 +                    a.config_font_points = font;
 +                }
++                ghostty_config_color_s divider;
++                if (ghostty_config_get(cfg, &divider, "split-divider-color", strlen("split-divider-color"))) {
++                    a.has_divider = true;
++                    a.divider[0] = divider.r;
++                    a.divider[1] = divider.g;
++                    a.divider[2] = divider.b;
++                } else {
++                    a.has_divider = false;
++                }
++                uint32_t preserve_bits = 0;
++                if (ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
++                    a.preserve_zoom = (preserve_bits & 1u) != 0;
++                } else {
++                    a.preserve_zoom = false;
++                }
 +            }
 +            break;
 +        default:
@@ -2095,6 +2136,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +    }
 +    if (target) {
++        if (tab->zoomed && !preserve_zoom_navigation) {
++            tab->zoomed = false;
++        }
 +        tab->active = target;
 +        tab->bell = false;
 +        if (tab_idx == active_tab) apply_focus_states();
@@ -2311,6 +2355,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            if (a->has_theme) {
 +                theme_bg[0] = a->bg[0]; theme_bg[1] = a->bg[1]; theme_bg[2] = a->bg[2];
 +                theme_fg[0] = a->fg[0]; theme_fg[1] = a->fg[1]; theme_fg[2] = a->fg[2];
++                theme_divider_set = a->has_divider;
++                if (a->has_divider) {
++                    theme_divider[0] = a->divider[0];
++                    theme_divider[1] = a->divider[1];
++                    theme_divider[2] = a->divider[2];
++                }
++                preserve_zoom_navigation = a->preserve_zoom;
 +                if (a->config_font_points > 0.0f) {
 +                    config_font_points = a->config_font_points;
 +                    base_font_px = config_font_points * 1.625f;
