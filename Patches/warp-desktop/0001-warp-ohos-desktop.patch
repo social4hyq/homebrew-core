@@ -1462,7 +1462,7 @@
  ]
  
  [[package]]
-@@ -9711,6 +10086,113 @@
+@@ -9711,6 +10086,124 @@
  ]
  
  [[package]]
@@ -1540,6 +1540,17 @@
 +]
 +
 +[[package]]
++name = "openharmony-ability-plugin-notification"
++version = "1.0.0-beta.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6bd6245be3cb64e024a345051ef01b5595f032b21f93e33a2dc43affc37a93b1"
++dependencies = [
++ "napi-derive-ohos",
++ "napi-ohos",
++ "openharmony-ability",
++]
++
++[[package]]
 +name = "openharmony-ability-plugin-permission"
 +version = "1.0.0-beta.6"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1576,7 +1587,7 @@
  name = "openssl"
  version = "0.10.80"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -9831,11 +10313,11 @@
+@@ -9831,11 +10324,11 @@
  
  [[package]]
  name = "orbclient"
@@ -1593,7 +1604,7 @@
  ]
  
  [[package]]
-@@ -10402,6 +10884,19 @@
+@@ -10402,6 +10895,19 @@
  checksum = "38f6d39893cca0701371e3c27294f09797214b86f1fb951b89ade8ec04e2abab"
  dependencies = [
   "plotters-backend",
@@ -1613,7 +1624,7 @@
  ]
  
  [[package]]
-@@ -10579,8 +11074,8 @@
+@@ -10579,8 +11085,8 @@
   "futures",
   "itertools 0.14.0",
   "log",
@@ -1624,7 +1635,7 @@
   "parking_lot",
   "pin-project",
   "windows 0.62.2",
-@@ -10640,15 +11135,6 @@
+@@ -10640,15 +11146,6 @@
  dependencies = [
   "once_cell",
   "toml_edit 0.19.15",
@@ -1640,7 +1651,7 @@
  ]
  
  [[package]]
-@@ -11370,10 +11856,10 @@
+@@ -11370,10 +11867,10 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "40d213455a5f1dc59214213c7330e074ddf8114c9a42411eb890c767357ce135"
  dependencies = [
@@ -1654,7 +1665,7 @@
  ]
  
  [[package]]
-@@ -11439,6 +11925,16 @@
+@@ -11439,6 +11936,16 @@
  checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
  
  [[package]]
@@ -1671,7 +1682,7 @@
  name = "redox_syscall"
  version = "0.2.16"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -11449,18 +11945,18 @@
+@@ -11449,18 +11956,18 @@
  
  [[package]]
  name = "redox_syscall"
@@ -1698,7 +1709,7 @@
  dependencies = [
   "bitflags 2.13.0",
  ]
-@@ -11483,7 +11979,7 @@
+@@ -11483,7 +11990,7 @@
  checksum = "a4e608c6638b9c18977b00b475ac1f28d14e84b27d8d42f70e0bf1e3dec127ac"
  dependencies = [
   "getrandom 0.2.16",
@@ -1707,7 +1718,7 @@
   "thiserror 2.0.17",
  ]
  
-@@ -11707,7 +12203,7 @@
+@@ -11707,7 +12214,7 @@
   "pico-args",
   "rgb",
   "svgtypes",
@@ -1716,7 +1727,7 @@
   "usvg",
   "zune-jpeg 0.5.12",
  ]
-@@ -12279,15 +12775,15 @@
+@@ -12279,15 +12786,15 @@
  
  [[package]]
  name = "sctk-adwaita"
@@ -1736,7 +1747,7 @@
  ]
  
  [[package]]
-@@ -13151,24 +13647,24 @@
+@@ -13151,24 +13658,24 @@
  
  [[package]]
  name = "smithay-client-toolkit"
@@ -1768,7 +1779,7 @@
   "wayland-protocols-wlr",
   "wayland-scanner",
   "xkeysym",
-@@ -13181,6 +13677,16 @@
+@@ -13181,6 +13688,16 @@
  checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
  dependencies = [
   "serde",
@@ -1785,7 +1796,7 @@
  ]
  
  [[package]]
-@@ -13502,18 +14008,6 @@
+@@ -13502,18 +14019,6 @@
   "proc-macro2",
   "quote",
   "unicode-ident",
@@ -1804,7 +1815,7 @@
  ]
  
  [[package]]
-@@ -14186,42 +14680,17 @@
+@@ -14186,42 +14691,17 @@
  
  [[package]]
  name = "tiny-skia"
@@ -1852,7 +1863,7 @@
  ]
  
  [[package]]
-@@ -14501,17 +14970,6 @@
+@@ -14501,17 +14981,6 @@
  
  [[package]]
  name = "toml_edit"
@@ -1870,7 +1881,7 @@
  version = "0.22.27"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
-@@ -14867,7 +15325,7 @@
+@@ -14867,7 +15336,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "89daebc3e6fd160ac4aa9fc8b3bf71e1f74fbf92367ae71fb83a037e8bf164b9"
  dependencies = [
@@ -1879,7 +1890,7 @@
   "tempfile",
   "winapi",
  ]
-@@ -15131,7 +15589,7 @@
+@@ -15131,7 +15600,7 @@
   "siphasher 1.0.1",
   "strict-num",
   "svgtypes",
@@ -1888,7 +1899,7 @@
   "ttf-parser",
   "unicode-bidi",
   "unicode-script",
-@@ -15469,7 +15927,7 @@
+@@ -15469,7 +15938,7 @@
   "crash-handler",
   "crc",
   "csv",
@@ -1897,7 +1908,7 @@
   "cynic",
   "dashmap",
   "deltae",
-@@ -15550,17 +16008,17 @@
+@@ -15550,17 +16019,17 @@
   "mockall",
   "mockito",
   "natural_language_detection",
@@ -1919,7 +1930,7 @@
   "onboarding",
   "once_cell",
   "opentelemetry",
-@@ -15623,7 +16081,7 @@
+@@ -15623,7 +16092,7 @@
   "simple_logger",
   "siphasher 0.3.11",
   "smallvec 1.15.1",
@@ -1928,7 +1939,7 @@
   "static_assertions",
   "string-offset",
   "strum 0.27.1",
-@@ -15702,7 +16160,7 @@
+@@ -15702,7 +16171,7 @@
   "windows-result 0.2.0",
   "winit",
   "winreg",
@@ -1937,7 +1948,7 @@
   "zbus",
  ]
  
-@@ -15822,7 +16280,7 @@
+@@ -15822,7 +16291,7 @@
   "memo-map",
   "regex",
   "serde",
@@ -1946,7 +1957,7 @@
   "string-offset",
   "thiserror 2.0.17",
   "typed-path 0.10.0",
-@@ -15860,7 +16318,7 @@
+@@ -15860,7 +16329,7 @@
   "line-ending",
   "log",
   "mockito",
@@ -1955,7 +1966,7 @@
   "parking_lot",
   "pin-project",
   "rand 0.8.6",
-@@ -16136,6 +16594,23 @@
+@@ -16136,6 +16605,24 @@
  ]
  
  [[package]]
@@ -1968,6 +1979,7 @@
 + "napi-ohos",
 + "ohos-hilog-binding",
 + "openharmony-ability",
++ "openharmony-ability-plugin-notification",
 + "warp",
 + "warp_core",
 + "warp_features",
@@ -1979,7 +1991,7 @@
  name = "warp_ripgrep"
  version = "0.1.0"
  dependencies = [
-@@ -16148,7 +16623,7 @@
+@@ -16148,7 +16635,7 @@
   "ignore",
   "instant",
   "log",
@@ -1988,7 +2000,7 @@
   "serde",
   "serde_json",
   "string-offset",
-@@ -16296,7 +16771,7 @@
+@@ -16296,7 +16783,7 @@
   "log",
   "memo-map",
   "mio",
@@ -1997,7 +2009,7 @@
   "ordered-float 3.9.2",
   "parking_lot",
   "pathfinder_color",
-@@ -16316,7 +16791,7 @@
+@@ -16316,7 +16803,7 @@
   "signal-hook",
   "signal-hook-mio",
   "smallvec 1.15.1",
@@ -2006,7 +2018,7 @@
   "static_assertions",
   "string-offset",
   "tempfile",
-@@ -16513,18 +16988,20 @@
+@@ -16513,18 +17000,21 @@
   "markdown_parser",
   "memmap2",
   "native-dialog",
@@ -2030,10 +2042,11 @@
   "open",
 + "openharmony-ability",
 + "openharmony-ability-derive",
++ "openharmony-ability-plugin-notification",
   "ordered-float 3.9.2",
   "owned_ttf_parser",
   "parking_lot",
-@@ -16555,9 +17032,10 @@
+@@ -16555,9 +17045,10 @@
   "windows-core 0.62.2",
   "windows-version",
   "winit",
@@ -2045,7 +2058,7 @@
   "zbus",
  ]
  
-@@ -16579,7 +17057,7 @@
+@@ -16579,7 +17070,7 @@
   "chrono",
   "command",
   "concat-idents",
@@ -2054,7 +2067,7 @@
   "ctrlc",
   "dashmap",
   "derivative",
-@@ -16650,8 +17128,8 @@
+@@ -16650,8 +17141,8 @@
   "async-channel",
   "gloo-storage",
   "log",
@@ -2065,7 +2078,7 @@
   "ouroboros",
   "rand 0.8.6",
   "ring",
-@@ -16818,9 +17296,9 @@
+@@ -16818,9 +17309,9 @@
  
  [[package]]
  name = "wayland-backend"
@@ -2078,7 +2091,7 @@
  dependencies = [
   "cc",
   "downcast-rs 1.2.0",
-@@ -16832,9 +17310,9 @@
+@@ -16832,9 +17323,9 @@
  
  [[package]]
  name = "wayland-client"
@@ -2091,7 +2104,7 @@
  dependencies = [
   "bitflags 2.13.0",
   "rustix 1.1.6",
-@@ -16866,9 +17344,9 @@
+@@ -16866,9 +17357,9 @@
  
  [[package]]
  name = "wayland-protocols"
@@ -2104,7 +2117,7 @@
  dependencies = [
   "bitflags 2.13.0",
   "wayland-backend",
-@@ -16877,10 +17355,10 @@
+@@ -16877,10 +17368,10 @@
  ]
  
  [[package]]
@@ -2119,7 +2132,7 @@
  dependencies = [
   "bitflags 2.13.0",
   "wayland-backend",
-@@ -16890,10 +17368,10 @@
+@@ -16890,10 +17381,10 @@
  ]
  
  [[package]]
@@ -2134,7 +2147,7 @@
  dependencies = [
   "bitflags 2.13.0",
   "wayland-backend",
-@@ -16903,6 +17381,32 @@
+@@ -16903,6 +17394,32 @@
  ]
  
  [[package]]
@@ -2167,7 +2180,7 @@
  name = "wayland-scanner"
  version = "0.31.11"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -16915,9 +17419,9 @@
+@@ -16915,9 +17432,9 @@
  
  [[package]]
  name = "wayland-sys"
@@ -2180,7 +2193,7 @@
  dependencies = [
   "dlib",
   "log",
-@@ -17220,7 +17724,7 @@
+@@ -17220,7 +17737,7 @@
   "ash",
   "bit-set 0.10.0",
   "bitflags 2.13.0",
@@ -2189,7 +2202,7 @@
   "bytemuck",
   "cfg-if",
   "cfg_aliases 0.2.2",
-@@ -17231,17 +17735,17 @@
+@@ -17231,17 +17748,17 @@
   "js-sys",
   "khronos-egl",
   "libc",
@@ -2212,7 +2225,7 @@
   "once_cell",
   "ordered-float 5.3.0",
   "parking_lot",
-@@ -17773,53 +18277,262 @@
+@@ -17773,53 +18290,262 @@
  
  [[package]]
  name = "winit"
@@ -2504,7 +2517,7 @@
   "xkbcommon-dl",
  ]
  
-@@ -18033,13 +18746,25 @@
+@@ -18033,13 +18759,25 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
  dependencies = [
@@ -2532,7 +2545,7 @@
  ]
  
  [[package]]
-@@ -18049,6 +18774,12 @@
+@@ -18049,6 +18787,12 @@
  checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
  
  [[package]]
@@ -2545,7 +2558,7 @@
  name = "x25519-dalek"
  version = "2.0.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -18070,12 +18801,9 @@
+@@ -18070,12 +18814,9 @@
  
  [[package]]
  name = "xcursor"
@@ -2651,7 +2664,7 @@
              if cfg!(feature = "standalone") {
 --- /dev/null
 +++ b/crates/warp_ohos/Cargo.toml
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +[package]
 +name = "warp_ohos"
 +version = "0.0.0"
@@ -2669,6 +2682,7 @@
 +napi-ohos.workspace = true
 +ohos-hilog-binding.workspace = true
 +openharmony-ability.workspace = true
++openharmony-ability-plugin-notification = "=1.0.0-beta.7"
 +warp.workspace = true
 +warp_core.workspace = true
 +warp_features.workspace = true
@@ -2687,9 +2701,10 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,105 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
++use openharmony_ability_plugin_notification::NotificationBridgePlugin;
 +use warp_core::AppId;
 +use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpServerConfig};
 +use winit_ohos::ability::{OpenHarmonyApp, ability};
@@ -2761,6 +2776,11 @@
 +        ohos_hilog_binding::info(format!("warp-ohos: HOME set to {}", home.display()));
 +    }
 +
++    if let Err(error) = app.register_plugin(NotificationBridgePlugin) {
++        ohos_hilog_binding::error(format!(
++            "warp-ohos: failed to register notification plugin: {error}"
++        ));
++    }
 +    warpui::windowing::winit::set_openharmony_app(app);
 +
 +    let mut state = ChannelState::new(
@@ -2945,7 +2965,7 @@
      // Detect isolation platform outside pre_exec, since detect() is not async-signal-safe.
 --- a/crates/warpui/Cargo.toml
 +++ b/crates/warpui/Cargo.toml
-@@ -164,8 +164,14 @@
+@@ -164,8 +164,15 @@
  winit.workspace = true
  wgpu.workspace = true
  
@@ -2957,6 +2977,7 @@
 +[target.'cfg(target_env = "ohos")'.dependencies]
 +openharmony-ability.workspace = true
 +openharmony-ability-derive.workspace = true
++openharmony-ability-plugin-notification = "=1.0.0-beta.7"
 +winit-ohos.workspace = true
  takecell = "0.1.1"
  
@@ -4271,21 +4292,101 @@
  
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/notifications/ohos.rs
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,95 @@
 +use crate::WindowId;
++use crate::notification::NotificationSendError;
 +use crate::windowing::winit::app::CustomEvent;
 +use crate::windowing::winit::notifications::NotificationInfo;
 +use crate::windowing::winit::proxy::EventLoopProxy;
 +
++fn report_notification_error(
++    proxy: &EventLoopProxy<CustomEvent>,
++    on_error: crate::platform::SendNotificationErrorCallback,
++    message: String,
++) {
++    let error = NotificationSendError::Other {
++        error_message: message,
++    };
++    let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(move |ctx| {
++        on_error(error, ctx);
++    })));
++}
++
 +pub(super) async fn send_notification(
 +    notification_info: NotificationInfo,
 +    _window_id: WindowId,
-+    _proxy: EventLoopProxy<CustomEvent>,
++    proxy: EventLoopProxy<CustomEvent>,
 +) {
-+    log::info!(
-+        "OHOS notification stub: {}",
-+        notification_info.notification_content.title()
-+    );
++    use openharmony_ability_plugin_notification::{NotificationClient, ShowNotificationRequest};
++
++    let NotificationInfo {
++        notification_content,
++        on_error,
++    } = notification_info;
++
++    let Some(app) = super::super::ohos::openharmony_app() else {
++        report_notification_error(
++            &proxy,
++            on_error,
++            "OpenHarmony app handle is unavailable".to_owned(),
++        );
++        return;
++    };
++
++    let mut title = notification_content.title().trim().to_owned();
++    if title.is_empty() {
++        title = "Warp".to_owned();
++    }
++    let mut body = notification_content.body().trim().to_owned();
++    if body.is_empty() {
++        body = "Task finished".to_owned();
++    }
++    let tag = notification_content
++        .data()
++        .filter(|data| !data.trim().is_empty())
++        .unwrap_or("warp-terminal")
++        .to_owned();
++    let silent = !notification_content.play_sound();
++
++    let client = match NotificationClient::new(&app) {
++        Ok(client) => client,
++        Err(error) => {
++            report_notification_error(
++                &proxy,
++                on_error,
++                format!("Unable to create OHOS notification client: {error}"),
++            );
++            return;
++        }
++    };
++
++    // The beta.8 ArkTS plugin forwards `additionalText: undefined` for an omitted
++    // sender name, which OHOS notificationManager rejects with an invalid
++    // parameter error. Supplying the title as sender_name keeps the value a
++    // string (and the plugin avoids duplicating it in the body when it equals
++    // the title).
++    let request = ShowNotificationRequest::new(tag, title.clone(), body)
++        .sender_name(title)
++        .silent(silent);
++    match client.show(request).await {
++        Ok(true) => {
++            log::info!("OHOS notification shown");
++        }
++        Ok(false) => {
++            report_notification_error(
++                &proxy,
++                on_error,
++                "OHOS notification was not accepted".to_owned(),
++            );
++        }
++        Err(error) => {
++            report_notification_error(
++                &proxy,
++                on_error,
++                format!("OHOS notification failed: {error}"),
++            );
++        }
++    }
 +}
 --- a/crates/warpui/src/windowing/winit/notifications/wasm.rs
 +++ b/crates/warpui/src/windowing/winit/notifications/wasm.rs
