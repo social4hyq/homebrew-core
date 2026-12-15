@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,1847 @@
+@@ -0,0 +1,1940 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -79,6 +79,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  active?: boolean;
 +  needle?: string;
 +  current?: string;
++  message?: string;
++  count?: number;
 +}
 +
 +interface PaletteCommand {
@@ -139,6 +141,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State clipboardPreview: string = '';
 +  @State clipboardKind: string = '';
 +  @State clipboardName: string = '';
++  @State closeConfirmVisible: boolean = false;
++  @State closeConfirmKind: string = 'pane';
++  @State closeConfirmTitle: string = '';
 +  @State configEditorVisible: boolean = false;
 +  @State configText: string = '';
 +  @State configPath: string = '';
@@ -411,6 +416,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.openContextMenu(ev.x ?? 120, ev.y ?? 120);
 +    } else if (type === 'clipboard-confirm') {
 +      this.openClipboardConfirm(ev);
++    } else if (type === 'confirm-close') {
++      this.closeConfirmKind = ev.kind ?? 'pane';
++      this.closeConfirmTitle = ev.title ?? '';
++      this.closeConfirmVisible = true;
++    } else if (type === 'config-error') {
++      const msg = ev.message ?? 'Configuration error';
++      const count = ev.count ?? 1;
++      let body = msg;
++      if (count > 1) {
++        body += ` (+${count - 1} more)`;
++      }
++      this.showNotification('Configuration error', body);
 +    } else if (type === 'prompt-title') {
 +      this.openRename(ev.kind ?? 'tab', ev.current ?? '');
 +    } else if (type === 'key-sequence') {
@@ -437,6 +454,29 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.clipboardConfirmVisible = false;
 +    this.clipboardPreview = '';
 +    this.focusTerminal();
++  }
++
++  private finishCloseConfirm(allow: boolean): void {
++    if (!this.closeConfirmVisible) {
++      return;
++    }
++    terminal.confirmClose(allow);
++    this.closeConfirmVisible = false;
++    this.closeConfirmTitle = '';
++    this.refreshState();
++    this.focusTerminal();
++  }
++
++  private closeConfirmHeading(): string {
++    if (this.closeConfirmKind === 'quit') return 'Quit Ghostty?';
++    if (this.closeConfirmKind === 'window') return 'Close Window?';
++    if (this.closeConfirmKind === 'tab') return 'Close Tab?';
++    return 'Close Terminal?';
++  }
++
++  private closeConfirmAction(): string {
++    if (this.closeConfirmKind === 'quit') return 'Quit';
++    return 'Close';
 +  }
 +
 +  private openRename(kind: string, current: string): void {
@@ -997,7 +1037,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return true;
 +    }
 +    if (this.paletteVisible || this.menuVisible || this.contextMenuVisible ||
-+      this.clipboardConfirmVisible || this.renameVisible || this.configEditorVisible) {
++      this.clipboardConfirmVisible || this.closeConfirmVisible ||
++      this.renameVisible || this.configEditorVisible) {
 +      return false;
 +    }
 +    let name = this.keyName(event.keyCode);
@@ -1095,8 +1136,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        .fontColor(this.mutedColor)
 +        .margin({ left: 8 })
 +        .onClick(() => {
-+          terminal.switchTab(index);
-+          terminal.closeTab();
++          this.runNative(terminal.closeTabAt(index));
 +          this.refreshState();
 +        })
 +    }
@@ -1465,7 +1505,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      })
 +      .onClick(() => {
 +        if (!this.menuVisible && !this.paletteVisible && !this.contextMenuVisible &&
-+          !this.configEditorVisible && !this.clipboardConfirmVisible && !this.renameVisible && !this.imeMode) {
++          !this.configEditorVisible && !this.clipboardConfirmVisible && !this.closeConfirmVisible &&
++          !this.renameVisible && !this.imeMode) {
 +          this.focusTerminal();
 +        }
 +      })
@@ -1696,6 +1737,58 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .margin({ top: 16 })
 +          }
 +          .width(460)
++          .padding(18)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(12)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++      }
++
++      if (this.closeConfirmVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++          Column() {
++            Text(this.closeConfirmHeading())
++              .fontSize(16)
++              .fontWeight(FontWeight.Medium)
++              .fontColor(this.foreground)
++            Text(this.closeConfirmTitle.length > 0
++              ? `"${this.closeConfirmTitle}" is still running.`
++              : 'A process is still running.')
++              .fontSize(12)
++              .fontColor(this.mutedColor)
++              .margin({ top: 12 })
++              .maxLines(2)
++              .textOverflow({ overflow: TextOverflow.Ellipsis })
++            Text('Closing will terminate the running process.')
++              .fontSize(12)
++              .fontColor(this.mutedColor)
++              .margin({ top: 6 })
++            Row({ space: 10 }) {
++              Blank()
++              Button('Cancel')
++                .id('closeConfirmDenyButton')
++                .fontSize(13)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .onClick(() => this.finishCloseConfirm(false))
++              Button(this.closeConfirmAction())
++                .id('closeConfirmAllowButton')
++                .fontSize(13)
++                .fontColor('#ffffff')
++                .backgroundColor('#d9534f')
++                .onClick(() => this.finishCloseConfirm(true))
++            }
++            .width('100%')
++            .margin({ top: 18 })
++          }
++          .width(400)
 +          .padding(18)
 +          .backgroundColor(this.overlayBg)
 +          .borderRadius(12)
