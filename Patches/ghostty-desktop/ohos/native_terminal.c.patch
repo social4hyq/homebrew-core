@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4309 @@
+@@ -0,0 +1,4332 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -3298,6 +3298,28 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value ime_point_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    Pane *pane = focused_pane();
++    if (!pane || !pane->surface) return text(env, "{}");
++    Tab *tab = active_tab_ptr();
++    if (tab && tab->root && last_surface_width > 0 && last_surface_height > 0) {
++        layout_tab(tab, last_surface_width, last_surface_height, true);
++    }
++    double x = 0.0, y = 0.0, width = 0.0, height = 0.0;
++    ghostty_surface_ime_point(pane->surface, &x, &y, &width, &height);
++    Node *node = pane->node;
++    double ox = node ? (double)node->rx : 0.0;
++    double oy = node ? (double)node->ry : 0.0;
++    double density = display_density > 0.0f ? (double)display_density : 1.0;
++    char json[256];
++    snprintf(json, sizeof(json),
++             "{\"x\":%.1f,\"y\":%.1f,\"width\":%.1f,\"height\":%.1f}",
++             (ox + x) / density, (oy + y) / density,
++             width / density, height / density);
++    return text(env, json);
++}
++
 +static napi_value session_size(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    char result[64] = "0x0";
@@ -4251,6 +4273,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "key", .method = send_key },
 +        { .utf8name = "keyEvent", .method = send_key },
 +        { .utf8name = "preedit", .method = preedit },
++        { .utf8name = "imePoint", .method = ime_point_napi },
 +        { .utf8name = "resize", .method = resize },
 +        { .utf8name = "size", .method = session_size },
 +        { .utf8name = "metrics", .method = metrics },

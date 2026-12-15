@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,54 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const frame: () => string;
@@ -9,6 +9,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const key: (name: string, utf8: string, mods: number) => string;
 +export const keyEvent: (name: string, utf8: string, mods: number) => string;
 +export const preedit: (value: string) => string;
++export const imePoint: () => string;
 +export const resize: (columns: number, rows: number) => string;
 +export const size: () => string;
 +export const metrics: () => string;
