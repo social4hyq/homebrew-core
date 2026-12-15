@@ -8,7 +8,7 @@ class SnowShotOpencv < Formula
     "BSD-3-Clause", # modules/xfeatures2d/src/kaze/, 3rdparty/ittnotify/, ...
     "MIT",          # modules/gapi/src/3rdparty/vasot
   ]
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
