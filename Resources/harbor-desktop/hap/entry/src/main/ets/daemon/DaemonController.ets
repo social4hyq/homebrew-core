@@ -12,6 +12,25 @@ const PID_FILE = RUNTIME_DIR + '/systemd-userd.pid';
 const OWNER_FILE = RUNTIME_DIR + '/systemd-userd.owner';
 const LOG_FILE = STATE_DIR + '/systemd-userd.log';
 
+export interface ServiceUnit {
+  name: string;
+  description: string;
+  source: string;
+  active_state: string;
+  sub_state: string;
+  pid: number;
+  exit_code?: number;
+  restarts: number;
+  enabled: string;
+  exec_start: string[];
+  log_path: string;
+}
+
+export interface CommandResult {
+  code: number;
+  output: string;
+}
+
 interface DaemonOwner {
   pid?: number;
   owner?: string;
@@ -58,6 +77,7 @@ export class DaemonController {
   private readonly prefix: string;
   private readonly pythonPath: string;
   private readonly scriptPath: string;
+  private readonly systemctlPath: string;
   private stopping: boolean = false;
   private busy: boolean = false;
 
@@ -65,6 +85,7 @@ export class DaemonController {
     this.prefix = resolveHarmonybrewPrefix();
     this.pythonPath = this.prefix + '/opt/python@3.15/bin/python3';
     this.scriptPath = this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemd-userd.py';
+    this.systemctlPath = this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemctl.py';
   }
 
   pid(): number {
@@ -242,7 +263,115 @@ export class DaemonController {
     return '服务管理器运行中 · PID ' + pid + (owner.length > 0 ? ' · ' + owner : '');
   }
 
+  ownerText(): string {
+    const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
+    if (pid <= 0) {
+      return '';
+    }
+    return this.ownerForPid(pid);
+  }
+
   prefixPath(): string {
     return this.prefix;
+  }
+
+  private runSystemctl(args: string[], timeoutMs: number): CommandResult {
+    if (!pathExists(this.pythonPath) || !pathExists(this.systemctlPath)) {
+      return { code: -1, output: '找不到 ohos-systemd CLI' };
+    }
+    try {
+      const fullArgs: string[] = [this.systemctlPath, '--user'];
+      for (const arg of args) {
+        fullArgs.push(arg);
+      }
+      const raw: string = systemdBridge.runCapture(
+        this.pythonPath,
+        JSON.stringify(fullArgs) as string,
+        this.buildEnvJson(),
+        timeoutMs
+      );
+      const newline = raw.indexOf('\n');
+      if (newline < 0) {
+        return { code: parseInt(raw), output: '' };
+      }
+      const codeText = raw.substring(0, newline);
+      const output = raw.substring(newline + 1).trim();
+      return { code: parseInt(codeText), output: output };
+    } catch (error) {
+      hilog.error(DOMAIN, TAG, 'runSystemctl failed: %{public}s', JSON.stringify(error));
+      return { code: -1, output: JSON.stringify(error) };
+    }
+  }
+
+  listUnits(): ServiceUnit[] {
+    const result = this.runSystemctl(['list-unit-files', '--json'], 4000);
+    if (result.code !== 0 || result.output.length === 0) {
+      return [];
+    }
+    try {
+      return JSON.parse(result.output) as ServiceUnit[];
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'parse units failed: %{public}s', JSON.stringify(error));
+      return [];
+    }
+  }
+
+  startUnit(name: string): CommandResult {
+    return this.runSystemctl(['start', name], 8000);
+  }
+
+  stopUnit(name: string): CommandResult {
+    return this.runSystemctl(['stop', name], 10000);
+  }
+
+  restartUnit(name: string): CommandResult {
+    return this.runSystemctl(['restart', name], 12000);
+  }
+
+  enableUnit(name: string): CommandResult {
+    return this.runSystemctl(['enable', name], 6000);
+  }
+
+  disableUnit(name: string): CommandResult {
+    return this.runSystemctl(['disable', name], 6000);
+  }
+
+  toggleUnit(name: string): CommandResult {
+    const units = this.listUnits();
+    for (const unit of units) {
+      if (unit.name === name) {
+        if (unit.enabled === 'enabled') {
+          return this.disableUnit(name);
+        }
+        return this.enableUnit(name);
+      }
+    }
+    return { code: 4, output: '找不到服务: ' + name };
+  }
+
+  startEnabled(): CommandResult {
+    return this.runSystemctl(['start-enabled'], 12000);
+  }
+
+  reloadUnits(): CommandResult {
+    return this.runSystemctl(['daemon-reload'], 4000);
+  }
+
+  readLogTail(unit: ServiceUnit, maxLines: number): string {
+    if (!unit.log_path || unit.log_path.length === 0) {
+      return '该服务没有配置日志路径。';
+    }
+    try {
+      const raw = readText(unit.log_path);
+      if (raw.length === 0) {
+        return '暂无日志输出。\n日志文件：' + unit.log_path;
+      }
+      const limited = raw.length > 65536 ? raw.substring(raw.length - 65536) : raw;
+      const lines = limited.split('\n');
+      const start = Math.max(0, lines.length - maxLines);
+      return lines.slice(start).join('\n');
+    } catch (error) {
+      return '读取日志失败: ' + JSON.stringify(error) + '\n日志文件：' + unit.log_path;
+    }
   }
 }

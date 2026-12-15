@@ -7,6 +7,7 @@
  * as this HAP is resident (background task + tray icon).
  */
 #include <napi/native_api.h>
+#include <poll.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -309,6 +310,199 @@ static napi_value KillPid(napi_env env, napi_callback_info info) {
   return ret;
 }
 
+/* runCapture(binPath, argsJson, envJson, timeoutMs) -> "<exitCode>\n<output>".
+ * Runs a short-lived command and captures merged stdout/stderr.  Used by the
+ * ArkTS UI to query systemctl/journalctl without a terminal.
+ */
+static napi_value RunCapture(napi_env env, napi_callback_info info) {
+  size_t argc = 4;
+  napi_value args[4];
+  napi_get_cb_info(env, info, &argc, args, NULL, NULL);
+  if (argc < 4) {
+    napi_throw_error(env, NULL, "runCapture needs (binPath, argsJson, envJson, timeoutMs)");
+    return NULL;
+  }
+  char bin[1024], args_json[8192], env_json[16384] = {0};
+  int32_t timeout_ms = 8000;
+  get_str(env, args[0], bin, sizeof(bin));
+  get_str(env, args[1], args_json, sizeof(args_json));
+  get_str(env, args[2], env_json, sizeof(env_json));
+  napi_get_value_int32(env, args[3], &timeout_ms);
+  if (timeout_ms <= 0) timeout_ms = 8000;
+
+  if (access(bin, X_OK) != 0) {
+    char msg[1200];
+    snprintf(msg, sizeof(msg), "not executable: %s errno=%d", bin, errno);
+    napi_throw_error(env, NULL, msg);
+    return NULL;
+  }
+
+  char argv_buf[MAX_ARGS][ARG_CAP];
+  int args_n = parse_args_json(args_json, argv_buf, MAX_ARGS);
+  char *argvp[MAX_ARGS + 2];
+  argvp[0] = bin;
+  for (int i = 0; i < args_n; i++) argvp[i + 1] = argv_buf[i];
+  argvp[args_n + 1] = NULL;
+
+  char env_buf[MAX_ENVS][ARG_CAP];
+  int env_n = env_json[0] ? parse_env_json(env_json, env_buf, MAX_ENVS) : 0;
+  char *envp[MAX_ENVS + 1];
+  if (env_n > 0) {
+    for (int i = 0; i < env_n; i++) envp[i] = env_buf[i];
+    envp[env_n] = NULL;
+  } else {
+    char **e = environ;
+    int i = 0;
+    while (e && *e && i < MAX_ENVS) envp[i++] = *e++;
+    envp[i] = NULL;
+  }
+
+  int pipefd[2];
+  if (pipe(pipefd) != 0) {
+    napi_throw_error(env, NULL, "pipe failed");
+    return NULL;
+  }
+  pid_t pid = fork();
+  if (pid < 0) {
+    close(pipefd[0]);
+    close(pipefd[1]);
+    napi_throw_error(env, NULL, "fork failed");
+    return NULL;
+  }
+  if (pid == 0) {
+    close(pipefd[0]);
+    dup2(pipefd[1], 1);
+    dup2(pipefd[1], 2);
+    if (pipefd[1] > 2) close(pipefd[1]);
+    int null_fd = open("/dev/null", O_RDONLY);
+    if (null_fd >= 0) {
+      dup2(null_fd, 0);
+      if (null_fd > 2) close(null_fd);
+    }
+    execve(bin, argvp, envp);
+    _exit(127);
+  }
+
+  close(pipefd[1]);
+  int flags = fcntl(pipefd[0], F_GETFL, 0);
+  if (flags >= 0) fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+
+  size_t cap = 16384;
+  size_t len = 0;
+  char *output = (char *)malloc(cap);
+  if (!output) {
+    close(pipefd[0]);
+    waitpid(pid, NULL, 0);
+    napi_throw_error(env, NULL, "out of memory");
+    return NULL;
+  }
+  output[0] = '\0';
+  int exit_code = -1;
+  int child_done = 0;
+  int eof = 0;
+  struct timespec start_ts;
+  clock_gettime(CLOCK_MONOTONIC, &start_ts);
+  while (!(child_done && eof)) {
+    struct pollfd pfd;
+    pfd.fd = pipefd[0];
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    int pr = poll(&pfd, 1, 40);
+    if (pr > 0) {
+      char chunk[4096];
+      for (;;) {
+        ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
+        if (n > 0) {
+          if (len + (size_t)n + 1 > cap) {
+            size_t new_cap = cap * 2;
+            if (new_cap > 262144) new_cap = 262144;
+            if (new_cap > len + (size_t)n + 1) {
+              char *grown = (char *)realloc(output, new_cap);
+              if (grown) { output = grown; cap = new_cap; }
+            }
+          }
+          if (len + (size_t)n + 1 <= cap) {
+            memcpy(output + len, chunk, (size_t)n);
+            len += (size_t)n;
+            output[len] = '\0';
+          }
+        } else if (n == 0) {
+          eof = 1;
+          break;
+        } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+          eof = 1;
+          break;
+        } else {
+          break;
+        }
+      }
+    } else if (pr == 0) {
+      /* timeout tick */
+    } else if (errno != EINTR) {
+      eof = 1;
+    }
+    if (!child_done) {
+      int status = 0;
+      pid_t w = waitpid(pid, &status, WNOHANG);
+      if (w == pid) {
+        child_done = 1;
+        if (WIFEXITED(status)) exit_code = WEXITSTATUS(status);
+        else if (WIFSIGNALED(status)) exit_code = 128 + WTERMSIG(status);
+      }
+    }
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long elapsed_ms = (now.tv_sec - start_ts.tv_sec) * 1000L + (now.tv_nsec - start_ts.tv_nsec) / 1000000L;
+    if (elapsed_ms >= timeout_ms) {
+      if (!child_done) {
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+        exit_code = 124;
+        child_done = 1;
+      }
+      break;
+    }
+  }
+  if (!child_done) {
+    kill(pid, SIGKILL);
+    waitpid(pid, NULL, 0);
+    if (exit_code < 0) exit_code = 124;
+  }
+  /* Flush any remaining buffered bytes without blocking. */
+  if (!eof) {
+    char chunk[4096];
+    for (;;) {
+      ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
+      if (n > 0 && len + (size_t)n + 1 <= cap) {
+        memcpy(output + len, chunk, (size_t)n);
+        len += (size_t)n;
+        output[len] = '\0';
+      } else {
+        break;
+      }
+    }
+  }
+  close(pipefd[0]);
+
+  char prefix[32];
+  int plen = snprintf(prefix, sizeof(prefix), "%d\n", exit_code);
+  size_t total = (size_t)plen + len;
+  char *result = (char *)malloc(total + 1);
+  if (!result) {
+    free(output);
+    napi_throw_error(env, NULL, "out of memory");
+    return NULL;
+  }
+  memcpy(result, prefix, (size_t)plen);
+  memcpy(result + plen, output, len);
+  result[total] = '\0';
+  napi_value ret;
+  napi_create_string_utf8(env, result, total, &ret);
+  free(result);
+  free(output);
+  return ret;
+}
+
 /* killAndWait(pid, signal, timeoutMs) -> 0 exited, -1 timeout/failure. */
 static napi_value KillAndWait(napi_env env, napi_callback_info info) {
   size_t argc = 3;
@@ -355,6 +549,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     { "pidFromPidfile", NULL, PidFromPidfile, NULL, NULL, NULL, napi_default, NULL },
     { "killPid", NULL, KillPid, NULL, NULL, NULL, napi_default, NULL },
     { "killAndWait", NULL, KillAndWait, NULL, NULL, NULL, napi_default, NULL },
+    { "runCapture", NULL, RunCapture, NULL, NULL, NULL, napi_default, NULL },
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;

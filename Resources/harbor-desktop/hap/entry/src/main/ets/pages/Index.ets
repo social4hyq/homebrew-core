@@ -1,55 +1,860 @@
-import { DaemonController } from '../daemon/DaemonController';
+import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
+
+const COLOR_INK = '#142A33';
+const COLOR_MUTED = '#5F7479';
+const COLOR_CANVAS = '#F3F6F5';
+const COLOR_SURFACE = '#FFFFFF';
+const COLOR_LINE = '#DDE6E4';
+const COLOR_ACCENT = '#0F766E';
+const COLOR_MINT = '#14B8A6';
+const COLOR_SIDEBAR = '#0E1D2A';
+const COLOR_RUNNING = '#16A36A';
+const COLOR_STOPPED = '#88989C';
+const COLOR_WARNING = '#C77A12';
+const COLOR_DANGER = '#C0392B';
+
+function emptyUnit(): ServiceUnit {
+  return {
+    name: '',
+    description: '',
+    source: '',
+    active_state: 'inactive',
+    sub_state: 'dead',
+    pid: 0,
+    restarts: 0,
+    enabled: 'disabled',
+    exec_start: [],
+    log_path: ''
+  };
+}
 
 @Entry
 @Component
 struct Index {
-  @State statusText: string = '';
-  @State prefixText: string = '';
+  @State units: ServiceUnit[] = [];
+  @State selectedName: string = '';
+  @State filter: string = 'all';
+  @State query: string = '';
+  @State logText: string = '';
+  @State statusMessage: string = '就绪';
+  @State daemonPid: number = 0;
+  @State daemonOwner: string = '';
+  @State lastRefresh: string = '';
   private daemon: DaemonController = new DaemonController();
+  private refreshTimer: number = -1;
 
   aboutToAppear(): void {
-    this.refresh();
+    this.refresh(true);
+    this.refreshTimer = setInterval(() => {
+      this.refresh(false);
+    }, 5000);
   }
 
-  private refresh(): void {
-    this.statusText = this.daemon.statusText();
-    this.prefixText = this.daemon.prefixPath();
+  aboutToDisappear(): void {
+    if (this.refreshTimer >= 0) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = -1;
+    }
   }
 
-  build() {
-    Column({ space: 16 }) {
-      Text('服务坞')
-        .fontSize(30)
-        .fontWeight(FontWeight.Bold)
-        .fontColor('#172D31')
-      Text('Harbor · ohos-systemd 用户态服务管理器')
-        .fontSize(16)
-        .fontColor('#516A6D')
-      Text(this.statusText)
-        .fontSize(18)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#076452')
-        .padding(16)
-        .backgroundColor('#DEF2EA')
-        .borderRadius(12)
-      Button('刷新状态')
-        .onClick(() => {
-          this.refresh();
-        })
-      Text('关闭窗口后会缩到系统托盘继续运行；在系统设置中开启“开机自启动”后，开机时会直接通过托盘运行并拉起已启用的服务。')
+  private refresh(showMessage: boolean): void {
+    this.units = this.daemon.listUnits();
+    this.daemonPid = this.daemon.pid();
+    this.daemonOwner = this.daemon.ownerText();
+    if (this.selectedName.length === 0 || !this.findUnit(this.selectedName)) {
+      if (this.units.length > 0) {
+        this.selectedName = this.units[0].name;
+      } else {
+        this.selectedName = '';
+      }
+    }
+    this.loadLog();
+    const now = new Date();
+    const hh = now.getHours() < 10 ? '0' + now.getHours() : '' + now.getHours();
+    const mm = now.getMinutes() < 10 ? '0' + now.getMinutes() : '' + now.getMinutes();
+    const ss = now.getSeconds() < 10 ? '0' + now.getSeconds() : '' + now.getSeconds();
+    this.lastRefresh = hh + ':' + mm + ':' + ss;
+    if (showMessage) {
+      this.statusMessage = '已刷新 ' + this.units.length + ' 个服务';
+    }
+  }
+
+  private findUnit(name: string): ServiceUnit | undefined {
+    for (const unit of this.units) {
+      if (unit.name === name) {
+        return unit;
+      }
+    }
+    return undefined;
+  }
+
+  private selectedUnit(): ServiceUnit {
+    const found = this.findUnit(this.selectedName);
+    if (found !== undefined) {
+      return found;
+    }
+    if (this.units.length > 0) {
+      return this.units[0];
+    }
+    return emptyUnit();
+  }
+
+  private loadLog(): void {
+    if (this.units.length === 0 || this.selectedName.length === 0) {
+      this.logText = '';
+      return;
+    }
+    const unit = this.selectedUnit();
+    this.logText = this.daemon.readLogTail(unit, 80);
+  }
+
+  private selectUnit(unit: ServiceUnit): void {
+    this.selectedName = unit.name;
+    this.loadLog();
+  }
+
+  private runAction(action: string, name: string): void {
+    let result: CommandResult;
+    if (action === 'start') {
+      result = this.daemon.startUnit(name);
+    } else if (action === 'stop') {
+      result = this.daemon.stopUnit(name);
+    } else if (action === 'restart') {
+      result = this.daemon.restartUnit(name);
+    } else if (action === 'enable') {
+      result = this.daemon.enableUnit(name);
+    } else if (action === 'disable') {
+      result = this.daemon.disableUnit(name);
+    } else {
+      result = { code: 1, output: '未知操作' };
+    }
+    if (result.code === 0) {
+      this.statusMessage = '已完成操作：' + name;
+    } else {
+      this.statusMessage = '操作失败：' + (result.output.length > 0 ? result.output : name);
+    }
+    this.refresh(false);
+  }
+
+  private startAllEnabled(): void {
+    const result = this.daemon.startEnabled();
+    if (result.code === 0) {
+      this.statusMessage = '已启动全部已启用服务';
+    } else {
+      this.statusMessage = '启动失败：' + result.output;
+    }
+    this.refresh(false);
+  }
+
+  private filteredUnits(): ServiceUnit[] {
+    const keyword = this.query.trim().toLowerCase();
+    return this.units.filter((unit: ServiceUnit) => {
+      let matchFilter = true;
+      if (this.filter === 'active') {
+        matchFilter = unit.active_state === 'active' || unit.active_state === 'activating';
+      } else if (this.filter === 'stopped') {
+        matchFilter = unit.active_state === 'inactive' || unit.active_state === 'deactivating';
+      } else if (this.filter === 'enabled') {
+        matchFilter = unit.enabled === 'enabled';
+      } else if (this.filter === 'failed') {
+        matchFilter = unit.active_state === 'failed';
+      }
+      if (!matchFilter) {
+        return false;
+      }
+      if (keyword.length === 0) {
+        return true;
+      }
+      const command = unit.exec_start.join(' ').toLowerCase();
+      return unit.name.toLowerCase().includes(keyword) ||
+        unit.description.toLowerCase().includes(keyword) ||
+        command.includes(keyword);
+    });
+  }
+
+  private countActive(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (unit.active_state === 'active') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private countStopped(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (unit.active_state === 'inactive' || unit.active_state === 'deactivating') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private countEnabled(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (unit.enabled === 'enabled') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private countFailed(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (unit.active_state === 'failed') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private filterTitle(): string {
+    if (this.filter === 'active') {
+      return '运行中的服务';
+    }
+    if (this.filter === 'stopped') {
+      return '已停止的服务';
+    }
+    if (this.filter === 'enabled') {
+      return '开机自启服务';
+    }
+    if (this.filter === 'failed') {
+      return '异常服务';
+    }
+    return '全部服务';
+  }
+
+  private statusLabel(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return '运行中';
+    }
+    if (unit.active_state === 'activating') {
+      return '重启中';
+    }
+    if (unit.active_state === 'deactivating') {
+      return '停止中';
+    }
+    if (unit.active_state === 'failed') {
+      return '失败';
+    }
+    return '已停止';
+  }
+
+  private statusColor(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return COLOR_RUNNING;
+    }
+    if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
+      return COLOR_WARNING;
+    }
+    if (unit.active_state === 'failed') {
+      return COLOR_DANGER;
+    }
+    return COLOR_STOPPED;
+  }
+
+  private statusSoftColor(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return '#E3F4EC';
+    }
+    if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
+      return '#FBF1DF';
+    }
+    if (unit.active_state === 'failed') {
+      return '#F9E4E1';
+    }
+    return '#EDF1F1';
+  }
+
+  private statusMark(unit: ServiceUnit): string {
+    if (unit.active_state === 'active') {
+      return '●';
+    }
+    if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
+      return '◐';
+    }
+    if (unit.active_state === 'failed') {
+      return '!';
+    }
+    return '○';
+  }
+
+  private enabledLabel(unit: ServiceUnit): string {
+    return unit.enabled === 'enabled' ? '开机自启' : '手动启动';
+  }
+
+  private commandText(unit: ServiceUnit): string {
+    if (unit.exec_start.length === 0) {
+      return '—';
+    }
+    return unit.exec_start.join(' ');
+  }
+
+  private pidText(unit: ServiceUnit): string {
+    return unit.pid > 0 ? '' + unit.pid : '—';
+  }
+
+  private exitText(unit: ServiceUnit): string {
+    if (unit.exit_code === undefined || unit.exit_code === null) {
+      return '—';
+    }
+    return '' + unit.exit_code;
+  }
+
+  private daemonStatusLabel(): string {
+    if (this.daemonPid <= 0) {
+      return '守护进程未运行';
+    }
+    if (this.daemonOwner === 'hap') {
+      return 'Harbor 后台托管中';
+    }
+    return '外部守护进程中';
+  }
+
+  @Builder
+  filterItem(key: string, label: string, count: number) {
+    Row() {
+      Text(label)
         .fontSize(14)
-        .fontColor('#516A6D')
-        .textAlign(TextAlign.Center)
-        .padding({ left: 32, right: 32 })
-      Text('安装前缀：' + this.prefixText)
+        .fontColor(this.filter === key ? '#FFFFFF' : '#B8C9CE')
+        .fontWeight(this.filter === key ? FontWeight.Medium : FontWeight.Normal)
+      Blank()
+      Text('' + count)
         .fontSize(12)
-        .fontColor('#8A9A9C')
-        .padding({ left: 24, right: 24 })
-        .textAlign(TextAlign.Center)
+        .fontColor(this.filter === key ? '#D8F7F1' : '#88A2A9')
+        .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+        .backgroundColor(this.filter === key ? '#245A5F' : '#193340')
+        .borderRadius(10)
+    }
+    .width('100%')
+    .height(38)
+    .padding({ left: 12, right: 10 })
+    .borderRadius(10)
+    .backgroundColor(this.filter === key ? '#1B4B52' : Color.Transparent)
+    .onClick(() => {
+      this.filter = key;
+    })
+  }
+
+  @Builder
+  statCard(label: string, value: number, color: string, hint: string) {
+    Column({ space: 4 }) {
+      Row() {
+        Text(label)
+          .fontSize(12)
+          .fontColor(COLOR_MUTED)
+        Blank()
+        Text(hint)
+          .fontSize(11)
+          .fontColor(color)
+      }
+      .width('100%')
+      Text('' + value)
+        .fontSize(26)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(color)
+        .width('100%')
+    }
+    .layoutWeight(1)
+    .padding(14)
+    .backgroundColor(COLOR_SURFACE)
+    .borderRadius(14)
+    .border({ width: 1, color: COLOR_LINE })
+  }
+
+  @Builder
+  serviceRow(unit: ServiceUnit) {
+    Row({ space: 10 }) {
+      Column() {
+        Text(this.statusMark(unit))
+          .fontSize(16)
+          .fontColor(this.statusColor(unit))
+      }
+      .width(22)
+      .justifyContent(FlexAlign.Center)
+
+      Column({ space: 5 }) {
+        Row({ space: 8 }) {
+          Text(unit.name.endsWith('.service') ? unit.name.substring(0, unit.name.length - 8) : unit.name)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text(this.statusLabel(unit))
+            .fontSize(11)
+            .fontColor(this.statusColor(unit))
+            .backgroundColor(this.statusSoftColor(unit))
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(9)
+        }
+        .width('100%')
+        Text(unit.description)
+          .fontSize(12)
+          .fontColor(COLOR_MUTED)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Row({ space: 8 }) {
+          Text(unit.enabled === 'enabled' ? '自启' : '手动')
+            .fontSize(10)
+            .fontColor(unit.enabled === 'enabled' ? COLOR_ACCENT : COLOR_STOPPED)
+            .backgroundColor(unit.enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .borderRadius(6)
+          Text(unit.pid > 0 ? 'PID ' + unit.pid : unit.sub_state)
+            .fontSize(11)
+            .fontColor('#7B8F94')
+          Blank()
+          Text(this.statusMark(unit))
+            .fontSize(12)
+            .fontColor(this.statusColor(unit))
+        }
+        .width('100%')
+      }
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor(this.selectedName === unit.name ? '#E8F5F2' : COLOR_SURFACE)
+    .borderRadius(12)
+    .border({
+      width: 1,
+      color: this.selectedName === unit.name ? '#79C7BE' : COLOR_LINE
+    })
+    .onClick(() => {
+      this.selectUnit(unit);
+    })
+  }
+
+  @Builder
+  actionButton(label: string, action: string, unit: ServiceUnit, enabled: boolean, accent: string) {
+    Button(label)
+      .fontSize(13)
+      .fontColor(enabled ? '#FFFFFF' : '#9AA8AB')
+      .backgroundColor(enabled ? accent : '#E6ECEB')
+      .height(34)
+      .padding({ left: 14, right: 14 })
+      .borderRadius(9)
+      .enabled(enabled)
+      .onClick(() => {
+        this.runAction(action, unit.name);
+      })
+  }
+
+  @Builder
+  detailPane(unit: ServiceUnit) {
+    Column({ space: 14 }) {
+      Row({ space: 12 }) {
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            Text(unit.name)
+              .fontSize(22)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(COLOR_INK)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.statusLabel(unit))
+              .fontSize(12)
+              .fontColor(this.statusColor(unit))
+              .backgroundColor(this.statusSoftColor(unit))
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(10)
+            Text(this.enabledLabel(unit))
+              .fontSize(12)
+              .fontColor(unit.enabled === 'enabled' ? COLOR_ACCENT : COLOR_MUTED)
+              .backgroundColor(unit.enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .borderRadius(10)
+          }
+          Text(unit.description)
+            .fontSize(13)
+            .fontColor(COLOR_MUTED)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        this.actionButton('启动', 'start', unit, unit.active_state !== 'active' && unit.active_state !== 'activating', COLOR_RUNNING)
+        this.actionButton('停止', 'stop', unit, unit.active_state === 'active' || unit.active_state === 'activating', '#4B646C')
+        this.actionButton('重启', 'restart', unit, true, '#2563EB')
+        this.actionButton(unit.enabled === 'enabled' ? '禁用自启' : '启用自启',
+          unit.enabled === 'enabled' ? 'disable' : 'enable', unit, true, COLOR_ACCENT)
+        Blank()
+        Button('刷新日志')
+          .fontSize(12)
+          .fontColor(COLOR_ACCENT)
+          .backgroundColor('#E4F2EF')
+          .height(34)
+          .borderRadius(9)
+          .onClick(() => {
+            this.loadLog();
+            this.statusMessage = '已刷新日志';
+          })
+      }
+      .width('100%')
+
+      Row({ space: 10 }) {
+        Column({ space: 4 }) {
+          Text('运行状态')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(unit.active_state + ' / ' + unit.sub_state)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+        Column({ space: 4 }) {
+          Text('PID')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.pidText(unit))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+        Column({ space: 4 }) {
+          Text('自动重启次数')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text('' + unit.restarts)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+        Column({ space: 4 }) {
+          Text('退出码')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.exitText(unit))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+      }
+      .width('100%')
+
+      Column({ space: 8 }) {
+        Text('启动命令')
+          .fontSize(11)
+          .fontColor(COLOR_MUTED)
+          .width('100%')
+        Text(this.commandText(unit))
+          .fontSize(12)
+          .fontColor(COLOR_INK)
+          .width('100%')
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .padding(12)
+      .backgroundColor(COLOR_SURFACE)
+      .borderRadius(10)
+      .border({ width: 1, color: COLOR_LINE })
+      .width('100%')
+
+      Row({ space: 12 }) {
+        Column({ space: 4 }) {
+          Text('Unit 文件')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(unit.source.length > 0 ? unit.source : '—')
+            .fontSize(11)
+            .fontColor(COLOR_INK)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Column({ space: 4 }) {
+          Text('日志文件')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(unit.log_path.length > 0 ? unit.log_path : '—')
+            .fontSize(11)
+            .fontColor(COLOR_INK)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+
+      Column({ space: 8 }) {
+        Row() {
+          Text('最近日志')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+          Blank()
+          Text('最后 80 行')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+        }
+        .width('100%')
+        Scroll() {
+          Text(this.logText.length > 0 ? this.logText : '暂无日志输出')
+            .fontSize(11)
+            .fontColor('#D7E8E6')
+            .fontFamily('monospace')
+            .width('100%')
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor('#0E1D2A')
+        .borderRadius(10)
+        .padding(12)
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
+      }
+      .width('100%')
+      .layoutWeight(1)
     }
     .width('100%')
     .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor('#F4F6F4')
+    .padding(18)
+  }
+
+  build() {
+    Row() {
+      // Sidebar
+      Column({ space: 12 }) {
+        Row({ space: 10 }) {
+          Image($r('app.media.startIcon'))
+            .width(40)
+            .height(40)
+            .borderRadius(10)
+          Column({ space: 2 }) {
+            Text('服务坞')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#F2FBF9')
+            Text('Harbor Service Manager')
+              .fontSize(10)
+              .fontColor('#8BA7AE')
+          }
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .padding({ left: 4, right: 4, top: 6, bottom: 10 })
+
+        Text('服务')
+          .fontSize(11)
+          .fontColor('#6F8E96')
+          .width('100%')
+          .padding({ left: 6 })
+        this.filterItem('all', '所有服务', this.units.length)
+        this.filterItem('active', '运行中', this.countActive())
+        this.filterItem('stopped', '已停止', this.countStopped())
+        this.filterItem('enabled', '开机自启', this.countEnabled())
+        this.filterItem('failed', '异常服务', this.countFailed())
+
+        Blank()
+
+        Column({ space: 8 }) {
+          Row({ space: 8 }) {
+            Text(this.daemonPid > 0 ? '●' : '○')
+              .fontSize(12)
+              .fontColor(this.daemonPid > 0 ? '#4CE0B8' : '#8BA7AE')
+            Text(this.daemonStatusLabel())
+              .fontSize(12)
+              .fontColor('#D7E8E6')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+          .width('100%')
+          Text(this.daemonPid > 0 ? 'PID ' + this.daemonPid : '未检测到 systemd-userd')
+            .fontSize(11)
+            .fontColor('#8BA7AE')
+            .width('100%')
+          Text('关闭窗口将缩到托盘继续驻留')
+            .fontSize(10)
+            .fontColor('#6F8E96')
+            .width('100%')
+        }
+        .padding(12)
+        .backgroundColor('#162F3D')
+        .borderRadius(12)
+        .width('100%')
+      }
+      .width(210)
+      .height('100%')
+      .padding(16)
+      .backgroundColor(COLOR_SIDEBAR)
+
+      // Main content
+      Column({ space: 14 }) {
+        Row({ space: 12 }) {
+          Column({ space: 4 }) {
+            Text(this.filterTitle())
+              .fontSize(26)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(COLOR_INK)
+            Text('管理用户态服务：启动、停止、开机自启与日志查看')
+              .fontSize(13)
+              .fontColor(COLOR_MUTED)
+          }
+          .alignItems(HorizontalAlign.Start)
+          Blank()
+          Text('最近刷新 ' + this.lastRefresh)
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Button('刷新')
+            .fontSize(13)
+            .fontColor(COLOR_ACCENT)
+            .backgroundColor('#E4F2EF')
+            .height(36)
+            .borderRadius(10)
+            .onClick(() => {
+              this.refresh(true);
+            })
+          Button('启动已启用服务')
+            .fontSize(13)
+            .fontColor('#FFFFFF')
+            .backgroundColor(COLOR_ACCENT)
+            .height(36)
+            .borderRadius(10)
+            .onClick(() => {
+              this.startAllEnabled();
+            })
+        }
+        .width('100%')
+
+        Row({ space: 12 }) {
+          this.statCard('服务总数', this.units.length, COLOR_INK, '已发现')
+          this.statCard('运行中', this.countActive(), COLOR_RUNNING, 'Active')
+          this.statCard('开机自启', this.countEnabled(), COLOR_ACCENT, 'Enabled')
+          this.statCard('异常', this.countFailed(), COLOR_DANGER, 'Failed')
+        }
+        .width('100%')
+
+        Row({ space: 14 }) {
+          // Service list
+          Column({ space: 10 }) {
+            TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
+              .height(40)
+              .fontSize(13)
+              .backgroundColor(COLOR_SURFACE)
+              .borderRadius(10)
+              .border({ width: 1, color: COLOR_LINE })
+              .onChange((value: string) => {
+                this.query = value;
+              })
+            if (this.filteredUnits().length === 0) {
+              Column({ space: 8 }) {
+                Text('○')
+                  .fontSize(32)
+                  .fontColor('#9EB0B4')
+                Text(this.units.length === 0 ? '还没有发现服务' : '没有匹配的服务')
+                  .fontSize(14)
+                  .fontColor(COLOR_MUTED)
+                Text('在 ~/.config/systemd/user 或 Homebrew opt 中添加 .service 单元')
+                  .fontSize(11)
+                  .fontColor('#8A9A9E')
+                  .textAlign(TextAlign.Center)
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+              .padding(20)
+            } else {
+              List({ space: 8 }) {
+                ForEach(this.filteredUnits(), (unit: ServiceUnit) => {
+                  ListItem() {
+                    this.serviceRow(unit)
+                  }
+                }, (unit: ServiceUnit) => unit.name + '|' + unit.active_state + '|' + unit.enabled + '|' + unit.pid)
+              }
+              .width('100%')
+              .layoutWeight(1)
+              .scrollBar(BarState.Auto)
+              .edgeEffect(EdgeEffect.Spring)
+            }
+          }
+          .width('37%')
+          .height('100%')
+
+          // Detail
+          Column() {
+            if (this.selectedName.length > 0 && this.units.length > 0) {
+              this.detailPane(this.selectedUnit())
+            } else {
+              Column({ space: 10 }) {
+                Text('服务详情')
+                  .fontSize(18)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(COLOR_INK)
+                Text('选择一个服务查看运行状态、启动命令和日志。')
+                  .fontSize(13)
+                  .fontColor(COLOR_MUTED)
+              }
+              .width('100%')
+              .height('100%')
+              .justifyContent(FlexAlign.Center)
+            }
+          }
+          .layoutWeight(1)
+          .height('100%')
+          .backgroundColor(COLOR_SURFACE)
+          .borderRadius(16)
+          .border({ width: 1, color: COLOR_LINE })
+        }
+        .width('100%')
+        .layoutWeight(1)
+
+        Row() {
+          Text(this.statusMessage)
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text('Harbor · ' + this.daemon.prefixPath())
+            .fontSize(10)
+            .fontColor('#8A9A9E')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .padding({ left: 4, right: 4 })
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .padding(20)
+      .backgroundColor(COLOR_CANVAS)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(COLOR_CANVAS)
   }
 }

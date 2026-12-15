@@ -3,6 +3,7 @@ declare const systemdBridge: {
   pidFromPidfile(pidfile: string): number;
   killPid(pid: number, signal: number): number;
   killAndWait(pid: number, signal: number, timeoutMs: number): number;
+  runCapture(binPath: string, argsJson: string, envJson: string, timeoutMs: number): string;
 };
 
 export default systemdBridge;
