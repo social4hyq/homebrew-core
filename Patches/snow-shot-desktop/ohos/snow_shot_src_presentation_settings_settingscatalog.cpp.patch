@@ -1,0 +1,27 @@
+OHOS: omit unavailable MCP settings on platforms without a local bridge.
+
+--- a/snow_shot/src/presentation/settings/settingscatalog.cpp
++++ b/snow_shot/src/presentation/settings/settingscatalog.cpp
+@@ -5992,7 +5992,7 @@
+     if constexpr (!app::edition::qrRecognition || !app::edition::tableRecognition ||
+                   !app::edition::imageConversion || !app::edition::latexRecognition ||
+                   !app::edition::textTranslation || !app::edition::apiConfiguration ||
+-                  !app::edition::extendedFeatures) {
++                  !app::edition::extendedFeatures || !app::edition::mcpIntegration) {
+         const auto pageAvailable = [](const QString& id) {
+             return (!app::edition::isMini || id != QStringLiteral("account")) &&
+                    (app::edition::textTranslation || id != QStringLiteral("translation")) &&
+@@ -6005,8 +6005,11 @@
+         for (auto& page : m_pages) {
+             for (auto& section : page.sections) {
+                 section.items.removeIf([](const SettingsItemDefinition& item) {
+-                    return !item.configurationKey.isEmpty() &&
+-                           !app::editionConfigurationKeyAvailable(item.configurationKey);
++                    return (!item.configurationKey.isEmpty() &&
++                            !app::editionConfigurationKeyAvailable(item.configurationKey)) ||
++                           (!app::edition::mcpIntegration &&
++                            (item.id == u"system.mcp-enabled" ||
++                             item.id == u"system.mcp-status"));
+                 });
+             }
+             page.sections.removeIf(
