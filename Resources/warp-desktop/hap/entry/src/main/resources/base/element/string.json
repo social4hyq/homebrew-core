@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "app_name", "value": "Warp" },
+    { "name": "clipboard_permission_reason", "value": "Paste text into the terminal" },
+    { "name": "reason_writable_code", "value": "Run the Rust UI renderer" }
+  ]
+}
