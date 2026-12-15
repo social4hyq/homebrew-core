@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4401 @@
+@@ -0,0 +1,4674 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -135,6 +135,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    float unfocused_opacity;
 +    uint32_t shell_features;
 +    bool shell_integration_enabled;
++    bool window_save_state;
 +    bool preserve_zoom;
 +    uint32_t bell_features;
 +    ghostty_config_t config_clone;
@@ -192,6 +193,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool theme_unfocused_fill_set = false;
 +static bool preserve_zoom_navigation = false;
 +static bool shell_integration_enabled = true;
++static bool window_save_state_enabled = true;
 +static uint32_t shell_feature_bits = 5u;
 +static char shell_features_env[128] = "cursor:steady,title";
 +static bool bell_system = false;
@@ -948,6 +950,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    } else {
 +        shell_integration_enabled = true;
 +    }
++    const char *wsave = NULL;
++    if (cfg && ghostty_config_get(cfg, &wsave, "window-save-state",
++                                  strlen("window-save-state")) && wsave &&
++        strcmp(wsave, "never") == 0) {
++        window_save_state_enabled = false;
++    } else {
++        window_save_state_enabled = true;
++    }
 +    uint32_t preserve_bits = 0;
 +    if (cfg && ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
 +        preserve_zoom_navigation = (preserve_bits & 1u) != 0;
@@ -1140,7 +1150,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return path && path[0] == '/' && access(path, X_OK) == 0;
 +}
 +
-+static Pane *create_pane_for_surface(Pane *source, ghostty_surface_context_e context) {
++static Pane *create_pane_for_surface_ex(Pane *source, ghostty_surface_context_e context,
++                                       const char *cwd_override) {
 +    if (!app) return NULL;
 +    Pane *pane = calloc(1, sizeof(Pane));
 +    if (!pane) return NULL;
@@ -1154,7 +1165,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (slash && slash[1]) title_source = slash + 1;
 +    set_string(pane->title, sizeof(pane->title), title_source);
 +    char wd[4096];
-+    if (source && dir_accessible(source->pwd)) {
++    if (cwd_override && dir_accessible(cwd_override)) {
++        set_string(wd, sizeof(wd), cwd_override);
++    } else if (source && dir_accessible(source->pwd)) {
 +        set_string(wd, sizeof(wd), source->pwd);
 +    } else if (context == GHOSTTY_SURFACE_CONTEXT_WINDOW &&
 +               access("/storage/Users/currentUser", X_OK) == 0) {
@@ -1224,6 +1237,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (tab->active && tab->active->title[0]) return tab->active->title;
 +    }
 +    return "Ghostty";
++}
++
++static Pane *create_pane_for_surface(Pane *source, ghostty_surface_context_e context) {
++    return create_pane_for_surface_ex(source, context, NULL);
 +}
 +
 +static bool create_new_tab(Pane *source, const char *title) {
@@ -2381,6 +2398,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                } else {
 +                    a.shell_integration_enabled = true;
 +                }
++                const char *wsave = NULL;
++                if (ghostty_config_get(cfg, &wsave, "window-save-state",
++                                       strlen("window-save-state")) && wsave &&
++                    strcmp(wsave, "never") == 0) {
++                    a.window_save_state = false;
++                } else {
++                    a.window_save_state = true;
++                }
 +                uint32_t preserve_bits = 0;
 +                if (ghostty_config_get(cfg, &preserve_bits, "split-preserve-zoom", strlen("split-preserve-zoom"))) {
 +                    a.preserve_zoom = (preserve_bits & 1u) != 0;
@@ -2774,6 +2799,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            theme_unfocused_fill_set = a->has_unfocused_fill;
 +            apply_shell_feature_bits(a->shell_features ? a->shell_features : 5u);
 +            shell_integration_enabled = a->shell_integration_enabled;
++            window_save_state_enabled = a->window_save_state;
 +            if (a->has_unfocused_fill) {
 +                theme_unfocused_fill[0] = a->unfocused_fill[0];
 +                theme_unfocused_fill[1] = a->unfocused_fill[1];
@@ -3142,6 +3168,233 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +/* NAPI implementation                                                 */
 +/* ------------------------------------------------------------------ */
 +
++static void session_file_path(char *out, size_t cap) {
++    snprintf(out, cap, "%s/ghostty-session.txt", working_directory);
++}
++
++static void session_hex_encode(Buf *b, const char *text) {
++    if (!text || !text[0]) {
++        buf_puts(b, "-");
++        return;
++    }
++    const unsigned char *p = (const unsigned char *)text;
++    while (*p) {
++        buf_printf(b, "%02x", *p++);
++    }
++}
++
++static int session_hex_val(char c) {
++    if (c >= '0' && c <= '9') return c - '0';
++    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
++    return -1;
++}
++
++static bool session_hex_decode(const char *hex, char *out, size_t cap) {
++    if (!hex || strcmp(hex, "-") == 0) {
++        if (cap > 0) out[0] = '\0';
++        return true;
++    }
++    size_t len = strlen(hex);
++    if ((len & 1u) != 0 || len / 2 + 1 > cap) return false;
++    size_t o = 0;
++    for (size_t i = 0; i < len; i += 2) {
++        int hi = session_hex_val(hex[i]);
++        int lo = session_hex_val(hex[i + 1]);
++        if (hi < 0 || lo < 0) return false;
++        out[o++] = (char)((hi << 4) | lo);
++    }
++    out[o] = '\0';
++    return true;
++}
++
++static void session_serialize_node(Buf *b, Node *n) {
++    if (!n) {
++        buf_puts(b, "L -");
++        return;
++    }
++    if (n->kind == NODE_SPLIT) {
++        buf_puts(b, n->horizontal ? "H " : "V ");
++        buf_printf(b, "%.6f ", n->ratio);
++        session_serialize_node(b, n->a);
++        buf_puts(b, " ");
++        session_serialize_node(b, n->b);
++    } else {
++        buf_puts(b, "L ");
++        session_hex_encode(b, n->pane ? n->pane->pwd : "");
++    }
++}
++
++static bool save_session_snapshot(void) {
++    if (!window_save_state_enabled) return true;
++    char path[4400];
++    session_file_path(path, sizeof(path));
++    if (tab_count <= 0) {
++        unlink(path);
++        return true;
++    }
++    Buf b;
++    buf_init(&b);
++    buf_puts(&b, "GSESS1\n");
++    buf_printf(&b, "active=%d\n", active_tab);
++    for (int i = 0; i < tab_count; i++) {
++        Tab *tab = &tabs[i];
++        if (!tab->root) continue;
++        Pane *leaves[MAX_LEAVES];
++        int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++        int active_idx = 0;
++        for (int j = 0; j < count; j++) {
++            if (leaves[j] == tab->active) { active_idx = j; break; }
++        }
++        buf_printf(&b, "tab=%d ", active_idx);
++        session_serialize_node(&b, tab->root);
++        buf_puts(&b, "\n");
++    }
++    FILE *f = fopen(path, "wb");
++    if (!f) {
++        buf_free(&b);
++        return false;
++    }
++    bool ok = fwrite(b.data ? b.data : "", 1, b.len, f) == b.len;
++    fclose(f);
++    buf_free(&b);
++    return ok;
++}
++
++typedef struct {
++    const char *p;
++} SessionParser;
++
++static bool session_next_token(SessionParser *sp, char *out, size_t cap) {
++    while (*sp->p == ' ' || *sp->p == '\t' || *sp->p == '\r' || *sp->p == '\n') sp->p++;
++    if (!*sp->p) return false;
++    size_t n = 0;
++    while (*sp->p && *sp->p != ' ' && *sp->p != '\t' && *sp->p != '\r' && *sp->p != '\n') {
++        if (n + 1 < cap) out[n++] = *sp->p;
++        sp->p++;
++    }
++    out[n] = '\0';
++    return true;
++}
++
++static Node *session_parse_node(SessionParser *sp) {
++    char tok[64];
++    if (!session_next_token(sp, tok, sizeof(tok))) return NULL;
++    if (strcmp(tok, "L") == 0) {
++        char hex[9000];
++        if (!session_next_token(sp, hex, sizeof(hex))) return NULL;
++        char cwd[4400];
++        if (!session_hex_decode(hex, cwd, sizeof(cwd))) return NULL;
++        Pane *pane = create_pane_for_surface_ex(NULL, GHOSTTY_SURFACE_CONTEXT_TAB,
++                                                cwd[0] ? cwd : NULL);
++        if (!pane) return NULL;
++        Node *leaf = node_new_leaf(pane);
++        if (!leaf) {
++            free_pane(pane);
++            return NULL;
++        }
++        return leaf;
++    }
++    if (strcmp(tok, "H") == 0 || strcmp(tok, "V") == 0) {
++        char ratio_tok[64];
++        if (!session_next_token(sp, ratio_tok, sizeof(ratio_tok))) return NULL;
++        double ratio = strtod(ratio_tok, NULL);
++        if (ratio < 0.05) ratio = 0.05;
++        if (ratio > 0.95) ratio = 0.95;
++        Node *split = calloc(1, sizeof(Node));
++        if (!split) return NULL;
++        split->kind = NODE_SPLIT;
++        split->horizontal = tok[0] == 'H';
++        split->ratio = ratio;
++        split->a = session_parse_node(sp);
++        if (!split->a) {
++            free(split);
++            return NULL;
++        }
++        split->b = session_parse_node(sp);
++        if (!split->b) {
++            node_free_tree(split->a);
++            free(split);
++            return NULL;
++        }
++        split->a->parent = split;
++        split->b->parent = split;
++        return split;
++    }
++    return NULL;
++}
++
++static bool restore_session_from_disk(void) {
++    if (!window_save_state_enabled) return false;
++    char path[4400];
++    session_file_path(path, sizeof(path));
++    FILE *f = fopen(path, "rb");
++    if (!f) return false;
++    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
++    long size = ftell(f);
++    if (size <= 0 || size > 2 * 1024 * 1024) { fclose(f); return false; }
++    rewind(f);
++    char *data = malloc((size_t)size + 1);
++    if (!data) { fclose(f); return false; }
++    size_t got = fread(data, 1, (size_t)size, f);
++    fclose(f);
++    data[got] = '\0';
++
++    bool ok = true;
++    int desired_active = -1;
++    char *saveptr = NULL;
++    bool first_line = true;
++    tab_count = 0;
++    active_tab = -1;
++    for (char *line = strtok_r(data, "\n", &saveptr); line; line = strtok_r(NULL, "\n", &saveptr)) {
++        if (first_line) {
++            first_line = false;
++            if (strcmp(line, "GSESS1") != 0) { ok = false; break; }
++            continue;
++        }
++        if (strncmp(line, "active=", 7) == 0) {
++            desired_active = atoi(line + 7);
++            continue;
++        }
++        if (strncmp(line, "tab=", 4) == 0 && tab_count < MAX_TABS) {
++            char *endp = NULL;
++            long aidx = strtol(line + 4, &endp, 10);
++            if (!endp) { ok = false; break; }
++            SessionParser sp = { endp };
++            Node *root = session_parse_node(&sp);
++            if (!root) { ok = false; break; }
++            Tab *tab = &tabs[tab_count];
++            memset(tab, 0, sizeof(*tab));
++            tab->root = root;
++            tab->progress = -1;
++            Pane *leaves[MAX_LEAVES];
++            int count = collect_leaves(root, leaves, MAX_LEAVES);
++            if (count <= 0) { node_free_tree(root); ok = false; break; }
++            if (aidx < 0 || aidx >= count) aidx = 0;
++            tab->active = leaves[aidx];
++            tab_count++;
++        }
++    }
++    free(data);
++    if (ok && tab_count > 0) {
++        if (desired_active < 0 || desired_active >= tab_count) desired_active = 0;
++        active_tab = desired_active;
++        return true;
++    }
++    for (int i = 0; i < tab_count; i++) {
++        node_free_tree(tabs[i].root);
++        memset(&tabs[i], 0, sizeof(Tab));
++    }
++    tab_count = 0;
++    active_tab = -1;
++    return false;
++}
++
++static napi_value save_session_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    return text(env, save_session_snapshot() ? "" : "Unable to save session");
++}
++
 +static napi_value start_session(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (running) free_surface();
@@ -3205,6 +3458,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -l -i", shell_path);
 +    } else {
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -i", shell_path);
++    }
++
++    bool restored = restore_session_from_disk();
++    if (restored) {
++        apply_focus_states();
++        uint64_t rw = 0, rh = 0;
++        if (renderer_surface_size(&rw, &rh) && rw > 0 && rh > 0) {
++            last_surface_width = rw;
++            last_surface_height = rh;
++        }
++        if (last_surface_width > 0 && last_surface_height > 0) {
++            Tab *atab = active_tab_ptr();
++            if (atab) layout_tab(atab, last_surface_width, last_surface_height, true);
++            prepare_visible_surfaces(last_surface_width, last_surface_height);
++            Pane *ap = focused_pane();
++            if (ap && ap->surface) ghostty_surface_set_focus(ap->surface, true);
++        }
++        running = true;
++        return text(env, "");
 +    }
 +
 +    Pane *pane = create_pane_for_surface(NULL, GHOSTTY_SURFACE_CONTEXT_WINDOW);
@@ -4337,6 +4609,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    const napi_property_descriptor properties[] = {
 +        { .utf8name = "start", .method = start },
 +        { .utf8name = "stop", .method = stop },
++        { .utf8name = "saveSession", .method = save_session_napi },
 +        { .utf8name = "frame", .method = frame },
 +        { .utf8name = "write", .method = send_input },
 +        { .utf8name = "key", .method = send_key },

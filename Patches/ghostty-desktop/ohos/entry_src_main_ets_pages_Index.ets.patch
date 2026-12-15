@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2954 @@
+@@ -0,0 +1,2972 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -258,6 +258,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private ghosttyUriListener = (uri: string): void => {
 +    this.handleGhosttyUri(uri);
 +  };
++  private appBackgroundListener = (): void => {
++    try {
++      terminal.saveSession();
++    } catch (error) {
++    }
++  };
 +
 +  aboutToAppear(): void {
 +    try {
@@ -280,6 +286,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    try {
 +      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.on('ghosttyUri', this.ghosttyUriListener);
++      getContext(this).eventHub.on('appBackground', this.appBackgroundListener);
 +    } catch (error) {
 +    }
 +    this.frameTimer = setInterval(() => {
@@ -292,6 +299,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    try {
 +      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.off('ghosttyUri', this.ghosttyUriListener);
++      getContext(this).eventHub.off('appBackground', this.appBackgroundListener);
 +    } catch (error) {
 +    }
 +    try {
@@ -313,6 +321,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.notificationTimer >= 0) {
 +      clearTimeout(this.notificationTimer);
 +      this.notificationTimer = -1;
++    }
++    try {
++      terminal.saveSession();
++    } catch (error) {
 +    }
 +    terminal.stop();
 +  }
@@ -545,6 +557,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (this.imeMode && this.tickCount % 4 === 0) {
 +      this.updateImePoint();
++    }
++    if (this.tickCount % 120 === 0 && this.tabCount > 0) {
++      try {
++        terminal.saveSession();
++      } catch (error) {
++      }
 +    }
 +    if (this.tickCount % 32 === 0 && this.tabCount > 0 && !this.paneExited) {
 +      try {
