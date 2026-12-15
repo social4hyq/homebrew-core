@@ -1,10 +1,10 @@
-class Ghostty < Formula
+class GhosttyDesktop < Formula
   desc "Fast, native, feature-rich terminal emulator, unsigned OHOS HAP"
   homepage "https://ghostty.org/"
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 23
+  revision 24
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3098b67eb6354498569a9fcfad4ddf8245b6fafc61ea6309759c5f19ed31b28d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ddb642176f93ee5cc7d60cbbd63dfeba0526faf529d0b6b9b5ecc5a34e6840e9"
   end
 
   depends_on "node" => :build
@@ -240,7 +240,7 @@ class Ghostty < Formula
 
   # The OpenHarmony HAP frontend and libghostty port patches are applied first.
   patch_root = Pathname(__dir__).parent.parent
-  Dir[(patch_root/"Patches/ghostty/ohos/*.patch").to_s].each do |path|
+  Dir[(patch_root/"Patches/ghostty-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s
     end
@@ -310,7 +310,7 @@ class Ghostty < Formula
     (pkgshare/"ohos").mkpath
     descriptor = {
       "schema_version"  => 1,
-      "id"              => "social4hyq/core/ghostty",
+      "id"              => "social4hyq/core/ghostty-desktop",
       "artifact"        => {
         "format"       => "hap",
         "path"         => "../../../libexec/ghostty-unsigned.hap",
@@ -334,16 +334,16 @@ class Ghostty < Formula
   def caveats
     <<~EOS
       Install the HAP on a connected device:
-        ohos-app install ghostty
+        ohos-app install ghostty-desktop
     EOS
   end
 
   test do
-    refute_path_exists bin/"ghostty"
+    refute_path_exists bin/"ghostty-desktop"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
-    assert_equal "social4hyq/core/ghostty", descriptor["id"]
+    assert_equal "social4hyq/core/ghostty-desktop", descriptor["id"]
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
     assert_equal "ghostty-prototype", descriptor["signing_profile"]
