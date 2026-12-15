@@ -1,12 +1,13 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2350 @@
+@@ -0,0 +1,2403 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
 +import pointer from '@ohos.multimodalInput.pointer';
 +import { notificationManager } from '@kit.NotificationKit';
++import { unifiedDataChannel } from '@kit.ArkData';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
 +import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -1447,6 +1448,57 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.focusTerminal();
 +  }
 +
++  private quotePath(path: string): string {
++    if (path.length > 0 && /^[A-Za-z0-9_./~:@%+,-]+$/.test(path)) {
++      return path;
++    }
++    return "'" + path.replace(/'/g, "'\\''") + "'";
++  }
++
++  private handleDrop(event: DragEvent): void {
++    try {
++      const data = event.getData();
++      const records = data.getRecords();
++      const chunks: string[] = [];
++      for (let i = 0; i < records.length; i++) {
++        const record = records[i];
++        if (record instanceof unifiedDataChannel.PlainText) {
++          const text = (record as unifiedDataChannel.PlainText).textContent;
++          if (text.length > 0) {
++            chunks.push(text);
++          }
++        } else if (record instanceof unifiedDataChannel.Hyperlink) {
++          const url = (record as unifiedDataChannel.Hyperlink).url;
++          if (url.length > 0) {
++            chunks.push(url);
++          }
++        } else if (record instanceof unifiedDataChannel.File) {
++          let uri = (record as unifiedDataChannel.File).uri;
++          if (uri.startsWith('file://')) {
++            uri = uri.substring(7);
++          }
++          if (uri.length > 0) {
++            chunks.push(this.quotePath(uri));
++          }
++        }
++      }
++      if (chunks.length === 0) {
++        event.setResult(DragResult.DRAG_FAILED);
++        return;
++      }
++      const dropped = chunks.join(' ');
++      if (this.imeMode) {
++        this.imeText += dropped;
++      } else {
++        terminal.write(dropped);
++        this.focusTerminal();
++      }
++      event.setResult(DragResult.DRAG_SUCCESSFUL);
++    } catch (error) {
++      event.setResult(DragResult.DRAG_FAILED);
++    }
++  }
++
 +  private submitSearch(): void {
 +    if (this.searchText.length > 0) {
 +      terminal.search(this.searchText);
@@ -1913,6 +1965,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        }
 +        return this.handleKey(event);
 +      })
++      .onDrop((event: DragEvent, _extraParams?: string) => this.handleDrop(event))
 +      .onClick(() => {
 +        if (!this.menuVisible && !this.paletteVisible && !this.contextMenuVisible &&
 +          !this.configEditorVisible && !this.clipboardConfirmVisible && !this.closeConfirmVisible &&
