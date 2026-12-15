@@ -12,6 +12,11 @@ class ZedDesktop < Formula
     strategy :git
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bdbc774a79e7afa92c4572fee07d1848a6a9c5dd8789be72aa5d8602a549e4c9"
+  end
+
   depends_on "cmake" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-sdk" => :build
