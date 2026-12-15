@@ -2650,6 +2650,21 @@
          .ok()
          .map(|pid| pid.as_raw() as u32)
          .filter(|&pgid| pgid > 0)
+--- a/app/src/lib.rs
++++ b/app/src/lib.rs
+@@ -768,6 +768,12 @@
+     }
+ }
+ 
++/// Writes the bundled settings JSON schema without starting the full CLI parser.
++#[cfg(not(target_family = "wasm"))]
++pub fn write_settings_schema(path: &std::path::Path) -> Result<()> {
++    settings::dump_settings_schema(Some(path))
++}
++
+ /// Runs the shared Warp executable as the app or as one of its command-line modes.
+ ///
+ /// The bundled Warp Control wrapper injects `--warpctrl`, which is dispatched
 --- a/crates/warp_core/src/paths.rs
 +++ b/crates/warp_core/src/paths.rs
 @@ -444,6 +444,9 @@
@@ -2701,7 +2716,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,121 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use openharmony_ability_plugin_notification::NotificationBridgePlugin;
@@ -2732,13 +2747,16 @@
 +        let root = std::path::PathBuf::from(root);
 +        let _ = std::fs::create_dir_all(&root);
 +        let home = root.join("warp-home");
++        let resources = root.join("warp-resources");
 +        let _ = std::fs::create_dir_all(&home);
++        let _ = std::fs::create_dir_all(&resources);
 +        let _ = std::fs::create_dir_all(home.join(".config"));
 +        let _ = std::fs::create_dir_all(home.join(".local/share"));
 +        let _ = std::fs::create_dir_all(home.join(".local/state"));
 +        let _ = std::fs::create_dir_all(home.join(".cache"));
 +        unsafe {
 +            std::env::set_var("HOME", &home);
++            std::env::set_var("WARP_RESOURCES_DIR", &resources);
 +            std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
 +            std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
 +            std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
@@ -2800,6 +2818,19 @@
 +        state = state.with_additional_features(warp_features::DEBUG_FLAGS);
 +    }
 +    ChannelState::set(state);
++
++    if let Ok(resources) = std::env::var("WARP_RESOURCES_DIR") {
++        let schema_path = std::path::PathBuf::from(resources).join("settings_schema.json");
++        match warp::write_settings_schema(&schema_path) {
++            Ok(()) => ohos_hilog_binding::info(format!(
++                "warp-ohos: wrote settings schema to {}",
++                schema_path.display()
++            )),
++            Err(err) => ohos_hilog_binding::error(format!(
++                "warp-ohos: failed to write settings schema: {err:#}"
++            )),
++        }
++    }
 +
 +    if let Err(err) = warp::run() {
 +        ohos_hilog_binding::error(format!("warp-ohos: warp::run failed: {err:#}"));
@@ -3441,16 +3472,21 @@
                  match super::linux::LinuxClipboard::new() {
                      Ok(clipboard) => self.clipboard = Box::new(clipboard),
                      Err(err) => {
-@@ -283,7 +310,7 @@
+@@ -283,7 +310,12 @@
  
      #[cfg(not(target_family = "wasm"))]
      fn system_theme(&self) -> platform::SystemTheme {
 -        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++        #[cfg(target_env = "ohos")]
++        {
++            return super::ohos::system_theme();
++        }
++
 +        #[cfg(linux_desktop)]
          match super::linux::get_system_theme() {
              Ok(system_theme) => {
                  return system_theme;
-@@ -326,7 +353,9 @@
+@@ -326,7 +358,9 @@
  
      fn open_file_path(&self, path: &Path) {
          cfg_if::cfg_if! {
@@ -3461,7 +3497,7 @@
                  let _ = command::blocking::Command::new("xdg-open")
                      .arg(path)
                      .spawn();
-@@ -357,7 +386,75 @@
+@@ -357,7 +391,75 @@
          // TODO(wasm): Investigate implementing this by creating a <input> element
          // and calling `click` on it.
  
@@ -3538,7 +3574,7 @@
          {
              // This callback is called either on the “File Picker” background thread or, if starting
              // that thread fails, on this thread. Wrap this type in order to make ownership work.
-@@ -450,7 +547,58 @@
+@@ -450,7 +552,58 @@
          callback: SaveFilePickerCallback,
          config: SaveFilePickerConfiguration,
      ) {
@@ -3598,7 +3634,7 @@
          {
              let event_loop_proxy = self.event_loop_proxy.clone();
              std::thread::Builder::new()
-@@ -576,16 +724,33 @@
+@@ -576,16 +729,33 @@
      }
  
      fn open_file_path_in_explorer(&self, path: &Path) {
@@ -4408,7 +4444,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,248 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -4486,6 +4522,16 @@
 +            log::warn!("OHOS reveal_in_dir failed: {error}");
 +        }
 +    });
++}
++
++pub(crate) fn system_theme() -> crate::platform::SystemTheme {
++    let mode = openharmony_app()
++        .map(|app| app.config().color_mode)
++        .unwrap_or(openharmony_ability::ColorMode::NoSet);
++    match mode {
++        openharmony_ability::ColorMode::Dark => crate::platform::SystemTheme::Dark,
++        _ => crate::platform::SystemTheme::Light,
++    }
 +}
 +
 +/// Converts picker URIs into paths usable by Warp's file APIs.
@@ -4649,7 +4695,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,98 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -4669,6 +4715,7 @@
 +    inner: ManuallyDrop<WarpEventLoop>,
 +    proxy: EventLoopProxy<CustomEvent>,
 +    initialized: bool,
++    last_color_mode: Option<openharmony_ability::ColorMode>,
 +}
 +
 +impl OhosHost {
@@ -4677,6 +4724,26 @@
 +            inner: ManuallyDrop::new(inner),
 +            proxy,
 +            initialized: false,
++            last_color_mode: None,
++        }
++    }
++
++    fn check_system_theme(&mut self, event_loop: &dyn ActiveEventLoop) {
++        let Some(app) = super::ohos::openharmony_app() else {
++            return;
++        };
++        let color_mode = app.config().color_mode;
++        match self.last_color_mode {
++            None => self.last_color_mode = Some(color_mode),
++            Some(previous) if previous != color_mode => {
++                self.last_color_mode = Some(color_mode);
++                log::info!("OHOS system color mode changed: {color_mode:?}");
++                self.inner.handle_event(
++                    Event::UserEvent(CustomEvent::SystemThemeChanged),
++                    event_loop,
++                );
++            }
++            _ => {}
 +        }
 +    }
 +
@@ -4722,7 +4789,10 @@
 +        self.drain_events(event_loop);
 +    }
 +
-+    fn about_to_wait(&mut self, _event_loop: &dyn ActiveEventLoop) {}
++    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
++        self.check_system_theme(event_loop);
++        self.drain_events(event_loop);
++    }
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/proxy.rs

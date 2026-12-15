@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 3
+  revision 4
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "beb35d870b3445e802c9f48a9153dafde360b3257d6ba8f57a23342d6ff4f2c0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bd0327bc78d3ba66922d95d34533e5a572238e58efc3961d6458331bc2533011"
   end
 
   depends_on "cmake" => :build
@@ -124,6 +124,11 @@ class WarpDesktop < Formula
 
     hap = buildpath/"hap"
     cp_r res/"hap", hap
+    bundled = hap/"entry/src/main/resources/rawfile/warp-resources/bundled"
+    bundled.mkpath
+    (buildpath/"resources/bundled").children.each do |resource|
+      cp_r resource, bundled
+    end
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
                           major: major, minor: minor, patch: patch).to_i / 100
@@ -222,8 +227,8 @@ class WarpDesktop < Formula
 
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
-      pickers and desktop notifications are enabled; IME/CJK polish and Warp account/cloud
-      AI features are not verified yet.
+      pickers, desktop notifications, system theme following and bundled resources are
+      enabled; IME/CJK polish and Warp account/cloud AI features are not verified yet.
     EOS
   end
 
@@ -276,6 +281,7 @@ class WarpDesktop < Formula
     assert_match "libs/arm64-v8a/libintl.so.8", listing
     assert_match "libs/arm64-v8a/libz.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    assert_match "resources/rawfile/warp-resources/bundled/skills/modify-settings/SKILL.md", listing
     resource_index = Utils.safe_popen_read("unzip", "-p", hap, "resources.index")
     resource_index = resource_index.force_encoding(Encoding::BINARY)
     assert_includes resource_index, "Warp"
