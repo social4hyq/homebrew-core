@@ -1,11 +1,12 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2155 @@
+@@ -0,0 +1,2214 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
 +import pointer from '@ohos.multimodalInput.pointer';
++import { notificationManager } from '@kit.NotificationKit';
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
 +import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -87,6 +88,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  current?: string;
 +  message?: string;
 +  count?: number;
++  system?: boolean;
++  attention?: boolean;
++  border?: boolean;
++  audio?: boolean;
 +}
 +
 +interface PaletteCommand {
@@ -169,6 +174,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State paneExited: boolean = false;
 +  @State paneExitCode: number = 0;
 +  @State paneExitRuntimeMs: number = 0;
++  @State bellFlash: boolean = false;
 +
 +  @State termWidth: number = 800;
 +  @State termHeight: number = 480;
@@ -188,6 +194,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private commands: PaletteCommand[] = [];
 +  private lastWindowTitle: string = '';
 +  private systemDark: boolean = false;
++  private bellTimer: number = -1;
++  private notificationId: number = 1000;
 +  private lastMouseShape: number = -1;
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
@@ -237,6 +245,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (this.toastTimer >= 0) {
 +      clearTimeout(this.toastTimer);
 +      this.toastTimer = -1;
++    }
++    if (this.bellTimer >= 0) {
++      clearTimeout(this.bellTimer);
++      this.bellTimer = -1;
 +    }
 +    if (this.notificationTimer >= 0) {
 +      clearTimeout(this.notificationTimer);
@@ -560,7 +572,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.searchText = '';
 +      this.focusTerminal();
 +    } else if (type === 'bell') {
-+      this.showToast('Bell · ' + (ev.title ?? ''));
++      if (ev.border === true) {
++        this.triggerBellFlash();
++      }
++      if (ev.system === true) {
++        this.publishSystemNotification('Ghostty', 'Bell in ' + (ev.title ?? 'terminal'));
++      }
++      if (ev.attention !== false) {
++        this.showToast('Bell · ' + (ev.title ?? ''));
++      }
 +    } else if (type === 'notification') {
 +      this.showNotification(ev.title ?? 'Ghostty', ev.body ?? '');
 +    } else if (type === 'command-finished') {
@@ -755,10 +775,40 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }, 3200);
 +  }
 +
++  private publishSystemNotification(title: string, body: string): void {
++    try {
++      const request: notificationManager.NotificationRequest = {
++        id: this.notificationId++,
++        content: {
++          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
++          normal: {
++            title: title.length > 0 ? title : 'Ghostty',
++            text: body.length > 0 ? body : ' '
++          }
++        }
++      };
++      notificationManager.publish(request).catch(() => {
++      });
++    } catch (error) {
++    }
++  }
++
++  private triggerBellFlash(): void {
++    this.bellFlash = true;
++    if (this.bellTimer >= 0) {
++      clearTimeout(this.bellTimer);
++    }
++    this.bellTimer = setTimeout(() => {
++      this.bellFlash = false;
++      this.bellTimer = -1;
++    }, 180);
++  }
++
 +  private showNotification(title: string, body: string): void {
 +    this.notificationTitle = title;
 +    this.notificationBody = body;
 +    this.notificationVisible = true;
++    this.publishSystemNotification(title, body);
 +    if (this.notificationTimer >= 0) {
 +      clearTimeout(this.notificationTimer);
 +    }
@@ -1630,6 +1680,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .backgroundColor(this.paneExitCode !== 0 ? '#4a2020' : this.overlayBg)
 +            .border({ width: { top: 1 }, color: this.edgeColor })
 +            .position({ x: 0, y: Math.max(0, this.termHeight - 40) })
++          }
++
++          if (this.bellFlash) {
++            Row()
++              .width('100%')
++              .height('100%')
++              .border({ width: 3, color: this.accent })
++              .position({ x: 0, y: 0 })
++              .hitTestBehavior(HitTestMode.None)
 +          }
 +
 +          if (this.toastVisible) {

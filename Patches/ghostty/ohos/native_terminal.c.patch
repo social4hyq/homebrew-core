@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3710 @@
+@@ -0,0 +1,3737 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -131,6 +131,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    bool has_theme;
 +    bool has_divider;
 +    bool preserve_zoom;
++    uint32_t bell_features;
 +} PendingAction;
 +
 +typedef struct {
@@ -180,6 +181,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static uint8_t theme_divider[3] = { 0, 0, 0 };
 +static bool theme_divider_set = false;
 +static bool preserve_zoom_navigation = false;
++static bool bell_system = false;
++static bool bell_audio = false;
++static bool bell_attention = true;
++static bool bell_title = true;
++static bool bell_border = false;
++
++static void apply_bell_features(uint32_t bits) {
++    bell_system = (bits & 1u) != 0;
++    bell_audio = (bits & 2u) != 0;
++    bell_attention = (bits & 4u) != 0;
++    bell_title = (bits & 8u) != 0;
++    bell_border = (bits & 16u) != 0;
++}
 +static char theme_bg_hex[8] = "#282c34";
 +static char theme_fg_hex[8] = "#eeeeee";
 +static uint64_t last_surface_width = 800;
@@ -801,6 +815,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        preserve_zoom_navigation = (preserve_bits & 1u) != 0;
 +    } else {
 +        preserve_zoom_navigation = false;
++    }
++    if (cfg && ghostty_config_get(cfg, &preserve_bits, "bell-features", strlen("bell-features"))) {
++        apply_bell_features(preserve_bits);
++    } else {
++        apply_bell_features(12u);
 +    }
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
@@ -2002,6 +2021,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                } else {
 +                    a.preserve_zoom = false;
 +                }
++                uint32_t bell_bits = 12u;
++                ghostty_config_get(cfg, &bell_bits, "bell-features", strlen("bell-features"));
++                a.bell_features = bell_bits;
 +            }
 +            break;
 +        default:
@@ -2336,9 +2358,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_RING_BELL:
-+            if (tab) tab->bell = true;
++            if (tab && bell_title) tab->bell = true;
 +            event_start("bell");
 +            event_str("title", tab && tab->active ? tab->active->title : "Ghostty");
++            event_bool("system", bell_system);
++            event_bool("attention", bell_attention);
++            event_bool("border", bell_border);
++            event_bool("audio", bell_audio);
 +            event_end();
 +            break;
 +
@@ -2362,6 +2388,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                    theme_divider[2] = a->divider[2];
 +                }
 +                preserve_zoom_navigation = a->preserve_zoom;
++                apply_bell_features(a->bell_features);
 +                if (a->config_font_points > 0.0f) {
 +                    config_font_points = a->config_font_points;
 +                    base_font_px = config_font_points * 1.625f;
