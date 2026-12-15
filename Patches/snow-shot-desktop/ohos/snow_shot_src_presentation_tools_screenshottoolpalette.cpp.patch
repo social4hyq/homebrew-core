@@ -26,7 +26,65 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      if (m_saveButton && !saveInLayout)
          applyMainToolbarLayout(true);
      else
-@@ -3252,6 +3252,11 @@
+@@ -3012,8 +3012,14 @@
+     m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
+     m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
+     m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
++    const bool inputEffectsAvailable =
++        snow_shot::presentation::recordingPlatformCapabilities().inputEffects;
+     for (auto* checkbox : {m_recordHighlightCheckbox.data(), m_recordClicksCheckbox.data(),
+                            m_recordScrollingCheckbox.data()}) {
++        checkbox->setEnabled(inputEffectsAvailable);
++        if (!inputEffectsAvailable) {
++            checkbox->setToolTip(tr("Mouse effects are not supported on this platform"));
++        }
+         auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
+         tokens.metrics.checkboxSize = scaledMetric(16);
+         tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
+@@ -3045,10 +3051,17 @@
+     m_recordLettersAndSymbolsCheckbox->setChecked(m_recordingRecordLettersAndSymbols);
+     m_recordControlKeysCheckbox->setChecked(m_recordingRecordControlKeys);
+     m_recordPreserveKeyboardShortcutsCheckbox->setChecked(m_recordingPreserveKeyboardShortcuts);
+-    m_recordPreserveKeyboardShortcutsCheckbox->setEnabled(m_recordingRecordControlKeys);
++    const bool inputEffectsAvailable =
++        snow_shot::presentation::recordingPlatformCapabilities().inputEffects;
++    m_recordPreserveKeyboardShortcutsCheckbox->setEnabled(
++        inputEffectsAvailable && m_recordingRecordControlKeys);
+     for (auto* checkbox :
+          {m_recordNumberKeysCheckbox.data(), m_recordLettersAndSymbolsCheckbox.data(),
+           m_recordControlKeysCheckbox.data(), m_recordPreserveKeyboardShortcutsCheckbox.data()}) {
++        checkbox->setEnabled(inputEffectsAvailable);
++        if (!inputEffectsAvailable) {
++            checkbox->setToolTip(tr("Keyboard overlay is not supported on this platform"));
++        }
+         checkbox->setAccessibleName(checkbox->text());
+         auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
+         tokens.metrics.checkboxSize = scaledMetric(16);
+@@ -3086,6 +3099,8 @@
+         textFont.setPixelSize(scaledMetric(14));
+         checkbox->setFont(textFont);
+     };
++    const bool followMouseAvailable =
++        snow_shot::presentation::recordingPlatformCapabilities().followMouse;
+     updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
+                    tr("Animate the recording area as it follows the cursor."),
+                    m_recordingFollowMouseSmoothMovement);
+@@ -3098,6 +3113,14 @@
+         m_recordFollowMouseOptimizeFullScreenCheckbox, tr("Optimize full-screen recording"),
+         tr("When recording a full monitor, capture the entire monitor under the cursor."),
+         m_recordingFollowMouseOptimizeFullScreen);
++    for (auto* checkbox : {m_recordFollowMouseSmoothMovementCheckbox.data(),
++                           m_recordFollowMouseReduceJitterCheckbox.data(),
++                           m_recordFollowMouseOptimizeFullScreenCheckbox.data()}) {
++        checkbox->setEnabled(followMouseAvailable);
++        if (!followMouseAvailable) {
++            checkbox->setToolTip(tr("Follow mouse is not supported on this platform"));
++        }
++    }
+     if (auto* content = m_recordFollowMousePopover->contentWidget()) {
+         content->layout()->setSpacing(scaledMetric(8));
+     }
+@@ -3252,6 +3275,11 @@
              available ? m_layoutSpacingEditor->valueText()
                        : tr("Only available for multi-region selections"));
      }
@@ -38,7 +96,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
-@@ -6305,9 +6310,10 @@
+@@ -6305,9 +6333,10 @@
          if (group.itemIds.contains(save)) {
              entryItemId = save;
          } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
@@ -52,7 +110,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
                  entryItemId = *enabled;
          }
      }
-@@ -6738,8 +6744,8 @@
+@@ -6738,8 +6767,8 @@
      auto actionPositions = m_actionToolsLayout.positions;
      const QString save = QStringLiteral("save-as-file");
      if (m_scrollingFileOnly && m_saveButton &&
@@ -63,7 +121,126 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          actionPositions.push_back({save});
      if (m_pinButton && m_options.actionToolsLayoutKind ==
                             snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {
-@@ -10588,8 +10594,7 @@
+@@ -8664,31 +8693,75 @@
+     const bool visualEditable =
+         editable && snow_shot::presentation::recordingMedia(m_recordingOutputFormat) !=
+                         snow_shot::presentation::RecordingMedia::AudioOnly;
++    const auto capabilities = snow_shot::presentation::recordingPlatformCapabilities();
++    const bool webcamEditable = visualEditable && capabilities.webcam;
++    const bool followMouseEditable = visualEditable && capabilities.followMouse;
++    const bool inputEffectsEditable = visualEditable && capabilities.inputEffects;
++    const QString webcamUnavailable = tr("Webcam recording is not supported on this platform");
++    const QString followUnavailable = tr("Follow mouse is not supported on this platform");
++    const QString inputUnavailable = tr("Input effects are not supported on this platform");
+     if (m_recordFollowMouseButton) {
+         const QSignalBlocker blocker(m_recordFollowMouseButton);
+-        m_recordFollowMouseButton->setEnabled(visualEditable);
++        m_recordFollowMouseButton->setEnabled(followMouseEditable);
+         m_recordFollowMouseButton->setChecked(m_recordingFollowMouseEnabled);
+         setScreenshotToolPaletteButtonActive(m_recordFollowMouseButton,
+                                              m_recordingFollowMouseEnabled);
++        if (!capabilities.followMouse) {
++            m_recordFollowMouseButton->setToolTip(followUnavailable);
++            m_recordFollowMouseButton->setAccessibleDescription(followUnavailable);
++        }
+     }
+     if (m_recordWebcamButton) {
+-        m_recordWebcamButton->setEnabled(visualEditable);
++        m_recordWebcamButton->setEnabled(webcamEditable);
+         setScreenshotToolPaletteButtonActive(m_recordWebcamButton, m_recordingWebcamEnabled);
+-    }
+-    for (auto* popover :
+-         {m_recordPostProcessingPopover, m_recordCursorPopover, m_recordKeyboardPopover,
+-          m_recordFollowMousePopover, m_recordWebcamPopover}) {
++        if (!capabilities.webcam) {
++            m_recordWebcamButton->setToolTip(webcamUnavailable);
++            m_recordWebcamButton->setAccessibleDescription(webcamUnavailable);
++        }
++    }
++    const auto updatePopover = [visualEditable](adqt::widgets::AdPopover* popover,
++                                                bool enabled) {
+         if (popover) {
+-            popover->setEnabled(visualEditable);
++            popover->setEnabled(enabled);
+             if (!visualEditable)
+                 popover->hide();
+         }
+-    }
++    };
++    updatePopover(m_recordPostProcessingPopover, visualEditable);
++    updatePopover(m_recordCursorPopover, inputEffectsEditable);
++    updatePopover(m_recordKeyboardPopover, inputEffectsEditable);
++    updatePopover(m_recordFollowMousePopover, followMouseEditable);
++    updatePopover(m_recordWebcamPopover, webcamEditable);
+     if (m_recordSettingsButton) {
+         m_recordSettingsButton->setEnabled(visualEditable);
+     }
+     if (m_recordSettingsForm != nullptr) {
+         m_recordSettingsForm->setDisabled(!visualEditable);
++        const auto setFieldEnabled = [this](const QString& key, bool enabled,
++                                            bool supported, const QString& unavailable) {
++            if (QWidget* field = m_recordSettingsForm->field(key)) {
++                field->setEnabled(enabled);
++                if (!supported) {
++                    field->setToolTip(unavailable);
++                }
++            }
++        };
++        setFieldEnabled(QStringLiteral("duration"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("webcamSize"), webcamEditable, capabilities.webcam,
++                        webcamUnavailable);
++        setFieldEnabled(QStringLiteral("keyboardSize"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("background"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("foreground"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("highlightColor"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("highlightRadius"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
++        setFieldEnabled(QStringLiteral("highlightPreview"), inputEffectsEditable,
++                        capabilities.inputEffects, inputUnavailable);
+         if (!visualEditable) {
+             if (m_recordHighlightColorPicker) {
+                 m_recordHighlightColorPicker->setPopupVisible(false);
+@@ -8708,12 +8781,18 @@
+         m_recordOutputFormatSelect->setDisabled(!editable);
+     }
+     if (m_recordMouseTrailColorPicker != nullptr) {
+-        m_recordMouseTrailColorPicker->setDisabled(!visualEditable);
++        m_recordMouseTrailColorPicker->setDisabled(!inputEffectsEditable);
++        if (!capabilities.inputEffects) {
++            m_recordMouseTrailColorPicker->setToolTip(inputUnavailable);
++        }
+         static_cast<ColorSwatchButton*>(m_recordMouseTrailColorPicker->triggerContent())
+             ->setSwatchColor(m_recordingMouseTrailColor);
+     }
+     if (m_recordMouseClickColorPicker != nullptr) {
+-        m_recordMouseClickColorPicker->setDisabled(!visualEditable);
++        m_recordMouseClickColorPicker->setDisabled(!inputEffectsEditable);
++        if (!capabilities.inputEffects) {
++            m_recordMouseClickColorPicker->setToolTip(inputUnavailable);
++        }
+         static_cast<ColorSwatchButton*>(m_recordMouseClickColorPicker->triggerContent())
+             ->setSwatchColor(m_recordingMouseClickColor);
+     }
+@@ -8728,8 +8807,12 @@
+         setScreenshotToolPaletteButtonActive(m_recordCursorButton, m_recordingCursorVisible);
+     }
+     if (m_recordKeyboardButton != nullptr) {
+-        m_recordKeyboardButton->setEnabled(visualEditable);
++        m_recordKeyboardButton->setEnabled(inputEffectsEditable);
+         setScreenshotToolPaletteButtonActive(m_recordKeyboardButton, m_recordingKeyboardVisible);
++        if (!capabilities.inputEffects) {
++            m_recordKeyboardButton->setToolTip(inputUnavailable);
++            m_recordKeyboardButton->setAccessibleDescription(inputUnavailable);
++        }
+     }
+     if (m_recordPostProcessingButton != nullptr) {
+         m_recordPostProcessingButton->setEnabled(visualEditable);
+@@ -10588,8 +10671,7 @@
      m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
      updateScrollingCaptureInterfaceMetrics();
      connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {

@@ -2,13 +2,38 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -53 +52,0 @@
+@@ -50,11 +50,9 @@
+ #include "snow_shot/presentation/styles/themecolorscheme.h"
+ #include "snow_shot/presentation/screenrecordingfolder.h"
+ 
 -#if defined(Q_OS_WIN) || defined(_WIN32) || defined(Q_OS_MACOS)
-@@ -58 +56,0 @@
+ #include "snow_shot/platform/windowcaptureexclusion.h"
+ #if defined(Q_OS_WIN) || defined(_WIN32)
+ #include "snow_shot/platform/windows/windowchrome.h"
 -#endif
-@@ -74,0 +73 @@
+ #endif
+ 
+ #include "snow_capture.h"
+@@ -72,6 +70,7 @@
+ #include <QClipboard>
+ #include <QDir>
+ #include <QFileInfo>
 +#include <QFileDialog>
-@@ -653,0 +653,13 @@
+ #include <QMessageBox>
+ #include <QPushButton>
+ #include <QMimeData>
+@@ -361,6 +360,7 @@
+         postProcessingEffect = settings.postProcessingEffect();
+         progressBarSize = settings.progressBarSize();
+         progressBarColor = settings.progressBarColor();
++        clampRecordingOptionsToPlatform();
+         QObject::connect(
+             &snow_shot::storage::ApplicationStorage::instance().configuration(),
+             &snow_shot::storage::ConfigurationStore::valueChanged, &owner,
+@@ -651,10 +651,24 @@
+     }
+ 
+     void showRecordingControls() {
 +#ifdef Q_OS_HARMONY
 +        // A Qt::Tool area cannot take keyboard focus reliably on OHOS. Keep
 +        // the area as the capture-friendly tool window and let the focusable
@@ -22,9 +47,44 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 +                                   window->showAndActivate();
 +                           });
 +#else
-@@ -657,0 +670 @@
+         toolbarWindow->showWithoutActivating();
+         if (!areaWindow->activateInput()) {
+             toolbarWindow->showAndActivate();
+         }
 +#endif
-@@ -1375,0 +1389,35 @@
+     }
+ 
+     RecordingInputs inputs() const {
+@@ -860,6 +874,25 @@
+             return;
+         option = value;
+         automationRevision = snow_shot::presentation::nextAutomationRevision();
++    }
++
++    void clampRecordingOptionsToPlatform() {
++        const auto capabilities = snow_shot::presentation::recordingPlatformCapabilities();
++        if (!capabilities.webcam) {
++            webcamEnabled = false;
++            webcamFailed = false;
++        }
++        if (!capabilities.followMouse) {
++            followMouse = false;
++        }
++        if (!capabilities.inputEffects) {
++            showKeyboard = false;
++            recordMouseClicks = false;
++            recordMouseScrolling = false;
++            mouseHighlightEnabled = false;
++            mouseTrailColor = QColor(0, 0, 0, 0);
++            mouseClickColor = QColor(0, 0, 0, 0);
++        }
+     }
+ 
+     void connectToolbar() {
+@@ -1373,6 +1406,41 @@
+         return true;
+     }
+ 
 +    bool ensureRecordingDirectoryAccess() {
 +#if !defined(Q_OS_HARMONY)
 +        return true;
@@ -60,12 +120,56 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 +#endif
 +    }
 +
-@@ -1437,0 +1486,2 @@
+     void start() {
+         if (sessionEnding)
+             return;
+@@ -1417,6 +1485,7 @@
+             postProcessingEffect = settings.postProcessingEffect();
+             progressBarSize = settings.progressBarSize();
+             progressBarColor = settings.progressBarColor();
++            clampRecordingOptionsToPlatform();
+             // Restore saved follow options while startup is still editable.
+             syncUi();
+         }
+@@ -1435,6 +1504,8 @@
+             setCaptureActivity(false);
+             return;
+         }
 +        if (!ensureRecordingDirectoryAccess())
 +            return;
-@@ -1971,0 +2022 @@
+         setCaptureActivity(true);
+         // A new accepted recording owns the state even during its countdown.
+         // Earlier retained sources remain on disk; earlier exports cease being
+@@ -1714,6 +1785,22 @@
+                 config.follow_mouse_smooth_movement = followMouseSmoothMovement;
+                 config.follow_mouse_reduce_jitter = followMouseReduceJitter;
+                 config.follow_mouse_optimize_full_screen = followMouseOptimizeFullScreen;
++                const auto capabilities =
++                    snow_shot::presentation::recordingPlatformCapabilities();
++                if (!capabilities.webcam) {
++                    config.webcam_source = nullptr;
++                }
++                if (!capabilities.followMouse) {
++                    config.follow_mouse = 0;
++                }
++                if (!capabilities.inputEffects) {
++                    config.show_keyboard = 0;
++                    config.record_mouse_clicks = 0;
++                    config.record_mouse_scrolling = 0;
++                    config.mouse_trail_rgba = 0;
++                    config.mouse_click_rgba = 0;
++                    config.mouse_highlight_rgba = 0;
++                }
+             }
+             const QDateTime outputTimestamp = QDateTime::currentDateTime();
+             const QString directoryTemplate = settings.videoSaveDirectory();
+@@ -1969,8 +2056,20 @@
+         trimSession->exported =
+             [this, session = trimSession, autoExit = sessionOutputSettings.autoExitAfterExport,
+              notify = sessionOutputSettings.notifyAfterExport](const QString& path) {
 +                const bool copy = session->copyExport();
-@@ -1973,0 +2025,11 @@
+                 if (trimSession == session)
+                     autoExitAfterRecordingEnds(autoExit);
 +                if (!copy) {
 +                    // Leave trim mode before presenting the system picker. The
 +                    // recording surfaces are always-on-top tool windows and can
@@ -77,12 +181,26 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 +                        offerUserFileExport(path);
 +                    });
 +                }
-@@ -2141,0 +2204,4 @@
+                 notifyExportCompleted(path, notify);
+             };
+     }
+@@ -2139,6 +2238,10 @@
+         finalizedOutputPath = completedPath;
+         automationRevision = snow_shot::presentation::nextAutomationRevision();
+         const QPointer<ScreenRecordingController> guard(&owner);
 +        // A copy-only finish keeps the clipboard payload private; other finishes
 +        // offer the user a public destination through the picker.
 +        if (!shouldCopy)
 +            offerUserFileExport(completedPath);
-@@ -2158,0 +2225,15 @@
+         if (shouldCopy)
+             copyFileToClipboard(completedPath);
+         if (!guard)
+@@ -2154,6 +2257,21 @@
+     void notifyExportCompleted(const QString& path, bool enabled) {
+         if (enabled)
+             emit owner.exportNotificationRequested(path);
++    }
++
 +    void offerUserFileExport(const QString& path) {
 +#ifdef Q_OS_HARMONY
 +        if (!userFileExporter || automationOwned || automationCommand) {
@@ -96,19 +214,63 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 +#else
 +        Q_UNUSED(path);
 +#endif
-+    }
-+
-@@ -2254,0 +2336,6 @@
+     }
+ 
+     void autoExitAfterRecordingEnds(bool enabled) {
+@@ -2252,6 +2370,12 @@
+                     snow_shot::storage::RecordingSettings().notifyAfterExportCompletes();
+                 trimSession->exported = [this, marker, record, notify](const QString& path) {
+                     static_cast<void>(clearRecovery(marker, record));
 +                    QTimer::singleShot(0, &owner, [this, path]() {
 +                        if (uiSession != nullptr)
 +                            destroyUi();
 +                        emit owner.showMainWindowRequested();
 +                        offerUserFileExport(path);
 +                    });
-@@ -3135,0 +3223 @@
+                     notifyExportCompleted(path, notify);
+                 };
+                 trimSession->open(record.sourcePath, pendingOutputPath, {}, true, false, {});
+@@ -2797,8 +2921,11 @@
+         if (areaWindow)
+             areaWindow->cancelWebcamInteraction();
+         const snow_shot::storage::RecordingSettings saved;
+-        const bool enabledChanged = webcamEnabled != saved.webcamEnabled();
+-        setOption(webcamEnabled, saved.webcamEnabled());
++        const bool savedWebcamEnabled =
++            snow_shot::presentation::recordingPlatformCapabilities().webcam &&
++            saved.webcamEnabled();
++        const bool enabledChanged = webcamEnabled != savedWebcamEnabled;
++        setOption(webcamEnabled, savedWebcamEnabled);
+         setOption(webcamSize, saved.webcamSize());
+         setOption(webcamOffset, QPoint(saved.webcamOffsetLeft(), saved.webcamOffsetBottom()));
+         setOption(webcamShape, saved.webcamShape());
+@@ -3019,7 +3146,9 @@
+             recordingOptionsEditable()) {
+             followSettingsRefreshPending = false;
+             const snow_shot::storage::RecordingSettings settings;
+-            setOption(followMouse, settings.followMouse());
++            const bool followMouseSupported =
++                snow_shot::presentation::recordingPlatformCapabilities().followMouse;
++            setOption(followMouse, followMouseSupported && settings.followMouse());
+             setOption(followMouseSmoothMovement, settings.followMouseSmoothMovement());
+             setOption(followMouseReduceJitter, settings.followMouseReduceJitter());
+             setOption(followMouseOptimizeFullScreen, settings.followMouseOptimizeFullScreen());
+@@ -3133,6 +3262,7 @@
+     }
+ 
+     PermissionCheck permissionCheck;
 +    std::function<void(const QString&)> userFileExporter;
-@@ -3360,0 +3449,4 @@
+     bool sessionEnding = false;
+     bool recoveryOffered = false;
+     QJsonObject automationOptions;
+@@ -3358,6 +3488,10 @@
+ }
+ #endif
+ 
 +void ScreenRecordingController::setUserFileExporter(UserFileExporter exporter) {
 +    m_impl->userFileExporter = std::move(exporter);
 +}
 +
+ void ScreenRecordingController::openAudioRecorder() {
+     m_impl->open(audioRecorderPlacement());
+ }

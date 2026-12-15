@@ -1,0 +1,25 @@
+OHOS: add recording platform capability gating for OHOS.
+
+--- a/snow_shot/include/snow_shot/presentation/recordinginputs.h
++++ b/snow_shot/include/snow_shot/presentation/recordinginputs.h
+@@ -60,4 +60,20 @@
+     }
+ };
+ 
++struct RecordingPlatformCapabilities {
++    bool webcam;
++    bool followMouse;
++    bool inputEffects;
++};
++
++inline constexpr RecordingPlatformCapabilities recordingPlatformCapabilities() {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // OHOS has no native webcam, global pointer-position feed, or global
++    // mouse/keyboard observation hooks for recording overlays.
++    return {false, false, false};
++#else
++    return {true, true, true};
++#endif
++}
++
+ } // namespace snow_shot::presentation

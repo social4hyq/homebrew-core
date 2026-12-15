@@ -243,7 +243,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
 +        INCLUDE_DIRECTORIES "${SNOW_FFMPEG_ROOT}/include")
 +    target_link_directories(snow_shot PRIVATE "${SNOW_FFMPEG_ROOT}/lib")
 +    target_link_libraries(snow_shot PRIVATE avcodec avformat avutil avfilter swscale swresample
-+        native_display_manager pixelmap)
++        native_display_manager pixelmap ohaudio)
 +endif()
  target_precompile_headers(snow_shot PRIVATE
      <algorithm>

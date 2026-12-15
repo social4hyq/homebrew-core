@@ -1,0 +1,49 @@
+OHOS: select the OHAudio backend for snow-audio-recorder.
+
+--- a/snow-crates/crates/snow-audio-recorder/src/platform/mod.rs
++++ b/snow-crates/crates/snow-audio-recorder/src/platform/mod.rs
+@@ -1,21 +1,23 @@
+ use std::sync::Arc;
+ 
+ use crate::backend::{AudioBackend, AudioBackendKind};
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ use crate::device::AudioDeviceInfo;
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ use crate::error::AudioError;
+ use crate::error::AudioResult;
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ use crate::session::AudioStreamConfig;
+ 
+ #[cfg(target_os = "windows")]
+ pub(crate) mod windows;
++#[cfg(target_env = "ohos")]
++pub(crate) mod ohos;
+ 
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ struct UnsupportedBackend;
+ 
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ impl AudioBackend for UnsupportedBackend {
+     fn enumerate_devices(
+         &self,
+@@ -41,9 +43,14 @@
+     Ok(Arc::new(windows::WasapiBackend::new(kind)?))
+ }
+ 
+-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
++#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ pub(crate) fn build_backend(_kind: AudioBackendKind) -> AudioResult<Arc<dyn AudioBackend>> {
+     Ok(Arc::new(UnsupportedBackend))
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn build_backend(_kind: AudioBackendKind) -> AudioResult<Arc<dyn AudioBackend>> {
++    Ok(Arc::new(ohos::OhosAudioBackend))
+ }
+ 
+ #[cfg(target_os = "macos")]

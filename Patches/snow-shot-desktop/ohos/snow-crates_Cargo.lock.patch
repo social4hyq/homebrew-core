@@ -131,7 +131,15 @@ OHOS: adapt snow-crates/Cargo.lock to support the OHOS Rust runtime and capture 
  version = "2.0.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-@@ -2612,7 +2596,7 @@
+@@ -2120,6 +2104,7 @@
+ version = "0.1.0"
+ dependencies = [
+  "anyhow",
++ "cc",
+  "criterion",
+  "proptest",
+  "snow-core",
+@@ -2612,7 +2597,7 @@
  checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
  dependencies = [
   "fastrand",
