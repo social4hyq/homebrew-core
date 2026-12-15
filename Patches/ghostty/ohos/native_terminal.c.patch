@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3701 @@
+@@ -0,0 +1,3710 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -3361,6 +3361,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods) {
 +    uint32_t m = mods < 0 ? current_mods : (uint32_t)mods;
 +    pointer_scroll_px(x_px, y_px, dx, dy, m);
++}
++
++void terminal_platform_context_menu(double x_px, double y_px) {
++    double vx = display_density > 0.0f ? x_px / display_density : x_px;
++    double vy = display_density > 0.0f ? y_px / display_density : y_px;
++    event_start("context-menu");
++    event_int("x", (long long)vx);
++    event_int("y", (long long)vy);
++    event_end();
 +}
 +
 +static napi_value pointer_move(napi_env env, napi_callback_info info) {
