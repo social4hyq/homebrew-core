@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 26
+  revision 27
 
   livecheck do
     url :stable
@@ -405,6 +405,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "handleTabTouch"
     assert_includes bytecode, "applyPointerStyle"
     assert_includes bytecode, "updateImePoint"
+    assert_includes bytecode, "ensureBellSound"
+    assert_includes bytecode, "playBellSound"
     assert_includes bytecode, "urlConfirmOpenButton"
     assert_includes bytecode, "systemColorMode"
     assert_includes bytecode, "setWindowTitle"
@@ -431,6 +433,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "bell-features"
     assert_includes native_library, "bindingLabel"
     assert_includes native_library, "imePoint"
+    assert_includes native_library, "font-size = 16"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"
     assert_includes native_library, "resizeOverlay"
