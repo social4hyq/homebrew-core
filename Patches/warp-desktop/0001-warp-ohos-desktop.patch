@@ -2716,13 +2716,75 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,214 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
++
++use std::io::Write;
++use std::path::{Path, PathBuf};
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::time::{SystemTime, UNIX_EPOCH};
 +
 +use openharmony_ability_plugin_notification::NotificationBridgePlugin;
 +use warp_core::AppId;
 +use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpServerConfig};
 +use winit_ohos::ability::{OpenHarmonyApp, ability};
++
++const DIAGNOSTICS_FILE_NAME: &str = "warp-oss.log.diagnostics";
++const DIAGNOSTICS_MAX_BYTES: u64 = 512 * 1024;
++
++static DIAGNOSTICS_PATH: OnceLock<PathBuf> = OnceLock::new();
++static DIAGNOSTICS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
++static PANIC_COUNTER: AtomicU64 = AtomicU64::new(0);
++
++fn timestamp() -> String {
++    match SystemTime::now().duration_since(UNIX_EPOCH) {
++        Ok(duration) => format!("{}.{:03}", duration.as_secs(), duration.subsec_millis()),
++        Err(_) => "0.000".to_owned(),
++    }
++}
++
++fn init_diagnostics(state_dir: &Path) {
++    let _ = std::fs::create_dir_all(state_dir);
++    let path = state_dir.join(DIAGNOSTICS_FILE_NAME);
++    if let Ok(metadata) = std::fs::metadata(&path)
++        && metadata.len() > DIAGNOSTICS_MAX_BYTES
++    {
++        let _ = std::fs::rename(&path, path.with_file_name(format!("{DIAGNOSTICS_FILE_NAME}.old")));
++    }
++    let _ = DIAGNOSTICS_PATH.set(path);
++}
++
++fn append_diagnostics(message: &str) {
++    let Some(path) = DIAGNOSTICS_PATH.get() else {
++        return;
++    };
++    let _guard = DIAGNOSTICS_LOCK
++        .lock()
++        .unwrap_or_else(|poisoned| poisoned.into_inner());
++    let Ok(mut file) = std::fs::OpenOptions::new()
++        .create(true)
++        .append(true)
++        .open(path)
++    else {
++        return;
++    };
++    let _ = writeln!(file, "{} [pid {}] {}", timestamp(), std::process::id(), message);
++    let _ = file.flush();
++    let _ = file.sync_data();
++}
++
++fn diag_info(message: impl AsRef<str>) {
++    let message = message.as_ref();
++    append_diagnostics(&format!("INFO {message}"));
++    ohos_hilog_binding::info(format!("warp-ohos: {message}"));
++}
++
++fn diag_error(message: impl AsRef<str>) {
++    let message = message.as_ref();
++    append_diagnostics(&format!("ERROR {message}"));
++    ohos_hilog_binding::error(format!("warp-ohos: {message}"));
++}
 +
 +#[ability]
 +fn warp_ohos_ability(app: OpenHarmonyApp) {
@@ -2730,21 +2792,53 @@
 +        domain: 0xd0000,
 +        tag: "WarpOHOS",
 +    });
-+    ohos_hilog_binding::info(format!(
-+        "warp-ohos: ability init base={:?} pref={:?} module={:?}",
++    let root = app
++        .pref_path()
++        .or_else(|| app.base_path())
++        .map(PathBuf::from);
++
++    if let Some(root) = &root {
++        let state_dir = root.join("warp-home/.local/state/warp-oss");
++        init_diagnostics(&state_dir);
++    }
++
++    diag_info(format!(
++        "ability init base={:?} pref={:?} module={:?} sdk_api={} diagnostics={:?}",
 +        app.base_path(),
 +        app.pref_path(),
-+        app.module_name()
++        app.module_name(),
++        openharmony_ability::version::sdk_api_version(),
++        DIAGNOSTICS_PATH.get()
 +    ));
 +
 +    let previous_hook = std::panic::take_hook();
 +    std::panic::set_hook(Box::new(move |info| {
-+        ohos_hilog_binding::fatal(format!("warp-ohos: panic: {info}"));
++        let panic_number = PANIC_COUNTER.fetch_add(1, Ordering::Relaxed);
++        let location = info
++            .location()
++            .map(|location| format!("{}:{}:{}", location.file(), location.line(), location.column()))
++            .unwrap_or_else(|| "<unknown>".to_owned());
++        let payload = if let Some(payload) = info.payload().downcast_ref::<&str>() {
++            (*payload).to_owned()
++        } else if let Some(payload) = info.payload().downcast_ref::<String>() {
++            payload.clone()
++        } else {
++            "<non-string panic payload>".to_owned()
++        };
++        let thread_name = std::thread::current()
++            .name()
++            .unwrap_or("<unnamed>")
++            .to_owned();
++        let backtrace = std::backtrace::Backtrace::force_capture();
++        let record = format!(
++            "PANIC #{panic_number} thread={thread_name} location={location} payload={payload}\n{backtrace}"
++        );
++        append_diagnostics(&record);
++        ohos_hilog_binding::fatal(format!("warp-ohos: {record}"));
 +        previous_hook(info);
 +    }));
 +
-+    if let Some(root) = app.pref_path().or_else(|| app.base_path()) {
-+        let root = std::path::PathBuf::from(root);
++    if let Some(root) = root {
 +        let _ = std::fs::create_dir_all(&root);
 +        let home = root.join("warp-home");
 +        let resources = root.join("warp-resources");
@@ -2791,21 +2885,17 @@
 +            std::env::set_var("TERM", "xterm-256color");
 +            std::env::set_var("COLORTERM", "truecolor");
 +        }
-+        ohos_hilog_binding::info(format!("warp-ohos: HOME set to {}", home.display()));
++        diag_info(format!("HOME set to {}", home.display()));
 +    }
 +
 +    if let Err(error) = app.set_touch_input_delivery(
 +        winit_ohos::ability::TouchInputDelivery::ArkUiGestures,
 +    ) {
-+        ohos_hilog_binding::error(format!(
-+            "warp-ohos: failed to configure touch input delivery: {error}"
-+        ));
++        diag_error(format!("failed to configure touch input delivery: {error}"));
 +    }
 +
 +    if let Err(error) = app.register_plugin(NotificationBridgePlugin) {
-+        ohos_hilog_binding::error(format!(
-+            "warp-ohos: failed to register notification plugin: {error}"
-+        ));
++        diag_error(format!("failed to register notification plugin: {error}"));
 +    }
 +    warpui::windowing::winit::set_openharmony_app(app);
 +
@@ -2830,20 +2920,15 @@
 +    if let Ok(resources) = std::env::var("WARP_RESOURCES_DIR") {
 +        let schema_path = std::path::PathBuf::from(resources).join("settings_schema.json");
 +        match warp::write_settings_schema(&schema_path) {
-+            Ok(()) => ohos_hilog_binding::info(format!(
-+                "warp-ohos: wrote settings schema to {}",
-+                schema_path.display()
-+            )),
-+            Err(err) => ohos_hilog_binding::error(format!(
-+                "warp-ohos: failed to write settings schema: {err:#}"
-+            )),
++            Ok(()) => diag_info(format!("wrote settings schema to {}", schema_path.display())),
++            Err(err) => diag_error(format!("failed to write settings schema: {err:#}")),
 +        }
 +    }
 +
-+    if let Err(err) = warp::run() {
-+        ohos_hilog_binding::error(format!("warp-ohos: warp::run failed: {err:#}"));
-+    } else {
-+        ohos_hilog_binding::info("warp-ohos: warp::run returned");
++    diag_info("starting warp::run");
++    match warp::run() {
++        Ok(()) => diag_info("warp::run returned"),
++        Err(err) => diag_error(format!("warp::run failed: {err:#}")),
 +    }
 +}
 --- a/crates/warp_terminal/src/local_tty/server/event_loop.rs
@@ -6331,3 +6416,22 @@
      fontdb.load_system_fonts();
      load_svg_fallback_fonts(&mut fontdb);
      Arc::new(fontdb)
+--- a/crates/warp_logging/src/native.rs
++++ b/crates/warp_logging/src/native.rs
+@@ -459,6 +459,16 @@
+         }
+     }
+ 
++    for companion in [
++        format!("{logfile_name}.diagnostics"),
++        format!("{logfile_name}.diagnostics.old"),
++    ] {
++        let path = log_directory.join(companion);
++        if path.is_file() {
++            files.push(path);
++        }
++    }
++
+     if files.is_empty() {
+         return Err(anyhow::anyhow!(
+             "No warp logs were found for {logfile_name}"
