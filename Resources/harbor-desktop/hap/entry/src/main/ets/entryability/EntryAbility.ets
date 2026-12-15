@@ -9,6 +9,7 @@ import { BusinessError } from '@ohos.base';
 import image from '@ohos.multimedia.image';
 import emitter from '@ohos.events.emitter';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
+import { autoStartupManager } from '@kit.AbilityKit';
 import { DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const DOMAIN = 0x0000;
@@ -25,6 +26,8 @@ export default class EntryAbility extends UIAbility {
   private trayTimer: number = -1;
   private trayMenuSignature: string = '';
   private trayBusy: boolean = false;
+  private trayTick: number = 0;
+  private autoStartupState: string = 'unknown';
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     const autoStartup = launchParam !== undefined &&
@@ -43,6 +46,7 @@ export default class EntryAbility extends UIAbility {
     this.daemon.ensureDaemon().catch((error: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'ensureDaemon failed: %{public}s', JSON.stringify(error));
     });
+    this.refreshAutoStartupStatus();
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -59,6 +63,55 @@ export default class EntryAbility extends UIAbility {
     if (hideRequested && this.trayRegistered) {
       this.hideToTray();
     }
+    this.refreshAutoStartupStatus();
+  }
+
+  private refreshAutoStartupStatus(): void {
+    let supported = true;
+    try {
+      supported = autoStartupManager.isAutoStartupSupported();
+    } catch (error) {
+      supported = false;
+    }
+    if (!supported) {
+      if (this.autoStartupState !== 'unsupported') {
+        this.autoStartupState = 'unsupported';
+        if (this.trayRegistered && !this.cleanedUp) {
+          this.refreshTrayMenu(true);
+        }
+      }
+      return;
+    }
+    autoStartupManager.getAutoStartupStatusForSelf().then((enabled: boolean) => {
+      const next = enabled ? 'enabled' : 'disabled';
+      if (next !== this.autoStartupState) {
+        this.autoStartupState = next;
+        hilog.info(DOMAIN, TAG, 'auto startup state: %{public}s', next);
+        if (this.trayRegistered && !this.cleanedUp) {
+          this.refreshTrayMenu(true);
+        }
+      }
+    }).catch((error: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'getAutoStartupStatusForSelf failed: %{public}s', JSON.stringify(error));
+    });
+  }
+
+  private openAutoStartSettings(): void {
+    this.showWindow();
+    setTimeout(() => {
+      this.context.startAbility({
+        bundleName: 'com.huawei.hmos.settings',
+        abilityName: 'com.huawei.hmos.settings.MainAbility',
+        uri: 'application_settings'
+      }).then(() => {
+        hilog.info(DOMAIN, TAG, 'opened application settings');
+      }).catch((error: BusinessError) => {
+        hilog.error(DOMAIN, TAG, 'open settings failed: %{public}s', JSON.stringify(error));
+      });
+      setTimeout(() => {
+        this.refreshAutoStartupStatus();
+      }, 1500);
+    }, 250);
   }
 
   private makeTrayIcon(resourceId: number): image.PixelMap {
@@ -166,10 +219,18 @@ export default class EntryAbility extends UIAbility {
 
   private buildTrayMenus(units: ServiceUnit[]): statusBarManager.StatusBarGroupMenu[] {
     const groups: statusBarManager.StatusBarGroupMenu[] = [];
-    const primary: statusBarManager.StatusBarMenuItem[] = [
+    const primary: statusBarManager.StatusBarMenuItem[] = [];
+    if (this.autoStartupState === 'disabled') {
+      primary.push({
+        title: '⚠ 开机自启未开启 · 去设置',
+        menuCode: 'open-autostart',
+        menuAction: this.trayAction()
+      });
+    }
+    primary.push(
       { title: '显示服务坞主窗口', menuCode: 'show', menuAction: this.trayAction() },
       { title: '刷新服务状态', menuCode: 'refresh', menuAction: this.trayAction() }
-    ];
+    );
     groups.push(primary);
 
     let activeCount = 0;
@@ -230,7 +291,7 @@ export default class EntryAbility extends UIAbility {
       for (const unit of units) {
         signatureParts.push(unit.name + ':' + unit.active_state + ':' + unit.enabled + ':' + unit.pid);
       }
-      const signature = signatureParts.join('|');
+      const signature = this.autoStartupState + '|' + signatureParts.join('|');
       if (!force && signature === this.trayMenuSignature) {
         return;
       }
@@ -250,6 +311,9 @@ export default class EntryAbility extends UIAbility {
       this.quitFromTray();
     } else if (code === 'refresh') {
       this.refreshTrayMenu(true);
+      this.refreshAutoStartupStatus();
+    } else if (code === 'open-autostart') {
+      this.openAutoStartSettings();
     } else if (code === 'start-enabled') {
       this.daemon.startEnabled();
       this.refreshTrayMenu(true);
@@ -301,9 +365,14 @@ export default class EntryAbility extends UIAbility {
       this.trayRegistered = true;
       hilog.info(DOMAIN, TAG, 'status bar tray registered');
       this.refreshTrayMenu(true);
+      this.refreshAutoStartupStatus();
       if (this.trayTimer < 0) {
         this.trayTimer = setInterval(() => {
           this.refreshTrayMenu(false);
+          this.trayTick++;
+          if (this.trayTick % 3 === 0) {
+            this.refreshAutoStartupStatus();
+          }
         }, 4000);
       }
     } catch (error) {
@@ -395,6 +464,7 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
+    this.refreshAutoStartupStatus();
   }
 
   onBackground(): void {
