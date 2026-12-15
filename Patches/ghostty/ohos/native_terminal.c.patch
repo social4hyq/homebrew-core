@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3816 @@
+@@ -0,0 +1,3903 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -904,6 +904,46 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(config_file_path, sizeof(config_file_path), new_path);
 +}
 +
++static void apply_configured_command(void) {
++    if (!config_file_path[0]) return;
++    FILE *f = fopen(config_file_path, "rb");
++    if (!f) return;
++    char line[1024];
++    while (fgets(line, sizeof(line), f)) {
++        char *p = line;
++        while (*p == ' ' || *p == '\t') p++;
++        if (*p == '\0' || *p == '\n' || *p == '\r' || *p == '#') continue;
++        char *eq = strchr(p, '=');
++        if (!eq) continue;
++        char *kend = eq;
++        while (kend > p && (kend[-1] == ' ' || kend[-1] == '\t')) kend--;
++        if (kend - p != 7 || strncmp(p, "command", 7) != 0) continue;
++        char *v = eq + 1;
++        while (*v == ' ' || *v == '\t') v++;
++        char *vend = v + strlen(v);
++        while (vend > v && (vend[-1] == '\n' || vend[-1] == '\r' ||
++                            vend[-1] == ' ' || vend[-1] == '\t')) vend--;
++        *vend = '\0';
++        if ((v[0] == '"' || v[0] == '\'') && vend - v >= 2 && vend[-1] == v[0]) {
++            v++;
++            vend[-1] = '\0';
++        }
++        if (strncmp(v, "direct:", 7) == 0) {
++            v += 7;
++        } else if (strncmp(v, "shell:", 6) == 0) {
++            v += 6;
++        }
++        while (*v == ' ' || *v == '\t') v++;
++        if (*v == '\0') continue;
++        if (strchr(v, ' ') || strchr(v, '\t')) continue;
++        if (v[0] == '/' && strlen(v) < sizeof(shell_path) && access(v, X_OK) == 0) {
++            set_string(shell_path, sizeof(shell_path), v);
++            break;
++        }
++    }
++    fclose(f);
++}
++
 +static ghostty_config_t load_config_from_files(void) {
 +    ghostty_config_t cfg = ghostty_config_new();
 +    if (!cfg) return NULL;
@@ -939,7 +979,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +/* Surface / pane creation                                             */
 +/* ------------------------------------------------------------------ */
 +
-+static int build_env_vars(ghostty_env_var_s *env_vars, int max, char *zdotdir_buf, size_t zdotdir_cap) {
++typedef struct {
++    char bash_env[4300];
++    char bash_hist[4300];
++    char fish_dir[4300];
++    char fish_xdg[4400];
++} ShellEnvPaths;
++
++static bool shell_basename_is(const char *path, const char *name) {
++    if (!path || !name) return false;
++    const char *base = strrchr(path, '/');
++    base = base ? base + 1 : path;
++    return strstr(base, name) != NULL;
++}
++
++static int build_env_vars(ghostty_env_var_s *env_vars, int max,
++                          char *zdotdir_buf, size_t zdotdir_cap,
++                          ShellEnvPaths *paths) {
 +    int n = 0;
 +    const char *shell_home = "/storage/Users/currentUser";
 +    if (access(shell_home, X_OK) != 0) shell_home = working_directory;
@@ -952,13 +1008,39 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin:"
 +        "/storage/Users/currentUser/.local/bin:/storage/Users/currentUser/usr/local/bin:"
 +        "/usr/local/bin:/usr/bin:/bin:/system/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin" };
-+    if (strstr(shell_path, "zsh") != NULL && zdotdir_buf && zdotdir_cap > 0) {
++    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_FEATURES", "cursor:steady,title" };
++    if (shell_basename_is(shell_path, "zsh") && zdotdir_buf && zdotdir_cap > 0) {
 +        snprintf(zdotdir_buf, zdotdir_cap,
 +                 "%s/ghostty-resources/shell-integration/zsh", working_directory);
 +        char probe[4400];
 +        snprintf(probe, sizeof(probe), "%s/.zshenv", zdotdir_buf);
 +        if (access(probe, R_OK) == 0 && n < max) {
 +            env_vars[n++] = (ghostty_env_var_s){ "ZDOTDIR", zdotdir_buf };
++        }
++    } else if (shell_basename_is(shell_path, "bash") && paths) {
++        snprintf(paths->bash_env, sizeof(paths->bash_env),
++                 "%s/ghostty-resources/shell-integration/bash/ghostty.bash", working_directory);
++        if (access(paths->bash_env, R_OK) == 0) {
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "ENV", paths->bash_env };
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_BASH_INJECT", "1" };
++            snprintf(paths->bash_hist, sizeof(paths->bash_hist), "%s/.bash_history", shell_home);
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "HISTFILE", paths->bash_hist };
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_BASH_UNEXPORT_HISTFILE", "1" };
++        }
++    } else if (shell_basename_is(shell_path, "fish") && paths) {
++        snprintf(paths->fish_dir, sizeof(paths->fish_dir),
++                 "%s/ghostty-resources/shell-integration", working_directory);
++        char probe[4400];
++        snprintf(probe, sizeof(probe), "%s/fish/vendor_conf.d/ghostty-shell-integration.fish", paths->fish_dir);
++        if (access(probe, R_OK) == 0) {
++            const char *existing = getenv("XDG_DATA_DIRS");
++            if (existing && existing[0]) {
++                snprintf(paths->fish_xdg, sizeof(paths->fish_xdg), "%s:%s", paths->fish_dir, existing);
++            } else {
++                snprintf(paths->fish_xdg, sizeof(paths->fish_xdg), "%s:/usr/local/share:/usr/share", paths->fish_dir);
++            }
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "XDG_DATA_DIRS", paths->fish_xdg };
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_INTEGRATION_XDG_DIR", paths->fish_dir };
 +        }
 +    }
 +    if (shell_lib_path[0] && n < max) {
@@ -1005,10 +1087,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        cfg = ghostty_surface_config_new();
 +        cfg.font_size = base_font_px;
 +    }
-+    ghostty_env_var_s env_vars[10];
++    ghostty_env_var_s env_vars[20];
 +    char zdotdir_buf[4300];
 +    zdotdir_buf[0] = '\0';
-+    int env_count = build_env_vars(env_vars, 10, zdotdir_buf, sizeof(zdotdir_buf));
++    ShellEnvPaths env_paths;
++    memset(&env_paths, 0, sizeof(env_paths));
++    int env_count = build_env_vars(env_vars, 20, zdotdir_buf, sizeof(zdotdir_buf), &env_paths);
 +
 +    cfg.platform_tag = GHOSTTY_PLATFORM_OHOS;
 +    cfg.platform = (ghostty_platform_u){ .macos = { NULL } };
@@ -2661,6 +2745,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    setenv("HOME", working_directory, 1);
 +    write_compat_config();
 +    resolve_config_path();
++    apply_configured_command();
 +
 +    if (!ghostty_initialized) {
 +        char argv0[] = "ghostty";
@@ -2697,7 +2782,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        set_string(shell_path, sizeof(shell_path), "/system/bin/sh");
 +        shell_lib_path[0] = '\0';
 +    }
-+    if (strstr(shell_path, "zsh") != NULL) {
++    if (shell_basename_is(shell_path, "bash")) {
++        snprintf(shell_command, sizeof(shell_command), "exec %s --posix -l -i", shell_path);
++    } else if (shell_basename_is(shell_path, "zsh") || shell_basename_is(shell_path, "fish")) {
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -l -i", shell_path);
 +    } else {
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -i", shell_path);
