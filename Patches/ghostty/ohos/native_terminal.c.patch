@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3586 @@
+@@ -0,0 +1,3590 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -54,6 +54,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    bool focus_state;
 +    bool closing;
 +    bool readonly;
++    bool mouse_hidden;
 +    int mouse_shape;
 +    uint64_t sb_total;
 +    uint64_t sb_offset;
@@ -1749,6 +1750,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            return true;
 +
 +        case GHOSTTY_ACTION_MOUSE_VISIBILITY:
++            if (pane) pane->mouse_hidden = action.action.mouse_visibility == GHOSTTY_MOUSE_HIDDEN;
 +            return true;
 +
 +        case GHOSTTY_ACTION_SCROLLBAR:
@@ -3086,6 +3088,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "exited", apane ? apane->exited : false);
 +    buf_kv_int(&b, "exitCode", apane ? (long long)apane->exit_code : 0);
 +    buf_kv_int(&b, "exitRuntimeMs", apane ? (long long)apane->exit_runtime_ms : 0);
++    buf_kv_int(&b, "mouseShape", apane ? apane->mouse_shape : 0);
++    buf_kv_bool(&b, "mouseHidden", apane ? apane->mouse_hidden : false);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
 +    buf_puts(&b, "}");
 +    napi_value result = text_n(env, b.data ? b.data : "{}", b.len);
