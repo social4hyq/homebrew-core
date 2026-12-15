@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,119 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
@@ -86,13 +86,27 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +                           static_cast<uint64_t>(handle->stride) >= static_cast<uint64_t>(handle->width) * 4;
 +    if (can_write) {
 +        auto *destination = static_cast<uint8_t *>(handle->virAddr);
-+        for (int32_t y = 0; y < handle->height; ++y) {
-+            const size_t source_y = height - 1 - static_cast<uint64_t>(y) * height / handle->height;
-+            auto *row = destination + static_cast<size_t>(y) * handle->stride;
-+            for (int32_t x = 0; x < handle->width; ++x) {
-+                const size_t source_x = static_cast<uint64_t>(x) * width / handle->width;
-+                std::memcpy(row + static_cast<size_t>(x) * 4,
-+                            pixels + (source_y * width + source_x) * 4, 4);
++        const uint32_t dst_width = static_cast<uint32_t>(handle->width);
++        const uint32_t dst_height = static_cast<uint32_t>(handle->height);
++        if (dst_width == width && dst_height == height) {
++            // Common, fast path: the frame already matches the surface size.
++            const size_t row_bytes = static_cast<size_t>(width) * 4;
++            for (uint32_t y = 0; y < height; ++y) {
++                const uint8_t *src = pixels + static_cast<size_t>(height - 1 - y) * row_bytes;
++                auto *row = destination + static_cast<size_t>(y) * handle->stride;
++                std::memcpy(row, src, row_bytes);
++            }
++        } else {
++            for (uint32_t y = 0; y < dst_height; ++y) {
++                const uint64_t source_y = height - 1 - static_cast<uint64_t>(y) * height / dst_height;
++                auto *row = destination + static_cast<size_t>(y) * handle->stride;
++                const auto *src_row = reinterpret_cast<const uint32_t *>(
++                    pixels + static_cast<size_t>(source_y) * width * 4);
++                auto *dst_row = reinterpret_cast<uint32_t *>(row);
++                for (uint32_t x = 0; x < dst_width; ++x) {
++                    const uint64_t source_x = static_cast<uint64_t>(x) * width / dst_width;
++                    dst_row[x] = src_row[source_x];
++                }
 +            }
 +        }
 +    }

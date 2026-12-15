@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 8
+  revision 9
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Ghostty < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "be40ef749e300dd1fd959cfe54c11219879dd7febd61639970cebd2a33700f03"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-v1.4.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "986b25db6a4932d701d8c0e861aa63f8633de15d06d4bfb87cb115ffa2e304bc"
   end
 
   depends_on "node" => :build
@@ -368,6 +368,8 @@ class Ghostty < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libghostty_prototype.so", listing
     assert_match "ets/modules.abc", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/zsh/ghostty-integration", listing
+    assert_match "resources/rawfile/ghostty-resources/shell-integration/zsh/zshenv", listing
     resource_index = Utils.safe_popen_read("unzip", "-p", hap, "resources.index")
     resource_index = resource_index.force_encoding(Encoding::BINARY)
     assert_includes resource_index, "Ghostty"
@@ -375,18 +377,25 @@ class Ghostty < Formula
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "terminalFocus"
-    assert_includes bytecode, "inputModeButton"
-    assert_includes bytecode, "splitButton"
-    assert_includes bytecode, "scrollUpButton"
-    assert_includes bytecode, "configLabel"
+    assert_includes bytecode, "terminalOutput"
+    assert_includes bytecode, "newTabButton"
     assert_includes bytecode, "menuButton"
+    assert_includes bytecode, "paletteInput"
+    assert_includes bytecode, "searchInput"
+    assert_includes bytecode, "configTextArea"
+    assert_includes bytecode, "clipboardAllowButton"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
     native_library = native_library.force_encoding(Encoding::BINARY)
     assert_includes native_library, "Unable to initialize libghostty"
     assert_includes native_library, "Expected a key name, UTF-8 text and modifier mask"
-    assert_includes native_library, "Split is not implemented in the libghostty prototype"
     assert_includes native_library, "Expected an accessible working directory"
     assert_includes native_library, "Expected a shell path and library directory"
+    assert_includes native_library, "Unable to create a new tab"
+    assert_includes native_library, "config path=%s diagnostics=%u"
+    assert_includes native_library, "keybind = super+t=new_tab"
+    assert_includes native_library, "shell-integration-features = cursor,title,no-path"
+    assert_includes native_library, "ghostty-resources/shell-integration/zsh"
+    assert_includes native_library, "clipboard-confirm"
     assert_includes native_library, "LD_LIBRARY_PATH"
     assert_includes native_library, ".zshrc"
     assert_includes native_library, ".harmonybrew/bin"
