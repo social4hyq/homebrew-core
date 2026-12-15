@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 6
+  revision 7
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r7"
@@ -228,8 +228,9 @@ class WarpDesktop < Formula
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
       pickers, desktop notifications, system theme following, bundled resources,
-      system IME input, CJK/emoji rendering, multi-window management, and session/window
-      restore are enabled; Warp account/cloud AI features are not verified yet.
+      system IME input, CJK/emoji rendering, multi-window management, session/window
+      restore, and file drag-and-drop are enabled; Warp account/cloud AI features are
+      not verified yet.
     EOS
   end
 
