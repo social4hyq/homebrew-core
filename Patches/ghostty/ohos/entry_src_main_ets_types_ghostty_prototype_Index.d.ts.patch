@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,47 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const frame: () => string;
@@ -21,6 +21,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const bindingAction: (action: string) => string;
 +export const newTab: () => string;
 +export const closeTab: () => string;
++export const closeTabAt: (index: number) => string;
++export const confirmClose: (allow: boolean) => string;
 +export const switchTab: (index: number) => string;
 +export const moveTab: (delta: number) => string;
 +export const split: () => string;

@@ -4,7 +4,7 @@ class Ghostty < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 10
+  revision 11
 
   livecheck do
     url :stable
@@ -384,6 +384,7 @@ class Ghostty < Formula
     assert_includes bytecode, "searchInput"
     assert_includes bytecode, "configTextArea"
     assert_includes bytecode, "clipboardAllowButton"
+    assert_includes bytecode, "closeConfirmAllowButton"
     native_library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libghostty_prototype.so")
     native_library = native_library.force_encoding(Encoding::BINARY)
     assert_includes native_library, "Unable to initialize libghostty"
@@ -396,6 +397,8 @@ class Ghostty < Formula
     assert_includes native_library, "shell-integration-features = cursor,title,no-path"
     assert_includes native_library, "ghostty-resources/shell-integration/zsh"
     assert_includes native_library, "clipboard-confirm"
+    assert_includes native_library, "confirm-close"
+    assert_includes native_library, "config-error"
     assert_includes native_library, "LD_LIBRARY_PATH"
     assert_includes native_library, ".zshrc"
     assert_includes native_library, ".harmonybrew/bin"

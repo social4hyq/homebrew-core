@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,3361 @@
+@@ -0,0 +1,3545 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -180,6 +180,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static int pending_action_count = 0;
 +static PendingClipboard pending_clipboard[MAX_PENDING_CLIPBOARD];
 +static int next_clipboard_id = 1;
++
++typedef enum {
++    PENDING_CLOSE_NONE = 0,
++    PENDING_CLOSE_PANE,
++    PENDING_CLOSE_TAB,
++    PENDING_CLOSE_WINDOW,
++    PENDING_CLOSE_QUIT,
++} PendingCloseKind;
++
++static struct {
++    int kind;
++    int pane_id;
++    int tab_index;
++    int close_mode;
++} pending_close;
 +
 +static Buf event_buf = { 0 };
 +static bool has_events = false;
@@ -783,9 +798,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    snprintf(diag_line, sizeof(diag_line), "config path=%s diagnostics=%u",
 +             config_file_path, diag_count);
 +    ohos_log(diag_line);
++    const char *first_diag = NULL;
 +    for (uint32_t i = 0; i < diag_count && i < 8; i++) {
 +        ghostty_diagnostic_s diag = ghostty_config_get_diagnostic(cfg, i);
-+        if (diag.message) ohos_log(diag.message);
++        if (diag.message) {
++            ohos_log(diag.message);
++            if (!first_diag) first_diag = diag.message;
++        }
++    }
++    if (diag_count > 0) {
++        event_start("config-error");
++        event_str("message", first_diag ? first_diag : "Configuration error");
++        event_int("count", (long long)diag_count);
++        event_end();
 +    }
 +    return cfg;
 +}
@@ -1086,6 +1111,112 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    active_tab = -1;
 +}
 +
++static bool pane_needs_close_confirm(Pane *pane) {
++    return pane && pane->surface && !pane->closing &&
++           ghostty_surface_needs_confirm_quit(pane->surface);
++}
++
++static bool tab_needs_close_confirm(Tab *tab) {
++    if (!tab) return false;
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    for (int i = 0; i < count; i++) {
++        if (pane_needs_close_confirm(leaves[i])) return true;
++    }
++    return false;
++}
++
++static bool any_tab_needs_close_confirm(void) {
++    for (int i = 0; i < tab_count; i++) {
++        if (tab_needs_close_confirm(&tabs[i])) return true;
++    }
++    return false;
++}
++
++static void emit_quit(void);
++
++static void reset_pending_close(void) {
++    memset(&pending_close, 0, sizeof(pending_close));
++}
++
++static void emit_close_confirm(const char *kind, const char *title) {
++    event_start("confirm-close");
++    event_str("kind", kind ? kind : "pane");
++    event_str("title", title ? title : "");
++    event_end();
++}
++
++static void execute_close_tab(int idx, int mode) {
++    if (idx < 0 || idx >= tab_count) idx = active_tab;
++    if (idx < 0 || idx >= tab_count) return;
++    if (mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_OTHER) {
++        for (int i = tab_count - 1; i >= 0; i--) {
++            if (i != idx) close_tab_index(i);
++        }
++    } else if (mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_RIGHT) {
++        while (tab_count > idx + 1) close_tab_index(tab_count - 1);
++    } else {
++        close_tab_index(idx);
++    }
++}
++
++static void request_close_pane(Pane *pane) {
++    if (!pane || pane->closing) return;
++    if (pane_needs_close_confirm(pane)) {
++        reset_pending_close();
++        pending_close.kind = PENDING_CLOSE_PANE;
++        pending_close.pane_id = pane->id;
++        emit_close_confirm("pane", pane->title);
++        return;
++    }
++    close_pane(pane);
++}
++
++static void request_close_tab_index(int idx, int mode) {
++    if (idx < 0 || idx >= tab_count) idx = active_tab;
++    if (idx < 0 || idx >= tab_count) return;
++    bool need_confirm = false;
++    if (mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_OTHER) {
++        for (int i = 0; i < tab_count; i++) {
++            if (i != idx && tab_needs_close_confirm(&tabs[i])) { need_confirm = true; break; }
++        }
++    } else if (mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_RIGHT) {
++        for (int i = idx + 1; i < tab_count; i++) {
++            if (tab_needs_close_confirm(&tabs[i])) { need_confirm = true; break; }
++        }
++    } else {
++        need_confirm = tab_needs_close_confirm(&tabs[idx]);
++    }
++    if (need_confirm) {
++        reset_pending_close();
++        pending_close.kind = PENDING_CLOSE_TAB;
++        pending_close.tab_index = idx;
++        pending_close.close_mode = mode;
++        const char *title = tabs[idx].tab_title[0] ? tabs[idx].tab_title :
++                            (tabs[idx].active && tabs[idx].active->title[0] ? tabs[idx].active->title : "");
++        emit_close_confirm("tab", title);
++        return;
++    }
++    execute_close_tab(idx, mode);
++}
++
++static void request_close_tab(Pane *pane, int mode) {
++    int idx = pane ? find_tab_index_for_pane(pane) : active_tab;
++    request_close_tab_index(idx, mode);
++}
++
++static void request_close_window(int kind) {
++    if (any_tab_needs_close_confirm()) {
++        reset_pending_close();
++        pending_close.kind = kind;
++        emit_close_confirm(kind == PENDING_CLOSE_QUIT ? "quit" : "window",
++                           kind == PENDING_CLOSE_QUIT ? "Quit Ghostty" : "Close Window");
++        return;
++    }
++    close_all_tabs();
++    emit_quit();
++}
++
 +void terminal_platform_surface_size(uint64_t width, uint64_t height) {
 +    if (width == 0 || height == 0) return;
 +    last_surface_width = width;
@@ -1114,6 +1245,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    canvas_width = 0;
 +    canvas_height = 0;
 +    drag_split = NULL;
++    reset_pending_close();
 +    running = false;
 +}
 +
@@ -1556,10 +1688,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static void close_surface_cb(void *userdata, bool process_alive) {
-+    (void)process_alive;
 +    Pane *pane = (Pane *)userdata;
 +    if (!pane || pane->closing) return;
-+    queue_close_surface(pane);
++    PendingAction a;
++    memset(&a, 0, sizeof(a));
++    a.tag = PEND_CLOSE_SURFACE;
++    a.pane_id = pane->id;
++    a.flag = process_alive;
++    queue_action(&a);
 +}
 +
 +/* ------------------------------------------------------------------ */
@@ -1975,11 +2111,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    Tab *tab = pane ? tab_for_pane(pane) : NULL;
 +    switch (a->tag) {
 +        case PEND_CLOSE_SURFACE:
-+            if (pane) close_pane(pane);
++            if (pane) {
++                if (a->flag) request_close_pane(pane);
++                else close_pane(pane);
++            }
 +            break;
 +
 +        case GHOSTTY_ACTION_QUIT:
-+            emit_quit();
++            request_close_window(PENDING_CLOSE_QUIT);
 +            break;
 +
 +        case GHOSTTY_ACTION_NEW_WINDOW:
@@ -1996,23 +2135,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_CLOSE_TAB: {
 +            int idx = pane ? find_tab_index_for_pane(pane) : active_tab;
-+            if (idx < 0) break;
-+            if (a->close_mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_OTHER) {
-+                for (int i = tab_count - 1; i >= 0; i--) {
-+                    if (i != idx) close_tab_index(i);
-+                }
-+            } else if (a->close_mode == GHOSTTY_ACTION_CLOSE_TAB_MODE_RIGHT) {
-+                while (tab_count > idx + 1) close_tab_index(tab_count - 1);
-+            } else {
-+                close_tab_index(idx);
-+            }
++            request_close_tab_index(idx, (int)a->close_mode);
 +            break;
 +        }
 +
 +        case GHOSTTY_ACTION_CLOSE_WINDOW:
++            request_close_window(PENDING_CLOSE_WINDOW);
++            break;
++
 +        case GHOSTTY_ACTION_CLOSE_ALL_WINDOWS:
-+            close_all_tabs();
-+            emit_quit();
++            request_close_window(PENDING_CLOSE_QUIT);
 +            break;
 +
 +        case GHOSTTY_ACTION_GOTO_TAB:
@@ -2677,7 +2809,20 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static napi_value close_tab(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (active_tab < 0 || active_tab >= tab_count) return text(env, "No active tab");
-+    close_tab_index(active_tab);
++    request_close_tab(focused_pane(), GHOSTTY_ACTION_CLOSE_TAB_MODE_THIS);
++    return text(env, "");
++}
++
++static napi_value close_tab_at(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    int32_t index = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_int32(env, arg, &index) != napi_ok) {
++        return text(env, "Expected a tab index");
++    }
++    if (index < 0 || index >= tab_count) return text(env, "No such tab");
++    request_close_tab_index(index, GHOSTTY_ACTION_CLOSE_TAB_MODE_THIS);
 +    return text(env, "");
 +}
 +
@@ -2742,7 +2887,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    (void)info;
 +    Pane *pane = focused_pane();
 +    if (!pane) return text(env, "No active pane");
-+    close_pane(pane);
++    request_close_pane(pane);
++    return text(env, "");
++}
++
++static napi_value confirm_close(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    bool allow = false;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        napi_get_value_bool(env, arg, &allow) != napi_ok) {
++        return text(env, "Expected a close confirmation decision");
++    }
++    if (!allow) {
++        reset_pending_close();
++        return text(env, "");
++    }
++    int kind = pending_close.kind;
++    int pane_id = pending_close.pane_id;
++    int tab_index = pending_close.tab_index;
++    int close_mode = pending_close.close_mode;
++    reset_pending_close();
++    switch (kind) {
++        case PENDING_CLOSE_PANE: {
++            Pane *pane = find_pane_by_id(pane_id);
++            if (pane) close_pane(pane);
++            break;
++        }
++        case PENDING_CLOSE_TAB:
++            execute_close_tab(tab_index, close_mode);
++            break;
++        case PENDING_CLOSE_WINDOW:
++        case PENDING_CLOSE_QUIT:
++            close_all_tabs();
++            emit_quit();
++            break;
++        default:
++            break;
++    }
 +    return text(env, "");
 +}
 +
@@ -3323,6 +3505,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "bindingAction", .method = binding_action },
 +        { .utf8name = "newTab", .method = new_tab },
 +        { .utf8name = "closeTab", .method = close_tab },
++        { .utf8name = "closeTabAt", .method = close_tab_at },
++        { .utf8name = "confirmClose", .method = confirm_close },
 +        { .utf8name = "switchTab", .method = switch_tab },
 +        { .utf8name = "moveTab", .method = move_tab },
 +        { .utf8name = "split", .method = split_view },
