@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,2106 @@
+@@ -0,0 +1,2109 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -971,9 +971,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else if (id === 'move-tab-right') {
 +      this.runNative(terminal.moveTab(1));
 +    } else if (id === 'copy') {
-+      const res = terminal.copy();
-+      if (res.length > 0 && res !== 'No active selection') {
-+        this.showToast(res);
++      const res = terminal.bindingAction('copy_to_clipboard');
++      if (res.length > 0) {
++        const fallback = terminal.copy();
++        if (fallback.length > 0 && fallback !== 'No active selection') {
++          this.showToast(fallback);
++        }
 +      }
 +    } else if (id === 'paste') {
 +      this.runNative(terminal.paste());
