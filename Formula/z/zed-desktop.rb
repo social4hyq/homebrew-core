@@ -5,6 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
+  revision 1
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -32,6 +33,19 @@ class ZedDesktop < Formula
   resource "gpui-ohos" do
     url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
     sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
+  end
+
+  # The published Ability beta.5 lacks the tap's IME Enter handling fixes;
+  # these patches keep physical Enter and IME candidates working in Zed.
+  resource "openharmony-ability" do
+    url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.5.crate"
+    sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
+
+    Dir[(patch_root/"Patches/zed-desktop/openharmony-ability/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
   end
 
   # The OpenHarmony arm64 Node runtime zed-ohos packages into an HNP for the
@@ -85,6 +99,7 @@ class ZedDesktop < Formula
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
+    resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     node_archive = resource("node-runtime")
     node_archive.fetch
 

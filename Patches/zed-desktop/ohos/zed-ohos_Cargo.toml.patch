@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/Cargo.toml b/zed-ohos/Cargo.toml
 new file mode 100644
-index 0000000..fce5a7d
+index 0000000..b9c73a1
 --- /dev/null
 +++ b/zed-ohos/Cargo.toml
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,81 @@
 +[package]
 +name = "zed-ohos"
 +version = "0.1.0"
@@ -52,6 +52,9 @@ index 0000000..fce5a7d
 +gpui = { path = "../crates/gpui" }
 +
 +[patch.crates-io]
++# OHOS: Ability beta.5 consumes physical Enter without delivering it; use the
++# tap-patched crate for the IME Enter/key queue fixes.
++openharmony-ability = { path = "../vendor/openharmony-ability" }
 +khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 +cpal = { git = "https://github.com/RustAudio/cpal", rev = "e1612d5d98152f8dc2a62e1b51ef7cbf4f7f26b7" }
 +# Unify `tree_sitter_language::LanguageFn` between crates.io grammar crates and
