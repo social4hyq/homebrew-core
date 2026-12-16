@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 15
+  revision 16
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r16"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1a841e195c60f60a691d2d07c43de17946062afaa79667891a5a6374b15e204e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r18"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "45dd08991fe3964925093c0606b58cb1ff13996494965b9eb6a05119535a0ce8"
   end
 
   depends_on "cmake" => :build
@@ -159,6 +159,10 @@ class WarpDesktop < Formula
 
     cd hap do
       retrying { system "node", clt/"ohpm/bin/pm-cli.js", "install" }
+      ability_root = Dir.glob("oh_modules/.ohpm/@ohos-rs+ability@*/oh_modules/@ohos-rs/ability").first
+      odie "warp-desktop: missing @ohos-rs/ability package sources" if ability_root.nil?
+      system "patch", "-d", ability_root, "-p1", "-i",
+             (tap_root/"Patches/warp-desktop/0003-ohos-ability-axis-events.patch").to_s
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
@@ -242,9 +246,12 @@ class WarpDesktop < Formula
       quake mode via OHOS InputKit), screen-reader announcements via AccessibilityKit and a
       virtual XComponent accessibility tree exposing the current/recent Warp announcements
       plus New window/New tab/Open settings/Quit actions (full per-control canvas navigation
-      and editing is not supported), microphone permission and local OHAudio voice capture
-      are enabled; cloud voice transcription still requires Warp's online voice service;
-      paid cloud/AI features are not verified yet.
+      and editing is not supported), microphone permission and local OHAudio voice capture,
+      Ctrl+V paste, mouse-wheel/touchpad scrolling via ArkUI AxisEvent forwarding, and a
+      built-in DeepSeek custom endpoint (deepseek-chat and deepseek-reasoner; requires the
+      user to enter a DeepSeek API key) are enabled; cloud voice transcription still requires
+      Warp's online voice service; DeepSeek inference has been verified with a user-supplied
+      key; paid cloud/AI features are not verified yet.
     EOS
   end
 
@@ -329,6 +336,7 @@ class WarpDesktop < Formula
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "dispatchAxisScroll"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
@@ -337,6 +345,10 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS axis scroll"
+    assert_includes library.force_encoding(Encoding::BINARY), "https://api.deepseek.com"
+    assert_includes library.force_encoding(Encoding::BINARY), "deepseek-reasoner"
+    assert_includes library.force_encoding(Encoding::BINARY), "API key not set"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     system "unzip", "-tq", hap
   end
