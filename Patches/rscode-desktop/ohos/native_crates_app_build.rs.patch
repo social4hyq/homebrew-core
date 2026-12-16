@@ -1,0 +1,15 @@
+diff --git a/native/crates/app/build.rs b/native/crates/app/build.rs
+index 300458b..41e63e4 100644
+--- a/native/crates/app/build.rs
++++ b/native/crates/app/build.rs
+@@ -8,6 +8,10 @@ use std::path::Path;
+ include!("../../vscode_src.rs");
+ 
+ fn main() {
++    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("ohos") {
++        napi_build_ohos::setup();
++        println!("cargo:rustc-link-lib=dylib=c++_shared");
++    }
+     let vscode = emit_vscode_src();
+     let src = vscode.join("src");
+     println!("cargo::rerun-if-changed={}", src.join("vs").display());

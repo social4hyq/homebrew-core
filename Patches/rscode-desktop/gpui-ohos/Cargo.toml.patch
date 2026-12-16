@@ -1,0 +1,36 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,7 +17,7 @@
+ harfrust = "0.5.2"
+ swash = "0.2.10"
+ unicode-segmentation = "1.12"
+-etagere = "0.2"
++etagere = "0.3"
+ font-kit = { package = "zed-font-kit", version = "0.14.1-zed", features = ["source-fontconfig-dlopen"] }
+ futures = "0.3.34"
+ # Keep the core snapshots aligned with GPUI Kit 0.10.0.
+@@ -24,5 +24,5 @@
+-gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", default-features = false }
+-gpui-fast = { package = "gpui-fast", version = "=0.1.16", default-features = false }
++gpui = { path = "../gpui-fast/crates/gpui", default-features = false }
++# gpui-fast optional disabled for rscode gpui 0.3.0
+ itertools = "0.14.0"
+ image = { version = "0.25.1", default-features = false }
+ log = "0.4"
+@@ -72,7 +72,7 @@
+ 
+ [features]
+ default = ["gles"]
+-fast = ["dep:gpui-fast"]
++fast = []
+ gles = ["wgpu/gles"]
+ vulkan = ["wgpu/vulkan"]
+ native-vsync = ["dep:ohos-vsync-binding"]
+@@ -89,7 +89,6 @@
+ [dependencies]
+ accesskit_ohos.workspace = true
+ gpui.workspace = true
+-gpui-fast = { workspace = true, optional = true }
+ anyhow.workspace = true
+ bytemuck.workspace = true
+ cosmic-text.workspace = true

@@ -1,0 +1,56 @@
+diff --git a/native/crates/app/Cargo.toml b/native/crates/app/Cargo.toml
+index b95af9e..390e27b 100644
+--- a/native/crates/app/Cargo.toml
++++ b/native/crates/app/Cargo.toml
+@@ -8,6 +8,11 @@ license.workspace = true
+ name = "rscode"
+ path = "src/main.rs"
+ 
++[lib]
++name = "rscode_app"
++path = "src/lib.rs"
++crate-type = ["cdylib"]
++
+ [lints]
+ workspace = true
+ 
+@@ -33,7 +38,6 @@ ttf-parser = "0.25"
+ wuff = "0.2"
+ raw-window-handle = "0.6"
+ gpui.workspace = true
+-gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
+ icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+ serde.workspace = true
+ pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+@@ -106,7 +110,7 @@ windows-sys = { version = "0.61", features = [
+     "Win32_UI_WindowsAndMessaging",
+ ] }
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ # The zbus gpui_platform_linux's ashpd and oo7 use.
+ zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
+ ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "global_shortcuts", "raw_handle", "wayland"] }
+@@ -121,8 +125,22 @@ x11 = { version = "2", features = ["xlib"] }
+ x11rb = { version = "0.13", features = ["allow-unsafe-code", "xkb", "xtest"] }
+ xkbcommon = { version = "0.9", features = ["x11"] }
+ 
++[target.'cfg(not(all(target_os = "linux", target_env = "ohos")))'.dependencies]
++gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
++
++[target.'cfg(all(target_os = "linux", target_env = "ohos"))'.dependencies]
++gpui_ohos = { package = "gpui-ohos", path = "../../vendor/gpui-ohos", default-features = false, features = ["gles", "api-26", "fast"] }
++openharmony-ability = "=1.0.0-beta.5"
++openharmony-ability-derive = "=1.0.0-beta.5"
++napi-ohos = "=1.2.0"
++napi-derive-ohos = "=1.2.0"
++ohos-hilog-binding = { version = "0.2.5", features = ["log"] }
++log = "0.4"
++tracing-log = "0.2"
++
+ [build-dependencies]
+ embed-resource = "3"
++napi-build-ohos = "=1.2.0"
+ regex = "1"
+ serde_json.workspace = true
+ 

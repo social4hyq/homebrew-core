@@ -1,0 +1,70 @@
+--- a/src/ohos/fast/frame.rs
++++ b/src/ohos/fast/frame.rs
+@@ -308,58 +308,7 @@
+     sprites: &mut Vec<PathSprite>,
+     path_batches: &mut Vec<PathBatch>,
+ ) {
+-    if scene.paths.is_empty() {
+-        return;
+-    }
+-    let mut group_start = path_batches.len();
+-    for batch in scene.batches() {
+-        let PrimitiveBatch::Paths(range) = batch else {
+-            continue;
+-        };
+-        let paths = &scene.paths[range];
+-        let Some(first_path) = paths.first() else {
+-            continue;
+-        };
+-
+-        let first_vertex = vertices.len() as u32;
+-        let mut union = first_path.clipped_bounds();
+-        for path in paths {
+-            let bounds = path.clipped_bounds();
+-            union = union.union(&bounds);
+-            vertices.extend(path.vertices.iter().map(|v| PathRasterizationVertex {
+-                xy_position: v.xy_position,
+-                st_position: v.st_position,
+-                color: path.color,
+-                bounds,
+-            }));
+-        }
+-
+-        let first_sprite = sprites.len() as u32;
+-        if paths.last().map(|p| &p.order) == Some(&first_path.order) {
+-            sprites.extend(paths.iter().map(|p| PathSprite {
+-                bounds: p.clipped_bounds(),
+-            }));
+-        } else {
+-            sprites.push(PathSprite { bounds: union });
+-        }
+-
+-        let near = union.dilate(ScaledPixels(PATH_BATCH_MARGIN));
+-        let group = &path_batches[group_start..];
+-        if group.is_empty()
+-            || group.len() >= MAX_GROUP_PATH_BATCHES
+-            || group.iter().any(|batch| near.intersects(&batch.bounds))
+-        {
+-            close_group(&mut path_batches[group_start..]);
+-            group_start = path_batches.len();
+-        }
+-        path_batches.push(PathBatch {
+-            vertices: first_vertex..vertices.len() as u32,
+-            sprites: first_sprite..sprites.len() as u32,
+-            bounds: union,
+-            group: None,
+-        });
+-    }
+-    close_group(&mut path_batches[group_start..]);
++    let _ = (scene, vertices, sprites, path_batches);
+ }
+ 
+ /// Gives the first batch of `group` the vertices of all of it.
+@@ -894,6 +843,7 @@
+             // Surfaces are macOS-only for video playback and are not
+             // implemented by the WGPU renderer.
+             PrimitiveBatch::Surfaces(_surfaces) => {}
++            PrimitiveBatch::NativeViews(_) => {}
+         }
+     }
+     drop(pass);

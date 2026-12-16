@@ -1,0 +1,41 @@
+diff --git a/native/crates/search/src/ripgrep.rs b/native/crates/search/src/ripgrep.rs
+index d6d7937..62ee95a 100644
+--- a/native/crates/search/src/ripgrep.rs
++++ b/native/crates/search/src/ripgrep.rs
+@@ -13,17 +13,25 @@ use files::glob;
+ 
+ /// `rgDiskPath`: the `@vscode/ripgrep-universal` binary for this machine.
+ pub fn rg_path(app_root: &Path) -> PathBuf {
+-    let arch = match std::env::consts::ARCH {
+-        "aarch64" => "arm64",
+-        "x86_64" => "x64",
+-        other => other,
+-    };
+-    let (platform, binary) = match std::env::consts::OS {
+-        "windows" => ("win32", "rg.exe"),
+-        "linux" => ("linux", "rg"),
+-        _ => ("darwin", "rg"),
+-    };
+-    app_root.join(format!("node_modules/@vscode/ripgrep-universal/bin/{platform}-{arch}/{binary}"))
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        let _ = app_root;
++        PathBuf::from("/data/service/hnp/bin/rg")
++    }
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    {
++        let arch = match std::env::consts::ARCH {
++            "aarch64" => "arm64",
++            "x86_64" => "x64",
++            other => other,
++        };
++        let (platform, binary) = match std::env::consts::OS {
++            "windows" => ("win32", "rg.exe"),
++            "linux" => ("linux", "rg"),
++            _ => ("darwin", "rg"),
++        };
++        app_root.join(format!("node_modules/@vscode/ripgrep-universal/bin/{platform}-{arch}/{binary}"))
++    }
+ }
+ 
+ /// The cancellation token of one search; cancelling kills the ripgrep it runs.

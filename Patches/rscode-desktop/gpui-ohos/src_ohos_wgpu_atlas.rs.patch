@@ -1,0 +1,27 @@
+--- a/src/ohos/wgpu_atlas.rs
++++ b/src/ohos/wgpu_atlas.rs
+@@ -120,6 +120,24 @@
+         }
+     }
+ 
++    fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
++        let keys: Vec<AtlasKey> = {
++            let lock = self.0.lock();
++            lock.tiles_by_key.keys().filter(|key| predicate(*key)).cloned().collect()
++        };
++        for key in keys {
++            self.remove(&key);
++        }
++    }
++
++    fn texture_bytes(&self, _texture_id: AtlasTextureId) -> usize {
++        0
++    }
++
++    fn take_glyphs_invalidated(&self) -> bool {
++        false
++    }
++
+     fn remove(&self, key: &AtlasKey) {
+         let mut lock = self.0.lock();
+ 

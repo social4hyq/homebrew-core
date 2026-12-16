@@ -1,0 +1,26 @@
+diff --git a/native/crates/app/src/metered_connection.rs b/native/crates/app/src/metered_connection.rs
+index a6ce7c5..a586982 100644
+--- a/native/crates/app/src/metered_connection.rs
++++ b/native/crates/app/src/metered_connection.rs
+@@ -56,7 +56,7 @@ pub fn watch(updates: UnboundedSender<bool>) {
+ 
+ /// Chromium's `navigator.connection` on Linux reports no metered state either; as on macOS the OS decides:
+ /// NetworkManager's `Metered` (NMMetered) is `YES` or `GUESS_YES`. Sent first, then on every change.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub fn watch(updates: UnboundedSender<bool>) {
+     use futures::StreamExt;
+     std::thread::spawn(move || {
+@@ -78,6 +78,12 @@ pub fn watch(updates: UnboundedSender<bool>) {
+     });
+ }
+ 
++/// OpenHarmony: no metered-network signal wired yet; report unmetered once.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub fn watch(updates: UnboundedSender<bool>) {
++    let _ = updates.unbounded_send(false);
++}
++
+ /// Chromium on Windows (network_cost_change_notifier_win.cc): `INetworkCostManager`'s machine-wide cost, metered
+ /// when it is known and not unrestricted. Sent first, then on every `CostChanged`, on an STA thread of its own that
+ /// lives as long as the app.

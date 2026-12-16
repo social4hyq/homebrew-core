@@ -1,0 +1,23 @@
+diff --git a/native/crates/app/src/system_wide_keybindings.rs b/native/crates/app/src/system_wide_keybindings.rs
+index 0cb1d6e..33226ac 100644
+--- a/native/crates/app/src/system_wide_keybindings.rs
++++ b/native/crates/app/src/system_wide_keybindings.rs
+@@ -10,12 +10,16 @@ use serde_json::Value;
+ 
+ use crate::keybindings::{self, Chord, Item};
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos;
+ #[cfg(target_os = "macos")]
+ mod macos;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::HotKeys;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub use ohos::HotKeys;
+ #[cfg(target_os = "macos")]
+ pub use macos::HotKeys;
+ #[cfg(target_os = "windows")]

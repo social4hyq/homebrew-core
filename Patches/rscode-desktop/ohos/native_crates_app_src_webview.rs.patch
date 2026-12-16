@@ -1,0 +1,49 @@
+diff --git a/native/crates/app/src/webview.rs b/native/crates/app/src/webview.rs
+index 2141581..9666ce0 100644
+--- a/native/crates/app/src/webview.rs
++++ b/native/crates/app/src/webview.rs
+@@ -13,16 +13,22 @@ use sha2::{Digest, Sha256};
+ 
+ use crate::theme::{Theme, ThemeKind};
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos;
+ #[cfg(target_os = "macos")]
+ mod macos;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ use linux::Native;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::{ClipView, Retained, View, gpui_x_window, page_takes_keystroke, pump_gtk, place, supported};
+-#[cfg(all(target_os = "linux", test))]
++#[cfg(all(target_os = "linux", not(target_env = "ohos"), test))]
+ pub use linux::set_test_keyboard_window;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++use ohos::Native;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub use ohos::{ClipView, Retained, View, page_takes_keystroke, place, supported};
+ #[cfg(target_os = "macos")]
+ use macos::Native;
+ #[cfg(target_os = "macos")]
+@@ -48,7 +54,7 @@ pub fn dispatch_page_keystroke(window: &mut gpui::Window, keystroke: gpui::Keyst
+ 
+ /// Whether a webview's page takes `keystroke` on its way into GPUI, to hand it back as `did-keydown` (linux.rs). A
+ /// native view here gets its keys from the OS: GPUI sees only those the page leaves.
+-#[cfg(not(target_os = "linux"))]
++#[cfg(all(not(target_os = "linux"), not(target_env = "ohos")))]
+ pub fn page_takes_keystroke(_keystroke: &gpui::Keystroke, _window: &gpui::Window) -> bool {
+     false
+ }
+@@ -60,7 +66,7 @@ pub const EDIT_CONTEXT_SUPPORTED: bool = true;
+ 
+ /// Whether GPUI draws the views itself, from a texture deferred at priority 1 (linux.rs `Offscreen::show`), rather than
+ /// placing a native view over its window (macOS, Windows). An overlay deferred above them draws over them.
+-pub const DRAWN_BY_GPUI: bool = cfg!(target_os = "linux");
++pub const DRAWN_BY_GPUI: bool = cfg!(all(target_os = "linux", not(target_env = "ohos")));
+ 
+ const RESOURCE_AUTHORITY: &str = "vscode-resource.vscode-cdn.net";
+ /// The host page's site; index.html only checks that the hostname starts with the parent origin hash.

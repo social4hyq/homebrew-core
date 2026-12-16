@@ -1,0 +1,24 @@
+--- a/src/ohos/text_system.rs
++++ b/src/ohos/text_system.rs
+@@ -1241,7 +1241,7 @@
+             } else {
+                 runs.push(ShapedRun {
+                     font_id,
+-                    glyphs: vec![shaped_glyph],
++                    glyphs: gpui::ShapedGlyphs::from_vec(vec![shaped_glyph]),
+                 });
+             }
+         }
+@@ -1267,10 +1267,10 @@
+ 
+ fn cosmic_font_features_from(features: &FontFeatures) -> Result<CosmicFontFeatures> {
+     let mut result = CosmicFontFeatures::new();
+-    for feature in features.0.iter() {
++    for feature in features.tag_value_list().iter() {
+         let name_bytes: [u8; 4] = feature
+             .0
+-            .as_bytes()
++            .to_bytes()
+             .try_into()
+             .context("incorrect feature flag format")?;
+ 

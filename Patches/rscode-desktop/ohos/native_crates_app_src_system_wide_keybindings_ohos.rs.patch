@@ -1,0 +1,32 @@
+diff --git a/native/crates/app/src/system_wide_keybindings/ohos.rs b/native/crates/app/src/system_wide_keybindings/ohos.rs
+new file mode 100644
+index 0000000..98c6cf0
+--- /dev/null
++++ b/native/crates/app/src/system_wide_keybindings/ohos.rs
+@@ -0,0 +1,26 @@
++//! OpenHarmony system-wide shortcuts are not registered yet.
++
++use std::collections::HashMap;
++use futures::channel::mpsc::UnboundedSender;
++
++use super::{Candidate, ShortcutRegistry};
++
++pub struct HotKeys {
++    _presses: UnboundedSender<u32>,
++    hot_keys: HashMap<String, u32>,
++    next_id: u32,
++}
++
++impl HotKeys {
++    pub fn new(presses: UnboundedSender<u32>) -> HotKeys {
++        HotKeys { _presses: presses, hot_keys: HashMap::new(), next_id: 1 }
++    }
++    pub fn accelerator(&self, id: u32) -> Option<&str> {
++        self.hot_keys.iter().find(|(_, hot_key_id)| **hot_key_id == id).map(|(accelerator, _)| accelerator.as_str())
++    }
++}
++
++impl ShortcutRegistry for HotKeys {
++    fn register(&mut self, _binding: &Candidate) -> bool { false }
++    fn unregister(&mut self, _accelerator: &str) {}
++}

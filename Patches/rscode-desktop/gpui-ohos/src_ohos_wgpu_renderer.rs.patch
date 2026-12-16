@@ -1,0 +1,12 @@
+--- a/src/ohos/wgpu_renderer.rs
++++ b/src/ohos/wgpu_renderer.rs
+@@ -1086,9 +1086,6 @@
+     fn mono_sprite_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
+         const {
+             assert!(std::mem::offset_of!(MonochromeSprite, order) == 0);
+-            #[cfg(feature = "fast")]
+-            assert!(std::mem::offset_of!(MonochromeSprite, pad) == 4);
+-            #[cfg(not(feature = "fast"))]
+             assert!(std::mem::offset_of!(MonochromeSprite, animation) == 4);
+             assert!(std::mem::offset_of!(MonochromeSprite, tile) == 8);
+             assert!(std::mem::offset_of!(MonochromeSprite, bounds) == 40);

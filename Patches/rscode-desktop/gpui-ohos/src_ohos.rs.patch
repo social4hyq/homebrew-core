@@ -1,0 +1,10 @@
+--- a/src/ohos.rs
++++ b/src/ohos.rs
+@@ -28,7 +28,6 @@
+ mod quad_pipeline;
+ mod raw_file_assets;
+ mod render_cache;
+-mod screen_capture;
+ #[cfg(feature = "native-input")]
+ mod scroll_input;
+ mod scroll_packet;

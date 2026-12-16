@@ -1,0 +1,16 @@
+diff --git a/native/crates/app/src/keyboard_layout/ohos.rs b/native/crates/app/src/keyboard_layout/ohos.rs
+new file mode 100644
+index 0000000..9bbf284
+--- /dev/null
++++ b/native/crates/app/src/keyboard_layout/ohos.rs
+@@ -0,0 +1,10 @@
++//! OpenHarmony keyboard layout: no XKB; report no layout and an empty raw map.
++
++use serde_json::{Value, json};
++
++use super::KeyEvent;
++
++pub fn current_key_event() -> Option<KeyEvent> { None }
++pub fn current_layout_info() -> Value { Value::Null }
++pub fn current_raw_mapping() -> Value { json!({}) }
++pub fn xkb_key_code(_dom_code: &str) -> Option<u32> { None }
