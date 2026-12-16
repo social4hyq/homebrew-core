@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 4
+  revision 5
 
   livecheck do
     skip "Source lives in this tap"
@@ -226,6 +226,9 @@ class HarborDesktop < Formula
     assert_match "getAutoStartupStatusForSelf", ability_source
     assert_match "application_settings", ability_source
     assert_match "open-autostart", ability_source
+    assert_match "scheduleTrayMenuRefresh", ability_source
+    assert_match "harborAutoStartupState", ability_source
+    assert_match "menuCode: code", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "OHOS_SYSTEMD_OWNER", daemon_source
     assert_match "--autostart", daemon_source
@@ -237,9 +240,11 @@ class HarborDesktop < Formula
     assert_match "启动已启用服务", index_source
     assert_match "最近日志", index_source
     assert_match "搜索服务名称", index_source
-    assert_match "autoStartupManager", index_source
+    assert_match "harborAutoStartupState", index_source
     assert_match "开机自启未开启", index_source
     assert_match "application_settings", index_source
+    assert_match "pollDaemonStartup", index_source
+    assert_match "正在启动守护进程", index_source
     assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"
   end
 end

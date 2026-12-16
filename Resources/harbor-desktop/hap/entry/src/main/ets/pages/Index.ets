@@ -1,4 +1,4 @@
-import { autoStartupManager, common } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
 import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
@@ -42,13 +42,16 @@ struct Index {
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
   @State lastRefresh: string = '';
-  @State autoStartupState: string = 'unknown';
+  @State daemonStarting: boolean = true;
+  @StorageLink('harborAutoStartupState') autoStartupState: string = 'unknown';
   private daemon: DaemonController = new DaemonController();
   private refreshTimer: number = -1;
+  private startupPollTimer: number = -1;
+  private startupPollCount: number = 0;
 
   aboutToAppear(): void {
     this.refresh(true);
-    this.refreshAutoStartupStatus();
+    this.pollDaemonStartup();
     this.refreshTimer = setInterval(() => {
       this.refresh(false);
     }, 5000);
@@ -59,28 +62,27 @@ struct Index {
       clearInterval(this.refreshTimer);
       this.refreshTimer = -1;
     }
-  }
-
-  onPageShow(): void {
-    this.refreshAutoStartupStatus();
-  }
-
-  private refreshAutoStartupStatus(): void {
-    let supported = true;
-    try {
-      supported = autoStartupManager.isAutoStartupSupported();
-    } catch (error) {
-      supported = false;
+    if (this.startupPollTimer >= 0) {
+      clearTimeout(this.startupPollTimer);
+      this.startupPollTimer = -1;
     }
-    if (!supported) {
-      this.autoStartupState = 'unsupported';
+  }
+
+  private pollDaemonStartup(): void {
+    if (this.daemon.pid() > 0) {
+      this.refresh(true);
       return;
     }
-    autoStartupManager.getAutoStartupStatusForSelf().then((enabled: boolean) => {
-      this.autoStartupState = enabled ? 'enabled' : 'disabled';
-    }).catch((error: BusinessError) => {
-      this.autoStartupState = 'unknown';
-    });
+    if (this.startupPollCount >= 40) {
+      this.daemonStarting = false;
+      this.refresh(true);
+      return;
+    }
+    this.startupPollCount++;
+    this.startupPollTimer = setTimeout(() => {
+      this.startupPollTimer = -1;
+      this.pollDaemonStartup();
+    }, 250);
   }
 
   private openAutoStartSettings(): void {
@@ -92,9 +94,6 @@ struct Index {
         uri: 'application_settings'
       }).then(() => {
         this.statusMessage = '已打开设置：应用启动管理 → 添加应用 → 服务坞';
-        setTimeout(() => {
-          this.refreshAutoStartupStatus();
-        }, 1500);
       }).catch((error: BusinessError) => {
         this.statusMessage = '打开设置失败，请手动进入 设置 → 应用和元服务 → 应用启动管理';
       });
@@ -137,10 +136,17 @@ struct Index {
   }
 
   private refresh(showMessage: boolean): void {
-    this.units = this.daemon.listUnits();
-    this.daemonPid = this.daemon.pid();
-    this.daemonOwner = this.daemon.ownerText();
-    this.refreshAutoStartupStatus();
+    const previousPid = this.daemonPid;
+    const pid = this.daemon.pid();
+    this.daemonPid = pid;
+    this.daemonOwner = pid > 0 ? this.daemon.ownerText() : '';
+    if (pid > 0) {
+      this.daemonStarting = false;
+      this.startupPollCount = 0;
+      this.units = this.daemon.listUnits();
+    } else {
+      this.units = [];
+    }
     if (this.selectedName.length === 0 || !this.findUnit(this.selectedName)) {
       if (this.units.length > 0) {
         this.selectedName = this.units[0].name;
@@ -155,6 +161,12 @@ struct Index {
     const ss = now.getSeconds() < 10 ? '0' + now.getSeconds() : '' + now.getSeconds();
     this.lastRefresh = hh + ':' + mm + ':' + ss;
     if (showMessage) {
+      if (this.daemonPid > 0) {
+        this.statusMessage = '已刷新 ' + this.units.length + ' 个服务';
+      } else {
+        this.statusMessage = this.daemonStarting ? '正在启动服务管理器…' : '守护进程未运行';
+      }
+    } else if (previousPid <= 0 && pid > 0) {
       this.statusMessage = '已刷新 ' + this.units.length + ' 个服务';
     }
   }
@@ -387,12 +399,19 @@ struct Index {
 
   private daemonStatusLabel(): string {
     if (this.daemonPid <= 0) {
-      return '守护进程未运行';
+      return this.daemonStarting ? '正在启动守护进程…' : '守护进程未运行';
     }
     if (this.daemonOwner === 'hap') {
       return 'Harbor 后台托管中';
     }
     return '外部守护进程中';
+  }
+
+  private daemonDetailText(): string {
+    if (this.daemonPid > 0) {
+      return 'PID ' + this.daemonPid;
+    }
+    return this.daemonStarting ? '正在等待 systemd-userd 就绪' : '未检测到 systemd-userd';
   }
 
   @Builder
@@ -805,7 +824,7 @@ struct Index {
               .layoutWeight(1)
           }
           .width('100%')
-          Text(this.daemonPid > 0 ? 'PID ' + this.daemonPid : '未检测到 systemd-userd')
+          Text(this.daemonDetailText())
             .fontSize(11)
             .fontColor('#8BA7AE')
             .width('100%')

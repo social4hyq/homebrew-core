@@ -28,8 +28,10 @@ export default class EntryAbility extends UIAbility {
   private trayBusy: boolean = false;
   private trayTick: number = 0;
   private autoStartupState: string = 'unknown';
+  private autoStartupRequestSeq: number = 0;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    AppStorage.setOrCreate('harborAutoStartupState', 'unknown');
     const autoStartup = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
     let hideRequested = false;
@@ -62,6 +64,18 @@ export default class EntryAbility extends UIAbility {
     this.refreshAutoStartupStatus();
   }
 
+  private applyAutoStartupState(next: string): void {
+    const changed = next !== this.autoStartupState;
+    this.autoStartupState = next;
+    AppStorage.setOrCreate('harborAutoStartupState', next);
+    if (changed) {
+      hilog.info(DOMAIN, TAG, 'auto startup state: %{public}s', next);
+      if (this.trayRegistered && !this.cleanedUp) {
+        this.refreshTrayMenu(true);
+      }
+    }
+  }
+
   private refreshAutoStartupStatus(): void {
     let supported = true;
     try {
@@ -70,26 +84,26 @@ export default class EntryAbility extends UIAbility {
       supported = false;
     }
     if (!supported) {
-      if (this.autoStartupState !== 'unsupported') {
-        this.autoStartupState = 'unsupported';
-        if (this.trayRegistered && !this.cleanedUp) {
-          this.refreshTrayMenu(true);
-        }
-      }
+      this.applyAutoStartupState('unsupported');
       return;
     }
+    const seq = ++this.autoStartupRequestSeq;
     autoStartupManager.getAutoStartupStatusForSelf().then((enabled: boolean) => {
-      const next = enabled ? 'enabled' : 'disabled';
-      if (next !== this.autoStartupState) {
-        this.autoStartupState = next;
-        hilog.info(DOMAIN, TAG, 'auto startup state: %{public}s', next);
-        if (this.trayRegistered && !this.cleanedUp) {
-          this.refreshTrayMenu(true);
-        }
+      if (seq !== this.autoStartupRequestSeq || this.cleanedUp) {
+        return;
       }
+      this.applyAutoStartupState(enabled ? 'enabled' : 'disabled');
     }).catch((error: BusinessError) => {
       hilog.warn(DOMAIN, TAG, 'getAutoStartupStatusForSelf failed: %{public}s', JSON.stringify(error));
     });
+  }
+
+  private scheduleAutoStartupRecheck(delayMs: number): void {
+    setTimeout(() => {
+      if (!this.cleanedUp) {
+        this.refreshAutoStartupStatus();
+      }
+    }, delayMs);
   }
 
   private openAutoStartSettings(): void {
@@ -104,9 +118,9 @@ export default class EntryAbility extends UIAbility {
       }).catch((error: BusinessError) => {
         hilog.error(DOMAIN, TAG, 'open settings failed: %{public}s', JSON.stringify(error));
       });
-      setTimeout(() => {
-        this.refreshAutoStartupStatus();
-      }, 1500);
+      this.scheduleAutoStartupRecheck(1500);
+      this.scheduleAutoStartupRecheck(3500);
+      this.scheduleAutoStartupRecheck(6000);
     }, 250);
   }
 
@@ -210,8 +224,8 @@ export default class EntryAbility extends UIAbility {
     return '已停止';
   }
 
-  private trayAction(): statusBarManager.StatusBarMenuAction {
-    return { abilityName: '', notifyOnly: true };
+  private trayAction(code: string): statusBarManager.StatusBarMenuAction {
+    return { abilityName: 'EntryAbility', notifyOnly: true, menuCode: code };
   }
 
   private buildTrayMenus(units: ServiceUnit[]): statusBarManager.StatusBarGroupMenu[] {
@@ -221,12 +235,12 @@ export default class EntryAbility extends UIAbility {
       primary.push({
         title: '⚠ 开机自启未开启 · 去设置',
         menuCode: 'open-autostart',
-        menuAction: this.trayAction()
+        menuAction: this.trayAction('open-autostart')
       });
     }
     primary.push(
-      { title: '显示服务坞主窗口', menuCode: 'show', menuAction: this.trayAction() },
-      { title: '刷新服务状态', menuCode: 'refresh', menuAction: this.trayAction() }
+      { title: '显示服务坞主窗口', menuCode: 'show', menuAction: this.trayAction('show') },
+      { title: '刷新服务状态', menuCode: 'refresh', menuAction: this.trayAction('refresh') }
     );
     groups.push(primary);
 
@@ -249,16 +263,20 @@ export default class EntryAbility extends UIAbility {
       const shortName = this.shortServiceName(unit.name);
       const toggleTitle = unit.enabled === 'enabled' ? '禁用开机自启' : '启用开机自启';
       const subMenu: statusBarManager.StatusBarSubMenuItem[] = [
-        { subTitle: '启动服务', menuCode: 'start:' + unit.name, menuAction: this.trayAction() },
-        { subTitle: '停止服务', menuCode: 'stop:' + unit.name, menuAction: this.trayAction() },
-        { subTitle: '重启服务', menuCode: 'restart:' + unit.name, menuAction: this.trayAction() },
-        { subTitle: toggleTitle, menuCode: 'toggle:' + unit.name, menuAction: this.trayAction() }
+        { subTitle: '启动服务', menuCode: 'start:' + unit.name,
+          menuAction: this.trayAction('start:' + unit.name) },
+        { subTitle: '停止服务', menuCode: 'stop:' + unit.name,
+          menuAction: this.trayAction('stop:' + unit.name) },
+        { subTitle: '重启服务', menuCode: 'restart:' + unit.name,
+          menuAction: this.trayAction('restart:' + unit.name) },
+        { subTitle: toggleTitle, menuCode: 'toggle:' + unit.name,
+          menuAction: this.trayAction('toggle:' + unit.name) }
       ];
       const item: statusBarManager.StatusBarMenuItem = {
         title: this.serviceMark(unit) + ' ' + shortName + ' · ' + this.serviceStatusText(unit),
         menuCode: 'svc:' + unit.name,
         subMenu: subMenu,
-        menuAction: this.trayAction()
+        menuAction: this.trayAction('svc:' + unit.name)
       };
       groups.push([item]);
       shown++;
@@ -268,12 +286,12 @@ export default class EntryAbility extends UIAbility {
       {
         title: '启动已启用服务 (' + activeCount + '/' + enabledCount + ')',
         menuCode: 'start-enabled',
-        menuAction: this.trayAction()
+        menuAction: this.trayAction('start-enabled')
       },
-      { title: '重新加载服务配置', menuCode: 'reload', menuAction: this.trayAction() }
+      { title: '重新加载服务配置', menuCode: 'reload', menuAction: this.trayAction('reload') }
     ];
     groups.push(batch);
-    groups.push([{ title: '退出服务坞', menuCode: 'quit', menuAction: this.trayAction() }]);
+    groups.push([{ title: '退出服务坞', menuCode: 'quit', menuAction: this.trayAction('quit') }]);
     return groups;
   }
 
@@ -301,34 +319,47 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private scheduleTrayMenuRefresh(refreshAutoStartup: boolean): void {
+    // Updating the status bar menu synchronously inside rightMenuClick can
+    // race the system menu close and surface a bogus "no app to open" dialog.
+    setTimeout(() => {
+      if (this.cleanedUp) {
+        return;
+      }
+      if (refreshAutoStartup) {
+        this.refreshAutoStartupStatus();
+      }
+      this.refreshTrayMenu(true);
+    }, 400);
+  }
+
   private handleTrayCommand(code: string): void {
     if (code === 'show') {
       this.showWindow();
     } else if (code === 'quit') {
       this.quitFromTray();
     } else if (code === 'refresh') {
-      this.refreshTrayMenu(true);
-      this.refreshAutoStartupStatus();
+      this.scheduleTrayMenuRefresh(true);
     } else if (code === 'open-autostart') {
       this.openAutoStartSettings();
     } else if (code === 'start-enabled') {
       this.daemon.startEnabled();
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     } else if (code === 'reload') {
       this.daemon.reloadUnits();
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     } else if (code.startsWith('start:')) {
       this.daemon.startUnit(code.substring(6));
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     } else if (code.startsWith('stop:')) {
       this.daemon.stopUnit(code.substring(5));
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     } else if (code.startsWith('restart:')) {
       this.daemon.restartUnit(code.substring(8));
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     } else if (code.startsWith('toggle:')) {
       this.daemon.toggleUnit(code.substring(7));
-      this.refreshTrayMenu(true);
+      this.scheduleTrayMenuRefresh(false);
     }
   }
 
@@ -462,6 +493,13 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
     this.refreshAutoStartupStatus();
+    // Settings writes may take a moment to propagate; recheck shortly after
+    // returning from the system Settings page.
+    this.scheduleAutoStartupRecheck(500);
+    this.scheduleAutoStartupRecheck(1500);
+    this.scheduleAutoStartupRecheck(3000);
+    this.scheduleAutoStartupRecheck(5000);
+    this.scheduleAutoStartupRecheck(8000);
   }
 
   onBackground(): void {
