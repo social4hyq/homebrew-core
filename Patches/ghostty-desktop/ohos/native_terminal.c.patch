@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5519 @@
+@@ -0,0 +1,5525 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -4713,7 +4713,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "exited", apane ? apane->exited : false);
 +    buf_kv_int(&b, "exitCode", apane ? (long long)apane->exit_code : 0);
 +    buf_kv_int(&b, "exitRuntimeMs", apane ? (long long)apane->exit_runtime_ms : 0);
-+    buf_kv_int(&b, "mouseShape", apane ? apane->mouse_shape : 0);
++    int effective_mouse_shape = apane ? apane->mouse_shape : 0;
++    if (drag_dragging) {
++        effective_mouse_shape = 16;
++    } else if (drag_pane || drag_handle_hover) {
++        effective_mouse_shape = 15;
++    }
++    buf_kv_int(&b, "mouseShape", effective_mouse_shape);
 +    buf_kv_int(&b, "dividerHover", divider_hover);
 +    buf_kv_bool(&b, "mouseHidden", apane ? apane->mouse_hidden : false);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
