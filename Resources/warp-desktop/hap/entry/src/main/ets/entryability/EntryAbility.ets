@@ -1,5 +1,6 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { fileIo } from '@kit.CoreFileKit';
+import emitter from '@ohos.events.emitter';
 import { AbilityConstant, abilityAccessCtrl, bundleManager, Permissions, Want } from '@kit.AbilityKit';
 import {
   BridgeLifecycleEvent,
@@ -113,14 +114,31 @@ export default class EntryAbility extends NativeAbility {
     this.startHidden = bootLaunch || hideRequested;
     this.copyBundledResources();
     super.onCreate(want, launchParam);
-    const permissions: Array<Permissions> = ['ohos.permission.READ_PASTEBOARD'];
+    const permissions: Array<Permissions> = [
+      'ohos.permission.READ_PASTEBOARD',
+      'ohos.permission.MICROPHONE',
+    ];
     abilityAccessCtrl.createAtManager()
       .requestPermissionsFromUser(this.context, permissions)
       .then((result) => {
-        console.info(`WarpOHOS clipboard permission authResults=${JSON.stringify(result.authResults)}`);
+        const authResults: number[] = result.authResults ?? [];
+        const microphoneGranted: boolean = authResults.length > 1 && authResults[1] === 0;
+        console.info(
+          `WarpOHOS permissions authResults=${JSON.stringify(authResults)} microphone=${microphoneGranted}`,
+        );
+        AppStorage.setOrCreate('warpMicrophoneGranted', microphoneGranted);
+        emitter.emit(
+          { eventId: 9001, priority: emitter.EventPriority.HIGH },
+          { data: { granted: microphoneGranted ? 1 : 0 } },
+        );
       })
       .catch((error: Error) => {
-        console.warn(`WarpOHOS clipboard permission request failed: ${error.message}`);
+        console.warn(`WarpOHOS permission request failed: ${error.message}`);
+        AppStorage.setOrCreate('warpMicrophoneGranted', false);
+        emitter.emit(
+          { eventId: 9001, priority: emitter.EventPriority.HIGH },
+          { data: { granted: 0 } },
+        );
       });
   }
 

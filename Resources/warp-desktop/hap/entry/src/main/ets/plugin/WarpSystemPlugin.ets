@@ -22,6 +22,7 @@ import { statusBarManager } from '@kit.StatusBarExtensionKit';
 const DOMAIN = 0x0000;
 const TAG = 'WarpSystem';
 const BUNDLE_NAME = 'com.social4hyq.warp';
+const MICROPHONE_PERMISSION_EVENT_ID = 9001;
 
 export interface WarpSystemPluginOptions {
   startHidden?: boolean;
@@ -82,6 +83,7 @@ export class WarpSystemPlugin extends AsyncPluginBase {
   private cleanedUp: boolean = false;
   private shortcutSubscriptions: Map<string, ArkHotkeySubscription> = new Map();
   private screenReaderHandler: ((enabled: boolean) => void) | null = null;
+  private microphoneEventCallback: ((event: emitter.EventData) => void) | null = null;
 
   constructor(options?: WarpSystemPluginOptions) {
     super();
@@ -95,6 +97,7 @@ export class WarpSystemPlugin extends AsyncPluginBase {
     if (event.kind === 'window-stage-create') {
       this.setupTray();
       this.setupAccessibility();
+      this.setupMicrophone();
     } else if (event.kind === 'ability-destroy') {
       this.cleanup();
     }
@@ -176,6 +179,50 @@ export class WarpSystemPlugin extends AsyncPluginBase {
       context.invokeNativeSync('screen-reader-state', 'std.bool', 'std.bool', enabled as ESObject);
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'screen reader state notify failed: %{public}s', String(error));
+    }
+  }
+
+  private notifyMicrophoneState(granted: boolean): void {
+    try {
+      const context = this.getContext();
+      if (!context.isActive()) {
+        return;
+      }
+      context.invokeNativeSync('microphone-state', 'std.bool', 'std.bool', granted as ESObject);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'microphone state notify failed: %{public}s', String(error));
+    }
+  }
+
+  private setupMicrophone(): void {
+    if (this.cleanedUp || this.microphoneEventCallback !== null) {
+      return;
+    }
+    const callback = (event: emitter.EventData): void => {
+      if (this.cleanedUp) {
+        return;
+      }
+      const data = event.data;
+      const granted = data !== undefined && data['granted'] === 1;
+      hilog.info(DOMAIN, TAG, 'microphone permission state: %{public}s',
+        granted ? 'granted' : 'denied');
+      this.notifyMicrophoneState(granted);
+    };
+    try {
+      emitter.on({ eventId: MICROPHONE_PERMISSION_EVENT_ID }, callback);
+      this.microphoneEventCallback = callback;
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'microphone event setup failed: %{public}s', String(error));
+    }
+    try {
+      const existing = AppStorage.get<boolean>('warpMicrophoneGranted');
+      if (existing !== undefined) {
+        hilog.info(DOMAIN, TAG, 'microphone initial state: %{public}s',
+          existing ? 'granted' : 'denied');
+        this.notifyMicrophoneState(existing);
+      }
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'microphone initial state read failed: %{public}s', String(error));
     }
   }
 
@@ -629,6 +676,14 @@ export class WarpSystemPlugin extends AsyncPluginBase {
         hilog.warn(DOMAIN, TAG, 'screen reader cleanup failed: %{public}s', String(error));
       }
       this.screenReaderHandler = null;
+    }
+    if (this.microphoneEventCallback !== null) {
+      try {
+        emitter.off(MICROPHONE_PERMISSION_EVENT_ID, this.microphoneEventCallback);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'microphone cleanup failed: %{public}s', String(error));
+      }
+      this.microphoneEventCallback = null;
     }
     try {
       statusBarManager.off('statusBarIconClick');
