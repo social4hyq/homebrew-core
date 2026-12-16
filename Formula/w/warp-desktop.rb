@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 8
+  revision 9
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8f2861b732ecd4f03b54c8736c9fe15746c9ca7f0097e1ffbd0174620711420f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1b9e39e7fe04816cb648215eb4c02a3b2c2e7990692faf6192abf50773c6902f"
   end
 
   depends_on "cmake" => :build
@@ -229,8 +229,9 @@ class WarpDesktop < Formula
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
       pickers, desktop notifications, system theme following, bundled resources,
       system IME input, CJK/emoji rendering, multi-window management, session/window
-      restore, file drag-and-drop, and sandbox diagnostic/panic logs are enabled;
-      Warp account/cloud AI features are not verified yet.
+      restore, file drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
+      (warposs:// browser redirect and OHOS Asset Store credential storage), and cloud
+      preference/Warp Drive sync are enabled; paid cloud/AI features are not verified yet.
     EOS
   end
 
@@ -262,6 +263,14 @@ class WarpDesktop < Formula
     assert module_json.fetch("module").fetch("extractNativeLibs")
     assert_equal ["ohos.permission.INTERNET"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    entry_ability = module_json.dig("module", "abilities").find do |ability|
+      ability["name"] == "EntryAbility"
+    end
+    auth_skill = entry_ability.fetch("skills").find do |skill|
+      skill.fetch("actions", []).member?("ohos.want.action.viewData") &&
+        Array(skill["uris"]).any? { |uri| uri["scheme"] == "warposs" }
+    end
+    assert auth_skill
 
     overlay_json = JSON.parse((pkgshare/"module-acl.json").read)
     overlay_permissions = overlay_json.dig("module", "requestPermissions")
@@ -291,6 +300,7 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
     system "unzip", "-tq", hap
   end
 end
