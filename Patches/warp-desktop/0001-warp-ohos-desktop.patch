@@ -2745,7 +2745,7 @@
 +ohos-hilog-binding.workspace = true
 +openharmony-ability.workspace = true
 +openharmony-ability-plugin-notification = "=1.0.0-beta.7"
-+warp.workspace = true
++warp = { workspace = true, features = ["gui"] }
 +warp_core.workspace = true
 +warp_features.workspace = true
 +warpui.workspace = true
@@ -3935,9 +3935,18 @@
      }
  
      fn microphone_access_state(&self) -> MicrophoneAccessState {
-@@ -576,16 +817,33 @@
+@@ -572,6 +813,7 @@
+-        // Note that for voice input, we can actually detect microphone access state
+-        // in the course of trying to start voice input, but we don't have a way to do
+-        // it at arbitrary times, so we just return NotDetermined here.
++        #[cfg(target_env = "ohos")]
++        if let Some(state) = super::ohos::microphone_access_state() {
++            return state;
++        }
+         MicrophoneAccessState::NotDetermined
      }
  
+@@ -578,14 +820,31 @@
      fn open_file_path_in_explorer(&self, path: &Path) {
 -        if path.is_dir() {
 -            self.open_file_path(path);
@@ -5165,7 +5174,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,510 @@
+@@ -0,0 +1,530 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5178,6 +5187,26 @@
 +
 +#[cfg(target_env = "ohos")]
 +static SCREEN_READER_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++#[cfg(target_env = "ohos")]
++static MICROPHONE_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn set_microphone_enabled(enabled: bool) {
++    MICROPHONE_STATE.store(
++        if enabled { 2 } else { 1 },
++        std::sync::atomic::Ordering::Relaxed,
++    );
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn microphone_access_state() -> Option<crate::platform::MicrophoneAccessState> {
++    match MICROPHONE_STATE.load(std::sync::atomic::Ordering::Relaxed) {
++        1 => Some(crate::platform::MicrophoneAccessState::Denied),
++        2 => Some(crate::platform::MicrophoneAccessState::Authorized),
++        _ => None,
++    }
++}
 +
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn set_screen_reader_enabled(enabled: bool) {
@@ -6380,7 +6409,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_system.rs
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,301 @@
 +//! OpenHarmony bridge for tray/autostart actions and global keyboard shortcuts.
 +
 +use napi_derive_ohos::napi;
@@ -6417,6 +6446,12 @@
 +                let enabled: bool = event.decode()?;
 +                super::ohos::set_screen_reader_enabled(enabled);
 +                log::info!("OHOS screen reader enabled: {enabled}");
++                event.respond(true)
++            }
++            "microphone-state" => {
++                let granted: bool = event.decode()?;
++                super::ohos::set_microphone_enabled(granted);
++                log::info!("OHOS microphone permission granted: {granted}");
 +                event.respond(true)
 +            }
 +            other => Err(Error::from_reason(format!(
@@ -8083,5 +8118,663 @@
 +            self.remove_chunk(key, index)?;
 +        }
 +        Ok(())
++    }
++}
+--- a/crates/voice_input/Cargo.toml
++++ b/crates/voice_input/Cargo.toml
+@@ -12,7 +12,6 @@
+ futures = { workspace = true }
+ thiserror = { workspace = true }
+ base64 = { workspace = true }
+-cpal = "0.18.2"
+ hound = "3.5.1"
+ instant = { workspace = true }
+ log = { workspace = true }
+@@ -20,5 +19,8 @@
+ rubato = "0.16.1"
+ warpui_core.workspace = true
+ 
++[target.'cfg(not(target_env = "ohos"))'.dependencies]
++cpal = "0.18.2"
++
+ [features]
+ # No features; compiled when the app enables its `voice` feature which depends on this crate
+--- a/crates/voice_input/src/lib.rs
++++ b/crates/voice_input/src/lib.rs
+@@ -1,11 +1,17 @@
+ use std::io::Cursor;
+ use std::sync::Arc;
++#[cfg(not(target_env = "ohos"))]
+ use std::time::Duration;
+ 
++#[cfg(not(target_env = "ohos"))]
+ use anyhow::Context as _;
+ use base64::Engine;
++#[cfg(not(target_env = "ohos"))]
+ use cpal::traits::{DeviceTrait, HostTrait};
+-use cpal::{Sample, StreamConfig};
++#[cfg(not(target_env = "ohos"))]
++use cpal::StreamConfig;
++#[cfg(not(target_env = "ohos"))]
++use cpal::Sample;
+ use futures::channel::oneshot;
+ use parking_lot::Mutex;
+ use rubato::{
+@@ -23,8 +29,17 @@
+ const NUM_CHANNELS: u16 = 1;
+ // Voice input is typically sampled at 16000Hz (and required by Wispr)
+ const TARGET_SAMPLE_RATE: f32 = 16000.0;
++#[cfg(not(target_env = "ohos"))]
+ const STREAM_TIMEOUT: Duration = Duration::from_secs(60 * 6);
+ 
++#[cfg(target_env = "ohos")]
++mod ohos_audio;
++
++#[cfg(not(target_env = "ohos"))]
++type PlatformAudioStream = cpal::Stream;
++#[cfg(target_env = "ohos")]
++type PlatformAudioStream = ohos_audio::OhosAudioStream;
++
+ /// Surface-independent voice-input lifecycle state.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+ pub enum VoiceInputLifecycleState {
+@@ -112,7 +127,7 @@
+     Idle,
+ 
+     Listening {
+-        stream: cpal::Stream,
++        stream: PlatformAudioStream,
+         chunk_size: usize,
+         enabled_from: VoiceInputToggledFrom,
+         resampler: Arc<Mutex<SincFixedIn<f32>>>,
+@@ -228,19 +243,6 @@
+             log::debug!("Stream done");
+         });
+ 
+-        let host = cpal::default_host();
+-        let Some(input_device) = host.default_input_device() else {
+-            return Err(anyhow::anyhow!("No default input device found").into());
+-        };
+-
+-        let config = input_device
+-            .default_input_config()
+-            .context("Failed to get default input config")
+-            .map_err(|e| {
+-                report_error!(&e);
+-                StartListeningError::Other(e)
+-            })?;
+-
+         // Kind of annoying that we need to check this here, but cpal will actually still create an audio
+         // stream of empty frames even if the user denies access on MacOS.
+         if matches!(
+@@ -250,23 +252,8 @@
+             return Err(StartListeningError::AccessDenied);
+         }
+ 
+-        // Try to use our default chunk size, but clamped to the supported range.
+-        let buffer_size = match config.buffer_size() {
+-            cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
+-            cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
+-        };
+-        let sample_rate = config.sample_rate() as f64;
+-        let num_channels = config.channels();
+-        let stream_config: StreamConfig = config.into();
++        let (stream, sample_rate, buffer_size) = create_audio_stream(audio_frame_tx)?;
+ 
+-        // Set the buffer size to a fixed size so it's easier to resample.
+-        let stream_config = StreamConfig {
+-            buffer_size: cpal::BufferSize::Fixed(buffer_size),
+-            ..stream_config
+-        };
+-
+-        log::debug!("Stream config: {stream_config:?}");
+-
+         // Set up the resampler to resample the audio to 16000Hz, which is typical for voice input.
+         let resampler = SincFixedIn::new(
+             TARGET_SAMPLE_RATE as f64 / sample_rate,
+@@ -285,48 +272,7 @@
+             StartListeningError::Other(anyhow::anyhow!("Resampler construction failed: {e}"))
+         })?;
+ 
+-        // Some audio backends (notably ALSA on Linux) fire this error callback
+-        // repeatedly in a tight loop when the input device wedges - e.g.
+-        // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
+-        // error level on every invocation floods Sentry with millions of
+-        // identical events, so only report the first error per session at error
+-        // level and downgrade the rest to debug.
+-        let mut has_logged_stream_error = false;
+-        let stream = input_device
+-            .build_input_stream(
+-                stream_config,
+-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
+-                    let is_empty = data.iter().all(|&x| x == 0.0);
+-                    log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
+-
+-                    // Average the channels into mono at this point.
+-                    let mono_samples: Vec<f32> = data
+-                        .chunks_exact(num_channels as usize)
+-                        .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
+-                        .collect();
+-
+-                    // This is blocking, but we aren't on the main thread.
+-                    let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
+-                },
+-                move |err| {
+-                    if has_logged_stream_error {
+-                        log::debug!("Error in voice input stream (suppressed repeat): {err}");
+-                    } else {
+-                        has_logged_stream_error = true;
+-                        report_error!(
+-                            anyhow::Error::new(err).context("Error in voice input stream")
+-                        );
+-                    }
+-                },
+-                Some(STREAM_TIMEOUT),
+-            )
+-            .map_err(|e| {
+-                StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
+-            })?;
+-        cpal::traits::StreamTrait::play(&stream).map_err(|e| {
+-            StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
+-        })?;
+-
++        play_audio_stream(&stream)?;
+         log::debug!("Starting voice input stream with chunk size {buffer_size}");
+ 
+         // Track voice session start time
+@@ -373,7 +319,7 @@
+             ..
+         } = &mut self.state
+         {
+-            cpal::traits::StreamTrait::pause(stream)?;
++            pause_audio_stream(stream)?;
+ 
+             // Calculate session duration before conversion
+             let session_duration_ms = self
+@@ -502,8 +448,16 @@
+         let mut wav_cursor = Cursor::new(Vec::with_capacity(resampled.len() * 2));
+         let mut wav_writer = hound::WavWriter::new(&mut wav_cursor, spec)?;
+ 
++        #[cfg(target_env = "ohos")]
++        let (sample_count, peak) = (
++            resampled.len(),
++            resampled.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs())),
++        );
+         for sample in resampled.as_slice() {
++            #[cfg(not(target_env = "ohos"))]
+             let amplitude = sample.to_sample::<i16>();
++            #[cfg(target_env = "ohos")]
++            let amplitude = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
+             wav_writer.write_sample(amplitude)?;
+         }
+ 
+@@ -510,6 +464,13 @@
+         wav_writer.finalize()?;
+ 
+         let wav_bytes = wav_cursor.into_inner();
++        #[cfg(target_env = "ohos")]
++        log::info!(
++            "OHOS voice input WAV ready: samples={} peak={:.4} bytes={}",
++            sample_count,
++            peak,
++            wav_bytes.len()
++        );
+         let wav_base64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+         Ok(wav_base64)
+     }
+@@ -516,5 +477,141 @@
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
++fn create_audio_stream(
++    audio_frame_tx: async_channel::Sender<Vec<f32>>,
++) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
++    let host = cpal::default_host();
++    let Some(input_device) = host.default_input_device() else {
++        return Err(anyhow::anyhow!("No default input device found").into());
++    };
++
++    let config = input_device
++        .default_input_config()
++        .context("Failed to get default input config")
++        .map_err(|e| {
++            report_error!(&e);
++            StartListeningError::Other(e)
++        })?;
++
++    // Try to use our default chunk size, but clamped to the supported range.
++    let buffer_size = match config.buffer_size() {
++        cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
++        cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
++    };
++    let sample_rate = config.sample_rate() as f64;
++    let num_channels = config.channels();
++    let stream_config: StreamConfig = config.into();
++
++    // Set the buffer size to a fixed size so it's easier to resample.
++    let stream_config = StreamConfig {
++        buffer_size: cpal::BufferSize::Fixed(buffer_size),
++        ..stream_config
++    };
++
++    log::debug!("Stream config: {stream_config:?}");
++
++    // Some audio backends (notably ALSA on Linux) fire this error callback
++    // repeatedly in a tight loop when the input device wedges - e.g.
++    // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
++    // error level on every invocation floods Sentry with millions of
++    // identical events, so only report the first error per session at error
++    // level and downgrade the rest to debug.
++    let mut has_logged_stream_error = false;
++    let stream = input_device
++        .build_input_stream(
++            stream_config,
++            move |data: &[f32], _: &cpal::InputCallbackInfo| {
++                let is_empty = data.iter().all(|&x| x == 0.0);
++                log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
++
++                // Average the channels into mono at this point.
++                let mono_samples: Vec<f32> = data
++                    .chunks_exact(num_channels as usize)
++                    .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
++                    .collect();
++
++                // This is blocking, but we aren't on the main thread.
++                let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
++            },
++            move |err| {
++                if has_logged_stream_error {
++                    log::debug!("Error in voice input stream (suppressed repeat): {err}");
++                } else {
++                    has_logged_stream_error = true;
++                    report_error!(
++                        anyhow::Error::new(err).context("Error in voice input stream")
++                    );
++                }
++            },
++            Some(STREAM_TIMEOUT),
++        )
++        .map_err(|e| {
++            StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
++        })?;
++
++    Ok((stream, sample_rate, buffer_size))
++}
++
++#[cfg(target_env = "ohos")]
++fn create_audio_stream(
++    audio_frame_tx: async_channel::Sender<Vec<f32>>,
++) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
++    let chunk_size = DEFAULT_CHUNK_SIZE as usize;
++    let pending = Arc::new(Mutex::new(Vec::<f32>::new()));
++    let pending_callback = pending.clone();
++    let mut has_logged_stream_error = false;
++    let stream = ohos_audio::OhosAudioStream::create(
++        move |samples: &[f32]| {
++            let mut pending = pending_callback.lock();
++            pending.extend_from_slice(samples);
++            while pending.len() >= chunk_size {
++                let chunk: Vec<f32> = pending.drain(..chunk_size).collect();
++                let _ = audio_frame_tx.try_send(chunk);
++            }
++        },
++        move |error| {
++            if has_logged_stream_error {
++                log::debug!("Error in OHOS voice input stream (suppressed repeat): {error}");
++            } else {
++                has_logged_stream_error = true;
++                report_error!(anyhow::anyhow!(
++                    "Error in OHOS voice input stream: {error} (0x{:08x})",
++                    error as u32
++                ));
++            }
++        },
++    )
++    .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))?;
++    let sample_rate = stream.sample_rate();
++    log::info!("OHOS voice input capturer initialized at {sample_rate} Hz");
++    Ok((stream, sample_rate, DEFAULT_CHUNK_SIZE))
++}
++
++#[cfg(not(target_env = "ohos"))]
++fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
++    cpal::traits::StreamTrait::play(stream).map_err(|e| {
++        StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
++    })
++}
++
++#[cfg(target_env = "ohos")]
++fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
++    stream
++        .start()
++        .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))
++}
++
++#[cfg(not(target_env = "ohos"))]
++fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
++    cpal::traits::StreamTrait::pause(stream)?;
++    Ok(())
++}
++
++#[cfg(target_env = "ohos")]
++fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
++    stream.pause().map_err(|error| anyhow::anyhow!(error))
++}
++
+ impl Entity for VoiceInput {
+     type Event = ();
+ }
+--- /dev/null
++++ b/crates/voice_input/src/ohos_audio.rs
+@@ -0,0 +1,311 @@
++//! Native OHAudio microphone capture for OpenHarmony voice input.
++
++use std::ffi::c_void;
++
++const AUDIOSTREAM_SUCCESS: i32 = 0;
++const AUDIOSTREAM_TYPE_CAPTURER: i32 = 2;
++const AUDIOSTREAM_SOURCE_TYPE_MIC: i32 = 0;
++const AUDIOSTREAM_SAMPLE_S16LE: i32 = 1;
++const AUDIOSTREAM_ENCODING_TYPE_RAW: i32 = 0;
++const AUDIOSTREAM_LATENCY_MODE_NORMAL: i32 = 0;
++const CAPTURE_CHANNELS: usize = 2;
++
++type ReadDataCallback =
++    Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, i32)>;
++type CapturerErrorCallback = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, i32)>;
++
++#[link(name = "ohaudio")]
++unsafe extern "C" {
++    fn OH_AudioStreamBuilder_Create(builder: *mut *mut c_void, stream_type: i32) -> i32;
++    fn OH_AudioStreamBuilder_Destroy(builder: *mut c_void) -> i32;
++    fn OH_AudioStreamBuilder_SetSamplingRate(builder: *mut c_void, rate: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetChannelCount(builder: *mut c_void, channels: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetSampleFormat(builder: *mut c_void, format: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetEncodingType(builder: *mut c_void, encoding: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetLatencyMode(builder: *mut c_void, mode: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetCapturerInfo(builder: *mut c_void, source: i32) -> i32;
++    fn OH_AudioStreamBuilder_SetCapturerReadDataCallback(
++        builder: *mut c_void,
++        callback: ReadDataCallback,
++        user_data: *mut c_void,
++    ) -> i32;
++    fn OH_AudioStreamBuilder_SetCapturerErrorCallback(
++        builder: *mut c_void,
++        callback: CapturerErrorCallback,
++        user_data: *mut c_void,
++    ) -> i32;
++    fn OH_AudioStreamBuilder_GenerateCapturer(
++        builder: *mut c_void,
++        capturer: *mut *mut c_void,
++    ) -> i32;
++    fn OH_AudioCapturer_Start(capturer: *mut c_void) -> i32;
++    fn OH_AudioCapturer_Pause(capturer: *mut c_void) -> i32;
++    fn OH_AudioCapturer_Stop(capturer: *mut c_void) -> i32;
++    fn OH_AudioCapturer_Release(capturer: *mut c_void) -> i32;
++    fn OH_AudioCapturer_GetSamplingRate(capturer: *mut c_void, rate: *mut i32) -> i32;
++    fn OH_AudioCapturer_GetCurrentState(capturer: *mut c_void, state: *mut i32) -> i32;
++    fn OH_AudioCapturer_GetStreamId(capturer: *mut c_void, stream_id: *mut u32) -> i32;
++}
++
++struct EmitCallback {
++    callback: Box<dyn FnMut(&[f32]) + Send>,
++    channels: usize,
++    logged_first: bool,
++}
++struct ErrorCallback(Box<dyn FnMut(i32) + Send>);
++
++unsafe extern "C" fn read_data_callback(
++    _capturer: *mut c_void,
++    user_data: *mut c_void,
++    audio_data: *mut c_void,
++    audio_data_size: i32,
++) {
++    if user_data.is_null() || audio_data.is_null() || audio_data_size <= 0 {
++        return;
++    }
++    let state = unsafe { &mut *(user_data as *mut EmitCallback) };
++    let bytes = unsafe {
++        std::slice::from_raw_parts(audio_data as *const u8, audio_data_size as usize)
++    };
++    let channels = state.channels.max(1);
++    let frame_bytes = channels * 2;
++    let mut samples = Vec::with_capacity(bytes.len() / frame_bytes);
++    for frame in bytes.chunks_exact(frame_bytes) {
++        let mut sum = 0i32;
++        for sample in frame.chunks_exact(2) {
++            sum += i16::from_le_bytes([sample[0], sample[1]]) as i32;
++        }
++        samples.push(sum as f32 / (32768.0 * channels as f32));
++    }
++    if !state.logged_first {
++        state.logged_first = true;
++        log::info!(
++            "OHOS voice input first callback: bytes={} samples={}",
++            audio_data_size,
++            samples.len()
++        );
++    }
++    if !samples.is_empty() {
++        (state.callback)(&samples);
++    }
++}
++
++unsafe extern "C" fn error_callback(
++    _capturer: *mut c_void,
++    user_data: *mut c_void,
++    error: i32,
++) {
++    if user_data.is_null() {
++        return;
++    }
++    let callback = unsafe { &mut *(user_data as *mut ErrorCallback) };
++    (callback.0)(error);
++}
++
++pub struct OhosAudioStream {
++    builder: *mut c_void,
++    capturer: *mut c_void,
++    emit_callback: *mut EmitCallback,
++    error_callback: *mut ErrorCallback,
++    sample_rate: f64,
++}
++
++impl OhosAudioStream {
++    pub(crate) fn create(
++        emit: impl FnMut(&[f32]) + Send + 'static,
++        error: impl FnMut(i32) + Send + 'static,
++    ) -> Result<Self, String> {
++        let emit_callback = Box::into_raw(Box::new(EmitCallback {
++            callback: Box::new(emit),
++            channels: CAPTURE_CHANNELS,
++            logged_first: false,
++        }));
++        let error_callback = Box::into_raw(Box::new(ErrorCallback(Box::new(error))));
++
++        let mut last_error = String::from("OHAudio capturer creation failed");
++        // Voice input prefers 16 kHz/48 kHz; the shared resampler converts the
++        // captured rate down to 16 kHz.
++        for sample_rate in [48_000, 16_000] {
++            match Self::create_with_rate(
++                sample_rate,
++                emit_callback.cast(),
++                error_callback.cast(),
++            ) {
++                Ok((builder, capturer, actual_rate)) => {
++                    return Ok(Self {
++                        builder,
++                        capturer,
++                        emit_callback,
++                        error_callback,
++                        sample_rate: actual_rate,
++                    })
++                }
++                Err(error) => {
++                    last_error = error;
++                }
++            }
++        }
++
++        unsafe {
++            drop(Box::from_raw(emit_callback));
++            drop(Box::from_raw(error_callback));
++        }
++        Err(last_error)
++    }
++
++    fn create_with_rate(
++        requested_rate: i32,
++        emit_user_data: *mut c_void,
++        error_user_data: *mut c_void,
++    ) -> Result<(*mut c_void, *mut c_void, f64), String> {
++        let mut builder = std::ptr::null_mut();
++        let result = unsafe {
++            OH_AudioStreamBuilder_Create(&mut builder, AUDIOSTREAM_TYPE_CAPTURER)
++        };
++        if result != AUDIOSTREAM_SUCCESS || builder.is_null() {
++            return Err(format!("OH_AudioStreamBuilder_Create failed: {result}"));
++        }
++
++        let setup_result = (|| {
++            for (name, code) in [
++                (
++                    "SetSamplingRate",
++                    unsafe { OH_AudioStreamBuilder_SetSamplingRate(builder, requested_rate) },
++                ),
++                (
++                    "SetChannelCount",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetChannelCount(builder, CAPTURE_CHANNELS as i32)
++                    },
++                ),
++                (
++                    "SetSampleFormat",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetSampleFormat(builder, AUDIOSTREAM_SAMPLE_S16LE)
++                    },
++                ),
++                (
++                    "SetEncodingType",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetEncodingType(
++                            builder,
++                            AUDIOSTREAM_ENCODING_TYPE_RAW,
++                        )
++                    },
++                ),
++                (
++                    "SetLatencyMode",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetLatencyMode(
++                            builder,
++                            AUDIOSTREAM_LATENCY_MODE_NORMAL,
++                        )
++                    },
++                ),
++                (
++                    "SetCapturerInfo",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetCapturerInfo(
++                            builder,
++                            AUDIOSTREAM_SOURCE_TYPE_MIC,
++                        )
++                    },
++                ),
++                (
++                    "SetCapturerErrorCallback",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetCapturerErrorCallback(
++                            builder,
++                            Some(error_callback),
++                            error_user_data,
++                        )
++                    },
++                ),
++                (
++                    "SetCapturerReadDataCallback",
++                    unsafe {
++                        OH_AudioStreamBuilder_SetCapturerReadDataCallback(
++                            builder,
++                            Some(read_data_callback),
++                            emit_user_data,
++                        )
++                    },
++                ),
++            ] {
++                if code != AUDIOSTREAM_SUCCESS {
++                    return Err(format!("OHAudio {name} failed: {code}"));
++                }
++            }
++            Ok(())
++        })();
++        if let Err(error) = setup_result {
++            unsafe {
++                OH_AudioStreamBuilder_Destroy(builder);
++            }
++            return Err(format!("{error} (rate {requested_rate})"));
++        }
++
++        let mut capturer = std::ptr::null_mut();
++        let result = unsafe { OH_AudioStreamBuilder_GenerateCapturer(builder, &mut capturer) };
++        if result != AUDIOSTREAM_SUCCESS || capturer.is_null() {
++            unsafe {
++                OH_AudioStreamBuilder_Destroy(builder);
++            }
++            return Err(format!(
++                "OH_AudioStreamBuilder_GenerateCapturer failed: {result} (rate {requested_rate})"
++            ));
++        }
++
++        let mut actual_rate = requested_rate;
++        let rate_result = unsafe { OH_AudioCapturer_GetSamplingRate(capturer, &mut actual_rate) };
++        let sample_rate = if rate_result == AUDIOSTREAM_SUCCESS && actual_rate > 0 {
++            actual_rate as f64
++        } else {
++            requested_rate as f64
++        };
++        Ok((builder, capturer, sample_rate))
++    }
++
++    pub(crate) fn sample_rate(&self) -> f64 {
++        self.sample_rate
++    }
++
++    pub(crate) fn start(&self) -> Result<(), String> {
++        let result = unsafe { OH_AudioCapturer_Start(self.capturer) };
++        if result == AUDIOSTREAM_SUCCESS {
++            let mut state = -1;
++            let state_result =
++                unsafe { OH_AudioCapturer_GetCurrentState(self.capturer, &mut state) };
++            let mut stream_id = 0;
++            let id_result =
++                unsafe { OH_AudioCapturer_GetStreamId(self.capturer, &mut stream_id) };
++            log::info!(
++                "OHOS voice input started: state={state} (result={state_result}) stream_id={stream_id} (result={id_result})"
++            );
++            Ok(())
++        } else {
++            Err(format!("OH_AudioCapturer_Start failed: {result}"))
++        }
++    }
++
++    pub(crate) fn pause(&self) -> Result<(), String> {
++        let result = unsafe { OH_AudioCapturer_Pause(self.capturer) };
++        if result == AUDIOSTREAM_SUCCESS {
++            Ok(())
++        } else {
++            Err(format!("OH_AudioCapturer_Pause failed: {result}"))
++        }
++    }
++}
++
++impl Drop for OhosAudioStream {
++    fn drop(&mut self) {
++        unsafe {
++            OH_AudioCapturer_Stop(self.capturer);
++            OH_AudioCapturer_Release(self.capturer);
++            OH_AudioStreamBuilder_Destroy(self.builder);
++            drop(Box::from_raw(self.emit_callback));
++            drop(Box::from_raw(self.error_callback));
++        }
 +    }
 +}

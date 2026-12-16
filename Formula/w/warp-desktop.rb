@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 13
+  revision 14
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r14"
@@ -239,9 +239,10 @@ class WarpDesktop < Formula
       (warposs:// browser redirect and OHOS Asset Store credential storage), cloud
       preference/Warp Drive sync, system tray with close-to-tray background residency,
       auto-startup status/settings entry, system-wide global hotkeys (activation hotkey /
-      quake mode via OHOS InputKit), and basic screen-reader announcements via AccessibilityKit
-      are enabled (full virtual control-tree navigation is not supported); paid cloud/AI
-      features are not verified yet.
+      quake mode via OHOS InputKit), basic screen-reader announcements via AccessibilityKit
+      (full virtual control-tree navigation is not supported), microphone permission and
+      local OHAudio voice capture are enabled; cloud voice transcription still requires
+      Warp's online voice service; paid cloud/AI features are not verified yet.
     EOS
   end
 
@@ -271,8 +272,16 @@ class WarpDesktop < Formula
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "social4hyq", module_json.dig("app", "vendor")
     assert module_json.fetch("module").fetch("extractNativeLibs")
-    assert_equal ["ohos.permission.INTERNET", "ohos.permission.KEEP_BACKGROUND_RUNNING"],
-                 module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_equal %w[
+      ohos.permission.INTERNET
+      ohos.permission.KEEP_BACKGROUND_RUNNING
+      ohos.permission.MICROPHONE
+    ], module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    microphone_permission = module_json.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.MICROPHONE"
+    end
+    assert_equal "$string:microphone_permission_reason", microphone_permission["reason"]
+    assert_equal ["EntryAbility"], microphone_permission.dig("usedScene", "abilities")
     entry_ability = module_json.dig("module", "abilities").find do |ability|
       ability["name"] == "EntryAbility"
     end
@@ -300,6 +309,10 @@ class WarpDesktop < Formula
     end
     assert_equal "$string:clipboard_permission_reason", pasteboard_permission["reason"]
     assert_equal ["EntryAbility"], pasteboard_permission.dig("usedScene", "abilities")
+    overlay_microphone = overlay_permissions.find do |permission|
+      permission["name"] == "ohos.permission.MICROPHONE"
+    end
+    assert_equal "$string:microphone_permission_reason", overlay_microphone["reason"]
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "ets/modules.abc", listing
@@ -320,6 +333,8 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system.AnnounceRequest"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
+    assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     system "unzip", "-tq", hap
   end
 end
