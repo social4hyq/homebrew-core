@@ -10,3 +10,9 @@
  mod ohos;
  
  pub use gpui::*;
+@@ -13,4 +10,4 @@
+-pub use ohos::{PlatformOptions, current_platform, try_current_platform};
++pub use ohos::{PlatformOptions, current_platform, set_window_topmost, try_current_platform};
+ 
+ pub use ohos::{
+     FontCatalog, FontDesignCoordinate, FontFaceData, PlatformServices, SyntheticFontStyle,

@@ -8,7 +8,57 @@
      text_system::OhosTextSystem,
      wgpu_context::WgpuContext,
      window::{OhosWindow, OhosWindowContext},
-@@ -2157,48 +2156,6 @@
+@@ -88,6 +87,49 @@
+ type MenuValidationCallback = Box<dyn FnMut(&dyn Action) -> bool>;
+ type MenuActionCallback = Box<dyn FnMut(&dyn Action)>;
+ 
++thread_local! {
++    static TOPMOST_TARGETS: RefCell<HashMap<gpui::WindowId, (i64, OpenHarmonyApp, BackgroundExecutor)>> =
++        RefCell::new(HashMap::new());
++}
++
++fn register_topmost_target(
++    window_id: gpui::WindowId,
++    native_id: i64,
++    app: OpenHarmonyApp,
++    background_executor: BackgroundExecutor,
++) {
++    TOPMOST_TARGETS.with(|targets| {
++        targets
++            .borrow_mut()
++            .insert(window_id, (native_id, app, background_executor));
++    });
++}
++
++/// Set the native OpenHarmony window topmost state for a GPUI window.
++pub fn set_window_topmost(window: &gpui::Window, topmost: bool) {
++    let target = TOPMOST_TARGETS.with(|targets| {
++        targets
++            .borrow()
++            .get(&window.window_handle().window_id())
++            .map(|(native_id, app, executor)| (*native_id, app.clone(), executor.clone()))
++    });
++    let Some((native_id, app, executor)) = target else {
++        return;
++    };
++    executor
++        .spawn(async move {
++            match WindowClient::new(&app) {
++                Ok(client) => {
++                    if let Err(error) = client.set_window_topmost(native_id, topmost).await {
++                        log::warn!("set_window_topmost({native_id}, {topmost}) failed: {error}");
++                    }
++                }
++                Err(error) => log::warn!("WindowClient unavailable for topmost: {error}"),
++            }
++        })
++        .detach();
++}
++
+ pub(crate) struct OhosPlatform {
+     app: Rc<RefCell<Option<OpenHarmonyApp>>>,
+     form_factor: super::device::DeviceFormFactor,
+@@ -2157,48 +2199,6 @@
          )
      }
  
@@ -57,7 +107,7 @@
      fn open_window(
          &self,
          handle: AnyWindowHandle,
-@@ -2247,7 +2204,7 @@
+@@ -2247,7 +2247,7 @@
                      .atlas()
                      .ok_or_else(|| anyhow::anyhow!("Primary OHOS window has no GPU atlas"))?;
                  let scale = display.scale_factor();
@@ -66,3 +116,24 @@
                  let display_id = options
                      .display_id
                      .map(|id| i64::try_from(u64::from(id)))
+@@ -2276,6 +2276,7 @@
+                 );
+                 (0, None)
+             };
++            let gpui_window_id = handle.window_id();
+             let window = OhosWindow::new(OhosWindowContext {
+                 form_factor: self.form_factor,
+                 native_menus: self.native_menus,
+@@ -2297,6 +2298,12 @@
+                 window_id,
+                 fallback_atlas,
+             })?;
++            register_topmost_target(
++                gpui_window_id,
++                window_id,
++                app.clone(),
++                self.background_executor.clone(),
++            );
+ 
+             if let Some(status) = self.pending_window_status.borrow_mut().remove(&window_id) {
+                 let _ = window.apply_window_status(status);

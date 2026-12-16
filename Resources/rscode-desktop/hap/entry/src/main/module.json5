@@ -23,7 +23,8 @@
       { "name": "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE" },
       { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
       { "name": "ohos.permission.READ_WRITE_USER_FILE" },
-      { "name": "ohos.permission.CUSTOM_SANDBOX" }
+      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+      { "name": "ohos.permission.WINDOW_TOPMOST" }
     ],
     "abilities": [
       {
