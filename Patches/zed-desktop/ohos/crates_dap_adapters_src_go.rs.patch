@@ -1,7 +1,7 @@
 diff --git a/crates/dap_adapters/src/go.rs b/crates/dap_adapters/src/go.rs
 --- a/crates/dap_adapters/src/go.rs
 +++ b/crates/dap_adapters/src/go.rs
-@@ -531,30 +531,55 @@
+@@ -531,30 +531,56 @@
                  stdio_proxy: None,
              });
          } else {
@@ -42,6 +42,7 @@ diff --git a/crates/dap_adapters/src/go.rs b/crates/dap_adapters/src/go.rs
 +                        "dap".into(),
 +                        "--listen".into(),
 +                        format!("{}:{}", host, port),
++                        "--only-same-user=false".into(),
 +                    ]
 +                });
 +                connection = Some(TcpArguments {
