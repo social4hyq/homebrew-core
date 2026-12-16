@@ -25,6 +25,8 @@ export interface ServiceUnit {
   enabled: string;
   exec_start: string[];
   log_path: string;
+  uptime_seconds?: number | null;
+  memory_bytes?: number | null;
 }
 
 export interface CommandResult {
