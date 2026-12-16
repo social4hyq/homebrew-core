@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5525 @@
+@@ -0,0 +1,5625 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -35,6 +35,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    void (*callback)(void *, const uint8_t *, uint32_t, uint32_t),
 +    void *userdata);
 +extern const char *ghostty_surface_last_error(void);
++extern void ghostty_surface_ohos_set_native_window(ghostty_surface_t, void *);
++extern bool ghostty_surface_ohos_direct_active(ghostty_surface_t);
++extern void *renderer_native_window(void);
 +
 +/* ------------------------------------------------------------------ */
 +/* Data model                                                          */
@@ -236,6 +239,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static char drag_handle_mode[16] = "auto";
 +static Pane *drag_pane = NULL;
++static Pane *direct_egl_pane = NULL;
++static Pane *direct_egl_disabling_pane = NULL;
++static int direct_egl_wait_frames = 0;
 +static Pane *drag_drop_target = NULL;
 +static Pane *drag_handle_hover = NULL;
 +static int drag_drop_dir = -1;
@@ -1579,6 +1585,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void close_pane(Pane *pane) {
 +    if (!pane || pane->closing) return;
++    if (pane == direct_egl_pane || pane == direct_egl_disabling_pane) {
++        if (pane->surface) ghostty_surface_ohos_set_native_window(pane->surface, NULL);
++        if (pane == direct_egl_pane) direct_egl_pane = NULL;
++        if (pane == direct_egl_disabling_pane) direct_egl_disabling_pane = NULL;
++        direct_egl_wait_frames = 0;
++    }
 +    if (drag_pane == pane || drag_drop_target == pane || drag_handle_hover == pane) {
 +        reset_pane_drag();
 +        drag_handle_hover = NULL;
@@ -1788,7 +1800,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    last_surface_height = height;
 +}
 +
++void terminal_platform_surface_destroyed(void) {
++    if (direct_egl_pane && direct_egl_pane->surface) {
++        ghostty_surface_ohos_set_native_window(direct_egl_pane->surface, NULL);
++    }
++    direct_egl_pane = NULL;
++    direct_egl_disabling_pane = NULL;
++    direct_egl_wait_frames = 0;
++}
++
 +void terminal_platform_surface_created(void) {
++    direct_egl_pane = NULL;
++    direct_egl_disabling_pane = NULL;
++    direct_egl_wait_frames = 0;
 +    if (!running || !app) return;
 +    for (int t = 0; t < tab_count; t++) {
 +        Pane *leaves[MAX_LEAVES];
@@ -1804,6 +1828,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static void free_surface(void) {
++    if (direct_egl_pane && direct_egl_pane->surface) {
++        ghostty_surface_ohos_set_native_window(direct_egl_pane->surface, NULL);
++    }
++    direct_egl_pane = NULL;
++    direct_egl_disabling_pane = NULL;
++    direct_egl_wait_frames = 0;
 +    close_all_tabs();
 +    free_quick_pane();
 +    if (app) {
@@ -2330,7 +2360,76 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
++static Pane *direct_egl_candidate(uint64_t w, uint64_t h) {
++    if (!renderer_native_window() || quick_visible || !running || !app) return NULL;
++    if (strcmp(drag_handle_mode, "always") == 0) return NULL;
++    Tab *tab = active_tab_ptr();
++    if (!tab || !tab->root) return NULL;
++    Pane *leaves[MAX_LEAVES];
++    int count = 1;
++    if (tab->zoomed && tab->active && tab->active->node) {
++        leaves[0] = tab->active;
++    } else {
++        count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    }
++    if (count != 1 || !leaves[0] || !leaves[0]->surface || leaves[0]->closing || !leaves[0]->node) {
++        return NULL;
++    }
++    Node *n = leaves[0]->node;
++    if (n->rx != 0 || n->ry != 0 || n->rw != w || n->rh != h) return NULL;
++    if (!tab->zoomed && tab->root->kind != NODE_LEAF) return NULL;
++    if (leaves[0]->last_w != (uint32_t)w || leaves[0]->last_h != (uint32_t)h) return NULL;
++    ghostty_surface_size_s sz = ghostty_surface_size(leaves[0]->surface);
++    if (sz.width_px != (uint32_t)w || sz.height_px != (uint32_t)h) return NULL;
++    return leaves[0];
++}
++
++static void update_direct_egl(uint64_t w, uint64_t h) {
++    if (!running || !app) {
++        direct_egl_pane = NULL;
++        direct_egl_disabling_pane = NULL;
++        direct_egl_wait_frames = 0;
++        return;
++    }
++    if (direct_egl_disabling_pane) {
++        Pane *p = direct_egl_disabling_pane;
++        if (!p->surface || p->closing ||
++            !ghostty_surface_ohos_direct_active(p->surface)) {
++            direct_egl_disabling_pane = NULL;
++        }
++    }
++    Pane *want = direct_egl_candidate(w, h);
++    if (want == direct_egl_pane) {
++        if (direct_egl_pane && direct_egl_pane->surface &&
++            !ghostty_surface_ohos_direct_active(direct_egl_pane->surface)) {
++            direct_egl_wait_frames++;
++            if (direct_egl_wait_frames > 90) {
++                ghostty_surface_ohos_set_native_window(direct_egl_pane->surface, NULL);
++                direct_egl_disabling_pane = direct_egl_pane;
++                direct_egl_pane = NULL;
++                direct_egl_wait_frames = 0;
++            }
++        } else {
++            direct_egl_wait_frames = 0;
++        }
++        return;
++    }
++    if (direct_egl_pane) {
++        if (direct_egl_pane->surface) {
++            ghostty_surface_ohos_set_native_window(direct_egl_pane->surface, NULL);
++            direct_egl_disabling_pane = direct_egl_pane;
++        }
++    }
++    direct_egl_pane = want;
++    direct_egl_wait_frames = 0;
++    if (want && want->surface) {
++        ghostty_surface_ohos_set_native_window(want->surface, renderer_native_window());
++        ghostty_surface_refresh(want->surface);
++    }
++}
++
 +static void render_visible(uint64_t w, uint64_t h) {
++    if (direct_egl_pane || direct_egl_disabling_pane) return;
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root || w == 0 || h == 0) return;
 +    Pane *leaves[MAX_LEAVES];
@@ -4158,6 +4257,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        w = last_surface_width;
 +        h = last_surface_height;
 +    }
++    update_direct_egl(w, h);
 +    render_visible(w, h);
 +    return text(env, "");
 +}

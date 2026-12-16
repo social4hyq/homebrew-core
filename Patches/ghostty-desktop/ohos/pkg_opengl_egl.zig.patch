@@ -1,4 +1,4 @@
-OHOS: add default EGL display initialization for OpenHarmony (pkg/opengl/egl.zig)
+OHOS: add OpenHarmony EGL display and window surface support (pkg/opengl/egl.zig)
 --- a/pkg/opengl/egl.zig
 +++ b/pkg/opengl/egl.zig
 @@ -91,6 +91,11 @@
@@ -13,3 +13,40 @@ OHOS: add default EGL display initialization for OpenHarmony (pkg/opengl/egl.zig
      pub fn initPlatform(
          platform: c.EGLenum,
          id: c.EGLNativeDisplayType,
+@@ -153,8 +158,35 @@
+     }
+ };
+ 
+-pub const Surface = opaque {};
++pub const Surface = opaque {
++    pub fn create(
++        display: *Display,
++        config: *Config,
++        native_window: *anyopaque,
++        attrs: [:c.EGL_NONE]const c.EGLint,
++    ) Error!*Surface {
++        const surface = c.eglCreateWindowSurface(
++            display,
++            config,
++            @as(c.EGLNativeWindowType, @intCast(@intFromPtr(native_window))),
++            attrs.ptr,
++        ) orelse return mustError();
++        return @ptrCast(surface);
++    }
+ 
++    pub fn destroy(self: *Surface, display: *Display) Error!void {
++        if (c.eglDestroySurface(display, self) != c.EGL_TRUE) {
++            return mustError();
++        }
++    }
++
++    pub fn swapBuffers(self: *Surface, display: *Display) Error!void {
++        if (c.eglSwapBuffers(display, self) != c.EGL_TRUE) {
++            return mustError();
++        }
++    }
++};
++
+ pub const Context = opaque {
+     pub fn create(
+         display: *Display,

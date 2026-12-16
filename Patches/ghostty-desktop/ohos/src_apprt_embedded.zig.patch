@@ -1,4 +1,4 @@
-OHOS: add the headless OpenHarmony platform and frame export (src/apprt/embedded.zig)
+OHOS: add the headless OpenHarmony platform and direct EGL hooks (src/apprt/embedded.zig)
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
 @@ -382,7 +382,13 @@
@@ -56,7 +56,7 @@ OHOS: add the headless OpenHarmony platform and frame export (src/apprt/embedded
              log.err("error initializing surface err={}", .{err});
              return null;
          };
-@@ -1860,6 +1879,23 @@
+@@ -1860,6 +1879,42 @@
          ptr.app.closeSurface(ptr);
      }
  
@@ -73,8 +73,27 @@ OHOS: add the headless OpenHarmony platform and frame export (src/apprt/embedded
 +                callback(userdata, memory.pixels.ptr, memory.width, memory.height);
 +                return true;
 +            },
-+            .dmabuf => return false,
++            .dmabuf, .ohos_direct => return false,
 +        }
++    }
++
++    /// Set or clear the OHOS native window for direct EGL presentation.
++    export fn ghostty_surface_ohos_set_native_window(
++        surface: *Surface,
++        window: ?*anyopaque,
++    ) void {
++        if (comptime builtin.target.abi != .ohos) return;
++        _ = surface.core_surface.renderer_thread.mailbox.push(
++            global.io(),
++            .{ .ohos_native_window = window },
++            .{ .forever = {} },
++        );
++        surface.core_surface.renderer_thread.wakeup.notify() catch {};
++    }
++
++    /// Returns whether the renderer is currently presenting directly to EGL.
++    export fn ghostty_surface_ohos_direct_active(surface: *Surface) bool {
++        return surface.core_surface.renderer.ohosDirectActive();
 +    }
 +
      /// Returns the userdata associated with the surface.

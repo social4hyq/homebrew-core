@@ -1,0 +1,14 @@
+OHOS: add native window message to renderer mailbox (src/renderer/message.zig)
+--- a/src/renderer/message.zig
++++ b/src/renderer/message.zig
+@@ -73,6 +73,10 @@
+     /// the renderer. On GTK, this can be caused by failing to import a DMABUF.
+     presentation_health: renderer.Health,
+ 
++    /// Sets the OHOS native window used for direct EGL presentation.
++    /// Null disables direct presentation.
++    ohos_native_window: ?*anyopaque,
++
+     pub const SearchMatches = struct {
+         arena: ArenaAllocator,
+         matches: []const terminal.highlight.Flattened,
