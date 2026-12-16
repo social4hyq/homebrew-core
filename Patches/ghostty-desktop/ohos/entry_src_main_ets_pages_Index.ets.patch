@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4221 @@
+@@ -0,0 +1,4374 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -160,6 +160,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  canRemember?: boolean;
 +  reason?: string;
 +  enabled?: boolean;
++  healthy?: boolean;
 +}
 +
 +interface PaletteCommand {
@@ -396,9 +397,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      } catch (error) {
 +      }
 +    }
-+    if (this.windowSlot.length === 0) {
-+      this.registerQuickTerminalHotkey();
-+    }
 +    this.ensureShellIntegration();
 +    this.ensureBellSound();
 +    this.installBundledShell();
@@ -411,6 +409,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.loadInheritedWindowState();
 +    this.startSession();
 +    this.applySystemColorScheme();
++    if (this.windowSlot.length === 0) {
++      this.reloadQuickTerminalHotkey();
++    }
 +    if (this.openConfigAfterLoad) {
 +      this.openConfigAfterLoad = false;
 +      setTimeout(() => this.openConfigEditor(), 200);
@@ -1242,6 +1243,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.resetWindowSize(ev.width ?? 0, ev.height ?? 0);
 +    } else if (type === 'resize-window') {
 +      this.resizeWindowFromProgram(ev.width ?? 0, ev.height ?? 0);
++    } else if (type === 'present-terminal') {
++      this.presentWindow();
++    } else if (type === 'renderer-health') {
++      if (ev.healthy === false) {
++        this.showNotification('Renderer health', 'The terminal renderer reported an unhealthy state.');
++      }
 +    } else if (type === 'secure-input') {
 +      this.applySecureInput(ev.enabled === true);
 +    } else if (type === 'inspector') {
@@ -1317,6 +1324,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.closeConfirmVisible = true;
 +    } else if (type === 'config-changed') {
 +      this.loadCoreCommands();
++      if (this.windowSlot.length === 0) {
++        this.reloadQuickTerminalHotkey();
++      }
 +    } else if (type === 'config-error') {
 +      const msg = ev.message ?? 'Configuration error';
 +      const count = ev.count ?? 1;
@@ -1986,6 +1996,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +  }
 +
++  private presentWindow(): void {
++    this.focusTerminal();
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.showWindow().catch(() => {});
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
 +  private toggleWindowDecorations(): void {
 +    try {
 +      window.getLastWindow(getContext(this)).then((win: window.Window) => {
@@ -2123,6 +2146,136 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.launchExternalUrl(url);
 +    }
 +    this.focusTerminal();
++  }
++
++  private keyCodeForName(name: string): number {
++    const key = name.toLowerCase();
++    if (key.length === 1 && key >= 'a' && key <= 'z') {
++      return KeyCode.KEYCODE_A + (key.charCodeAt(0) - 'a'.charCodeAt(0));
++    }
++    if (key.length === 1 && key >= '0' && key <= '9') {
++      return KeyCode.KEYCODE_0 + (key.charCodeAt(0) - '0'.charCodeAt(0));
++    }
++    if (key.startsWith('f') && key.length >= 2) {
++      const n = parseInt(key.substring(1), 10);
++      if (Number.isFinite(n) && n >= 1 && n <= 12) {
++        return KeyCode.KEYCODE_F1 + (n - 1);
++      }
++    }
++    switch (key) {
++      case 'backquote':
++      case 'grave':
++      case 'grave_accent':
++        return KeyCode.KEYCODE_GRAVE;
++      case 'minus': return KeyCode.KEYCODE_MINUS;
++      case 'equal': return KeyCode.KEYCODE_EQUALS;
++      case 'comma': return KeyCode.KEYCODE_COMMA;
++      case 'period': return KeyCode.KEYCODE_PERIOD;
++      case 'slash': return KeyCode.KEYCODE_SLASH;
++      case 'backslash': return KeyCode.KEYCODE_BACKSLASH;
++      case 'semicolon': return KeyCode.KEYCODE_SEMICOLON;
++      case 'apostrophe': return KeyCode.KEYCODE_APOSTROPHE;
++      case 'left_bracket': return KeyCode.KEYCODE_LEFT_BRACKET;
++      case 'right_bracket': return KeyCode.KEYCODE_RIGHT_BRACKET;
++      case 'tab': return KeyCode.KEYCODE_TAB;
++      case 'space': return KeyCode.KEYCODE_SPACE;
++      case 'enter':
++      case 'return': return KeyCode.KEYCODE_ENTER;
++      case 'escape': return KeyCode.KEYCODE_ESCAPE;
++      case 'up': return KeyCode.KEYCODE_DPAD_UP;
++      case 'down': return KeyCode.KEYCODE_DPAD_DOWN;
++      case 'left': return KeyCode.KEYCODE_DPAD_LEFT;
++      case 'right': return KeyCode.KEYCODE_DPAD_RIGHT;
++      case 'home': return KeyCode.KEYCODE_MOVE_HOME;
++      case 'end': return KeyCode.KEYCODE_MOVE_END;
++      case 'pageup':
++      case 'page_up': return KeyCode.KEYCODE_PAGE_UP;
++      case 'pagedown':
++      case 'page_down': return KeyCode.KEYCODE_PAGE_DOWN;
++      default: return 0;
++    }
++  }
++
++  private parseGlobalQuickHotkey(): inputConsumer.HotkeyOptions {
++    const fallback: inputConsumer.HotkeyOptions = {
++      preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
++      finalKey: KeyCode.KEYCODE_GRAVE,
++      isRepeat: false
++    };
++    try {
++      const path = terminal.configPath();
++      if (!path || path.length === 0) {
++        return fallback;
++      }
++      const raw = fs.readTextSync(path);
++      if (!raw || raw.length === 0) {
++        return fallback;
++      }
++      const lines = raw.split('\n');
++      for (let i = 0; i < lines.length; i++) {
++        const line = lines[i].trim();
++        if (!line.startsWith('keybind') || line.startsWith('#')) {
++          continue;
++        }
++        const firstEq = line.indexOf('=');
++        if (firstEq < 0) {
++          continue;
++        }
++        const keyName = line.substring(0, firstEq).trim();
++        if (keyName !== 'keybind') {
++          continue;
++        }
++        const value = line.substring(firstEq + 1).trim();
++        const valueEq = value.indexOf('=');
++        if (valueEq < 0) {
++          continue;
++        }
++        const action = value.substring(valueEq + 1).trim();
++        if (action !== 'toggle_quick_terminal') {
++          continue;
++        }
++        let trigger = value.substring(0, valueEq).trim();
++        if (!trigger.toLowerCase().startsWith('global:')) {
++          continue;
++        }
++        trigger = trigger.substring(7).trim();
++        if (trigger.length === 0) {
++          continue;
++        }
++        const parts = trigger.split('+');
++        if (parts.length < 2) {
++          continue;
++        }
++        const keyCode = this.keyCodeForName(parts[parts.length - 1]);
++        if (keyCode <= 0) {
++          continue;
++        }
++        const preKeys: number[] = [];
++        for (let j = 0; j < parts.length - 1; j++) {
++          const mod = parts[j].trim().toLowerCase();
++          let code = 0;
++          if (mod === 'ctrl' || mod === 'control') code = KeyCode.KEYCODE_CTRL_LEFT;
++          else if (mod === 'alt' || mod === 'opt' || mod === 'option') code = KeyCode.KEYCODE_ALT_LEFT;
++          else if (mod === 'shift') code = KeyCode.KEYCODE_SHIFT_LEFT;
++          else if (mod === 'cmd' || mod === 'command' || mod === 'super' || mod === 'meta') code = KeyCode.KEYCODE_META_LEFT;
++          if (code > 0 && !preKeys.includes(code)) {
++            preKeys.push(code);
++          }
++        }
++        if (preKeys.length === 0) {
++          continue;
++        }
++        return { preKeys: preKeys, finalKey: keyCode, isRepeat: false };
++      }
++    } catch (error) {
++    }
++    return fallback;
++  }
++
++  private reloadQuickTerminalHotkey(): void {
++    this.unregisterQuickTerminalHotkey();
++    this.globalHotkeyOptions = this.parseGlobalQuickHotkey();
++    this.registerQuickTerminalHotkey();
 +  }
 +
 +  private registerQuickTerminalHotkey(): void {
