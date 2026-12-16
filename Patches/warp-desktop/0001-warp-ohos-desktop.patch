@@ -2764,7 +2764,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,232 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use std::io::Write;
@@ -2983,6 +2983,19 @@
 +        Ok(()) => diag_info("warp::run returned"),
 +        Err(err) => diag_error(format!("warp::run failed: {err:#}")),
 +    }
++}
++
++/// Forward ArkUI axis events (touchpad two-finger scroll and mouse wheel)
++/// captured by the hosting page into Warp's winit event loop.
++#[napi_derive_ohos::napi]
++pub fn dispatch_axis_scroll(window_id: i32, x: f64, y: f64, vertical: f64, horizontal: f64) {
++    warpui::windowing::winit::ohos::push_axis_scroll(
++        i64::from(window_id),
++        x as f32,
++        y as f32,
++        -horizontal as f32,
++        -vertical as f32,
++    );
 +}
 --- a/crates/warp_terminal/src/local_tty/server/event_loop.rs
 +++ b/crates/warp_terminal/src/local_tty/server/event_loop.rs
@@ -4148,7 +4161,7 @@
              shift: window_state.modifiers.shift_key(),
              click_count: 1,
          }));
-@@ -537,12 +544,12 @@
+@@ -537,7 +544,7 @@
      }
  
      /// Handles a single [`winit::event::Event`].
@@ -4157,6 +4170,7 @@
          window_target.set_control_flow(ControlFlow::Wait);
  
          match evt {
+@@ -544,5 +551,5 @@
              Event::NewEvents(StartCause::Init) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +                #[cfg(linux_desktop)]
@@ -4172,7 +4186,7 @@
                  {
                      super::linux::watch_suspend_resume_changes(
                          self.proxy.clone(),
-@@ -748,18 +755,21 @@
+@@ -748,6 +755,9 @@
                  });
              }
              Event::UserEvent(CustomEvent::ActiveCursorPositionUpdated) => {
@@ -4182,6 +4196,7 @@
                  if self.ime_enabled {
                      self.update_ime_position();
                  }
+@@ -754,6 +764,6 @@
              }
              Event::UserEvent(CustomEvent::AboutToSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -4189,6 +4204,7 @@
                  self.prepare_for_sleep_on_linux(window_target);
  
                  self.callbacks.cpu_will_sleep();
+@@ -760,6 +770,6 @@
              }
              Event::UserEvent(CustomEvent::ResumedFromSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -4239,7 +4255,7 @@
                      },
              } => {
                  // The following correction is only needed on Windows.
-@@ -919,12 +949,14 @@
+@@ -919,7 +949,7 @@
                  }
                  if request_new_size
                      && let Err(err) =
@@ -4248,6 +4264,7 @@
                  {
                      log::warn!("unable to correct window size: {err:#}");
                  }
+@@ -926,5 +956,7 @@
              }
 -            Event::WindowEvent { window_id, event } => self.handle_window_event(window_id, event),
 +            Event::WindowEvent { window_id, event } => {
@@ -4256,7 +4273,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,10 +992,167 @@
+@@ -960,6 +992,203 @@
          }
      }
  
@@ -4281,6 +4298,46 @@
 +    #[cfg(target_env = "ohos")]
 +    pub(crate) fn handle_open_urls(&mut self, urls: Vec<String>) {
 +        self.callbacks.open_urls(urls);
++    }
++
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn handle_ohos_axis_scroll(
++        &mut self,
++        raw_window_id: i64,
++        x: f32,
++        y: f32,
++        delta_x: f32,
++        delta_y: f32,
++        precise: bool,
++    ) {
++        let Some(window_id) = self
++            .state
++            .windows
++            .keys()
++            .copied()
++            .find(|id| id.into_raw() as i64 == raw_window_id)
++        else {
++            return;
++        };
++        let Some(window_state) = self.state.windows.get_mut(&window_id) else {
++            return;
++        };
++        // ArkTS `AxisEvent` coordinates and delta values are already in vp
++        // (logical pixels), so pass them through without the physical-pixel
++        // backing-scale conversion used by the native XComponent path.
++        let position: LogicalPosition<f32> = LogicalPosition::new(x, y);
++        window_state.last_cursor_position = position;
++        let delta = Vector2F::new(delta_x, delta_y);
++        let modifiers = from_winit_modifiers_state(window_state.modifiers);
++        self.handle_converted_warpui_event(
++            window_id,
++            crate::Event::ScrollWheel {
++                position: position.to_vec2f(),
++                delta,
++                precise,
++                modifiers,
++            },
++        );
 +    }
 +
 +    #[cfg(target_env = "ohos")]
@@ -4420,12 +4477,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
+@@ -966,4 +1195,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1173,7 @@
+@@ -984,7 +1213,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -4434,7 +4492,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1231,115 @@
+@@ -1042,8 +1271,115 @@
          }
      }
  
@@ -4551,7 +4609,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1106,11 +1402,22 @@
+@@ -1106,7 +1442,18 @@
                          .expect("window should exist")
                          .backing_scale_factor()
                  });
@@ -4571,26 +4629,28 @@
                  let size = window.size();
                  self.callbacks
                      .for_window(window)
+@@ -1113,4 +1460,4 @@
 -                    .window_moved(RectF::new(vec2f(position.x, position.y), size));
 +                    .window_moved(RectF::new(position, size));
                  self.callbacks.window_moved();
              }
              ConvertedEvent::MoveWindowBy {
-@@ -1164,7 +1471,12 @@
+@@ -1164,8 +1511,13 @@
                      },
                  ))
              }
 -            WindowEvent::CursorMoved { position, .. } => {
 +            WindowEvent::PointerEntered { position, .. } => {
-+                window_state.last_cursor_position = position.to_logical(scale_factor as f64);
+                 window_state.last_cursor_position = position.to_logical(scale_factor as f64);
 +                None
 +            }
 +            WindowEvent::PointerLeft { .. } => None,
 +            WindowEvent::PointerMoved { position, .. } => {
-                 window_state.last_cursor_position = position.to_logical(scale_factor as f64);
++                window_state.last_cursor_position = position.to_logical(scale_factor as f64);
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
-@@ -1175,82 +1487,74 @@
+                         crate::event::Event::LeftMouseDragged {
+@@ -1175,7 +1527,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4599,6 +4659,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
+@@ -1182,17 +1534,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -4647,6 +4708,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
+@@ -1199,8 +1572,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -4671,6 +4733,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
+@@ -1207,50 +1593,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -4690,8 +4753,8 @@
 -                            },
 -                        )),
 -                        _ => None,
--                    }
--                }
+                     }
+                 }
 -                ElementState::Released => {
 -                    window_state.current_mouse_button_pressed = None;
 -                    match button {
@@ -4702,8 +4765,8 @@
 -                            }))
 -                        }
 -                        _ => None,
-                     }
-                 }
+-                    }
+-                }
 -            },
 -            // Handle and convert touch events into mouse events.
 -            WindowEvent::Touch(touch) => match touch.phase {
@@ -4723,7 +4786,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1563,7 @@
+@@ -1259,6 +1603,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -4731,7 +4794,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1625,7 @@
+@@ -1320,7 +1665,7 @@
                      None => None,
                  }
              }
@@ -4740,7 +4803,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1658,6 @@
+@@ -1353,33 +1698,6 @@
                  }
                  None
              }
@@ -4774,7 +4837,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1702,9 @@
+@@ -1424,9 +1742,9 @@
                      )
                      .await;
  
@@ -4786,7 +4849,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,8 +1745,16 @@
+@@ -1467,8 +1785,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -4804,7 +4867,7 @@
          if matches!(
              termination_mode,
              TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
-@@ -1485,8 +1771,10 @@
+@@ -1485,8 +1811,10 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -4816,7 +4879,7 @@
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +1784,30 @@
+@@ -1496,11 +1824,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -4850,7 +4913,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +1833,11 @@
+@@ -1526,6 +1873,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -4862,7 +4925,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +1851,14 @@
+@@ -1539,6 +1891,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -4877,7 +4940,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +1887,8 @@
+@@ -1567,6 +1927,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -4886,7 +4949,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +1907,11 @@
+@@ -1585,8 +1947,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -4898,7 +4961,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,14 +2150,14 @@
+@@ -1825,7 +2190,7 @@
              );
  
              let is_wayland = {
@@ -4907,6 +4970,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
+@@ -1832,7 +2197,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -4915,7 +4979,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2208,8 @@
+@@ -1883,8 +2248,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -4926,7 +4990,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2226,7 @@
+@@ -1901,7 +2266,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -5179,7 +5243,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,571 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5253,12 +5317,20 @@
 +}
 +
 +#[cfg(target_env = "ohos")]
-+#[derive(Clone, Debug, PartialEq, Eq)]
++#[derive(Clone, Debug)]
 +pub enum OhosSystemAction {
 +    NewWindow,
 +    Quit,
 +    Shortcut(String),
 +    OpenUri(String),
++    Scroll {
++        raw_window_id: i64,
++        x: f32,
++        y: f32,
++        delta_x: f32,
++        delta_y: f32,
++        precise: bool,
++    },
 +}
 +
 +#[cfg(target_env = "ohos")]
@@ -5276,6 +5348,30 @@
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn take_system_actions() -> Vec<OhosSystemAction> {
 +    SYSTEM_ACTIONS.lock().drain(..).collect()
++}
++
++#[cfg(target_env = "ohos")]
++pub fn push_axis_scroll(
++    raw_window_id: i64,
++    x: f32,
++    y: f32,
++    delta_x: f32,
++    delta_y: f32,
++) {
++    if delta_x == 0.0 && delta_y == 0.0 {
++        return;
++    }
++    log::info!(
++        "OHOS axis scroll window={raw_window_id} x={x:.1} y={y:.1} dx={delta_x:.2} dy={delta_y:.2}"
++    );
++    push_system_action(OhosSystemAction::Scroll {
++        raw_window_id,
++        x,
++        y,
++        delta_x,
++        delta_y,
++        precise: true,
++    });
 +}
 +
 +#[cfg(target_env = "ohos")]
@@ -5491,10 +5587,17 @@
 +pub(crate) fn open_url_in_system(url: &str) -> bool {
 +    use winit_ohos::plugins::url::UrlExt;
 +
-+    let url = url.to_owned();
++    // Cloud/AI content (provider sign-in, billing checkout, docs links) can
++    // contain arbitrary markdown URLs. Match the browser/Windows safety gate and
++    // only hand browser-safe schemes to the system URL opener.
++    let Some(url) = crate::browser::safe_browser_open_url(url) else {
++        log::warn!("OHOS open_url rejected invalid or unsupported URL scheme");
++        return false;
++    };
 +    spawn_plugin_task("Open URL", move |app| {
-+        if let Err(error) = futures::executor::block_on(app.open_url(url)) {
-+            log::warn!("OHOS open_url failed: {error}");
++        match futures::executor::block_on(app.open_url(url)) {
++            Ok(()) => log::info!("OHOS open_url accepted"),
++            Err(error) => log::warn!("OHOS open_url failed: {error}"),
 +        }
 +    })
 +}
@@ -6216,7 +6319,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,225 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -6294,6 +6397,23 @@
 +                }
 +                super::ohos::OhosSystemAction::OpenUri(uri) => {
 +                    self.inner.handle_open_urls(vec![uri]);
++                }
++                super::ohos::OhosSystemAction::Scroll {
++                    raw_window_id,
++                    x,
++                    y,
++                    delta_x,
++                    delta_y,
++                    precise,
++                } => {
++                    self.inner.handle_ohos_axis_scroll(
++                        raw_window_id,
++                        x,
++                        y,
++                        delta_x,
++                        delta_y,
++                        precise,
++                    );
 +                }
 +                super::ohos::OhosSystemAction::Shortcut(portable_text) => {
 +                    match crate::keymap::Keystroke::parse(&portable_text) {
@@ -6389,9 +6509,10 @@
 +    ) {
 +        // Keep the accessibility provider attached to the live XComponent for
 +        // each Warp window and release the registration when a window closes.
-+        super::ohos_accessibility::ensure_provider(window_id.into_raw() as i64);
++        let raw_window_id = window_id.into_raw() as i64;
++        super::ohos_accessibility::ensure_provider(raw_window_id);
 +        if matches!(event, WindowEvent::Destroyed) {
-+            super::ohos_accessibility::forget_window(window_id.into_raw() as i64);
++            super::ohos_accessibility::forget_window(raw_window_id);
 +        }
 +        if matches!(event, WindowEvent::Focused(true)) {
 +            let raw_id = window_id.into_raw() as i64;
@@ -9563,3 +9684,175 @@
 +        Err(AccessibilityError::Unsupported)
 +    }
 +}
+--- a/app/src/ai/custom_endpoints.rs
++++ b/app/src/ai/custom_endpoints.rs
+@@ -16,6 +16,44 @@
+ 
+ const CUSTOM_ENDPOINTS_TOML_KEY: &str = "custom_endpoints";
+ 
++/// Built-in custom endpoint definitions for the OHOS build.
++///
++/// The API key is intentionally left empty: it is stored per-device in OHOS
++/// secure storage once the user pastes it in the custom endpoint editor.
++#[cfg(target_env = "ohos")]
++fn default_endpoint_definitions() -> CustomEndpointDefinitions {
++    use ai::api_keys::CustomEndpointSchema;
++
++    let mut definitions = CustomEndpointDefinitions::default();
++    let id = CustomEndpointId::parse("deepseek").expect("valid DeepSeek endpoint id");
++    let definition = CustomEndpointDefinition {
++        name: "DeepSeek".to_owned(),
++        base_url: "https://api.deepseek.com".to_owned(),
++        schema: CustomEndpointSchema::OpenaiChatCompletions,
++        models: vec![
++            CustomEndpointModel {
++                name: "deepseek-chat".to_owned(),
++                alias: None,
++                config_key: "deepseek-chat".to_owned(),
++            },
++            CustomEndpointModel {
++                name: "deepseek-reasoner".to_owned(),
++                alias: None,
++                config_key: "deepseek-reasoner".to_owned(),
++            },
++        ],
++    };
++    definitions
++        .insert(id, definition)
++        .expect("valid DeepSeek endpoint definition");
++    definitions
++}
++
++#[cfg(not(target_env = "ohos"))]
++fn default_endpoint_definitions() -> CustomEndpointDefinitions {
++    CustomEndpointDefinitions::default()
++}
++
+ struct CustomEndpointSettingsModel {
+     imports_legacy_endpoints: bool,
+     settings_invalid: bool,
+@@ -90,7 +128,16 @@
+         }
+         let legacy = ApiKeyManager::as_ref(ctx).keys().custom_endpoints.clone();
+         if legacy.is_empty() {
+-            set_active_definitions(CustomEndpointDefinitions::default(), ctx);
++            let defaults = default_endpoint_definitions();
++            if defaults.is_empty() {
++                set_active_definitions(defaults, ctx);
++            } else {
++                // Persist seeded definitions so edits/removals keep stable ids.
++                if let Err(error) = write_definitions(defaults.clone(), ctx) {
++                    log::warn!("Could not seed built-in custom endpoints: {error:#}");
++                }
++                set_active_definitions(defaults, ctx);
++            }
+             return;
+         }
+         let Ok((definitions, keys)) = CustomEndpointDefinitions::from_legacy(&legacy) else {
+--- a/app/src/editor/view/mod.rs
++++ b/app/src/editor/view/mod.rs
+@@ -259,6 +259,12 @@
+             EditorAction::Paste,
+             id!("EditorView") & !id!("IMEOpen"),
+         ),
++        #[cfg(target_env = "ohos")]
++        FixedBinding::new(
++            "ctrl-shift-v",
++            EditorAction::Paste,
++            id!("EditorView") & !id!("IMEOpen"),
++        ),
+         #[cfg(windows)]
+         FixedBinding::custom(
+             CustomAction::WindowsPaste,
+--- a/app/src/settings_view/warp_agent_page.rs
++++ b/app/src/settings_view/warp_agent_page.rs
+@@ -5536,11 +5536,22 @@
+             .with_color(text_color.into())
+             .finish();
+ 
+-            let left = Flex::column()
++            let mut left = Flex::column()
+                 .with_spacing(8.)
+                 .with_child(endpoint_name)
+-                .with_child(chips)
+-                .finish();
++                .with_child(chips);
++            if endpoint.api_key.trim().is_empty() {
++                left.add_child(
++                    Text::new_inline(
++                        "API key not set — click Edit to add it",
++                        appearance.ui_font_family(),
++                        CONTENT_FONT_SIZE - 1.,
++                    )
++                    .with_color(internal_colors::text_sub(theme, theme.surface_1()).into())
++                    .finish(),
++                );
++            }
++            let left = left.finish();
+ 
+             let edit_button = view
+                 .custom_endpoint_edit_buttons
+--- a/app/src/terminal/view/init.rs
++++ b/app/src/terminal/view/init.rs
+@@ -169,6 +169,12 @@
+             TerminalAction::ToggleAIDocumentPane,
+             id!("Terminal") & !id!("IMEOpen"),
+         ),
++        #[cfg(target_env = "ohos")]
++        FixedBinding::new(
++            "ctrl-shift-v",
++            TerminalAction::Paste,
++            id!("Terminal") & !id!("IMEOpen"),
++        ),
+         // On the web, we get pastes from system paste events.
+         #[cfg(target_family = "wasm")]
+         FixedBinding::standard(
+--- a/app/src/util/bindings.rs
++++ b/app/src/util/bindings.rs
+@@ -235,6 +235,17 @@
+     }
+ }
+ 
++fn paste_keystroke() -> Option<Keystroke> {
++    #[cfg(target_env = "ohos")]
++    {
++        Keystroke::parse("ctrl-v").ok()
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        Keystroke::parse(cmd_or_ctrl_shift("v")).ok()
++    }
++}
++
+ pub fn trigger_to_keystroke(trigger: &Trigger) -> Option<Keystroke> {
+     match trigger {
+         Trigger::Keystrokes(keys) => keys.first().cloned(),
+@@ -251,7 +262,7 @@
+             StandardAction::Hide => mac_only_keystroke("cmd-h"),
+             StandardAction::HideOtherApps => Keystroke::parse("cmdorctrl-alt-h").ok(),
+             StandardAction::ToggleFullScreen => mac_only_keystroke("cmd-ctrl-f"),
+-            StandardAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
++            StandardAction::Paste => paste_keystroke(),
+             StandardAction::ShowAllApps
+             | StandardAction::BringAllToFront
+             | StandardAction::Minimize
+@@ -268,7 +279,7 @@
+         CustomAction::NewTab => Keystroke::parse(cmd_or_ctrl_shift("t")).ok(),
+         CustomAction::Cut => Keystroke::parse("cmdorctrl-x").ok(),
+         CustomAction::Copy => Keystroke::parse(cmd_or_ctrl_shift("c")).ok(),
+-        CustomAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
++        CustomAction::Paste => paste_keystroke(),
+         #[cfg(windows)]
+         CustomAction::WindowsPaste => Keystroke::parse("ctrl-v").ok(),
+         #[cfg(windows)]
+--- a/crates/warpui/src/browser.rs
++++ b/crates/warpui/src/browser.rs
+@@ -13,7 +13,7 @@
+     escaped
+ }
+ 
+-#[cfg(any(target_family = "wasm", test))]
++#[cfg(any(target_family = "wasm", test, target_env = "ohos"))]
+ pub(crate) fn safe_browser_open_url(url: &str) -> Option<String> {
+     let parsed_url = url::Url::parse(url).ok()?;
+     match parsed_url.scheme() {

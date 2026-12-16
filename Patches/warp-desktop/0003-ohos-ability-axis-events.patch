@@ -1,0 +1,58 @@
+--- a/src/main/ets/components/MainPage.ets
++++ b/src/main/ets/components/MainPage.ets
+@@ -144,6 +144,17 @@
+         }
+       }
+     })
++    .onAxisEvent((event: AxisEvent) => {
++      const vertical = event.getVerticalAxisValue();
++      const horizontal = event.getHorizontalAxisValue();
++      if (vertical === 0 && horizontal === 0) {
++        return;
++      }
++      if (typeof this.nativeModule?.dispatchAxisScroll === "function") {
++        this.nativeModule.dispatchAxisScroll(
++          this.windowId, event.x, event.y, vertical, horizontal);
++      }
++    })
+     // Track mouse cursor position for cursor_position() API.
+     // NDK DispatchMouseEvent doesn't fire when cursor is over WebView,
+     // so we use ArkTS onMouse which bubbles from all children.
+--- a/src/main/ets/components/FloatPage.ets
++++ b/src/main/ets/components/FloatPage.ets
+@@ -537,6 +537,18 @@
+     // Note: Web component may internally consume some touch events (scroll/zoom).
+     // If webview touch tracking is unreliable, add onTouch to DefaultXComponent as fallback.
+     // onTouch does not compete with Gesture (PanGesture for drag/resize), confirmed by ArkUI docs.
++    .onAxisEvent((event: AxisEvent) => {
++      const vertical = event.getVerticalAxisValue();
++      const horizontal = event.getHorizontalAxisValue();
++      if (vertical === 0 && horizontal === 0) {
++        return;
++      }
++      const nativeModule: Module | undefined = AppStorage.get<Module>(NATIVE_MODULE_STORAGE_KEY);
++      if (nativeModule && typeof nativeModule.dispatchAxisScroll === "function") {
++        nativeModule.dispatchAxisScroll(
++          this.windowId, event.x, event.y, vertical, horizontal);
++      }
++    })
+     .onTouch((event: TouchEvent) => {
+       if (event.type === TouchType.Down) {
+         try {
+--- a/src/main/ets/ability/type.ets
++++ b/src/main/ets/ability/type.ets
+@@ -223,6 +223,14 @@
+   readContinueSnapshot?: () => string;
+   /** `update_cursor_position` — MainPage onMouse cursor tracking. */
+   updateCursorPosition?: (x: number, y: number) => void;
++  /** `dispatch_axis_scroll` — MainPage/FloatPage onAxisEvent forwarding. */
++  dispatchAxisScroll?: (
++    windowId: number,
++    x: number,
++    y: number,
++    vertical: number,
++    horizontal: number,
++  ) => void;
+   /** `register_create_sub_window_tsfn` — legacy create_os_window path hookup. */
+   registerCreateSubWindowTsfn?: (createSubWindow: (config: ESObject) => Promise<number>) => void;
+   /**
