@@ -1,0 +1,17 @@
+[package]
+name = "ohos-systemd"
+version = "0.1.0"
+edition = "2021"
+description = "User-mode systemd compatibility layer and supervisor for HarmonyOS PC"
+license = "MIT"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

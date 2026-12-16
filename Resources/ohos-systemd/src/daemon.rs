@@ -1,0 +1,840 @@
+use crate::common::{
+    discover_units_with_paths, get_paths, load_environment_d, normalize_unit_name,
+    resolve_log_path, Paths, UnitSpec,
+};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::io::FromRawFd;
+use std::os::unix::net::UnixListener;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+static STOP_SIGNAL: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn handle_stop_signal(_: i32) {
+    STOP_SIGNAL.store(true, Ordering::SeqCst);
+}
+
+fn ensure_shared_dir(path: &std::path::Path) {
+    let _ = fs::create_dir_all(path);
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o775));
+}
+
+fn ensure_shared_file_mode(path: &std::path::Path) {
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o664));
+}
+
+fn exit_code_of(status: ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        code
+    } else {
+        -(status.signal().unwrap_or(0))
+    }
+}
+
+fn kill_group(pid: i32, signal: i32) {
+    if pid > 1 {
+        unsafe {
+            libc::kill(-pid, signal);
+        }
+    }
+}
+
+fn wait_timeout(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn rotate_log_if_needed(log_path: &std::path::Path) {
+    if let Ok(meta) = fs::metadata(log_path) {
+        if meta.len() > MAX_LOG_BYTES {
+            let rotated = log_path.with_file_name(format!(
+                "{}.1",
+                log_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("log")
+            ));
+            if rotated.exists() {
+                let _ = fs::remove_file(&rotated);
+            }
+            let _ = fs::rename(log_path, rotated);
+        }
+    }
+}
+
+struct UnitState {
+    spec: UnitSpec,
+    child: Option<Child>,
+    pid: i32,
+    active_state: String,
+    sub_state: String,
+    exit_code: Option<i32>,
+    started_at: Option<Instant>,
+    restarts: u64,
+    manual_stop: bool,
+    restart_at: Option<Instant>,
+}
+
+impl UnitState {
+    fn new(spec: UnitSpec) -> Self {
+        Self {
+            spec,
+            child: None,
+            pid: 0,
+            active_state: "inactive".to_string(),
+            sub_state: "dead".to_string(),
+            exit_code: None,
+            started_at: None,
+            restarts: 0,
+            manual_stop: false,
+            restart_at: None,
+        }
+    }
+
+    fn to_dict(&self, enabled: &str, paths: &Paths) -> Value {
+        json!({
+            "name": self.spec.name,
+            "description": self.spec.description,
+            "source": self.spec.source,
+            "active_state": self.active_state,
+            "sub_state": self.sub_state,
+            "pid": self.pid,
+            "exit_code": self.exit_code,
+            "restarts": self.restarts,
+            "enabled": enabled,
+            "exec_start": self.spec.exec_start,
+            "log_path": resolve_log_path(&self.spec, paths).to_string_lossy(),
+        })
+    }
+}
+
+pub struct Supervisor {
+    paths: Paths,
+    base_env: BTreeMap<String, String>,
+    manager_env: BTreeMap<String, String>,
+    units: BTreeMap<String, UnitSpec>,
+    states: BTreeMap<String, UnitState>,
+    stopping: bool,
+}
+
+impl Supervisor {
+    fn new() -> Self {
+        let paths = get_paths();
+        let base_env: BTreeMap<String, String> = std::env::vars().collect();
+        let mut supervisor = Self {
+            paths,
+            base_env: base_env.clone(),
+            manager_env: base_env,
+            units: BTreeMap::new(),
+            states: BTreeMap::new(),
+            stopping: false,
+        };
+        supervisor.reload_environment();
+        supervisor.reload_units();
+        supervisor
+    }
+
+    fn reload_environment(&mut self) {
+        self.manager_env = self.base_env.clone();
+        self.manager_env.extend(load_environment_d(&self.paths));
+    }
+
+    fn reload_units(&mut self) {
+        self.units = discover_units_with_paths(&self.paths);
+        let names: Vec<String> = self.units.keys().cloned().collect();
+        for name in &names {
+            let spec = self.units.get(name).cloned().unwrap();
+            if let Some(state) = self.states.get_mut(name) {
+                state.spec = spec;
+            } else {
+                self.states.insert(name.clone(), UnitState::new(spec));
+            }
+        }
+        let stale: Vec<String> = self
+            .states
+            .iter()
+            .filter(|(name, state)| {
+                !self.units.contains_key(*name) && state.active_state == "inactive"
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in stale {
+            self.states.remove(&name);
+        }
+    }
+
+    fn is_enabled(&self, name: &str) -> bool {
+        let wants = self.paths.wants_dir.join(name);
+        wants.symlink_metadata().is_ok() || wants.exists()
+    }
+
+    fn enabled_text(&self, name: &str) -> &'static str {
+        if self.is_enabled(name) {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    }
+
+    fn unit_view(&self, name: &str) -> Option<Value> {
+        self.states
+            .get(name)
+            .map(|state| state.to_dict(self.enabled_text(name), &self.paths))
+    }
+
+    fn spawn_unit(&mut self, name: &str) -> Result<(), String> {
+        let Some(spec) = self.states.get(name).map(|state| state.spec.clone()) else {
+            return Err(format!("Unit {name} not found."));
+        };
+        if spec.exec_start.is_empty() {
+            return Err(format!("{name}: missing ExecStart"));
+        }
+        let log_path = resolve_log_path(&spec, &self.paths);
+        if let Some(parent) = log_path.parent() {
+            ensure_shared_dir(parent);
+        }
+        rotate_log_if_needed(&log_path);
+        let log_file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|err| format!("open log {}: {err}", log_path.display()))?;
+        let log_err = log_file
+            .try_clone()
+            .map_err(|err| format!("clone log handle: {err}"))?;
+
+        let mut env = self.manager_env.clone();
+        env.extend(spec.environment.clone());
+        let mut cwd = spec
+            .working_directory
+            .as_ref()
+            .map(|value| crate::common::expanduser(value))
+            .unwrap_or_else(|| self.paths.home.clone());
+        if !cwd.is_dir() {
+            cwd = self.paths.home.clone();
+        }
+
+        let mut command = Command::new(&spec.exec_start[0]);
+        command.args(&spec.exec_start[1..]);
+        command.current_dir(cwd);
+        command.env_clear();
+        command.envs(&env);
+        command.stdin(Stdio::null());
+        command.stdout(Stdio::from(log_file));
+        command.stderr(Stdio::from(log_err));
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = command
+            .spawn()
+            .map_err(|err| format!("{name}: Failed to spawn {}: {err}", spec.exec_start[0]))?;
+        let pid = child.id() as i32;
+        if let Some(state) = self.states.get_mut(name) {
+            state.child = Some(child);
+            state.pid = pid;
+            state.started_at = Some(Instant::now());
+            state.active_state = "active".to_string();
+            state.sub_state = "running".to_string();
+            state.exit_code = None;
+            state.manual_stop = false;
+            state.restart_at = None;
+        }
+        Ok(())
+    }
+
+    fn error_response(&self, message: &str, code: i64) -> Value {
+        json!({"ok": false, "error": message, "code": code})
+    }
+
+    fn start_unit(&mut self, raw_name: &str) -> Value {
+        let name = normalize_unit_name(raw_name);
+        if !self.states.contains_key(&name) {
+            self.reload_units();
+        }
+        let Some(state) = self.states.get(&name) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        let already_running = state.child.is_some();
+        let requires = state.spec.requires.clone();
+        if already_running {
+            if let Some(state) = self.states.get_mut(&name) {
+                state.restart_at = None;
+            }
+            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        }
+        if let Some(state) = self.states.get_mut(&name) {
+            state.restart_at = None;
+        }
+        for dep in requires {
+            if self.states.contains_key(&dep) {
+                let res = self.start_unit(&dep);
+                if !res.get("ok").and_then(|item| item.as_bool()).unwrap_or(false) {
+                    return res;
+                }
+            }
+        }
+        if let Err(err) = self.spawn_unit(&name) {
+            return self.error_response(&err, 1);
+        }
+        json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
+    }
+
+    fn stop_unit(&mut self, raw_name: &str) -> Value {
+        let name = normalize_unit_name(raw_name);
+        let Some(state) = self.states.get_mut(&name) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        state.manual_stop = true;
+        state.restart_at = None;
+        if state.child.is_none() {
+            state.active_state = "inactive".to_string();
+            state.sub_state = "dead".to_string();
+            state.pid = 0;
+            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        }
+        state.active_state = "deactivating".to_string();
+        state.sub_state = "stop-sigterm".to_string();
+        let exec_stop = state.spec.exec_stop.clone();
+        let pid = state.pid;
+
+        if !exec_stop.is_empty() {
+            let mut stop_cmd = Command::new(&exec_stop[0]);
+            stop_cmd.args(&exec_stop[1..]);
+            stop_cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if let Ok(mut stop_child) = stop_cmd.spawn() {
+                if wait_timeout(&mut stop_child, Duration::from_secs(5)).is_none() {
+                    let _ = stop_child.kill();
+                    let _ = stop_child.wait();
+                }
+            }
+        }
+
+        let mut child = self.states.get_mut(&name).and_then(|state| state.child.take());
+        if let Some(child_ref) = child.as_mut() {
+            let already_done = matches!(child_ref.try_wait(), Ok(Some(_)));
+            if !already_done {
+                kill_group(pid, libc::SIGTERM);
+                if wait_timeout(child_ref, Duration::from_secs(3)).is_none() {
+                    kill_group(pid, libc::SIGKILL);
+                    let _ = wait_timeout(child_ref, Duration::from_secs(2));
+                }
+            }
+        }
+        drop(child);
+        if let Some(state) = self.states.get_mut(&name) {
+            state.child = None;
+            state.pid = 0;
+            state.active_state = "inactive".to_string();
+            state.sub_state = "dead".to_string();
+        }
+        json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
+    }
+
+    fn restart_unit(&mut self, raw_name: &str) -> Value {
+        let stopped = self.stop_unit(raw_name);
+        if !stopped.get("ok").and_then(|item| item.as_bool()).unwrap_or(false) {
+            return stopped;
+        }
+        self.start_unit(raw_name)
+    }
+
+    fn reload_unit(&mut self, raw_name: &str) -> Value {
+        let name = normalize_unit_name(raw_name);
+        let Some(state) = self.states.get(&name) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        if state.child.is_some() {
+            kill_group(state.pid, libc::SIGHUP);
+            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        }
+        self.restart_unit(raw_name)
+    }
+
+    fn enable_unit(&mut self, raw_name: &str) -> Value {
+        let name = normalize_unit_name(raw_name);
+        if !self.states.contains_key(&name) {
+            self.reload_units();
+        }
+        let Some(state) = self.states.get(&name) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        let source = state.spec.source.clone();
+        if let Err(err) = fs::create_dir_all(&self.paths.wants_dir) {
+            return self.error_response(&format!("create wants dir: {err}"), 1);
+        }
+        ensure_shared_dir(&self.paths.wants_dir);
+        let link = self.paths.wants_dir.join(&name);
+        if link.symlink_metadata().is_ok() || link.exists() {
+            let _ = fs::remove_file(&link);
+        }
+        if let Err(err) = symlink(&source, &link) {
+            return self.error_response(&format!("enable {name}: {err}"), 1);
+        }
+        json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
+    }
+
+    fn disable_unit(&mut self, raw_name: &str) -> Value {
+        let name = normalize_unit_name(raw_name);
+        let link = self.paths.wants_dir.join(&name);
+        if link.symlink_metadata().is_ok() || link.exists() {
+            let _ = fs::remove_file(&link);
+        }
+        let Some(_) = self.states.get(&name) else {
+            return json!({"ok": true, "name": name, "enabled": "disabled"});
+        };
+        json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
+    }
+
+    fn start_enabled(&mut self) -> Value {
+        self.reload_units();
+        let mut started = Vec::new();
+        if self.paths.wants_dir.is_dir() {
+            let mut entries: Vec<_> = fs::read_dir(&self.paths.wants_dir)
+                .map(|iter| iter.filter_map(|entry| entry.ok()).collect())
+                .unwrap_or_else(|_| Vec::new());
+            entries.sort_by_key(|entry| entry.file_name());
+            for entry in entries {
+                let name = normalize_unit_name(&entry.file_name().to_string_lossy());
+                if !self.states.contains_key(&name) {
+                    continue;
+                }
+                let res = self.start_unit(&name);
+                if res.get("ok").and_then(|item| item.as_bool()).unwrap_or(false) {
+                    started.push(name);
+                }
+            }
+        }
+        json!({"ok": true, "started": started})
+    }
+
+    fn stop_all(&mut self) {
+        self.stopping = true;
+        let names: Vec<String> = self
+            .states
+            .iter()
+            .filter(|(_, state)| state.child.is_some())
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in names {
+            let _ = self.stop_unit(&name);
+        }
+    }
+
+    fn poll_children(&mut self) {
+        let names: Vec<String> = self.states.keys().cloned().collect();
+        let mut restart_due = Vec::new();
+        for name in names {
+            let mut needs_restart = false;
+            if let Some(state) = self.states.get_mut(&name) {
+                let mut exited: Option<ExitStatus> = None;
+                if let Some(child) = state.child.as_mut() {
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            exited = Some(status);
+                        }
+                        Ok(None) => {}
+                        Err(_) => {}
+                    }
+                }
+                if let Some(status) = exited {
+                    state.child = None;
+                    state.pid = 0;
+                    state.exit_code = Some(exit_code_of(status));
+                    let rc = state.exit_code.unwrap_or(0);
+                    let uptime = state
+                        .started_at
+                        .map(|started| started.elapsed().as_secs_f64())
+                        .unwrap_or(0.0);
+                    state.started_at = None;
+                    if state.manual_stop || self.stopping {
+                        state.active_state = "inactive".to_string();
+                        state.sub_state = "dead".to_string();
+                        state.restart_at = None;
+                    } else {
+                        let policy = state.spec.restart.as_str();
+                        let should_restart =
+                            policy == "always" || (policy == "on-failure" && rc != 0);
+                        if !should_restart {
+                            if rc == 0 {
+                                state.active_state = "inactive".to_string();
+                                state.sub_state = "dead".to_string();
+                            } else {
+                                state.active_state = "failed".to_string();
+                                state.sub_state = "failed".to_string();
+                            }
+                            state.restart_at = None;
+                        } else {
+                            state.restarts += 1;
+                            let base = state.spec.restart_sec.max(0.1);
+                            let exponent = (state.restarts.saturating_sub(1)).min(5) as i32;
+                            let delay = if uptime >= 5.0 {
+                                base
+                            } else {
+                                (base * 2f64.powi(exponent)).min(30.0)
+                            };
+                            state.active_state = "activating".to_string();
+                            state.sub_state = "auto-restart".to_string();
+                            state.restart_at =
+                                Some(Instant::now() + Duration::from_secs_f64(delay));
+                            needs_restart = true;
+                        }
+                    }
+                }
+                if !needs_restart
+                    && !state.manual_stop
+                    && !self.stopping
+                    && state.child.is_none()
+                {
+                    if let Some(at) = state.restart_at {
+                        if Instant::now() >= at {
+                            state.restart_at = None;
+                            restart_due.push(name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for name in restart_due {
+            if let Err(err) = self.spawn_unit(&name) {
+                eprintln!("{err}");
+                if let Some(state) = self.states.get_mut(&name) {
+                    state.restart_at = Some(Instant::now() + Duration::from_secs(1));
+                }
+            }
+        }
+    }
+
+    fn handle_request(&mut self, req: &Value) -> (Value, bool) {
+        let cmd = req
+            .get("cmd")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let unit_arg = req
+            .get("unit")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        match cmd {
+            "ping" => (
+                json!({"ok": true, "pid": std::process::id()}),
+                false,
+            ),
+            "show-environment" => (
+                json!({"ok": true, "environment": self.manager_env}),
+                false,
+            ),
+            "daemon-reload" => {
+                self.reload_environment();
+                self.reload_units();
+                (
+                    json!({"ok": true, "count": self.states.len()}),
+                    false,
+                )
+            }
+            "start" => (self.start_unit(unit_arg), false),
+            "stop" => (self.stop_unit(unit_arg), false),
+            "restart" => (self.restart_unit(unit_arg), false),
+            "reload" => (self.reload_unit(unit_arg), false),
+            "enable" => (self.enable_unit(unit_arg), false),
+            "disable" => (self.disable_unit(unit_arg), false),
+            "start-enabled" => (self.start_enabled(), false),
+            "is-enabled" => {
+                let name = normalize_unit_name(unit_arg);
+                if !self.states.contains_key(&name) {
+                    self.reload_units();
+                }
+                if !self.states.contains_key(&name) {
+                    return (
+                        json!({"ok": false, "enabled": "not-found", "code": 4}),
+                        false,
+                    );
+                }
+                let state = self.enabled_text(&name);
+                (
+                    json!({
+                        "ok": state == "enabled",
+                        "enabled": state,
+                        "code": if state == "enabled" { 0 } else { 1 },
+                    }),
+                    false,
+                )
+            }
+            "is-active" => {
+                let name = normalize_unit_name(unit_arg);
+                let Some(state) = self.states.get(&name) else {
+                    return (
+                        json!({"ok": false, "active_state": "inactive", "code": 3}),
+                        false,
+                    );
+                };
+                let active = state.active_state == "active";
+                (
+                    json!({
+                        "ok": active,
+                        "active_state": state.active_state,
+                        "code": if active { 0 } else { 3 },
+                    }),
+                    false,
+                )
+            }
+            "status" | "show" => {
+                let name = normalize_unit_name(unit_arg);
+                if !self.states.contains_key(&name) {
+                    self.reload_units();
+                }
+                if !self.states.contains_key(&name) {
+                    return (
+                        self.error_response(&format!("Unit {name} could not be found."), 4),
+                        false,
+                    );
+                }
+                (
+                    json!({"ok": true, "unit": self.unit_view(&name).unwrap()}),
+                    false,
+                )
+            }
+            "list-units" | "list-unit-files" => {
+                self.reload_units();
+                let names: Vec<String> = self.states.keys().cloned().collect();
+                let items: Vec<Value> = names
+                    .iter()
+                    .filter_map(|name| self.unit_view(name))
+                    .collect();
+                (json!({"ok": true, "units": items}), false)
+            }
+            "shutdown" => {
+                self.stopping = true;
+                (json!({"ok": true}), true)
+            }
+            _ => (
+                json!({"ok": false, "error": format!("Unknown command: {cmd}"), "code": 1}),
+                false,
+            ),
+        }
+    }
+}
+
+fn bind_abstract(name: &str) -> Result<UnixListener, String> {
+    let bytes = name.as_bytes();
+    unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+        if fd < 0 {
+            return Err(format!("socket: {}", std::io::Error::last_os_error()));
+        }
+        let mut addr: libc::sockaddr_un = std::mem::zeroed();
+        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        if bytes.len() > addr.sun_path.len() {
+            libc::close(fd);
+            return Err("socket name too long".to_string());
+        }
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr() as *const libc::c_char,
+            addr.sun_path.as_mut_ptr() as *mut libc::c_char,
+            bytes.len(),
+        );
+        let addr_len = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len())
+            as libc::socklen_t;
+        let rc = libc::bind(
+            fd,
+            &addr as *const libc::sockaddr_un as *const libc::sockaddr,
+            addr_len,
+        );
+        if rc != 0 {
+            let err = std::io::Error::last_os_error();
+            libc::close(fd);
+            return Err(format!("bind: {err}"));
+        }
+        if libc::listen(fd, 16) != 0 {
+            let err = std::io::Error::last_os_error();
+            libc::close(fd);
+            return Err(format!("listen: {err}"));
+        }
+        let listener = UnixListener::from_raw_fd(fd);
+        listener
+            .set_nonblocking(true)
+            .map_err(|err| format!("nonblocking: {err}"))?;
+        Ok(listener)
+    }
+}
+
+fn monitor_loop(supervisor: Arc<Mutex<Supervisor>>, stop: Arc<AtomicBool>) {
+    while !stop.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(50));
+        let mut guard = match supervisor.lock() {
+            Ok(value) => value,
+            Err(_) => break,
+        };
+        guard.poll_children();
+    }
+}
+
+pub fn main(argv: &[String]) -> i32 {
+    let autostart = argv.iter().any(|arg| arg == "--autostart");
+    let paths = get_paths();
+    ensure_shared_dir(&paths.runtime_dir);
+    ensure_shared_dir(&paths.state_dir);
+    ensure_shared_dir(&paths.log_dir);
+
+    let listener = match bind_abstract(&paths.sock_addr) {
+        Ok(value) => value,
+        Err(err) => {
+            eprintln!("systemd-userd: {err}");
+            return 1;
+        }
+    };
+
+    let pid = std::process::id();
+    if let Err(err) = fs::write(&paths.daemon_pid, format!("{pid}\n")) {
+        eprintln!("systemd-userd: write pidfile: {err}");
+        return 1;
+    }
+    ensure_shared_file_mode(&paths.daemon_pid);
+    let owner = std::env::var("OHOS_SYSTEMD_OWNER").unwrap_or_else(|_| "shell".to_string());
+    let owner_json = json!({"pid": pid, "owner": owner});
+    if let Err(err) = fs::write(&paths.daemon_owner, format!("{owner_json}\n")) {
+        eprintln!("systemd-userd: write owner file: {err}");
+        let _ = fs::remove_file(&paths.daemon_pid);
+        return 1;
+    }
+    ensure_shared_file_mode(&paths.daemon_owner);
+
+    unsafe {
+        libc::signal(
+            libc::SIGTERM,
+            handle_stop_signal as *const () as usize as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_stop_signal as *const () as usize as libc::sighandler_t,
+        );
+    }
+
+    let supervisor = Arc::new(Mutex::new(Supervisor::new()));
+    let monitor_stop = Arc::new(AtomicBool::new(false));
+    let monitor_handle = {
+        let supervisor = supervisor.clone();
+        let stop = monitor_stop.clone();
+        thread::spawn(move || monitor_loop(supervisor, stop))
+    };
+
+    if autostart {
+        let result = {
+            let mut guard = supervisor.lock().unwrap();
+            guard.start_enabled()
+        };
+        if result
+            .get("ok")
+            .and_then(|item| item.as_bool())
+            .unwrap_or(false)
+        {
+            let started = result
+                .get("started")
+                .and_then(|item| item.as_array())
+                .cloned()
+                .unwrap_or_default();
+            println!("autostart: started {started:?}");
+        } else {
+            println!(
+                "autostart failed: {}",
+                result
+                    .get("error")
+                    .and_then(|item| item.as_str())
+                    .unwrap_or("unknown error")
+            );
+        }
+        let _ = std::io::stdout().flush();
+    }
+
+    let mut should_stop = false;
+    while !should_stop {
+        if STOP_SIGNAL.load(Ordering::SeqCst) {
+            break;
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                let clone = match stream.try_clone() {
+                    Ok(value) => value,
+                    Err(err) => {
+                        eprintln!("systemd-userd: accept clone: {err}");
+                        continue;
+                    }
+                };
+                let mut reader = BufReader::new(clone);
+                let mut line = String::new();
+                let response = match reader.read_line(&mut line) {
+                    Ok(0) => continue,
+                    Ok(_) => match serde_json::from_str::<Value>(line.trim()) {
+                        Ok(req) => {
+                            let (response, shutdown) = {
+                                let mut guard = supervisor.lock().unwrap();
+                                guard.handle_request(&req)
+                            };
+                            if shutdown {
+                                should_stop = true;
+                            }
+                            response
+                        }
+                        Err(err) => {
+                            json!({"ok": false, "error": format!("invalid request: {err}"), "code": 1})
+                        }
+                    },
+                    Err(err) => {
+                        json!({"ok": false, "error": format!("read request: {err}"), "code": 1})
+                    }
+                };
+                let output = serde_json::to_string(&response).unwrap_or_else(|_| {
+                    "{\"ok\":false,\"error\":\"serialize response failed\",\"code\":1}".to_string()
+                });
+                let _ = stream.write_all(output.as_bytes());
+                let _ = stream.write_all(b"\n");
+                let _ = stream.flush();
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    monitor_stop.store(true, Ordering::Relaxed);
+    {
+        let mut guard = supervisor.lock().unwrap();
+        guard.stop_all();
+    }
+    let _ = monitor_handle.join();
+    let _ = fs::remove_file(&paths.daemon_pid);
+    let _ = fs::remove_file(&paths.daemon_owner);
+    drop(listener);
+    0
+}
