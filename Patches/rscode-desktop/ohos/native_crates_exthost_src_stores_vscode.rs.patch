@@ -1,0 +1,15 @@
+diff --git a/native/crates/exthost/src/stores/vscode.rs b/native/crates/exthost/src/stores/vscode.rs
+index 456b0d7..8e607c8 100644
+--- a/native/crates/exthost/src/stores/vscode.rs
++++ b/native/crates/exthost/src/stores/vscode.rs
+@@ -811,8 +811,8 @@ fn version_gt(a: &Value, b: &Value) -> bool {
+ 
+ /// `toTargetPlatform`.
+ fn to_target_platform(platform: &str) -> &'static str {
+-    const KNOWN: [&str; 14] =
+-        ["win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "linux-armhf", "alpine-x64", "alpine-arm64", "darwin-x64", "darwin-arm64", "web", "universal", "undefined", "unknown", "win32-ia32"];
++    const KNOWN: [&str; 15] =
++        ["win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "linux-armhf", "alpine-x64", "alpine-arm64", "darwin-x64", "darwin-arm64", "ohos-arm64", "web", "universal", "undefined", "unknown", "win32-ia32"];
+     KNOWN.into_iter().find(|known| *known == platform).unwrap_or(UNKNOWN)
+ }
+ 

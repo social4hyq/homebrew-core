@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_entry.rs b/native/crates/app/src/ohos_entry.rs
 new file mode 100644
-index 0000000..177aac3
+index 0000000..c689dc0
 --- /dev/null
 +++ b/native/crates/app/src/ohos_entry.rs
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,202 @@
 +//! OpenHarmony HAP entry point: the napi module ArkTS loads as librscode_app.so.
 +
 +use openharmony_ability::OpenHarmonyApp;
@@ -121,6 +121,7 @@ index 0000000..177aac3
 +    ohos_hilog_binding::log::init_once(ohos_hilog_binding::log::Config::default());
 +    panic_log::install();
 +    let _ = tracing_log::LogTracer::init();
++    crate::ohos_platform::install(&app);
 +
 +    // Keep all mutable state inside the application sandbox and expose the bundled app files.
 +    if let Some(base) = app.base_path() {

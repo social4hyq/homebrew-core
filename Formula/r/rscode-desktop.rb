@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "504297b28faaafdbef3c983b01d3437518005e0266e6528c0483109e1c13e45b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b85c08ebfc218fe68d4c5fedfa8d96790d0aebd170e9e25269f2c680f6afb9b0"
   end
 
   depends_on "bash" => :build
@@ -120,6 +120,7 @@ class RscodeDesktop < Formula
     Resources/rscode-desktop/hap/entry/oh-package.json5
     Resources/rscode-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/rscode-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/rscode-desktop/hap/entry/src/main/ets/plugins/PlatformStatePlugin.ets
     Resources/rscode-desktop/hap/entry/src/main/ets/types/librscode_app/Index.d.ts
     Resources/rscode-desktop/hap/entry/src/main/ets/types/librscode_app/oh-package.json5
     Resources/rscode-desktop/hap/entry/src/main/module.json5
@@ -371,6 +372,7 @@ class RscodeDesktop < Formula
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     %w[
       ohos.permission.INTERNET
+      ohos.permission.GET_NETWORK_INFO
       ohos.permission.READ_PASTEBOARD
       ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.CUSTOM_SANDBOX

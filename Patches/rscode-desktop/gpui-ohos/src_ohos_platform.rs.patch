@@ -1,5 +1,17 @@
 --- a/src/ohos/platform.rs
 +++ b/src/ohos/platform.rs
+@@ -5,9 +5,9 @@
+     collections::{HashMap, VecDeque},
+     path::{Component, Path, PathBuf},
+     rc::{Rc, Weak},
+-    sync::atomic::{AtomicUsize, Ordering},
++    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+     sync::{Arc, Mutex, OnceLock},
+-    time::Duration,
++    time::{Duration, Instant},
+ };
+ 
+ use anyhow::{Context as _, Result};
 @@ -64,7 +64,6 @@
      dispatcher::OhosDispatcher,
      display::OhosDisplay,
@@ -8,13 +20,57 @@
      text_system::OhosTextSystem,
      wgpu_context::WgpuContext,
      window::{OhosWindow, OhosWindowContext},
-@@ -88,6 +87,49 @@
+@@ -88,6 +87,93 @@
  type MenuValidationCallback = Box<dyn FnMut(&dyn Action) -> bool>;
  type MenuActionCallback = Box<dyn FnMut(&dyn Action)>;
  
 +thread_local! {
 +    static TOPMOST_TARGETS: RefCell<HashMap<gpui::WindowId, (i64, OpenHarmonyApp, BackgroundExecutor)>> =
 +        RefCell::new(HashMap::new());
++}
++
++static WAKE_LOCK_TARGET: OnceLock<(OpenHarmonyApp, BackgroundExecutor)> = OnceLock::new();
++static IDLE_CLOCK: OnceLock<Instant> = OnceLock::new();
++static LAST_INPUT_MS: AtomicU64 = AtomicU64::new(0);
++
++fn idle_now_ms() -> u64 {
++    IDLE_CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64
++}
++
++pub(super) fn init_idle_clock() {
++    let _ = IDLE_CLOCK.get_or_init(Instant::now);
++}
++
++/// Record a user input event for `powerMonitor.getSystemIdleTime`.
++pub(super) fn record_input_activity() {
++    LAST_INPUT_MS.store(idle_now_ms(), Ordering::Relaxed);
++}
++
++/// Time since the last input event delivered to an application window.
++pub fn idle_duration() -> Duration {
++    let now = idle_now_ms();
++    let last = LAST_INPUT_MS.load(Ordering::Relaxed);
++    Duration::from_millis(now.saturating_sub(last))
++}
++
++/// Keep the screen on for an active power-save blocker (`powerSaveBlocker`).
++pub fn set_keep_screen_on(on: bool) {
++    let Some((app, executor)) = WAKE_LOCK_TARGET.get() else {
++        return;
++    };
++    let (app, executor) = (app.clone(), executor.clone());
++    executor
++        .spawn(async move {
++            match WindowClient::new(&app) {
++                Ok(client) => {
++                    if let Err(error) = client.set_keep_screen_on(0, on).await {
++                        log::warn!("set_keep_screen_on({on}) failed: {error}");
++                    }
++                }
++                Err(error) => log::warn!("WindowClient unavailable for keep-screen-on: {error}"),
++            }
++        })
++        .detach();
 +}
 +
 +fn register_topmost_target(
@@ -58,7 +114,16 @@
  pub(crate) struct OhosPlatform {
      app: Rc<RefCell<Option<OpenHarmonyApp>>>,
      form_factor: super::device::DeviceFormFactor,
-@@ -2157,48 +2199,6 @@
+@@ -650,6 +736,8 @@
+     }
+ 
+     pub(crate) fn set_app(&self, app: OpenHarmonyApp) {
++        let _ = WAKE_LOCK_TARGET.set((app.clone(), self.background_executor.clone()));
++        init_idle_clock();
+         let windows = self.windows.clone();
+         app.on_back_press_intercept(move || {
+             let handler = windows
+@@ -2157,48 +2245,6 @@
          )
      }
  
@@ -107,7 +172,7 @@
      fn open_window(
          &self,
          handle: AnyWindowHandle,
-@@ -2247,7 +2247,7 @@
+@@ -2247,7 +2293,7 @@
                      .atlas()
                      .ok_or_else(|| anyhow::anyhow!("Primary OHOS window has no GPU atlas"))?;
                  let scale = display.scale_factor();
@@ -116,7 +181,7 @@
                  let display_id = options
                      .display_id
                      .map(|id| i64::try_from(u64::from(id)))
-@@ -2276,6 +2276,7 @@
+@@ -2276,6 +2322,7 @@
                  );
                  (0, None)
              };
@@ -124,7 +189,7 @@
              let window = OhosWindow::new(OhosWindowContext {
                  form_factor: self.form_factor,
                  native_menus: self.native_menus,
-@@ -2297,6 +2298,12 @@
+@@ -2297,6 +2344,12 @@
                  window_id,
                  fallback_atlas,
              })?;

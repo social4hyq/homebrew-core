@@ -1,0 +1,29 @@
+diff --git a/native/crates/exthost/src/stores/mod.rs b/native/crates/exthost/src/stores/mod.rs
+index 3d728bb..a093fc7 100644
+--- a/native/crates/exthost/src/stores/mod.rs
++++ b/native/crates/exthost/src/stores/mod.rs
+@@ -805,10 +805,15 @@ pub fn is_store_url(url: &str) -> bool {
+ }
+ 
+ /// `getTargetPlatform(platform, arch)`; also the update feed's platform name.
++/// OpenHarmony runs on an OHOS libc/ABI rather than glibc, so Linux platform-specific
++/// extension builds (native binaries and `.node` modules) are not compatible; the OHOS
++/// target only accepts universal/undefined extension builds.
+ #[cfg(target_os = "macos")]
+ pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "darwin-arm64" } else { "darwin-x64" };
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "linux-arm64" } else { "linux-x64" };
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub const CURRENT_TARGET_PLATFORM: &str = "ohos-arm64";
+ #[cfg(target_os = "windows")]
+ pub const CURRENT_TARGET_PLATFORM: &str = if cfg!(target_arch = "aarch64") { "win32-arm64" } else { "win32-x64" };
+ pub const UNDEFINED: &str = "undefined";
+@@ -909,6 +914,7 @@ pub fn target_platform_label(platform: &str) -> &str {
+         "linux-arm64" => "Linux ARM 64",
+         "darwin-x64" => "Mac",
+         "darwin-arm64" => "Mac Silicon",
++        "ohos-arm64" => "OpenHarmony ARM 64",
+         platform => platform,
+     }
+ }

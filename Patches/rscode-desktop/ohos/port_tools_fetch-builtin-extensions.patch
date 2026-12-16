@@ -1,0 +1,15 @@
+diff --git a/port/tools/fetch-builtin-extensions b/port/tools/fetch-builtin-extensions
+index c8b5ae5..ff4ae23 100755
+--- a/port/tools/fetch-builtin-extensions
++++ b/port/tools/fetch-builtin-extensions
+@@ -20,7 +20,9 @@ jq -r '(.builtInExtensions // []) + (.portBuiltInExtensions // []) | .[] | "\(.n
+   if [[ "$(jq -r .version "$folder/$name/package.json" 2>/dev/null)" != "$version" ]]; then
+     publisher=${name%%.*}
+     extension=${name#*.}
+-    url=$(curl -sf "https://open-vsx.org/api/$publisher/$extension/$version" | jq -r --arg target "$target" '.downloads[$target] // .downloads.universal')
++    # OpenHarmony has no Open VSX target platform yet; tombi ships a static linux-arm64
++    # server, so fall back to it when there is no universal package.
++    url=$(curl -sf "https://open-vsx.org/api/$publisher/$extension/$version" | jq -r --arg target "$target" '.downloads[$target] // .downloads.universal // (if $target == "openharmony-arm64" then .downloads["linux-arm64"] else null end)')
+     vsix=$(mktemp)
+     curl -sfL -o "$vsix" "$url"
+     unpacked=$(mktemp -d)

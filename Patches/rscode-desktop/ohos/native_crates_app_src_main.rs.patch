@@ -1,8 +1,8 @@
 diff --git a/native/crates/app/src/main.rs b/native/crates/app/src/main.rs
-index ee5bbc0..f415dda 100644
+index ee5bbc0..2b8aaac 100644
 --- a/native/crates/app/src/main.rs
 +++ b/native/crates/app/src/main.rs
-@@ -1,9 +1,11 @@
+@@ -1,9 +1,13 @@
 -//! The native app: the workbench, themed from the built-in theme files, over the running extension host.
 -//! Usage: rscode [folder or .code-workspace file [file]] [--theme <settings id>] [--user-data-dir <dir>] [--screenshot <png>]
 -//! [--screenshot-keys "<keystroke> ..."] [--screenshot-input <steps>] [--node] [--export-default-keybindings [<folder>]]
@@ -16,10 +16,12 @@ index ee5bbc0..f415dda 100644
 +
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +mod ohos_entry;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos_platform;
  
  #[cfg_attr(not(test), expect(dead_code, reason = "the code action menu of milestone 13 is its first desktop caller"))]
  mod action_list;
-@@ -141,12 +143,12 @@ mod win32;
+@@ -141,12 +145,12 @@ mod win32;
  mod windows_state;
  mod workbench;
  mod workspace_trust;
@@ -34,7 +36,7 @@ index ee5bbc0..f415dda 100644
  pub(crate) fn guess_compositor() -> &'static str {
      let environment = gpui::GraphicalEnvironment::detect();
      let is_set = |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
-@@ -176,7 +178,31 @@ use exthost::scan::{ScannedExtension, scan_builtin_extensions};
+@@ -176,7 +180,31 @@ use exthost::scan::{ScannedExtension, scan_builtin_extensions};
  use exthost::session::SessionPaths;
  use exthost::Runtime;
  use gpui::{App, Bounds, Keystroke, TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*, px, size};
@@ -66,7 +68,7 @@ index ee5bbc0..f415dda 100644
  use serde_json::json;
  use anyhow::Context as _;
  use extension_host_start::{HostLaunch, HostProcess, HostStart};
-@@ -186,6 +212,16 @@ use workbench::Workbench;
+@@ -186,6 +214,16 @@ use workbench::Workbench;
  
  fn main() -> anyhow::Result<()> {
      perf::mark("code/didStartMain");
@@ -83,7 +85,7 @@ index ee5bbc0..f415dda 100644
      let args: Vec<String> = std::env::args().collect();
      let cli_start = cli::is_cli_start(std::env::var_os("ELECTRON_RUN_AS_NODE").is_some(), &args);
      if !cli_start {
-@@ -213,8 +249,10 @@ fn main() -> anyhow::Result<()> {
+@@ -213,8 +251,10 @@ fn main() -> anyhow::Result<()> {
      // checkout they are the VS Code tree (VSCODE_SRC, native/vscode_src.rs).
      #[cfg(target_os = "macos")]
      let bundled = std::env::current_exe()?.parent().and_then(|macos| macos.parent()).map(|contents| contents.join("Resources/app"));
@@ -95,7 +97,7 @@ index ee5bbc0..f415dda 100644
      let bundled = bundled.filter(|app| app.join("product.json").is_file());
      // process.ts `cwd()`: cli.rs passes its folder in `VSCODE_CWD`, `open` starts the app in `/`.
      let working_dir = match std::env::var_os("VSCODE_CWD") {
-@@ -264,7 +302,7 @@ fn main() -> anyhow::Result<()> {
+@@ -264,7 +304,7 @@ fn main() -> anyhow::Result<()> {
      // An unbundled build gets no `open-url` event: `--open-url <url>` hands the url in.
      let open_url = flag_value("--open-url");
      let shell_env_error = apply_shell_env(args.iter().any(|arg| arg == "--force-disable-user-env"), &user_data);
@@ -104,7 +106,7 @@ index ee5bbc0..f415dda 100644
      use_shared_memory_webview_frames();
      // main.ts: `--export-default-keybindings [folder]`, a folder relative to the working directory, else `<appRoot>/doc`.
      // keybindingsExport.contribution.ts ignores it on a stable build.
-@@ -315,10 +353,10 @@ fn main() -> anyhow::Result<()> {
+@@ -315,10 +355,10 @@ fn main() -> anyhow::Result<()> {
      let (url_sender, mut urls) = futures::channel::mpsc::unbounded::<Vec<String>>();
      application.on_open_urls(move |opened| drop(url_sender.unbounded_send(opened)));
      let no_cli_paths = positional.is_empty() && parsed.strings("folder-uri").is_empty();
@@ -117,7 +119,7 @@ index ee5bbc0..f415dda 100644
          webview::pump_gtk(cx);
          // app.ts `macOpenFiles`: AppKit sends the launch's documents before `applicationDidFinishLaunching:`; they take the
          // startup window's place and open from the task, as effects deferred from this callback never run.
-@@ -978,9 +1016,11 @@ fn configure_unc_access(user_data: &Path, extensions_folder: &Path) {
+@@ -978,9 +1018,11 @@ fn configure_unc_access(user_data: &Path, extensions_folder: &Path) {
  
  /// main.ts `resolveShellEnv` merged into `process.env`: a Dock launch gets the login shell's PATH for the host,
  /// terminals and tasks. Runs before the host and the UI start.
@@ -131,7 +133,7 @@ index ee5bbc0..f415dda 100644
      let user_settings = Settings::load(Registry::with_extensions(&[]), user_data.join("User"), None);
      let timeout = shell_env::resolution_timeout(user_settings.get_value(Some("application.shellEnvironmentResolutionTimeout"), &Overrides::default()));
      match shell_env::resolve_shell_env(&env, force_disable, timeout) {
-@@ -999,11 +1039,17 @@ fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
+@@ -999,11 +1041,17 @@ fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
      }
  }
  
@@ -150,7 +152,7 @@ index ee5bbc0..f415dda 100644
  fn use_shared_memory_webview_frames() {
      const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
      if std::env::var_os(FORCE_SHM).is_none() {
-@@ -1043,6 +1089,17 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
+@@ -1043,6 +1091,17 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
      std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
  }
  

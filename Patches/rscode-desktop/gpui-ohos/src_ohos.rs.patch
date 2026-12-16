@@ -12,7 +12,7 @@
  
  use openharmony_ability::OpenHarmonyApp;
  
-+pub use platform::set_window_topmost;
++pub use platform::{idle_duration, set_keep_screen_on, set_window_topmost};
  pub use platform_options::PlatformOptions;
  
  pub fn try_current_platform(
