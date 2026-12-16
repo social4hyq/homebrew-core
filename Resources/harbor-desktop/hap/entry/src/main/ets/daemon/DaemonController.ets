@@ -5,9 +5,10 @@ import systemdBridge from 'libsystemd_bridge.so';
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemdDaemon';
 
-const HOME = '/storage/Users/currentUser';
-const STATE_DIR = HOME + '/.local/state/ohos-systemd';
-const RUNTIME_DIR = STATE_DIR;
+export const HOME = '/storage/Users/currentUser';
+export const STATE_DIR = HOME + '/.local/state/ohos-systemd';
+export const RUNTIME_DIR = STATE_DIR;
+export const RUNTIME_BIN_PATH = RUNTIME_DIR + '/ohos-systemd.bin';
 const PID_FILE = RUNTIME_DIR + '/systemd-userd.pid';
 const OWNER_FILE = RUNTIME_DIR + '/systemd-userd.owner';
 const LOG_FILE = STATE_DIR + '/systemd-userd.log';
@@ -65,8 +66,7 @@ export function resolveHarmonybrewPrefix(): string {
     '/opt/homebrew'
   ];
   for (const prefix of candidates) {
-    if (pathExists(prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemd-userd.py') &&
-      pathExists(prefix + '/opt/python@3.15/bin/python3')) {
+    if (pathExists(prefix)) {
       return prefix;
     }
   }
@@ -75,18 +75,17 @@ export function resolveHarmonybrewPrefix(): string {
 
 export class DaemonController {
   private readonly prefix: string;
-  private readonly pythonPath: string;
-  private readonly scriptPath: string;
-  private readonly systemctlPath: string;
+  private runtimePath: string = RUNTIME_BIN_PATH;
   private stopping: boolean = false;
   private busy: boolean = false;
   private lastError: string = '';
 
   constructor() {
     this.prefix = resolveHarmonybrewPrefix();
-    this.pythonPath = this.prefix + '/opt/python@3.15/bin/python3';
-    this.scriptPath = this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemd-userd.py';
-    this.systemctlPath = this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemctl.py';
+  }
+
+  setRuntimePath(path: string): void {
+    this.runtimePath = path;
   }
 
   pid(): number {
@@ -125,42 +124,41 @@ export class DaemonController {
     env['XDG_STATE_HOME'] = HOME + '/.local/state';
     env['XDG_RUNTIME_DIR'] = HOME + '/.local/state';
     env['OHOS_SYSTEMD_OWNER'] = 'hap';
-    env['PYTHONUNBUFFERED'] = '1';
     env['LANG'] = 'C.UTF-8';
     return JSON.stringify(env) as string;
   }
 
   private spawnDaemon(): number {
-    if (!pathExists(this.pythonPath)) {
-      this.lastError = '找不到 Python：' + this.pythonPath;
-      hilog.error(DOMAIN, TAG, 'python not found: %{public}s', this.pythonPath);
-      return -1;
-    }
-    if (!pathExists(this.scriptPath)) {
-      this.lastError = '找不到 systemd-userd.py：' + this.scriptPath;
-      hilog.error(DOMAIN, TAG, 'systemd-userd.py not found: %{public}s', this.scriptPath);
+    if (!pathExists(this.runtimePath)) {
+      this.lastError = '找不到内置服务管理器：' + this.runtimePath;
+      hilog.error(DOMAIN, TAG, 'bundled runtime not found: %{public}s', this.runtimePath);
       return -1;
     }
     try {
-      const args: string[] = [this.scriptPath, '--autostart'];
+      const args: string[] = ['daemon', '--autostart'];
       const argsJson = JSON.stringify(args) as string;
       // Let systemd-userd publish its own pidfile only after the socket bind
       // succeeds; passing PID_FILE to the bridge would let a losing child
       // clobber the live daemon's pidfile.
       const result: number = systemdBridge.spawn(
-        this.pythonPath,
+        this.runtimePath,
         argsJson,
         LOG_FILE,
         '',
         this.buildEnvJson()
       );
+      if (result < 0) {
+        this.lastError = '内置服务管理器执行失败（errno ' + (-result) + '）';
+        hilog.error(DOMAIN, TAG, 'spawn systemd-userd failed: %{public}d', result);
+        return -1;
+      }
       this.lastError = '';
       hilog.info(DOMAIN, TAG, 'spawn systemd-userd -> %{public}d', result);
       return result;
     } catch (error) {
       const raw = JSON.stringify(error);
       if (raw.indexOf('not executable') >= 0) {
-        this.lastError = '没有执行权限，请用 ohos-app install harbor-desktop --ensure-acl 重新安装';
+        this.lastError = '内置服务管理器没有执行权限，请重新安装 harbor-desktop';
       } else {
         this.lastError = '无法启动 systemd-userd：' + raw;
       }
@@ -180,13 +178,9 @@ export class DaemonController {
     } else {
       hilog.warn(DOMAIN, TAG, 'cannot signal foreign daemon %{public}d directly; trying RPC shutdown', pid);
       try {
-        const helperArgs: string[] = [
-          this.prefix + '/opt/ohos-systemd/libexec/ohos-systemd/systemctl.py',
-          '--user',
-          'shutdown'
-        ];
+        const helperArgs: string[] = ['systemctl', '--user', 'shutdown'];
         systemdBridge.spawn(
-          this.pythonPath,
+          this.runtimePath,
           JSON.stringify(helperArgs) as string,
           LOG_FILE,
           '',
@@ -297,16 +291,16 @@ export class DaemonController {
   }
 
   private runSystemctl(args: string[], timeoutMs: number): CommandResult {
-    if (!pathExists(this.pythonPath) || !pathExists(this.systemctlPath)) {
-      return { code: -1, output: '找不到 ohos-systemd CLI' };
+    if (!pathExists(this.runtimePath)) {
+      return { code: -1, output: '找不到内置 ohos-systemd 运行时' };
     }
     try {
-      const fullArgs: string[] = [this.systemctlPath, '--user'];
+      const fullArgs: string[] = ['systemctl', '--user'];
       for (const arg of args) {
         fullArgs.push(arg);
       }
       const raw: string = systemdBridge.runCapture(
-        this.pythonPath,
+        this.runtimePath,
         JSON.stringify(fullArgs) as string,
         this.buildEnvJson(),
         timeoutMs

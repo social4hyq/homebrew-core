@@ -5,22 +5,22 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "442fe65623de0666411c0ebf0a4b34fb7c96d9623cb364e23d70b6db989acf92"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5bf6599c9ec66cfbf18d208a1318ed8308ecdeed3cc73200a243f37e85ccf382"
   end
 
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
+  depends_on "ohos-systemd" => :build
   depends_on "unzip" => :build
-  depends_on "ohos-systemd"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
@@ -64,18 +64,27 @@ class HarborDesktop < Formula
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    staged = buildpath/"harbor-desktop"
+    staged = buildpath/"tap-resources"
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      dst = staged/Pathname(file).relative_path_from(Pathname("Resources/harbor-desktop"))
+      dst = staged/file
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
 
+    runtime_bin = formula_opt_bin("ohos-systemd")/"ohos-systemd"
+    odie "harbor-desktop: missing ohos-systemd runtime binary" unless runtime_bin.executable?
+
     # Build the resident HAP: pure ArkTS UI/tray/keep-alive plus a tiny NAPI
-    # bridge that starts systemd-userd inside the HAP's own cgroup.
+    # bridge that starts the bundled Rust systemd-userd runtime inside the
+    # HAP's own cgroup. ohos-systemd is only a build-time dependency; the
+    # binary is embedded so no runtime Homebrew ohos-systemd install is needed.
     hap_dir = buildpath/"hap"
-    cp_r staged/"hap", hap_dir
+    cp_r staged/"Resources/harbor-desktop/hap", hap_dir
+    rawfile_dir = hap_dir/"entry/src/main/resources/rawfile"
+    rawfile_dir.mkpath
+    cp runtime_bin, rawfile_dir/"ohos-systemd.bin"
+    chmod 0755, rawfile_dir/"ohos-systemd.bin"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
                           major: major, minor: minor, patch: patch).to_i / 100
@@ -183,7 +192,13 @@ class HarborDesktop < Formula
     listing = Utils.safe_popen_read("unzip", "-l", hap)
     assert_match "module.json", listing
     assert_match "libs/arm64-v8a/libsystemd_bridge.so", listing
+    assert_match "resources/rawfile/ohos-systemd.bin", listing
     assert_match "ets/modules.abc", listing
+
+    system "unzip", "-q", "-o", hap, "resources/rawfile/ohos-systemd.bin", "-d", testpath
+    runtime = testpath/"resources/rawfile/ohos-systemd.bin"
+    chmod 0755, runtime
+    assert_match "ohos-systemd 0.1.0", shell_output("#{runtime} --version")
 
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     module_data = module_json.fetch("module")
@@ -230,6 +245,9 @@ class HarborDesktop < Formula
     assert_match "harborAutoStartupState", ability_source
     assert_match "menuCode: code", ability_source
     assert_match "harborDaemonError", ability_source
+    assert_match "ensureBundledRuntime", ability_source
+    assert_match "getRawFileContentSync", ability_source
+    assert_match "installRuntime", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "errorText", daemon_source
     assert_match "lastError", daemon_source
@@ -237,8 +255,10 @@ class HarborDesktop < Formula
     assert_match "--autostart", daemon_source
     assert_match "listUnits", daemon_source
     assert_match "readLogTail", daemon_source
+    assert_match "setRuntimePath", daemon_source
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
+    assert_match "installRuntime", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
     assert_match "最近日志", index_source
@@ -250,6 +270,5 @@ class HarborDesktop < Formula
     assert_match "正在启动守护进程", index_source
     assert_match "harborDaemonError", index_source
     assert_match "守护进程启动失败", index_source
-    assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"
   end
 end
