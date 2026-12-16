@@ -25,12 +25,10 @@ OHOS: adapt snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp to su
      ScreenshotToolPaletteHost* host = paletteHost();
      if (host == nullptr || host->palette() == nullptr) {
          return;
-@@ -547,6 +554,34 @@
-     if (!m_manuallyDragged) {
-         m_commands.repositionToolbarForPresentationChange();
+@@ -549,6 +556,24 @@
      }
-+}
-+
+ }
+ 
 +void ScreenshotToolbarWindow::presentForScrollingCapture(QWidget* previewOwner) {
 +    m_scrollingPresentationActive = true;
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
@@ -42,21 +40,13 @@ OHOS: adapt snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp to su
 +        if (!m_scrollingPresentationActive) {
 +            return;
 +        }
-+#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+        qInfo() << "SNOW_OHOS_TOOLBAR_BEFORE" << isVisible()
-+                << (windowHandle() != nullptr && windowHandle()->isExposed())
-+                << (parentWidget() != nullptr && parentWidget()->isVisible());
-+#endif
 +        show();
 +        raise();
-+#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+        qInfo() << "SNOW_OHOS_TOOLBAR_AFTER" << isVisible()
-+                << (windowHandle() != nullptr && windowHandle()->isExposed())
-+                << (parentWidget() != nullptr && parentWidget()->isVisible());
-+#endif
 +    };
 +    present();
 +    QTimer::singleShot(kScrollingToolbarRaiseDelayMs, this, present);
- }
- 
++}
++
  void ScreenshotToolbarWindow::setScreenshotRegionType(ScreenshotRegionType type) {
+     if (auto* toolPalette = palette()) {
+         toolPalette->setScreenshotRegionType(type);
