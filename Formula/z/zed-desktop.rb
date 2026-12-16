@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 12
+  revision 13
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -67,6 +67,19 @@ class ZedDesktop < Formula
     end
   end
 
+  # wasmtime-wasi 48 vendors its own copy of the cap-primitives filesystem
+  # code; override it too so WASI extension loading skips openat2 on OHOS.
+  resource "wasmtime-wasi" do
+    url "https://static.crates.io/crates/wasmtime-wasi/wasmtime-wasi-48.0.7.crate"
+    sha256 "3ef0d3ec88f9406bc5e498848489c49ff515577500acc9f03fa93d0883dce435"
+
+    Dir[(patch_root/"Patches/zed-desktop/wasmtime-wasi/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
   # The OpenHarmony arm64 Node runtime zed-ohos packages into an HNP for the
   # terminal and language servers; package-node.py disables libuv's io_uring
   # setup because OHOS seccomp traps syscall 425 with SIGSYS.
@@ -120,6 +133,7 @@ class ZedDesktop < Formula
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     resource("cap-primitives").stage(buildpath/"vendor/cap-primitives")
+    resource("wasmtime-wasi").stage(buildpath/"vendor/wasmtime-wasi")
     node_archive = resource("node-runtime")
     node_archive.fetch
 

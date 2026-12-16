@@ -1,0 +1,37 @@
+diff --git a/src/filesystem/primitives/rustix/linux/fs/open_impl.rs b/src/filesystem/primitives/rustix/linux/fs/open_impl.rs
+--- a/src/filesystem/primitives/rustix/linux/fs/open_impl.rs
++++ b/src/filesystem/primitives/rustix/linux/fs/open_impl.rs
+@@ -10,7 +10,7 @@
+ use crate::filesystem::primitives::{OpenOptions, manually};
+ use std::path::Path;
+ use std::{fs, io};
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ use {
+     super::super::super::fs::compute_oflags,
+     crate::filesystem::primitives::errors,
+@@ -49,7 +49,7 @@
+ /// Call the `openat2` system call with `RESOLVE_BENEATH`. If the syscall is
+ /// unavailable, mark it so for future calls. If `openat2` is unavailable
+ /// either permanently or temporarily, return `ENOSYS`.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) fn open_beneath(
+     start: &fs::File,
+     path: &Path,
+@@ -124,3 +124,15 @@
+         err => err.into(),
+     })
+ }
++
++/// OHOS seccomp terminates the process for `openat2` instead of returning
++/// `ENOSYS`, so skip the syscall entirely and use the component-by-component
++/// fallback used by older Linux kernels.
++#[cfg(target_env = "ohos")]
++pub(crate) fn open_beneath(
++    _start: &fs::File,
++    _path: &Path,
++    _options: &OpenOptions,
++) -> io::Result<fs::File> {
++    Err(rustix::io::Errno::NOSYS.into())
++}

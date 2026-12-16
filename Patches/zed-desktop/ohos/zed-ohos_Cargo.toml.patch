@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/Cargo.toml b/zed-ohos/Cargo.toml
 new file mode 100644
-index 0000000..50b4373
+index 0000000..42a56e1
 --- /dev/null
 +++ b/zed-ohos/Cargo.toml
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,85 @@
 +[package]
 +name = "zed-ohos"
 +version = "0.1.0"
@@ -58,6 +58,7 @@ index 0000000..50b4373
 +# OHOS seccomp kills the process on openat2 instead of returning ENOSYS; use
 +# the tap-patched crate so WASI extension setup uses the component fallback.
 +cap-primitives = { path = "../vendor/cap-primitives" }
++wasmtime-wasi = { path = "../vendor/wasmtime-wasi" }
 +khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 +cpal = { git = "https://github.com/RustAudio/cpal", rev = "e1612d5d98152f8dc2a62e1b51ef7cbf4f7f26b7" }
 +# Unify `tree_sitter_language::LanguageFn` between crates.io grammar crates and
