@@ -44,6 +44,7 @@ struct Index {
   @State lastRefresh: string = '';
   @State daemonStarting: boolean = true;
   @StorageLink('harborAutoStartupState') autoStartupState: string = 'unknown';
+  @StorageLink('harborDaemonError') daemonError: string = '';
   private daemon: DaemonController = new DaemonController();
   private refreshTimer: number = -1;
   private startupPollTimer: number = -1;
@@ -70,6 +71,11 @@ struct Index {
 
   private pollDaemonStartup(): void {
     if (this.daemon.pid() > 0) {
+      this.refresh(true);
+      return;
+    }
+    if (this.daemonError.length > 0) {
+      this.daemonStarting = false;
       this.refresh(true);
       return;
     }
@@ -163,8 +169,12 @@ struct Index {
     if (showMessage) {
       if (this.daemonPid > 0) {
         this.statusMessage = '已刷新 ' + this.units.length + ' 个服务';
+      } else if (this.daemonStarting) {
+        this.statusMessage = '正在启动服务管理器…';
+      } else if (this.daemonError.length > 0) {
+        this.statusMessage = '守护进程启动失败';
       } else {
-        this.statusMessage = this.daemonStarting ? '正在启动服务管理器…' : '守护进程未运行';
+        this.statusMessage = '守护进程未运行';
       }
     } else if (previousPid <= 0 && pid > 0) {
       this.statusMessage = '已刷新 ' + this.units.length + ' 个服务';
@@ -399,6 +409,9 @@ struct Index {
 
   private daemonStatusLabel(): string {
     if (this.daemonPid <= 0) {
+      if (this.daemonError.length > 0) {
+        return '守护进程启动失败';
+      }
       return this.daemonStarting ? '正在启动守护进程…' : '守护进程未运行';
     }
     if (this.daemonOwner === 'hap') {
@@ -410,6 +423,9 @@ struct Index {
   private daemonDetailText(): string {
     if (this.daemonPid > 0) {
       return 'PID ' + this.daemonPid;
+    }
+    if (this.daemonError.length > 0) {
+      return this.daemonError;
     }
     return this.daemonStarting ? '正在等待 systemd-userd 就绪' : '未检测到 systemd-userd';
   }

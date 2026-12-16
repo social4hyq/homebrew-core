@@ -32,6 +32,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     AppStorage.setOrCreate('harborAutoStartupState', 'unknown');
+    AppStorage.setOrCreate('harborDaemonError', '');
     const autoStartup = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
     let hideRequested = false;
@@ -45,9 +46,7 @@ export default class EntryAbility extends UIAbility {
       launchParam !== undefined ? launchParam.launchReason : -1,
       autoStartup ? 'true' : 'false',
       this.startHidden ? 'true' : 'false');
-    this.daemon.ensureDaemon().catch((error: BusinessError) => {
-      hilog.error(DOMAIN, TAG, 'ensureDaemon failed: %{public}s', JSON.stringify(error));
-    });
+    this.ensureDaemonTracked();
     this.refreshAutoStartupStatus();
   }
 
@@ -58,10 +57,19 @@ export default class EntryAbility extends UIAbility {
     this.startHidden = false;
     hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d',
       launchParam !== undefined ? launchParam.launchReason : -1);
-    this.daemon.ensureDaemon().catch((error: BusinessError) => {
-      hilog.error(DOMAIN, TAG, 'ensureDaemon in onNewWant failed: %{public}s', JSON.stringify(error));
-    });
+    this.ensureDaemonTracked();
     this.refreshAutoStartupStatus();
+  }
+
+  private ensureDaemonTracked(): void {
+    this.daemon.ensureDaemon().then(() => {
+      if (!this.cleanedUp) {
+        AppStorage.setOrCreate('harborDaemonError', this.daemon.errorText());
+      }
+    }).catch((error: BusinessError) => {
+      AppStorage.setOrCreate('harborDaemonError', '启动守护进程异常：' + JSON.stringify(error));
+      hilog.error(DOMAIN, TAG, 'ensureDaemon failed: %{public}s', JSON.stringify(error));
+    });
   }
 
   private applyAutoStartupState(next: string): void {
@@ -397,6 +405,9 @@ export default class EntryAbility extends UIAbility {
       if (this.trayTimer < 0) {
         this.trayTimer = setInterval(() => {
           this.refreshTrayMenu(false);
+          if (this.daemon.pid() <= 0) {
+            this.ensureDaemonTracked();
+          }
           this.trayTick++;
           if (this.trayTick % 3 === 0) {
             this.refreshAutoStartupStatus();
@@ -492,6 +503,9 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
+    if (this.daemon.pid() <= 0) {
+      this.ensureDaemonTracked();
+    }
     this.refreshAutoStartupStatus();
     // Settings writes may take a moment to propagate; recheck shortly after
     // returning from the system Settings page.
