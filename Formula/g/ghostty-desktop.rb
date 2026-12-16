@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 54
+  revision 55
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r33"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5870acf0a0a89a935fe070c7ee5cb196cbf3ec5f730bac21dc1e4dc9c07b3e12"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r34"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e66658488151aea29075928565e6c7cf23bc19a23b72f4538a30f54545caaae"
   end
 
   depends_on "node" => :build
@@ -570,6 +570,11 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "clipboardHeading"
     assert_includes bytecode, "clipboardRememberButton"
     assert_includes bytecode, "Allow Unsafe Paste?"
+    assert_includes bytecode, "gotoNextWindow"
+    assert_includes bytecode, "moveTabToNewWindow"
+    assert_includes bytecode, "launchWindowAbility"
+    assert_includes bytecode, "nextWindowAbility"
+    assert_includes bytecode, "moveActiveTabToNewWindow"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -658,6 +663,12 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "canRemember"
     assert_includes native_library, "kitty-read"
     assert_includes native_library, "hideQuickTerminal"
+    assert_includes native_library, "nextWindowAbility"
+    assert_includes native_library, "moveActiveTabToNewWindow"
+    assert_includes native_library, "tab-transfer-%d.txt"
+    assert_includes native_library, "move-tab-to-new-window"
+    assert_includes native_library, "goto-window"
+    assert_includes native_library, "Cannot move the only tab to a new window"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

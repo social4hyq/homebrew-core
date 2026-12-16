@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,63 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const saveSession: () => string;
@@ -48,6 +48,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const setWindowSlot: (slot: string) => string;
 +export const clearWindowSlot: () => string;
 +export const nextWindowSlot: () => string;
++export const nextWindowAbility: () => string;
++export const moveActiveTabToNewWindow: (abilityName: string) => string;
 +export const setTheme: (light: boolean) => string;
 +export const setColorScheme: (light: boolean) => string;
 +export const config: () => string;
