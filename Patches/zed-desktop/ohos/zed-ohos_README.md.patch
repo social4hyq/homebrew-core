@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..d5b521a
+index 0000000..931b6ad
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,419 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -229,7 +229,7 @@ index 0000000..d5b521a
 +
 +| Area | Current difference | Follow-up |
 +| --- | --- | --- |
-+| Calls and screen sharing | OHOS selects `livekit_client::mock_client`; real WebRTC playback code is excluded. Native capture alone does not make sharing usable. | Integrate an OHOS WebRTC backend before accepting calls or screen sharing. |
++| Calls and screen sharing | OHOS selects `livekit_client::mock_client`; real WebRTC playback code is excluded. Native OHAudio capture/playback and AVScreenCapture frame sources are wired, but no OHOS LiveKit/WebRTC backend is linked, and room connection now reports that explicitly. | Integrate an OHOS WebRTC backend (for example a community LiveKit/OHOS WebRTC SDK) before accepting calls or screen sharing. |
 +| Independent windows | Close cancellation and focus return pass on the emulator. OHOS window closure now asks about unsaved edits instead of relying on hot exit. Independent UIAbility launch can briefly change focus. | Validate creation-time input races and non-activating launch separately. Task-center confirmations become visible after leaving the system task center; see below. |
 +| Native menus and confirmations | Ability renders native ArkUI controls using the target window's light/dark system resources. Arbitrary editor-theme accent colors are not passed through the unchanged GPUI prompt protocol. | Keep system-theme readability checks separate from matching every editor color. |
 +| Power management | Power mode and change notifications are bridged through `ohos.zed-platform`; thermal notifications remain connected as well. | Validate hardware power-mode changes on target devices. |
@@ -250,6 +250,16 @@ index 0000000..d5b521a
 +changes prevent delayed close/creation operations from reviving a closed window
 +or overriding a newer window selection. Independent UIAbility launch can still
 +briefly change focus before the SDK permits restoration.
++
++The OHOS audio pipeline uses OHAudio for 48 kHz stereo playback and mono
++microphone capture, including API-26 per-stream device selection, microphone
++permission handling and explicit device-resolution fallback. GPUI's screen
++capture source uses AVScreenCapture surface buffers. Calls and screen sharing
++still cannot establish a remote connection because the pinned
++`livekit-rust-sdks` `libwebrtc` build has no OHOS target; on OHOS
++`livekit_client::Room::connect` returns an explicit unsupported error instead of
++failing through the mock test-server lookup. Enabling calls and screen sharing
++requires linking an OHOS LiveKit/WebRTC backend into the HAP.
 +
 +JavaScript debug sessions default to the packaged OHOS Node executable and the
 +internal debug console. Explicit runtime and console settings, browser sessions,

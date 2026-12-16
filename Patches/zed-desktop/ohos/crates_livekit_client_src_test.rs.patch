@@ -1,0 +1,15 @@
+diff --git a/crates/livekit_client/src/test.rs b/crates/livekit_client/src/test.rs
+--- a/crates/livekit_client/src/test.rs
++++ b/crates/livekit_client/src/test.rs
+@@ -835,6 +835,11 @@
+         token: String,
+         _cx: &mut AsyncApp,
+     ) -> Result<(Self, mpsc::Receiver<RoomEvent>)> {
++        if cfg!(target_env = "ohos") {
++            return Err(anyhow::anyhow!(
++                "Calls and screen sharing are unavailable in this OpenHarmony build: no OHOS WebRTC backend is linked"
++            ));
++        }
+         let server = TestServer::get(&url)?;
+         let (updates_tx, updates_rx) = mpsc::channel(1024);
+         let this = Self(Arc::new(Mutex::new(RoomState {

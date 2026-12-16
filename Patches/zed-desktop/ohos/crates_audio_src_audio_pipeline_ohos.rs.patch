@@ -1,10 +1,10 @@
 diff --git a/crates/audio/src/audio_pipeline_ohos.rs b/crates/audio/src/audio_pipeline_ohos.rs
 new file mode 100644
-index 0000000..eaa6d0c
+index 0000000..a19ee40
 --- /dev/null
 +++ b/crates/audio/src/audio_pipeline_ohos.rs
-@@ -0,0 +1,162 @@
-+use anyhow::{Context as _, Result, anyhow};
+@@ -0,0 +1,174 @@
++use anyhow::{Context as _, Result};
 +use collections::HashMap;
 +use gpui::{App, AppContext as _, BorrowAppContext as _, Global, TaskExt as _};
 +use parking_lot::Mutex;
@@ -101,8 +101,20 @@ index 0000000..eaa6d0c
 +    .detach();
 +}
 +
-+pub fn resolve_device(_device_id: Option<&DeviceId>, _input: bool) -> Result<Device> {
-+    Err(anyhow!("audio devices are not available on OHOS yet"))
++pub fn resolve_device(device_id: Option<&DeviceId>, input: bool) -> Result<Device> {
++    if let Some(device_id) = device_id {
++        let available = output::available_devices()?;
++        if !available
++            .iter()
++            .any(|device| device.matches(device_id, input))
++        {
++            log::warn!(
++                "Selected audio {} device {device_id} is unavailable; using the system default",
++                if input { "input" } else { "output" }
++            );
++        }
++    }
++    Ok(Device)
 +}
 +
 +pub fn open_input_stream(device_id: Option<DeviceId>) -> Result<InputStream> {
