@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 17
+  revision 18
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r19"
@@ -248,7 +248,8 @@ class WarpDesktop < Formula
       virtual XComponent accessibility tree exposing the current/recent Warp announcements
       plus New window/New tab/Open settings/Quit actions (full per-control canvas navigation
       and editing is not supported), microphone permission and local OHAudio voice capture,
-      Ctrl+V paste, mouse-wheel/touchpad scrolling via ArkUI AxisEvent forwarding, and
+      native OHAudio audible terminal bell, Ctrl+V paste, mouse-wheel/touchpad scrolling
+      via ArkUI AxisEvent forwarding, and
       user-configured custom inference endpoints (configured in Warp settings with your own
       API key) are enabled; cloud voice transcription still requires Warp's online voice
       service; paid cloud/AI features are not verified yet.
@@ -347,6 +348,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS axis scroll"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS audible bell renderer started"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     system "unzip", "-tq", hap
   end
