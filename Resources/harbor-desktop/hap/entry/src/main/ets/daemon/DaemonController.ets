@@ -381,7 +381,7 @@ export class DaemonController {
       if (raw.length === 0) {
         return '暂无日志输出。\n日志文件：' + unit.log_path;
       }
-      const limited = raw.length > 65536 ? raw.substring(raw.length - 65536) : raw;
+      const limited = raw.length > 262144 ? raw.substring(raw.length - 262144) : raw;
       const lines = limited.split('\n');
       const start = Math.max(0, lines.length - maxLines);
       return lines.slice(start).join('\n');

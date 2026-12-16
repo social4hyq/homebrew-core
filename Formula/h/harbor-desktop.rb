@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 8
+  revision 9
 
   livecheck do
     skip "Source lives in this tap"
@@ -271,5 +271,8 @@ class HarborDesktop < Formula
     assert_match "正在启动守护进程", index_source
     assert_match "harborDaemonError", index_source
     assert_match "守护进程启动失败", index_source
+    assert_match "logExpanded", index_source
+    assert_match "copyOption", index_source
+    assert_match "expandedLogPane", index_source
   end
 end

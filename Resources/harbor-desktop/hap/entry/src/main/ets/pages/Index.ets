@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
+import pasteboard from '@ohos.pasteboard';
 import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
@@ -38,6 +39,11 @@ struct Index {
   @State filter: string = 'all';
   @State query: string = '';
   @State logText: string = '';
+  @State logQuery: string = '';
+  @State logLineLimit: number = 80;
+  @State logPaused: boolean = false;
+  @State logFollow: boolean = true;
+  @State logExpanded: boolean = false;
   @State statusMessage: string = '就绪';
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
@@ -49,6 +55,8 @@ struct Index {
   private refreshTimer: number = -1;
   private startupPollTimer: number = -1;
   private startupPollCount: number = 0;
+  private logScroller: Scroller = new Scroller();
+  private expandedLogScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.refresh(true);
@@ -201,18 +209,89 @@ struct Index {
     return emptyUnit();
   }
 
-  private loadLog(): void {
+  private loadLog(force: boolean = false): void {
+    if (!force && this.logPaused) {
+      return;
+    }
     if (this.units.length === 0 || this.selectedName.length === 0) {
       this.logText = '';
       return;
     }
     const unit = this.selectedUnit();
-    this.logText = this.daemon.readLogTail(unit, 80);
+    this.logText = this.daemon.readLogTail(unit, this.logLineLimit);
+    if (this.logFollow) {
+      setTimeout(() => {
+        if (this.logExpanded) {
+          this.expandedLogScroller.scrollEdge(Edge.Bottom);
+        } else {
+          this.logScroller.scrollEdge(Edge.Bottom);
+        }
+      }, 60);
+    }
+  }
+
+  private logDisplayText(): string {
+    if (this.logText.length === 0) {
+      return '暂无日志输出';
+    }
+    const keyword = this.logQuery.trim().toLowerCase();
+    if (keyword.length === 0) {
+      return this.logText;
+    }
+    const lines = this.logText.split('\n');
+    const matched: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].toLowerCase().includes(keyword)) {
+        matched.push(lines[i]);
+      }
+    }
+    if (matched.length === 0) {
+      return '没有匹配的日志行';
+    }
+    return matched.join('\n');
+  }
+
+  private logMatchCount(): number {
+    const keyword = this.logQuery.trim().toLowerCase();
+    if (keyword.length === 0 || this.logText.length === 0) {
+      return 0;
+    }
+    const lines = this.logText.split('\n');
+    let count = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].toLowerCase().includes(keyword)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private logMetaText(): string {
+    const total = this.logText.length === 0 ? 0 : this.logText.split('\n').length;
+    if (this.logQuery.trim().length > 0) {
+      return '匹配 ' + this.logMatchCount() + ' / ' + total + ' 行';
+    }
+    return '最后 ' + this.logLineLimit + ' 行';
+  }
+
+  private copyText(text: string, label: string): void {
+    if (text.length === 0) {
+      this.statusMessage = '没有可复制的内容';
+      return;
+    }
+    pasteboard.getSystemPasteboard()
+      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))
+      .then(() => {
+        this.statusMessage = '已复制' + label + '到剪贴板';
+      })
+      .catch((error: BusinessError) => {
+        this.statusMessage = '复制失败：' + JSON.stringify(error);
+      });
   }
 
   private selectUnit(unit: ServiceUnit): void {
     this.selectedName = unit.name;
-    this.loadLog();
+    this.loadLog(true);
   }
 
   private runAction(action: string, name: string): void {
@@ -641,6 +720,7 @@ struct Index {
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
+            .copyOption(CopyOptions.LocalDevice)
         }
         .layoutWeight(1)
         .padding(12)
@@ -689,6 +769,8 @@ struct Index {
           .width('100%')
           .maxLines(3)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
       }
       .padding(12)
       .backgroundColor(COLOR_SURFACE)
@@ -706,6 +788,8 @@ struct Index {
             .fontColor(COLOR_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -718,6 +802,8 @@ struct Index {
             .fontColor(COLOR_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -731,25 +817,13 @@ struct Index {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
           Blank()
-          Text('最后 80 行')
+          Text(this.logMetaText())
             .fontSize(11)
             .fontColor(COLOR_MUTED)
         }
         .width('100%')
-        Scroll() {
-          Text(this.logText.length > 0 ? this.logText : '暂无日志输出')
-            .fontSize(11)
-            .fontColor('#D7E8E6')
-            .fontFamily('monospace')
-            .width('100%')
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .backgroundColor('#0E1D2A')
-        .borderRadius(10)
-        .padding(12)
-        .scrollBar(BarState.Auto)
-        .align(Alignment.TopStart)
+        this.logToolbar(false)
+        this.logBody(false, 11)
       }
       .width('100%')
       .layoutWeight(1)
@@ -759,8 +833,202 @@ struct Index {
     .padding(18)
   }
 
+  @Builder
+  lineLimitChip(limit: number) {
+    Button('' + limit + ' 行')
+      .fontSize(11)
+      .height(28)
+      .fontColor(this.logLineLimit === limit ? '#FFFFFF' : COLOR_INK)
+      .backgroundColor(this.logLineLimit === limit ? COLOR_ACCENT : '#E7F0EF')
+      .borderRadius(8)
+      .margin({ right: 6, bottom: 4 })
+      .onClick(() => {
+        this.logLineLimit = limit;
+        this.loadLog(true);
+      })
+  }
+
+  @Builder
+  logToolbar(expanded: boolean) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        TextInput({ placeholder: '搜索日志...', text: this.logQuery })
+          .height(32)
+          .fontSize(12)
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.logQuery = value;
+          })
+        if (this.logQuery.length > 0) {
+          Button('清除')
+            .fontSize(11)
+            .height(28)
+            .backgroundColor('#E7F0EF')
+            .fontColor(COLOR_INK)
+            .borderRadius(8)
+            .onClick(() => {
+              this.logQuery = '';
+            })
+        }
+      }
+      .width('100%')
+
+      Flex({ wrap: FlexWrap.Wrap }) {
+        this.lineLimitChip(80)
+        this.lineLimitChip(200)
+        this.lineLimitChip(500)
+        Button(this.logPaused ? '继续' : '暂停')
+          .fontSize(11)
+          .height(28)
+          .fontColor(this.logPaused ? '#FFFFFF' : COLOR_INK)
+          .backgroundColor(this.logPaused ? COLOR_WARNING : '#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.logPaused = !this.logPaused;
+            if (!this.logPaused) {
+              this.loadLog(true);
+            }
+            this.statusMessage = this.logPaused ? '已暂停日志刷新' : '已继续日志刷新';
+          })
+        Button(this.logFollow ? '跟随:开' : '跟随:关')
+          .fontSize(11)
+          .height(28)
+          .fontColor(this.logFollow ? '#FFFFFF' : COLOR_INK)
+          .backgroundColor(this.logFollow ? COLOR_ACCENT : '#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.logFollow = !this.logFollow;
+            if (this.logFollow) {
+              if (this.logExpanded) {
+                this.expandedLogScroller.scrollEdge(Edge.Bottom);
+              } else {
+                this.logScroller.scrollEdge(Edge.Bottom);
+              }
+            }
+          })
+        Button('刷新')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.loadLog(true);
+            this.statusMessage = '已刷新日志';
+          })
+        Button('复制全部')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.copyText(this.logDisplayText(), '日志');
+          })
+        if (!expanded) {
+          Button('放大')
+            .fontSize(11)
+            .height(28)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#245A5F')
+            .borderRadius(8)
+            .margin({ right: 6, bottom: 4 })
+            .onClick(() => {
+              this.logExpanded = true;
+              if (this.logFollow) {
+                setTimeout(() => {
+                  this.expandedLogScroller.scrollEdge(Edge.Bottom);
+                }, 60);
+              }
+            })
+        }
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(8)
+    .backgroundColor(expanded ? '#16303D' : '#F1F6F5')
+    .borderRadius(10)
+  }
+
+  @Builder
+  logBody(expanded: boolean, fontSize: number) {
+    if (expanded) {
+      Scroll(this.expandedLogScroller) {
+        Text(this.logDisplayText())
+          .fontSize(fontSize)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    } else {
+      Scroll(this.logScroller) {
+        Text(this.logDisplayText())
+          .fontSize(fontSize)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(12)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+  }
+
+  @Builder
+  expandedLogPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('日志 · ' + (this.selectedName.length > 0 ? this.selectedName : '未选择服务'))
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text(this.logMetaText())
+          .fontSize(12)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.logExpanded = false;
+          })
+      }
+      .width('100%')
+      this.logToolbar(true)
+      this.logBody(true, 13)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
   build() {
-    Row() {
+    Stack() {
+      Row() {
       // Sidebar
       Column({ space: 12 }) {
         Row({ space: 10 }) {
@@ -844,6 +1112,7 @@ struct Index {
             .fontSize(11)
             .fontColor('#8BA7AE')
             .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
           Text('关闭窗口将缩到托盘继续驻留')
             .fontSize(10)
             .fontColor('#6F8E96')
@@ -1024,6 +1293,7 @@ struct Index {
             .fontColor(COLOR_MUTED)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
             .layoutWeight(1)
           Text('Harbor · ' + this.daemon.prefixPath())
             .fontSize(10)
@@ -1034,13 +1304,19 @@ struct Index {
         .width('100%')
         .padding({ left: 4, right: 4 })
       }
-      .layoutWeight(1)
+        .layoutWeight(1)
+        .height('100%')
+        .padding(20)
+        .backgroundColor(COLOR_CANVAS)
+      }
+      .width('100%')
       .height('100%')
-      .padding(20)
       .backgroundColor(COLOR_CANVAS)
+      if (this.logExpanded) {
+        this.expandedLogPane()
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(COLOR_CANVAS)
   }
 }
