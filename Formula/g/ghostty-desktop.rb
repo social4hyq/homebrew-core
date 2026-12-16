@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 36
+  revision 37
 
   livecheck do
     url :stable
@@ -410,6 +410,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "openConfigExternally"
     assert_includes bytecode, "configOpenExternalButton"
     assert_includes bytecode, "handleGhosttyUri"
+    assert_includes bytecode, "uriParam"
+    assert_includes bytecode, "Expected a tab index between 1 and"
     assert_includes bytecode, "ghosttyUri"
     assert_includes bytecode, "ghostty://focus"
     assert_includes bytecode, "appBackgroundListener"

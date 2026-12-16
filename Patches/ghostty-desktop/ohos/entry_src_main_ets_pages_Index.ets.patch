@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3121 @@
+@@ -0,0 +1,3248 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -1006,6 +1006,36 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.configEditorVisible = true;
 +  }
 +
++  private uriDecode(value: string): string {
++    try {
++      return decodeURIComponent(value);
++    } catch (error) {
++      return value;
++    }
++  }
++
++  private uriParam(query: string, names: string[]): string {
++    if (query.length === 0) {
++      return '';
++    }
++    const pairs = query.split('&');
++    for (let i = 0; i < pairs.length; i++) {
++      const pair = pairs[i];
++      if (pair.length === 0) {
++        continue;
++      }
++      const eq = pair.indexOf('=');
++      const rawKey = eq >= 0 ? pair.substring(0, eq) : pair;
++      const key = this.uriDecode(rawKey).toLowerCase();
++      for (let j = 0; j < names.length; j++) {
++        if (key === names[j]) {
++          return eq >= 0 ? this.uriDecode(pair.substring(eq + 1)) : '';
++        }
++      }
++    }
++    return '';
++  }
++
 +  private handleGhosttyUri(raw: string): void {
 +    const uri = raw.trim();
 +    const lower = uri.toLowerCase();
@@ -1017,31 +1047,128 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else {
 +      return;
 +    }
-+    const query = rest.indexOf('?');
-+    if (query >= 0) {
-+      rest = rest.substring(0, query);
++    let query = '';
++    const queryIndex = rest.indexOf('?');
++    if (queryIndex >= 0) {
++      query = rest.substring(queryIndex + 1);
++      rest = rest.substring(0, queryIndex);
 +    }
 +    while (rest.endsWith('/')) {
 +      rest = rest.substring(0, rest.length - 1);
 +    }
-+    const command = rest.toLowerCase();
-+    if (command === 'new-tab' || command === 'new_tab' || command === 'new-window' || command === 'new_window') {
-+      this.runNative(terminal.newTab());
-+      this.focusTerminal();
++    const rawSegments = rest.split('/');
++    const segments: string[] = [];
++    for (let i = 0; i < rawSegments.length; i++) {
++      const segment = this.uriDecode(rawSegments[i]);
++      if (segment.length > 0) {
++        segments.push(segment);
++      }
++    }
++    const command = segments.length > 0 ? segments[0].toLowerCase().split('_').join('-') : '';
++    const arg = segments.length > 1 ? segments[1] : '';
++    if (command.length === 0) {
++      return;
++    }
++    this.refreshState();
++    if (command === 'new-tab' || command === 'new-window') {
++      this.executeCommand('new-tab');
 +    } else if (command === 'show-config' || command === 'open-config' || command === 'config') {
 +      this.openConfigEditor();
-+    } else if (command === 'reload-config' || command === 'reload_config') {
-+      this.runNative(terminal.reloadConfig());
-+      this.showToast('Configuration reloaded');
++    } else if (command === 'reload-config') {
++      this.executeCommand('reload-config');
 +    } else if (command === 'focus') {
 +      this.focusTerminal();
-+    } else if (command === 'split-right') {
-+      this.runNative(terminal.split());
-+      this.focusTerminal();
-+    } else if (command === 'split-down') {
-+      this.runNative(terminal.splitPane('down'));
-+      this.focusTerminal();
-+    } else if (command.length > 0) {
++    } else if (command === 'close-tab') {
++      this.executeCommand('close-tab');
++    } else if (command === 'close-pane' || command === 'close-split' || command === 'close-surface') {
++      this.executeCommand('close-pane');
++    } else if (command === 'next-tab') {
++      this.executeCommand('next-tab');
++    } else if (command === 'previous-tab' || command === 'prev-tab') {
++      this.executeCommand('previous-tab');
++    } else if (command === 'last-tab') {
++      this.runNative(terminal.bindingAction('last_tab'));
++    } else if (command === 'goto-tab' || command === 'tab') {
++      const tabRaw = arg.length > 0 ? arg : this.uriParam(query, ['index', 'tab', 'n', 'value']);
++      const tabNumber = parseInt(tabRaw, 10);
++      if (!Number.isFinite(tabNumber) || tabNumber < 1 || tabNumber > this.tabCount) {
++        this.showToast('Expected a tab index between 1 and ' + Math.max(1, this.tabCount));
++      } else {
++        this.runNative(terminal.switchTab(tabNumber - 1));
++        this.focusTerminal();
++      }
++    } else if (command === 'split' || command === 'new-split') {
++      let direction = (arg.length > 0 ? arg : this.uriParam(query, ['direction', 'dir'])).toLowerCase();
++      if (direction.length === 0) {
++        direction = 'right';
++      }
++      if (direction === 'left' || direction === 'right' || direction === 'up' || direction === 'down') {
++        this.executeCommand('new-split-' + direction);
++      } else {
++        this.showToast('Expected split direction: left, right, up, or down');
++      }
++    } else if (command === 'split-left' || command === 'split-right' || command === 'split-up' || command === 'split-down') {
++      this.executeCommand('new-' + command);
++    } else if (command === 'goto-split') {
++      const target = (arg.length > 0 ? arg : this.uriParam(query, ['direction', 'target', 'dir'])).toLowerCase();
++      if (target === 'previous' || target === 'next' || target === 'left' || target === 'right' ||
++        target === 'up' || target === 'down') {
++        this.executeCommand('goto-split-' + target);
++      } else {
++        this.showToast('Expected split target: previous, next, left, right, up, or down');
++      }
++    } else if (command === 'goto-split-previous' || command === 'goto-split-next' ||
++      command === 'goto-split-left' || command === 'goto-split-right' ||
++      command === 'goto-split-up' || command === 'goto-split-down') {
++      this.executeCommand(command);
++    } else if (command === 'resize-split') {
++      let direction = (arg.length > 0 ? arg : this.uriParam(query, ['direction', 'dir'])).toLowerCase();
++      const amountRaw = this.uriParam(query, ['amount', 'delta', 'value']);
++      const amount = parseInt(amountRaw.length > 0 ? amountRaw : '10', 10);
++      if ((direction === 'left' || direction === 'right' || direction === 'up' || direction === 'down') &&
++        Number.isFinite(amount)) {
++        const clamped = Math.max(1, Math.min(100, amount));
++        this.runNative(terminal.bindingAction(`resize_split:${direction},${clamped}`));
++      } else {
++        this.showToast('Expected resize-split/<left|right|up|down>?amount=N');
++      }
++    } else if (command === 'resize-split-left' || command === 'resize-split-right' ||
++      command === 'resize-split-up' || command === 'resize-split-down') {
++      this.executeCommand(command);
++    } else if (command === 'toggle-split-zoom' || command === 'equalize-splits' ||
++      command === 'move-tab-left' || command === 'move-tab-right') {
++      this.executeCommand(command);
++    } else if (command === 'font-size' || command === 'set-font-size') {
++      const sizeRaw = arg.length > 0 ? arg : this.uriParam(query, ['size', 'value', 'points']);
++      const size = parseFloat(sizeRaw);
++      if (!Number.isFinite(size) || size < 8 || size > 80) {
++        this.showToast('Expected a font size between 8 and 80');
++      } else {
++        this.runNative(terminal.setFontSize(size));
++      }
++    } else if (command === 'increase-font' || command === 'decrease-font' || command === 'reset-font') {
++      this.executeCommand(command);
++    } else if (command === 'find' || command === 'start-search' || command === 'search') {
++      const needle = arg.length > 0 ? arg : this.uriParam(query, ['query', 'q', 'text', 'needle']);
++      if (needle.length > 0) {
++        this.runNative(terminal.search(needle));
++      } else {
++        this.executeCommand('find');
++      }
++    } else if (command === 'find-next' || command === 'find-previous' || command === 'end-search') {
++      if (command === 'end-search') {
++        this.closeSearch();
++      } else {
++        this.executeCommand(command);
++      }
++    } else if (command === 'copy' || command === 'paste' || command === 'select-all' ||
++      command === 'clear-screen' || command === 'reset-terminal' || command === 'toggle-readonly' ||
++      command === 'toggle-fullscreen' || command === 'toggle-maximize' || command === 'toggle-ime' ||
++      command === 'command-palette' || command === 'prompt-surface-title' ||
++      command === 'prompt-tab-title' || command === 'prompt-window-title' ||
++      command === 'copy-title' || command === 'about') {
++      this.executeCommand(command);
++    } else {
 +      this.showToast('Unknown Ghostty URI: ' + raw);
 +    }
 +  }
