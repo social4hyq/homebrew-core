@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 18
+  revision 19
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r19"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1db89573324067795374d116e3ff34cc1333b88473a6f56794d208a16d999e6a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r20"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "259ddd8440b9eb30fdd44c5cbeab589b822d0706076ee14311ddee328fea1dab"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
