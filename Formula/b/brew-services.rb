@@ -12,8 +12,9 @@ class BrewServices < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "65892c384bd2d952f888e5337cbbc8d18bc95a2c2ef72b1060deb7b772e05682"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brew-services-v0.1.0-r9"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d334a03f7414338bcab8056528dcd19149ba275fffd83fa10d240ce9fa4badf6"
   end
 
   # The manager is a tap-owned Python CLI shipped in Resources/: it needs no
@@ -65,12 +66,7 @@ class BrewServices < Formula
       assert_match "stopped", shell_output("#{bin}/brew-services status hello")
     ensure
       pid_file = testpath/".local/state/ohos-systemd/systemd-userd.pid"
-      if pid_file.exist?
-        system formula_opt_bin("python@3.15")/"python3", "-c",
-               "import sys; sys.path.insert(0, sys.argv[1]); " \
-               "from systemd_common import rpc; rpc('shutdown')",
-               (formula_opt_libexec("ohos-systemd")/"ohos-systemd").to_s
-      end
+      system formula_opt_bin("ohos-systemd")/"systemctl", "--user", "shutdown" if pid_file.exist?
     end
   end
 end
