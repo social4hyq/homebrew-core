@@ -5,26 +5,28 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 4
+  revision 6
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "14a33d863c911fe7b794f076008534e16affc80b14bd428d93e68ab777b00623"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a6180a3b354e0f8c177a895828d283318d923edbff1cac269d1ac653e6eb3f81"
   end
 
-  depends_on "python@3.15"
+  depends_on "rust" => :build
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
-    Resources/ohos-systemd/journalctl.py
-    Resources/ohos-systemd/systemctl.py
-    Resources/ohos-systemd/systemd-userd.py
-    Resources/ohos-systemd/systemd_common.py
-    Resources/ohos-systemd/test_ohos_systemd.py
+    Resources/ohos-systemd/Cargo.toml
+    Resources/ohos-systemd/Cargo.lock
+    Resources/ohos-systemd/src/common.rs
+    Resources/ohos-systemd/src/daemon.rs
+    Resources/ohos-systemd/src/journalctl.rs
+    Resources/ohos-systemd/src/main.rs
+    Resources/ohos-systemd/src/systemctl.rs
   ].freeze
 
   def install
@@ -37,19 +39,11 @@ class OhosSystemd < Formula
       cp tap_root/file, dst
     end
 
-    (libexec/"ohos-systemd").mkpath
-    %w[systemd_common.py systemd-userd.py systemctl.py journalctl.py].each do |file|
-      cp staged/file, libexec/"ohos-systemd"/file
-      chmod 0755, libexec/"ohos-systemd"/file
+    cd staged do
+      system "cargo", "install", *std_cargo_args
     end
-
-    py = formula_opt_bin("python@3.15")/"python3"
-    {
-      "systemctl"     => "systemctl.py",
-      "journalctl"    => "journalctl.py",
-      "systemd-userd" => "systemd-userd.py",
-    }.each do |cmd, script|
-      (bin/cmd).write_env_script py, opt_libexec/"ohos-systemd"/script, {}
+    %w[systemctl journalctl systemd-userd].each do |cmd|
+      cp bin/"ohos-systemd", bin/cmd
       chmod 0755, bin/cmd
     end
   end
@@ -127,12 +121,7 @@ class OhosSystemd < Formula
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active hello", 3).strip
     ensure
       pid_file = testpath/".run/ohos-systemd/systemd-userd.pid"
-      if pid_file.exist?
-        system formula_opt_bin("python@3.15")/"python3", "-c",
-               "import sys; sys.path.insert(0, sys.argv[1]); " \
-               "from systemd_common import rpc; rpc('shutdown')",
-               (opt_libexec/"ohos-systemd").to_s
-      end
+      system bin/"systemctl", "--user", "shutdown" if pid_file.exist?
     end
   end
 end
