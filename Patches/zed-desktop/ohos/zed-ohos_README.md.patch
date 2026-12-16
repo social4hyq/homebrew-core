@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..a3b7d4b
+index 0000000..5baefce
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,377 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -336,10 +336,12 @@ index 0000000..a3b7d4b
 +
 +JavaScript debugging reached the entry breakpoint, stepped to the next line,
 +read the expected variable, printed the expected output and terminated. GitHub
-+API rate limiting prevented automatic adapter installation; the official
-+[vscode-js-debug v1.140.0 release](https://github.com/microsoft/vscode-js-debug/releases/tag/v1.140.0)
-+was placed in the test application's adapter cache for this run. The fixture
-+required `type: "pwa-node"`, as expected by the upstream adapter.
++API calls can time out inside the HAP; on OHOS Zed also detects a host-installed
++adapter at `~/.local/share/zed/js-debug/src/dapDebugServer.js` and skips the
++managed download when present. Install the official
++[vscode-js-debug `js-debug-dap` release](https://github.com/microsoft/vscode-js-debug/releases)
++there, or set `dap.JavaScript.binary.path` explicitly. The fixture required
++`type: "pwa-node"`, as expected by the upstream adapter.
 +
 +A controlled SIGSEGV in the test Zed process generated an OS `APP_CRASH` event.
 +After restart, `NativeDiagnostics` saved `event.json` and a 561,387-byte system
