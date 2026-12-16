@@ -1,9 +1,9 @@
 diff --git a/crates/livekit_client/src/ohos.rs b/crates/livekit_client/src/ohos.rs
 new file mode 100644
-index 0000000..d20c3b4
+index 0000000..130ccdc
 --- /dev/null
 +++ b/crates/livekit_client/src/ohos.rs
-@@ -0,0 +1,1497 @@
+@@ -0,0 +1,1528 @@
 +use crate::{
 +    ConnectionQuality, LocalTrack, Participant, RemoteAudioPlaybackStats, RemoteTrack, RoomEvent,
 +    TrackPublication,
@@ -1228,6 +1228,37 @@ index 0000000..d20c3b4
 +            label: None,
 +            resolution: size(DevicePixels(1), DevicePixels(1)),
 +        });
++        self.publish_screenshare_with_metadata(metadata).await
++    }
++
++    /// Compatibility entry point for Linux builds, which expose a dedicated
++    /// Wayland capture path. On OpenHarmony the native SDK owns the system
++    /// screen-capture picker, so this delegates to the regular screen-share
++    /// publication path.
++    #[cfg(target_os = "linux")]
++    pub async fn publish_screenshare_track_wayland(
++        &self,
++        _cx: &mut AsyncApp,
++    ) -> Result<(
++        LocalTrackPublication,
++        Box<dyn ScreenCaptureStream>,
++        futures::channel::oneshot::Receiver<()>,
++    )> {
++        let metadata = SourceMetadata {
++            id: 0,
++            is_main: Some(true),
++            label: None,
++            resolution: size(DevicePixels(1), DevicePixels(1)),
++        };
++        let (publication, stream) = self.publish_screenshare_with_metadata(metadata).await?;
++        let (_failure_tx, failure_rx) = futures::channel::oneshot::channel();
++        Ok((publication, stream, failure_rx))
++    }
++
++    async fn publish_screenshare_with_metadata(
++        &self,
++        metadata: SourceMetadata,
++    ) -> Result<(LocalTrackPublication, Box<dyn ScreenCaptureStream>)> {
 +        let payload = json!({ "session": self.session.id() }).to_string();
 +        let response = self
 +            .session
