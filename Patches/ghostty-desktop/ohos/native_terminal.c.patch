@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4764 @@
+@@ -0,0 +1,4759 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -4321,7 +4321,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    config_font_points = (float)points;
 +    base_font_px = config_font_points * 1.625f;
 +    char action[64];
-+    snprintf(action, sizeof(action), "set_font_size:%.2f", points);
++    snprintf(action, sizeof(action), "set_font_size:%.2f", base_font_px);
 +    for (int t = 0; t < tab_count; t++) {
 +        Pane *leaves[MAX_LEAVES];
 +        int count = collect_leaves(tabs[t].root, leaves, MAX_LEAVES);
@@ -4616,12 +4616,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        napi_get_value_double(env, arg, &value) != napi_ok || value < 8.0 || value > 80.0) {
 +        return text(env, "Expected a font size between 8 and 80");
 +    }
-+    Pane *pane = focused_pane();
-+    if (pane && pane->surface) {
-+        char action[64];
-+        snprintf(action, sizeof(action), "set_font_size:%.2f", value);
-+        ghostty_surface_binding_action(pane->surface, action, strlen(action));
-+    }
++    apply_font_points_to_surfaces(value);
 +    return text(env, "");
 +}
 +
