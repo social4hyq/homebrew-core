@@ -1,8 +1,8 @@
 diff --git a/native/crates/exthost/Cargo.toml b/native/crates/exthost/Cargo.toml
-index 49e631f..99d4695 100644
+index 49e631f..2f9105a 100644
 --- a/native/crates/exthost/Cargo.toml
 +++ b/native/crates/exthost/Cargo.toml
-@@ -32,7 +32,7 @@ objc2 = "0.6"
+@@ -32,11 +32,14 @@ objc2 = "0.6"
  objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSValue", "alloc", "block2"] }
  security-framework = "3"
  
@@ -11,3 +11,10 @@ index 49e631f..99d4695 100644
  futures = "0.3"
  # The features gpui_platform_linux enables, so one oo7 and one zbus build.
  oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
+ 
++[target.'cfg(all(target_os = "linux", target_env = "ohos"))'.dependencies]
++ohos-asset-binding = "0.1.6"
++
+ [target.'cfg(target_os = "windows")'.dependencies]
+ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
+ 

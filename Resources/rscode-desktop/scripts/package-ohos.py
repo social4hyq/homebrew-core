@@ -209,6 +209,20 @@ def build_bun_hnp(bun: Path, stage_root: Path) -> Path:
     return pack_hnp(stage, stage_root)
 
 
+def build_shell_hnp(shell: Path, stage_root: Path) -> Path:
+    stage = stage_root / "rscode-shell"
+    (stage / "bin").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(shell, stage / "bin/sh")
+    (stage / "bin/sh").chmod(0o755)
+    (stage / "hnp.json").write_text(json.dumps({
+        "type": "hnp-config",
+        "name": "rscode-shell",
+        "version": "1.2.0",
+        "install": {"links": [{"source": "/bin/sh", "target": "rscode-sh"}]},
+    }, indent=2) + "\n")
+    return pack_hnp(stage, stage_root)
+
+
 def build_rg_hnp(rg: Path, pcre2: Path, stage_root: Path) -> Path:
     stage = stage_root / "rscode-rg"
     (stage / "bin").mkdir(parents=True, exist_ok=True)
@@ -263,6 +277,7 @@ def attach(hnps: list[tuple[str, Path]], hap: Path, output: Path, sdk: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--shell", type=Path, required=True)
     parser.add_argument("--bun", type=Path, required=True)
     parser.add_argument("--rg", type=Path, required=True)
     parser.add_argument("--pcre2", type=Path, required=True)
@@ -274,9 +289,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rscode-hnp-", dir=args.output.parent) as directory:
         root = Path(directory)
         app_hnp = build_app_hnp(args.app, root, args.version)
+        shell_hnp = build_shell_hnp(args.shell, root)
         bun_hnp = build_bun_hnp(args.bun, root)
         rg_hnp = build_rg_hnp(args.rg, args.pcre2, root)
-        attach([("rscode-app", app_hnp), ("rscode-bun", bun_hnp), ("rscode-rg", rg_hnp)],
+        attach([("rscode-app", app_hnp), ("rscode-shell", shell_hnp),
+                ("rscode-bun", bun_hnp), ("rscode-rg", rg_hnp)],
                args.hap, args.output, args.sdk)
 
 

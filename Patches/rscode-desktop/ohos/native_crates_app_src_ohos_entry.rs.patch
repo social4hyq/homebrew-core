@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_entry.rs b/native/crates/app/src/ohos_entry.rs
 new file mode 100644
-index 0000000..7fd39bb
+index 0000000..3491f6b
 --- /dev/null
 +++ b/native/crates/app/src/ohos_entry.rs
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,195 @@
 +//! OpenHarmony HAP entry point: the napi module ArkTS loads as librscode_app.so.
 +
 +use openharmony_ability::OpenHarmonyApp;
@@ -16,6 +16,61 @@ index 0000000..7fd39bb
 +
 +pub(crate) fn take_app() -> Option<OpenHarmonyApp> {
 +    APP.with(|slot| slot.borrow_mut().take())
++}
++
++/// Host user's home. The HAP requests the weak sandbox permissions
++/// (CUSTOM_SANDBOX + READ_WRITE_USER_FILE), so this directory and host
++/// toolchains are available outside the application's private data dir.
++pub(crate) fn host_home() -> Option<std::path::PathBuf> {
++    let home = std::path::PathBuf::from("/storage/Users/currentUser");
++    home.is_dir().then_some(home)
++}
++
++/// Environment for child commands (terminal, tasks, language servers):
++/// use the host HOME and host toolchain PATH while RSCode's own config and
++/// state remain in the application sandbox.
++pub(crate) fn apply_command_environment(env: &mut std::collections::HashMap<String, String>) {
++    if let Some(home) = host_home() {
++        env.insert("HOME".into(), home.to_string_lossy().into_owned());
++    }
++    env.remove("XDG_CONFIG_HOME");
++    env.remove("XDG_CACHE_HOME");
++    env.remove("XDG_DATA_HOME");
++}
++
++fn configure_host_path() {
++    let Some(host_home) = host_home() else { return };
++    let mut paths: Vec<std::path::PathBuf> = vec![
++        std::path::PathBuf::from("/data/service/hnp/bin"),
++        host_home.join(".harmonybrew/bin"),
++        host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
++        host_home.join(".harmonybrew/sbin"),
++        host_home.join(".cargo/bin"),
++        host_home.join(".local/bin"),
++        host_home.join("usr/local/bin"),
++    ];
++    if let Some(current) = std::env::var_os("PATH") {
++        paths.extend(std::env::split_paths(&current));
++    }
++    for entry in ["/usr/local/bin", "/usr/bin", "/bin", "/system/bin", "/vendor/bin", "/data/app/bin"] {
++        paths.push(std::path::PathBuf::from(entry));
++    }
++    let mut seen = std::collections::HashSet::new();
++    paths.retain(|path| !path.as_os_str().is_empty() && seen.insert(path.clone()));
++    if let Ok(path) = std::env::join_paths(paths) {
++        // SAFETY: entry runs before any worker thread starts.
++        unsafe { std::env::set_var("PATH", path) };
++    }
++    for (name, suffix) in [
++        ("HOMEBREW_PREFIX", ".harmonybrew"),
++        ("HOMEBREW_CELLAR", ".harmonybrew/Cellar"),
++        ("HOMEBREW_REPOSITORY", ".harmonybrew/Homebrew"),
++    ] {
++        if std::env::var_os(name).is_none() {
++            // SAFETY: entry runs before any worker thread starts.
++            unsafe { std::env::set_var(name, host_home.join(suffix)) };
++        }
++    }
 +}
 +
 +pub(crate) fn store_handle(handle: gpui::ApplicationHandle) {
@@ -96,19 +151,30 @@ index 0000000..7fd39bb
 +        // SAFETY: entry runs before any worker thread starts.
 +        unsafe { std::env::set_var("LD_LIBRARY_PATH", lib_entries.join(":")) };
 +    }
-+    let mut path_entries: Vec<String> = vec!["/data/service/hnp/bin".into(), "/system/bin".into(), "/vendor/bin".into(), "/bin".into()];
-+    if let Some(existing) = std::env::var_os("PATH") {
-+        path_entries.push(existing.to_string_lossy().into_owned());
-+    }
-+    // SAFETY: entry runs before any worker thread starts.
-+    unsafe { std::env::set_var("PATH", path_entries.join(":")) };
-+    if std::env::var_os("SHELL").is_none() && std::path::Path::new("/bin/sh").is_file() {
++    configure_host_path();
++    if std::path::Path::new("/data/service/hnp/bin/rscode-sh").is_file() {
 +        // SAFETY: entry runs before any worker thread starts.
-+        unsafe { std::env::set_var("SHELL", "/bin/sh") };
++        unsafe { std::env::set_var("SHELL", "/data/service/hnp/bin/rscode-sh") };
++    } else if std::env::var_os("SHELL").is_none() {
++        let shell = if std::path::Path::new("/system/bin/sh").is_file() {
++            "/system/bin/sh"
++        } else if std::path::Path::new("/bin/sh").is_file() {
++            "/bin/sh"
++        } else {
++            ""
++        };
++        if !shell.is_empty() {
++            // SAFETY: entry runs before any worker thread starts.
++            unsafe { std::env::set_var("SHELL", shell) };
++        }
 +    }
 +    if std::env::var_os("SSL_CERT_FILE").is_none() && std::path::Path::new("/etc/ssl/certs/cacert.pem").is_file() {
 +        // SAFETY: entry runs before any worker thread starts.
 +        unsafe { std::env::set_var("SSL_CERT_FILE", "/etc/ssl/certs/cacert.pem") };
++    }
++    if std::env::var_os("SSL_CERT_DIR").is_none() && std::path::Path::new("/etc/security/certificates").is_dir() {
++        // SAFETY: entry runs before any worker thread starts.
++        unsafe { std::env::set_var("SSL_CERT_DIR", "/etc/security/certificates") };
 +    }
 +
 +    // The app files ship as the rscode-app HNP, installed under /data/service/hnp/rscode-app.org/rscode-app_<version>/resources/app.

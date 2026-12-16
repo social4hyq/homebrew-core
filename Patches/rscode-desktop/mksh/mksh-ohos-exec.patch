@@ -1,0 +1,21 @@
+--- a/exec.c
++++ b/exec.c
+@@ -1288,9 +1288,16 @@
+ {
+ 	struct stat sb;
+ 
+-	if (stat(fn, &sb) < 0)
+-		/* file does not exist */
++	if (stat(fn, &sb) < 0) {
++		/* OHOS can allow execution while denying metadata access. The
++		 * kernel still checks the file type and execute permission at exec. */
++		if (errno == EACCES && mode == X_OK) {
++			if (access(fn, X_OK) == 0)
++				return (0);
++			return (errno ? errno : EACCES);
++		}
+ 		return (ENOENT);
++	}
+ 	/* LINTED use of access */
+ 	if (access(fn, mode) < 0) {
+ 		/* file exists, but we can't access it */

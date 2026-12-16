@@ -4,6 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
+  revision 1
 
   livecheck do
     url :stable
@@ -12,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f19dc7cdda14107d1181ef3ada0e926553f033f11d9aa5c32a4cb02c324b58c5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0ac46ae127d1d62c571a4874906605ef1edef516676368624ff4cded85d1b6cb"
   end
 
   depends_on "bash" => :build
@@ -42,6 +43,32 @@ class RscodeDesktop < Formula
   resource "vscode" do
     url "https://github.com/microsoft/vscode/archive/refs/tags/1.151.0.tar.gz"
     sha256 "18e6f578b9aa6f225dd84fdba87ce6b021ce439226c3d7c7fb4de4a5a2f866ba"
+  end
+
+  # The published Ability beta.5 consumes physical Enter without delivering it.
+  resource "openharmony-ability" do
+    url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.5.crate"
+    sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
+
+    Dir[(patch_root/"Patches/rscode-desktop/openharmony-ability/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # OpenHarmony mksh, packaged as rscode-shell.hnp for terminals and tasks.
+  resource "mksh" do
+    url "https://github.com/openharmony/third_party_mksh/archive/88b0a4a12f2c219c1421ce5a3b90b97b785a08ad.tar.gz"
+    sha256 "3b9e70fa43e8f8369ef8223f3e475279c071c442bfe22fda286f703c6904135d"
+
+    patch do
+      file "Patches/rscode-desktop/mksh/mksh-unicode.patch"
+    end
+
+    patch do
+      file "Patches/rscode-desktop/mksh/mksh-ohos-exec.patch"
+    end
   end
 
   # Ghostty VT source built by libghostty-vt-sys; the VS16 and simdutf OHOS
@@ -105,6 +132,7 @@ class RscodeDesktop < Formula
     Resources/rscode-desktop/hap/oh-package-lock.json5
     Resources/rscode-desktop/hap/oh-package.json5
     Resources/rscode-desktop/scripts/build-app.ts
+    Resources/rscode-desktop/scripts/build-shell.py
     Resources/rscode-desktop/scripts/package-ohos.py
   ].freeze
 
@@ -140,6 +168,8 @@ class RscodeDesktop < Formula
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
     resource("vscode").stage(buildpath/"upstream")
+    resource("openharmony-ability").stage(buildpath/"native/vendor/openharmony-ability")
+    resource("mksh").stage(buildpath/"vendor/mksh")
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("gpui-ohos").stage(buildpath/"native/vendor/gpui-ohos")
 
@@ -199,15 +229,21 @@ class RscodeDesktop < Formula
     ENV["GHOSTTY_SOURCE_DIR"] = (buildpath/"vendor/ghostty").to_s
     ENV["ZIG_GLOBAL_CACHE_DIR"] = (buildpath/"zig-global-cache").to_s
     ENV["CARGO_TARGET_DIR"] = (buildpath/"target").to_s
-    ENV["CARGO_PROFILE_RELEASE_LTO"] = "false"
-    ENV["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
     ENV["CARGO_PROFILE_RELEASE_DEBUG"] = "0"
 
     system "bash", "port/tools/fetch-ghostty-zig-packages"
+    system formula_opt_bin("python@3.15")/"python3",
+           (res/"scripts/build-shell.py").to_s,
+           "--source", (buildpath/"vendor/mksh").to_s,
+           "--sdk", (clt/"sdk/default/openharmony").to_s,
+           "--output", (buildpath/"rscode-shell-bin").to_s,
+           "--workdir", (buildpath/"shell-build").to_s
     retrying do
       cd "native" do
-        system "cargo", "build", "--release", "--locked", "-p", "app", "--lib",
-               "--target", "aarch64-unknown-linux-ohos"
+        system "cargo", "build", "--release", "--locked",
+               "--config", "profile.release.lto=false",
+               "--config", "profile.release.codegen-units=16",
+               "-p", "app", "--lib", "--target", "aarch64-unknown-linux-ohos"
       end
     end
 
@@ -257,6 +293,7 @@ class RscodeDesktop < Formula
     system formula_opt_bin("python@3.15")/"python3",
            (res/"scripts/package-ohos.py").to_s,
            "--app", (buildpath/"app").to_s,
+           "--shell", (buildpath/"rscode-shell-bin").to_s,
            "--bun", (formula_opt_bin("bun")/"bun").to_s,
            "--rg", (formula_opt_bin("ripgrep")/"rg").to_s,
            "--pcre2", (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0").to_s,
@@ -310,7 +347,9 @@ class RscodeDesktop < Formula
       RSCode needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
       ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Bun
       runtime and WebAssembly grammars; --ensure-acl refreshes the profile
-      against the HAP.
+      against the HAP. The weak-sandbox permissions expose host-installed
+      toolchains (Git, Rust, Go, Clang, Python and others under
+      ~/.harmonybrew/bin) to terminals and language tools.
     EOS
   end
 
@@ -350,9 +389,10 @@ class RscodeDesktop < Formula
     assert_match "libs/arm64-v8a/libsqlite3.so.0", listing
     assert_match "libs/arm64-v8a/libz.so.1", listing
     assert_match %r{hnp/arm64-v8a/rscode-app\.hnp}, listing
+    assert_match %r{hnp/arm64-v8a/rscode-shell\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/rscode-bun\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/rscode-rg\.hnp}, listing
-    assert_equal 3, manifest.dig("module", "hnpPackages").length
+    assert_equal 4, manifest.dig("module", "hnpPackages").length
     assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
     system "unzip", "-tq", hap
   end
