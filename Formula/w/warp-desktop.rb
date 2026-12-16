@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 9
+  revision 10
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1b9e39e7fe04816cb648215eb4c02a3b2c2e7990692faf6192abf50773c6902f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5d74896024a748f034b6b202dc4d9629f544a94aa912e21b46f5d0ba4d82092c"
   end
 
   depends_on "cmake" => :build
@@ -55,10 +55,15 @@ class WarpDesktop < Formula
     Resources/warp-desktop/hap/entry/oh-package.json5
     Resources/warp-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/warp-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/warp-desktop/hap/entry/src/main/ets/plugin/WarpSystemPlugin.ets
+    Resources/warp-desktop/hap/entry/src/main/ets/statusbar/StatusBarAbility.ets
+    Resources/warp-desktop/hap/entry/src/main/ets/statusbar/StatusBarPage.ets
     Resources/warp-desktop/hap/entry/src/main/module.json5
     Resources/warp-desktop/hap/entry/src/main/resources/base/element/color.json
     Resources/warp-desktop/hap/entry/src/main/resources/base/element/string.json
     Resources/warp-desktop/hap/entry/src/main/resources/base/media/app_icon.svg
+    Resources/warp-desktop/hap/entry/src/main/resources/base/media/tray_black.png
+    Resources/warp-desktop/hap/entry/src/main/resources/base/media/tray_white.png
     Resources/warp-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
     Resources/warp-desktop/hap/hvigor/hvigor-config.json5
     Resources/warp-desktop/hap/hvigorfile.ts
@@ -230,8 +235,10 @@ class WarpDesktop < Formula
       pickers, desktop notifications, system theme following, bundled resources,
       system IME input, CJK/emoji rendering, multi-window management, session/window
       restore, file drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
-      (warposs:// browser redirect and OHOS Asset Store credential storage), and cloud
-      preference/Warp Drive sync are enabled; paid cloud/AI features are not verified yet.
+      (warposs:// browser redirect and OHOS Asset Store credential storage), cloud
+      preference/Warp Drive sync, system tray with close-to-tray background residency,
+      and an auto-startup status/settings entry are enabled; paid cloud/AI features are
+      not verified yet.
     EOS
   end
 
@@ -261,11 +268,16 @@ class WarpDesktop < Formula
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "social4hyq", module_json.dig("app", "vendor")
     assert module_json.fetch("module").fetch("extractNativeLibs")
-    assert_equal ["ohos.permission.INTERNET"],
+    assert_equal ["ohos.permission.INTERNET", "ohos.permission.KEEP_BACKGROUND_RUNNING"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
     entry_ability = module_json.dig("module", "abilities").find do |ability|
       ability["name"] == "EntryAbility"
     end
+    assert_includes entry_ability.fetch("backgroundModes"), "taskKeeping"
+    status_bar_extension = module_json.dig("module", "extensionAbilities").find do |extension|
+      extension["name"] == "StatusBarAbility"
+    end
+    assert_equal "statusBarView", status_bar_extension.fetch("type")
     auth_skill = entry_ability.fetch("skills").find do |skill|
       skill.fetch("actions", []).member?("ohos.want.action.viewData") &&
         Array(skill["uris"]).any? { |uri| uri["scheme"] == "warposs" }
@@ -298,9 +310,11 @@ class WarpDesktop < Formula
     assert_includes resource_index, "Warp"
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
+    assert_includes library.force_encoding(Encoding::BINARY), "warp.system"
     system "unzip", "-tq", hap
   end
 end

@@ -18,6 +18,7 @@ import { ProcessPlugin } from '@ohos-rs/ability-plugin-process';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
 import { UrlPlugin } from '@ohos-rs/ability-plugin-url';
 import { WindowPlugin } from '@ohos-rs/ability-plugin-window';
+import { WarpSystemPlugin } from '../plugin/WarpSystemPlugin';
 
 class WarpWindowPlugin extends WindowPlugin {
   override async onLifecycle(
@@ -34,6 +35,7 @@ class WarpWindowPlugin extends WindowPlugin {
 export default class EntryAbility extends NativeAbility {
   public moduleName: string = 'warp_ohos';
   public defaultPage: boolean = true;
+  private startHidden: boolean = false;
 
   private copyBundledResources(): void {
     const bundleInfo = bundleManager.getBundleInfoForSelfSync(
@@ -104,6 +106,11 @@ export default class EntryAbility extends NativeAbility {
   }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    const parameters = want.parameters;
+    const hideRequested = parameters !== undefined && parameters['hide'] === true;
+    const bootLaunch = launchParam !== undefined &&
+      launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
+    this.startHidden = bootLaunch || hideRequested;
     this.copyBundledResources();
     super.onCreate(want, launchParam);
     const permissions: Array<Permissions> = ['ohos.permission.READ_PASTEBOARD'];
@@ -129,5 +136,6 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new UrlPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
     new LazyPlugin(() => new AppControlPlugin()),
+    new LazyPlugin(() => new WarpSystemPlugin({ startHidden: this.startHidden })),
   ];
 }
