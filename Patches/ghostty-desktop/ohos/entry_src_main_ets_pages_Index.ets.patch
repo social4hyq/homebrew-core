@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3248 @@
+@@ -0,0 +1,3256 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -867,6 +867,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.openConfigEditor();
 +    } else if (type === 'toggle-fullscreen') {
 +      this.toggleFullscreen();
++    } else if (type === 'quick-terminal') {
++      this.focusTerminal();
 +    } else if (type === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (type === 'quit') {
@@ -1136,8 +1138,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      command === 'resize-split-up' || command === 'resize-split-down') {
 +      this.executeCommand(command);
 +    } else if (command === 'toggle-split-zoom' || command === 'equalize-splits' ||
++      command === 'toggle-quick-terminal' || command === 'quick-terminal' ||
 +      command === 'move-tab-left' || command === 'move-tab-right') {
-+      this.executeCommand(command);
++      this.executeCommand(command === 'quick-terminal' ? 'toggle-quick-terminal' : command);
 +    } else if (command === 'font-size' || command === 'set-font-size') {
 +      const sizeRaw = arg.length > 0 ? arg : this.uriParam(query, ['size', 'value', 'points']);
 +      const size = parseFloat(sizeRaw);
@@ -1600,6 +1603,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'goto-split-up', category: 'Split', title: 'Focus Split Up', detail: 'Move focus to the split above', shortcut: 'Ctrl+Alt+↑  ⌘⌥↑' },
 +      { id: 'goto-split-down', category: 'Split', title: 'Focus Split Down', detail: 'Move focus to the split below', shortcut: 'Ctrl+Alt+↓  ⌘⌥↓' },
 +      { id: 'toggle-split-zoom', category: 'Split', title: 'Toggle Split Zoom', detail: 'Zoom the focused split to fill the tab', shortcut: '⌘⏎' },
++      { id: 'toggle-quick-terminal', category: 'View', title: 'Toggle Quick Terminal', detail: 'Show or hide the drop-down quick terminal', shortcut: '' },
 +      { id: 'equalize-splits', category: 'Split', title: 'Equalize Splits', detail: 'Give every split an equal size', shortcut: '⌘⌃=' },
 +      { id: 'resize-split-left', category: 'Split', title: 'Resize Split Left', detail: 'Move the nearest divider left', shortcut: '⌘⌃←' },
 +      { id: 'resize-split-right', category: 'Split', title: 'Resize Split Right', detail: 'Move the nearest divider right', shortcut: '⌘⌃→' },
@@ -1673,6 +1677,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (id === 'goto-split-previous' || id === 'goto-split-next' || id === 'goto-split-left' ||
 +      id === 'goto-split-right' || id === 'goto-split-up' || id === 'goto-split-down') return 'goto_split';
 +    if (id === 'toggle-split-zoom') return 'toggle_split_zoom';
++    if (id === 'toggle-quick-terminal') return 'toggle_quick_terminal';
 +    if (id === 'equalize-splits') return 'equalize_splits';
 +    if (id === 'resize-split-left' || id === 'resize-split-right' || id === 'resize-split-up' || id === 'resize-split-down') return 'resize_split';
 +    if (id === 'next-tab') return 'next_tab';
@@ -1877,6 +1882,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    } else if (id === 'toggle-fullscreen') {
 +      this.runNative(terminal.bindingAction('toggle_fullscreen'));
++    } else if (id === 'toggle-quick-terminal') {
++      this.runNative(terminal.toggleQuickTerminal());
 +    } else if (id === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (id === 'toggle-ime') {
@@ -2803,6 +2810,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
 +                this.MenuRow('Toggle Input Method', '', 'toggle-ime')
 +                this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
++    this.MenuRow('Toggle Quick Terminal', this.menuKey('toggle_quick_terminal', ''), 'toggle-quick-terminal')
 +                this.MenuSeparator()
 +                this.MenuRow('Close Split', this.menuKey('close_surface', '⌘W'), 'close-pane')
 +                this.MenuRow('Close Tab', this.menuKey('close_tab:this', '⌘⌥W'), 'close-tab')

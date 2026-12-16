@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4759 @@
+@@ -0,0 +1,5025 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -202,6 +202,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool bell_attention = true;
 +static bool bell_title = true;
 +static bool bell_border = false;
++
++typedef struct {
++    int tag;
++    union {
++        float percentage;
++        uint32_t pixels;
++    } value;
++} QuickTerminalSizeC;
++
++typedef struct {
++    QuickTerminalSizeC primary;
++    QuickTerminalSizeC secondary;
++} QuickTerminalSizePairC;
++
++static Pane *quick_pane = NULL;
++static bool quick_visible = false;
++static char quick_position[16] = "top";
++static QuickTerminalSizeC quick_primary = {0};
++static QuickTerminalSizeC quick_secondary = {0};
 +
 +static void apply_shell_feature_bits(uint32_t bits) {
 +    shell_feature_bits = bits;
@@ -651,6 +670,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static Pane *find_pane_by_id(int id) {
 +    if (id <= 0) return NULL;
++    if (quick_pane && quick_pane->id == id) return quick_pane;
 +    for (int t = 0; t < tab_count; t++) {
 +        Node *stack[MAX_LEAVES * 2];
 +        int sp = 0;
@@ -725,6 +745,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static Pane *focused_pane(void) {
++    if (quick_visible && quick_pane && quick_pane->surface && !quick_pane->closing) return quick_pane;
 +    if (active_tab < 0 || active_tab >= tab_count) return NULL;
 +    Tab *t = &tabs[active_tab];
 +    if (t->active && t->active->surface && !t->active->closing) return t->active;
@@ -778,6 +799,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                p->focus_state = want;
 +                ghostty_surface_set_focus(p->surface, want);
 +            }
++        }
++    }
++    if (quick_pane && quick_pane->surface && !quick_pane->closing) {
++        bool want = quick_visible;
++        if (quick_pane->focus_state != want) {
++            quick_pane->focus_state = want;
++            ghostty_surface_set_focus(quick_pane->surface, want);
 +        }
 +    }
 +}
@@ -932,6 +960,25 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void wakeup_cb(void *userdata) { (void)userdata; }
 +
++static void parse_quick_config(ghostty_config_t cfg) {
++    set_string(quick_position, sizeof(quick_position), "top");
++    memset(&quick_primary, 0, sizeof(quick_primary));
++    memset(&quick_secondary, 0, sizeof(quick_secondary));
++    if (!cfg) return;
++    const char *pos = NULL;
++    if (ghostty_config_get(cfg, &pos, "quick-terminal-position",
++                           strlen("quick-terminal-position")) && pos && pos[0]) {
++        set_string(quick_position, sizeof(quick_position), pos);
++    }
++    QuickTerminalSizePairC size;
++    memset(&size, 0, sizeof(size));
++    if (ghostty_config_get(cfg, &size, "quick-terminal-size",
++                           strlen("quick-terminal-size"))) {
++        quick_primary = size.primary;
++        quick_secondary = size.secondary;
++    }
++}
++
 +static void set_theme_from_config(ghostty_config_t cfg) {
 +    ghostty_config_color_s bg;
 +    ghostty_config_color_s fg;
@@ -1008,6 +1055,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    } else {
 +        apply_bell_features(12u);
 +    }
++    parse_quick_config(cfg);
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
 +        base_font_px = font * 1.625f;
@@ -1282,6 +1330,120 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return create_pane_for_surface_ex(source, context, NULL);
 +}
 +
++static void free_quick_pane(void) {
++    Pane *p = quick_pane;
++    quick_pane = NULL;
++    quick_visible = false;
++    if (!p) return;
++    Node *n = p->node;
++    p->node = NULL;
++    free_pane(p);
++    free(n);
++}
++
++static uint64_t quick_size_to_px(const QuickTerminalSizeC *size, uint64_t parent) {
++    if (size->tag == 1) {
++        double pct = (double)size->value.percentage;
++        if (pct < 1.0) pct = 1.0;
++        if (pct > 100.0) pct = 100.0;
++        return (uint64_t)((double)parent * pct / 100.0);
++    }
++    if (size->tag == 2) return (uint64_t)size->value.pixels;
++    return 0;
++}
++
++static void quick_terminal_rect(uint64_t w, uint64_t h,
++                                uint64_t *qx, uint64_t *qy, uint64_t *qw, uint64_t *qh) {
++    uint64_t x = 0, y = 0, width = w, height = h;
++    if (strcmp(quick_position, "left") == 0 || strcmp(quick_position, "right") == 0) {
++        width = quick_primary.tag ? quick_size_to_px(&quick_primary, w) : 400;
++        height = quick_secondary.tag ? quick_size_to_px(&quick_secondary, h) : h;
++        if (width < 120) width = 120;
++        if (width > w) width = w;
++        if (height < 120) height = 120;
++        if (height > h) height = h;
++        x = strcmp(quick_position, "right") == 0 ? (w > width ? w - width : 0) : 0;
++        y = quick_secondary.tag && h > height ? (h - height) / 2 : 0;
++    } else if (strcmp(quick_position, "center") == 0) {
++        bool landscape = w >= h;
++        width = landscape
++            ? (quick_primary.tag ? quick_size_to_px(&quick_primary, w) : 800)
++            : (quick_secondary.tag ? quick_size_to_px(&quick_secondary, w) : 400);
++        height = landscape
++            ? (quick_secondary.tag ? quick_size_to_px(&quick_secondary, h) : 400)
++            : (quick_primary.tag ? quick_size_to_px(&quick_primary, h) : 800);
++        if (width < 120) width = 120;
++        if (width > w) width = w;
++        if (height < 120) height = 120;
++        if (height > h) height = h;
++        x = w > width ? (w - width) / 2 : 0;
++        y = h > height ? (h - height) / 2 : 0;
++    } else {
++        width = quick_secondary.tag ? quick_size_to_px(&quick_secondary, w) : w;
++        height = quick_primary.tag ? quick_size_to_px(&quick_primary, h) : 400;
++        if (width < 120) width = 120;
++        if (width > w) width = w;
++        if (height < 120) height = 120;
++        if (height > h) height = h;
++        x = w > width ? (w - width) / 2 : 0;
++        y = strcmp(quick_position, "bottom") == 0 ? (h > height ? h - height : 0) : 0;
++    }
++    *qx = x; *qy = y; *qw = width; *qh = height;
++}
++
++static void prepare_quick_pane(uint64_t w, uint64_t h) {
++    if (!quick_pane || !quick_pane->surface || w == 0 || h == 0) return;
++    if (!quick_pane->node) quick_pane->node = node_new_leaf(quick_pane);
++    Node *n = quick_pane->node;
++    if (!n) return;
++    quick_terminal_rect(w, h, &n->rx, &n->ry, &n->rw, &n->rh);
++    if (!quick_visible || n->rw == 0 || n->rh == 0) return;
++    if (quick_pane->last_w != (uint32_t)n->rw || quick_pane->last_h != (uint32_t)n->rh ||
++        quick_pane->last_w == 0 || quick_pane->last_h == 0) {
++        quick_pane->last_w = (uint32_t)n->rw;
++        quick_pane->last_h = (uint32_t)n->rh;
++        ghostty_surface_set_size(quick_pane->surface, (uint32_t)n->rw, (uint32_t)n->rh);
++        ghostty_surface_set_content_scale(quick_pane->surface, 1.0, 1.0);
++        ghostty_surface_refresh(quick_pane->surface);
++    }
++}
++
++static bool toggle_quick_terminal_state(void) {
++    if (!running || !app) return false;
++    if (quick_visible) {
++        quick_visible = false;
++        drag_split = NULL;
++        divider_hover = 0;
++        apply_focus_states();
++    } else {
++        if (!quick_pane) {
++            quick_pane = create_pane_for_surface_ex(NULL, GHOSTTY_SURFACE_CONTEXT_WINDOW, NULL);
++            if (!quick_pane) return false;
++            Node *n = node_new_leaf(quick_pane);
++            if (!n) {
++                free_pane(quick_pane);
++                quick_pane = NULL;
++                return false;
++            }
++        }
++        quick_visible = true;
++        uint64_t w = last_surface_width, h = last_surface_height;
++        uint64_t rw = 0, rh = 0;
++        if (renderer_surface_size(&rw, &rh) && rw > 0 && rh > 0) {
++            w = rw; h = rh;
++            last_surface_width = w;
++            last_surface_height = h;
++        }
++        prepare_quick_pane(w, h);
++        if (quick_pane && quick_pane->surface) ghostty_surface_refresh(quick_pane->surface);
++        apply_focus_states();
++    }
++    event_start("quick-terminal");
++    event_bool("visible", quick_visible);
++    event_end();
++    return quick_visible;
++}
++
 +static bool create_new_tab(Pane *source, const char *title) {
 +    if (tab_count >= MAX_TABS || !app) return false;
 +    Pane *pane = create_pane_for_surface(source, GHOSTTY_SURFACE_CONTEXT_TAB);
@@ -1380,6 +1542,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void close_pane(Pane *pane) {
 +    if (!pane || pane->closing) return;
++    if (pane == quick_pane) {
++        free_quick_pane();
++        apply_focus_states();
++        return;
++    }
 +    int tab_idx = find_tab_index_for_pane(pane);
 +    if (tab_idx < 0) return;
 +    Tab *tab = &tabs[tab_idx];
@@ -1582,6 +1749,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void free_surface(void) {
 +    close_all_tabs();
++    free_quick_pane();
 +    if (app) {
 +        ghostty_app_free(app);
 +        app = NULL;
@@ -1906,8 +2074,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            /* frame stored on pane */
 +        }
 +    }
++    if (quick_visible && quick_pane && quick_pane->surface && !quick_pane->closing &&
++        quick_pane->node && quick_pane->node->rw > 0 && quick_pane->node->rh > 0) {
++        ghostty_ohos_take_frame(quick_pane->surface, on_frame_pixels_for_pane, quick_pane);
++    }
 +
-+    bool single_full = (count == 1 && leaves[0] && leaves[0]->frame &&
++    bool single_full = (!quick_visible && count == 1 && leaves[0] && leaves[0]->frame &&
 +                        leaves[0]->frame_w == (uint32_t)w && leaves[0]->frame_h == (uint32_t)h &&
 +                        leaves[0]->node && leaves[0]->node->rx == 0 && leaves[0]->node->ry == 0 &&
 +                        leaves[0]->node->rw == w && leaves[0]->node->rh == h &&
@@ -1969,6 +2141,39 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        uint8_t dr = 0, dg = 0, db = 0;
 +        macos_split_divider_color(&dr, &dg, &db);
 +        draw_divider(canvas_pixels, (uint32_t)w, (uint32_t)h, tab->root, dr, dg, db);
++    }
++    if (quick_visible && quick_pane && quick_pane->frame && quick_pane->node &&
++        quick_pane->frame_w > 0 && quick_pane->frame_h > 0) {
++        Node *qn = quick_pane->node;
++        if (qn->rw > 0 && qn->rh > 0) {
++            if (qn->rw == quick_pane->frame_w && qn->rh == quick_pane->frame_h) {
++                uint64_t dst_top_row = (uint64_t)h - qn->ry - qn->rh;
++                for (uint64_t sy = 0; sy < qn->rh; sy++) {
++                    uint64_t dy = dst_top_row + sy;
++                    if (dy >= h) break;
++                    const uint8_t *src = quick_pane->frame + (size_t)sy * (size_t)qn->rw * 4u;
++                    uint8_t *dst = canvas_pixels + ((size_t)dy * (size_t)w + (size_t)qn->rx) * 4u;
++                    memcpy(dst, src, (size_t)qn->rw * 4u);
++                }
++            } else {
++                blit_scaled_frame(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                  quick_pane->frame, quick_pane->frame_w, quick_pane->frame_h,
++                                  qn->rx, qn->ry, qn->rw, qn->rh);
++            }
++            uint64_t edge = 2;
++            blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                              qn->rx, qn->ry, qn->rw, edge, 0, 0, 0, 1.0);
++            if (qn->rh > edge) {
++                blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                  qn->rx, qn->ry + qn->rh - edge, qn->rw, edge, 0, 0, 0, 1.0);
++            }
++            blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                              qn->rx, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
++            if (qn->rw > edge) {
++                blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                  qn->rx + qn->rw - edge, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
++            }
++        }
 +    }
 +    renderer_present_frame(canvas_pixels, (uint32_t)w, (uint32_t)h);
 +}
@@ -2760,9 +2965,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
-+        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
 +            event_start("toggle-visibility");
 +            event_end();
++            break;
++
++        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
++            toggle_quick_terminal_state();
 +            break;
 +
 +        case GHOSTTY_ACTION_SET_TAB_TITLE:
@@ -2833,6 +3041,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                if (current_config) ghostty_config_free(current_config);
 +                current_config = a->config_clone;
 +                a->config_clone = NULL;
++                parse_quick_config(current_config);
 +            }
 +            unfocused_split_opacity = a->unfocused_opacity > 0.0f ? (double)a->unfocused_opacity : 0.7;
 +            theme_unfocused_fill_set = a->has_unfocused_fill;
@@ -3586,6 +3795,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +    if (w == 0 || h == 0) return;
 +    prepare_visible_surfaces(w, h);
++    prepare_quick_pane(w, h);
 +}
 +
 +static napi_value frame(napi_env env, napi_callback_info info) {
@@ -4223,6 +4433,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (y_px < 0.0) y_px = 0.0;
 +    uint64_t px = (uint64_t)x_px;
 +    uint64_t py = (uint64_t)y_px;
++    if (quick_visible && quick_pane && quick_pane->surface && quick_pane->node) {
++        Node *qn = quick_pane->node;
++        divider_hover = 0;
++        if (px >= qn->rx && px < qn->rx + qn->rw && py >= qn->ry && py < qn->ry + qn->rh) {
++            ghostty_surface_mouse_pos(quick_pane->surface,
++                                      (double)(px - qn->rx), (double)(py - qn->ry), (int)mods);
++        }
++        return;
++    }
 +    if (drag_split) {
 +        double ratio;
 +        if (drag_split->horizontal) {
@@ -4265,11 +4484,38 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (y_px < 0.0) y_px = 0.0;
 +    uint64_t px = (uint64_t)x_px;
 +    uint64_t py = (uint64_t)y_px;
++    bool press = action != 0;
++    if (quick_visible && quick_pane && quick_pane->surface && quick_pane->node) {
++        Node *qn = quick_pane->node;
++        bool inside = px >= qn->rx && px < qn->rx + qn->rw &&
++                      py >= qn->ry && py < qn->ry + qn->rh;
++        if (!inside) {
++            if (button == 1 && press) toggle_quick_terminal_state();
++            return;
++        }
++        ghostty_input_mouse_state_e qstate = press ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE;
++        ghostty_input_mouse_button_e qbutton = GHOSTTY_MOUSE_LEFT;
++        if (button == 2) qbutton = GHOSTTY_MOUSE_RIGHT;
++        else if (button == 3) qbutton = GHOSTTY_MOUSE_MIDDLE;
++        else if (button == 4) qbutton = GHOSTTY_MOUSE_FOUR;
++        else if (button == 5) qbutton = GHOSTTY_MOUSE_FIVE;
++        ghostty_surface_mouse_pos(quick_pane->surface,
++                                  (double)(px - qn->rx), (double)(py - qn->ry), (int)mods);
++        bool handled = ghostty_surface_mouse_button(quick_pane->surface, qstate, qbutton, (int)mods);
++        if (button == 2 && press && !handled) {
++            double vx = display_density > 0.0f ? x_px / display_density : x_px;
++            double vy = display_density > 0.0f ? y_px / display_density : y_px;
++            event_start("context-menu");
++            event_int("x", (long long)vx);
++            event_int("y", (long long)vy);
++            event_end();
++        }
++        return;
++    }
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root) return;
 +    if (last_surface_width == 0 || last_surface_height == 0) return;
 +    layout_tab(tab, last_surface_width, last_surface_height, true);
-+    bool press = action != 0;
 +    ghostty_input_mouse_state_e state = press ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE;
 +    ghostty_input_mouse_button_e gbutton = GHOSTTY_MOUSE_LEFT;
 +    if (button == 2) gbutton = GHOSTTY_MOUSE_RIGHT;
@@ -4332,6 +4578,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            }
 +        }
 +    }
++    if (quick_pane && quick_pane->surface) {
++        ghostty_surface_binding_action(quick_pane->surface, action, strlen(action));
++    }
 +}
 +
 +void terminal_platform_pointer_pinch(double x_px, double y_px, double scale, int action) {
@@ -4359,6 +4608,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (y_px < 0.0) y_px = 0.0;
 +    uint64_t px = (uint64_t)x_px;
 +    uint64_t py = (uint64_t)y_px;
++    if (quick_visible && quick_pane && quick_pane->surface && quick_pane->node) {
++        Node *qn = quick_pane->node;
++        if (px >= qn->rx && px < qn->rx + qn->rw && py >= qn->ry && py < qn->ry + qn->rh) {
++            ghostty_surface_mouse_pos(quick_pane->surface,
++                                      (double)(px - qn->rx), (double)(py - qn->ry), (int)mods);
++            ghostty_surface_mouse_scroll(quick_pane->surface, dx, dy, 0);
++        }
++        return;
++    }
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root || last_surface_width == 0 || last_surface_height == 0) return;
 +    layout_tab(tab, last_surface_width, last_surface_height, true);
@@ -4608,6 +4866,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value toggle_quick_terminal_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    if (!running || !app) return text(env, "No active session");
++    toggle_quick_terminal_state();
++    return text(env, "");
++}
++
 +static napi_value set_font_size(napi_env env, napi_callback_info info) {
 +    napi_value arg;
 +    size_t argc = 1;
@@ -4732,6 +4997,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "pointerButton", .method = pointer_button },
 +        { .utf8name = "pointerScroll", .method = pointer_scroll },
 +        { .utf8name = "setFontSize", .method = set_font_size },
++        { .utf8name = "toggleQuickTerminal", .method = toggle_quick_terminal_napi },
 +        { .utf8name = "setTheme", .method = set_theme },
 +        { .utf8name = "setColorScheme", .method = set_color_scheme },
 +        { .utf8name = "config", .method = rect_info },

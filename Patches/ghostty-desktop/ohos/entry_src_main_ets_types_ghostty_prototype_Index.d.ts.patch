@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,56 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const saveSession: () => string;
@@ -42,6 +42,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const pointerButton: (x: number, y: number, button: number, action: number, mods: number) => string;
 +export const pointerScroll: (x: number, y: number, dx: number, dy: number, mods: number) => string;
 +export const setFontSize: (size: number) => string;
++export const toggleQuickTerminal: () => string;
 +export const setTheme: (light: boolean) => string;
 +export const setColorScheme: (light: boolean) => string;
 +export const config: () => string;
