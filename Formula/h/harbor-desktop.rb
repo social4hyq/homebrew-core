@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 16
+  revision 17
 
   livecheck do
     skip "Source lives in this tap"
@@ -294,6 +294,8 @@ class HarborDesktop < Formula
     assert_match "uptimeText", index_source
     assert_match "memoryText", index_source
     assert_match "dependencyText", index_source
+    assert_match "logLevelFilter", index_source
+    assert_match "logLevelChip", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source

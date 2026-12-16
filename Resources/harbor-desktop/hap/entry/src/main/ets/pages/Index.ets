@@ -40,6 +40,7 @@ struct Index {
   @State query: string = '';
   @State logText: string = '';
   @State logQuery: string = '';
+  @State logLevelFilter: string = 'all';
   @State logLineLimit: number = 80;
   @State logPaused: boolean = false;
   @State logFollow: boolean = true;
@@ -243,20 +244,42 @@ struct Index {
     }
   }
 
+  private logLineLevelMatches(line: string): boolean {
+    if (this.logLevelFilter === 'all') {
+      return true;
+    }
+    const lower = line.toLowerCase();
+    const isError = lower.includes('error') || lower.includes('fail') ||
+      lower.includes('exception') || lower.includes('fatal') ||
+      lower.includes('panic') || lower.includes('traceback') ||
+      line.includes('失败') || line.includes('错误');
+    if (this.logLevelFilter === 'error') {
+      return isError;
+    }
+    if (this.logLevelFilter === 'warn') {
+      return isError || lower.includes('warn') || line.includes('警告');
+    }
+    return true;
+  }
+
   private logDisplayText(): string {
     if (this.logText.length === 0) {
       return '暂无日志输出';
     }
     const keyword = this.logQuery.trim().toLowerCase();
-    if (keyword.length === 0) {
+    if (keyword.length === 0 && this.logLevelFilter === 'all') {
       return this.logText;
     }
     const lines = this.logText.split('\n');
     const matched: string[] = [];
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].toLowerCase().includes(keyword)) {
-        matched.push(lines[i]);
+      if (!this.logLineLevelMatches(lines[i])) {
+        continue;
       }
+      if (keyword.length > 0 && !lines[i].toLowerCase().includes(keyword)) {
+        continue;
+      }
+      matched.push(lines[i]);
     }
     if (matched.length === 0) {
       return '没有匹配的日志行';
@@ -266,22 +289,29 @@ struct Index {
 
   private logMatchCount(): number {
     const keyword = this.logQuery.trim().toLowerCase();
-    if (keyword.length === 0 || this.logText.length === 0) {
+    if (this.logText.length === 0) {
+      return 0;
+    }
+    if (keyword.length === 0 && this.logLevelFilter === 'all') {
       return 0;
     }
     const lines = this.logText.split('\n');
     let count = 0;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].toLowerCase().includes(keyword)) {
-        count++;
+      if (!this.logLineLevelMatches(lines[i])) {
+        continue;
       }
+      if (keyword.length > 0 && !lines[i].toLowerCase().includes(keyword)) {
+        continue;
+      }
+      count++;
     }
     return count;
   }
 
   private logMetaText(): string {
     const total = this.logText.length === 0 ? 0 : this.logText.split('\n').length;
-    if (this.logQuery.trim().length > 0) {
+    if (this.logQuery.trim().length > 0 || this.logLevelFilter !== 'all') {
       return '匹配 ' + this.logMatchCount() + ' / ' + total + ' 行';
     }
     return '最后 ' + this.logLineLimit + ' 行';
@@ -1139,6 +1169,29 @@ struct Index {
   }
 
   @Builder
+  logLevelChip(level: string, label: string, activeColor: string) {
+    Button(label)
+      .fontSize(11)
+      .height(28)
+      .fontColor(this.logLevelFilter === level ? '#FFFFFF' : COLOR_INK)
+      .backgroundColor(this.logLevelFilter === level ? activeColor : '#E7F0EF')
+      .borderRadius(8)
+      .margin({ right: 6, bottom: 4 })
+      .onClick(() => {
+        this.logLevelFilter = level;
+        if (this.logFollow) {
+          setTimeout(() => {
+            if (this.logExpanded) {
+              this.expandedLogScroller.scrollEdge(Edge.Bottom);
+            } else {
+              this.logScroller.scrollEdge(Edge.Bottom);
+            }
+          }, 60);
+        }
+      })
+  }
+
+  @Builder
   logToolbar(expanded: boolean) {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
@@ -1167,6 +1220,9 @@ struct Index {
         this.lineLimitChip(80)
         this.lineLimitChip(200)
         this.lineLimitChip(500)
+        this.logLevelChip('all', '全部', COLOR_ACCENT)
+        this.logLevelChip('error', '错误', COLOR_DANGER)
+        this.logLevelChip('warn', '警告', COLOR_WARNING)
         Button(this.logPaused ? '继续' : '暂停')
           .fontSize(11)
           .height(28)
