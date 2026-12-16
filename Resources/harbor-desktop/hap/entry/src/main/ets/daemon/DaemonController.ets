@@ -80,6 +80,7 @@ export class DaemonController {
   private readonly systemctlPath: string;
   private stopping: boolean = false;
   private busy: boolean = false;
+  private lastError: string = '';
 
   constructor() {
     this.prefix = resolveHarmonybrewPrefix();
@@ -91,6 +92,10 @@ export class DaemonController {
   pid(): number {
     const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
     return pid;
+  }
+
+  errorText(): string {
+    return this.lastError;
   }
 
   private ownerForPid(pid: number): string {
@@ -127,10 +132,12 @@ export class DaemonController {
 
   private spawnDaemon(): number {
     if (!pathExists(this.pythonPath)) {
+      this.lastError = '找不到 Python：' + this.pythonPath;
       hilog.error(DOMAIN, TAG, 'python not found: %{public}s', this.pythonPath);
       return -1;
     }
     if (!pathExists(this.scriptPath)) {
+      this.lastError = '找不到 systemd-userd.py：' + this.scriptPath;
       hilog.error(DOMAIN, TAG, 'systemd-userd.py not found: %{public}s', this.scriptPath);
       return -1;
     }
@@ -147,10 +154,17 @@ export class DaemonController {
         '',
         this.buildEnvJson()
       );
+      this.lastError = '';
       hilog.info(DOMAIN, TAG, 'spawn systemd-userd -> %{public}d', result);
       return result;
     } catch (error) {
-      hilog.error(DOMAIN, TAG, 'spawn systemd-userd failed: %{public}s', JSON.stringify(error));
+      const raw = JSON.stringify(error);
+      if (raw.indexOf('not executable') >= 0) {
+        this.lastError = '没有执行权限，请用 ohos-app install harbor-desktop --ensure-acl 重新安装';
+      } else {
+        this.lastError = '无法启动 systemd-userd：' + raw;
+      }
+      hilog.error(DOMAIN, TAG, 'spawn systemd-userd failed: %{public}s', raw);
       return -1;
     }
   }
@@ -208,6 +222,7 @@ export class DaemonController {
       if (pid > 0) {
         const owner = this.ownerForPid(pid);
         if (owner === 'hap') {
+          this.lastError = '';
           hilog.info(DOMAIN, TAG, 'daemon already hosted by HAP (pid %{public}d)', pid);
           return;
         }
@@ -217,12 +232,16 @@ export class DaemonController {
           return;
         }
         if (!stopped) {
+          this.lastError = '外部守护进程占用（PID ' + pid + '），请执行 systemctl --user migrate-hap';
           hilog.error(DOMAIN, TAG,
             'foreign daemon pid %{public}d still owns the socket; run systemctl --user migrate-hap from a shell', pid);
           return;
         }
       }
-      this.spawnDaemon();
+      const spawned: number = this.spawnDaemon();
+      if (spawned < 0) {
+        return;
+      }
       let started: number = 0;
       for (let attempt = 0; attempt < 20; attempt++) {
         await delay(100);
@@ -232,8 +251,10 @@ export class DaemonController {
         }
       }
       if (started > 0) {
+        this.lastError = '';
         hilog.info(DOMAIN, TAG, 'daemon ready (pid %{public}d)', started);
       } else {
+        this.lastError = 'systemd-userd 启动失败，请查看 ' + LOG_FILE;
         hilog.error(DOMAIN, TAG, 'daemon did not stay alive; see %{public}s', LOG_FILE);
       }
     } finally {

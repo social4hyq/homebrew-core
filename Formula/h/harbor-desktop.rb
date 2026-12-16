@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 5
+  revision 6
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cfd3dce1f6b5ef95aa727272d6ae725c600a5a5d1de979f51dbbb64e566c7e18"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "442fe65623de0666411c0ebf0a4b34fb7c96d9623cb364e23d70b6db989acf92"
   end
 
   depends_on "node" => :build
@@ -229,7 +229,10 @@ class HarborDesktop < Formula
     assert_match "scheduleTrayMenuRefresh", ability_source
     assert_match "harborAutoStartupState", ability_source
     assert_match "menuCode: code", ability_source
+    assert_match "harborDaemonError", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
+    assert_match "errorText", daemon_source
+    assert_match "lastError", daemon_source
     assert_match "OHOS_SYSTEMD_OWNER", daemon_source
     assert_match "--autostart", daemon_source
     assert_match "listUnits", daemon_source
@@ -245,6 +248,8 @@ class HarborDesktop < Formula
     assert_match "application_settings", index_source
     assert_match "pollDaemonStartup", index_source
     assert_match "正在启动守护进程", index_source
+    assert_match "harborDaemonError", index_source
+    assert_match "守护进程启动失败", index_source
     assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"
   end
 end
