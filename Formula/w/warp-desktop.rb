@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 14
+  revision 15
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r15"
@@ -239,10 +239,12 @@ class WarpDesktop < Formula
       (warposs:// browser redirect and OHOS Asset Store credential storage), cloud
       preference/Warp Drive sync, system tray with close-to-tray background residency,
       auto-startup status/settings entry, system-wide global hotkeys (activation hotkey /
-      quake mode via OHOS InputKit), basic screen-reader announcements via AccessibilityKit
-      (full virtual control-tree navigation is not supported), microphone permission and
-      local OHAudio voice capture are enabled; cloud voice transcription still requires
-      Warp's online voice service; paid cloud/AI features are not verified yet.
+      quake mode via OHOS InputKit), screen-reader announcements via AccessibilityKit and a
+      virtual XComponent accessibility tree exposing the current/recent Warp announcements
+      plus New window/New tab/Open settings/Quit actions (full per-control canvas navigation
+      and editing is not supported), microphone permission and local OHAudio voice capture
+      are enabled; cloud voice transcription still requires Warp's online voice service;
+      paid cloud/AI features are not verified yet.
     EOS
   end
 
@@ -334,6 +336,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system.AnnounceRequest"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     system "unzip", "-tq", hap
   end
