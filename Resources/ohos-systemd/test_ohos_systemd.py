@@ -52,10 +52,10 @@ class OhosSystemdTest(unittest.TestCase):
             time.sleep(0.2)
         self.tmp.cleanup()
 
-    def run_ctl(self, *args):
+    def run_ctl(self, *args, env=None):
         return subprocess.run(
             [sys.executable, SYSTEMCTL, "--user", *args],
-            env=self.env,
+            env=env or self.env,
             capture_output=True,
             text=True,
             timeout=15,
@@ -123,6 +123,97 @@ class OhosSystemdTest(unittest.TestCase):
         # Disable & verify disabled (exit 1)
         self.assertEqual(self.run_ctl("disable", "demo").returncode, 0)
         self.assertEqual(self.run_ctl("is-enabled", "demo").returncode, 1)
+
+    def test_environment_d_precedence_and_unit_override(self):
+        env_dir = self.home / ".config" / "environment.d"
+        env_dir.mkdir(parents=True, exist_ok=True)
+        (env_dir / "10-base.conf").write_text(
+            "# base environment\n"
+            "CORP_CERT=/certs/a.pem\n"
+            'QUOTED_CERT="/certs/with space.pem"\n'
+            "OVERRIDE_ME=global\n",
+            encoding="utf-8",
+        )
+        (env_dir / "50-enterprise.conf").write_text(
+            "export CORP_CERT=/certs/b.pem\n"
+            "EXPORT_VALUE=from-export\n",
+            encoding="utf-8",
+        )
+        out = self.home / "env-out.json"
+        script = (
+            "import json, os; "
+            f"open({str(out)!r}, 'w').write("
+            "json.dumps({k: os.environ.get(k) for k in "
+            "['CORP_CERT', 'QUOTED_CERT', 'EXPORT_VALUE', 'OVERRIDE_ME']}))"
+        )
+        unit = self.home / ".config" / "systemd" / "user" / "env-demo.service"
+        unit.write_text(
+            "[Service]\n"
+            "Environment=OVERRIDE_ME=unit\n"
+            f'ExecStart={sys.executable} -c "{script}"\n',
+            encoding="utf-8",
+        )
+        # Ensure the daemon is running first, then reload environment.d.
+        self.assertEqual(self.run_ctl("list-unit-files").returncode, 0)
+        res = self.run_ctl("daemon-reload")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        res = self.run_ctl("start", "env-demo")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and not out.exists():
+            time.sleep(0.05)
+        self.assertTrue(out.exists(), "unit did not write env output")
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["CORP_CERT"], "/certs/b.pem")
+        self.assertEqual(data["QUOTED_CERT"], "/certs/with space.pem")
+        self.assertEqual(data["EXPORT_VALUE"], "from-export")
+        self.assertEqual(data["OVERRIDE_ME"], "unit")
+
+    def test_import_environment_persists_and_reloads(self):
+        out = self.home / "import-out.json"
+        script = (
+            "import json, os; "
+            f"open({str(out)!r}, 'w').write("
+            "json.dumps({k: os.environ.get(k) for k in "
+            "['HARBOR_IMPORT_CERT', 'HARBOR_IMPORT_PROXY']}))"
+        )
+        unit = self.home / ".config" / "systemd" / "user" / "import-demo.service"
+        unit.write_text(
+            "[Service]\n"
+            f'ExecStart={sys.executable} -c "{script}"\n',
+            encoding="utf-8",
+        )
+        # Start the daemon with the clean base environment first so the
+        # imported values only come from environment.d.
+        self.assertEqual(self.run_ctl("show-environment").returncode, 0)
+        import_env = dict(self.env)
+        import_env["HARBOR_IMPORT_CERT"] = "/tmp/certs/corp ca.pem"
+        import_env["HARBOR_IMPORT_PROXY"] = "http://proxy.corp.example:8080"
+        res = self.run_ctl("import-environment", "HARBOR_IMPORT_CERT", "HARBOR_IMPORT_PROXY", env=import_env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        imported = self.home / ".config" / "environment.d" / "10-harbor-imported.conf"
+        self.assertTrue(imported.is_file())
+        self.assertEqual(imported.stat().st_mode & 0o777, 0o640)
+        show = self.run_ctl("show-environment")
+        self.assertEqual(show.returncode, 0, show.stderr)
+        self.assertIn("HARBOR_IMPORT_CERT=/tmp/certs/corp ca.pem", show.stdout)
+        self.assertIn("HARBOR_IMPORT_PROXY=http://proxy.corp.example:8080", show.stdout)
+        res = self.run_ctl("start", "import-demo")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and not out.exists():
+            time.sleep(0.05)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["HARBOR_IMPORT_CERT"], "/tmp/certs/corp ca.pem")
+        self.assertEqual(data["HARBOR_IMPORT_PROXY"], "http://proxy.corp.example:8080")
+
+        # Explicitly named variables missing from the calling shell are removed.
+        import_env.pop("HARBOR_IMPORT_PROXY")
+        res = self.run_ctl("import-environment", "HARBOR_IMPORT_PROXY", env=import_env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        show = self.run_ctl("show-environment")
+        self.assertNotIn("HARBOR_IMPORT_PROXY=", show.stdout)
+        self.assertIn("HARBOR_IMPORT_CERT=/tmp/certs/corp ca.pem", show.stdout)
 
     def test_auto_restart_on_crash(self):
         unit = self.home / ".config" / "systemd" / "user" / "crashy.service"

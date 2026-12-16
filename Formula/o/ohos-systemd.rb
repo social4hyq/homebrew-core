@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d4198e5b44299b92ec183b0eeda9cdc1e6190bc213c5e022f66bd3fe00a1c9d1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "14a33d863c911fe7b794f076008534e16affc80b14bd428d93e68ab777b00623"
   end
 
   depends_on "python@3.15"
@@ -62,6 +62,13 @@ class OhosSystemd < Formula
         systemctl --user enable --now <service>
         journalctl --user -u <service> -f
 
+      Service environment variables (proxy/CA certificates, etc.) can be
+      declared in ~/.config/environment.d/*.conf (KEY=VALUE, sorted by name)
+      or imported once from the current shell:
+        systemctl --user import-environment SSL_CERT_FILE HTTPS_PROXY
+      Inspect the manager environment with:
+        systemctl --user show-environment
+
       For the resident background/tray HAP that keeps systemd-userd alive
       outside HiShell and starts enabled units on boot, also install:
         brew install harbor-desktop
@@ -73,7 +80,13 @@ class OhosSystemd < Formula
     assert_match "ohos-systemd", shell_output("#{bin}/systemctl --help")
     assert_match "journalctl", shell_output("#{bin}/journalctl --help")
     assert_match "migrate-hap", shell_output("#{bin}/systemctl --help")
+    assert_match "import-environment", shell_output("#{bin}/systemctl --help")
+    assert_match "show-environment", shell_output("#{bin}/systemctl --help")
 
+    (testpath/".config/environment.d").mkpath
+    (testpath/".config/environment.d/50-test.conf").write <<~CONF
+      OHOS_SYSTEMD_TEST_CERT=/tmp/test-ca.pem
+    CONF
     (testpath/".config/systemd/user").mkpath
     (testpath/".config/systemd/user/hello.service").write <<~INI
       [Unit]
@@ -97,6 +110,13 @@ class OhosSystemd < Formula
     }
     with_env(env) do
       system bin/"systemctl", "--user", "enable", "hello"
+      assert_match "OHOS_SYSTEMD_TEST_CERT=/tmp/test-ca.pem",
+                   shell_output("#{bin}/systemctl --user show-environment")
+      with_env(env.merge("OHOS_IMPORT_TEST" => "imported-cert")) do
+        system bin/"systemctl", "--user", "import-environment", "OHOS_IMPORT_TEST"
+      end
+      assert_match "OHOS_IMPORT_TEST=imported-cert",
+                   shell_output("#{bin}/systemctl --user show-environment")
       assert_equal "enabled", shell_output("#{bin}/systemctl --user is-enabled hello").strip
       system bin/"systemctl", "--user", "start", "hello"
       assert_equal "active", shell_output("#{bin}/systemctl --user is-active hello").strip
