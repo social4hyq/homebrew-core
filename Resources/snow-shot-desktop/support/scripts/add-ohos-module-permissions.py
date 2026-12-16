@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Declare the screen-capture, microphone, camera and network permissions in module.json.
+"""Declare the screen-capture, clipboard, microphone, camera and network permissions in module.json.
 
-QAbility requests ohos.permission.CUSTOM_SCREEN_CAPTURE, MICROPHONE and CAMERA at
+QAbility requests ohos.permission.CUSTOM_SCREEN_CAPTURE, READ_PASTEBOARD, MICROPHONE and CAMERA at
 runtime, and the native audio recorder requests ohos.permission.MICROPHONE when
 recording a microphone track. Camera Kit needs CAMERA for webcam overlays.
 QtNetwork needs INTERNET for translation requests. The Qt template leaves
@@ -24,6 +24,8 @@ PERMISSIONS = (
      'Make the host window transparent while capturing the screen'),
     ('ohos.permission.MICROPHONE', 'Record microphone audio in screen recordings'),
     ('ohos.permission.CAMERA', 'Record webcam video overlays in screen recordings'),
+    ('ohos.permission.READ_PASTEBOARD',
+     'Read selected text from the clipboard for translation'),
     ('ohos.permission.INTERNET', 'Send text translation requests'),
     ('ohos.permission.GET_NETWORK_INFO', 'Check network availability for translation'),
     ('ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY',

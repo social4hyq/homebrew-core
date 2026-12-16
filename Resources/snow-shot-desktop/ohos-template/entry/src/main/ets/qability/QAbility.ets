@@ -974,7 +974,8 @@ export default class QAbility extends UIAbility {
     const permissions: Array<Permissions> = [
       'ohos.permission.CUSTOM_SCREEN_CAPTURE',
       'ohos.permission.MICROPHONE',
-      'ohos.permission.CAMERA'
+      'ohos.permission.CAMERA',
+      'ohos.permission.READ_PASTEBOARD'
     ];
     let imageDirectory = '';
     let videoDirectory = '';
