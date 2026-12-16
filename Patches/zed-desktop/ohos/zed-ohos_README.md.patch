@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..8a98e27
+index 0000000..40de972
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,372 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -58,8 +58,10 @@ index 0000000..8a98e27
 +```
 +
 +`ohpm install --all` installs the published `@ohos-rs/ability*` `1.0.0-beta.5` HAR packages. Use DevEco's
-+`hvigorw` and Java runtime when those commands are not on PATH. The scripts in
-+`script/` build and package the existing Node, Git, SSH and Rust tools.
++`hvigorw` and Java runtime when those commands are not on PATH. Only Node and
++mksh are bundled in the HAP. Host-installed tools are used through the weak
++sandbox (see below); the scripts in `script/` remain available for optional
++packaging.
 +
 +Node packaging pins the locally rebuilt v24.22.1 ARM64 archive containing the
 +libuv OHOS sandbox fix. In `deps/uv/src/unix/linux.c`, `uv__use_io_uring` includes
@@ -117,6 +119,20 @@ index 0000000..8a98e27
 +plain Node 24.22.1 REPL, WebAssembly and `fetch` in the main process, child process
 +and Worker, asynchronous file I/O, npm 11.19.1 and offline npx all pass without
 +the `--jitless` fallback.
++
++### Host toolchains
++
++The HAP requests `ohos.permission.CUSTOM_SANDBOX` and
++`ohos.permission.READ_WRITE_USER_FILE`, selecting the weak sandbox where the
++host user home `/storage/Users/currentUser` and its executables are available.
++On startup Zed adds the host tool directories (`~/.harmonybrew/bin`,
++`~/.harmonybrew/sbin`, `~/.cargo/bin`, `~/.local/bin`, `~/usr/local/bin`) to
++`PATH` and gives terminals, tasks, language servers and debug adapters the host
++`HOME` while keeping Zed's own configuration and data inside the application
++data directory. Git, Rust, Go, Clang, Python and other runtimes installed with
++`brew` are therefore used directly instead of being bundled into the HAP.
++Missing runtimes can be installed with `brew`, or ported separately in
++Harmonybrew; Zed picks them up without repackaging.
 +
 +## Windows, menus and lifecycle
 +

@@ -1,8 +1,7 @@
 diff --git a/crates/util/src/util.rs b/crates/util/src/util.rs
-index a06f850..8f0981f 100644
 --- a/crates/util/src/util.rs
 +++ b/crates/util/src/util.rs
-@@ -271,7 +271,7 @@ pub fn increase_open_file_limit() -> Result<()> {
+@@ -271,7 +271,7 @@
      Ok(())
  }
  
@@ -11,7 +10,7 @@ index a06f850..8f0981f 100644
  fn load_shell_from_passwd() -> Result<()> {
      let buflen = match unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) } {
          n if n < 0 => 1024,
-@@ -395,6 +395,7 @@ pub fn get_zed_cli_path() -> Result<PathBuf> {
+@@ -395,6 +395,7 @@
  pub async fn load_login_shell_environment() -> Result<()> {
      use anyhow::Context as _;
  
@@ -19,3 +18,16 @@ index a06f850..8f0981f 100644
      load_shell_from_passwd().log_err();
  
      // If possible, we want to `cd` in the user's `$HOME` to trigger programs
+@@ -402,7 +403,11 @@
+     // into shell's `cd` command (and hooks) to manipulate env.
+     // We do this so that we get the env a user would have when spawning a shell
+     // in home directory.
+-    for (name, value) in shell_env::capture(get_system_shell(), &[], paths::home_dir())
++    #[cfg(target_env = "ohos")]
++    let shell_home = crate::shell::ohos_command_home();
++    #[cfg(not(target_env = "ohos"))]
++    let shell_home = paths::home_dir().clone();
++    for (name, value) in shell_env::capture(get_system_shell(), &[], &shell_home)
+         .await
+         .with_context(|| format!("capturing environment with {:?}", get_system_shell()))?
+     {
