@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..62fb652
+index 0000000..fecb258
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,384 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -331,6 +331,8 @@ index 0000000..62fb652
 +This is distinct from silently saving and terminating the process. No synthetic
 +system input or duplicate Ability launch is used to dismiss the task center.
 +
++Go debugging on OHOS uses the host-installed `dlv` directly (`dlv dap --listen`)
++instead of the Linux-only `delve-shim-dap` download, and connects over TCP.
 +HTML extension installation and execution, HTML and Tailwind language-server
 +startup, packaged Clangd startup and Prettier installation completed. The first
 +HAP reused an older npm script launcher and failed with `EACCES`. Repackaging

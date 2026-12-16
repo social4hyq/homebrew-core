@@ -1,0 +1,83 @@
+diff --git a/crates/dap_adapters/src/go.rs b/crates/dap_adapters/src/go.rs
+--- a/crates/dap_adapters/src/go.rs
++++ b/crates/dap_adapters/src/go.rs
+@@ -531,30 +531,55 @@
+                 stdio_proxy: None,
+             });
+         } else {
+-            let minidelve_path = self.install_shim(delegate).await?;
+-            let (host, port, _) =
+-                crate::configure_tcp_connection(TcpArgumentsTemplate::default()).await?;
+-            command = Some(minidelve_path.to_string_lossy().into_owned());
+-            connection = None;
+-            arguments = if let Some(mut args) = user_args {
+-                args.insert(0, delve_path);
+-                args
+-            } else if cfg!(windows) {
+-                vec![
+-                    delve_path,
+-                    "dap".into(),
+-                    "--listen".into(),
+-                    format!("{}:{}", host, port),
+-                    "--headless".into(),
+-                ]
+-            } else {
+-                vec![
+-                    delve_path,
+-                    "dap".into(),
+-                    "--listen".into(),
+-                    format!("{}:{}", host, port),
+-                ]
+-            };
++            #[cfg(target_env = "ohos")]
++            {
++                // The upstream delve-shim-dap download is a Linux ELF that cannot
++                // run on OHOS. Run the host-installed Delve DAP server directly;
++                // DapTransport retries the TCP connection until it is listening.
++                let (host, port, timeout) =
++                    crate::configure_tcp_connection(TcpArgumentsTemplate::default()).await?;
++                command = Some(delve_path);
++                arguments = user_args.unwrap_or_else(|| {
++                    vec![
++                        "dap".into(),
++                        "--listen".into(),
++                        format!("{}:{}", host, port),
++                    ]
++                });
++                connection = Some(TcpArguments {
++                    host,
++                    port,
++                    timeout,
++                    stdio_proxy: None,
++                });
++            }
++            #[cfg(not(target_env = "ohos"))]
++            {
++                let minidelve_path = self.install_shim(delegate).await?;
++                let (host, port, _) =
++                    crate::configure_tcp_connection(TcpArgumentsTemplate::default()).await?;
++                command = Some(minidelve_path.to_string_lossy().into_owned());
++                connection = None;
++                arguments = if let Some(mut args) = user_args {
++                    args.insert(0, delve_path);
++                    args
++                } else if cfg!(windows) {
++                    vec![
++                        delve_path,
++                        "dap".into(),
++                        "--listen".into(),
++                        format!("{}:{}", host, port),
++                        "--headless".into(),
++                    ]
++                } else {
++                    vec![
++                        delve_path,
++                        "dap".into(),
++                        "--listen".into(),
++                        format!("{}:{}", host, port),
++                    ]
++                };
++            }
+         }
+         Ok(DebugAdapterBinary {
+             command,
