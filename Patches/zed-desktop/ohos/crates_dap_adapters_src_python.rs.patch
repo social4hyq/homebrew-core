@@ -1,0 +1,40 @@
+diff --git a/crates/dap_adapters/src/python.rs b/crates/dap_adapters/src/python.rs
+--- a/crates/dap_adapters/src/python.rs
++++ b/crates/dap_adapters/src/python.rs
+@@ -97,6 +97,27 @@
+ 
+ impl PythonDebugAdapter {
+     const ADAPTER_NAME: &'static str = "Debugpy";
++
++    #[cfg(target_env = "ohos")]
++    fn ohos_host_debugpy_adapter() -> Option<PathBuf> {
++        let home = std::env::var_os("HOME").map(PathBuf::from)?;
++        for root in [
++            home.join(".local/share/zed/debugpy-venv/lib"),
++            home.join(".local/lib"),
++            home.join(".harmonybrew/lib"),
++        ] {
++            let Ok(entries) = std::fs::read_dir(&root) else {
++                continue;
++            };
++            for entry in entries.flatten() {
++                let candidate = entry.path().join("site-packages/debugpy/adapter");
++                if candidate.is_dir() {
++                    return Some(candidate);
++                }
++            }
++        }
++        None
++    }
+     const DEBUG_ADAPTER_NAME: DebugAdapterName =
+         DebugAdapterName(SharedString::new_static(Self::ADAPTER_NAME));
+ 
+@@ -887,6 +908,8 @@
+         user_env: Option<HashMap<String, String>>,
+         cx: &mut AsyncApp,
+     ) -> Result<DebugAdapterBinary> {
++        #[cfg(target_env = "ohos")]
++        let user_installed_path = user_installed_path.or_else(Self::ohos_host_debugpy_adapter);
+         if let Some(local_path) = &user_installed_path {
+             log::debug!(
+                 "Using user-installed debugpy adapter from: {}",
