@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 56
+  revision 57
 
   livecheck do
     url :stable
@@ -575,6 +575,11 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "launchWindowAbility"
     assert_includes bytecode, "nextWindowAbility"
     assert_includes bytecode, "moveActiveTabToNewWindow"
+    assert_includes bytecode, "tabBarMode"
+    assert_includes bytecode, "tabBarVisible"
+    assert_includes bytecode, "windowTheme"
+    assert_includes bytecode, "titlebarBackground"
+    assert_includes bytecode, "windowShowTabBar"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -671,6 +676,12 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "Cannot move the only tab to a new window"
     assert_includes native_library, "quick-terminal-animation-duration"
     assert_includes native_library, "quickTerminalAnimationDuration"
+    assert_includes native_library, "window-theme"
+    assert_includes native_library, "window-titlebar-background"
+    assert_includes native_library, "window-titlebar-foreground"
+    assert_includes native_library, "window-show-tab-bar"
+    assert_includes native_library, "windowTheme"
+    assert_includes native_library, "windowShowTabBar"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
