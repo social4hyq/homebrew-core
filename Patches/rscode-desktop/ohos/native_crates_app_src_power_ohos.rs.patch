@@ -1,0 +1,22 @@
+diff --git a/native/crates/app/src/power/ohos.rs b/native/crates/app/src/power/ohos.rs
+new file mode 100644
+index 0000000..2461326
+--- /dev/null
++++ b/native/crates/app/src/power/ohos.rs
+@@ -0,0 +1,16 @@
++//! Minimal OpenHarmony power service: no D-Bus; report the neutral answers.
++
++use futures::channel::mpsc::UnboundedSender;
++
++use super::PowerEvent;
++
++pub(super) type Assertion = ();
++pub(super) fn create_assertion(_blocker_type: &str) -> Option<Assertion> { Some(()) }
++pub(super) fn release_assertion(_assertion: Assertion) {}
++pub(super) fn screen_locked() -> bool { false }
++pub fn system_idle_time() -> u64 { 0 }
++pub fn thermal_state() -> &'static str { "unknown" }
++pub fn on_battery_power() -> bool { false }
++pub fn animations_disabled() -> bool { false }
++pub fn watch(_events: UnboundedSender<PowerEvent>) {}
++pub fn watch_accessibility_display(_changed: UnboundedSender<()>) {}

@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "app_name", "value": "RSCode" },
+    { "name": "clipboard_permission_reason", "value": "Paste text and files into the editor" },
+    { "name": "reason_writable_code", "value": "Run WebAssembly grammars and the extension host" }
+  ]
+}

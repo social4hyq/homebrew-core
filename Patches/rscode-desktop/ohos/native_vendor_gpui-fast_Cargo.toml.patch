@@ -1,0 +1,13 @@
+diff --git a/native/vendor/gpui-fast/Cargo.toml b/native/vendor/gpui-fast/Cargo.toml
+index 1e9ee18..16a5e6d 100644
+--- a/native/vendor/gpui-fast/Cargo.toml
++++ b/native/vendor/gpui-fast/Cargo.toml
+@@ -56,7 +56,7 @@ zlog = { git = "https://github.com/longbridge/gpui-fast", rev = "c606fa619ddeed9
+ ztracing = { git = "https://github.com/longbridge/gpui-fast", rev = "c606fa619ddeed9fb6b2635a9a3ecba31b70f99e" }
+ ztracing_macro = { git = "https://github.com/longbridge/gpui-fast", rev = "c606fa619ddeed9fb6b2635a9a3ecba31b70f99e" }
+ 
+-accesskit = { version = "0.25.2", features = ["enumn"] }
++accesskit = { version = "0.24.1", features = ["enumn"] }
+ accesskit_macos = "0.27.3"
+ accesskit_unix = "0.24"
+ accesskit_windows = "0.35"

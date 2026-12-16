@@ -1,0 +1,23 @@
+diff --git a/native/crates/app/src/keyboard_layout.rs b/native/crates/app/src/keyboard_layout.rs
+index 1c98d68..d5894f8 100644
+--- a/native/crates/app/src/keyboard_layout.rs
++++ b/native/crates/app/src/keyboard_layout.rs
+@@ -4,12 +4,16 @@
+ 
+ use serde_json::{Value, json};
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos;
+ #[cfg(target_os = "macos")]
+ mod macos;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::{current_key_event, current_layout_info, current_raw_mapping, xkb_key_code};
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub use ohos::{current_key_event, current_layout_info, current_raw_mapping, xkb_key_code};
+ #[cfg(target_os = "macos")]
+ pub use macos::{current_key_event, current_layout_info, current_raw_mapping};
+ #[cfg(target_os = "windows")]

@@ -1,0 +1,65 @@
+--- a/src/ohos/window.rs
++++ b/src/ohos/window.rs
+@@ -697,7 +697,7 @@
+             .borrow()
+             .as_ref()
+             .is_some_and(|app| app.is_text_input_ready_for(window_id));
+-        let bounds = params.bounds;
++        let bounds = params.window_bounds.get_bounds();
+         let frames = WindowFrames::new(
+             window_id,
+             app.clone(),
+@@ -1167,6 +1167,7 @@
+                 position,
+                 predicted_position: None,
+                 force: force.is_finite().then(|| force.clamp(0.0, 1.0)),
++                timestamp: None,
+             },
+             now,
+             |input| {
+@@ -4160,10 +4161,6 @@
+         self.with_window(|window| window.request_decorations(decorations))
+     }
+ 
+-    fn show_app_menu(&self, position: Point<Pixels>, menu_name: Option<&str>) -> bool {
+-        self.with_window(|window| window.show_app_menu(position, menu_name))
+-    }
+-
+     fn show_window_menu(&self, position: Point<Pixels>) {
+         self.with_window(|window| window.show_window_menu(position))
+     }
+@@ -4888,34 +4885,6 @@
+             .detach();
+     }
+ 
+-    fn show_app_menu(&self, position: Point<Pixels>, menu_name: Option<&str>) -> bool {
+-        if !self.native_menus {
+-            return false;
+-        }
+-        let Some(app) = self.app.borrow().clone() else {
+-            return false;
+-        };
+-        let request = MenuPopupMenubarRequest {
+-            window_id: if self.window_id == 0 {
+-                "main".into()
+-            } else {
+-                self.window_id.to_string()
+-            },
+-            menu_name: menu_name.map(str::to_owned),
+-            x: f32::from(position.x) as f64,
+-            y: f32::from(position.y) as f64,
+-            restore_focus_id: self.native_menu_focus_id(),
+-        };
+-        self.foreground_executor
+-            .spawn(async move {
+-                let result = async { MenuClient::new(&app)?.popup_menubar(request).await }.await;
+-                if let Err(error) = result {
+-                    warn!("Failed to open OHOS application menu: {error}");
+-                }
+-            })
+-            .detach();
+-        true
+-    }
+ 
+     fn show_window_menu(&self, position: Point<Pixels>) {
+         if !self.window_controls().window_menu {

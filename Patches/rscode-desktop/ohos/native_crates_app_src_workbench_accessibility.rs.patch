@@ -1,0 +1,33 @@
+diff --git a/native/crates/app/src/workbench/accessibility.rs b/native/crates/app/src/workbench/accessibility.rs
+index 9db3f3d..c9ef112 100644
+--- a/native/crates/app/src/workbench/accessibility.rs
++++ b/native/crates/app/src/workbench/accessibility.rs
+@@ -572,7 +572,10 @@ pub(crate) fn screen_reader_running() -> bool {
+ 
+ /// Chromium on Linux: AT-SPI's `org.a11y.Status` `ScreenReaderEnabled`, which Orca sets while it runs. Kept up to date
+ /// by `watch_assistive_apps`.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub(crate) fn screen_reader_running() -> bool { false }
++
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) fn screen_reader_running() -> bool {
+     SCREEN_READER_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+ }
+@@ -586,11 +589,14 @@ pub(crate) fn screen_reader_running() -> bool {
+ #[cfg(target_os = "windows")]
+ pub(crate) fn watch_assistive_apps(_cx: &mut gpui::App) {}
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub(crate) fn watch_assistive_apps(_cx: &mut gpui::App) {}
++
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ static SCREEN_READER_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+ /// Watches `ScreenReaderEnabled` on the AT-SPI bus launcher, redrawing the windows when it changes. Run once at startup.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) fn watch_assistive_apps(cx: &mut gpui::App) {
+     use futures::StreamExt;
+     use std::sync::atomic::Ordering;

@@ -1,0 +1,68 @@
+--- a/src/ohos/platform.rs
++++ b/src/ohos/platform.rs
+@@ -64,7 +64,6 @@
+     dispatcher::OhosDispatcher,
+     display::OhosDisplay,
+     launch::LaunchState,
+-    screen_capture,
+     text_system::OhosTextSystem,
+     wgpu_context::WgpuContext,
+     window::{OhosWindow, OhosWindowContext},
+@@ -2157,48 +2156,6 @@
+         )
+     }
+ 
+-    fn is_screen_capture_supported(&self) -> bool {
+-        if !super::device::can_i_use("SystemCapability.Multimedia.Media.AVScreenCapture") {
+-            return false;
+-        }
+-        if let Some(display) = self.primary_display.borrow().as_ref() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            if width > 0 && height > 0 {
+-                return true;
+-            }
+-        }
+-        self.app.borrow().as_ref().is_some_and(|app| {
+-            let (width, height) = app.display_size();
+-            i32::try_from(width).is_ok_and(|width| width > 0)
+-                && i32::try_from(height).is_ok_and(|height| height > 0)
+-        })
+-    }
+-
+-    fn screen_capture_sources(
+-        &self,
+-    ) -> oneshot::Receiver<GpuiResult<Vec<Rc<dyn crate::ScreenCaptureSource>>>> {
+-        let mut targets = Vec::new();
+-        if let Some(display) = self.primary_display.borrow().as_ref() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            targets.push(screen_capture::DisplayCaptureSource {
+-                display_id: display.id_raw() as u64,
+-                width,
+-                height,
+-                is_main: true,
+-            });
+-        }
+-        for display in self.other_displays.borrow().iter() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            targets.push(screen_capture::DisplayCaptureSource {
+-                display_id: display.id_raw() as u64,
+-                width,
+-                height,
+-                is_main: false,
+-            });
+-        }
+-        screen_capture::sources(targets)
+-    }
+-
+     fn open_window(
+         &self,
+         handle: AnyWindowHandle,
+@@ -2247,7 +2204,7 @@
+                     .atlas()
+                     .ok_or_else(|| anyhow::anyhow!("Primary OHOS window has no GPU atlas"))?;
+                 let scale = display.scale_factor();
+-                let bounds = options.bounds;
++                let bounds = options.window_bounds.get_bounds();
+                 let display_id = options
+                     .display_id
+                     .map(|id| i64::try_from(u64::from(id)))

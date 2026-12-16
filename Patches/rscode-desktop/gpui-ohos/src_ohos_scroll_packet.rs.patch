@@ -1,0 +1,10 @@
+--- a/src/ohos/scroll_packet.rs
++++ b/src/ohos/scroll_packet.rs
+@@ -24,6 +24,7 @@
+         let nonzero = match self.delta {
+             ScrollDelta::Lines(delta) => delta.x != 0. || delta.y != 0.,
+             ScrollDelta::Pixels(delta) => delta.x != px(0.) || delta.y != px(0.),
++            ScrollDelta::Pages(delta) => delta.x != 0. || delta.y != 0.,
+         };
+         nonzero || matches!(phase, TouchPhase::Started | TouchPhase::Ended)
+     }

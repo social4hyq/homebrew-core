@@ -1,0 +1,28 @@
+diff --git a/native/crates/app/src/power.rs b/native/crates/app/src/power.rs
+index a9933c4..e962351 100644
+--- a/native/crates/app/src/power.rs
++++ b/native/crates/app/src/power.rs
+@@ -6,14 +6,20 @@ use std::sync::{LazyLock, Mutex};
+ 
+ use serde_json::{Value, json};
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos;
+ #[cfg(target_os = "macos")]
+ mod macos;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ use linux::{Assertion, create_assertion, release_assertion, screen_locked};
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::{animations_disabled, on_battery_power, system_idle_time, thermal_state, watch, watch_accessibility_display};
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++use ohos::{Assertion, create_assertion, release_assertion, screen_locked};
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub use ohos::{animations_disabled, on_battery_power, system_idle_time, thermal_state, watch, watch_accessibility_display};
+ #[cfg(target_os = "macos")]
+ use macos::{Assertion, create_assertion, release_assertion, screen_locked};
+ #[cfg(target_os = "macos")]

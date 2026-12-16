@@ -1,0 +1,354 @@
+class RscodeDesktop < Formula
+  desc "GPUI-based code editor, unsigned OHOS HAP"
+  homepage "https://github.com/rokartur/rscode"
+  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
+  sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
+  license "Apache-2.0"
+
+  livecheck do
+    url :stable
+    regex(/^v?(\d+(?:\.\d+)+)$/i)
+    strategy :github_latest
+  end
+
+  depends_on "bash" => :build
+  depends_on "bun" => :build
+  depends_on "cmake" => :build
+  depends_on "curl" => :build
+  depends_on "jq" => :build
+  depends_on "node" => :build
+  depends_on "ohos-sdk" => :build
+  depends_on "pcre2" => :build
+  depends_on "pkgconf" => :build
+  depends_on "pnpm" => :build
+  depends_on "python@3.15" => :build
+  depends_on "ripgrep" => :build
+  depends_on "rust" => :build
+  depends_on "social4hyq/core/ohos-hap-clt" => :build
+  depends_on "sqlite" => :build
+  depends_on "unzip" => [:build, :test]
+  depends_on "zig" => :build
+  depends_on "zlib-ng-compat" => :build
+  depends_on "ohos-sdk-toolchains"
+
+  patch_root = Pathname(__dir__).parent.parent
+
+  # The VS Code 1.151.0 tree RSCode's port tools read.
+  resource "vscode" do
+    url "https://github.com/microsoft/vscode/archive/refs/tags/1.151.0.tar.gz"
+    sha256 "18e6f578b9aa6f225dd84fdba87ce6b021ce439226c3d7c7fb4de4a5a2f866ba"
+  end
+
+  # Ghostty VT source built by libghostty-vt-sys; the VS16 and simdutf OHOS
+  # patches make Zig build the Terminfo parser and simdutf for aarch64-ohos.
+  resource "ghostty" do
+    url "https://github.com/ghostty-org/ghostty/archive/573c4a21e02311ae87844af26b6a7a179f82858e.tar.gz"
+    sha256 "cf514fe054ed8abe849a0e136eb82e036fadeb7ed48f24127d85f801341c5642"
+
+    Dir[(patch_root/"Patches/rscode-desktop/ghostty/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # GPUI's OpenHarmony backend adapted to gpui-fast 0.3.0.
+  resource "gpui-ohos" do
+    url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
+    sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
+
+    Dir[(patch_root/"Patches/rscode-desktop/gpui-ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # Publicly mirrored official CLT; ohos-hap-clt verifies the archive digest.
+  resource "command-line-tools" do
+    url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
+    sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
+  end
+
+  Dir[(patch_root/"Patches/rscode-desktop/ohos/*.patch").to_s].each do |path|
+    patch do
+      file Pathname(path).relative_path_from(patch_root).to_s
+    end
+  end
+
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/rscode-desktop/hap/AppScope/app.json5
+    Resources/rscode-desktop/hap/AppScope/resources/base/element/string.json
+    Resources/rscode-desktop/hap/AppScope/resources/base/media/rscode_icon.png
+    Resources/rscode-desktop/hap/build-profile.json5
+    Resources/rscode-desktop/hap/entry/build-profile.json5
+    Resources/rscode-desktop/hap/entry/hvigorfile.ts
+    Resources/rscode-desktop/hap/entry/oh-package-lock.json5
+    Resources/rscode-desktop/hap/entry/oh-package.json5
+    Resources/rscode-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/rscode-desktop/hap/entry/src/main/ets/pages/Index.ets
+    Resources/rscode-desktop/hap/entry/src/main/ets/types/librscode_app/Index.d.ts
+    Resources/rscode-desktop/hap/entry/src/main/ets/types/librscode_app/oh-package.json5
+    Resources/rscode-desktop/hap/entry/src/main/module.json5
+    Resources/rscode-desktop/hap/entry/src/main/resources/base/element/color.json
+    Resources/rscode-desktop/hap/entry/src/main/resources/base/element/string.json
+    Resources/rscode-desktop/hap/entry/src/main/resources/base/media/rscode_icon.png
+    Resources/rscode-desktop/hap/entry/src/main/resources/base/profile/main_pages.json
+    Resources/rscode-desktop/hap/hvigor/hvigor-config.json5
+    Resources/rscode-desktop/hap/hvigorfile.ts
+    Resources/rscode-desktop/hap/oh-package-lock.json5
+    Resources/rscode-desktop/hap/oh-package.json5
+    Resources/rscode-desktop/scripts/build-app.ts
+    Resources/rscode-desktop/scripts/package-ohos.py
+  ].freeze
+
+  # ohpm and pnpm fetch packages over the network; retry on transient 5xx.
+  def retrying(attempts = 3)
+    tries = 0
+    begin
+      yield
+    rescue BuildError
+      tries += 1
+      raise if tries >= attempts
+
+      sleep 30
+      retry
+    end
+  end
+
+  def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    res = tap_root/"Resources/rscode-desktop"
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    # Node/tsx binds Unix sockets in TMPDIR; the home storage mount rejects
+    # socket binds on OpenHarmony, while /tmp allows them.
+    ENV["TMPDIR"] = "/tmp"
+    # Homebrew's rustc_wrapper uses a /bin/bash shebang, which OpenHarmony lacks.
+    ENV.delete("RUSTC_WRAPPER")
+
+    clt = buildpath/"command-line-tools"
+    hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
+    archive = resource("command-line-tools")
+    archive.fetch
+    system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
+
+    resource("vscode").stage(buildpath/"upstream")
+    resource("ghostty").stage(buildpath/"vendor/ghostty")
+    resource("gpui-ohos").stage(buildpath/"native/vendor/gpui-ohos")
+
+    # pnpm 12.26 has no native binary for openharmony-arm64.
+    %w[package.json build/package.json remote/package.json].each do |manifest|
+      inreplace "upstream/#{manifest}",
+                '"packageManager": "pnpm@12.26.0"',
+                '"packageManager": "pnpm@12.29.0"'
+    end
+    system "patch", "-p1", "-d", "upstream",
+           "-i", (tap_root/"Patches/rscode-desktop/vscode/tsgo.patch").to_s
+    system "patch", "-p1", "-d", "upstream",
+           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.29.patch").to_s
+
+    %w[bash bun curl jq node pnpm unzip].each do |tool|
+      ENV.prepend_path "PATH", formula_opt_bin(tool).to_s
+    end
+
+    cd "upstream" do
+      retrying do
+        system "pnpm", "install", "--registry=https://registry.npmmirror.com",
+               "--ignore-scripts", "--package-import-method=copy"
+      end
+      cd "build" do
+        retrying do
+          system "pnpm", "install", "--registry=https://registry.npmmirror.com",
+                 "--ignore-scripts", "--package-import-method=copy"
+        end
+      end
+      cd "remote" do
+        retrying do
+          system "pnpm", "install", "--registry=https://registry.npmmirror.com",
+                 "--ignore-scripts", "--package-import-method=copy"
+        end
+      end
+      system "pnpm", "run", "compile"
+    end
+
+    system "bun", "port/tools/build-exthost"
+    cp res/"scripts/build-app.ts", "build-app.ts"
+    ENV["OUT"] = (buildpath/"app").to_s
+    system "bun", "build-app.ts"
+
+    ndk = formula_opt_prefix("ohos-sdk")/"native"
+    ENV["OHOS_NDK_HOME"] = ndk.to_s
+    ENV.prepend_path "PATH", (ndk/"llvm/bin").to_s
+    ENV["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] =
+      (ndk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
+    ENV["CC_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang").to_s
+    ENV["CXX_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/clang++").to_s
+    ENV["AR_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/llvm-ar").to_s
+    ENV["RANLIB_aarch64_unknown_linux_ohos"] = (ndk/"llvm/bin/llvm-ranlib").to_s
+    cflags = "--target=aarch64-linux-ohos --sysroot=#{ndk}/sysroot"
+    ENV["CFLAGS_aarch64_unknown_linux_ohos"] = cflags
+    ENV["CXXFLAGS_aarch64_unknown_linux_ohos"] = cflags
+    ENV["SQLITE3_LIB_DIR"] = (formula_opt_prefix("sqlite")/"lib").to_s
+    ENV["GHOSTTY_SOURCE_DIR"] = (buildpath/"vendor/ghostty").to_s
+    ENV["ZIG_GLOBAL_CACHE_DIR"] = (buildpath/"zig-global-cache").to_s
+    ENV["CARGO_TARGET_DIR"] = (buildpath/"target").to_s
+    ENV["CARGO_PROFILE_RELEASE_LTO"] = "false"
+    ENV["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
+    ENV["CARGO_PROFILE_RELEASE_DEBUG"] = "0"
+
+    system "bash", "port/tools/fetch-ghostty-zig-packages"
+    retrying do
+      cd "native" do
+        system "cargo", "build", "--release", "--locked", "-p", "app", "--lib",
+               "--target", "aarch64-unknown-linux-ohos"
+      end
+    end
+
+    hap = buildpath/"hap"
+    cp_r res/"hap", hap
+    version_code = version.to_s.delete(".").to_i
+    inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
+    inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
+    libs = hap/"entry/libs/arm64-v8a"
+    libs.mkpath
+    cp "target/aarch64-unknown-linux-ohos/release/librscode_app.so", libs/"librscode_app.so"
+    system ndk/"llvm/bin/llvm-strip", "--strip-unneeded", libs/"librscode_app.so"
+    cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs
+    cp formula_opt_prefix("sqlite")/"lib/libsqlite3.so.0", libs
+    cp formula_opt_prefix("zlib-ng-compat")/"lib/libz.so.1", libs
+
+    clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
+    odie "staged CLT missing clang runtime" if clang_lib.nil?
+    ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
+    ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
+    hvigor_libs = [
+      (clt/"sdk/default/hms/toolchains/lib").to_s,
+      (clt/"sdk/default/openharmony/toolchains/lib").to_s,
+      clang_lib.to_s,
+    ]
+    # The CI container lacks the device's system libhilog; its stub is ignored
+    # on HarmonyOS, where the system library is already on the loader path.
+    unless %w[/lib64/platformsdk/libhilog.so /system/lib64/libhilog.so].any? { |path| File.exist?(path) }
+      hvigor_libs.unshift((formula_opt_libexec("ohos-hap-clt")/"host-libs").to_s)
+    end
+    ENV["LD_LIBRARY_PATH"] = hvigor_libs.join(":")
+    ENV["OHOS_HAP_CLT_HVIGOR_ROOT"] = (clt/"hvigor").to_s
+    ENV.delete("NODE_OPTIONS")
+    soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
+    Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
+
+    cd hap do
+      retrying { system "node", (clt/"ohpm/bin/pm-cli.js").to_s, "install", "--all" }
+      system "node", "--require", (formula_opt_libexec("ohos-hap-clt")/"hvigor-host.cjs").to_s,
+             (clt/"hvigor/bin/hvigorw.js").to_s, "assembleHap",
+             "--mode", "module", "-p", "product=default", "--no-daemon"
+    end
+
+    hap_built = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
+    odie "hvigor did not produce #{hap_built}" unless hap_built.file?
+    packaged = buildpath/"rscode-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           (res/"scripts/package-ohos.py").to_s,
+           "--app", (buildpath/"app").to_s,
+           "--bun", (formula_opt_bin("bun")/"bun").to_s,
+           "--rg", (formula_opt_bin("ripgrep")/"rg").to_s,
+           "--pcre2", (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0").to_s,
+           "--sdk", (clt/"sdk/default/openharmony").to_s,
+           "--hap", hap_built.to_s,
+           "--output", packaged.to_s,
+           "--version", version.to_s
+
+    libexec.install packaged => "rscode-desktop-unsigned.hap"
+    hap_file = libexec/"rscode-desktop-unsigned.hap"
+    hap_sha = Digest::SHA256.file(hap_file).hexdigest
+
+    (pkgshare/"ohos").mkpath
+    module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, "module.json"))
+    app_manifest = module_json.fetch("app")
+    if app_manifest.fetch("versionName") != version.to_s
+      odie "rscode-desktop: HAP versionName does not match formula"
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
+    descriptor = {
+      "schema_version" => 1,
+      "id"             => "social4hyq/core/rscode-desktop",
+      "artifact"       => {
+        "format"       => "hap",
+        "path"         => "../../../libexec/rscode-desktop-unsigned.hap",
+        "sha256"       => hap_sha,
+        "api"          => 26,
+        "abis"         => ["arm64-v8a"],
+        "bundle_id"    => app_manifest.fetch("bundleName"),
+        "version_name" => app_manifest.fetch("versionName"),
+        "version_code" => app_manifest.fetch("versionCode"),
+      },
+      "launch"         => { "module" => "entry", "ability" => "EntryAbility" },
+      "variants"       => {
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
+      },
+    }
+    (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+  end
+
+  def caveats
+    <<~EOS
+      Install the HAP on a connected device:
+        ohos-app install rscode-desktop --ensure-acl
+
+      RSCode needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
+      ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Bun
+      runtime and WebAssembly grammars; --ensure-acl refreshes the profile
+      against the HAP.
+    EOS
+  end
+
+  test do
+    descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
+    assert_equal 1, descriptor["schema_version"]
+    assert_equal "social4hyq/core/rscode-desktop", descriptor["id"]
+    hap = libexec/"rscode-desktop-unsigned.hap"
+    assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
+    assert_equal "com.social4hyq.rscode", descriptor.dig("artifact", "bundle_id")
+    assert_equal "entry", descriptor.dig("launch", "module")
+    assert_equal "EntryAbility", descriptor.dig("launch", "ability")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
+
+    manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal "entry", manifest.dig("module", "name")
+    permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    %w[
+      ohos.permission.INTERNET
+      ohos.permission.READ_PASTEBOARD
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.FILE_ACCESS_PERSIST
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+      ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
+    ].each { |name| assert_includes permissions, name }
+    assert_equal "com.social4hyq.rscode", manifest.dig("app", "bundleName")
+    assert_equal version.to_s, manifest.dig("app", "versionName")
+    assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
+    assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+
+    listing = shell_output("unzip -Z1 #{hap}")
+    assert_match "libs/arm64-v8a/librscode_app.so", listing
+    assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    assert_match "libs/arm64-v8a/libsqlite3.so.0", listing
+    assert_match "libs/arm64-v8a/libz.so.1", listing
+    assert_match %r{hnp/arm64-v8a/rscode-app\.hnp}, listing
+    assert_match %r{hnp/arm64-v8a/rscode-bun\.hnp}, listing
+    assert_match %r{hnp/arm64-v8a/rscode-rg\.hnp}, listing
+    assert_equal 3, manifest.dig("module", "hnpPackages").length
+    assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
+    system "unzip", "-tq", hap
+  end
+end

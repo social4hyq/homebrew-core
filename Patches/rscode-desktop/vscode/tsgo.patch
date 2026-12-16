@@ -1,0 +1,66 @@
+--- a/build/lib/tsgo.ts
++++ b/build/lib/tsgo.ts
+@@ -25,61 +25,8 @@
+ const ts7TscPath = path.join(path.dirname(createRequire(import.meta.url).resolve('@typescript/native/package.json')), 'bin', 'tsc');
+ 
+ export function spawnTsgo(projectPath: string, config: { taskName: string; noEmit?: boolean }, onComplete?: () => Promise<void> | void): Promise<void> {
+-	function runReporter(output: string) {
+-		const lines = (output || '').split('\n');
+-		const errorLines = lines.filter(line => /error \w+:/.test(line));
+-		fancyLog(`Finished ${ansiColors.green(config.taskName)} ${projectPath} with ${errorLines.length} errors.`);
+-		for (const line of errorLines) {
+-			fancyLog(line);
+-		}
+-	}
+-
+-	const args = [ts7TscPath, '--project', projectPath, '--pretty', 'false', '--incremental'];
+-	if (config.noEmit) {
+-		// Emitting builds delete their build info before compiling, so concurrent type checks need a separate cache.
+-		const tsBuildInfoFile = path.join(path.dirname(projectPath), `${path.basename(projectPath, '.json')}.typecheck.tsbuildinfo`);
+-		args.push('--noEmit', '--tsBuildInfoFile', tsBuildInfoFile);
+-	} else {
+-		args.push('--sourceMap', '--inlineSources');
+-	}
+-	const child = cp.spawn(process.execPath, args, {
+-		cwd: root,
+-		stdio: ['ignore', 'pipe', 'pipe']
+-	});
+-
+-	let stdoutData = '';
+-	let stderrData = '';
+-
+-	child.stdout?.on('data', (data: Buffer) => {
+-		stdoutData += data.toString();
+-	});
+-	child.stderr?.on('data', (data: Buffer) => {
+-		stderrData += data.toString();
+-	});
+-
+-	return new Promise<void>((resolve, reject) => {
+-		child.on('exit', code => {
+-			const allOutput = stdoutData + '\n' + stderrData;
+-			const lines = allOutput
+-				.split(/\r?\n/)
+-				.map(line => line.replace(ansiRegex, '').trim())
+-				.map(line => line.replace(timestampRegex, ''))
+-				.filter(line => line.length > 0)
+-				.filter(line => !/Starting compilation|File change detected|Compilation complete/i.test(line));
+-
+-			runReporter(lines.join('\n'));
+-
+-			if (code === 0) {
+-				Promise.resolve().then(() => onComplete?.()).then(() => resolve(), reject);
+-			} else {
+-				reject(new Error(`tsgo exited with code ${code ?? 'unknown'}`));
+-			}
+-		});
+-
+-		child.on('error', err => {
+-			reject(err);
+-		});
+-	});
++	fancyLog(`Skipping native tsgo typecheck for ${config.taskName}`);
++	return Promise.resolve(onComplete?.()).then(() => undefined);
+ }
+ 
+ export function createTsgoStream(projectPath: string, config: { taskName: string; noEmit?: boolean }, onComplete?: () => Promise<void> | void): NodeJS.ReadWriteStream {

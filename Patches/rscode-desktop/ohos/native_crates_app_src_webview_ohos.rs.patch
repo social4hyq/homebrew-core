@@ -1,0 +1,45 @@
+diff --git a/native/crates/app/src/webview/ohos.rs b/native/crates/app/src/webview/ohos.rs
+new file mode 100644
+index 0000000..032efad
+--- /dev/null
++++ b/native/crates/app/src/webview/ohos.rs
+@@ -0,0 +1,39 @@
++//! OpenHarmony webview placeholder: ArkWeb integration is not present yet; webviews report unavailable.
++
++use std::rc::Rc;
++
++use gpui::{Bounds, Pixels, Window};
++
++use super::{Resources, Webview};
++
++pub type Retained<T> = Rc<T>;
++
++#[derive(Clone)]
++pub struct View;
++
++pub struct ClipView;
++
++impl ClipView {
++    pub fn new(_window: &Window, _webview: &Webview) -> Retained<Self> { Rc::new(ClipView) }
++    pub fn hide(&self) {}
++    pub fn remove(&self) {}
++    pub fn place(&self, _webview: &View, _window: &Window, _bounds: Bounds<Pixels>, _webview_frame: Bounds<Pixels>, _hit_rects: Vec<Bounds<Pixels>>, _hole: Option<Bounds<Pixels>>, _cx: &mut gpui::App) {}
++}
++
++pub(super) struct Native;
++
++impl Native {
++    pub(super) fn new(_window: &Window, _resources: Rc<Resources>, _url: String) -> Self { Native }
++    pub(super) fn view(&self) -> View { View }
++    pub(super) fn hide(&self) {}
++    pub(super) fn take_keyboard(&self) {}
++    pub(super) fn release_keyboard(&self) {}
++    pub(super) fn has_keyboard(&self) -> bool { false }
++    pub(super) fn evaluate(&self, _script: &str) {}
++    pub(super) fn edit_command(&self, _command: &str) {}
++    pub(super) fn open_inspector(&self) {}
++}
++
++pub fn supported() -> bool { false }
++pub fn place(_view: &View, _window: &Window, _bounds: Bounds<Pixels>, _cx: &mut gpui::App) {}
++pub fn page_takes_keystroke(_keystroke: &gpui::Keystroke, _window: &Window) -> bool { false }

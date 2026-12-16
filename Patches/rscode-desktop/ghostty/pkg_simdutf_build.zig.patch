@@ -1,0 +1,10 @@
+--- a/pkg/simdutf/build.zig
++++ b/pkg/simdutf/build.zig
+@@ -71,6 +71,7 @@
+     }
+ 
+     if (target.result.os.tag == .freebsd or
++        target.result.abi == .ohos or
+         target.result.abi == .musl or
+         target.result.abi == .android or
+         target.result.abi == .androideabi)

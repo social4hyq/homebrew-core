@@ -1,0 +1,39 @@
+diff --git a/native/crates/app/src/dialog.rs b/native/crates/app/src/dialog.rs
+index acf1bbb..3e2388c 100644
+--- a/native/crates/app/src/dialog.rs
++++ b/native/crates/app/src/dialog.rs
+@@ -2,7 +2,7 @@
+ //! suppression button carries `checkboxLabel`, its Linux one a GTK message dialog with a check button (linux.rs), its
+ //! Windows one a task dialog with verification text (windows.rs). GPUI's `Window::prompt` has neither.
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
+ #[cfg(target_os = "windows")]
+ mod windows;
+@@ -85,12 +85,14 @@ fn show_message_box_inner(window: &Window, in_tests: InTests, level: PromptLevel
+     let (sender, receiver) = oneshot::channel();
+     #[cfg(target_os = "macos")]
+     let ns_window = app_kit_window(window);
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let x_window = crate::webview::gpui_x_window(window);
+     #[cfg(target_os = "windows")]
+     let owner = windows::owner(window);
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let native_box = x_window.is_some();
++    #[cfg(target_env = "ohos")]
++    let native_box = false;
+     #[cfg(not(target_os = "linux"))]
+     let native_box = true;
+     // Weak: the task waits on the custom dialog's answer, whose sender the workbench holds while the dialog is open.
+@@ -121,7 +123,7 @@ fn show_message_box_inner(window: &Window, in_tests: InTests, level: PromptLevel
+         if let Some(ns_window) = ns_window {
+             begin_alert_sheet(&ns_window, level, &message, detail.as_deref(), &buttons, checkbox, sender);
+         }
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         if let Some(x_window) = x_window {
+             linux::show(x_window, level, &message, detail.as_deref(), &buttons, checkbox, sender);
+         }
