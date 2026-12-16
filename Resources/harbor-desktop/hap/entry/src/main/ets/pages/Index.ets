@@ -44,6 +44,10 @@ struct Index {
   @State logPaused: boolean = false;
   @State logFollow: boolean = true;
   @State logExpanded: boolean = false;
+  @State unitViewerOpen: boolean = false;
+  @State envViewerOpen: boolean = false;
+  @State unitText: string = '';
+  @State envText: string = '';
   @State statusMessage: string = '就绪';
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
@@ -292,6 +296,20 @@ struct Index {
   private selectUnit(unit: ServiceUnit): void {
     this.selectedName = unit.name;
     this.loadLog(true);
+  }
+
+  private openUnitViewer(unit: ServiceUnit): void {
+    this.unitText = this.daemon.readUnitFile(unit);
+    this.envViewerOpen = false;
+    this.logExpanded = false;
+    this.unitViewerOpen = true;
+  }
+
+  private openEnvViewer(): void {
+    this.envText = this.daemon.readManagerEnvironmentInfo();
+    this.unitViewerOpen = false;
+    this.logExpanded = false;
+    this.envViewerOpen = true;
   }
 
   private runAction(action: string, name: string): void {
@@ -810,6 +828,28 @@ struct Index {
       }
       .width('100%')
 
+      Row({ space: 8 }) {
+        Button('查看 Unit 文件')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.openUnitViewer(unit);
+          })
+        Button('查看环境变量')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.openEnvViewer();
+          })
+      }
+      .width('100%')
+
       Column({ space: 8 }) {
         Row() {
           Text('最近日志')
@@ -1019,6 +1059,119 @@ struct Index {
       .width('100%')
       this.logToolbar(true)
       this.logBody(true, 13)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
+  @Builder
+  unitViewerPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('Unit 文件 · ' + this.selectedName)
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.unitText, ' Unit 文件');
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.unitViewerOpen = false;
+          })
+      }
+      .width('100%')
+      Text('路径：' + this.selectedUnit().source)
+        .fontSize(11)
+        .fontColor('#8BA7AE')
+        .width('100%')
+        .copyOption(CopyOptions.LocalDevice)
+        .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      Scroll() {
+        Text(this.unitText)
+          .fontSize(12)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
+  @Builder
+  envViewerPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('环境变量')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('environment.d + 当前 manager 环境')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.envText, '环境变量');
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.envViewerOpen = false;
+          })
+      }
+      .width('100%')
+      Scroll() {
+        Text(this.envText)
+          .fontSize(12)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
     }
     .width('100%')
     .height('100%')
@@ -1314,6 +1467,12 @@ struct Index {
       .backgroundColor(COLOR_CANVAS)
       if (this.logExpanded) {
         this.expandedLogPane()
+      }
+      if (this.unitViewerOpen) {
+        this.unitViewerPane()
+      }
+      if (this.envViewerOpen) {
+        this.envViewerPane()
       }
     }
     .width('100%')
