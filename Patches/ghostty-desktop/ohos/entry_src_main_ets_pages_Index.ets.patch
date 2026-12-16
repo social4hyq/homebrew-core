@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3275 @@
+@@ -0,0 +1,3328 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -259,6 +259,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private rightAltDown: boolean = false;
 +  private rightMetaDown: boolean = false;
 +  private pressedKeys: number[] = [];
++  private windowSlot: string = '';
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
@@ -274,6 +275,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    this.saveWindowState();
 +  };
++  private appDestroyListener = (): void => {
++    try {
++      terminal.clearWindowSlot();
++    } catch (error) {
++    }
++  };
 +
 +  aboutToAppear(): void {
 +    try {
@@ -281,7 +288,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } catch (error) {
 +      terminal.density(1.0);
 +    }
++    let abilityName = '';
++    try {
++      abilityName = (getContext(this) as common.UIAbilityContext).abilityInfo.name;
++    } catch (error) {
++    }
++    if (abilityName.startsWith('WindowAbility')) {
++      this.windowSlot = 'window' + abilityName.substring('WindowAbility'.length).toLowerCase();
++    }
 +    terminal.setWorkingDirectory(getContext(this).filesDir);
++    if (this.windowSlot.length > 0) {
++      try {
++        terminal.setWindowSlot(this.windowSlot);
++      } catch (error) {
++      }
++    }
 +    this.ensureShellIntegration();
 +    this.ensureBellSound();
 +    this.installBundledShell();
@@ -298,6 +319,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.on('ghosttyUri', this.ghosttyUriListener);
 +      getContext(this).eventHub.on('appBackground', this.appBackgroundListener);
++      getContext(this).eventHub.on('appDestroy', this.appDestroyListener);
 +    } catch (error) {
 +    }
 +    this.frameTimer = setInterval(() => {
@@ -311,6 +333,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.off('ghosttyUri', this.ghosttyUriListener);
 +      getContext(this).eventHub.off('appBackground', this.appBackgroundListener);
++      getContext(this).eventHub.off('appDestroy', this.appDestroyListener);
 +    } catch (error) {
 +    }
 +    try {
@@ -339,10 +362,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    this.saveWindowState();
 +    terminal.stop();
++    try {
++      terminal.clearWindowSlot();
++    } catch (error) {
++    }
 +  }
 +
 +  private windowStatePath(): string {
-+    return getContext(this).filesDir + '/window-state.json';
++    const suffix = this.windowSlot.length > 0 ? '-' + this.windowSlot : '';
++    return getContext(this).filesDir + '/window-state' + suffix + '.json';
 +  }
 +
 +  private saveWindowState(): void {
@@ -870,6 +898,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.toggleFullscreen();
 +    } else if (type === 'quick-terminal') {
 +      this.focusTerminal();
++    } else if (type === 'new-window') {
++      this.openNewWindow();
 +    } else if (type === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (type === 'quit') {
@@ -1073,8 +1103,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    }
 +    this.refreshState();
-+    if (command === 'new-tab' || command === 'new-window') {
++    if (command === 'new-tab') {
 +      this.executeCommand('new-tab');
++    } else if (command === 'new-window') {
++      this.openNewWindow();
 +    } else if (command === 'show-config' || command === 'open-config' || command === 'config') {
 +      this.openConfigEditor();
 +    } else if (command === 'reload-config') {
@@ -1535,6 +1567,26 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.focusTerminal();
 +  }
 +
++  private openNewWindow(): void {
++    try {
++      const abilityName = terminal.nextWindowSlot();
++      if (!abilityName || abilityName.length === 0) {
++        this.showToast('Maximum of 4 additional Ghostty windows are open');
++        return;
++      }
++      const ctx = getContext(this) as common.UIAbilityContext;
++      ctx.startAbility({
++        bundleName: 'com.social4hyq.ghosttyprototype',
++        moduleName: 'entry',
++        abilityName: abilityName
++      }).catch(() => {
++        this.showToast('Unable to open a new window');
++      });
++    } catch (error) {
++      this.showToast('Unable to open a new window');
++    }
++  }
++
 +  private quitApp(): void {
 +    const ctx = getContext(this) as common.UIAbilityContext;
 +    ctx.terminateSelf().catch(() => {});
@@ -1799,7 +1851,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (id === 'new-tab') {
 +      this.runNative(terminal.newTab());
 +    } else if (id === 'new-window') {
-+      this.runNative(terminal.bindingAction('new_window'));
++      this.openNewWindow();
++      return;
 +    } else if (id === 'close-pane') {
 +      this.runNative(terminal.closePane());
 +    } else if (id === 'close-tab') {
