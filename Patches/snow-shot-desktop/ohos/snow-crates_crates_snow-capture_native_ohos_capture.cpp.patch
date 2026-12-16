@@ -2,7 +2,7 @@ OHOS: add snow-crates/crates/snow-capture/native/ohos_capture.cpp to support the
 
 --- /dev/null
 +++ b/snow-crates/crates/snow-capture/native/ohos_capture.cpp
-@@ -0,0 +1,526 @@
+@@ -0,0 +1,532 @@
 +#include <chrono>
 +#include <cmath>
 +#include <condition_variable>
@@ -366,6 +366,7 @@ OHOS: add snow-crates/crates/snow-capture/native/ohos_capture.cpp to support the
 +        OH_NativeDisplayManager_CaptureScreenPixelmap(static_cast<uint32_t>(display_id), &pixelmap);
 +    if (captureResult != DISPLAY_MANAGER_OK) {
 +        if (pixelmap != nullptr) {
++            static_cast<void>(OH_PixelmapNative_Release(pixelmap));
 +            static_cast<void>(OH_PixelmapNative_Destroy(&pixelmap));
 +        }
 +        return captureResult;
@@ -374,6 +375,7 @@ OHOS: add snow-crates/crates/snow-capture/native/ohos_capture.cpp to support the
 +        return DISPLAY_MANAGER_ERROR_SYSTEM_ABNORMAL;
 +    }
 +    const int32_t result = read_pixelmap_data(pixelmap, pixels, capacity, output);
++    static_cast<void>(OH_PixelmapNative_Release(pixelmap));
 +    static_cast<void>(OH_PixelmapNative_Destroy(&pixelmap));
 +    return result;
 +}
@@ -433,6 +435,8 @@ OHOS: add snow-crates/crates/snow-capture/native/ohos_capture.cpp to support the
 +    if (request == nullptr) {
 +        for (size_t index = 0; maps != nullptr && index < count; ++index) {
 +            if (maps[index] != nullptr) {
++                static_cast<void>(
++                    OH_PixelmapNative_Release(const_cast<OH_PixelmapNative*>(maps[index])));
 +                OH_WindowManager_ReleaseMainWindowSnapshot(maps[index]);
 +            }
 +        }
@@ -454,6 +458,8 @@ OHOS: add snow-crates/crates/snow-capture/native/ohos_capture.cpp to support the
 +    }
 +    for (size_t index = 0; index < count; ++index) {
 +        if (maps[index] != nullptr) {
++            static_cast<void>(
++                OH_PixelmapNative_Release(const_cast<OH_PixelmapNative*>(maps[index])));
 +            OH_WindowManager_ReleaseMainWindowSnapshot(maps[index]);
 +        }
 +    }

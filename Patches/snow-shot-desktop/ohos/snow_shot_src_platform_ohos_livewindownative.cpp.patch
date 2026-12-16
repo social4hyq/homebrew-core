@@ -2,7 +2,7 @@ OHOS: add snow_shot/src/platform/ohos/livewindownative.cpp to support the OHOS c
 
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/livewindownative.cpp
-@@ -0,0 +1,523 @@
+@@ -0,0 +1,526 @@
 +#include "../../presentation/pinned/livewindownative_p.h"
 +#include "livewindowselection_p.h"
 +#include "windowregistry_p.h"
@@ -264,8 +264,11 @@ OHOS: add snow_shot/src/platform/ohos/livewindownative.cpp to support the OHOS c
 +            auto image = maps && count == 1
 +                             ? readPixelMap(const_cast<OH_PixelmapNative*>(maps[0])) : QImage{};
 +            for (size_t index = 0; maps && index < count; ++index) {
-+                if (maps[index])
++                if (maps[index]) {
++                    static_cast<void>(
++                        OH_PixelmapNative_Release(const_cast<OH_PixelmapNative*>(maps[index])));
 +                    OH_WindowManager_ReleaseMainWindowSnapshot(maps[index]);
++                }
 +            }
 +            auto& state = mainSnapshotRequest();
 +            {
