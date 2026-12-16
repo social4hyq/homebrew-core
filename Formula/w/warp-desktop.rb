@@ -266,10 +266,11 @@ class WarpDesktop < Formula
     entry_ability = module_json.dig("module", "abilities").find do |ability|
       ability["name"] == "EntryAbility"
     end
-    assert entry_ability.fetch("skills").any? { |skill|
-      skill.fetch("actions", []).include?("ohos.want.action.viewData") &&
+    auth_skill = entry_ability.fetch("skills").find do |skill|
+      skill.fetch("actions", []).member?("ohos.want.action.viewData") &&
         Array(skill["uris"]).any? { |uri| uri["scheme"] == "warposs" }
-    }
+    end
+    assert auth_skill
 
     overlay_json = JSON.parse((pkgshare/"module-acl.json").read)
     overlay_permissions = overlay_json.dig("module", "requestPermissions")
