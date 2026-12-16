@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..136b1d4
+index 0000000..9fee0e7
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,427 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -369,8 +369,10 @@ index 0000000..136b1d4
 +This is distinct from silently saving and terminating the process. No synthetic
 +system input or duplicate Ability launch is used to dismiss the task center.
 +
-+Go debugging on OHOS uses the host-installed `dlv` directly (`dlv dap --listen`)
-+instead of the Linux-only `delve-shim-dap` download, and connects over TCP.
++Go debugging on OHOS uses the host-installed `dlv` directly (`dlv dap --listen
++--only-same-user=false`) instead of the Linux-only `delve-shim-dap` download,
++and connects over TCP. The same-user loopback check is disabled because Delve's
++peer-credential check rejects local connections under the OHOS app sandbox.
 +Python debugging detects a host `debugpy` installation (for example the venv at
 +`~/.local/share/zed/debugpy-venv`) and runs its `debugpy/adapter` module with the
 +host Python, avoiding the wheel download inside the HAP.
