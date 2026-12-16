@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3256 @@
+@@ -0,0 +1,3275 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import display from '@ohos.display';
@@ -258,6 +258,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private rightCtrlDown: boolean = false;
 +  private rightAltDown: boolean = false;
 +  private rightMetaDown: boolean = false;
++  private pressedKeys: number[] = [];
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
@@ -2079,10 +2080,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const mods = this.modsFromEvent(event);
 +    this.currentMods = mods;
 +    terminal.setModifiers(mods);
-+    if (event.type !== KeyType.Down) {
-+      if (event.keyCode === KeyCode.KEYCODE_DEL || event.keyCode === KeyCode.KEYCODE_FORWARD_DEL) {
++    if (event.type === KeyType.Up) {
++      if (this.modifierOnly(event.keyCode)) {
++        return true;
++      }
++      const pressedIndex = this.pressedKeys.indexOf(event.keyCode);
++      if (pressedIndex < 0) {
 +        return false;
 +      }
++      this.pressedKeys.splice(pressedIndex, 1);
++      const releaseName = this.keyName(event.keyCode);
++      if (releaseName.length > 0) {
++        terminal.keyEvent(releaseName, '', mods, 0);
++      }
++      return false;
++    }
++    if (event.type !== KeyType.Down) {
 +      return false;
 +    }
 +    if (this.modifierOnly(event.keyCode)) {
@@ -2121,7 +2134,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (name.length === 0 && utf8.length === 0) {
 +      return false;
 +    }
-+    const err = terminal.key(name, utf8, mods);
++    let action = 1;
++    if (this.pressedKeys.indexOf(event.keyCode) >= 0) {
++      action = 2;
++    } else {
++      this.pressedKeys.push(event.keyCode);
++    }
++    const err = terminal.keyEvent(name, utf8, mods, action);
 +    if (err.length > 0) {
 +      this.showToast(err);
 +    }

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5025 @@
+@@ -0,0 +1,5065 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -3236,36 +3236,38 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    ghostty_surface_text(pane->surface, data, length);
 +}
 +
-+static void send_named_key(Pane *pane, const char *name, const char *utf8, uint32_t mods) {
++static void send_named_key_action(Pane *pane, const char *name, const char *utf8,
++                                  uint32_t mods, ghostty_input_action_e action) {
 +    if (!pane || !pane->surface) return;
 +    uint32_t keycode = keycode_for_name(name);
 +    if (keycode == 0) {
-+        if (utf8 && utf8[0]) {
++        if (action != GHOSTTY_ACTION_RELEASE && utf8 && utf8[0]) {
 +            ghostty_surface_text(pane->surface, utf8, strlen(utf8));
-+            return;
 +        }
 +        return;
 +    }
 +    uint32_t unshifted = 0;
-+    if (utf8 && utf8[0]) {
++    const bool press = action != GHOSTTY_ACTION_RELEASE;
++    if (press && utf8 && utf8[0]) {
 +        unsigned char c = (unsigned char)utf8[0];
 +        if (utf8[1] == '\0' && c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
 +        if (utf8[1] == '\0') unshifted = c;
 +    }
 +    ghostty_input_key_s event;
 +    memset(&event, 0, sizeof(event));
-+    event.action = GHOSTTY_ACTION_PRESS;
++    event.action = action;
 +    event.mods = (ghostty_input_mods_e)mods;
 +    event.consumed_mods = GHOSTTY_MODS_NONE;
 +    event.keycode = keycode;
-+    event.text = (utf8 && utf8[0]) ? utf8 : NULL;
++    event.text = (press && utf8 && utf8[0]) ? utf8 : NULL;
 +    event.unshifted_codepoint = unshifted;
 +    event.composing = false;
 +    ghostty_surface_key(pane->surface, event);
-+    event.action = GHOSTTY_ACTION_RELEASE;
-+    event.text = NULL;
-+    event.unshifted_codepoint = 0;
-+    ghostty_surface_key(pane->surface, event);
++}
++
++static void send_named_key(Pane *pane, const char *name, const char *utf8, uint32_t mods) {
++    send_named_key_action(pane, name, utf8, mods, GHOSTTY_ACTION_PRESS);
++    send_named_key_action(pane, name, NULL, mods, GHOSTTY_ACTION_RELEASE);
 +}
 +
 +static const char *physical_key_label(ghostty_input_key_e key) {
@@ -3876,6 +3878,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +    current_mods = mods;
 +    send_named_key(pane, name, utf8, mods);
++    free(name);
++    free(utf8);
++    return text(env, "");
++}
++
++static napi_value send_key_event(napi_env env, napi_callback_info info) {
++    napi_value args[4];
++    size_t argc = 4;
++    char *name = NULL;
++    char *utf8 = NULL;
++    uint32_t mods = 0;
++    int32_t action = GHOSTTY_ACTION_PRESS;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 4 ||
++        !read_napi_string(env, args[0], &name, NULL) ||
++        !read_napi_string(env, args[1], &utf8, NULL) ||
++        napi_get_value_uint32(env, args[2], &mods) != napi_ok ||
++        napi_get_value_int32(env, args[3], &action) != napi_ok) {
++        free(name);
++        free(utf8);
++        return text(env, "Expected a key name, UTF-8 text, modifier mask and action");
++    }
++    if (action < GHOSTTY_ACTION_RELEASE || action > GHOSTTY_ACTION_REPEAT) {
++        action = GHOSTTY_ACTION_PRESS;
++    }
++    Pane *pane = focused_pane();
++    if (!pane || !pane->surface) {
++        free(name);
++        free(utf8);
++        return text(env, "No active terminal. Open a new tab with +.");
++    }
++    if (pane->exited) {
++        free(name);
++        free(utf8);
++        if (action != GHOSTTY_ACTION_RELEASE) close_pane(pane);
++        return text(env, "");
++    }
++    current_mods = mods;
++    send_named_key_action(pane, name, utf8, mods, (ghostty_input_action_e)action);
 +    free(name);
 +    free(utf8);
 +    return text(env, "");
@@ -4963,7 +5003,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "frame", .method = frame },
 +        { .utf8name = "write", .method = send_input },
 +        { .utf8name = "key", .method = send_key },
-+        { .utf8name = "keyEvent", .method = send_key },
++        { .utf8name = "keyEvent", .method = send_key_event },
 +        { .utf8name = "preedit", .method = preedit },
 +        { .utf8name = "imePoint", .method = ime_point_napi },
 +        { .utf8name = "resize", .method = resize },
