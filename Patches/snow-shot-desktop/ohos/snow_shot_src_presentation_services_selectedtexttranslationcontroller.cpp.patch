@@ -1,0 +1,243 @@
+OHOS: capture selected text by injecting Ctrl+C and reading and restoring the clipboard.
+
+--- a/snow_shot/src/presentation/services/selectedtexttranslationcontroller.cpp
++++ b/snow_shot/src/presentation/services/selectedtexttranslationcontroller.cpp
+@@ -3,6 +3,20 @@
+ #include "snow_selected_text.h"
+ #include <QCoreApplication>
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/platform/screenshotnative.h"
++#include <QClipboard>
++#include <QGuiApplication>
++#include <QImage>
++#include <QMimeData>
++#include <QUrl>
++#include <chrono>
++#include <cstdint>
++#include <database/pasteboard/oh_pasteboard.h>
++#include <multimodalinput/oh_input_manager.h>
++#include <multimodalinput/oh_key_code.h>
++#endif
++
+ namespace snow_shot::presentation {
+ namespace {
+ // Existing platforms retain the established clipboard-only path and its shorter budget.
+@@ -11,6 +25,7 @@
+ constexpr uint32_t kClipboardCaptureTimeoutMs = 800;
+ #endif
+ 
++#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
+ SelectedTextStatus errorStatus(uint32_t kind) {
+     switch (kind) {
+     case SNOW_SELECTED_TEXT_ERROR_BUSY:
+@@ -127,6 +142,209 @@
+     std::unique_ptr<SnowSelectedTextRequest, decltype(&snow_selected_text_request_destroy)>
+         m_request{nullptr, snow_selected_text_request_destroy};
+ };
++#else
++using CaptureClock = std::chrono::steady_clock;
++constexpr auto kAuthorizationTimeout = std::chrono::seconds(8);
++constexpr auto kClipboardTimeout = std::chrono::milliseconds(1500);
++constexpr auto kClipboardSettleTimeout = std::chrono::milliseconds(300);
++
++uint32_t pasteboardChangeCount() {
++    auto* pasteboard = OH_Pasteboard_Create();
++    if (pasteboard == nullptr)
++        return 0;
++    const auto count = OH_Pasteboard_GetChangeCount(pasteboard);
++    OH_Pasteboard_Destroy(pasteboard);
++    return count;
++}
++
++struct ClipboardSnapshot {
++    bool valid = false;
++    bool hasText = false;
++    bool hasHtml = false;
++    bool hasImage = false;
++    bool hasUrls = false;
++    QString text;
++    QString html;
++    QImage image;
++    QList<QUrl> urls;
++};
++
++ClipboardSnapshot snapshotClipboard(QClipboard* clipboard) {
++    ClipboardSnapshot snapshot;
++    if (clipboard == nullptr)
++        return snapshot;
++    snapshot.valid = true;
++    const QMimeData* mime = clipboard->mimeData(QClipboard::Clipboard);
++    if (mime == nullptr)
++        return snapshot;
++    if (mime->hasText()) {
++        snapshot.hasText = true;
++        snapshot.text = mime->text();
++    }
++    if (mime->hasHtml()) {
++        snapshot.hasHtml = true;
++        snapshot.html = mime->html();
++    }
++    if (mime->hasUrls()) {
++        snapshot.hasUrls = true;
++        snapshot.urls = mime->urls();
++    }
++    if (mime->hasImage()) {
++        snapshot.image = clipboard->image(QClipboard::Clipboard);
++        snapshot.hasImage = !snapshot.image.isNull();
++    }
++    return snapshot;
++}
++
++void restoreClipboard(QClipboard* clipboard, const ClipboardSnapshot& snapshot) {
++    if (clipboard == nullptr || !snapshot.valid)
++        return;
++    if (!snapshot.hasText && !snapshot.hasHtml && !snapshot.hasImage && !snapshot.hasUrls) {
++        clipboard->clear(QClipboard::Clipboard);
++        return;
++    }
++    auto* mime = new QMimeData();
++    if (snapshot.hasText)
++        mime->setText(snapshot.text);
++    if (snapshot.hasHtml)
++        mime->setHtml(snapshot.html);
++    if (snapshot.hasUrls)
++        mime->setUrls(snapshot.urls);
++    if (snapshot.hasImage)
++        mime->setImageData(snapshot.image);
++    clipboard->setMimeData(mime, QClipboard::Clipboard);
++}
++
++bool injectKey(int32_t keyCode, int32_t action) {
++    auto* event = OH_Input_CreateKeyEvent();
++    if (event == nullptr)
++        return false;
++    OH_Input_SetKeyEventKeyCode(event, keyCode);
++    OH_Input_SetKeyEventAction(event, action);
++    OH_Input_SetKeyEventActionTime(event, -1);
++    const int32_t result = OH_Input_InjectKeyEvent(event);
++    OH_Input_DestroyKeyEvent(&event);
++    return result == INPUT_SUCCESS;
++}
++
++bool injectCopyShortcut() {
++    const bool ctrlDown = injectKey(KEYCODE_CTRL_LEFT, KEY_ACTION_DOWN);
++    const bool cDown = injectKey(KEYCODE_C, KEY_ACTION_DOWN);
++    const bool cUp = injectKey(KEYCODE_C, KEY_ACTION_UP);
++    const bool ctrlUp = injectKey(KEYCODE_CTRL_LEFT, KEY_ACTION_UP);
++    return ctrlDown && cDown && cUp && ctrlUp;
++}
++
++class NativeSelectedTextCaptureBackend final : public SelectedTextCaptureBackend {
++  public:
++    ~NativeSelectedTextCaptureBackend() override { cancel(); }
++
++    SelectedTextCaptureResult start() override {
++        cancel();
++        if (QGuiApplication::clipboard() == nullptr)
++            return {SelectedTextStatus::Unsupported, {}};
++        const auto authorization = snow_shot::platform::requestScreenshotScrollAuthorization();
++        if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Granted)
++            return beginClipboardCapture();
++        if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Pending) {
++            m_phase = Phase::WaitingAuthorization;
++            m_deadline = CaptureClock::now() + kAuthorizationTimeout;
++            return {};
++        }
++        reset();
++        return {SelectedTextStatus::Unsupported, {}};
++    }
++
++    SelectedTextCaptureResult poll() override {
++        const auto now = CaptureClock::now();
++        if (m_phase == Phase::WaitingAuthorization) {
++            const auto authorization = snow_shot::platform::screenshotScrollAuthorization();
++            if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Granted)
++                return beginClipboardCapture();
++            if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Denied) {
++                reset();
++                return {SelectedTextStatus::Failed, {}};
++            }
++            if (now >= m_deadline) {
++                reset();
++                return {SelectedTextStatus::TimedOut, {}};
++            }
++            return {};
++        }
++        if (m_phase != Phase::WaitingClipboard)
++            return {};
++        const auto changeCount = pasteboardChangeCount();
++        if (changeCount != m_baselineChangeCount) {
++            if (!m_changeObserved) {
++                m_changeObserved = true;
++                m_changeSettleDeadline = now + kClipboardSettleTimeout;
++            }
++            auto* clipboard = QGuiApplication::clipboard();
++            const QString text =
++                clipboard != nullptr ? clipboard->text(QClipboard::Clipboard) : QString();
++            const bool updated = text != m_snapshot.text;
++            if (updated || now >= m_changeSettleDeadline || now >= m_deadline) {
++                if (clipboard != nullptr && pasteboardChangeCount() == changeCount)
++                    restoreClipboard(clipboard, m_snapshot);
++                reset();
++                if (text.isEmpty())
++                    return {SelectedTextStatus::NoSelection, {}};
++                return {SelectedTextStatus::Selected, text};
++            }
++            return {};
++        }
++        if (now >= m_deadline) {
++            reset();
++            return {SelectedTextStatus::NoSelection, {}};
++        }
++        return {};
++    }
++
++    void cancel() override {
++        if (m_phase == Phase::WaitingClipboard) {
++            const auto changeCount = pasteboardChangeCount();
++            auto* clipboard = QGuiApplication::clipboard();
++            if (clipboard != nullptr && changeCount != m_baselineChangeCount)
++                restoreClipboard(clipboard, m_snapshot);
++        }
++        reset();
++    }
++
++  private:
++    enum class Phase { Idle, WaitingAuthorization, WaitingClipboard };
++
++    SelectedTextCaptureResult beginClipboardCapture() {
++        auto* clipboard = QGuiApplication::clipboard();
++        if (clipboard == nullptr) {
++            reset();
++            return {SelectedTextStatus::Unsupported, {}};
++        }
++        m_snapshot = snapshotClipboard(clipboard);
++        m_baselineChangeCount = pasteboardChangeCount();
++        if (!injectCopyShortcut()) {
++            reset();
++            return {SelectedTextStatus::Failed, {}};
++        }
++        m_phase = Phase::WaitingClipboard;
++        m_changeObserved = false;
++        m_deadline = CaptureClock::now() + kClipboardTimeout;
++        return {};
++    }
++
++    void reset() {
++        m_phase = Phase::Idle;
++        m_changeObserved = false;
++        m_snapshot = {};
++    }
++
++    Phase m_phase = Phase::Idle;
++    ClipboardSnapshot m_snapshot;
++    uint32_t m_baselineChangeCount = 0;
++    bool m_changeObserved = false;
++    CaptureClock::time_point m_deadline{};
++    CaptureClock::time_point m_changeSettleDeadline{};
++};
++#endif
+ } // namespace
+ 
+ SelectedTextTranslationController::SelectedTextTranslationController(QObject* parent)

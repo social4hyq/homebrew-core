@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 17
+  revision 18
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r18"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c67efde2b68fc912adb9357340c5c576324143382b6b40b3c5841de987fdefd3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r19"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1db89573324067795374d116e3ff34cc1333b88473a6f56794d208a16d999e6a"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -444,6 +444,13 @@ class SnowShotDesktop < Formula
     ].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
+    unless requested.any? { |permission| permission["name"] == "ohos.permission.READ_PASTEBOARD" }
+      requested << {
+        "name"      => "ohos.permission.READ_PASTEBOARD",
+        "reason"    => "Read selected text from the clipboard for translation",
+        "usedScene" => { "abilities" => ["QAbility"], "when" => "inuse" },
+      }
+    end
     (pkgshare/"module-acl.json").write JSON.generate(hap_module)
     descriptor = {
       "schema_version" => 1,
@@ -864,6 +871,7 @@ class SnowShotDesktop < Formula
     assert_includes permissions, "ohos.permission.SET_WINDOW_TRANSPARENT"
     assert_includes permissions, "ohos.permission.MICROPHONE"
     assert_includes permissions, "ohos.permission.CAMERA"
+    assert_includes permissions, "ohos.permission.READ_PASTEBOARD"
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.GET_NETWORK_INFO"
     assert_includes permissions, "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY"
@@ -875,6 +883,7 @@ class SnowShotDesktop < Formula
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.INPUT_MONITORING
+      ohos.permission.READ_PASTEBOARD
     ].each { |name| assert_includes acl_permissions, name }
     system "unzip", "-q", hap, "resources/rawfile/ocr/asset-manifest.json",
            "libs/arm64-v8a/libsnow_ocr_inprocess.so", "-d", testpath/"ocr-check"
