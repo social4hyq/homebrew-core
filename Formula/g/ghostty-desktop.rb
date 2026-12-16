@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 42
+  revision 43
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e78cf86659a5f98e40b8e088a6d009b40f180a2f2b6effe1d54f2b8eef1c963d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8f2c79f0f56f7a9fe27938e3bf63ec65162409a32e04c97d842edb3cf6bc9746"
   end
 
   depends_on "node" => :build
@@ -530,6 +530,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "pressedKeys"
     assert_includes bytecode, "openNewWindow"
     assert_includes bytecode, "globalHotkeyOptions"
+    assert_includes bytecode, "displayChangeListener"
     assert_includes bytecode, "registerQuickTerminalHotkey"
     assert_includes bytecode, "nextWindowSlot"
     assert_includes bytecode, "setWindowSlot"
