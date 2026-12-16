@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 59
+  revision 60
 
   livecheck do
     url :stable
@@ -593,6 +593,11 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "presentWindow"
     assert_includes bytecode, "renderer-health"
     assert_includes bytecode, "present-terminal"
+    assert_includes bytecode, "updateBackgroundOpacityView"
+    assert_includes bytecode, "applyWindowTransparency"
+    assert_includes bytecode, "transparentBackground"
+    assert_includes bytecode, "toggle-background-opacity"
+    assert_includes bytecode, "Toggle Background Opacity"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -702,6 +707,9 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "inspector"
     assert_includes native_library, "present-terminal"
     assert_includes native_library, "renderer-health"
+    assert_includes native_library, "background-opacity"
+    assert_includes native_library, "backgroundOpacity"
+    assert_includes native_library, "toggle-background-opacity"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

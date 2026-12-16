@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6697 @@
+@@ -0,0 +1,6712 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -278,6 +278,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_show_tab_bar_mode[16] = "always";
 +static char window_colorspace_mode[16] = "srgb";
 +static bool secure_input_enabled = false;
++static double background_opacity_config = 1.0;
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
 +static Pane *direct_egl_disabling_pane = NULL;
@@ -1230,6 +1231,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        theme_fg[1] = fg.g;
 +        theme_fg[2] = fg.b;
 +    }
++    double bg_opacity = 1.0;
++    if (cfg && ghostty_config_get(cfg, &bg_opacity, "background-opacity",
++                                  strlen("background-opacity"))) {
++        if (bg_opacity < 0.0) bg_opacity = 0.0;
++        if (bg_opacity > 1.0) bg_opacity = 1.0;
++    }
++    background_opacity_config = bg_opacity;
 +    ghostty_config_color_s divider;
 +    if (cfg && ghostty_config_get(cfg, &divider, "split-divider-color", strlen("split-divider-color"))) {
 +        theme_divider[0] = divider.r;
@@ -3077,6 +3085,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static Pane *direct_egl_candidate(uint64_t w, uint64_t h) {
 +    if (!renderer_native_window() || quick_visible || !running || !app) return NULL;
++    if (background_opacity_config < 0.999) return NULL;
 +    if (strcmp(drag_handle_mode, "always") == 0) return NULL;
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root) return NULL;
@@ -3607,7 +3616,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_CELL_SIZE:
 +        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
-+        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
 +            return true;
 +
 +        case GHOSTTY_ACTION_QUIT:
@@ -3624,6 +3632,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_COMMAND_PALETTE:
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
++        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
 +        case GHOSTTY_ACTION_RENDERER_HEALTH:
@@ -4198,6 +4207,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_INSPECTOR:
 +            event_start("inspector");
 +            event_int("state", (long long)a->i1);
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
++            event_start("toggle-background-opacity");
 +            event_end();
 +            break;
 +
@@ -5774,6 +5788,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);
++    buf_kv_double(&b, "backgroundOpacity", background_opacity_config);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
