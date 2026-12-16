@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 13
+  revision 14
 
   livecheck do
     skip "Source lives in this tap"
@@ -261,6 +261,8 @@ class HarborDesktop < Formula
     assert_match "uptime_seconds", daemon_source
     assert_match "memory_bytes", daemon_source
     assert_match "saveEnvironmentFile", daemon_source
+    assert_match "saveUnitFile", daemon_source
+    assert_match "isUnitEditable", daemon_source
     assert_match "listEnvironmentFiles", daemon_source
     assert_match "setRuntimePath", daemon_source
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
@@ -290,5 +292,7 @@ class HarborDesktop < Formula
     assert_match "memoryText", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
+    assert_match "unitEditorContent", index_source
+    assert_match "saveCurrentUnit", index_source
   end
 end
