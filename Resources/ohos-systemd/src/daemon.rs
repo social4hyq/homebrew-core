@@ -33,6 +33,20 @@ fn ensure_shared_file_mode(path: &std::path::Path) {
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o664));
 }
 
+fn read_rss_bytes(pid: i32) -> Option<u64> {
+    if pid <= 1 {
+        return None;
+    }
+    let text = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
 fn exit_code_of(status: ExitStatus) -> i32 {
     if let Some(code) = status.code() {
         code
@@ -112,6 +126,16 @@ impl UnitState {
     }
 
     fn to_dict(&self, enabled: &str, paths: &Paths) -> Value {
+        let uptime_seconds = if self.pid > 0 {
+            self.started_at.map(|started| started.elapsed().as_secs())
+        } else {
+            None
+        };
+        let memory_bytes = if self.pid > 0 {
+            read_rss_bytes(self.pid)
+        } else {
+            None
+        };
         json!({
             "name": self.spec.name,
             "description": self.spec.description,
@@ -124,6 +148,8 @@ impl UnitState {
             "enabled": enabled,
             "exec_start": self.spec.exec_start,
             "log_path": resolve_log_path(&self.spec, paths).to_string_lossy(),
+            "uptime_seconds": uptime_seconds,
+            "memory_bytes": memory_bytes,
         })
     }
 }

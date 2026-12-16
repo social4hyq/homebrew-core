@@ -655,6 +655,20 @@ pub fn main(argv: &[String]) -> i32 {
                     ("ExecMainPID", pid),
                     ("NRestarts", json_u64(unit, "restarts").to_string()),
                     (
+                        "UptimeSeconds",
+                        unit.get("uptime_seconds")
+                            .and_then(|item| item.as_u64())
+                            .map(|value| value.to_string())
+                            .unwrap_or_default(),
+                    ),
+                    (
+                        "MemoryBytes",
+                        unit.get("memory_bytes")
+                            .and_then(|item| item.as_u64())
+                            .map(|value| value.to_string())
+                            .unwrap_or_default(),
+                    ),
+                    (
                         "ExecStart",
                         unit.get("exec_start")
                             .and_then(|item| item.as_array())
