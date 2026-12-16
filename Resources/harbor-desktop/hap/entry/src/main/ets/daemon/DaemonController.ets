@@ -27,6 +27,8 @@ export interface ServiceUnit {
   log_path: string;
   uptime_seconds?: number | null;
   memory_bytes?: number | null;
+  after?: string[];
+  requires?: string[];
 }
 
 export interface CommandResult {
