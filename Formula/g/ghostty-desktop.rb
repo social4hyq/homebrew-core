@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 50
+  revision 51
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r29"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d2463d6d688ed90a6068576481613419ca5849b8d773b13ef34c0129c6c28663"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r30"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1237367bde660113b7b37e242d913003046b2a0f24f0713e6d8457be1910b304"
   end
 
   depends_on "node" => :build
@@ -554,6 +554,13 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "resizeWindowFromProgram"
     assert_includes bytecode, "keyTableName"
     assert_includes bytecode, "binding-action"
+    assert_includes bytecode, "applyWindowDecorations"
+    assert_includes bytecode, "minimizeWindow"
+    assert_includes bytecode, "bellAudioPath"
+    assert_includes bytecode, "bellAudioVolume"
+    assert_includes bytecode, "windowDecorationsVisible"
+    assert_includes bytecode, "show-on-screen-keyboard"
+    assert_includes bytecode, "setVolume"
     assert_includes bytecode, "media_play_pause"
     assert_includes bytecode, "numpad_comma"
     assert_includes bytecode, "ensureBellSound"
@@ -610,6 +617,20 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "key-table"
     assert_includes native_library, "minWindowWidth"
     assert_includes native_library, "initialWidth"
+    assert_includes native_library, "mouse-hide-while-typing"
+    assert_includes native_library, "right-click-action"
+    assert_includes native_library, "middle-click-action"
+    assert_includes native_library, "window-decoration"
+    assert_includes native_library, "bell-audio-path"
+    assert_includes native_library, "bell-audio-volume"
+    assert_includes native_library, "windowDecorationsVisible"
+    assert_includes native_library, "rightClickAction"
+    assert_includes native_library, "middleClickAction"
+    assert_includes native_library, "bellAudioPath"
+    assert_includes native_library, "bellAudioVolume"
+    assert_includes native_library, "show-on-screen-keyboard"
+    assert_includes native_library, "copy-or-paste"
+    assert_includes native_library, "clipboard-paste"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

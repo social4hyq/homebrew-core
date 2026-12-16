@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3777 @@
+@@ -0,0 +1,3835 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -113,6 +113,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  windowPosY?: number;
 +  inheritWindowCwd?: boolean;
 +  inheritWindowFontSize?: boolean;
++  windowDecorationsVisible?: boolean;
++  rightClickAction?: string;
++  middleClickAction?: string;
++  mouseHideWhileTyping?: boolean;
++  bellAudioPath?: string;
++  bellAudioVolume?: number;
 +}
 +
 +interface UiEvent {
@@ -286,6 +292,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private fontPoints: number = 16;
 +  private windowGeometryApplied: boolean = false;
 +  private lastWindowLimitsSig: string = '';
++  private lastWindowDecorationsConfig: boolean = true;
++  private bellAudioPath: string = '';
++  private bellAudioVolume: number = 0.5;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
 +      terminal.density(display.getDefaultDisplaySync().densityPixels);
@@ -709,7 +718,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private playBellSound(): void {
 +    try {
 +      const ctx = getContext(this);
-+      const path = ctx.filesDir + '/bell.wav';
++      const path = this.bellAudioPath.length > 0 ? this.bellAudioPath : ctx.filesDir + '/bell.wav';
++      const volume = Math.max(0, Math.min(1, Number.isFinite(this.bellAudioVolume) ? this.bellAudioVolume : 0.5));
 +      media.createAVPlayer().then((player: media.AVPlayer) => {
 +        let released = false;
 +        const release = (): void => {
@@ -723,6 +733,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          if (state === 'initialized') {
 +            player.prepare().catch(() => release());
 +          } else if (state === 'prepared') {
++            try {
++              player.setVolume(volume);
++            } catch (error) {
++            }
 +            player.play().catch(() => release());
 +          } else if (state === 'completed' || state === 'error') {
 +            release();
@@ -999,6 +1013,20 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.fontPoints = pts;
 +      }
 +    }
++    if (typeof st.bellAudioPath === 'string') {
++      this.bellAudioPath = st.bellAudioPath;
++    }
++    if (st.bellAudioVolume !== undefined) {
++      const volume = Number(st.bellAudioVolume);
++      if (Number.isFinite(volume)) {
++        this.bellAudioVolume = Math.max(0, Math.min(1, volume));
++      }
++    }
++    const decorVisible = st.windowDecorationsVisible !== false;
++    if (decorVisible !== this.lastWindowDecorationsConfig) {
++      this.lastWindowDecorationsConfig = decorVisible;
++      setTimeout(() => this.applyWindowDecorations(decorVisible), 80);
++    }
 +    this.applyWindowLimits(st);
 +    if (!this.windowGeometryApplied && st.initialWidth !== undefined) {
 +      this.windowGeometryApplied = true;
@@ -1140,6 +1168,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.keyTableStack = [];
 +      }
 +      this.keyTableName = this.keyTableStack.length > 0 ? this.keyTableStack[this.keyTableStack.length - 1] : '';
++    } else if (type === 'toggle-visibility') {
++      this.minimizeWindow();
++    } else if (type === 'show-on-screen-keyboard') {
++      if (!this.imeMode) {
++        this.toggleImeMode();
++      }
 +    } else if (type === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (type === 'quit') {
@@ -1690,6 +1724,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }).catch(() => {
 +      this.showToast('Unable to access the window');
 +    });
++  }
++
++  private applyWindowDecorations(visible: boolean): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.setWindowDecorVisible(visible);
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private minimizeWindow(): void {
++    if (this.isFullscreen) {
++      return;
++    }
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        win.minimize().catch(() => {});
++      }).catch(() => {});
++    } catch (error) {
++    }
 +  }
 +
 +  private toggleWindowDecorations(): void {
