@@ -505,6 +505,9 @@ export default class EntryAbility extends UIAbility {
       windowStage.getMainWindow((err: BusinessError, win: window.Window) => {
         if (!err.code) {
           this.mainWindow = win;
+          win.setWindowLimits({ minWidth: 960, minHeight: 640 }).catch((error: BusinessError) => {
+            hilog.warn(DOMAIN, TAG, 'setWindowLimits failed: %{public}s', JSON.stringify(error));
+          });
           this.startKeepAlive().catch((error: BusinessError) => {
             hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
           });

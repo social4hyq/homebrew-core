@@ -44,6 +44,7 @@ struct Index {
   @State logPaused: boolean = false;
   @State logFollow: boolean = true;
   @State logExpanded: boolean = false;
+  @State logFontSize: number = 11;
   @State unitViewerOpen: boolean = false;
   @State envViewerOpen: boolean = false;
   @State unitText: string = '';
@@ -296,6 +297,20 @@ struct Index {
   private selectUnit(unit: ServiceUnit): void {
     this.selectedName = unit.name;
     this.loadLog(true);
+  }
+
+  private clearCurrentLog(): void {
+    if (this.units.length === 0 || this.selectedName.length === 0) {
+      return;
+    }
+    const unit = this.selectedUnit();
+    const result = this.daemon.clearUnitLog(unit);
+    if (result.code === 0) {
+      this.statusMessage = '已清空日志：' + unit.name;
+      this.loadLog(true);
+    } else {
+      this.statusMessage = '清空日志失败：' + result.output;
+    }
   }
 
   private openUnitViewer(unit: ServiceUnit): void {
@@ -828,13 +843,14 @@ struct Index {
       }
       .width('100%')
 
-      Row({ space: 8 }) {
+      Flex({ wrap: FlexWrap.Wrap }) {
         Button('查看 Unit 文件')
           .fontSize(11)
           .height(30)
           .fontColor(COLOR_INK)
           .backgroundColor('#E7F0EF')
           .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
           .onClick(() => {
             this.openUnitViewer(unit);
           })
@@ -844,8 +860,29 @@ struct Index {
           .fontColor(COLOR_INK)
           .backgroundColor('#E7F0EF')
           .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
           .onClick(() => {
             this.openEnvViewer();
+          })
+        Button('复制 Unit 路径')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
+          .onClick(() => {
+            this.copyText(unit.source, ' Unit 路径');
+          })
+        Button('复制日志路径')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
+          .onClick(() => {
+            this.copyText(unit.log_path, '日志路径');
           })
       }
       .width('100%')
@@ -863,7 +900,7 @@ struct Index {
         }
         .width('100%')
         this.logToolbar(false)
-        this.logBody(false, 11)
+        this.logBody(false, this.logFontSize)
       }
       .width('100%')
       .layoutWeight(1)
@@ -969,6 +1006,64 @@ struct Index {
           .onClick(() => {
             this.copyText(this.logDisplayText(), '日志');
           })
+        Button('A-')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.logFontSize = Math.max(9, this.logFontSize - 1);
+          })
+        Button('A+')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.logFontSize = Math.min(18, this.logFontSize + 1);
+          })
+        Button('顶部')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            if (expanded) {
+              this.expandedLogScroller.scrollEdge(Edge.Top);
+            } else {
+              this.logScroller.scrollEdge(Edge.Top);
+            }
+          })
+        Button('底部')
+          .fontSize(11)
+          .height(28)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            if (expanded) {
+              this.expandedLogScroller.scrollEdge(Edge.Bottom);
+            } else {
+              this.logScroller.scrollEdge(Edge.Bottom);
+            }
+          })
+        Button('清空日志')
+          .fontSize(11)
+          .height(28)
+          .fontColor('#FFFFFF')
+          .backgroundColor(COLOR_DANGER)
+          .borderRadius(8)
+          .margin({ right: 6, bottom: 4 })
+          .onClick(() => {
+            this.clearCurrentLog();
+          })
         if (!expanded) {
           Button('放大')
             .fontSize(11)
@@ -1003,6 +1098,7 @@ struct Index {
           .fontSize(fontSize)
           .fontColor('#D7E8E6')
           .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
@@ -1020,6 +1116,7 @@ struct Index {
           .fontSize(fontSize)
           .fontColor('#D7E8E6')
           .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
@@ -1058,7 +1155,7 @@ struct Index {
       }
       .width('100%')
       this.logToolbar(true)
-      this.logBody(true, 13)
+      this.logBody(true, this.logFontSize + 2)
     }
     .width('100%')
     .height('100%')
@@ -1106,6 +1203,7 @@ struct Index {
           .fontSize(12)
           .fontColor('#D7E8E6')
           .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
@@ -1161,6 +1259,7 @@ struct Index {
           .fontSize(12)
           .fontColor('#D7E8E6')
           .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
