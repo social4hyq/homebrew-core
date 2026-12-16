@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,275 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
@@ -14,6 +14,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +#include <native_window/external_window.h>
 +
 +extern "C" void terminal_platform_surface_size(uint64_t width, uint64_t height);
++extern "C" void terminal_platform_surface_created(void);
 +extern "C" void terminal_platform_pointer_move(double x_px, double y_px, int mods);
 +extern "C" void terminal_platform_pointer_button(double x_px, double y_px, int button, int action, int mods);
 +extern "C" void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods);
@@ -53,6 +54,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +        }
 +    }
 +    terminal_platform_surface_size(surface_width, surface_height);
++    terminal_platform_surface_created();
 +}
 +
 +void on_surface_changed(OH_NativeXComponent *component, void *native_window) {
