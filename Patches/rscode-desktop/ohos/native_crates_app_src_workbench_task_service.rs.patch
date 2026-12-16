@@ -1,0 +1,13 @@
+diff --git a/native/crates/app/src/workbench/task_service.rs b/native/crates/app/src/workbench/task_service.rs
+index 797613e..3be5e0a 100644
+--- a/native/crates/app/src/workbench/task_service.rs
++++ b/native/crates/app/src/workbench/task_service.rs
+@@ -693,7 +693,7 @@ impl Workbench {
+             exec_path: std::env::current_exe().ok(),
+             cwd: std::env::current_dir().unwrap_or_default(),
+             env: std::env::vars().collect(),
+-            home: std::env::home_dir(),
++            home: crate::command_home_dir(),
+         }
+     }
+ 

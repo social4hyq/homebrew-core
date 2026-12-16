@@ -1,0 +1,13 @@
+diff --git a/native/crates/app/src/workbench/file_dialogs.rs b/native/crates/app/src/workbench/file_dialogs.rs
+index 3c40a79..0f1c627 100644
+--- a/native/crates/app/src/workbench/file_dialogs.rs
++++ b/native/crates/app/src/workbench/file_dialogs.rs
+@@ -61,7 +61,7 @@ impl Workbench {
+         if let Some(configured) = configured.as_str().map(PathBuf::from).filter(|path| path.is_absolute() && path.exists()) {
+             return configured;
+         }
+-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
++        crate::command_home_dir().unwrap_or_default()
+     }
+ 
+     /// `pickFileToSave`: the Save As dialog at `default`; a picked file goes into the recently opened list.

@@ -1,0 +1,34 @@
+diff --git a/native/crates/app/src/workbench/terminal_view.rs b/native/crates/app/src/workbench/terminal_view.rs
+index ad4089b..2fa3e72 100644
+--- a/native/crates/app/src/workbench/terminal_view.rs
++++ b/native/crates/app/src/workbench/terminal_view.rs
+@@ -867,7 +867,7 @@ impl Workbench {
+     /// `getCwd`: `terminal.integrated.cwd` with its variables resolved, against the workspace folder, else the
+     /// folder, else the home directory; one that fails to resolve is dropped (`_resolveCwd`).
+     pub(super) fn terminal_initial_cwd(&self) -> PathBuf {
+-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
++        let home = crate::command_home_dir().unwrap_or_else(|| PathBuf::from("/"));
+         let root = self.workspace().and_then(|workspace| workspace.folders.iter().find_map(|folder| folder.local_path())).map(std::path::Path::to_path_buf);
+         let configured = self.setting("terminal.integrated.cwd").as_str().filter(|cwd| !cwd.is_empty()).map(str::to_owned);
+         let resolved = configured.and_then(|cwd| match self.resolve_variables(&Value::String(cwd), root.clone()) {
+@@ -906,7 +906,10 @@ impl Workbench {
+             _ => HashMap::new(),
+         };
+         let detect_locale = self.setting("terminal.integrated.detectLocale");
+-        create_environment(std::env::vars(), &[configured_env, launch_env.clone()], &crate::VERSION, "en", detect_locale.as_str().unwrap_or("auto"))
++        let mut env = create_environment(std::env::vars(), &[configured_env, launch_env.clone()], &crate::VERSION, "en", detect_locale.as_str().unwrap_or("auto"));
++        #[cfg(target_env = "ohos")]
++        crate::ohos_entry::apply_command_environment(&mut env);
++        env
+     }
+ 
+     /// The PTY's output reaches the instance in the order it was read; the exit follows the last read.
+@@ -1566,7 +1569,7 @@ impl Workbench {
+         let workspace = self.workspace();
+         let launch_folder = workspace.and_then(|workspace| workspace.folders.iter().filter(|folder| folder.holds_file(&instance.launch.cwd)).max_by_key(|folder| folder.fs_path().as_os_str().len()));
+         let workspace_folder = launch_folder.map(|folder| folder.fs_path().to_path_buf()).or_else(|| self.last_active_workspace_root().map(std::path::PathBuf::from));
+-        let user_home = std::env::var("HOME").unwrap_or_default();
++        let user_home = crate::command_home_dir().map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
+         let input = crate::terminal::label::LabelInput {
+             process: &instance.process_title,
+             sequence: instance.sequence_title.as_deref(),
