@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 12
+  revision 13
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,8 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fdd10814cf953bed22253e9de09c9c150a6e1714c5278dc24d197f52349e3d5d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7777898b967f1833113b5cecbb7b76240a2c6c3578f78abf061710419db796d8"
   end
 
   depends_on "cmake" => :build
@@ -61,6 +61,19 @@ class ZedDesktop < Formula
     sha256 "8b5f74729fd2f44701d1a8eb47e906cdb3ccd9ec0f02baad85a744b791940b18"
 
     Dir[(patch_root/"Patches/zed-desktop/cap-primitives/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # wasmtime-wasi 48 vendors its own copy of the cap-primitives filesystem
+  # code; override it too so WASI extension loading skips openat2 on OHOS.
+  resource "wasmtime-wasi" do
+    url "https://static.crates.io/crates/wasmtime-wasi/wasmtime-wasi-48.0.7.crate"
+    sha256 "3ef0d3ec88f9406bc5e498848489c49ff515577500acc9f03fa93d0883dce435"
+
+    Dir[(patch_root/"Patches/zed-desktop/wasmtime-wasi/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -120,6 +133,7 @@ class ZedDesktop < Formula
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     resource("cap-primitives").stage(buildpath/"vendor/cap-primitives")
+    resource("wasmtime-wasi").stage(buildpath/"vendor/wasmtime-wasi")
     node_archive = resource("node-runtime")
     node_archive.fetch
 

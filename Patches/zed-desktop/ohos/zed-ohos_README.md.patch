@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..8c45621
+index 0000000..136b1d4
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,424 @@
+@@ -0,0 +1,425 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -252,9 +252,10 @@ index 0000000..8c45621
 +briefly change focus before the SDK permits restoration.
 +
 +OHOS seccomp terminates the process with `SIGSYS` when `openat2` is invoked
-+instead of returning `ENOSYS`. The build overrides `cap-primitives` so WASI
-+extension setup skips `openat2` and uses its component-by-component fallback;
-+workspace and extension loading no longer crash on the Tokio extension host.
++instead of returning `ENOSYS`. The build overrides `cap-primitives` and
++`wasmtime-wasi` so WASI extension setup skips `openat2` and uses its
++component-by-component fallback; extension loading no longer crashes the Tokio
++extension host with signal 31.
 +
 +The OHOS audio pipeline uses OHAudio for 48 kHz stereo playback and mono
 +microphone capture, including API-26 per-stream device selection, microphone
