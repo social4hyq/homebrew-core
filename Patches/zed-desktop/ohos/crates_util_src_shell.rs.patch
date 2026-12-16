@@ -38,7 +38,7 @@ diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
      }
  }
  
-@@ -100,3 +114,112 @@
+@@ -100,3 +114,113 @@
 +#[cfg(target_env = "ohos")]
 +pub fn ohos_command_home() -> std::path::PathBuf {
 +    std::env::var_os("HOME")
@@ -56,6 +56,7 @@ diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
 +    let mut paths = vec![
 +        std::path::PathBuf::from("/data/service/hnp/bin"),
 +        host_home.join(".harmonybrew/bin"),
++        host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
 +        host_home.join(".harmonybrew/sbin"),
 +        host_home.join(".cargo/bin"),
 +        host_home.join(".local/bin"),

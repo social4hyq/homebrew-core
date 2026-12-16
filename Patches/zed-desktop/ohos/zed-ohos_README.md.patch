@@ -1,6 +1,6 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..40de972
+index 0000000..dc07273
 --- /dev/null
 +++ b/zed-ohos/README.md
 @@ -0,0 +1,372 @@
@@ -126,9 +126,9 @@ index 0000000..40de972
 +`ohos.permission.READ_WRITE_USER_FILE`, selecting the weak sandbox where the
 +host user home `/storage/Users/currentUser` and its executables are available.
 +On startup Zed adds the host tool directories (`~/.harmonybrew/bin`,
-+`~/.harmonybrew/sbin`, `~/.cargo/bin`, `~/.local/bin`, `~/usr/local/bin`) to
-+`PATH` and gives terminals, tasks, language servers and debug adapters the host
-+`HOME` while keeping Zed's own configuration and data inside the application
++`~/.harmonybrew/opt/ohos-sdk/native/llvm/bin`, `~/.harmonybrew/sbin`,
++`~/.cargo/bin`, `~/.local/bin`, `~/usr/local/bin`) to `PATH` and gives
++terminals, tasks, language servers and debug adapters the host `HOME` while keeping Zed's own configuration and data inside the application
 +data directory. Git, Rust, Go, Clang, Python and other runtimes installed with
 +`brew` are therefore used directly instead of being bundled into the HAP.
 +Missing runtimes can be installed with `brew`, or ported separately in
