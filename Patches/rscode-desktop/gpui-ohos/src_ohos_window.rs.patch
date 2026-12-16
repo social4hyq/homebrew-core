@@ -17,7 +17,15 @@
              },
              now,
              |input| {
-@@ -4160,10 +4161,6 @@
+@@ -2997,6 +2998,7 @@
+     }
+ 
+     fn dispatch_input_event(&self, event: &InputEvent) {
++        super::platform::record_input_activity();
+         let pointer_activation = match event {
+             InputEvent::XComponent(XComponentInputEvent::Mouse(event)) => {
+                 event.action == MouseAction::Press
+@@ -4160,10 +4162,6 @@
          self.with_window(|window| window.request_decorations(decorations))
      }
  
@@ -28,7 +36,7 @@
      fn show_window_menu(&self, position: Point<Pixels>) {
          self.with_window(|window| window.show_window_menu(position))
      }
-@@ -4888,34 +4885,6 @@
+@@ -4888,34 +4886,6 @@
              .detach();
      }
  

@@ -1,0 +1,27 @@
+diff --git a/native/crates/exthost/src/stores/vscode/tests.rs b/native/crates/exthost/src/stores/vscode/tests.rs
+index 860ed57..71bedb9 100644
+--- a/native/crates/exthost/src/stores/vscode/tests.rs
++++ b/native/crates/exthost/src/stores/vscode/tests.rs
+@@ -95,6 +95,22 @@ fn filter_latest_versions_prefers_the_platform_build_of_the_same_version() {
+     assert_eq!(filter_latest_extension_versions_for_target_platform(&v, "linux-x64", &["linux-x64"]), v[..2]);
+ }
+ 
++#[test]
++fn ohos_accepts_universal_builds_and_rejects_linux_platform_builds() {
++    assert_eq!(to_target_platform("ohos-arm64"), "ohos-arm64");
++    assert_eq!(target_platform_label("ohos-arm64"), "OpenHarmony ARM 64");
++    let all = ["linux-arm64", "universal"];
++    assert!(is_target_platform_compatible(UNIVERSAL, &all, "ohos-arm64"));
++    assert!(is_target_platform_compatible(UNDEFINED, &all, "ohos-arm64"));
++    assert!(!is_target_platform_compatible("linux-arm64", &all, "ohos-arm64"));
++    assert!(is_target_platform_compatible("linux-arm64", &all, "linux-arm64"));
++    let versions = [version("2.0.0", Some("linux-arm64")), version("2.0.0", None)];
++    let mut filtered = filter_latest_extension_versions_for_target_platform(&versions, "ohos-arm64", &all);
++    assert_eq!(filtered.len(), 2, "the Linux build stays listed but is not compatible");
++    let criteria = VersionCriteria { target_platform: "ohos-arm64", compatible: false, version: VersionKind::Release };
++    assert_eq!(open_vsx("1.151.0").valid_version("a.b", &mut filtered, &criteria, &all), Some(1));
++}
++
+ #[test]
+ fn blocked_is_a_whole_flag_token_or_a_blocking_object() {
+     assert!(!is_blocked(&json!({})));

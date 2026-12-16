@@ -23,5 +23,8 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'product.json'), JSON.stringify(product, null, '\t'));
 const extensionsDir = process.env.VSCODE_GPUI_EXTENSIONS ?? join(vscodeSrc, 'extensions');
-const copiedEntries = await copyAppFiles(out, extensionsDir, 'linux', 'arm64');
+// Bun on OpenHarmony reports platform "openharmony", and its ABI is not Linux:
+// built-in extensions resolve universal variants (with a static fallback for
+// tools such as tombi that ship no universal package).
+const copiedEntries = await copyAppFiles(out, extensionsDir, 'openharmony', 'arm64');
 console.log('app built', out, displayVersion(product), 'entries', copiedEntries.size);
