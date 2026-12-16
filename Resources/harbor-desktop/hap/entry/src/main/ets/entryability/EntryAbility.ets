@@ -1,4 +1,5 @@
 import UIAbility from '@ohos.app.ability.UIAbility';
+import systemdBridge from 'libsystemd_bridge.so';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
@@ -10,7 +11,7 @@ import image from '@ohos.multimedia.image';
 import emitter from '@ohos.events.emitter';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
 import { autoStartupManager } from '@kit.AbilityKit';
-import { DaemonController, ServiceUnit } from '../daemon/DaemonController';
+import { DaemonController, RUNTIME_BIN_PATH, ServiceUnit } from '../daemon/DaemonController';
 
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemd';
@@ -29,6 +30,27 @@ export default class EntryAbility extends UIAbility {
   private trayTick: number = 0;
   private autoStartupState: string = 'unknown';
   private autoStartupRequestSeq: number = 0;
+  private bundledRuntimeReady: boolean = false;
+
+  private ensureBundledRuntime(): void {
+    const runtimePath = RUNTIME_BIN_PATH;
+    this.daemon.setRuntimePath(runtimePath);
+    if (this.bundledRuntimeReady) {
+      return;
+    }
+    try {
+      const bytes = this.context.resourceManager.getRawFileContentSync('ohos-systemd.bin');
+      const installResult: number = systemdBridge.installRuntime(runtimePath, bytes.buffer as ArrayBuffer);
+      if (installResult !== 0) {
+        throw new Error('installRuntime failed: ' + installResult + ' (bytes=' + bytes.byteLength + ')');
+      }
+      this.bundledRuntimeReady = true;
+      hilog.info(DOMAIN, TAG, 'bundled ohos-systemd ready: %{public}s (%{public}d bytes)',
+        runtimePath, bytes.byteLength);
+    } catch (error) {
+      hilog.error(DOMAIN, TAG, 'prepare bundled runtime failed: %{public}s', String(error));
+    }
+  }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     AppStorage.setOrCreate('harborAutoStartupState', 'unknown');
@@ -62,6 +84,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private ensureDaemonTracked(): void {
+    this.ensureBundledRuntime();
     this.daemon.ensureDaemon().then(() => {
       if (!this.cleanedUp) {
         AppStorage.setOrCreate('harborDaemonError', this.daemon.errorText());

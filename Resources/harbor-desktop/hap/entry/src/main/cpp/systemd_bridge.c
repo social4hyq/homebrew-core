@@ -145,11 +145,11 @@ static void mkdir_p(const char *path) {
   for (char *p = tmp + 1; *p; p++) {
     if (*p == '/') {
       *p = '\0';
-      mkdir(tmp, 0755);
+      mkdir(tmp, 0775);
       *p = '/';
     }
   }
-  mkdir(tmp, 0755);
+  mkdir(tmp, 0775);
 }
 
 static void ensure_parent_dir(const char *filepath) {
@@ -226,15 +226,28 @@ static napi_value Spawn(napi_env env, napi_callback_info info) {
     envp[i] = NULL;
   }
 
+  int errpipe[2] = {-1, -1};
+  if (pipe(errpipe) != 0) {
+    napi_throw_error(env, NULL, "pipe failed");
+    return NULL;
+  }
+  fcntl(errpipe[1], F_SETFD, FD_CLOEXEC);
   pid_t pid = fork();
   if (pid < 0) {
+    close(errpipe[0]);
+    close(errpipe[1]);
     napi_throw_error(env, NULL, "fork failed");
     return NULL;
   }
   if (pid == 0) {
+    close(errpipe[0]);
     setsid();
     pid_t pid2 = fork();
-    if (pid2 < 0) _exit(1);
+    if (pid2 < 0) {
+      int err = errno ? errno : 1;
+      (void)write(errpipe[1], &err, sizeof(err));
+      _exit(1);
+    }
     if (pid2 > 0) _exit(0);
     if (pidfile[0]) write_pidfile(pidfile);
     int null_fd = open("/dev/null", O_RDONLY);
@@ -244,7 +257,7 @@ static napi_value Spawn(napi_env env, napi_callback_info info) {
     }
     if (log_path[0]) {
       ensure_parent_dir(log_path);
-      int fd = open(log_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+      int fd = open(log_path, O_WRONLY | O_CREAT | O_APPEND, 0664);
       if (fd >= 0) {
         dup2(fd, 1);
         dup2(fd, 2);
@@ -252,13 +265,80 @@ static napi_value Spawn(napi_env env, napi_callback_info info) {
       }
     }
     execve(bin, argvp, envp);
+    int err = errno ? errno : 1;
+    (void)write(errpipe[1], &err, sizeof(err));
     if (pidfile[0]) unlink(pidfile);
     _exit(127);
   }
+  close(errpipe[1]);
   int status;
   waitpid(pid, &status, 0);
+  int exec_err = 0;
+  ssize_t nread = read(errpipe[0], &exec_err, sizeof(exec_err));
+  close(errpipe[0]);
   napi_value ret;
-  napi_create_int32(env, 1, &ret);
+  if (nread == (ssize_t)sizeof(exec_err) && exec_err > 0) {
+    napi_create_int32(env, -exec_err, &ret);
+  } else {
+    napi_create_int32(env, 1, &ret);
+  }
+  return ret;
+}
+
+/* installRuntime(path, data) -> 0 on success, negative errno on failure. */
+static napi_value InstallRuntime(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  napi_get_cb_info(env, info, &argc, args, NULL, NULL);
+  if (argc < 2) {
+    napi_throw_error(env, NULL, "installRuntime needs (path, buffer)");
+    return NULL;
+  }
+  char path[1024];
+  get_str(env, args[0], path, sizeof(path));
+  void *data = NULL;
+  size_t len = 0;
+  if (napi_get_arraybuffer_info(env, args[1], &data, &len) != napi_ok) {
+    napi_value ret;
+    napi_create_int32(env, -9999, &ret);
+    return ret;
+  }
+  ensure_parent_dir(path);
+  char tmp[1100];
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  unlink(tmp);
+  errno = 0;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+  if (fd < 0) {
+    int err = errno ? errno : 1;
+    napi_value ret;
+    napi_create_int32(env, -err, &ret);
+    return ret;
+  }
+  const unsigned char *p = (const unsigned char *)data;
+  size_t written = 0;
+  int failed = 0;
+  while (written < len) {
+    ssize_t n = write(fd, p + written, len - written);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      failed = errno ? errno : 1;
+      break;
+    }
+    written += (size_t)n;
+  }
+  fsync(fd);
+  close(fd);
+  if (failed == 0 && chmod(tmp, 0755) != 0) {
+    failed = errno ? errno : 1;
+  }
+  if (len == 0) failed = failed ? failed : 1;
+  if (failed == 0 && rename(tmp, path) != 0) {
+    failed = errno ? errno : 1;
+  }
+  if (failed != 0) unlink(tmp);
+  napi_value ret;
+  napi_create_int32(env, failed == 0 ? 0 : -failed, &ret);
   return ret;
 }
 
@@ -550,6 +630,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     { "killPid", NULL, KillPid, NULL, NULL, NULL, napi_default, NULL },
     { "killAndWait", NULL, KillAndWait, NULL, NULL, NULL, napi_default, NULL },
     { "runCapture", NULL, RunCapture, NULL, NULL, NULL, napi_default, NULL },
+    { "installRuntime", NULL, InstallRuntime, NULL, NULL, NULL, napi_default, NULL },
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;
