@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 11
+  revision 12
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -48,6 +48,19 @@ class ZedDesktop < Formula
     sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
 
     Dir[(patch_root/"Patches/zed-desktop/openharmony-ability/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # OHOS seccomp terminates on openat2 instead of returning ENOSYS. Override
+  # cap-primitives so WASI extension setup uses its fallback path.
+  resource "cap-primitives" do
+    url "https://static.crates.io/crates/cap-primitives/cap-primitives-4.0.3.crate"
+    sha256 "8b5f74729fd2f44701d1a8eb47e906cdb3ccd9ec0f02baad85a744b791940b18"
+
+    Dir[(patch_root/"Patches/zed-desktop/cap-primitives/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -106,6 +119,7 @@ class ZedDesktop < Formula
 
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
+    resource("cap-primitives").stage(buildpath/"vendor/cap-primitives")
     node_archive = resource("node-runtime")
     node_archive.fetch
 
