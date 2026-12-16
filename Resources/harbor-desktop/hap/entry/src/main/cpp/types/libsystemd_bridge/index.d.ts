@@ -5,6 +5,7 @@ declare const systemdBridge: {
   killAndWait(pid: number, signal: number, timeoutMs: number): number;
   runCapture(binPath: string, argsJson: string, envJson: string, timeoutMs: number): string;
   installRuntime(path: string, data: ArrayBuffer): number;
+  writeTextFile(path: string, text: string, mode: number): number;
 };
 
 export default systemdBridge;

@@ -49,6 +49,9 @@ struct Index {
   @State envViewerOpen: boolean = false;
   @State unitText: string = '';
   @State envText: string = '';
+  @State envFiles: string[] = [];
+  @State envEditorName: string = '';
+  @State envEditorContent: string = '';
   @State statusMessage: string = '就绪';
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
@@ -320,8 +323,46 @@ struct Index {
     this.unitViewerOpen = true;
   }
 
-  private openEnvViewer(): void {
+  private reloadEnvViewer(): void {
+    this.envFiles = this.daemon.listEnvironmentFiles();
     this.envText = this.daemon.readManagerEnvironmentInfo();
+  }
+
+  private selectEnvFile(name: string): void {
+    this.envEditorName = name;
+    this.envEditorContent = this.daemon.readEnvironmentFile(name);
+  }
+
+  private newEnvFile(): void {
+    this.envEditorName = '99-custom.conf';
+    this.envEditorContent = '# KEY=VALUE\n';
+  }
+
+  private saveEnvFile(): void {
+    const result = this.daemon.saveEnvironmentFile(this.envEditorName.trim(), this.envEditorContent);
+    if (result.code !== 0) {
+      this.statusMessage = '保存环境配置失败：' + result.output;
+      return;
+    }
+    this.envEditorName = this.envEditorName.trim();
+    const reload = this.daemon.reloadDaemonConfiguration();
+    if (reload.code !== 0) {
+      this.statusMessage = '已保存，但重载失败：' + reload.output;
+    } else {
+      this.statusMessage = '已保存环境配置并重载：' + this.envEditorName;
+    }
+    this.reloadEnvViewer();
+  }
+
+  private openEnvViewer(): void {
+    this.reloadEnvViewer();
+    if (this.envEditorName.length === 0) {
+      if (this.envFiles.length > 0) {
+        this.selectEnvFile(this.envFiles[0]);
+      } else {
+        this.newEnvFile();
+      }
+    }
     this.unitViewerOpen = false;
     this.logExpanded = false;
     this.envViewerOpen = true;
@@ -1297,13 +1338,13 @@ struct Index {
 
   @Builder
   envViewerPane() {
-    Column({ space: 12 }) {
+    Column({ space: 10 }) {
       Row({ space: 10 }) {
         Text('环境变量')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor('#F2FBF9')
-        Text('environment.d + 当前 manager 环境')
+        Text('environment.d 编辑 + 当前 manager 环境')
           .fontSize(11)
           .fontColor('#8BA7AE')
         Blank()
@@ -1327,6 +1368,73 @@ struct Index {
           })
       }
       .width('100%')
+
+      Row({ space: 6 }) {
+        Text('配置文件')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.envFiles, (name: string) => {
+            Button(name)
+              .fontSize(10)
+              .height(26)
+              .fontColor(this.envEditorName === name ? '#FFFFFF' : COLOR_INK)
+              .backgroundColor(this.envEditorName === name ? COLOR_ACCENT : '#E7F0EF')
+              .borderRadius(8)
+              .margin({ right: 6, bottom: 4 })
+              .onClick(() => {
+                this.selectEnvFile(name);
+              })
+          }, (name: string) => name)
+          Button('新建')
+            .fontSize(10)
+            .height(26)
+            .fontColor(COLOR_INK)
+            .backgroundColor('#E7F0EF')
+            .borderRadius(8)
+            .margin({ right: 6, bottom: 4 })
+            .onClick(() => {
+              this.newEnvFile();
+            })
+        }
+        .layoutWeight(1)
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        TextInput({ placeholder: '文件名（如 99-custom.conf）', text: this.envEditorName })
+          .height(32)
+          .fontSize(12)
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.envEditorName = value;
+          })
+        Button('保存并应用')
+          .fontSize(11)
+          .height(32)
+          .fontColor('#FFFFFF')
+          .backgroundColor(COLOR_ACCENT)
+          .borderRadius(8)
+          .onClick(() => {
+            this.saveEnvFile();
+          })
+      }
+      .width('100%')
+
+      TextArea({ placeholder: '# KEY=VALUE', text: this.envEditorContent })
+        .height(150)
+        .fontSize(12)
+        .backgroundColor('#F1F6F5')
+        .borderRadius(10)
+        .onChange((value: string) => {
+          this.envEditorContent = value;
+        })
+
+      Text('保存后写入 ~/.config/environment.d 并自动执行 daemon-reload；下方为当前配置与生效环境预览')
+        .fontSize(10)
+        .fontColor('#6F8E96')
+        .width('100%')
+
       Scroll() {
         Text(this.envText)
           .fontSize(12)
