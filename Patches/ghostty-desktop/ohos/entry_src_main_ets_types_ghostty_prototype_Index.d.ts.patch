@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const saveSession: () => string;
@@ -38,12 +38,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const toggleSplitZoom: () => string;
 +export const state: () => string;
 +export const pollEvents: () => string;
-+export const confirmClipboard: (id: number, allow: boolean) => string;
++export const confirmClipboard: (id: number, allow: boolean, remember?: boolean) => string;
 +export const pointerMove: (x: number, y: number, mods: number) => string;
 +export const pointerButton: (x: number, y: number, button: number, action: number, mods: number) => string;
 +export const pointerScroll: (x: number, y: number, dx: number, dy: number, mods: number) => string;
 +export const setFontSize: (size: number) => string;
 +export const toggleQuickTerminal: () => string;
++export const hideQuickTerminal: () => string;
 +export const setWindowSlot: (slot: string) => string;
 +export const clearWindowSlot: () => string;
 +export const nextWindowSlot: () => string;

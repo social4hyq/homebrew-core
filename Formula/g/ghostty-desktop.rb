@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 53
+  revision 54
 
   livecheck do
     url :stable
@@ -563,6 +563,13 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "windowDecorationsVisible"
     assert_includes bytecode, "show-on-screen-keyboard"
     assert_includes bytecode, "setVolume"
+    assert_includes bytecode, "hideQuickTerminal"
+    assert_includes bytecode, "openConfigInNewWindow"
+    assert_includes bytecode, "openConfigAfterLoad"
+    assert_includes bytecode, "clipboardRemember"
+    assert_includes bytecode, "clipboardHeading"
+    assert_includes bytecode, "clipboardRememberButton"
+    assert_includes bytecode, "Allow Unsafe Paste?"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -645,6 +652,12 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "undo-timeout"
     assert_includes native_library, "undoAvailable"
     assert_includes native_library, "redoAvailable"
+    assert_includes native_library, "quick-terminal-autohide"
+    assert_includes native_library, "quickTerminalAutohide"
+    assert_includes native_library, "unsafe-paste"
+    assert_includes native_library, "canRemember"
+    assert_includes native_library, "kitty-read"
+    assert_includes native_library, "hideQuickTerminal"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
