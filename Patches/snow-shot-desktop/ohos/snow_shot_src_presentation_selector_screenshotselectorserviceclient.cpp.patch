@@ -2,9 +2,18 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 
 --- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
 +++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
-@@ -61 +60,0 @@
+@@ -58,7 +58,6 @@
+     return screenshotSelectorHitTestMode(snow_shot::SmartSelectionMode::WindowSubElement,
+                                          requestedMode);
+ }
 -
-@@ -291,0 +291,420 @@
+ } // namespace
+ 
+ ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
+@@ -289,7 +288,467 @@
+         Qt::QueuedConnection);
+ }
+ 
 +#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +
 +#include "screenshotselectorohos.h"
@@ -298,8 +307,6 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +    static_cast<void>(releaseCache());
 +    setCapturedDisplays(displays);
 +    m_ohosWindowRects = enumeratedWindowRects(m_ohosDisplays, excludedHwnds);
-+    qInfo() << "SNOW_OHOS_SELECTOR_REFRESH" << requestId << m_ohosWindowRects.size()
-+            << m_ohosDisplays.size();
 +    QMetaObject::invokeMethod(
 +        this,
 +        snow_shot::runtime::trackRuntimeWork([client = this, requestId]() {
@@ -421,11 +428,10 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +            auto regions = detectOhosWindowContours(cropped, origin, window);
 +            publish(regions, false);
 +            appendOhosVisualRegions(cropped, origin, regions);
-+            qInfo() << "SNOW_OHOS_SELECTOR_REGIONS" << window << "total" << regions.size();
 +            publish(regions, true);
 +        }));
 +    return true;
-@@ -292,0 +712,43 @@
+ #else
 +    return false;
 +#endif
 +}
@@ -469,3 +475,6 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +}
 +
 +#else
+ // Native selector unavailable on unsupported platforms.
+ struct ScreenshotSelectorServiceClient::CallbackBridge {};
+ ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
