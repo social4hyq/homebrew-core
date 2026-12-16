@@ -134,7 +134,7 @@ static int pidfile_alive(const char *pidfile) {
   pid_t old = (pid_t)atoi(buf);
   if (old <= 1) return 0;
   if (kill(old, 0) == 0) return 1;
-  return errno == EPERM ? 1 : 0;
+  return errno != ESRCH ? 1 : 0;
 }
 
 static void mkdir_p(const char *path) {
@@ -362,7 +362,7 @@ static napi_value PidFromPidfile(napi_env env, napi_callback_info info) {
     if (n > 0) {
       int p = atoi(buf);
       if (p > 1) {
-        if (kill((pid_t)p, 0) == 0 || errno == EPERM) pid = p;
+        if (kill((pid_t)p, 0) == 0 || errno != ESRCH) pid = p;
       }
     }
   }

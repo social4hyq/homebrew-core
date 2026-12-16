@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     skip "Source lives in this tap"
@@ -259,6 +259,7 @@ class HarborDesktop < Formula
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
     assert_match "installRuntime", bridge_source
+    assert_match "errno != ESRCH", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
     assert_match "最近日志", index_source
