@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6616 @@
+@@ -0,0 +1,6650 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -272,6 +272,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool window_decorations_config = true;
 +static char bell_audio_path[4096] = "";
 +static double bell_audio_volume = 0.5;
++static char window_theme_mode[16] = "auto";
++static char window_titlebar_bg[8] = "";
++static char window_titlebar_fg[8] = "";
++static char window_show_tab_bar_mode[16] = "always";
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
 +static Pane *direct_egl_disabling_pane = NULL;
@@ -1143,9 +1147,29 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(right_click_action, sizeof(right_click_action), "context-menu");
 +    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
 +    window_decorations_config = true;
++    set_string(window_theme_mode, sizeof(window_theme_mode), "auto");
++    window_titlebar_bg[0] = '\0';
++    window_titlebar_fg[0] = '\0';
 +    bell_audio_path[0] = '\0';
 +    bell_audio_volume = 0.5;
 +    if (!cfg) return;
++    const char *wtheme = NULL;
++    if (ghostty_config_get(cfg, &wtheme, "window-theme", strlen("window-theme")) &&
++        wtheme && wtheme[0]) {
++        set_string(window_theme_mode, sizeof(window_theme_mode), wtheme);
++    }
++    ghostty_config_color_s titlebar_bg;
++    if (ghostty_config_get(cfg, &titlebar_bg, "window-titlebar-background",
++                           strlen("window-titlebar-background"))) {
++        snprintf(window_titlebar_bg, sizeof(window_titlebar_bg), "#%02x%02x%02x",
++                 titlebar_bg.r, titlebar_bg.g, titlebar_bg.b);
++    }
++    ghostty_config_color_s titlebar_fg;
++    if (ghostty_config_get(cfg, &titlebar_fg, "window-titlebar-foreground",
++                           strlen("window-titlebar-foreground"))) {
++        snprintf(window_titlebar_fg, sizeof(window_titlebar_fg), "#%02x%02x%02x",
++                 titlebar_fg.r, titlebar_fg.g, titlebar_fg.b);
++    }
 +    bool hide_mouse = false;
 +    if (ghostty_config_get(cfg, &hide_mouse, "mouse-hide-while-typing",
 +                           strlen("mouse-hide-while-typing"))) {
@@ -1356,6 +1380,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    configured_command[0] = '\0';
 +    configured_initial_command[0] = '\0';
 +    configured_working_directory[0] = '\0';
++    set_string(window_show_tab_bar_mode, sizeof(window_show_tab_bar_mode), "always");
 +    undo_timeout_ms = 5000;
 +    if (!config_file_path[0]) return;
 +    FILE *f = fopen(config_file_path, "rb");
@@ -1392,6 +1417,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            char *cmd = v;
 +            strip_command_prefix(&cmd);
 +            if (cmd[0]) set_string(configured_initial_command, sizeof(configured_initial_command), cmd);
++        } else if (klen == strlen("window-show-tab-bar") &&
++                   strncmp(p, "window-show-tab-bar", klen) == 0) {
++            if (strcmp(v, "always") == 0 || strcmp(v, "auto") == 0 || strcmp(v, "never") == 0) {
++                set_string(window_show_tab_bar_mode, sizeof(window_show_tab_bar_mode), v);
++            }
 +        } else if (klen == 12 && strncmp(p, "undo-timeout", 12) == 0) {
 +            long long parsed = 0;
 +            if (parse_duration_ms(v, &parsed)) undo_timeout_ms = parsed;
@@ -5693,6 +5723,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "redoAvailable", redo_stack_count > 0);
 +    buf_kv_bool(&b, "quickTerminalAutohide", quick_autohide);
 +    buf_kv_double(&b, "quickTerminalAnimationDuration", quick_animation_duration);
++    buf_kv_str(&b, "windowTheme", window_theme_mode);
++    buf_kv_str(&b, "windowTitlebarBackground", window_titlebar_bg);
++    buf_kv_str(&b, "windowTitlebarForeground", window_titlebar_fg);
++    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3978 @@
+@@ -0,0 +1,4028 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -121,6 +121,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  bellAudioPath?: string;
 +  bellAudioVolume?: number;
 +  quickTerminalAutohide?: boolean;
++  windowTheme?: string;
++  windowTitlebarBackground?: string;
++  windowTitlebarForeground?: string;
++  windowShowTabBar?: string;
 +}
 +
 +interface UiEvent {
@@ -245,6 +249,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State keySequenceActive: boolean = false;
 +  @State keyTableName: string = '';
 +  @State tabOverviewVisible: boolean = false;
++  @State tabBarMode: string = 'always';
 +  @State readonlyMode: boolean = false;
 +  @State hasSelection: boolean = false;
 +  @State paneExited: boolean = false;
@@ -303,6 +308,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private bellAudioPath: string = '';
 +  private bellAudioVolume: number = 0.5;
 +  private quickTerminalAutohide: boolean = false;
++  private windowTheme: string = 'auto';
++  private titlebarBackground: string = '';
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
@@ -1049,6 +1056,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (st.quickTerminalAutohide !== undefined) {
 +      this.quickTerminalAutohide = st.quickTerminalAutohide === true;
 +    }
++    let themeChanged = false;
++    if (typeof st.windowTheme === 'string' && st.windowTheme !== this.windowTheme) {
++      this.windowTheme = st.windowTheme;
++      themeChanged = true;
++    }
++    if (typeof st.windowTitlebarBackground === 'string' &&
++      st.windowTitlebarBackground !== this.titlebarBackground) {
++      this.titlebarBackground = st.windowTitlebarBackground;
++      themeChanged = true;
++    }
++    if (typeof st.windowShowTabBar === 'string' &&
++      st.windowShowTabBar !== this.tabBarMode) {
++      this.tabBarMode = st.windowShowTabBar;
++    }
++    if (themeChanged) {
++      this.recomputeTheme();
++    }
 +    if (st.bellAudioVolume !== undefined) {
 +      const volume = Number(st.bellAudioVolume);
 +      if (Number.isFinite(volume)) {
@@ -1616,14 +1640,38 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const bg = this.parseHex(this.bgMain);
 +    const fg = this.parseHex(this.foreground);
 +    const luma = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114;
-+    this.isLight = luma > 140;
-+    this.chromeBg = this.toHex(this.shift(bg, this.isLight ? -14 : 14));
-+    this.chromeActive = this.toHex(this.shift(bg, this.isLight ? -30 : 32));
-+    this.overlayBg = this.toHex(this.shift(bg, this.isLight ? -10 : 22));
-+    this.hoverBg = this.toHex(this.shift(bg, this.isLight ? -24 : 38));
-+    this.edgeColor = this.toHex(this.blend(fg, bg, 0.72));
-+    this.mutedColor = this.toHex(this.blend(fg, bg, 0.42));
++    if (this.windowTheme === 'light') {
++      this.isLight = true;
++    } else if (this.windowTheme === 'dark') {
++      this.isLight = false;
++    } else if (this.windowTheme === 'system') {
++      this.isLight = !this.systemDark;
++    } else {
++      this.isLight = luma > 140;
++    }
++    const baseChrome = (this.windowTheme === 'ghostty' && this.titlebarBackground.length > 0)
++      ? this.parseHex(this.titlebarBackground) : bg;
++    this.chromeBg = this.toHex(this.shift(baseChrome, this.isLight ? -14 : 14));
++    if (this.windowTheme === 'ghostty' && this.titlebarBackground.length > 0) {
++      this.chromeBg = this.toHex(baseChrome);
++    }
++    this.chromeActive = this.toHex(this.shift(baseChrome, this.isLight ? -30 : 32));
++    const uiBg = this.parseHex(this.chromeBg);
++    this.overlayBg = this.toHex(this.shift(uiBg, this.isLight ? -10 : 22));
++    this.hoverBg = this.toHex(this.shift(uiBg, this.isLight ? -24 : 38));
++    this.edgeColor = this.toHex(this.blend(fg, uiBg, 0.72));
++    this.mutedColor = this.toHex(this.blend(fg, uiBg, 0.42));
 +    this.accent = this.isLight ? '#0a66d8' : '#5aa7ff';
++  }
++
++  private tabBarVisible(): boolean {
++    if (this.tabBarMode === 'never') {
++      return false;
++    }
++    if (this.tabBarMode === 'auto') {
++      return this.tabCount > 1;
++    }
++    return true;
 +  }
 +
 +  private parseHex(hex: string): Rgb {
@@ -2928,6 +2976,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  build() {
 +    Stack({ alignContent: Alignment.TopStart }) {
 +      Column() {
++        if (this.tabBarVisible()) {
 +        Row() {
 +          Scroll() {
 +            Row() {
@@ -2975,6 +3024,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        .height(38)
 +        .backgroundColor(this.chromeBg)
 +        .border({ width: { bottom: 1 }, color: this.edgeColor })
++        }
 +
 +        Stack() {
 +          XComponent({ id: 'terminalOutput', type: XComponentType.SURFACE, libraryname: 'ghostty_prototype' })
