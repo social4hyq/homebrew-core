@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3843 @@
+@@ -0,0 +1,3929 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -66,6 +66,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +interface InheritedWindowState {
 +  cwd?: string;
 +  fontPoints?: number;
++  openConfig?: boolean;
 +}
 +
 +interface CellsInfo {
@@ -119,6 +120,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  mouseHideWhileTyping?: boolean;
 +  bellAudioPath?: string;
 +  bellAudioVolume?: number;
++  quickTerminalAutohide?: boolean;
 +}
 +
 +interface UiEvent {
@@ -147,6 +149,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  width?: number;
 +  height?: number;
 +  state?: number;
++  canRemember?: boolean;
++  reason?: string;
 +}
 +
 +interface PaletteCommand {
@@ -216,6 +220,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State clipboardPreview: string = '';
 +  @State clipboardKind: string = '';
 +  @State clipboardName: string = '';
++  @State clipboardReason: string = '';
++  @State clipboardCanRemember: boolean = false;
++  @State clipboardRemember: boolean = false;
 +  @State closeConfirmVisible: boolean = false;
 +  @State closeConfirmKind: string = 'pane';
 +  @State closeConfirmTitle: string = '';
@@ -295,6 +302,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private lastWindowDecorationsConfig: boolean = true;
 +  private bellAudioPath: string = '';
 +  private bellAudioVolume: number = 0.5;
++  private quickTerminalAutohide: boolean = false;
++  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
 +      terminal.density(display.getDefaultDisplaySync().densityPixels);
@@ -329,6 +338,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.handleGhosttyUri(uri);
 +  };
 +  private appBackgroundListener = (): void => {
++    if (this.quickTerminalAutohide) {
++      try {
++        terminal.hideQuickTerminal();
++      } catch (error) {
++      }
++    }
 +    try {
 +      terminal.saveSession();
 +    } catch (error) {
@@ -378,6 +393,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.loadInheritedWindowState();
 +    this.startSession();
 +    this.applySystemColorScheme();
++    if (this.openConfigAfterLoad) {
++      this.openConfigAfterLoad = false;
++      setTimeout(() => this.openConfigEditor(), 200);
++    }
 +    try {
 +      display.on('change', this.displayChangeListener);
 +    } catch (error) {
@@ -500,6 +519,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      const state = JSON.parse(raw) as InheritedWindowState;
 +      const cwd = typeof state.cwd === 'string' ? state.cwd : '';
 +      const points = Number(state.fontPoints ?? 0);
++      if (state.openConfig === true) {
++        this.openConfigAfterLoad = true;
++      }
 +      terminal.setInheritedWindowState(cwd, Number.isFinite(points) ? points : 0);
 +      try {
 +        fs.unlinkSync(path);
@@ -1024,6 +1046,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (typeof st.bellAudioPath === 'string') {
 +      this.bellAudioPath = st.bellAudioPath;
 +    }
++    if (st.quickTerminalAutohide !== undefined) {
++      this.quickTerminalAutohide = st.quickTerminalAutohide === true;
++    }
 +    if (st.bellAudioVolume !== undefined) {
 +      const volume = Number(st.bellAudioVolume);
 +      if (Number.isFinite(volume)) {
@@ -1146,7 +1171,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (type === 'command-palette') {
 +      this.openPalette();
 +    } else if (type === 'open-config') {
-+      this.openConfigEditor();
++      if (ev.kind === 'new-window') {
++        this.openConfigInNewWindow();
++      } else {
++        this.openConfigExternally();
++      }
 +    } else if (type === 'toggle-fullscreen') {
 +      this.toggleFullscreen();
 +    } else if (type === 'quick-terminal') {
@@ -1246,6 +1275,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private openClipboardConfirm(ev: UiEvent): void {
 +    this.clipboardId = ev.id ?? 0;
 +    this.clipboardKind = ev.kind ?? 'read';
++    this.clipboardReason = ev.reason ?? this.clipboardKind;
++    this.clipboardName = ev.name ?? '';
++    this.clipboardCanRemember = ev.canRemember === true;
++    this.clipboardRemember = false;
 +    let preview = ev.preview ?? '';
 +    if (preview.length > 600) {
 +      preview = preview.substring(0, 600) + '…';
@@ -1254,13 +1287,40 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.clipboardConfirmVisible = true;
 +  }
 +
++  private clipboardHeading(): string {
++    if (this.clipboardReason === 'unsafe-paste') return 'Allow Unsafe Paste?';
++    if (this.clipboardKind === 'write') return 'Allow clipboard write?';
++    if (this.clipboardName.length > 0) return `Allow clipboard access for "${this.clipboardName}"?`;
++    return 'Allow clipboard access?';
++  }
++
++  private clipboardDetail(): string {
++    if (this.clipboardReason === 'unsafe-paste') {
++      return 'This paste contains multiple lines or control characters that may execute commands.';
++    }
++    if (this.clipboardReason === 'kitty-read') {
++      return 'A terminal application is requesting clipboard contents via the Kitty clipboard protocol.';
++    }
++    if (this.clipboardReason === 'kitty-write') {
++      return 'A terminal application is requesting to write to the clipboard via the Kitty clipboard protocol.';
++    }
++    if (this.clipboardReason === 'osc52-read' || this.clipboardReason === 'osc52-write') {
++      return 'A terminal application is requesting clipboard access via OSC 52.';
++    }
++    return '';
++  }
++
 +  private finishClipboard(allow: boolean): void {
 +    if (!this.clipboardConfirmVisible) {
 +      return;
 +    }
-+    terminal.confirmClipboard(this.clipboardId, allow);
++    terminal.confirmClipboard(this.clipboardId, allow, this.clipboardRemember);
 +    this.clipboardConfirmVisible = false;
 +    this.clipboardPreview = '';
++    this.clipboardName = '';
++    this.clipboardReason = '';
++    this.clipboardCanRemember = false;
++    this.clipboardRemember = false;
 +    this.focusTerminal();
 +  }
 +
@@ -1524,6 +1584,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } catch (error) {
 +      this.showToast('Unable to open configuration externally: ' + path);
 +    }
++  }
++
++  private openConfigInNewWindow(): void {
++    this.openNewWindow(true);
 +  }
 +
 +  private saveConfig(): void {
@@ -1920,14 +1984,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.globalHotkeyRegistered = false;
 +  }
 +
-+  private openNewWindow(): void {
++  private openNewWindow(openConfig: boolean = false): void {
 +    try {
 +      const abilityName = terminal.nextWindowSlot();
 +      if (!abilityName || abilityName.length === 0) {
 +        this.showToast('Maximum of 4 additional Ghostty windows are open');
 +        return;
 +      }
-+      const inherited: InheritedWindowState = { cwd: this.pwd, fontPoints: this.fontPoints };
++      const inherited: InheritedWindowState = {
++        cwd: this.pwd,
++        fontPoints: this.fontPoints,
++        openConfig: openConfig
++      };
 +      this.writeTextResource(this.inheritedWindowStatePath(), JSON.stringify(inherited));
 +      const ctx = getContext(this) as common.UIAbilityContext;
 +      ctx.startAbility({
@@ -3542,10 +3610,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .height('100%')
 +            .backgroundColor('#77000000')
 +          Column() {
-+            Text(this.clipboardKind === 'write' ? 'Allow clipboard write?' : 'Allow clipboard access?')
++            Text(this.clipboardHeading())
 +              .fontSize(16)
 +              .fontWeight(FontWeight.Medium)
 +              .fontColor(this.foreground)
++            if (this.clipboardDetail().length > 0) {
++              Text(this.clipboardDetail())
++                .fontSize(12)
++                .fontColor(this.mutedColor)
++                .margin({ top: 8 })
++                .width('100%')
++            }
 +            Text(this.clipboardPreview.length > 0 ? this.clipboardPreview : '(empty clipboard)')
 +              .fontSize(12)
 +              .fontColor(this.mutedColor)
@@ -3557,6 +3632,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +              .backgroundColor(this.chromeBg)
 +              .borderRadius(6)
 +              .border({ width: 1, color: this.edgeColor })
++            if (this.clipboardCanRemember) {
++              Button(this.clipboardRemember ? 'Remember: On' : 'Remember')
++                .id('clipboardRememberButton')
++                .fontSize(12)
++                .fontColor(this.clipboardRemember ? '#ffffff' : this.foreground)
++                .backgroundColor(this.clipboardRemember ? this.accent : this.chromeActive)
++                .margin({ top: 10 })
++                .onClick(() => {
++                  this.clipboardRemember = !this.clipboardRemember;
++                })
++            }
 +            Row({ space: 10 }) {
 +              Blank()
 +              Button('Deny')

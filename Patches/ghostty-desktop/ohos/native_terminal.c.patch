@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6369 @@
+@@ -0,0 +1,6399 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -231,6 +231,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static Pane *quick_pane = NULL;
 +static bool quick_visible = false;
++static bool quick_autohide = false;
 +static char quick_position[16] = "top";
 +static QuickTerminalSizeC quick_primary = {0};
 +static QuickTerminalSizeC quick_secondary = {0};
@@ -1102,7 +1103,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(quick_position, sizeof(quick_position), "top");
 +    memset(&quick_primary, 0, sizeof(quick_primary));
 +    memset(&quick_secondary, 0, sizeof(quick_secondary));
++    quick_autohide = false;
 +    if (!cfg) return;
++    bool autohide = false;
++    if (ghostty_config_get(cfg, &autohide, "quick-terminal-autohide",
++                           strlen("quick-terminal-autohide"))) {
++        quick_autohide = autohide;
++    }
 +    const char *pos = NULL;
 +    if (ghostty_config_get(cfg, &pos, "quick-terminal-position",
 +                           strlen("quick-terminal-position")) && pos && pos[0]) {
@@ -3154,6 +3161,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            event_start("clipboard-confirm");
 +            event_int("id", pending_clipboard[i].id);
 +            event_str("kind", pending_clipboard[i].is_write ? "write" : "read");
++            const char *reason = "read";
++            if (pending_clipboard[i].is_write) reason = "write";
++            else if (pending_clipboard[i].request == GHOSTTY_CLIPBOARD_REQUEST_PASTE) reason = "unsafe-paste";
++            else if (pending_clipboard[i].request == GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ) reason = "kitty-read";
++            else if (pending_clipboard[i].request == GHOSTTY_CLIPBOARD_REQUEST_KITTY_WRITE) reason = "kitty-write";
++            else if (pending_clipboard[i].request == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ) reason = "osc52-read";
++            else if (pending_clipboard[i].request == GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE) reason = "osc52-write";
++            event_str("reason", reason);
++            if (pending_clipboard[i].name && pending_clipboard[i].name[0]) {
++                event_str("name", pending_clipboard[i].name);
++            }
++            event_bool("canRemember", pending_clipboard[i].can_remember);
 +            event_nstr("preview", pending_clipboard[i].data ? pending_clipboard[i].data : "",
 +                       pending_clipboard[i].len);
 +            event_end();
@@ -4126,6 +4145,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_OPEN_CONFIG:
 +            event_start("open-config");
++            event_str("kind", a->i1 == GHOSTTY_ACTION_OPEN_CONFIG_NEW_WINDOW ? "new-window" : "os-open");
 +            event_end();
 +            break;
 +
@@ -5541,6 +5561,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    purge_expired_snapshots();
 +    buf_kv_bool(&b, "undoAvailable", undo_stack_count > 0);
 +    buf_kv_bool(&b, "redoAvailable", redo_stack_count > 0);
++    buf_kv_bool(&b, "quickTerminalAutohide", quick_autohide);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
@@ -5588,8 +5609,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static napi_value confirm_clipboard(napi_env env, napi_callback_info info) {
-+    napi_value args[2];
-+    size_t argc = 2;
++    napi_value args[3];
++    size_t argc = 3;
 +    int32_t id = 0;
 +    bool allow = false;
 +    bool remember = false;
@@ -5598,7 +5619,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        napi_get_value_bool(env, args[1], &allow) != napi_ok) {
 +        return text(env, "Expected clipboard id and decision");
 +    }
-+    (void)remember;
++    if (argc >= 3 && napi_get_value_bool(env, args[2], &remember) != napi_ok) {
++        remember = false;
++    }
 +    for (int i = 0; i < MAX_PENDING_CLIPBOARD; i++) {
 +        PendingClipboard *p = &pending_clipboard[i];
 +        if (!p->used || p->id != id) continue;
@@ -6206,6 +6229,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value hide_quick_terminal_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    if (quick_visible) toggle_quick_terminal_state();
++    return text(env, "");
++}
++
 +static napi_value toggle_quick_terminal_napi(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (!running || !app) return text(env, "No active session");
@@ -6339,6 +6368,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "pointerScroll", .method = pointer_scroll },
 +        { .utf8name = "setFontSize", .method = set_font_size },
 +        { .utf8name = "toggleQuickTerminal", .method = toggle_quick_terminal_napi },
++        { .utf8name = "hideQuickTerminal", .method = hide_quick_terminal_napi },
 +        { .utf8name = "setWindowSlot", .method = set_window_slot },
 +        { .utf8name = "clearWindowSlot", .method = clear_window_slot },
 +        { .utf8name = "nextWindowSlot", .method = next_window_slot },
