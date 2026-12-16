@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3929 @@
+@@ -0,0 +1,3978 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -1205,6 +1205,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.keyTableStack = [];
 +      }
 +      this.keyTableName = this.keyTableStack.length > 0 ? this.keyTableStack[this.keyTableStack.length - 1] : '';
++    } else if (type === 'goto-window') {
++      this.gotoNextWindow();
++    } else if (type === 'move-tab-to-new-window') {
++      this.moveTabToNewWindow();
 +    } else if (type === 'toggle-visibility') {
 +      this.minimizeWindow();
 +    } else if (type === 'show-on-screen-keyboard') {
@@ -1984,13 +1988,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.globalHotkeyRegistered = false;
 +  }
 +
-+  private openNewWindow(openConfig: boolean = false): void {
++  private launchWindowAbility(abilityName: string, openConfig: boolean = false): void {
 +    try {
-+      const abilityName = terminal.nextWindowSlot();
-+      if (!abilityName || abilityName.length === 0) {
-+        this.showToast('Maximum of 4 additional Ghostty windows are open');
-+        return;
-+      }
 +      const inherited: InheritedWindowState = {
 +        cwd: this.pwd,
 +        fontPoints: this.fontPoints,
@@ -2007,6 +2006,56 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      });
 +    } catch (error) {
 +      this.showToast('Unable to open a new window');
++    }
++  }
++
++  private openNewWindow(openConfig: boolean = false): void {
++    try {
++      const abilityName = terminal.nextWindowSlot();
++      if (!abilityName || abilityName.length === 0) {
++        this.showToast('Maximum of 4 additional Ghostty windows are open');
++        return;
++      }
++      this.launchWindowAbility(abilityName, openConfig);
++    } catch (error) {
++      this.showToast('Unable to open a new window');
++    }
++  }
++
++  private gotoNextWindow(): void {
++    try {
++      const abilityName = terminal.nextWindowAbility();
++      if (!abilityName || abilityName.length === 0) {
++        return;
++      }
++      const ctx = getContext(this) as common.UIAbilityContext;
++      ctx.startAbility({
++        bundleName: 'com.social4hyq.ghosttyprototype',
++        moduleName: 'entry',
++        abilityName: abilityName
++      }).catch(() => {
++        this.showToast('Unable to focus window');
++      });
++    } catch (error) {
++    }
++  }
++
++  private moveTabToNewWindow(): void {
++    try {
++      const abilityName = terminal.nextWindowSlot();
++      if (!abilityName || abilityName.length === 0) {
++        this.showToast('Maximum of 4 additional Ghostty windows are open');
++        return;
++      }
++      const result = terminal.moveActiveTabToNewWindow(abilityName);
++      if (result.length > 0) {
++        this.showToast(result);
++        return;
++      }
++      this.launchWindowAbility(abilityName, false);
++      this.refreshState();
++    } catch (error) {
++      this.showToast('Unable to move tab to a new window');
 +    }
 +  }
 +

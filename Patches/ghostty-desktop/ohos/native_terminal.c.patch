@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6399 @@
+@@ -0,0 +1,6508 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -189,6 +189,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char configured_initial_command[4300] = "";
 +static char configured_working_directory[4096] = "";
 +static bool initial_command_used = false;
++static bool restoring_transfer_session = false;
 +static long long undo_timeout_ms = 5000;
 +static char config_file_path[4200] = "";
 +static char compat_config_path[4300] = "";
@@ -3932,6 +3933,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_MOVE_TAB_TO_NEW_WINDOW:
++            event_start("move-tab-to-new-window");
++            event_end();
 +            break;
 +
 +        case GHOSTTY_ACTION_GOTO_SPLIT:
@@ -3939,7 +3942,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_GOTO_WINDOW:
-+            gotoTab((int)GHOSTTY_GOTO_TAB_NEXT);
++            event_start("goto-window");
++            event_end();
 +            break;
 +
 +        case GHOSTTY_ACTION_RESIZE_SPLIT:
@@ -4692,8 +4696,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return NULL;
 +}
 +
++static bool consume_transfer_session_for_slot(void) {
++    int number = window_slot_number(window_slot);
++    if (number <= 0) return false;
++    char src[4400];
++    snprintf(src, sizeof(src), "%s/tab-transfer-%d.txt", working_directory, number);
++    if (access(src, R_OK) != 0) return false;
++    char dst[4400];
++    session_file_path(dst, sizeof(dst));
++    if (rename(src, dst) != 0) {
++        unlink(src);
++        return false;
++    }
++    return true;
++}
++
 +static bool restore_session_from_disk(void) {
-+    if (!window_save_state_enabled) return false;
++    if (!window_save_state_enabled && !restoring_transfer_session) return false;
 +    char path[4400];
 +    session_file_path(path, sizeof(path));
 +    FILE *f = fopen(path, "rb");
@@ -4840,7 +4859,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -i", shell_path);
 +    }
 +
++    if (consume_transfer_session_for_slot()) {
++        restoring_transfer_session = true;
++    }
 +    bool restored = restore_session_from_disk();
++    restoring_transfer_session = false;
 +    if (restored) {
 +        apply_focus_states();
 +        uint64_t rw = 0, rh = 0;
@@ -6235,6 +6258,90 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static bool window_slot_pid_active(int number) {
++    if (number <= 0 || number > MAX_EXTRA_WINDOWS) return false;
++    char path[4400];
++    window_slot_marker_path(number, path, sizeof(path));
++    FILE *f = fopen(path, "rb");
++    int pid = 0;
++    if (f) {
++        if (fscanf(f, "%d", &pid) != 1) pid = 0;
++        fclose(f);
++    }
++    return window_pid_alive(pid);
++}
++
++static napi_value next_window_ability(napi_env env, napi_callback_info info) {
++    (void)info;
++    int current = window_slot_number(window_slot);
++    if (current <= 0) {
++        for (int number = 1; number <= MAX_EXTRA_WINDOWS; number++) {
++            if (window_slot_pid_active(number)) {
++                char ability[32];
++                snprintf(ability, sizeof(ability), "WindowAbility%d", number);
++                return text(env, ability);
++            }
++        }
++        return text(env, "");
++    }
++    for (int number = current + 1; number <= MAX_EXTRA_WINDOWS; number++) {
++        if (window_slot_pid_active(number)) {
++            char ability[32];
++            snprintf(ability, sizeof(ability), "WindowAbility%d", number);
++            return text(env, ability);
++        }
++    }
++    return text(env, "EntryAbility");
++}
++
++static napi_value move_active_tab_to_new_window(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    char *ability = NULL;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        !read_napi_string(env, arg, &ability, NULL) || !ability) {
++        free(ability);
++        return text(env, "Expected a target window ability");
++    }
++    int slot = window_slot_number(ability);
++    free(ability);
++    if (slot <= 0 || slot > MAX_EXTRA_WINDOWS) {
++        return text(env, "Expected a valid target window slot");
++    }
++    if (tab_count <= 1 || active_tab < 0 || active_tab >= tab_count) {
++        return text(env, "Cannot move the only tab to a new window");
++    }
++    Tab *tab = &tabs[active_tab];
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    int active_index = 0;
++    for (int i = 0; i < count; i++) {
++        if (leaves[i] == tab->active) { active_index = i; break; }
++    }
++    Buf b;
++    buf_init(&b);
++    buf_puts(&b, "GSESS1\nactive=0\n");
++    buf_printf(&b, "tab=%d ", active_index);
++    session_serialize_node(&b, tab->root);
++    buf_puts(&b, "\n");
++    char path[4400];
++    snprintf(path, sizeof(path), "%s/tab-transfer-%d.txt", working_directory, slot);
++    FILE *f = fopen(path, "wb");
++    bool ok = false;
++    if (f) {
++        ok = fwrite(b.data ? b.data : "", 1, b.len, f) == b.len;
++        fclose(f);
++    }
++    buf_free(&b);
++    if (!ok) {
++        unlink(path);
++        return text(env, "Unable to prepare tab transfer");
++    }
++    clear_redo_stack();
++    close_tab_index_internal(active_tab, false);
++    return text(env, "");
++}
++
 +static napi_value toggle_quick_terminal_napi(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (!running || !app) return text(env, "No active session");
@@ -6372,6 +6479,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "setWindowSlot", .method = set_window_slot },
 +        { .utf8name = "clearWindowSlot", .method = clear_window_slot },
 +        { .utf8name = "nextWindowSlot", .method = next_window_slot },
++        { .utf8name = "nextWindowAbility", .method = next_window_ability },
++        { .utf8name = "moveActiveTabToNewWindow", .method = move_active_tab_to_new_window },
 +        { .utf8name = "setTheme", .method = set_theme },
 +        { .utf8name = "setColorScheme", .method = set_color_scheme },
 +        { .utf8name = "config", .method = rect_info },
