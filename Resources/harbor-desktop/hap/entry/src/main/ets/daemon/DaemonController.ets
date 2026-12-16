@@ -374,6 +374,39 @@ export class DaemonController {
     return this.runSystemctl(['daemon-reload'], 4000);
   }
 
+  createUnitFile(rawName: string, content: string): CommandResult {
+    let name = rawName.trim();
+    if (name.length === 0) {
+      return { code: 1, output: '请输入服务名称' };
+    }
+    if (!name.endsWith('.service')) {
+      name += '.service';
+    }
+    if (name === '.service' || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
+      name.indexOf(' ') >= 0 || name.startsWith('.')) {
+      return { code: 1, output: '服务名称不合法' };
+    }
+    if (content.trim().length === 0) {
+      return { code: 1, output: 'Unit 内容不能为空' };
+    }
+    if (content.indexOf('ExecStart=') < 0) {
+      return { code: 1, output: '缺少 ExecStart= 配置' };
+    }
+    const path = HOME + '/.config/systemd/user/' + name;
+    if (pathExists(path)) {
+      return { code: 1, output: '服务已存在：' + name };
+    }
+    try {
+      const result: number = systemdBridge.writeTextFile(path, content, 0o644);
+      if (result !== 0) {
+        return { code: 1, output: '写入失败（errno ' + (-result) + '）' };
+      }
+      return { code: 0, output: name };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
   isUnitEditable(unit: ServiceUnit): boolean {
     const dir = HOME + '/.config/systemd/user/';
     return unit.source.startsWith(dir) && unit.source.endsWith('.service');

@@ -49,6 +49,9 @@ struct Index {
   @State unitEditable: boolean = false;
   @State unitEditorContent: string = '';
   @State envViewerOpen: boolean = false;
+  @State newUnitOpen: boolean = false;
+  @State newUnitName: string = '';
+  @State newUnitContent: string = '';
   @State unitText: string = '';
   @State envText: string = '';
   @State envFiles: string[] = [];
@@ -316,6 +319,34 @@ struct Index {
     } else {
       this.statusMessage = '清空日志失败：' + result.output;
     }
+  }
+
+  private openNewUnit(): void {
+    this.newUnitName = '';
+    this.newUnitContent = '[Unit]\nDescription=New Service\n\n[Service]\nExecStart=/bin/sh -c "echo hello; sleep 30"\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n';
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.logExpanded = false;
+    this.newUnitOpen = true;
+  }
+
+  private createNewUnit(): void {
+    const result = this.daemon.createUnitFile(this.newUnitName, this.newUnitContent);
+    if (result.code !== 0) {
+      this.statusMessage = '创建服务失败：' + result.output;
+      return;
+    }
+    const createdName = result.output;
+    const reload = this.daemon.reloadDaemonConfiguration();
+    if (reload.code !== 0) {
+      this.statusMessage = '已创建 ' + createdName + '，但重载失败：' + reload.output;
+    } else {
+      this.statusMessage = '已创建并重载服务：' + createdName;
+    }
+    this.newUnitOpen = false;
+    this.refresh(false);
+    this.selectedName = createdName;
+    this.loadLog(true);
   }
 
   private openUnitViewer(unit: ServiceUnit): void {
@@ -1299,6 +1330,64 @@ struct Index {
   }
 
   @Builder
+  newUnitPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('新建服务')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('保存到 ~/.config/systemd/user/<name>.service')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('创建并重载')
+          .fontSize(12)
+          .height(32)
+          .fontColor('#FFFFFF')
+          .backgroundColor(COLOR_ACCENT)
+          .borderRadius(8)
+          .onClick(() => {
+            this.createNewUnit();
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.newUnitOpen = false;
+          })
+      }
+      .width('100%')
+      TextInput({ placeholder: '服务名称（如 my-service.service）', text: this.newUnitName })
+        .height(36)
+        .fontSize(12)
+        .onChange((value: string) => {
+          this.newUnitName = value;
+        })
+      Text('内容需包含 [Service] 与 ExecStart=；创建后会自动 daemon-reload')
+        .fontSize(10)
+        .fontColor('#6F8E96')
+        .width('100%')
+      TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
+        .fontSize(12)
+        .backgroundColor('#F1F6F5')
+        .borderRadius(10)
+        .width('100%')
+        .layoutWeight(1)
+        .onChange((value: string) => {
+          this.newUnitContent = value;
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
+  @Builder
   unitViewerPane() {
     Column({ space: 12 }) {
       Row({ space: 10 }) {
@@ -1704,15 +1793,28 @@ struct Index {
         Row({ space: 14 }) {
           // Service list
           Column({ space: 10 }) {
-            TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
-              .height(40)
-              .fontSize(13)
-              .backgroundColor(COLOR_SURFACE)
-              .borderRadius(10)
-              .border({ width: 1, color: COLOR_LINE })
-              .onChange((value: string) => {
-                this.query = value;
-              })
+            Row({ space: 8 }) {
+              TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
+                .height(40)
+                .fontSize(13)
+                .layoutWeight(1)
+                .backgroundColor(COLOR_SURFACE)
+                .borderRadius(10)
+                .border({ width: 1, color: COLOR_LINE })
+                .onChange((value: string) => {
+                  this.query = value;
+                })
+              Button('新建')
+                .fontSize(12)
+                .height(40)
+                .fontColor('#FFFFFF')
+                .backgroundColor(COLOR_ACCENT)
+                .borderRadius(10)
+                .onClick(() => {
+                  this.openNewUnit();
+                })
+            }
+            .width('100%')
             if (this.filteredUnits().length === 0) {
               Column({ space: 8 }) {
                 Text('○')
@@ -1808,6 +1910,9 @@ struct Index {
       }
       if (this.envViewerOpen) {
         this.envViewerPane()
+      }
+      if (this.newUnitOpen) {
+        this.newUnitPane()
       }
     }
     .width('100%')
