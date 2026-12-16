@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5824 @@
+@@ -0,0 +1,5923 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -252,6 +252,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool has_window_pos = false;
 +static int window_pos_x = 0;
 +static int window_pos_y = 0;
++static bool mouse_hide_while_typing = false;
++static bool typing_mouse_hidden = false;
++static char right_click_action[32] = "context-menu";
++static char middle_click_action[32] = "primary-paste";
++static bool window_decorations_config = true;
++static char bell_audio_path[4096] = "";
++static double bell_audio_volume = 0.5;
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
 +static Pane *direct_egl_disabling_pane = NULL;
@@ -554,6 +561,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static void buf_kv_bool(Buf *b, const char *key, bool val) {
 +    buf_json_key(b, key);
 +    buf_puts(b, val ? "true" : "false");
++}
++
++static void buf_kv_double(Buf *b, const char *key, double val) {
++    buf_json_key(b, key);
++    buf_printf(b, "%.2f", val);
 +}
 +
 +static void event_start(const char *type) {
@@ -1089,6 +1101,51 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
++static void parse_behavior_config(ghostty_config_t cfg) {
++    mouse_hide_while_typing = false;
++    set_string(right_click_action, sizeof(right_click_action), "context-menu");
++    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
++    window_decorations_config = true;
++    bell_audio_path[0] = '\0';
++    bell_audio_volume = 0.5;
++    if (!cfg) return;
++    bool hide_mouse = false;
++    if (ghostty_config_get(cfg, &hide_mouse, "mouse-hide-while-typing",
++                           strlen("mouse-hide-while-typing"))) {
++        mouse_hide_while_typing = hide_mouse;
++    }
++    const char *right_click = NULL;
++    if (ghostty_config_get(cfg, &right_click, "right-click-action",
++                           strlen("right-click-action")) && right_click && right_click[0]) {
++        set_string(right_click_action, sizeof(right_click_action), right_click);
++    }
++    const char *middle_click = NULL;
++    if (ghostty_config_get(cfg, &middle_click, "middle-click-action",
++                           strlen("middle-click-action")) && middle_click && middle_click[0]) {
++        set_string(middle_click_action, sizeof(middle_click_action), middle_click);
++    }
++    const char *decor = NULL;
++    if (ghostty_config_get(cfg, &decor, "window-decoration",
++                           strlen("window-decoration")) && decor &&
++        strcmp(decor, "none") == 0) {
++        window_decorations_config = false;
++    }
++    ghostty_config_path_s bell_path;
++    memset(&bell_path, 0, sizeof(bell_path));
++    if (ghostty_config_get(cfg, &bell_path, "bell-audio-path",
++                           strlen("bell-audio-path")) &&
++        bell_path.path && bell_path.path[0]) {
++        set_string(bell_audio_path, sizeof(bell_audio_path), bell_path.path);
++    }
++    double volume = 0.5;
++    if (ghostty_config_get(cfg, &volume, "bell-audio-volume",
++                           strlen("bell-audio-volume"))) {
++        if (volume < 0.0) volume = 0.0;
++        if (volume > 1.0) volume = 1.0;
++        bell_audio_volume = volume;
++    }
++}
++
 +static void set_theme_from_config(ghostty_config_t cfg) {
 +    ghostty_config_color_s bg;
 +    ghostty_config_color_s fg;
@@ -1168,6 +1225,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    parse_layout_config(cfg);
 +    parse_drag_handle_config(cfg);
 +    parse_quick_config(cfg);
++    parse_behavior_config(cfg);
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
 +        base_font_px = font * 1.625f;
@@ -2961,7 +3019,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
-+        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_UNDO:
 +        case GHOSTTY_ACTION_REDO:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
@@ -2981,6 +3038,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_COMMAND_PALETTE:
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
++        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_RESET_WINDOW_SIZE:
 +        case GHOSTTY_ACTION_RESIZE_WINDOW:
 +        case GHOSTTY_ACTION_KEY_TABLE:
@@ -3518,6 +3576,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            toggle_quick_terminal_state();
 +            break;
 +
++        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
++            event_start("show-on-screen-keyboard");
++            event_end();
++            break;
++
 +        case GHOSTTY_ACTION_SET_TAB_TITLE:
 +            if (tab && a->s1) set_string(tab->tab_title, sizeof(tab->tab_title), a->s1);
 +            break;
@@ -3589,6 +3652,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                parse_layout_config(current_config);
 +                parse_drag_handle_config(current_config);
 +                parse_quick_config(current_config);
++                parse_behavior_config(current_config);
 +            }
 +            unfocused_split_opacity = a->unfocused_opacity > 0.0f ? (double)a->unfocused_opacity : 0.7;
 +            theme_unfocused_fill_set = a->has_unfocused_fill;
@@ -4479,6 +4543,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        return text(env, "");
 +    }
 +    current_mods = mods;
++    if (mouse_hide_while_typing) typing_mouse_hidden = true;
 +    send_named_key(pane, name, utf8, mods);
 +    free(name);
 +    free(utf8);
@@ -4517,6 +4582,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        return text(env, "");
 +    }
 +    current_mods = mods;
++    if (mouse_hide_while_typing && action != GHOSTTY_ACTION_RELEASE) {
++        typing_mouse_hidden = true;
++    }
 +    send_named_key_action(pane, name, utf8, mods, (ghostty_input_action_e)action);
 +    free(name);
 +    free(utf8);
@@ -5010,7 +5078,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +    buf_kv_int(&b, "mouseShape", effective_mouse_shape);
 +    buf_kv_int(&b, "dividerHover", divider_hover);
-+    buf_kv_bool(&b, "mouseHidden", apane ? apane->mouse_hidden : false);
++    buf_kv_bool(&b, "mouseHidden", (apane && apane->mouse_hidden) || typing_mouse_hidden);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
 +    buf_kv_int(&b, "initialWidth", (long long)initial_window_width);
 +    buf_kv_int(&b, "initialHeight", (long long)initial_window_height);
@@ -5021,6 +5089,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_int(&b, "windowPosY", (long long)window_pos_y);
 +    buf_kv_bool(&b, "inheritWindowCwd", window_inherit_cwd);
 +    buf_kv_bool(&b, "inheritWindowFontSize", window_inherit_font_size);
++    buf_kv_bool(&b, "windowDecorationsVisible", window_decorations_config);
++    buf_kv_str(&b, "rightClickAction", right_click_action);
++    buf_kv_str(&b, "middleClickAction", middle_click_action);
++    buf_kv_bool(&b, "mouseHideWhileTyping", mouse_hide_while_typing);
++    buf_kv_str(&b, "bellAudioPath", bell_audio_path);
++    buf_kv_double(&b, "bellAudioVolume", bell_audio_volume);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
@@ -5115,7 +5189,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static void trigger_clipboard_action(Pane *pane, const char *action) {
++    if (!pane || !pane->surface || !action) return;
++    ghostty_surface_binding_action(pane->surface, action, strlen(action));
++}
++
++static void handle_unhandled_mouse_click(Pane *pane, int button, bool press,
++                                         bool handled, double x_px, double y_px) {
++    if (!press || handled || !pane || !pane->surface) return;
++    if (button == 2) {
++        if (strcmp(right_click_action, "paste") == 0) {
++            trigger_clipboard_action(pane, "paste_from_clipboard");
++        } else if (strcmp(right_click_action, "copy") == 0) {
++            trigger_clipboard_action(pane, "copy_to_clipboard:mixed");
++        } else if (strcmp(right_click_action, "copy-or-paste") == 0) {
++            if (ghostty_surface_has_selection(pane->surface)) {
++                trigger_clipboard_action(pane, "copy_to_clipboard:mixed");
++            } else {
++                trigger_clipboard_action(pane, "paste_from_clipboard");
++            }
++        } else if (strcmp(right_click_action, "ignore") == 0) {
++            return;
++        } else {
++            double vx = display_density > 0.0f ? x_px / display_density : x_px;
++            double vy = display_density > 0.0f ? y_px / display_density : y_px;
++            event_start("context-menu");
++            event_int("x", (long long)vx);
++            event_int("y", (long long)vy);
++            event_end();
++        }
++    } else if (button == 3) {
++        if (strcmp(middle_click_action, "clipboard-paste") == 0) {
++            trigger_clipboard_action(pane, "paste_from_clipboard");
++        }
++    }
++}
++
 +static void pointer_move_px(double x_px, double y_px, uint32_t mods) {
++    typing_mouse_hidden = false;
 +    if (x_px < 0.0) x_px = 0.0;
 +    if (y_px < 0.0) y_px = 0.0;
 +    uint64_t px = (uint64_t)x_px;
@@ -5187,6 +5298,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static void pointer_button_px(double x_px, double y_px, int button, int action, uint32_t mods) {
++    typing_mouse_hidden = false;
 +    if (!running || !app) return;
 +    if (x_px < 0.0) x_px = 0.0;
 +    if (y_px < 0.0) y_px = 0.0;
@@ -5210,14 +5322,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        ghostty_surface_mouse_pos(quick_pane->surface,
 +                                  (double)(px - qn->rx), (double)(py - qn->ry), (int)mods);
 +        bool handled = ghostty_surface_mouse_button(quick_pane->surface, qstate, qbutton, (int)mods);
-+        if (button == 2 && press && !handled) {
-+            double vx = display_density > 0.0f ? x_px / display_density : x_px;
-+            double vy = display_density > 0.0f ? y_px / display_density : y_px;
-+            event_start("context-menu");
-+            event_int("x", (long long)vx);
-+            event_int("y", (long long)vy);
-+            event_end();
-+        }
++        handle_unhandled_mouse_click(quick_pane, button, press, handled, x_px, y_px);
 +        return;
 +    }
 +    if (drag_pane) {
@@ -5280,14 +5385,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);
 +    ghostty_surface_mouse_pos(pane->surface, lx, ly, (int)mods);
 +    bool handled = ghostty_surface_mouse_button(pane->surface, state, gbutton, (int)mods);
-+    if (button == 2 && press && !handled) {
-+        double vx = display_density > 0.0f ? x_px / display_density : x_px;
-+        double vy = display_density > 0.0f ? y_px / display_density : y_px;
-+        event_start("context-menu");
-+        event_int("x", (long long)vx);
-+        event_int("y", (long long)vy);
-+        event_end();
-+    }
++    handle_unhandled_mouse_click(pane, button, press, handled, x_px, y_px);
 +}
 +
 +static double pinch_last_scale = 1.0;
@@ -5335,6 +5433,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static void pointer_scroll_px(double x_px, double y_px, double dx, double dy, uint32_t mods) {
++    typing_mouse_hidden = false;
 +    if (x_px < 0.0) x_px = 0.0;
 +    if (y_px < 0.0) y_px = 0.0;
 +    uint64_t px = (uint64_t)x_px;
