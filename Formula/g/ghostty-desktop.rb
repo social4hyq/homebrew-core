@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 38
+  revision 39
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r15"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3274a87e4e4f0e2ce8ee255274acff6c49c4e0fe12630e2a5cf0f03ce2e7c743"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r16"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b3e3d3c7cac33da58b7df46a96193235747a45cf84cc86d27592b1514d829228"
   end
 
   depends_on "node" => :build
@@ -413,6 +413,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "uriParam"
     assert_includes bytecode, "toggleQuickTerminal"
     assert_includes bytecode, "Toggle Quick Terminal"
+    assert_includes bytecode, "pressedKeys"
     assert_includes bytecode, "Expected a tab index between 1 and"
     assert_includes bytecode, "ghosttyUri"
     assert_includes bytecode, "ghostty://focus"
@@ -431,6 +432,7 @@ class GhosttyDesktop < Formula
     native_library = native_library.force_encoding(Encoding::BINARY)
     assert_includes native_library, "Unable to initialize libghostty"
     assert_includes native_library, "Expected a key name, UTF-8 text and modifier mask"
+    assert_includes native_library, "Expected a key name, UTF-8 text, modifier mask and action"
     assert_includes native_library, "Expected an accessible working directory"
     assert_includes native_library, "Expected a shell path and library directory"
     assert_includes native_library, "Unable to create a new tab"

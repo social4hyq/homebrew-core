@@ -8,7 +8,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const frame: () => string;
 +export const write: (input: string) => string;
 +export const key: (name: string, utf8: string, mods: number) => string;
-+export const keyEvent: (name: string, utf8: string, mods: number) => string;
++export const keyEvent: (name: string, utf8: string, mods: number, action: number) => string;
 +export const preedit: (value: string) => string;
 +export const imePoint: () => string;
 +export const resize: (columns: number, rows: number) => string;
