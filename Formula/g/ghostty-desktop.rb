@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 57
+  revision 58
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r36"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "52db060a18dcd1b1f21e268a8da36844182d14f80882c5adf0797ad8051329c7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r37"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6f34b77ffce2a2c5b2f62c021953e5b2f3f140305439793d28d018f9fa1dd2c6"
   end
 
   depends_on "node" => :build
@@ -580,6 +580,13 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "windowTheme"
     assert_includes bytecode, "titlebarBackground"
     assert_includes bytecode, "windowShowTabBar"
+    assert_includes bytecode, "inspectorOverlay"
+    assert_includes bytecode, "inspectorCloseButton"
+    assert_includes bytecode, "applyWindowColorspace"
+    assert_includes bytecode, "applySecureInput"
+    assert_includes bytecode, "refreshInspectorText"
+    assert_includes bytecode, "Terminal Inspector"
+    assert_includes bytecode, "Secure input"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -682,6 +689,11 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "window-show-tab-bar"
     assert_includes native_library, "windowTheme"
     assert_includes native_library, "windowShowTabBar"
+    assert_includes native_library, "window-colorspace"
+    assert_includes native_library, "windowColorspace"
+    assert_includes native_library, "secure-input"
+    assert_includes native_library, "secureInput"
+    assert_includes native_library, "inspector"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
