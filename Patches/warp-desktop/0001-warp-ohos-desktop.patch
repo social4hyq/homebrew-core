@@ -3544,7 +3544,7 @@
  mod global_hotkey;
  
  use std::cell::RefCell;
-@@ -16,9 +16,10 @@ use itertools::Itertools;
+@@ -16,9 +16,10 @@
  use parking_lot::Mutex;
  use serde::de::IntoDeserializer;
  use warp_errors::report_error;
@@ -3557,25 +3557,81 @@
  use self::global_hotkey::GlobalHotKeyHandler;
  use super::{CustomEvent, notifications};
  use crate::Effect::Event;
-@@ -50,12 +51,29 @@ impl GlobalHotKeyHandler {
+@@ -50,6 +51,73 @@
      fn unregister(&self, _: &keymap::Keystroke) {}
  }
  
 +#[cfg(target_env = "ohos")]
-+struct GlobalHotKeyHandler {}
++struct GlobalHotKeyHandler {
++    shortcuts: Arc<Mutex<Vec<keymap::Keystroke>>>,
++    update_tx: Mutex<std::sync::mpsc::Sender<()>>,
++}
 +
 +#[cfg(target_env = "ohos")]
 +impl GlobalHotKeyHandler {
 +    fn new(_event_loop_proxy: EventLoopProxy<CustomEvent>) -> Result<Self> {
-+        Ok(Self {})
++        let shortcuts = Arc::new(Mutex::new(Vec::new()));
++        let (update_tx, update_rx) = std::sync::mpsc::channel::<()>();
++        let worker_shortcuts = Arc::clone(&shortcuts);
++        let app = super::ohos::openharmony_app();
++        std::thread::Builder::new()
++            .name("ohos-global-hotkeys".to_owned())
++            .spawn(move || {
++                while update_rx.recv().is_ok() {
++                    while update_rx.try_recv().is_ok() {}
++                    let snapshot = worker_shortcuts.lock().clone();
++                    let Some(app) = app
++                        .clone()
++                        .or_else(super::ohos::openharmony_app)
++                    else {
++                        log::warn!("OHOS global shortcuts: app handle unavailable");
++                        continue;
++                    };
++                    let specs = snapshot
++                        .iter()
++                        .filter_map(super::ohos_system::shortcut_registration)
++                        .collect();
++                    let client = match super::ohos_system::WarpSystemClient::new(&app) {
++                        Ok(client) => client,
++                        Err(error) => {
++                            log::warn!("OHOS global shortcuts client unavailable: {error}");
++                            continue;
++                        }
++                    };
++                    match futures::executor::block_on(client.sync_shortcuts(specs)) {
++                        Ok(true) => {}
++                        Ok(false) => log::warn!("OHOS global shortcut sync was not accepted"),
++                        Err(error) => log::warn!("OHOS global shortcut sync failed: {error}"),
++                    }
++                }
++            })?;
++        Ok(Self {
++            shortcuts,
++            update_tx: Mutex::new(update_tx),
++        })
 +    }
-+    fn register(&self, _: keymap::Keystroke) {}
-+    fn unregister(&self, _: &keymap::Keystroke) {}
++    fn register(&self, shortcut: keymap::Keystroke) {
++        {
++            let mut shortcuts = self.shortcuts.lock();
++            if !shortcuts.contains(&shortcut) {
++                shortcuts.push(shortcut);
++            }
++        }
++        let _ = self.update_tx.lock().send(());
++    }
++    fn unregister(&self, shortcut: &keymap::Keystroke) {
++        {
++            let mut shortcuts = self.shortcuts.lock();
++            shortcuts.retain(|registered| registered != shortcut);
++        }
++        let _ = self.update_tx.lock().send(());
++    }
 +}
 +
  /// Stores the ID of the application's main thread, which we can reference
  /// to determine if a given thread is the main thread or not.
  static MAIN_THREAD_ID: OnceLock<thread::ThreadId> = OnceLock::new();
+@@ -56,6 +124,11 @@
  
  /// Open a URL using the platform's default handler.
  pub fn open_url_in_system(url: &str) -> bool {
@@ -3587,7 +3643,7 @@
      #[cfg(target_family = "wasm")]
      {
          let Some(window) = web_sys::window() else {
-@@ -70,7 +88,7 @@ pub fn open_url_in_system(url: &str) -> bool {
+@@ -70,7 +143,7 @@
              .is_ok_and(|window| window.is_some())
      }
  
@@ -3596,7 +3652,7 @@
      {
          // Opening in WSL is complicated for a few reasons
          // 1. By default, wsl does not have an awareness of browsers installed in windows.
-@@ -149,14 +167,14 @@ pub fn open_url_in_system(url: &str) -> bool {
+@@ -149,7 +222,7 @@
  
      #[cfg(not(any(
          target_family = "wasm",
@@ -3605,6 +3661,7 @@
          target_os = "freebsd",
          windows
      )))]
+@@ -156,7 +229,7 @@
      false
  }
  
@@ -3613,16 +3670,22 @@
  fn use_wsl_browser() -> bool {
      static USE_WSL_BROWSER: OnceLock<bool> = OnceLock::new();
      USE_WSL_BROWSER
-@@ -219,6 +237,8 @@ impl AppDelegate {
+@@ -219,6 +292,14 @@
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  let global_hotkey_handler = None;
 +            } else if #[cfg(target_env = "ohos")] {
-+                let global_hotkey_handler = None;
++                let global_hotkey_handler = match GlobalHotKeyHandler::new(event_loop_proxy.clone()) {
++                    Ok(handler) => Some(handler),
++                    Err(err) => {
++                        report_error!(err.context("Error creating OHOS global hotkey handler"));
++                        None
++                    }
++                };
              } else {
                  let global_hotkey_handler = match GlobalHotKeyHandler::new(event_loop_proxy.clone()) {
                      Ok(handler) => Some(handler),
-@@ -246,7 +266,14 @@ impl AppDelegate {
+@@ -246,7 +327,14 @@
          cfg_if::cfg_if! {
              if #[cfg(target_family = "wasm")] {
                  self.clipboard = Box::new(super::wasm::WebClipboard::new());
@@ -3638,7 +3701,7 @@
                  match super::linux::LinuxClipboard::new() {
                      Ok(clipboard) => self.clipboard = Box::new(clipboard),
                      Err(err) => {
-@@ -283,7 +310,12 @@ impl platform::Delegate for AppDelegate {
+@@ -283,7 +371,12 @@
  
      #[cfg(not(target_family = "wasm"))]
      fn system_theme(&self) -> platform::SystemTheme {
@@ -3652,7 +3715,7 @@
          match super::linux::get_system_theme() {
              Ok(system_theme) => {
                  return system_theme;
-@@ -326,7 +358,9 @@ impl platform::Delegate for AppDelegate {
+@@ -326,7 +419,9 @@
  
      fn open_file_path(&self, path: &Path) {
          cfg_if::cfg_if! {
@@ -3663,13 +3726,13 @@
                  let _ = command::blocking::Command::new("xdg-open")
                      .arg(path)
                      .spawn();
-@@ -357,7 +391,75 @@ impl platform::Delegate for AppDelegate {
+@@ -357,8 +452,76 @@
          // TODO(wasm): Investigate implementing this by creating a <input> element
          // and calling `click` on it.
  
 -        #[cfg(not(target_family = "wasm"))]
 +        #[cfg(target_env = "ohos")]
-+        {
+         {
 +            use winit_ohos::plugins::files::{
 +                FileDialogFilter, FileDialogOptions, FilesExt, dialog_type,
 +            };
@@ -3737,21 +3800,22 @@
 +        }
 +
 +        #[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
-         {
++        {
              // This callback is called either on the “File Picker” background thread or, if starting
              // that thread fails, on this thread. Wrap this type in order to make ownership work.
-@@ -450,7 +552,58 @@ impl platform::Delegate for AppDelegate {
+             let callback = Arc::new(takecell::TakeOwnCell::new(callback));
+@@ -450,9 +613,60 @@
          callback: SaveFilePickerCallback,
          config: SaveFilePickerConfiguration,
      ) {
 -        #[cfg(not(target_family = "wasm"))]
 +        #[cfg(target_env = "ohos")]
-+        {
+         {
 +            use winit_ohos::plugins::files::{FileDialogOptions, FilesExt, dialog_type};
 +
 +            let callback = Arc::new(takecell::TakeOwnCell::new(callback));
 +            let callback_clone = callback.clone();
-+            let event_loop_proxy = self.event_loop_proxy.clone();
+             let event_loop_proxy = self.event_loop_proxy.clone();
 +            let thread_result = std::thread::Builder::new()
 +                .name("Save File Picker".to_string())
 +                .spawn(move || {
@@ -3797,10 +3861,12 @@
 +        }
 +
 +        #[cfg(all(not(target_family = "wasm"), not(target_env = "ohos")))]
-         {
-             let event_loop_proxy = self.event_loop_proxy.clone();
++        {
++            let event_loop_proxy = self.event_loop_proxy.clone();
              std::thread::Builder::new()
-@@ -529,13 +682,27 @@ impl platform::Delegate for AppDelegate {
+                 .name("Save File Picker".to_string())
+                 .spawn(move || {
+@@ -529,8 +743,16 @@
              .send_event(CustomEvent::SetCursorShape(cursor));
      }
  
@@ -3819,6 +3885,7 @@
      }
  
      fn is_ime_open(&self) -> bool {
+@@ -537,5 +759,11 @@
 -        // TODO(wasm): implement this.
 -        false
 +        #[cfg(target_env = "ohos")]
@@ -3832,7 +3899,7 @@
      }
  
      fn open_character_palette(&self) {
-@@ -576,16 +743,33 @@ impl platform::Delegate for AppDelegate {
+@@ -576,16 +804,33 @@
      }
  
      fn open_file_path_in_explorer(&self, path: &Path) {
@@ -3847,7 +3914,8 @@
 +                path.to_path_buf()
 +            } else if let Some(parent) = path.parent() {
 +                parent.to_path_buf()
-+            } else {
+             } else {
+-                log::info!("Parent directory is not a valid directory, not opening file")
 +                log::info!("Neither file nor parent was a valid directory, not revealing file");
 +                return;
 +            };
@@ -3865,8 +3933,7 @@
 +                } else {
 +                    log::info!("Parent directory is not a valid directory, not opening file")
 +                }
-             } else {
--                log::info!("Parent directory is not a valid directory, not opening file")
++            } else {
 +                log::info!("Neither file nor parent was a valid directory, not opening file");
              }
 -        } else {
@@ -5028,7 +5095,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,466 @@
+@@ -0,0 +1,467 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5044,6 +5111,7 @@
 +pub enum OhosSystemAction {
 +    NewWindow,
 +    Quit,
++    Shortcut(String),
 +}
 +
 +#[cfg(target_env = "ohos")]
@@ -5497,7 +5565,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,179 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -5558,6 +5626,21 @@
 +                    let _ = self
 +                        .proxy
 +                        .send_event(CustomEvent::Terminate(TerminationMode::Cancellable));
++                }
++                super::ohos::OhosSystemAction::Shortcut(portable_text) => {
++                    match crate::keymap::Keystroke::parse(&portable_text) {
++                        Ok(keystroke) => {
++                            self.inner.handle_event(
++                                Event::UserEvent(CustomEvent::GlobalShortcutTriggered(keystroke)),
++                                event_loop,
++                            );
++                        }
++                        Err(error) => {
++                            log::warn!(
++                                "OHOS global shortcut '{portable_text}' is invalid: {error}"
++                            );
++                        }
++                    }
 +                }
 +            }
 +        }
@@ -5664,7 +5747,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_system.rs
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,270 @@
 +//! OpenHarmony bridge for tray/autostart actions and global keyboard shortcuts.
 +
 +use napi_derive_ohos::napi;
@@ -5716,6 +5799,10 @@
 +            push_system_action(OhosSystemAction::Quit);
 +            true
 +        }
++        "shortcut" if !request.value.is_empty() => {
++            push_system_action(OhosSystemAction::Shortcut(request.value.clone()));
++            true
++        }
 +        other => {
 +            log::warn!("OHOS system action: unsupported '{}'", other);
 +            false
@@ -5743,6 +5830,151 @@
 +}
 +impl_bridge_napi_type!(WarpSystemActionRequest, "warp.system.ActionRequest");
 +
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WarpSystemShortcut {
++    pub portable_text: String,
++    pub pre_keys: Vec<i32>,
++    pub final_key: i32,
++}
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WarpSystemShortcutsRequest {
++    pub shortcuts: Vec<WarpSystemShortcut>,
++}
++impl_bridge_napi_type!(WarpSystemShortcutsRequest, "warp.system.ShortcutsRequest");
++
++const KEYCODE_0: i32 = 2000;
++const KEYCODE_A: i32 = 2017;
++const KEYCODE_COMMA: i32 = 2043;
++const KEYCODE_PERIOD: i32 = 2044;
++const KEYCODE_ALT_LEFT: i32 = 2045;
++const KEYCODE_SHIFT_LEFT: i32 = 2047;
++const KEYCODE_TAB: i32 = 2049;
++const KEYCODE_SPACE: i32 = 2050;
++const KEYCODE_ENTER: i32 = 2054;
++const KEYCODE_DEL: i32 = 2055;
++const KEYCODE_GRAVE: i32 = 2056;
++const KEYCODE_MINUS: i32 = 2057;
++const KEYCODE_EQUALS: i32 = 2058;
++const KEYCODE_LEFT_BRACKET: i32 = 2059;
++const KEYCODE_RIGHT_BRACKET: i32 = 2060;
++const KEYCODE_BACKSLASH: i32 = 2061;
++const KEYCODE_SEMICOLON: i32 = 2062;
++const KEYCODE_APOSTROPHE: i32 = 2063;
++const KEYCODE_SLASH: i32 = 2064;
++const KEYCODE_PAGE_UP: i32 = 2068;
++const KEYCODE_PAGE_DOWN: i32 = 2069;
++const KEYCODE_ESCAPE: i32 = 2070;
++const KEYCODE_FORWARD_DEL: i32 = 2071;
++const KEYCODE_CTRL_LEFT: i32 = 2072;
++const KEYCODE_MOVE_HOME: i32 = 2081;
++const KEYCODE_MOVE_END: i32 = 2082;
++const KEYCODE_INSERT: i32 = 2083;
++const KEYCODE_F1: i32 = 2090;
++const KEYCODE_DPAD_UP: i32 = 2012;
++const KEYCODE_DPAD_DOWN: i32 = 2013;
++const KEYCODE_DPAD_LEFT: i32 = 2014;
++const KEYCODE_DPAD_RIGHT: i32 = 2015;
++const KEYCODE_NUMPAD_ENTER: i32 = 2119;
++
++fn ohos_keycode(key: &str) -> Option<i32> {
++    match key {
++        " " => return Some(KEYCODE_SPACE),
++        "up" => return Some(KEYCODE_DPAD_UP),
++        "down" => return Some(KEYCODE_DPAD_DOWN),
++        "left" => return Some(KEYCODE_DPAD_LEFT),
++        "right" => return Some(KEYCODE_DPAD_RIGHT),
++        "home" => return Some(KEYCODE_MOVE_HOME),
++        "end" => return Some(KEYCODE_MOVE_END),
++        "pageup" => return Some(KEYCODE_PAGE_UP),
++        "pagedown" => return Some(KEYCODE_PAGE_DOWN),
++        "backspace" => return Some(KEYCODE_DEL),
++        "enter" => return Some(KEYCODE_ENTER),
++        "numpadenter" => return Some(KEYCODE_NUMPAD_ENTER),
++        "insert" => return Some(KEYCODE_INSERT),
++        "delete" => return Some(KEYCODE_FORWARD_DEL),
++        "escape" => return Some(KEYCODE_ESCAPE),
++        "tab" => return Some(KEYCODE_TAB),
++        _ => {}
++    }
++    if let Some(number) = key.strip_prefix('f').and_then(|n| n.parse::<i32>().ok()) {
++        return match number {
++            1..=12 => Some(KEYCODE_F1 + number - 1),
++            13..=20 => Some(2816 + number - 13),
++            _ => None,
++        };
++    }
++    let ch = key.chars().next()?;
++    if key.chars().count() != 1 {
++        return None;
++    }
++    let shifted_digit = match ch {
++        '!' => Some(1),
++        '@' => Some(2),
++        '#' => Some(3),
++        '$' => Some(4),
++        '%' => Some(5),
++        '^' => Some(6),
++        '&' => Some(7),
++        '*' => Some(8),
++        '(' => Some(9),
++        ')' => Some(0),
++        _ => None,
++    };
++    if let Some(digit) = shifted_digit {
++        return Some(KEYCODE_0 + digit);
++    }
++    if let Some(digit) = ch.to_digit(10) {
++        return Some(KEYCODE_0 + digit as i32);
++    }
++    if ch.is_ascii_alphabetic() {
++        return Some(KEYCODE_A + (ch.to_ascii_uppercase() as i32 - 'A' as i32));
++    }
++    match ch {
++        ',' | '<' => Some(KEYCODE_COMMA),
++        '.' | '>' => Some(KEYCODE_PERIOD),
++        '`' | '~' => Some(KEYCODE_GRAVE),
++        '-' | '_' => Some(KEYCODE_MINUS),
++        '=' | '+' => Some(KEYCODE_EQUALS),
++        '[' | '{' => Some(KEYCODE_LEFT_BRACKET),
++        ']' | '}' => Some(KEYCODE_RIGHT_BRACKET),
++        '\\' | '|' => Some(KEYCODE_BACKSLASH),
++        ';' | ':' => Some(KEYCODE_SEMICOLON),
++        '\'' | '"' => Some(KEYCODE_APOSTROPHE),
++        '/' | '?' => Some(KEYCODE_SLASH),
++        _ => None,
++    }
++}
++
++pub(crate) fn shortcut_registration(
++    shortcut: &crate::keymap::Keystroke,
++) -> Option<WarpSystemShortcut> {
++    let mut pre_keys = Vec::new();
++    if shortcut.ctrl || shortcut.cmd {
++        pre_keys.push(KEYCODE_CTRL_LEFT);
++    }
++    if shortcut.alt || shortcut.meta {
++        pre_keys.push(KEYCODE_ALT_LEFT);
++    }
++    if shortcut.shift {
++        pre_keys.push(KEYCODE_SHIFT_LEFT);
++    }
++    if pre_keys.is_empty() {
++        return None;
++    }
++    let final_key = ohos_keycode(&shortcut.key)?;
++    if pre_keys.contains(&final_key) {
++        return None;
++    }
++    Some(WarpSystemShortcut {
++        portable_text: shortcut.normalized(),
++        pre_keys,
++        final_key,
++    })
++}
++
 +/// Worker-safe facade for calls from Rust into the ArkTS system integration plugin.
 +#[derive(Clone)]
 +pub struct WarpSystemClient {
@@ -5762,6 +5994,18 @@
 +            .call_async::<WarpSystemBridgePlugin, WarpSystemEmptyRequest, WarpSystemAcknowledgement>(
 +                "hide-to-tray",
 +                WarpSystemEmptyRequest::default(),
++                BridgeCallOptions::default(),
++            )
++            .await?;
++        Ok(response.accepted)
++    }
++
++    pub async fn sync_shortcuts(&self, shortcuts: Vec<WarpSystemShortcut>) -> Result<bool> {
++        let response = self
++            .bridge
++            .call_async::<WarpSystemBridgePlugin, WarpSystemShortcutsRequest, WarpSystemAcknowledgement>(
++                "sync-shortcuts",
++                WarpSystemShortcutsRequest { shortcuts },
 +                BridgeCallOptions::default(),
 +            )
 +            .await?;
