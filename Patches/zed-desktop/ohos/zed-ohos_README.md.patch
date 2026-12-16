@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..88b427a
+index 0000000..d5b521a
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,409 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -150,6 +150,14 @@ index 0000000..88b427a
 +Theme selection uses the system appearance captured before previewing, so native
 +chrome updates do not undo the selected theme.
 +
++Power state is bridged through a small Zed platform plugin. OHOS
++`@ohos.power.getPowerMode()` values map to GPUI power modes (`MODE_NORMAL` to
++balanced, `MODE_POWER_SAVE`/`MODE_EXTREME_POWER_SAVE`/`MODE_CUSTOM_POWER_SAVE`
++to low power, and `MODE_PERFORMANCE` to high power), and a
++`COMMON_EVENT_POWER_SAVE_MODE_CHANGED` subscription updates GPUI while the app
++is running. Low-power frame pacing therefore follows the system setting on
++OHOS instead of staying at its default.
++
 +Zed retains its existing asynchronous save confirmation workflow. Cancelling or
 +failing a close leaves the window available for another request.
 +Ability defers pre-IME keys until their disposition is known. Foreground wakes
@@ -182,6 +190,20 @@ index 0000000..88b427a
 +checks. They still need an actual AppGallery distribution channel and update
 +acceptance test; Linux binary replacement remains disabled.
 +
++The Homebrew formula also installs a host `zed` command. With no path it brings
++the HAP to the foreground; with one or more existing paths it launches
++`EntryAbility` through `aa start` with `file://` URIs, reusing Zed's existing
++incoming-file handling to open them in the running workspace. `zed --version`
++and `zed --help` report the packaged release and supported options. The
++in-app Install CLI action remains omitted on OHOS because it cannot modify host
++binaries from the sandbox.
++
++Help -> Export Diagnostics... asks for a destination archive and runs host
++`tar` over Zed's logs directory, which includes `Zed.log`, `rust-panics` and
++`native-crashes`, then copies the archive through the granted destination path
++and reports the exported location. Local crash records remain available for
++support even before AppGallery delivery is configured.
++
 +## Mainline integration differences
 +
 +The `ohos-rs/gpui-ohos:zed-ohos` branch (based on `29070c5`) pins the parent Zed
@@ -210,9 +232,9 @@ index 0000000..88b427a
 +| Calls and screen sharing | OHOS selects `livekit_client::mock_client`; real WebRTC playback code is excluded. Native capture alone does not make sharing usable. | Integrate an OHOS WebRTC backend before accepting calls or screen sharing. |
 +| Independent windows | Close cancellation and focus return pass on the emulator. OHOS window closure now asks about unsaved edits instead of relying on hot exit. Independent UIAbility launch can briefly change focus. | Validate creation-time input races and non-activating launch separately. Task-center confirmations become visible after leaving the system task center; see below. |
 +| Native menus and confirmations | Ability renders native ArkUI controls using the target window's light/dark system resources. Arbitrary editor-theme accent colors are not passed through the unchanged GPUI prompt protocol. | Keep system-theme readability checks separate from matching every editor color. |
-+| Power management | GPUI's new `power_mode` and change callback still use their defaults in GPUI OHOS. Thermal notifications are already connected. | Add a generic power-mode bridge so battery-saver frame throttling follows the OS. |
++| Power management | Power mode and change notifications are bridged through `ohos.zed-platform`; thermal notifications remain connected as well. | Validate hardware power-mode changes on target devices. |
 +| Extensions, LSP and debuggers | HTML WASM, HTML/Tailwind/Clangd servers and Node debugging ran on the emulator. Extension platform discovery still reports Linux, and arbitrary Linux executables remain incompatible. | Port native artifacts individually; CodeLLDB needs an OHOS binary or an existing TCP DAP server. |
-+| System integrations | Hide-other-apps, dock menus, recent-document lists, primary-selection clipboard and the character palette have no OHOS implementation. Hardware layout fallback remains US. | Implement SDK-supported items and expose unsupported actions accurately. |
++| System integrations | File-open URIs, host `zed` CLI launch, diagnostics export, window minimize/zoom/fullscreen, thermal/power state and file dialogs are wired. Hide-other-apps, dock menus, system recent-document lists, primary-selection clipboard and the character palette have no OHOS implementation; hardware layout fallback remains US. | Implement SDK-supported items and expose unsupported actions accurately. |
 +| Permissions and distribution | Persistent file grants and clipboard integration are wired, but enforcement on hardware, cross-application clipboard, and production update delivery need acceptance evidence. | Validate with a real signed distribution and providers. |
 +| Crash reporting | Rust panic records and HiAppEvent crash/freeze collection are local. A controlled native crash produced metadata and a system stack log after restart. | Add production reporting separately; the desktop minidump sidecar remains unavailable. |
 +

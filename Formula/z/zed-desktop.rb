@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 9
+  revision 10
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,8 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b3df73126b47ba7109a58c339a01267927447970a1ca2ff0f0ff04b956c9936"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "cc693f05181a363568af7a6091cacbfeeddb522cf859612be7b5d1cd84412f72"
   end
 
   depends_on "cmake" => :build
@@ -33,6 +33,12 @@ class ZedDesktop < Formula
   resource "gpui-ohos" do
     url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
     sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
+
+    Dir[(patch_root/"Patches/zed-desktop/gpui-ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
   end
 
   # The published Ability beta.5 lacks the tap's IME Enter handling fixes;
@@ -221,12 +227,71 @@ class ZedDesktop < Formula
       },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+
+    zed_cli = <<~SH
+      #!/bin/sh
+      set -eu
+      app="com.social4hyq.zed"
+      version="__VERSION__"
+      usage() {
+        cat <<'EOF'
+      Zed for OpenHarmony
+
+      Usage:
+        zed [path...]       Open files or folders in Zed
+        zed --version       Print the installed Zed version
+        zed --help          Show this help
+
+      The command forwards existing paths to the installed HAP through aa start.
+      EOF
+      }
+      case "${1:-}" in
+        -h|--help) usage; exit 0 ;;
+        -v|--version) echo "zed $version"; exit 0 ;;
+        -n|--new-window)
+          echo "zed: --new-window is not supported by the HAP launcher" >&2
+          exit 2 ;;
+        --wait|-w)
+          echo "zed: --wait is not supported by the HAP launcher" >&2
+          exit 2 ;;
+        --) shift ;;
+      esac
+      if ! command -v aa >/dev/null 2>&1; then
+        echo "zed: the OpenHarmony aa command is not available in PATH" >&2
+        exit 127
+      fi
+      if [ "$#" -eq 0 ]; then
+        aa start -a EntryAbility -b "$app" -m entry
+        exit $?
+      fi
+      for arg in "$@"; do
+        case "$arg" in
+          -*) echo "zed: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+        esac
+        if [ ! -e "$arg" ]; then
+          echo "zed: path does not exist: $arg" >&2
+          exit 1
+        fi
+        abs=$(cd "$(dirname "$arg")" && pwd)/$(basename "$arg")
+        if command -v python3 >/dev/null 2>&1; then
+          uri=$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).as_uri())' "$abs")
+        else
+          uri="file://$abs"
+        fi
+        aa start -a EntryAbility -b "$app" -m entry -U "$uri"
+      done
+    SH
+    bin.mkpath
+    (bin/"zed").write zed_cli.sub("__VERSION__", version.to_s)
+    (bin/"zed").chmod 0755
   end
 
   def caveats
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install zed-desktop --ensure-acl
+
+      Then launch it from a terminal with `zed` or `zed /path/to/file-or-folder`.
 
       Zed needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
       ALLOW_EXTERNAL_NATIVE_CODE in the signing profile for its bundled Node;
@@ -238,6 +303,7 @@ class ZedDesktop < Formula
   end
 
   test do
+    assert_match "zed #{version}", shell_output("#{bin}/zed --version")
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/zed-desktop", descriptor["id"]

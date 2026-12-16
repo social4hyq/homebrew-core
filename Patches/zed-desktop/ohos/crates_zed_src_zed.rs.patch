@@ -1,8 +1,114 @@
 diff --git a/crates/zed/src/zed.rs b/crates/zed/src/zed.rs
-index f763a8c..5044440 100644
 --- a/crates/zed/src/zed.rs
 +++ b/crates/zed/src/zed.rs
-@@ -371,7 +371,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+@@ -143,6 +143,8 @@
+         ToggleFullScreen,
+         /// Zooms the window.
+         Zoom,
++        /// Exports logs and crash diagnostics to a selected archive.
++        ExportDiagnostics,
+         /// Triggers a test panic for debugging.
+         TestPanic,
+         /// Triggers a hard crash for debugging.
+@@ -327,8 +329,97 @@
+     .on_action(|_: &About, cx| {
+         open_about_window(cx);
+     });
++
++    #[cfg(target_env = "ohos")]
++    cx.on_action(|_: &ExportDiagnostics, cx| {
++        with_active_or_new_workspace(cx, |workspace, window, cx| {
++            export_diagnostics(workspace, window, cx);
++        });
++    });
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn export_diagnostics(
++    _workspace: &mut Workspace,
++    _window: &mut Window,
++    cx: &mut Context<Workspace>,
++) {
++    let directory = std::env::home_dir().unwrap_or_else(|| paths::home_dir().clone());
++    let timestamp = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|duration| duration.as_secs())
++        .unwrap_or_default();
++    let suggested_name = format!("zed-diagnostics-{timestamp}.tar.gz");
++    let destination = cx.prompt_for_new_path(&directory, Some(&suggested_name));
++    cx.spawn(async move |workspace, cx| {
++        let Some(destination) = destination.await?? else {
++            return anyhow::Ok(());
++        };
++        let archive_result = cx
++            .background_spawn(async move {
++                let logs_dir = paths::logs_dir().clone();
++                if !logs_dir.is_dir() {
++                    anyhow::bail!(
++                        "No diagnostics logs directory exists at {}",
++                        logs_dir.display()
++                    );
++                }
++                let parent = logs_dir
++                    .parent()
++                    .context("Diagnostics logs directory has no parent")?;
++                let name = logs_dir
++                    .file_name()
++                    .context("Diagnostics logs directory has no name")?;
++                let temp_dir = paths::temp_dir().clone();
++                smol::fs::create_dir_all(&temp_dir).await?;
++                let archive = temp_dir
++                    .join(format!("zed-diagnostics-{}.tar.gz", std::process::id()));
++                let output = util::command::new_command("tar")
++                    .arg("-czf")
++                    .arg(&archive)
++                    .arg("-C")
++                    .arg(parent)
++                    .arg(name)
++                    .output()
++                    .await
++                    .context("Failed to run tar to create diagnostics archive")?;
++                if !output.status.success() {
++                    anyhow::bail!(
++                        "tar failed to create diagnostics archive: {}",
++                        String::from_utf8_lossy(&output.stderr)
++                    );
++                }
++                let copy_result = smol::fs::copy(&archive, &destination)
++                    .await
++                    .with_context(|| {
++                        format!(
++                            "Failed to copy diagnostics archive to {}",
++                            destination.display()
++                        )
++                    });
++                let _ = smol::fs::remove_file(&archive).await;
++                copy_result.map(|_| destination)
++            })
++            .await;
++        let message = match archive_result {
++            Ok(path) => format!("Diagnostics exported to {}", path.display()),
++            Err(error) => format!("Failed to export diagnostics: {error:#}"),
++        };
++        workspace
++            .update(cx, move |workspace, cx| {
++                struct ExportDiagnosticsNotification;
++                workspace.show_notification(
++                    NotificationId::unique::<ExportDiagnosticsNotification>(),
++                    cx,
++                    move |cx| cx.new(|cx| MessageNotification::new(message, cx)),
++                );
++            })
++            .ok();
++        anyhow::Ok(())
++    })
++    .detach();
++}
++
+ fn bind_on_window_closed(cx: &mut App) -> Option<gpui::Subscription> {
+     #[cfg(target_os = "macos")]
+     {
+@@ -371,7 +462,10 @@
  
      let use_system_window_tabs = WorkspaceSettings::get_global(cx).use_system_window_tabs;
  
@@ -14,7 +120,7 @@ index f763a8c..5044440 100644
      static APP_ICON: std::sync::LazyLock<Option<std::sync::Arc<image::RgbaImage>>> =
          std::sync::LazyLock::new(|| {
              // this shouldn't fail since decode is checked in build.rs
-@@ -406,7 +409,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+@@ -406,7 +500,10 @@
          display_id: display.map(|display| display.id()),
          window_background: cx.theme().window_background_appearance(),
          app_id: Some(app_id.to_owned()),
@@ -26,7 +132,7 @@ index f763a8c..5044440 100644
          icon: APP_ICON.as_ref().cloned(),
          window_decorations: Some(window_decorations),
          window_min_size: Some(gpui::Size {
-@@ -1387,7 +1393,7 @@ fn register_actions(
+@@ -1387,7 +1484,7 @@
              }
          });
  
@@ -35,7 +141,7 @@ index f763a8c..5044440 100644
      workspace.register_action(install_cli);
  
      if workspace.project().read(cx).is_via_remote_server() {
-@@ -1751,7 +1757,7 @@ fn open_about_window(cx: &mut App) {
+@@ -1751,7 +1848,7 @@
      .log_err();
  }
  
