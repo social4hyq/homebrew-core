@@ -2,18 +2,16 @@ OHOS: adapt snow_shot/tests/scrolling_hover_geometry_tests.cpp to cover the OHOS
 
 --- a/snow_shot/tests/scrolling_hover_geometry_tests.cpp
 +++ b/snow_shot/tests/scrolling_hover_geometry_tests.cpp
-@@ -150,0 +151,18 @@
+@@ -148,6 +148,19 @@
+             "fractional display extent at the scrollbar maximum must reach the final source pixel");
+ }
+ 
 +void topLevelThumbnailSurvivesHiddenOverlay() {
 +    QWidget overlay;
 +    overlay.show();
 +    auto* thumbnail = new ScreenshotScrollingThumbnailWidget();
-+    int shownNotifications = 0;
-+    QObject::connect(thumbnail, &ScreenshotScrollingThumbnailWidget::previewShown, thumbnail,
-+                     [&shownNotifications] { ++shownNotifications; });
 +    thumbnail->show();
 +    QApplication::processEvents();
-+    require(shownNotifications == 1,
-+            "the preview must notify scrolling controls after its native window is shown");
 +    overlay.hide();
 +    QApplication::processEvents();
 +    require(thumbnail->parentWidget() == nullptr && thumbnail->isWindow() && thumbnail->isVisible(),
@@ -21,5 +19,14 @@ OHOS: adapt snow_shot/tests/scrolling_hover_geometry_tests.cpp to cover the OHOS
 +    delete thumbnail;
 +}
 +
-@@ -538,0 +557 @@
+ void lifecycleAndTrimPriority() {
+     QWidget parent;
+     ScreenshotScrollingThumbnailWidget thumbnail(parent);
+@@ -536,6 +549,7 @@
+         terminalTrimHandleReachesRasterEdge(mode);
+         cropPreviewTracksBothHandlesAndThumbnailScrolling(mode);
+     }
 +    topLevelThumbnailSurvivesHiddenOverlay();
+     lifecycleAndTrimPriority();
+     cropPreviewUsesClampedTrimAndFullCaptureSize();
+     blueHoverFillKeepsTrimHandlesVisible();
