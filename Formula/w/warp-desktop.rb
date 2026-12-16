@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 12
+  revision 13
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "202b52ac81ce25b0b7d4c92a53f2abd7f9e87d133f551053672ce30ff75715b2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f166a31462aff1f11babe1e29559cbed67a7d01a47e1aa6ae52810eb1e7af874"
   end
 
   depends_on "cmake" => :build
@@ -233,8 +233,9 @@ class WarpDesktop < Formula
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
       pickers, desktop notifications, system theme following, bundled resources,
-      system IME input, CJK/emoji rendering, multi-window management, session/window
-      restore, file drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
+      system IME input, CJK/emoji rendering, multi-window management, multi-display
+      window placement and per-display DPI scaling, session/window restore, file
+      drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
       (warposs:// browser redirect and OHOS Asset Store credential storage), cloud
       preference/Warp Drive sync, system tray with close-to-tray background residency,
       auto-startup status/settings entry, system-wide global hotkeys (activation hotkey /
@@ -318,6 +319,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system.AnnounceRequest"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
     system "unzip", "-tq", hap
   end
 end
