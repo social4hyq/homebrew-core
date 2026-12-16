@@ -374,6 +374,32 @@ export class DaemonController {
     return this.runSystemctl(['daemon-reload'], 4000);
   }
 
+  isUnitEditable(unit: ServiceUnit): boolean {
+    const dir = HOME + '/.config/systemd/user/';
+    return unit.source.startsWith(dir) && unit.source.endsWith('.service');
+  }
+
+  saveUnitFile(unit: ServiceUnit, content: string): CommandResult {
+    if (!this.isUnitEditable(unit)) {
+      return { code: 1, output: '仅支持编辑 ~/.config/systemd/user 下的 .service 文件' };
+    }
+    if (content.trim().length === 0) {
+      return { code: 1, output: 'Unit 内容不能为空' };
+    }
+    if (content.indexOf('ExecStart=') < 0) {
+      return { code: 1, output: '缺少 ExecStart= 配置' };
+    }
+    try {
+      const result: number = systemdBridge.writeTextFile(unit.source, content, 0o644);
+      if (result !== 0) {
+        return { code: 1, output: '写入失败（errno ' + (-result) + '）' };
+      }
+      return { code: 0, output: '' };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
   clearUnitLog(unit: ServiceUnit): CommandResult {
     if (unit.log_path.length === 0) {
       return { code: 1, output: '该服务没有日志文件' };

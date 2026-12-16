@@ -46,6 +46,8 @@ struct Index {
   @State logExpanded: boolean = false;
   @State logFontSize: number = 11;
   @State unitViewerOpen: boolean = false;
+  @State unitEditable: boolean = false;
+  @State unitEditorContent: string = '';
   @State envViewerOpen: boolean = false;
   @State unitText: string = '';
   @State envText: string = '';
@@ -317,10 +319,29 @@ struct Index {
   }
 
   private openUnitViewer(unit: ServiceUnit): void {
-    this.unitText = this.daemon.readUnitFile(unit);
+    const text = this.daemon.readUnitFile(unit);
+    this.unitText = text;
+    this.unitEditorContent = text;
+    this.unitEditable = this.daemon.isUnitEditable(unit);
     this.envViewerOpen = false;
     this.logExpanded = false;
     this.unitViewerOpen = true;
+  }
+
+  private saveCurrentUnit(unit: ServiceUnit): void {
+    const result = this.daemon.saveUnitFile(unit, this.unitEditorContent);
+    if (result.code !== 0) {
+      this.statusMessage = '保存 Unit 失败：' + result.output;
+      return;
+    }
+    const reload = this.daemon.reloadDaemonConfiguration();
+    if (reload.code !== 0) {
+      this.statusMessage = '已保存 Unit，但重载失败：' + reload.output;
+    } else {
+      this.statusMessage = '已保存并重载 Unit：' + unit.name;
+    }
+    this.unitText = this.daemon.readUnitFile(unit);
+    this.refresh(false);
   }
 
   private reloadEnvViewer(): void {
@@ -1285,6 +1306,9 @@ struct Index {
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor('#F2FBF9')
+        Text(this.unitEditable ? '可编辑' : '只读')
+          .fontSize(11)
+          .fontColor(this.unitEditable ? '#4CE0B8' : '#8BA7AE')
         Blank()
         Button('复制全部')
           .fontSize(12)
@@ -1293,8 +1317,19 @@ struct Index {
           .backgroundColor('#E7F0EF')
           .borderRadius(8)
           .onClick(() => {
-            this.copyText(this.unitText, ' Unit 文件');
+            this.copyText(this.unitEditable ? this.unitEditorContent : this.unitText, ' Unit 文件');
           })
+        if (this.unitEditable) {
+          Button('保存并重载')
+            .fontSize(12)
+            .height(32)
+            .fontColor('#FFFFFF')
+            .backgroundColor(COLOR_ACCENT)
+            .borderRadius(8)
+            .onClick(() => {
+              this.saveCurrentUnit(this.selectedUnit());
+            })
+        }
         Button('关闭')
           .fontSize(12)
           .height(32)
@@ -1312,23 +1347,43 @@ struct Index {
         .width('100%')
         .copyOption(CopyOptions.LocalDevice)
         .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      Scroll() {
-        Text(this.unitText)
-          .fontSize(12)
-          .fontColor('#D7E8E6')
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
+      if (this.unitEditable) {
+        Text('仅支持编辑 ~/.config/systemd/user 下的 .service；保存需包含 ExecStart=，保存后自动 daemon-reload')
+          .fontSize(10)
+          .fontColor('#6F8E96')
           .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        TextArea({ placeholder: '# Unit 文件内容', text: this.unitEditorContent })
+          .fontSize(12)
+          .backgroundColor('#F1F6F5')
+          .borderRadius(10)
+          .width('100%')
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.unitEditorContent = value;
+          })
+      } else {
+        Text('该 Unit 来自 Homebrew 或外部路径，只读查看；可在详情页或使用编辑器修改对应文件')
+          .fontSize(10)
+          .fontColor('#6F8E96')
+          .width('100%')
+        Scroll() {
+          Text(this.unitText)
+            .fontSize(12)
+            .fontColor('#D7E8E6')
+            .fontFamily('monospace')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor('#0E1D2A')
+        .borderRadius(10)
+        .padding(14)
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
       }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
-      .borderRadius(10)
-      .padding(14)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
     }
     .width('100%')
     .height('100%')
