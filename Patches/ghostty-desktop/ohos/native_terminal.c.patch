@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,4724 @@
+@@ -0,0 +1,4764 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -15,6 +15,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <sys/stat.h>
 +#include <unistd.h>
 +
 +#include "renderer.h"
@@ -877,6 +878,44 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    "keybind = alt+right=esc:f\n"
 +    "font-size = 16\n"
 +    "shell-integration-features = cursor,title,no-path\n";
++
++static void write_fontconfig(void) {
++    if (working_directory[0] == '\0') return;
++    char dir[4300];
++    char cache[4300];
++    char cfg_path[4300];
++    snprintf(dir, sizeof(dir), "%s/fontconfig-cache", working_directory);
++    mkdir(dir, 0700);
++    snprintf(cfg_path, sizeof(cfg_path), "%s/fonts.conf", working_directory);
++    FILE *f = fopen(cfg_path, "wb");
++    if (!f) return;
++    fprintf(f,
++        "<?xml version=\"1.0\"?>\n"
++        "<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n"
++        "<fontconfig>\n"
++        "  <dir>/system/fonts</dir>\n"
++        "  <dir>/storage/Users/currentUser/.harmonybrew/share/fonts</dir>\n"
++        "  <dir>/storage/Users/currentUser/.local/share/fonts</dir>\n"
++        "  <dir>/storage/Users/currentUser/.fonts</dir>\n"
++        "  <cachedir>%s</cachedir>\n"
++        "  <alias binding=\"same\"><family>monospace</family><prefer>\n"
++        "    <family>Noto Sans Mono CJK SC</family><family>Noto Sans Mono</family>\n"
++        "    <family>JetBrains Mono NL</family><family>DejaVu Sans Mono</family>\n"
++        "  </prefer></alias>\n"
++        "  <alias binding=\"same\"><family>mono</family><prefer>\n"
++        "    <family>Noto Sans Mono CJK SC</family><family>Noto Sans Mono</family>\n"
++        "  </prefer></alias>\n"
++        "  <alias binding=\"same\"><family>sans-serif</family><prefer>\n"
++        "    <family>HarmonyOS Sans</family><family>Noto Sans CJK SC</family>\n"
++        "  </prefer></alias>\n"
++        "  <alias binding=\"same\"><family>serif</family><prefer>\n"
++        "    <family>Noto Serif CJK SC</family><family>Noto Serif</family>\n"
++        "  </prefer></alias>\n"
++        "</fontconfig>\n", dir);
++    fclose(f);
++    setenv("FONTCONFIG_FILE", cfg_path, 1);
++    setenv("FONTCONFIG_PATH", working_directory, 1);
++}
 +
 +static void write_compat_config(void) {
 +    if (working_directory[0] == '\0') return;
@@ -3421,6 +3460,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    /* App-level HOME stays in the sandbox; the shell gets the host HOME explicitly. */
 +    setenv("HOME", working_directory, 1);
 +    write_compat_config();
++    write_fontconfig();
 +    resolve_config_path();
 +    apply_configured_command();
 +
