@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5bf6599c9ec66cfbf18d208a1318ed8308ecdeed3cc73200a243f37e85ccf382"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "13c86c04f8fb2e60447f6be49a6c28567fc1ddbbdd915f01eb3a88cb5b2a781b"
   end
 
   depends_on "node" => :build
@@ -259,6 +259,7 @@ class HarborDesktop < Formula
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
     assert_match "installRuntime", bridge_source
+    assert_match "errno != ESRCH", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
     assert_match "最近日志", index_source
