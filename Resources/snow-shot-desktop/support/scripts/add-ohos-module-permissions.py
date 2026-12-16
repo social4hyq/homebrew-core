@@ -26,6 +26,10 @@ PERMISSIONS = (
     ('ohos.permission.CAMERA', 'Record webcam video overlays in screen recordings'),
     ('ohos.permission.INTERNET', 'Send text translation requests'),
     ('ohos.permission.GET_NETWORK_INFO', 'Check network availability for translation'),
+    ('ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY',
+     'Save screenshots to the Documents folder'),
+    ('ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY',
+     'Save recordings to the Download folder'),
 )
 MODULE_NAME = 'module.json'
 

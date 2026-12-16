@@ -1,4 +1,4 @@
-OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OHOS screenshot capture and overlays.
+OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
 
 --- a/snow_shot/src/presentation/core/screenshotgeometry.cpp
 +++ b/snow_shot/src/presentation/core/screenshotgeometry.cpp
@@ -12,17 +12,19 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
  
  #include <QGuiApplication>
  #include <QScreen>
-@@ -8,6 +11,9 @@
+@@ -8,6 +11,11 @@
  #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
  #include <QtGui/qscreen_platform.h>
  #endif
 +#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
 +#include <QtGui/qpa/qplatformscreen_p.h>
++#include <window_manager/oh_display_info.h>
++#include <window_manager/oh_display_manager.h>
 +#endif
  #ifdef Q_OS_MACOS
  #import <AppKit/AppKit.h>
  #endif
-@@ -574,7 +580,12 @@
+@@ -574,7 +582,12 @@
      if (display == nullptr) {
          return localPosition;
      }
@@ -35,7 +37,78 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
  }
  } // namespace
  
-@@ -883,6 +894,10 @@
+@@ -862,6 +875,70 @@
+     return geometry;
+ }
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++namespace {
++struct OhosNativeDisplayGeometry {
++    quint32 id = 0;
++    QRect physicalRect;
++    bool primary = false;
++};
++
++QVector<OhosNativeDisplayGeometry> ohosNativeDisplayGeometries() {
++    QVector<OhosNativeDisplayGeometry> result;
++    NativeDisplayManager_DisplaysInfo* all = nullptr;
++    if (OH_NativeDisplayManager_CreateAllDisplays(&all) != DISPLAY_MANAGER_OK || all == nullptr)
++        return result;
++    uint64_t defaultId = 0;
++    const bool hasDefault =
++        OH_NativeDisplayManager_GetDefaultDisplayId(&defaultId) == DISPLAY_MANAGER_OK;
++    for (uint32_t index = 0; index < all->displaysLength; ++index) {
++        const NativeDisplayManager_DisplayInfo& info = all->displaysInfo[index];
++        if (!info.isAlive || info.width <= 0 || info.height <= 0)
++            continue;
++        int32_t x = 0;
++        int32_t y = 0;
++        if (OH_NativeDisplayManager_GetDisplayPosition(info.id, &x, &y) != DISPLAY_MANAGER_OK) {
++            x = 0;
++            y = 0;
++        }
++        result.push_back({static_cast<quint32>(info.id), QRect(x, y, info.width, info.height),
++                          hasDefault && info.id == defaultId});
++    }
++    OH_NativeDisplayManager_DestroyAllDisplays(all);
++    return result;
++}
++
++const OhosNativeDisplayGeometry*
++matchOhosNativeDisplay(const QScreen& screen,
++                       const QVector<OhosNativeDisplayGeometry>& displays) {
++    if (displays.isEmpty())
++        return nullptr;
++    const QRect geometry = screen.geometry();
++    const QPoint origin = geometry.topLeft();
++    const qreal ratio = screen.devicePixelRatio() > 0.0 ? screen.devicePixelRatio() : 1.0;
++    const int width = qRound(static_cast<qreal>(geometry.width()) * ratio);
++    const int height = qRound(static_cast<qreal>(geometry.height()) * ratio);
++    const bool primary = &screen == QGuiApplication::primaryScreen();
++    const OhosNativeDisplayGeometry* best = nullptr;
++    qint64 bestScore = std::numeric_limits<qint64>::max();
++    for (const auto& display : displays) {
++        qint64 score = static_cast<qint64>(std::abs(display.physicalRect.x() - origin.x())) +
++                       static_cast<qint64>(std::abs(display.physicalRect.y() - origin.y()));
++        score *= 16;
++        score += std::abs(display.physicalRect.width() - width);
++        score += std::abs(display.physicalRect.height() - height);
++        if (display.primary != primary)
++            score += 4;
++        if (score < bestScore) {
++            bestScore = score;
++            best = &display;
++        }
++    }
++    return best;
++}
++} // namespace
++#endif
++
+ CapturedDisplayModel ScreenshotGeometryMapper::preCaptureDisplayModel(QScreen& screen) {
+     CapturedDisplayModel display;
+     display.name = screen.name();
+@@ -883,6 +960,12 @@
          display.canvasUsesPoints = true;
          display.canvasRect = display.logicalRect;
      }
@@ -43,10 +116,12 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
 +    // OHOS display IDs are zero-based and remain physical-pixel canvases.
 +    display.nativeDisplayId = static_cast<quint32>(nativeDisplayIdForScreen(screen));
 +    display.stableId = QStringLiteral("display:%1").arg(display.nativeDisplayId);
++    // Native OHOS capture identifies displays as "display:<id>".
++    display.name = display.stableId;
  #endif
      return display;
  }
-@@ -895,6 +910,13 @@
+@@ -895,6 +978,17 @@
  #elif defined(Q_OS_WIN)
      if (auto* native = screen.nativeInterface<QNativeInterface::QWindowsScreen>())
          return reinterpret_cast<quintptr>(native->handle());
@@ -57,6 +132,21 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp to support OH
 +            id <= static_cast<double>(std::numeric_limits<quint32>::max()))
 +            return static_cast<quint32>(id);
 +    }
++    // Qt's QScreen::resolveInterface() currently lacks the OHOS QOhosScreen
++    // branch, so resolve the display through the native manager instead.
++    if (const auto* display = matchOhosNativeDisplay(screen, ohosNativeDisplayGeometries()))
++        return display->id;
  #else
      Q_UNUSED(screen);
  #endif
+@@ -910,6 +1004,10 @@
+         return snow_shot::platform::windows::nativeMonitorRect(screen);
+     }
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (const auto* display = matchOhosNativeDisplay(screen, ohosNativeDisplayGeometries()))
++        return display->physicalRect;
++#endif
+     const QRect logicalGeometry = screen.geometry();
+     const qreal devicePixelRatio = screen.devicePixelRatio();
+     if (devicePixelRatio <= 0.0) {

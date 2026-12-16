@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
   sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
   license "GPL-3.0-or-later"
-  revision 16
+  revision 17
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r17"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1a9888e18f77a63f36c8caa03448be64e47d9e05c2093fe4c2bbbadb66e0e7b4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r18"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c67efde2b68fc912adb9357340c5c576324143382b6b40b3c5841de987fdefd3"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -397,7 +397,7 @@ class SnowShotDesktop < Formula
            "-DSNOW_APPS_BUILD_DRAW_ENGINE_DEMO=OFF",
            "-DSNOW_APPS_ENABLE_RELEASE_OPTIMIZATION=OFF",
            "-DSNOW_SHOT_BUILD_TESTS=OFF",
-           "-DSNOW_SHOT_ENABLE_MCP=OFF",
+           "-DSNOW_SHOT_ENABLE_MCP=ON",
            "-DSNOW_SHOT_QT_STATIC=OFF",
            "-DSNOW_SHOT_OCR_ASSET_MANIFEST=#{buildpath}/snow_shot/packaging/snow-shot-ocr-asset-manifest-arm64.json",
            "-DSNOW_APPS_API_BASE_URL=https://snowshot.top",
@@ -406,20 +406,45 @@ class SnowShotDesktop < Formula
     system "cmake", "--build", "build", "--target", "snow_shot",
            "snow_ocr_inprocess_build", "--parallel"
 
+    # Host-side MCP stdio bridge. It talks to the running HAP through the
+    # descriptor and Unix socket published under the user's data directory.
+    mcp_bridge = buildpath/"build/snow_shot/snow-shot-mcp"
+    odie "snow-shot-desktop: MCP bridge was not built" unless mcp_bridge.executable?
+    sign_tool = ohos_sdk/"bin/binary-sign-tool"
+    objcopy = ohos_sdk/"native/llvm/bin/llvm-objcopy"
+    odie "snow-shot-desktop: OHOS signing tool is missing" unless sign_tool.executable?
+    odie "snow-shot-desktop: OHOS llvm-objcopy is missing" unless objcopy.executable?
+    system objcopy, "--remove-section=.codesign", mcp_bridge
+    signed_mcp = Pathname("#{mcp_bridge}.signed")
+    system sign_tool, "sign", "-selfSign", "1", "-inFile", mcp_bridge, "-outFile", signed_mcp
+    mv signed_mcp, mcp_bridge
+    chmod 0755, mcp_bridge
+    bin.install mcp_bridge => "snow-shot-mcp"
+
     package_hap(qt, clt, ohos_sdk, qt_tls)
     unsigned_hap = "hap-proj/entry/build/default/outputs/default/entry-default-unsigned.hap"
     libexec.install unsigned_hap => "snow-shot-desktop-unsigned.hap"
 
     # The HAP is delivered through app.json; deployment is an explicit
-    # `ohos-app install snow-shot-desktop`. Snow Shot has no upstream CLI.
-    # Descriptor is written at build time with the real HAP digest and version.
+    # `ohos-app install snow-shot-desktop`. The default ACL variant grants
+    # weak-sandbox host file access and global input monitoring.
     (pkgshare/"ohos").mkpath
     hap = libexec/"snow-shot-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
-    app_manifest = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json")).fetch("app")
+    hap_module = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    app_manifest = hap_module.fetch("app")
     if app_manifest.fetch("versionName") != version.to_s
       odie "snow-shot-desktop: HAP versionName does not match formula"
     end
+    requested = hap_module.fetch("module").fetch("requestPermissions")
+    %w[
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.INPUT_MONITORING
+    ].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(hap_module)
     descriptor = {
       "schema_version" => 1,
       "id"             => "social4hyq/core/snow-shot-desktop",
@@ -435,8 +460,12 @@ class SnowShotDesktop < Formula
       },
       "launch"         => { "module" => "entry", "ability" => "QAbility" },
       "variants"       => {
-        "default"     => "basic",
-        "definitions" => { "basic" => {} },
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
       },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
@@ -779,13 +808,20 @@ class SnowShotDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install snow-shot-desktop --ensure-acl
+
+      The default ACL variant uses the weak sandbox for host-visible
+      Images/Videos folders, MCP and input monitoring. The MCP bridge is
+      installed as:
+        snow-shot-mcp
     EOS
   end
 
   test do
-    # Only the HAP and descriptor are delivered; no app-level install command.
+    # Only the HAP, MCP bridge and descriptor are delivered; no app-level CLI.
     refute_path_exists bin/"snow-shot-app"
     refute_path_exists bin/"snow-shot"
+    assert_path_exists bin/"snow-shot-mcp"
+    assert_match "snow-shot-mcp", shell_output("#{bin}/snow-shot-mcp --help 2>&1")
 
     # Descriptor schema, id, digest and variants must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -796,7 +832,9 @@ class SnowShotDesktop < Formula
     assert_equal "com.social4hyq.snowshot", descriptor.dig("artifact", "bundle_id")
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "QAbility", descriptor.dig("launch", "ability")
-    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal "acl", descriptor.dig("variants", "default")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/snow-shot-desktop/app-package.json").read)
     assert_equal "libexec/snow-shot-desktop-unsigned.hap", package_spec.fetch("base_hap")
@@ -828,7 +866,16 @@ class SnowShotDesktop < Formula
     assert_includes permissions, "ohos.permission.CAMERA"
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.GET_NETWORK_INFO"
+    assert_includes permissions, "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY"
+    assert_includes permissions, "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY"
     assert_equal "$media:app_icon", manifest.dig("module", "abilities", 0, "icon")
+    acl = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl.dig("module", "requestPermissions").map { |item| item["name"] }
+    %w[
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.INPUT_MONITORING
+    ].each { |name| assert_includes acl_permissions, name }
     system "unzip", "-q", hap, "resources/rawfile/ocr/asset-manifest.json",
            "libs/arm64-v8a/libsnow_ocr_inprocess.so", "-d", testpath/"ocr-check"
     ocr_manifest = JSON.parse((testpath/"ocr-check/resources/rawfile/ocr/asset-manifest.json").read)
