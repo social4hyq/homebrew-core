@@ -1,3 +1,5 @@
+import { autoStartupManager, common } from '@kit.AbilityKit';
+import { BusinessError } from '@ohos.base';
 import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
@@ -40,11 +42,13 @@ struct Index {
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
   @State lastRefresh: string = '';
+  @State autoStartupState: string = 'unknown';
   private daemon: DaemonController = new DaemonController();
   private refreshTimer: number = -1;
 
   aboutToAppear(): void {
     this.refresh(true);
+    this.refreshAutoStartupStatus();
     this.refreshTimer = setInterval(() => {
       this.refresh(false);
     }, 5000);
@@ -57,10 +61,86 @@ struct Index {
     }
   }
 
+  onPageShow(): void {
+    this.refreshAutoStartupStatus();
+  }
+
+  private refreshAutoStartupStatus(): void {
+    let supported = true;
+    try {
+      supported = autoStartupManager.isAutoStartupSupported();
+    } catch (error) {
+      supported = false;
+    }
+    if (!supported) {
+      this.autoStartupState = 'unsupported';
+      return;
+    }
+    autoStartupManager.getAutoStartupStatusForSelf().then((enabled: boolean) => {
+      this.autoStartupState = enabled ? 'enabled' : 'disabled';
+    }).catch((error: BusinessError) => {
+      this.autoStartupState = 'unknown';
+    });
+  }
+
+  private openAutoStartSettings(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      context.startAbility({
+        bundleName: 'com.huawei.hmos.settings',
+        abilityName: 'com.huawei.hmos.settings.MainAbility',
+        uri: 'application_settings'
+      }).then(() => {
+        this.statusMessage = '已打开设置：应用启动管理 → 添加应用 → 服务坞';
+        setTimeout(() => {
+          this.refreshAutoStartupStatus();
+        }, 1500);
+      }).catch((error: BusinessError) => {
+        this.statusMessage = '打开设置失败，请手动进入 设置 → 应用和元服务 → 应用启动管理';
+      });
+    } catch (error) {
+      this.statusMessage = '打开设置失败，请手动进入 设置 → 应用和元服务 → 应用启动管理';
+    }
+  }
+
+  private autoStartupLabel(): string {
+    if (this.autoStartupState === 'enabled') {
+      return '已开启';
+    }
+    if (this.autoStartupState === 'disabled') {
+      return '未开启';
+    }
+    if (this.autoStartupState === 'unsupported') {
+      return '设备不支持';
+    }
+    return '检测中…';
+  }
+
+  private autoStartupMark(): string {
+    if (this.autoStartupState === 'enabled') {
+      return '●';
+    }
+    if (this.autoStartupState === 'disabled') {
+      return '!';
+    }
+    return '○';
+  }
+
+  private autoStartupColor(): string {
+    if (this.autoStartupState === 'enabled') {
+      return '#4CE0B8';
+    }
+    if (this.autoStartupState === 'disabled') {
+      return '#F5C77E';
+    }
+    return '#8BA7AE';
+  }
+
   private refresh(showMessage: boolean): void {
     this.units = this.daemon.listUnits();
     this.daemonPid = this.daemon.pid();
     this.daemonOwner = this.daemon.ownerText();
+    this.refreshAutoStartupStatus();
     if (this.selectedName.length === 0 || !this.findUnit(this.selectedName)) {
       if (this.units.length > 0) {
         this.selectedName = this.units[0].name;
@@ -680,6 +760,38 @@ struct Index {
 
         Blank()
 
+        Column({ space: 4 }) {
+          Row({ space: 8 }) {
+            Text(this.autoStartupMark())
+              .fontSize(12)
+              .fontColor(this.autoStartupColor())
+            Text('开机自启')
+              .fontSize(12)
+              .fontColor('#B8C9CE')
+            Blank()
+            Text(this.autoStartupLabel())
+              .fontSize(12)
+              .fontColor(this.autoStartupColor())
+              .fontWeight(FontWeight.Medium)
+          }
+          .width('100%')
+          if (this.autoStartupState === 'disabled') {
+            Text('点击去系统设置开启')
+              .fontSize(10)
+              .fontColor('#F5C77E')
+              .width('100%')
+          }
+        }
+        .padding(12)
+        .backgroundColor('#162F3D')
+        .borderRadius(12)
+        .width('100%')
+        .onClick(() => {
+          if (this.autoStartupState === 'disabled') {
+            this.openAutoStartSettings();
+          }
+        })
+
         Column({ space: 8 }) {
           Row({ space: 8 }) {
             Text(this.daemonPid > 0 ? '●' : '○')
@@ -749,6 +861,45 @@ struct Index {
             })
         }
         .width('100%')
+
+        if (this.autoStartupState === 'disabled') {
+          Row({ space: 12 }) {
+            Text('!')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#B45309')
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .backgroundColor('#FDE9C8')
+              .borderRadius(16)
+            Column({ space: 3 }) {
+              Text('开机自启未开启')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#8A4B00')
+              Text('重启后 Magpie 等服务不会自动恢复。请打开设置 → 应用启动管理 → 添加应用 → 勾选服务坞。')
+                .fontSize(12)
+                .fontColor('#8A5A1A')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Button('打开设置')
+              .fontSize(12)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#C77A12')
+              .height(32)
+              .borderRadius(8)
+              .onClick(() => {
+                this.openAutoStartSettings();
+              })
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor('#FFF6E5')
+          .borderRadius(12)
+          .border({ width: 1, color: '#F0D39A' })
+        }
 
         Row({ space: 12 }) {
           this.statCard('服务总数', this.units.length, COLOR_INK, '已发现')
