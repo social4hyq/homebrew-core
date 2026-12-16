@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 47
+  revision 48
 
   livecheck do
     url :stable
@@ -476,7 +476,7 @@ class GhosttyDesktop < Formula
                  module_json.dig("module", "abilities").map { |ability| ability["name"] }
     assert_equal ":window1", module_json.dig("module", "abilities", 1, "process")
     assert module_json.fetch("module").fetch("extractNativeLibs")
-    assert_equal ["ohos.permission.CUSTOM_SANDBOX", "ohos.permission.READ_WRITE_USER_FILE"],
+    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE ohos.permission.INTERNET],
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
     assert_equal "singleton", module_json.dig("module", "abilities", 0, "launchType")
 
