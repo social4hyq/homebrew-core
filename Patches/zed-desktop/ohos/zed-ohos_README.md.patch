@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..dc07273
+index 0000000..a3b7d4b
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,375 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -163,7 +163,10 @@ index 0000000..dc07273
 +
 +Persistent file grants are explicitly enabled by the Zed host. The runtime
 +restores them in the background after the first presented frame; the HAP
-+declares `ohos.permission.FILE_ACCESS_PERSIST`.
++declares `ohos.permission.FILE_ACCESS_PERSIST`. The HAP also requests
++`ohos.permission.READ_PASTEBOARD`; after the first window is presented Zed asks
++for the runtime grant on a worker thread so cross-application clipboard reads
++can succeed once the user allows the system prompt.
 +
 +Restart state must be persisted before requesting the SDK restart. A rejected
 +restart request retains existing windows and shows an error. An accepted restart

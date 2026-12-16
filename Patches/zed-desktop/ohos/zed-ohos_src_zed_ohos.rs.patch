@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/src/zed_ohos.rs b/zed-ohos/src/zed_ohos.rs
 new file mode 100644
-index 0000000..4d894fe
+index 0000000..3230ae9
 --- /dev/null
 +++ b/zed-ohos/src/zed_ohos.rs
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,149 @@
 +use log::{Level, LevelFilter, Log, Metadata, Record};
 +use openharmony_ability::OpenHarmonyApp;
 +use openharmony_ability_plugin_permission::{PermissionBridgePlugin, PermissionExt};
@@ -113,6 +113,7 @@ index 0000000..4d894fe
 +            Ok(())
 +        }
 +    });
++    let clipboard_permission_app = app.clone();
 +    let base_path = app.base_path();
 +    let platform = match gpui_ohos::try_current_platform(
 +        app,
@@ -127,5 +128,28 @@ index 0000000..4d894fe
 +            return;
 +        }
 +    };
++    let _ = std::thread::Builder::new()
++        .name("ohos-clipboard-permission".into())
++        .spawn(move || {
++            // The Ability main thread must be inside its event loop for the
++            // system permission dialog to be presented and answered.
++            std::thread::sleep(std::time::Duration::from_millis(500));
++            match futures::executor::block_on(
++                clipboard_permission_app.request_permission("ohos.permission.READ_PASTEBOARD"),
++            ) {
++                Ok(responses) => {
++                    for response in responses {
++                        if response.code != 0 {
++                            log::warn!(
++                                "Clipboard permission {} returned code {}",
++                                response.permission,
++                                response.code
++                            );
++                        }
++                    }
++                }
++                Err(error) => log::warn!("Failed to request clipboard permission: {error}"),
++            }
++        });
 +    zed_core::run_with_ohos_platform(platform, base_path.as_deref());
 +}
