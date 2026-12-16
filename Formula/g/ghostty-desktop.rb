@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 48
+  revision 49
 
   livecheck do
     url :stable
@@ -531,6 +531,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "openNewWindow"
     assert_includes bytecode, "globalHotkeyOptions"
     assert_includes bytecode, "displayChangeListener"
+    assert_includes bytecode, "toggleWindowDecorations"
     assert_includes bytecode, "registerQuickTerminalHotkey"
     assert_includes bytecode, "nextWindowSlot"
     assert_includes bytecode, "setWindowSlot"
@@ -583,6 +584,9 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "quick-terminal-position"
     assert_includes native_library, "quick-terminal-size"
     assert_includes native_library, "drag-handle"
+    assert_includes native_library, "window-new-tab-position"
+    assert_includes native_library, "tab-inherit-working-directory"
+    assert_includes native_library, "split-inherit-working-directory"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

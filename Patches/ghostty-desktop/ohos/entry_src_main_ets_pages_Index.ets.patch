@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3393 @@
+@@ -0,0 +1,3415 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -939,6 +939,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.focusTerminal();
 +    } else if (type === 'new-window') {
 +      this.openNewWindow();
++    } else if (type === 'toggle-window-decorations') {
++      this.toggleWindowDecorations();
 +    } else if (type === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (type === 'quit') {
@@ -1211,6 +1213,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.executeCommand(command);
 +    } else if (command === 'toggle-split-zoom' || command === 'equalize-splits' ||
 +      command === 'toggle-quick-terminal' || command === 'quick-terminal' ||
++      command === 'toggle-window-decorations' ||
 +      command === 'move-tab-left' || command === 'move-tab-right') {
 +      this.executeCommand(command === 'quick-terminal' ? 'toggle-quick-terminal' : command);
 +    } else if (command === 'font-size' || command === 'set-font-size') {
@@ -1480,6 +1483,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    });
 +  }
 +
++  private toggleWindowDecorations(): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          const visible = win.getWindowDecorVisible();
++          win.setWindowDecorVisible(!visible);
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
 +  private toggleMaximize(): void {
 +    window.getLastWindow(getContext(this)).then((win: window.Window) => {
 +      if (this.isMaximized) {
@@ -1722,6 +1738,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'goto-split-down', category: 'Split', title: 'Focus Split Down', detail: 'Move focus to the split below', shortcut: 'Ctrl+Alt+↓  ⌘⌥↓' },
 +      { id: 'toggle-split-zoom', category: 'Split', title: 'Toggle Split Zoom', detail: 'Zoom the focused split to fill the tab', shortcut: '⌘⏎' },
 +      { id: 'toggle-quick-terminal', category: 'View', title: 'Toggle Quick Terminal', detail: 'Show or hide the drop-down quick terminal', shortcut: 'Ctrl+Alt+`' },
++      { id: 'toggle-window-decorations', category: 'View', title: 'Toggle Window Decorations', detail: 'Show or hide the system window title bar', shortcut: '' },
 +      { id: 'equalize-splits', category: 'Split', title: 'Equalize Splits', detail: 'Give every split an equal size', shortcut: '⌘⌃=' },
 +      { id: 'resize-split-left', category: 'Split', title: 'Resize Split Left', detail: 'Move the nearest divider left', shortcut: '⌘⌃←' },
 +      { id: 'resize-split-right', category: 'Split', title: 'Resize Split Right', detail: 'Move the nearest divider right', shortcut: '⌘⌃→' },
@@ -1796,6 +1813,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      id === 'goto-split-right' || id === 'goto-split-up' || id === 'goto-split-down') return 'goto_split';
 +    if (id === 'toggle-split-zoom') return 'toggle_split_zoom';
 +    if (id === 'toggle-quick-terminal') return 'toggle_quick_terminal';
++    if (id === 'toggle-window-decorations') return 'toggle_window_decorations';
 +    if (id === 'equalize-splits') return 'equalize_splits';
 +    if (id === 'resize-split-left' || id === 'resize-split-right' || id === 'resize-split-up' || id === 'resize-split-down') return 'resize_split';
 +    if (id === 'next-tab') return 'next_tab';
@@ -2003,6 +2021,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.runNative(terminal.bindingAction('toggle_fullscreen'));
 +    } else if (id === 'toggle-quick-terminal') {
 +      this.runNative(terminal.toggleQuickTerminal());
++    } else if (id === 'toggle-window-decorations') {
++      this.toggleWindowDecorations();
++      return;
 +    } else if (id === 'toggle-maximize') {
 +      this.toggleMaximize();
 +    } else if (id === 'toggle-ime') {
@@ -2948,6 +2969,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuRow('Toggle Input Method', '', 'toggle-ime')
 +                this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
 +    this.MenuRow('Toggle Quick Terminal', this.menuKey('toggle_quick_terminal', ''), 'toggle-quick-terminal')
++    this.MenuRow('Toggle Window Decorations', this.menuKey('toggle_window_decorations', ''), 'toggle-window-decorations')
 +                this.MenuSeparator()
 +                this.MenuRow('Close Split', this.menuKey('close_surface', '⌘W'), 'close-pane')
 +                this.MenuRow('Close Tab', this.menuKey('close_tab:this', '⌘⌥W'), 'close-tab')
