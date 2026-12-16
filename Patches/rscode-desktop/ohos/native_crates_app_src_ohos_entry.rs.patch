@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_entry.rs b/native/crates/app/src/ohos_entry.rs
 new file mode 100644
-index 0000000..3491f6b
+index 0000000..177aac3
 --- /dev/null
 +++ b/native/crates/app/src/ohos_entry.rs
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,201 @@
 +//! OpenHarmony HAP entry point: the napi module ArkTS loads as librscode_app.so.
 +
 +use openharmony_ability::OpenHarmonyApp;
@@ -11,11 +11,16 @@ index 0000000..3491f6b
 +
 +thread_local! {
 +    static APP: RefCell<Option<OpenHarmonyApp>> = const { RefCell::new(None) };
++    static APP_HANDLE: RefCell<Option<OpenHarmonyApp>> = const { RefCell::new(None) };
 +    static APPLICATION: RefCell<Option<gpui::ApplicationHandle>> = const { RefCell::new(None) };
 +}
 +
 +pub(crate) fn take_app() -> Option<OpenHarmonyApp> {
 +    APP.with(|slot| slot.borrow_mut().take())
++}
++
++pub(crate) fn dialog_app() -> Option<OpenHarmonyApp> {
++    APP_HANDLE.with(|slot| slot.borrow().clone())
 +}
 +
 +/// Host user's home. The HAP requests the weak sandbox permissions
@@ -194,6 +199,7 @@ index 0000000..3491f6b
 +    } else {
 +        log::warn!("rscode app root not found under {}", hnp_root.display());
 +    }
++    APP_HANDLE.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 +    APP.with(|slot| *slot.borrow_mut() = Some(app));
 +    if let Err(error) = crate::run_app() {
 +        log::error!("rscode startup failed: {error:#}");

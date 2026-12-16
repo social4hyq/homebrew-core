@@ -1,5 +1,5 @@
 diff --git a/native/crates/app/src/workbench/host.rs b/native/crates/app/src/workbench/host.rs
-index 1836022..c4489f0 100644
+index 1836022..57ad136 100644
 --- a/native/crates/app/src/workbench/host.rs
 +++ b/native/crates/app/src/workbench/host.rs
 @@ -532,10 +532,15 @@ fn set_always_on_top(window: &Window, on_top: bool) {
@@ -17,7 +17,7 @@ index 1836022..c4489f0 100644
 +        }
      }
 +    #[cfg(target_env = "ohos")]
-+    let _ = window;
++    gpui_ohos::set_window_topmost(window, on_top);
  }
  
  #[cfg(test)]

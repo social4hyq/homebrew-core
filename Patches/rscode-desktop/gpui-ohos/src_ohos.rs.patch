@@ -8,3 +8,11 @@
  #[cfg(feature = "native-input")]
  mod scroll_input;
  mod scroll_packet;
+@@ -47,6 +46,7 @@
+ 
+ use openharmony_ability::OpenHarmonyApp;
+ 
++pub use platform::set_window_topmost;
+ pub use platform_options::PlatformOptions;
+ 
+ pub fn try_current_platform(

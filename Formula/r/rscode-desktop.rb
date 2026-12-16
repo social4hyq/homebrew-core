@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0ac46ae127d1d62c571a4874906605ef1edef516676368624ff4cded85d1b6cb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "504297b28faaafdbef3c983b01d3437518005e0266e6528c0483109e1c13e45b"
   end
 
   depends_on "bash" => :build
@@ -374,6 +374,7 @@ class RscodeDesktop < Formula
       ohos.permission.READ_PASTEBOARD
       ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.WINDOW_TOPMOST
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
       ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE

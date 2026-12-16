@@ -1,17 +1,20 @@
 diff --git a/native/crates/app/src/file_dialog.rs b/native/crates/app/src/file_dialog.rs
-index 2533782..2850646 100644
+index 2533782..7fa95e8 100644
 --- a/native/crates/app/src/file_dialog.rs
 +++ b/native/crates/app/src/file_dialog.rs
-@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
+@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
  use futures::channel::oneshot;
  use gpui::{App, PathPromptOptions};
  
 -#[cfg(target_os = "linux")]
 +#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
  mod linux;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod ohos;
  #[cfg(target_os = "macos")]
  mod macos;
-@@ -45,7 +45,7 @@ pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<P
+ #[cfg(target_os = "windows")]
+@@ -45,10 +47,14 @@ pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<P
      if !cfg!(test) {
          return windows::show_open_dialog(dialog, cx);
      }
@@ -20,7 +23,14 @@ index 2533782..2850646 100644
      if !cfg!(test) {
          return gpui_prompt(linux::prompt_for_paths(dialog, cx), cx, |picked| picked.unwrap_or_default());
      }
-@@ -65,7 +65,7 @@ pub fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Optio
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    if !cfg!(test) {
++        return ohos::show_open_dialog(dialog, cx);
++    }
+     // labels.ts `mnemonicButtonLabel` on Linux: `&&` marks the mnemonic as GTK's `_`.
+     let prompt = dialog.button_label.map(|label| label.replace("&&", "_").into());
+     let picked = cx.prompt_for_paths(PathPromptOptions { files: dialog.files, directories: dialog.folders, multiple: dialog.multiple, prompt });
+@@ -65,10 +71,14 @@ pub fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Optio
      if !cfg!(test) {
          return windows::show_save_dialog(dialog, cx);
      }
@@ -29,3 +39,10 @@ index 2533782..2850646 100644
      if !cfg!(test) {
          return gpui_prompt(linux::prompt_for_new_path(dialog, cx), cx, |picked| picked.and_then(|paths| paths.into_iter().next()));
      }
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    if !cfg!(test) {
++        return ohos::show_save_dialog(dialog, cx);
++    }
+     let (directory, name) = default_location(dialog.default_path.as_deref());
+     let picked = cx.prompt_for_new_path(&directory.unwrap_or_default(), name.as_deref());
+     gpui_prompt(picked, cx, |picked| picked)
