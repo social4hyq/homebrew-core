@@ -3899,7 +3899,40 @@
      }
  
      fn open_character_palette(&self) {
-@@ -576,16 +804,33 @@
+@@ -543,7 +771,14 @@
+     }
+ 
+     fn set_accessibility_contents(&self, content: accessibility::AccessibilityContent) {
+-        // TODO(wasm): Implement this.
++        #[cfg(target_env = "ohos")]
++        {
++            let text = match content.help.filter(|help| !help.trim().is_empty()) {
++                Some(help) => format!("{} {help}", content.value),
++                None => content.value,
++            };
++            super::ohos::announce_accessibility(text);
++        }
+     }
+ 
+     fn register_global_shortcut(&self, shortcut: keymap::Keystroke) {
+@@ -564,8 +799,14 @@
+     }
+ 
+     fn is_screen_reader_enabled(&self) -> Option<bool> {
+-        // TODO(wasm): Implement this.
+-        None
++        #[cfg(target_env = "ohos")]
++        {
++            return super::ohos::is_screen_reader_enabled();
++        }
++        #[cfg(not(target_env = "ohos"))]
++        {
++            None
++        }
+     }
+ 
+     fn microphone_access_state(&self) -> MicrophoneAccessState {
+@@ -576,16 +817,33 @@
      }
  
      fn open_file_path_in_explorer(&self, path: &Path) {
@@ -5095,7 +5128,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,508 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5105,6 +5138,47 @@
 +
 +#[cfg(target_env = "ohos")]
 +static OHOS_APP: Mutex<Option<openharmony_ability::OpenHarmonyApp>> = Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++static SCREEN_READER_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn set_screen_reader_enabled(enabled: bool) {
++    SCREEN_READER_STATE.store(
++        if enabled { 2 } else { 1 },
++        std::sync::atomic::Ordering::Relaxed,
++    );
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn is_screen_reader_enabled() -> Option<bool> {
++    match SCREEN_READER_STATE.load(std::sync::atomic::Ordering::Relaxed) {
++        1 => Some(false),
++        2 => Some(true),
++        _ => None,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn announce_accessibility(text: String) {
++    if is_screen_reader_enabled() != Some(true) || text.trim().is_empty() {
++        return;
++    }
++    spawn_plugin_task("Accessibility announcement", move |app| {
++        let client = match super::ohos_system::WarpSystemClient::new(&app) {
++            Ok(client) => client,
++            Err(error) => {
++                log::warn!("OHOS accessibility announcement client unavailable: {error}");
++                return;
++            }
++        };
++        match futures::executor::block_on(client.announce(text)) {
++            Ok(true) => {}
++            Ok(false) => log::warn!("OHOS accessibility announcement was not accepted"),
++            Err(error) => log::warn!("OHOS accessibility announcement failed: {error}"),
++        }
++    });
++}
 +
 +#[cfg(target_env = "ohos")]
 +#[derive(Clone, Debug, PartialEq, Eq)]
@@ -5747,7 +5821,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_system.rs
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,295 @@
 +//! OpenHarmony bridge for tray/autostart actions and global keyboard shortcuts.
 +
 +use napi_derive_ohos::napi;
@@ -5779,6 +5853,12 @@
 +                let request: WarpSystemActionRequest = event.decode()?;
 +                let accepted = handle_action(&request);
 +                event.respond(accepted)
++            }
++            "screen-reader-state" => {
++                let enabled: bool = event.decode()?;
++                super::ohos::set_screen_reader_enabled(enabled);
++                log::info!("OHOS screen reader enabled: {enabled}");
++                event.respond(true)
 +            }
 +            other => Err(Error::from_reason(format!(
 +                "Unsupported {WARP_SYSTEM_PLUGIN_ID} main-thread event '{other}'"
@@ -5844,6 +5924,13 @@
 +    pub shortcuts: Vec<WarpSystemShortcut>,
 +}
 +impl_bridge_napi_type!(WarpSystemShortcutsRequest, "warp.system.ShortcutsRequest");
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WarpSystemAnnounceRequest {
++    pub text: String,
++}
++impl_bridge_napi_type!(WarpSystemAnnounceRequest, "warp.system.AnnounceRequest");
 +
 +const KEYCODE_0: i32 = 2000;
 +const KEYCODE_A: i32 = 2017;
@@ -6006,6 +6093,18 @@
 +            .call_async::<WarpSystemBridgePlugin, WarpSystemShortcutsRequest, WarpSystemAcknowledgement>(
 +                "sync-shortcuts",
 +                WarpSystemShortcutsRequest { shortcuts },
++                BridgeCallOptions::default(),
++            )
++            .await?;
++        Ok(response.accepted)
++    }
++
++    pub async fn announce(&self, text: String) -> Result<bool> {
++        let response = self
++            .bridge
++            .call_async::<WarpSystemBridgePlugin, WarpSystemAnnounceRequest, WarpSystemAcknowledgement>(
++                "announce",
++                WarpSystemAnnounceRequest { text },
 +                BridgeCallOptions::default(),
 +            )
 +            .await?;

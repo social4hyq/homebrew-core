@@ -7,6 +7,7 @@ import {
   BridgeTypedValue,
   expectBridgeRequestType,
 } from '@ohos-rs/ability';
+import { accessibility } from '@kit.AccessibilityKit';
 import { autoStartupManager, common } from '@kit.AbilityKit';
 import Want from '@ohos.app.ability.Want';
 import { BusinessError } from '@ohos.base';
@@ -59,6 +60,10 @@ interface ArkHotkeySubscription {
   callback: (event: inputConsumer.HotkeyOptions) => void;
 }
 
+interface WarpSystemAnnounceRequest {
+  text: string;
+}
+
 export class WarpSystemPlugin extends AsyncPluginBase {
   readonly id = 'warp.system';
   readonly requires: BridgeContextRequirement[] = ['ability'];
@@ -76,6 +81,7 @@ export class WarpSystemPlugin extends AsyncPluginBase {
   private hiddenToTray: boolean = false;
   private cleanedUp: boolean = false;
   private shortcutSubscriptions: Map<string, ArkHotkeySubscription> = new Map();
+  private screenReaderHandler: ((enabled: boolean) => void) | null = null;
 
   constructor(options?: WarpSystemPluginOptions) {
     super();
@@ -88,6 +94,7 @@ export class WarpSystemPlugin extends AsyncPluginBase {
     }
     if (event.kind === 'window-stage-create') {
       this.setupTray();
+      this.setupAccessibility();
     } else if (event.kind === 'ability-destroy') {
       this.cleanup();
     }
@@ -131,7 +138,69 @@ export class WarpSystemPlugin extends AsyncPluginBase {
         value: new WarpSystemAcknowledgement(true),
       };
     }
+    if (action === 'announce') {
+      expectBridgeRequestType(payload, this.id, action, 'warp.system.AnnounceRequest');
+      const request = payload.value as WarpSystemAnnounceRequest;
+      if (!request || typeof request.text !== 'string' || request.text.trim().length === 0) {
+        throw new Error('Warp announcement requires non-empty text');
+      }
+      let accepted = false;
+      try {
+        await accessibility.sendAccessibilityEvent({
+          type: 'announceForAccessibility',
+          bundleName: this.abilityContext().abilityInfo.bundleName,
+          triggerAction: 'common',
+          textAnnouncedForAccessibility: request.text.substring(0, 2048),
+        });
+        accepted = true;
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'accessibility announce failed: %{public}s', String(error));
+      }
+      if (!context.isActive()) {
+        throw new Error('Warp system bridge session closed during announce');
+      }
+      return {
+        typeName: 'warp.system.Acknowledgement',
+        value: new WarpSystemAcknowledgement(accepted),
+      };
+    }
     throw new Error(`Unsupported warp.system action '${action}'`);
+  }
+
+  private notifyScreenReaderState(enabled: boolean): void {
+    try {
+      const context = this.getContext();
+      if (!context.isActive()) {
+        return;
+      }
+      context.invokeNativeSync('screen-reader-state', 'std.bool', 'std.bool', enabled as ESObject);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'screen reader state notify failed: %{public}s', String(error));
+    }
+  }
+
+  private setupAccessibility(): void {
+    if (this.cleanedUp || this.screenReaderHandler !== null) {
+      return;
+    }
+    try {
+      const handler = (enabled: boolean): void => {
+        if (this.cleanedUp) {
+          return;
+        }
+        hilog.info(DOMAIN, TAG, 'screen reader state changed: %{public}s',
+          enabled ? 'enabled' : 'disabled');
+        this.notifyScreenReaderState(enabled);
+      };
+      accessibility.on('screenReaderStateChange', handler);
+      this.screenReaderHandler = handler;
+      const initial = accessibility.isScreenReaderOpenSync();
+      hilog.info(DOMAIN, TAG, 'screen reader initial state: %{public}s',
+        initial ? 'enabled' : 'disabled');
+      this.notifyScreenReaderState(initial);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'accessibility setup failed: %{public}s', String(error));
+    }
   }
 
   private applyShortcuts(shortcuts: WarpSystemShortcut[]): void {
@@ -553,6 +622,14 @@ export class WarpSystemPlugin extends AsyncPluginBase {
       }
     });
     this.shortcutSubscriptions.clear();
+    if (this.screenReaderHandler !== null) {
+      try {
+        accessibility.off('screenReaderStateChange', this.screenReaderHandler);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'screen reader cleanup failed: %{public}s', String(error));
+      }
+      this.screenReaderHandler = null;
+    }
     try {
       statusBarManager.off('statusBarIconClick');
       statusBarManager.off('rightMenuClick');
