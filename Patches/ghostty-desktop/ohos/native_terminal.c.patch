@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5625 @@
+@@ -0,0 +1,5675 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -238,6 +238,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +} PaneDropDir;
 +
 +static char drag_handle_mode[16] = "auto";
++static bool window_new_tab_at_end = false;
++static bool tab_inherit_cwd = true;
++static bool split_inherit_cwd = true;
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
 +static Pane *direct_egl_disabling_pane = NULL;
@@ -989,6 +992,35 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void wakeup_cb(void *userdata) { (void)userdata; }
 +
++static const char *default_shell_cwd(void) {
++    if (access("/storage/Users/currentUser", X_OK) == 0) return "/storage/Users/currentUser";
++    if (access(working_directory, X_OK) == 0) return working_directory;
++    return "/data/storage/el2/base/haps/entry/files";
++}
++
++static void parse_layout_config(ghostty_config_t cfg) {
++    window_new_tab_at_end = false;
++    tab_inherit_cwd = true;
++    split_inherit_cwd = true;
++    if (!cfg) return;
++    const char *pos = NULL;
++    if (ghostty_config_get(cfg, &pos, "window-new-tab-position",
++                           strlen("window-new-tab-position")) && pos &&
++        strcmp(pos, "end") == 0) {
++        window_new_tab_at_end = true;
++    }
++    bool inherit = true;
++    if (ghostty_config_get(cfg, &inherit, "tab-inherit-working-directory",
++                           strlen("tab-inherit-working-directory"))) {
++        tab_inherit_cwd = inherit;
++    }
++    inherit = true;
++    if (ghostty_config_get(cfg, &inherit, "split-inherit-working-directory",
++                           strlen("split-inherit-working-directory"))) {
++        split_inherit_cwd = inherit;
++    }
++}
++
 +static void parse_drag_handle_config(ghostty_config_t cfg) {
 +    set_string(drag_handle_mode, sizeof(drag_handle_mode), "auto");
 +    if (!cfg) return;
@@ -1096,6 +1128,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    } else {
 +        apply_bell_features(12u);
 +    }
++    parse_layout_config(cfg);
 +    parse_drag_handle_config(cfg);
 +    parse_quick_config(cfg);
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
@@ -1489,21 +1522,31 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static bool create_new_tab(Pane *source, const char *title) {
 +    if (tab_count >= MAX_TABS || !app) return false;
-+    Pane *pane = create_pane_for_surface(source, GHOSTTY_SURFACE_CONTEXT_TAB);
++    Pane *pane = create_pane_for_surface_ex(source, GHOSTTY_SURFACE_CONTEXT_TAB,
++                                            tab_inherit_cwd ? NULL : default_shell_cwd());
 +    if (!pane) return false;
 +    Node *leaf = node_new_leaf(pane);
 +    if (!leaf) {
 +        free_pane(pane);
 +        return false;
 +    }
-+    Tab *tab = &tabs[tab_count];
++    int insert = tab_count;
++    if (!window_new_tab_at_end && active_tab >= 0 &&
++        active_tab + 1 < tab_count) {
++        insert = active_tab + 1;
++    }
++    if (insert < tab_count) {
++        memmove(&tabs[insert + 1], &tabs[insert],
++                sizeof(Tab) * (size_t)(tab_count - insert));
++    }
++    Tab *tab = &tabs[insert];
 +    memset(tab, 0, sizeof(*tab));
 +    tab->root = leaf;
 +    tab->active = pane;
 +    tab->zoomed = false;
 +    tab->progress = -1;
 +    if (title) set_string(tab->tab_title, sizeof(tab->tab_title), title);
-+    active_tab = tab_count;
++    active_tab = insert;
 +    tab_count++;
 +    apply_focus_states();
 +    return true;
@@ -1526,7 +1569,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        /* horizontal side-by-side */
 +    }
 +
-+    Pane *newp = create_pane_for_surface(target, GHOSTTY_SURFACE_CONTEXT_SPLIT);
++    Pane *newp = create_pane_for_surface_ex(target, GHOSTTY_SURFACE_CONTEXT_SPLIT,
++                                            split_inherit_cwd ? NULL : default_shell_cwd());
 +    if (!newp) return false;
 +    Node *leaf = node_new_leaf(newp);
 +    Node *old = target->node;
@@ -3355,6 +3399,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            event_end();
 +            break;
 +
++        case GHOSTTY_ACTION_TOGGLE_WINDOW_DECORATIONS:
++            event_start("toggle-window-decorations");
++            event_end();
++            break;
++
 +        case GHOSTTY_ACTION_TOGGLE_COMMAND_PALETTE:
 +            event_start("command-palette");
 +            event_end();
@@ -3437,6 +3486,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                if (current_config) ghostty_config_free(current_config);
 +                current_config = a->config_clone;
 +                a->config_clone = NULL;
++                parse_layout_config(current_config);
 +                parse_drag_handle_config(current_config);
 +                parse_quick_config(current_config);
 +            }
