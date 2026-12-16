@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5065 @@
+@@ -0,0 +1,5180 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -14,13 +14,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +#include <stdbool.h>
 +#include <stdio.h>
 +#include <stdlib.h>
++#include <signal.h>
 +#include <string.h>
 +#include <sys/stat.h>
++#include <time.h>
 +#include <unistd.h>
 +
 +#include "renderer.h"
 +
 +#define MAX_TABS 24
++#define MAX_EXTRA_WINDOWS 4
 +#define MAX_PENDING_ACTIONS 512
 +#define MAX_PENDING_CLIPBOARD 8
 +#define MAX_LEAVES 64
@@ -181,6 +184,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char shell_command[4300] = "exec /system/bin/sh -i";
 +static char config_file_path[4200] = "";
 +static char compat_config_path[4300] = "";
++static char window_slot[32] = "";
++static long long window_slot_reserved_ms[MAX_EXTRA_WINDOWS + 1] = {0};
 +static char last_error[512] = "";
 +static float display_density = 1.0f;
 +static float base_font_px = 26.0f;
@@ -2893,7 +2898,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +
 +        case GHOSTTY_ACTION_NEW_WINDOW:
-+            create_new_tab(pane ? pane : focused_pane(), NULL);
++            event_start("new-window");
++            event_end();
 +            break;
 +
 +        case GHOSTTY_ACTION_NEW_TAB:
@@ -3428,7 +3434,50 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +/* ------------------------------------------------------------------ */
 +
 +static void session_file_path(char *out, size_t cap) {
-+    snprintf(out, cap, "%s/ghostty-session.txt", working_directory);
++    if (window_slot[0]) {
++        snprintf(out, cap, "%s/ghostty-session-%s.txt", working_directory, window_slot);
++    } else {
++        snprintf(out, cap, "%s/ghostty-session.txt", working_directory);
++    }
++}
++
++static int window_slot_number(const char *slot) {
++    if (!slot || !slot[0]) return 0;
++    const char *p = slot + strlen(slot);
++    while (p > slot && p[-1] >= '0' && p[-1] <= '9') p--;
++    if (!*p) return 0;
++    int n = atoi(p);
++    if (n < 1 || n > MAX_EXTRA_WINDOWS) return 0;
++    return n;
++}
++
++static void window_slot_marker_path(int number, char *out, size_t cap) {
++    snprintf(out, cap, "%s/window-slot-%d.pid", working_directory, number);
++}
++
++static bool window_pid_alive(int pid) {
++    if (pid <= 0) return false;
++    if (kill((pid_t)pid, 0) == 0) return true;
++    return errno == EPERM;
++}
++
++static void write_window_slot_marker(void) {
++    int number = window_slot_number(window_slot);
++    if (number <= 0 || !working_directory[0]) return;
++    char path[4300];
++    window_slot_marker_path(number, path, sizeof(path));
++    FILE *f = fopen(path, "wb");
++    if (!f) return;
++    fprintf(f, "%d\n", (int)getpid());
++    fclose(f);
++}
++
++static void remove_window_slot_marker(void) {
++    int number = window_slot_number(window_slot);
++    if (number <= 0 || !working_directory[0]) return;
++    char path[4300];
++    window_slot_marker_path(number, path, sizeof(path));
++    unlink(path);
 +}
 +
 +static void session_hex_encode(Buf *b, const char *text) {
@@ -4906,6 +4955,69 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, "");
 +}
 +
++static napi_value set_window_slot(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    char *slot = NULL;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        !read_napi_string(env, arg, &slot, NULL) || !slot || !slot[0] || strlen(slot) >= sizeof(window_slot)) {
++        free(slot);
++        return text(env, "Expected a window slot name");
++    }
++    char cleaned[sizeof(window_slot)];
++    size_t j = 0;
++    for (size_t i = 0; slot[i] && j + 1 < sizeof(cleaned); i++) {
++        unsigned char c = (unsigned char)slot[i];
++        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++            (c >= '0' && c <= '9') || c == '_' || c == '-') {
++            cleaned[j++] = (char)c;
++        }
++    }
++    cleaned[j] = '\0';
++    free(slot);
++    if (cleaned[0] == '\0') return text(env, "Expected a window slot name");
++    set_string(window_slot, sizeof(window_slot), cleaned);
++    write_window_slot_marker();
++    return text(env, "");
++}
++
++static napi_value clear_window_slot(napi_env env, napi_callback_info info) {
++    (void)info;
++    remove_window_slot_marker();
++    window_slot[0] = '\0';
++    return text(env, "");
++}
++
++static long long monotonic_now_ms(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (long long)ts.tv_sec * 1000ll + ts.tv_nsec / 1000000ll;
++}
++
++static napi_value next_window_slot(napi_env env, napi_callback_info info) {
++    (void)info;
++    if (!running || !app) return text(env, "");
++    long long now = monotonic_now_ms();
++    for (int number = 1; number <= MAX_EXTRA_WINDOWS; number++) {
++        if (window_slot_reserved_ms[number] > now) continue;
++        char path[4300];
++        window_slot_marker_path(number, path, sizeof(path));
++        FILE *f = fopen(path, "rb");
++        int pid = 0;
++        if (f) {
++            if (fscanf(f, "%d", &pid) != 1) pid = 0;
++            fclose(f);
++        }
++        if (window_pid_alive(pid)) continue;
++        if (pid >= 0) unlink(path);
++        window_slot_reserved_ms[number] = now + 5000;
++        char ability[32];
++        snprintf(ability, sizeof(ability), "WindowAbility%d", number);
++        return text(env, ability);
++    }
++    return text(env, "");
++}
++
 +static napi_value toggle_quick_terminal_napi(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (!running || !app) return text(env, "No active session");
@@ -5038,6 +5150,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "pointerScroll", .method = pointer_scroll },
 +        { .utf8name = "setFontSize", .method = set_font_size },
 +        { .utf8name = "toggleQuickTerminal", .method = toggle_quick_terminal_napi },
++        { .utf8name = "setWindowSlot", .method = set_window_slot },
++        { .utf8name = "clearWindowSlot", .method = clear_window_slot },
++        { .utf8name = "nextWindowSlot", .method = next_window_slot },
 +        { .utf8name = "setTheme", .method = set_theme },
 +        { .utf8name = "setColorScheme", .method = set_color_scheme },
 +        { .utf8name = "config", .method = rect_info },

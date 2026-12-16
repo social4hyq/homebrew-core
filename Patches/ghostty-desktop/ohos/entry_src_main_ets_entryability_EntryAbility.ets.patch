@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/EntryAbility.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,63 @@
 +import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 +import { window } from '@kit.ArkUI';
 +
@@ -46,6 +46,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/
 +
 +  onConfigurationUpdate(newConfig: Configuration): void {
 +    this.emitColorMode(newConfig.colorMode);
++  }
++
++  onDestroy(): void {
++    try {
++      this.context.eventHub.emit('appDestroy');
++    } catch (error) {
++    }
 +  }
 +
 +  onWindowStageCreate(stage: window.WindowStage): void {

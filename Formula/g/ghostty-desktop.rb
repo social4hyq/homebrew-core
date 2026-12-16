@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 39
+  revision 40
 
   livecheck do
     url :stable
@@ -361,6 +361,9 @@ class GhosttyDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal "social4hyq", module_json.dig("app", "vendor")
+    assert_equal %w[EntryAbility WindowAbility1 WindowAbility2 WindowAbility3 WindowAbility4],
+                 module_json.dig("module", "abilities").map { |ability| ability["name"] }
+    assert_equal ":window1", module_json.dig("module", "abilities", 1, "process")
     assert module_json.fetch("module").fetch("extractNativeLibs")
     assert_equal ["ohos.permission.CUSTOM_SANDBOX", "ohos.permission.READ_WRITE_USER_FILE"],
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
@@ -414,6 +417,9 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "toggleQuickTerminal"
     assert_includes bytecode, "Toggle Quick Terminal"
     assert_includes bytecode, "pressedKeys"
+    assert_includes bytecode, "openNewWindow"
+    assert_includes bytecode, "nextWindowSlot"
+    assert_includes bytecode, "setWindowSlot"
     assert_includes bytecode, "Expected a tab index between 1 and"
     assert_includes bytecode, "ghosttyUri"
     assert_includes bytecode, "ghostty://focus"
@@ -462,6 +468,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "Noto Sans Mono CJK SC"
     assert_includes native_library, "quick-terminal-position"
     assert_includes native_library, "quick-terminal-size"
+    assert_includes native_library, "Expected a window slot name"
+    assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"
