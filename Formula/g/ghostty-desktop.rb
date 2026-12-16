@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 37
+  revision 38
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r14"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "90250de1a689b5cf9cf3626d947f33e7999fa59b6fc950f95de3c17d1b867cd1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r15"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3274a87e4e4f0e2ce8ee255274acff6c49c4e0fe12630e2a5cf0f03ce2e7c743"
   end
 
   depends_on "node" => :build
@@ -411,6 +411,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "configOpenExternalButton"
     assert_includes bytecode, "handleGhosttyUri"
     assert_includes bytecode, "uriParam"
+    assert_includes bytecode, "toggleQuickTerminal"
+    assert_includes bytecode, "Toggle Quick Terminal"
     assert_includes bytecode, "Expected a tab index between 1 and"
     assert_includes bytecode, "ghosttyUri"
     assert_includes bytecode, "ghostty://focus"
@@ -456,6 +458,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "set_font_size:%.2f"
     assert_includes native_library, "fontconfig-cache"
     assert_includes native_library, "Noto Sans Mono CJK SC"
+    assert_includes native_library, "quick-terminal-position"
+    assert_includes native_library, "quick-terminal-size"
     assert_includes native_library, "ghostty-session.txt"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"
