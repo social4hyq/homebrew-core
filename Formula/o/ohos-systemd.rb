@@ -5,7 +5,7 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     skip "Source lives in this tap"
@@ -85,6 +85,8 @@ class OhosSystemd < Formula
     (testpath/".config/systemd/user/hello.service").write <<~INI
       [Unit]
       Description=Test Unit
+      Requires=foo.service
+      After=network.target
 
       [Service]
       ExecStart=/bin/sh -c "echo hello-ohos-systemd; sleep 30"
@@ -117,6 +119,8 @@ class OhosSystemd < Formula
       assert_match "ActiveState=active", shell_output("#{bin}/systemctl --user show hello -p ActiveState")
       assert_match "UptimeSeconds=", shell_output("#{bin}/systemctl --user show hello -p UptimeSeconds")
       assert_match "MemoryBytes=", shell_output("#{bin}/systemctl --user show hello -p MemoryBytes")
+      assert_match "Requires=foo.service", shell_output("#{bin}/systemctl --user show hello -p Requires")
+      assert_match "After=network.target", shell_output("#{bin}/systemctl --user show hello -p After")
       sleep 0.3
       assert_match "hello-ohos-systemd", shell_output("#{bin}/journalctl --user -u hello -n 10")
       system bin/"systemctl", "--user", "stop", "hello"

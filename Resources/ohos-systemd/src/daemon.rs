@@ -150,6 +150,8 @@ impl UnitState {
             "log_path": resolve_log_path(&self.spec, paths).to_string_lossy(),
             "uptime_seconds": uptime_seconds,
             "memory_bytes": memory_bytes,
+            "after": self.spec.after,
+            "requires": self.spec.requires,
         })
     }
 }

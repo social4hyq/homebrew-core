@@ -669,6 +669,32 @@ pub fn main(argv: &[String]) -> i32 {
                             .unwrap_or_default(),
                     ),
                     (
+                        "Requires",
+                        unit.get("requires")
+                            .and_then(|item| item.as_array())
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(|item| item.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default(),
+                    ),
+                    (
+                        "After",
+                        unit.get("after")
+                            .and_then(|item| item.as_array())
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(|item| item.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default(),
+                    ),
+                    (
                         "ExecStart",
                         unit.get("exec_start")
                             .and_then(|item| item.as_array())
