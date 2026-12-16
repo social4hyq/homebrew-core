@@ -1,0 +1,128 @@
+diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/ZedPlatformPlugin.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/ZedPlatformPlugin.ets
+new file mode 100644
+index 0000000..2775d57
+--- /dev/null
++++ b/zed-ohos/ohos/entry/src/main/ets/entryability/ZedPlatformPlugin.ets
+@@ -0,0 +1,122 @@
++import commonEventManager from "@ohos.commonEventManager";
++import power from "@ohos.power";
++import {
++  AsyncPluginBase,
++  BridgeCallContext,
++  BridgeContextRequirement,
++  BridgePluginHookContext,
++  BridgeTypedValue,
++  expectBridgeRequestType,
++} from "@ohos-rs/ability";
++
++const GET_POWER_MODE_REQUEST_TYPE = "ohos.zed-platform.GetPowerModeRequest";
++const GET_POWER_MODE_RESPONSE_TYPE = "ohos.zed-platform.GetPowerModeResponse";
++const POWER_MODE_CHANGED_EVENT_TYPE = "ohos.zed-platform.PowerModeChangedEvent";
++
++class GetPowerModeResponse {
++  readonly mode: number;
++
++  constructor(mode: number) {
++    this.mode = mode;
++  }
++}
++
++export class ZedPlatformPlugin extends AsyncPluginBase {
++  readonly id = "ohos.zed-platform";
++  readonly requires: BridgeContextRequirement[] = ["ability"];
++
++  private active = false;
++  private subscriber: commonEventManager.CommonEventSubscriber | null = null;
++
++  onInstall(context: BridgePluginHookContext): void {
++    if (this.active) {
++      return;
++    }
++    this.active = true;
++    const info: commonEventManager.CommonEventSubscribeInfo = {
++      events: [commonEventManager.Support.COMMON_EVENT_POWER_SAVE_MODE_CHANGED],
++    };
++    commonEventManager
++      .createSubscriber(info)
++      .then(async (subscriber): Promise<void> => {
++        if (!this.active || !context.isActive()) {
++          await this.unsubscribeSubscriber(subscriber);
++          return;
++        }
++        this.subscriber = subscriber;
++        commonEventManager.subscribe(subscriber, (error, data) => {
++          if (error) {
++            console.warn(`[ZedPlatform] power mode event failed: ${String(error)}`);
++            return;
++          }
++          if (data.event === commonEventManager.Support.COMMON_EVENT_POWER_SAVE_MODE_CHANGED) {
++            this.emit(context);
++          }
++        });
++      })
++      .catch((error: Error) => {
++        console.warn(`[ZedPlatform] power mode registration failed: ${String(error)}`);
++      });
++  }
++
++  async onDispose(): Promise<void> {
++    this.active = false;
++    if (this.subscriber !== null) {
++      const subscriber = this.subscriber;
++      this.subscriber = null;
++      await this.unsubscribeSubscriber(subscriber);
++    }
++  }
++
++  private unsubscribeSubscriber(
++    subscriber: commonEventManager.CommonEventSubscriber,
++  ): Promise<void> {
++    return new Promise<void>((resolve) => {
++      try {
++        commonEventManager.unsubscribe(subscriber, (error): void => {
++          if (error) {
++            console.warn(`[ZedPlatform] power mode unregister failed: ${String(error)}`);
++          }
++          resolve();
++        });
++      } catch (error) {
++        console.warn(`[ZedPlatform] power mode unregister failed: ${String(error)}`);
++        resolve();
++      }
++    });
++  }
++
++  async invokeAsync(
++    action: string,
++    request: BridgeTypedValue,
++    context: BridgeCallContext,
++  ): Promise<BridgeTypedValue> {
++    if (!context.isActive()) {
++      throw new Error("Zed platform bridge session is no longer active");
++    }
++    if (action === "get-power-mode") {
++      expectBridgeRequestType(request, this.id, action, GET_POWER_MODE_REQUEST_TYPE);
++      return {
++        typeName: GET_POWER_MODE_RESPONSE_TYPE,
++        value: new GetPowerModeResponse(power.getPowerMode()),
++      };
++    }
++    throw new Error(`Unsupported ${this.id} action '${action}'`);
++  }
++
++  private emit(context: BridgePluginHookContext): void {
++    if (!this.active || !context.isActive()) {
++      return;
++    }
++    try {
++      context.invokeNativeSync(
++        "power-mode-changed",
++        POWER_MODE_CHANGED_EVENT_TYPE,
++        "std.bool",
++        { mode: power.getPowerMode() },
++      );
++    } catch (error) {
++      console.warn(`[ZedPlatform] power mode dispatch failed: ${String(error)}`);
++    }
++  }
++}

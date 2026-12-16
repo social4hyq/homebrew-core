@@ -1,0 +1,258 @@
+diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
+--- a/src/ohos/platform.rs
++++ b/src/ohos/platform.rs
+@@ -12,9 +12,13 @@
+ 
+ use anyhow::{Context as _, Result};
+ use futures::channel::oneshot;
++use napi_derive_ohos::napi;
++use napi_ohos::{bindgen_prelude::Unknown, Error as NapiError, Result as NapiResult};
+ use openharmony_ability::{
+-    ColorMode, Event, OpenHarmonyApp, TouchInputDelivery, WindowCreateParams, create_os_window,
+-    drain_pending_window_closes, drain_pending_window_status,
++    AsyncBridge, BridgeCallOptions, BridgeContextRequirement, BridgeMainThreadEvent, BridgePlugin,
++    BridgeRuntime, ColorMode, Event, OpenHarmonyApp, TouchInputDelivery, WindowCreateParams,
++    create_os_window, drain_pending_window_closes, drain_pending_window_status,
++    impl_bridge_napi_type,
+ };
+ use openharmony_ability_plugin_app_control::{
+     AppControlBridgePlugin, RestartRequest, RestartResponse, SetColorModeRequest,
+@@ -54,7 +58,7 @@
+     Keymap, Menu, MenuItem, OperatingSystem, OwnedMenu, OwnedMenuItem, PathPromptOptions, Platform,
+     PlatformDisplay, PlatformGestures, PlatformInfo, PlatformKeyboardLayout,
+     PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem, PlatformWindow,
+-    PriorityQueueReceiver, Result as GpuiResult, RunnableVariant, ScrollPhysics,
++    PowerMode, PriorityQueueReceiver, Result as GpuiResult, RunnableVariant, ScrollPhysics,
+     SystemNotification, SystemNotificationResponse, Task, ThermalState, WindowAppearance,
+     WindowParams, WindowVisibility,
+ };
+@@ -70,6 +74,98 @@
+     window::{OhosWindow, OhosWindowContext},
+ };
+ 
++const ZED_PLATFORM_BRIDGE_ID: &str = "ohos.zed-platform";
++
++#[napi(object)]
++#[derive(Clone, Debug, Default)]
++pub struct GetPowerModeRequest {}
++
++impl_bridge_napi_type!(
++    GetPowerModeRequest,
++    "ohos.zed-platform.GetPowerModeRequest"
++);
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct GetPowerModeResponse {
++    pub mode: i32,
++}
++
++impl_bridge_napi_type!(
++    GetPowerModeResponse,
++    "ohos.zed-platform.GetPowerModeResponse"
++);
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct PowerModeChangedEvent {
++    pub mode: i32,
++}
++
++impl_bridge_napi_type!(
++    PowerModeChangedEvent,
++    "ohos.zed-platform.PowerModeChangedEvent"
++);
++
++pub struct ZedPlatformBridgePlugin;
++
++impl BridgePlugin for ZedPlatformBridgePlugin {
++    type Mode = AsyncBridge;
++
++    const ID: &'static str = ZED_PLATFORM_BRIDGE_ID;
++    const REQUIRED_CONTEXTS: &'static [BridgeContextRequirement] =
++        &[BridgeContextRequirement::Ability];
++
++    fn on_main_thread_event<'env>(
++        &self,
++        event: BridgeMainThreadEvent<'env>,
++    ) -> NapiResult<Unknown<'env>> {
++        match event.name() {
++            "power-mode-changed" => {
++                let change: PowerModeChangedEvent = event.decode()?;
++                if let Some(sender) = POWER_MODE_EVENT_SENDER.get() {
++                    let _ = sender.send(change.mode);
++                }
++                event.respond(true)
++            }
++            other => Err(NapiError::from_reason(format!(
++                "Unsupported ohos.zed-platform event '{other}'"
++            ))),
++        }
++    }
++}
++
++static POWER_MODE_EVENT_SENDER: OnceLock<crossbeam_channel::Sender<i32>> = OnceLock::new();
++
++pub fn register_power_mode_event_sender(sender: crossbeam_channel::Sender<i32>) {
++    let _ = POWER_MODE_EVENT_SENDER.set(sender);
++}
++
++#[derive(Clone)]
++pub struct ZedPlatformClient {
++    bridge: BridgeRuntime,
++}
++
++impl ZedPlatformClient {
++    pub fn new(app: &OpenHarmonyApp) -> Result<Self> {
++        Ok(Self {
++            bridge: app.bridge()?,
++        })
++    }
++
++    pub async fn power_mode(&self) -> Result<i32> {
++        let response = self
++            .bridge
++            .call_async::<ZedPlatformBridgePlugin, GetPowerModeRequest, GetPowerModeResponse>(
++                "get-power-mode",
++                GetPowerModeRequest {},
++                BridgeCallOptions::default(),
++            )
++            .await?;
++        Ok(response.mode)
++    }
++}
++
+ const FILE_ACCESS_LAUNCH_TIMEOUT: Duration = Duration::from_secs(2);
+ 
+ struct WakeGuard<'a>(&'a OhosDispatcher);
+@@ -124,6 +220,9 @@
+     sleeping: Rc<Cell<bool>>,
+     thermal_state: Rc<Cell<ThermalState>>,
+     thermal_state_change: PlatformEventCallback,
++    power_mode: Rc<Cell<PowerMode>>,
++    power_mode_change: PlatformEventCallback,
++    power_mode_events: Arc<Mutex<VecDeque<i32>>>,
+     system_state_events: Arc<Mutex<VecDeque<SystemStateChangedEvent>>>,
+     bundle_code_dir: Arc<Mutex<Option<PathBuf>>>,
+     window_stack_state: Rc<RefCell<Option<Vec<i64>>>>,
+@@ -452,6 +551,17 @@
+                 system_state_waker.wake();
+             }
+         });
++        let power_mode_events = Arc::new(Mutex::new(VecDeque::new()));
++        let (power_mode_sender, power_mode_receiver) = crossbeam_channel::unbounded();
++        register_power_mode_event_sender(power_mode_sender.clone());
++        let pending_power_mode_events = power_mode_events.clone();
++        let power_mode_waker = app.create_waker();
++        std::thread::spawn(move || {
++            while let Ok(mode) = power_mode_receiver.recv() {
++                pending_power_mode_events.lock().unwrap().push_back(mode);
++                power_mode_waker.wake();
++            }
++        });
+ 
+         let file_access = Arc::new(super::file_access::FileAccess::new(
+             app.base_path(),
+@@ -532,6 +642,9 @@
+             sleeping: Rc::new(Cell::new(false)),
+             thermal_state: Rc::new(Cell::new(ThermalState::Nominal)),
+             thermal_state_change: Rc::new(RefCell::new(None)),
++            power_mode: Rc::new(Cell::new(PowerMode::Unknown)),
++            power_mode_change: Rc::new(RefCell::new(None)),
++            power_mode_events,
+             system_state_events,
+             bundle_code_dir: bundle_code_dir.clone(),
+             window_stack_state: Rc::new(RefCell::new(None)),
+@@ -643,6 +756,15 @@
+                         }
+                         Err(error) => warn!("Failed to enumerate OHOS displays: {error}"),
+                     }
++                    match ZedPlatformClient::new(&app) {
++                        Ok(client) => match client.power_mode().await {
++                            Ok(mode) => {
++                                let _ = power_mode_sender.send(mode);
++                            }
++                            Err(error) => warn!("Failed to read OHOS power mode: {error}"),
++                        },
++                        Err(error) => warn!("Failed to create OHOS platform client: {error}"),
++                    }
+                 })
+                 .detach();
+         }
+@@ -697,6 +819,7 @@
+             app.register_plugin(FilesBridgePlugin),
+             app.register_plugin(NotificationBridgePlugin),
+             app.register_plugin(SystemStateBridgePlugin),
++            app.register_plugin(ZedPlatformBridgePlugin),
+             app.register_plugin(WindowBridgePlugin),
+         ] {
+             if let Err(error) = result {
+@@ -1055,6 +1178,27 @@
+         }
+     }
+ 
++    fn dispatch_power_mode_events(&self) {
++        loop {
++            let raw = self.power_mode_events.lock().unwrap().pop_front();
++            let Some(raw) = raw else { break };
++            let mode = match raw {
++                601 | 603 | 650 => PowerMode::LowPower,
++                600 => PowerMode::Balanced,
++                602 => PowerMode::HighPower,
++                _ => PowerMode::Unknown,
++            };
++            log::info!("OHOS power mode {raw} mapped to {mode:?}");
++            if self.power_mode.replace(mode) != mode {
++                let mut callback = self.power_mode_change.borrow_mut().take();
++                if let Some(ref mut callback) = callback {
++                    callback();
++                }
++                *self.power_mode_change.borrow_mut() = callback;
++            }
++        }
++    }
++
+     fn queue_notification_uri(&self, uri: &str) -> bool {
+         let Ok(parsed) = Url::parse(uri) else {
+             return false;
+@@ -1509,6 +1653,7 @@
+         self.dispatch_menu_open_events();
+         self.dispatch_menu_events();
+         self.dispatch_system_state_events();
++        self.dispatch_power_mode_events();
+         self.dispatch_notification_responses();
+ 
+         // Surface creation, GPU initialization, and file access restoration can finish
+@@ -1911,6 +2056,9 @@
+             sleeping: self.sleeping.clone(),
+             thermal_state: self.thermal_state.clone(),
+             thermal_state_change: self.thermal_state_change.clone(),
++            power_mode: self.power_mode.clone(),
++            power_mode_change: self.power_mode_change.clone(),
++            power_mode_events: self.power_mode_events.clone(),
+             system_state_events: self.system_state_events.clone(),
+             bundle_code_dir: self.bundle_code_dir.clone(),
+             window_stack_state: self.window_stack_state.clone(),
+@@ -2837,6 +2985,7 @@
+             "hidden": self.was_hidden.get(),
+             "quitting": self.quit_started.get(),
+             "native_menus": self.native_menus,
++            "power_mode": format!("{:?}", self.power_mode.get()),
+         })
+     }
+ 
+@@ -2848,6 +2997,14 @@
+         *self.thermal_state_change.borrow_mut() = Some(callback);
+     }
+ 
++    fn power_mode(&self) -> PowerMode {
++        self.power_mode.get()
++    }
++
++    fn on_power_mode_change(&self, callback: Box<dyn FnMut()>) {
++        *self.power_mode_change.borrow_mut() = Some(callback);
++    }
++
+     fn prevent_idle_sleep(&self, _reason: &str) -> Task<Result<ActivityGuard>> {
+         let Some(app) = self.app.borrow().clone() else {
+             return Task::ready(Err(anyhow::anyhow!("OpenHarmonyApp not set")));

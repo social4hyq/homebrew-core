@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
 new file mode 100644
-index 0000000..5b0d711
+index 0000000..288b069
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,47 @@
 +import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 +import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 +import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
@@ -17,6 +17,7 @@ index 0000000..5b0d711
 +import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
 +import { AbilityConstant, Want } from "@kit.AbilityKit";
 +import { NativeDiagnostics } from "./NativeDiagnostics";
++import { ZedPlatformPlugin } from "./ZedPlatformPlugin";
 +
 +export default class EntryAbility extends NativeAbility {
 +  private nativeDiagnostics: NativeDiagnostics = new NativeDiagnostics();
@@ -45,6 +46,7 @@ index 0000000..5b0d711
 +    new LazyPlugin(() => new PermissionPlugin()),
 +    new LazyPlugin(() => new SystemStatePlugin()),
 +    new LazyPlugin(() => new UpdaterPlugin()),
++    new LazyPlugin(() => new ZedPlatformPlugin()),
 +    new LazyPlugin(() => new UrlPlugin()),
 +    new LazyPlugin(() => new WindowPlugin()),
 +  ];
