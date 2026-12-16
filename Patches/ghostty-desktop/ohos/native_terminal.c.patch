@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5675 @@
+@@ -0,0 +1,5824 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -241,6 +241,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool window_new_tab_at_end = false;
 +static bool tab_inherit_cwd = true;
 +static bool split_inherit_cwd = true;
++static bool window_inherit_cwd = true;
++static bool window_inherit_font_size = true;
++static char inherited_window_cwd[1024] = "";
++static double inherited_window_font_points = 0.0;
++static uint32_t initial_window_width = 0;
++static uint32_t initial_window_height = 0;
++static uint32_t min_window_width = 0;
++static uint32_t min_window_height = 0;
++static bool has_window_pos = false;
++static int window_pos_x = 0;
++static int window_pos_y = 0;
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
 +static Pane *direct_egl_disabling_pane = NULL;
@@ -1002,6 +1013,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    window_new_tab_at_end = false;
 +    tab_inherit_cwd = true;
 +    split_inherit_cwd = true;
++    window_inherit_cwd = true;
++    window_inherit_font_size = true;
++    has_window_pos = false;
++    window_pos_x = 0;
++    window_pos_y = 0;
 +    if (!cfg) return;
 +    const char *pos = NULL;
 +    if (ghostty_config_get(cfg, &pos, "window-new-tab-position",
@@ -1018,6 +1034,27 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &inherit, "split-inherit-working-directory",
 +                           strlen("split-inherit-working-directory"))) {
 +        split_inherit_cwd = inherit;
++    }
++    inherit = true;
++    if (ghostty_config_get(cfg, &inherit, "window-inherit-working-directory",
++                           strlen("window-inherit-working-directory"))) {
++        window_inherit_cwd = inherit;
++    }
++    inherit = true;
++    if (ghostty_config_get(cfg, &inherit, "window-inherit-font-size",
++                           strlen("window-inherit-font-size"))) {
++        window_inherit_font_size = inherit;
++    }
++    short px = 0;
++    short py = 0;
++    bool has_x = ghostty_config_get(cfg, &px, "window-position-x",
++                                    strlen("window-position-x"));
++    bool has_y = ghostty_config_get(cfg, &py, "window-position-y",
++                                    strlen("window-position-y"));
++    if (has_x && has_y) {
++        has_window_pos = true;
++        window_pos_x = (int)px;
++        window_pos_y = (int)py;
 +    }
 +}
 +
@@ -1331,6 +1368,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        set_string(wd, sizeof(wd), cwd_override);
 +    } else if (source && dir_accessible(source->pwd)) {
 +        set_string(wd, sizeof(wd), source->pwd);
++    } else if (context == GHOSTTY_SURFACE_CONTEXT_WINDOW && window_inherit_cwd &&
++               inherited_window_cwd[0] && dir_accessible(inherited_window_cwd)) {
++        set_string(wd, sizeof(wd), inherited_window_cwd);
 +    } else if (context == GHOSTTY_SURFACE_CONTEXT_WINDOW &&
 +               access("/storage/Users/currentUser", X_OK) == 0) {
 +        set_string(wd, sizeof(wd), "/storage/Users/currentUser");
@@ -2904,23 +2944,27 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            if (pane) pane->readonly = action.action.readonly == GHOSTTY_READONLY_ON;
 +            return true;
 +
++        case GHOSTTY_ACTION_SIZE_LIMIT:
++            min_window_width = action.action.size_limit.min_width;
++            min_window_height = action.action.size_limit.min_height;
++            return true;
++
++        case GHOSTTY_ACTION_INITIAL_SIZE:
++            initial_window_width = action.action.initial_size.width;
++            initial_window_height = action.action.initial_size.height;
++            return true;
++
 +        case GHOSTTY_ACTION_RENDER:
 +        case GHOSTTY_ACTION_CELL_SIZE:
-+        case GHOSTTY_ACTION_SIZE_LIMIT:
-+        case GHOSTTY_ACTION_INITIAL_SIZE:
-+        case GHOSTTY_ACTION_RESET_WINDOW_SIZE:
-+        case GHOSTTY_ACTION_RESIZE_WINDOW:
 +        case GHOSTTY_ACTION_RENDERER_HEALTH:
 +        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
-+        case GHOSTTY_ACTION_TOGGLE_WINDOW_DECORATIONS:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_UNDO:
 +        case GHOSTTY_ACTION_REDO:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
-+        case GHOSTTY_ACTION_KEY_TABLE:
 +            return true;
 +
 +        case GHOSTTY_ACTION_QUIT:
@@ -2932,9 +2976,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_CLOSE_WINDOW:
 +        case GHOSTTY_ACTION_TOGGLE_MAXIMIZE:
 +        case GHOSTTY_ACTION_TOGGLE_FULLSCREEN:
++        case GHOSTTY_ACTION_TOGGLE_TAB_OVERVIEW:
++        case GHOSTTY_ACTION_TOGGLE_WINDOW_DECORATIONS:
 +        case GHOSTTY_ACTION_TOGGLE_COMMAND_PALETTE:
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
++        case GHOSTTY_ACTION_RESET_WINDOW_SIZE:
++        case GHOSTTY_ACTION_RESIZE_WINDOW:
++        case GHOSTTY_ACTION_KEY_TABLE:
 +        case GHOSTTY_ACTION_MOVE_TAB:
 +        case GHOSTTY_ACTION_MOVE_TAB_TO_NEW_WINDOW:
 +        case GHOSTTY_ACTION_GOTO_TAB:
@@ -3001,6 +3050,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +        case GHOSTTY_ACTION_KEY_SEQUENCE:
 +            a.flag = action.action.key_sequence.active;
++            break;
++        case GHOSTTY_ACTION_RESIZE_WINDOW:
++            a.i1 = (int)action.action.resize_window.width;
++            a.i2 = (int)action.action.resize_window.height;
++            break;
++        case GHOSTTY_ACTION_KEY_TABLE:
++            a.i1 = (int)action.action.key_table.tag;
++            if (action.action.key_table.tag == GHOSTTY_KEY_TABLE_ACTIVATE &&
++                action.action.key_table.value.activate.name) {
++                a.s1 = dup_n(action.action.key_table.value.activate.name,
++                             action.action.key_table.value.activate.len);
++            }
 +            break;
 +        case GHOSTTY_ACTION_COLOR_CHANGE:
 +            a.i1 = (int)action.action.color_change.kind;
@@ -3401,6 +3462,45 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_TOGGLE_WINDOW_DECORATIONS:
 +            event_start("toggle-window-decorations");
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_TOGGLE_TAB_OVERVIEW:
++            event_start("toggle-tab-overview");
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_RESET_WINDOW_SIZE: {
++            uint32_t rw = initial_window_width;
++            uint32_t rh = initial_window_height;
++            if (rw == 0 || rh == 0) {
++                Pane *fp = focused_pane();
++                if (fp && fp->surface) {
++                    ghostty_surface_size_s sz = ghostty_surface_size(fp->surface);
++                    if (sz.cell_width_px > 0 && sz.cell_height_px > 0) {
++                        rw = sz.cell_width_px * 80;
++                        rh = sz.cell_height_px * 24;
++                    }
++                }
++            }
++            event_start("reset-window-size");
++            event_int("width", (long long)rw);
++            event_int("height", (long long)rh);
++            event_end();
++            break;
++        }
++
++        case GHOSTTY_ACTION_RESIZE_WINDOW:
++            event_start("resize-window");
++            event_int("width", (long long)a->i1);
++            event_int("height", (long long)a->i2);
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_KEY_TABLE:
++            event_start("key-table");
++            event_int("state", (long long)a->i1);
++            event_str("name", a->s1 ? a->s1 : "");
 +            event_end();
 +            break;
 +
@@ -4179,6 +4279,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (current_config) ghostty_config_free(current_config);
 +    current_config = ghostty_config_clone(config);
 +    set_theme_from_config(config);
++    if (window_inherit_font_size && inherited_window_font_points > 0.0) {
++        double pts = inherited_window_font_points;
++        if (pts < 8.0) pts = 8.0;
++        if (pts > 80.0) pts = 80.0;
++        config_font_points = (float)pts;
++        base_font_px = config_font_points * 1.625f;
++    }
 +    load_palette_commands(config);
 +
 +    ghostty_runtime_config_s runtime;
@@ -4225,6 +4332,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            Pane *ap = focused_pane();
 +            if (ap && ap->surface) ghostty_surface_set_focus(ap->surface, true);
 +        }
++        inherited_window_cwd[0] = '\0';
++        inherited_window_font_points = 0.0;
 +        running = true;
 +        return text(env, "");
 +    }
@@ -4262,6 +4371,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        ghostty_surface_set_size(pane->surface, (uint32_t)last_surface_width, (uint32_t)last_surface_height);
 +    }
 +    ghostty_surface_refresh(pane->surface);
++    inherited_window_cwd[0] = '\0';
++    inherited_window_font_points = 0.0;
 +    running = true;
 +    return text(env, "");
 +}
@@ -4499,6 +4610,34 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        return text(env, "Expected a positive display density");
 +    }
 +    display_density = (float)value;
++    return text(env, "");
++}
++
++static napi_value set_inherited_window_state(napi_env env, napi_callback_info info) {
++    napi_value args[2];
++    size_t argc = 2;
++    char *cwd = NULL;
++    size_t len = 0;
++    double points = 0.0;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc < 1) {
++        return text(env, "Expected inherited working directory and font size");
++    }
++    if (!read_napi_string(env, args[0], &cwd, &len)) {
++        free(cwd);
++        cwd = NULL;
++    }
++    if (cwd && cwd[0] == '/' && strlen(cwd) < sizeof(inherited_window_cwd)) {
++        set_string(inherited_window_cwd, sizeof(inherited_window_cwd), cwd);
++    } else {
++        inherited_window_cwd[0] = '\0';
++    }
++    free(cwd);
++    if (argc >= 2 && napi_get_value_double(env, args[1], &points) == napi_ok &&
++        points > 0.0) {
++        inherited_window_font_points = points;
++    } else {
++        inherited_window_font_points = 0.0;
++    }
 +    return text(env, "");
 +}
 +
@@ -4873,6 +5012,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_int(&b, "dividerHover", divider_hover);
 +    buf_kv_bool(&b, "mouseHidden", apane ? apane->mouse_hidden : false);
 +    buf_kv_int(&b, "fontPoints", (long long)(config_font_points * 100.0f));
++    buf_kv_int(&b, "initialWidth", (long long)initial_window_width);
++    buf_kv_int(&b, "initialHeight", (long long)initial_window_height);
++    buf_kv_int(&b, "minWindowWidth", (long long)min_window_width);
++    buf_kv_int(&b, "minWindowHeight", (long long)min_window_height);
++    buf_kv_bool(&b, "hasWindowPosition", has_window_pos);
++    buf_kv_int(&b, "windowPosX", (long long)window_pos_x);
++    buf_kv_int(&b, "windowPosY", (long long)window_pos_y);
++    buf_kv_bool(&b, "inheritWindowCwd", window_inherit_cwd);
++    buf_kv_bool(&b, "inheritWindowFontSize", window_inherit_font_size);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
@@ -5620,6 +5768,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "mouseScroll", .method = scroll },
 +        { .utf8name = "density", .method = density },
 +        { .utf8name = "setWorkingDirectory", .method = set_working_directory },
++        { .utf8name = "setInheritedWindowState", .method = set_inherited_window_state },
 +        { .utf8name = "setShell", .method = set_shell },
 +        { .utf8name = "setModifiers", .method = set_modifiers },
 +        { .utf8name = "bindingAction", .method = binding_action },
