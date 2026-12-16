@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 49
+  revision 50
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r28"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "771962e32e713ded832724979d6d9c9647217b69d89734f036bbe81a9e696b87"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r29"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d2463d6d688ed90a6068576481613419ca5849b8d773b13ef34c0129c6c28663"
   end
 
   depends_on "node" => :build
@@ -541,7 +541,19 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "appBackgroundListener"
     assert_includes bytecode, "saveSession"
     assert_includes bytecode, "saveWindowState"
-    assert_includes bytecode, "restoreWindowState"
+    assert_includes bytecode, "readSavedWindowState"
+    assert_includes bytecode, "applyWindowGeometry"
+    assert_includes bytecode, "applyWindowLimits"
+    assert_includes bytecode, "loadInheritedWindowState"
+    assert_includes bytecode, "setInheritedWindowState"
+    assert_includes bytecode, "toggleTabOverview"
+    assert_includes bytecode, "Toggle Tab Overview"
+    assert_includes bytecode, "tabOverviewVisible"
+    assert_includes bytecode, "tabOverviewCloseButton"
+    assert_includes bytecode, "resetWindowSize"
+    assert_includes bytecode, "resizeWindowFromProgram"
+    assert_includes bytecode, "keyTableName"
+    assert_includes bytecode, "binding-action"
     assert_includes bytecode, "media_play_pause"
     assert_includes bytecode, "numpad_comma"
     assert_includes bytecode, "ensureBellSound"
@@ -587,6 +599,17 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "window-new-tab-position"
     assert_includes native_library, "tab-inherit-working-directory"
     assert_includes native_library, "split-inherit-working-directory"
+    assert_includes native_library, "window-inherit-working-directory"
+    assert_includes native_library, "window-inherit-font-size"
+    assert_includes native_library, "window-position-x"
+    assert_includes native_library, "window-position-y"
+    assert_includes native_library, "setInheritedWindowState"
+    assert_includes native_library, "toggle-tab-overview"
+    assert_includes native_library, "reset-window-size"
+    assert_includes native_library, "resize-window"
+    assert_includes native_library, "key-table"
+    assert_includes native_library, "minWindowWidth"
+    assert_includes native_library, "initialWidth"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
