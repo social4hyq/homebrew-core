@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 4
+  revision 5
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "432a9ce32488b6d1e44734648cedeceaa96173803a841c0c507810e91086997f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "cfd3dce1f6b5ef95aa727272d6ae725c600a5a5d1de979f51dbbb64e566c7e18"
   end
 
   depends_on "node" => :build
@@ -226,6 +226,9 @@ class HarborDesktop < Formula
     assert_match "getAutoStartupStatusForSelf", ability_source
     assert_match "application_settings", ability_source
     assert_match "open-autostart", ability_source
+    assert_match "scheduleTrayMenuRefresh", ability_source
+    assert_match "harborAutoStartupState", ability_source
+    assert_match "menuCode: code", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "OHOS_SYSTEMD_OWNER", daemon_source
     assert_match "--autostart", daemon_source
@@ -237,9 +240,11 @@ class HarborDesktop < Formula
     assert_match "启动已启用服务", index_source
     assert_match "最近日志", index_source
     assert_match "搜索服务名称", index_source
-    assert_match "autoStartupManager", index_source
+    assert_match "harborAutoStartupState", index_source
     assert_match "开机自启未开启", index_source
     assert_match "application_settings", index_source
+    assert_match "pollDaemonStartup", index_source
+    assert_match "正在启动守护进程", index_source
     assert_path_exists formula_opt_bin("ohos-systemd")/"systemctl"
   end
 end
