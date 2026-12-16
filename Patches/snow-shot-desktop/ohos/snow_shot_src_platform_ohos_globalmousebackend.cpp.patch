@@ -1,10 +1,11 @@
-OHOS: add snow_shot/src/platform/ohos/globalmousebackend.cpp to support OHOS screen recording.
+OHOS: adapt snow_shot/src/platform/ohos/globalmousebackend.cpp for OHOS.
 
 --- /dev/null
 +++ b/snow_shot/src/platform/ohos/globalmousebackend.cpp
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,227 @@
 +#include "snow_shot/presentation/globalmousemanager.h"
 +
++#include <QDebug>
 +#include <QMutex>
 +#include <QMutexLocker>
 +#include <QPointF>
@@ -37,6 +38,7 @@ OHOS: add snow_shot/src/platform/ohos/globalmousebackend.cpp to support OHOS scr
 +
 +        const Input_Result mouseResult = OH_Input_AddMouseEventMonitor(&mouseCallback);
 +        if (mouseResult != INPUT_SUCCESS) {
++            qWarning() << "SNOW_OHOS_GLOBAL_MOUSE_MONITOR_FAILED" << mouseResult;
 +            running = false;
 +            instance.store(nullptr, std::memory_order_release);
 +            // The default OHOS HAP does not request the ACL-gated
@@ -48,6 +50,7 @@ OHOS: add snow_shot/src/platform/ohos/globalmousebackend.cpp to support OHOS scr
 +        }
 +        const Input_Result keyResult = OH_Input_AddKeyEventMonitor(&keyCallback);
 +        if (keyResult != INPUT_SUCCESS) {
++            qWarning() << "SNOW_OHOS_GLOBAL_KEY_MONITOR_FAILED" << keyResult;
 +            OH_Input_RemoveMouseEventMonitor(&mouseCallback);
 +            running = false;
 +            instance.store(nullptr, std::memory_order_release);

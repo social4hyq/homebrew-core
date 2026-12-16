@@ -6,7 +6,7 @@ import { BusinessError } from '@ohos.base';
 import { inputConsumer } from '@kit.InputKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
-import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import QAbilityStage from '../qabilitystage/QAbilityStage';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import Want from '@ohos.app.ability.Want';
@@ -92,6 +92,19 @@ interface PersistedShortcutBinding {
 
 interface PersistedShortcutConfig {
   global_shortcuts?: Record<string, Array<PersistedShortcutBinding>>;
+}
+
+interface PersistedScreenshotConfig {
+  image_save_directory?: string;
+}
+
+interface PersistedRecordingConfig {
+  video_save_directory?: string;
+}
+
+interface PersistedStorageConfig {
+  screenshot?: PersistedScreenshotConfig;
+  screen_recording?: PersistedRecordingConfig;
 }
 
 export default class QAbility extends UIAbility {
@@ -738,7 +751,8 @@ export default class QAbility extends UIAbility {
     const defaultTexts: Array<string> = ['Ctrl+Alt+F1', 'Ctrl+Alt+F3', 'Ctrl+F1', 'Ctrl+F3'];
     let configuredTexts: Set<string> = new Set<string>();
     try {
-      const configText = fileIo.readTextSync(this.context.filesDir + '/config.json');
+      const configText = fileIo.readTextSync(
+        this.context.getApplicationContext().filesDir + '/config.json');
       const config = JSON.parse(configText) as PersistedShortcutConfig;
       const groups = config.global_shortcuts;
       if (groups !== undefined) {
@@ -801,7 +815,10 @@ export default class QAbility extends UIAbility {
   private hotkeyForegroundRequestPending: boolean = false;
 
   private flushForegroundHotkeys(): void {
-    if (QAbility.foregroundPickerAbility === null || this.snowShotNative === null) {
+    // Overlay abilities are separate QAbility instances and clear the shared
+    // foregroundPickerAbility when they exit; the host bridge ability can still
+    // activate hotkeys as long as its native module and window are ready.
+    if (this.snowShotNative === null) {
       return;
     }
     const activations: Array<string> = Array.from(this.pendingHotkeyActivations);
@@ -953,12 +970,47 @@ export default class QAbility extends UIAbility {
     });
   }
 
+  private runtimePermissions(): Array<Permissions> {
+    const permissions: Array<Permissions> = [
+      'ohos.permission.CUSTOM_SCREEN_CAPTURE',
+      'ohos.permission.MICROPHONE',
+      'ohos.permission.CAMERA'
+    ];
+    let imageDirectory = '';
+    let videoDirectory = '';
+    try {
+      const configText = fileIo.readTextSync(
+        this.context.getApplicationContext().filesDir + '/config.json');
+      const config = JSON.parse(configText) as PersistedStorageConfig;
+      imageDirectory = config.screenshot?.image_save_directory ?? '';
+      videoDirectory = config.screen_recording?.video_save_directory ?? '';
+    } catch (error) {
+      return permissions;
+    }
+    // Only prompt for the public folder permissions when an existing
+    // configuration actually saves there; fresh installs use Images/Videos,
+    // which the weak-sandbox user-file permission already covers.
+    const usesDocuments =
+      imageDirectory.startsWith('/storage/Users/currentUser/Documents') ||
+      videoDirectory.startsWith('/storage/Users/currentUser/Documents');
+    const usesDownload =
+      imageDirectory.startsWith('/storage/Users/currentUser/Download') ||
+      videoDirectory.startsWith('/storage/Users/currentUser/Download');
+    if (usesDocuments) {
+      permissions.push('ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY');
+    }
+    if (usesDownload) {
+      permissions.push('ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY');
+    }
+    return permissions;
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
     QAbilityStage.initQtAppContextIfNeeded(this.context.getApplicationContext());
     const atManager = abilityAccessCtrl.createAtManager();
     this.permissionRequest = atManager.requestPermissionsFromUser(
       this.context,
-      ['ohos.permission.CUSTOM_SCREEN_CAPTURE', 'ohos.permission.MICROPHONE', 'ohos.permission.CAMERA']
+      this.runtimePermissions()
     ).then(async () => {
       qpa.handleAbilityOnCreate(this, want, launchParam);
       try {

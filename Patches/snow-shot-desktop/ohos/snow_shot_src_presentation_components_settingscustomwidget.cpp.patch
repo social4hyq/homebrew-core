@@ -1,0 +1,60 @@
+OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for OHOS.
+
+--- a/snow_shot/src/presentation/components/settingscustomwidget.cpp
++++ b/snow_shot/src/presentation/components/settingscustomwidget.cpp
+@@ -15,6 +15,9 @@
+ #endif
+ 
+ #include "snow_shot/app/editionfeatures.h"
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/platform/ohos/userpaths.h"
++#endif
+ 
+ #include "snow_shot/presentation/components/toolbareditorsettingswidget.h"
+ #include "snow_shot/presentation/components/storagestatussettingswidget.h"
+@@ -1335,6 +1338,18 @@
+             "Keep Snow Shot running while using MCP"));
+ #endif
+         updateCopyText();
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The bridge is installed as a host command rather than beside the
++        // sandboxed HAP library, and publishes its endpoint under the host home.
++        const QString executable = snow_shot::app::edition::mcpName();
++        const QString runtimeDirectory = snow_shot::platform::ohos::mcpRuntimeDirectory();
++        const QString endpoint =
++            runtimeDirectory.isEmpty()
++                ? QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
++                      .filePath(snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"))
++                : QDir(runtimeDirectory)
++                      .filePath(snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"));
++#else
+         const QString executable = snow_shot::app::distribution::isStoreManaged()
+                                        ? snow_shot::app::distribution::mcpCommand()
+                                        : QDir(QCoreApplication::applicationDirPath())
+@@ -1341,4 +1356,12 @@
+                                              .filePath(snow_shot::app::edition::mcpName());
++        const QString endpoint =
++            snow_shot::app::distribution::isStoreManaged()
++                ? QDir(snow_shot::app::distribution::mcpRuntimeDirectory())
++                      .filePath(QStringLiteral("snow-shot-mcp.json"))
++                : QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
++                      .filePath(snow_shot::app::edition::registryName() + QStringLiteral("/mcp/") +
++                                snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"));
++#endif
+         QJsonObject server;
+         server.insert(QStringLiteral("command"), executable);
+         server.insert(QStringLiteral("args"), QJsonArray{});
+@@ -1347,13 +1370,6 @@
+         QJsonObject config;
+         config.insert(QStringLiteral("mcpServers"), servers);
+         m_config->setPlainText(QString::fromUtf8(QJsonDocument(config).toJson()));
+-        const QString endpoint =
+-            snow_shot::app::distribution::isStoreManaged()
+-                ? QDir(snow_shot::app::distribution::mcpRuntimeDirectory())
+-                      .filePath(QStringLiteral("snow-shot-mcp.json"))
+-                : QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+-                      .filePath(snow_shot::app::edition::registryName() + QStringLiteral("/mcp/") +
+-                                snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"));
+         m_endpoint->setText(
+             QCoreApplication::translate("ScreenshotMcpSettings", "Local endpoint descriptor: %1")
+                 .arg(QDir::toNativeSeparators(endpoint)));

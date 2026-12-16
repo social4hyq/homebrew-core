@@ -1,16 +1,31 @@
-OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp to support OHOS screen recording.
+OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for OHOS.
 
 --- a/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
-@@ -11,0 +12 @@
+@@ -5,6 +5,10 @@
+ #include "snow_shot/storage/exportfilename.h"
+ #include "snow_shot/storage/timevariables.h"
+ 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/platform/ohos/userpaths.h"
++#endif
++
+ #include <QDesktopServices>
+ #include <QDir>
+ #include <QFileInfo>
+@@ -11,4 +15,5 @@
+ #include <QStandardPaths>
 +#include <QTemporaryFile>
-@@ -15,2 +16,3 @@
+ #include <QUrl>
+ 
+ namespace snow_shot::presentation::recording {
+@@ -15,12 +20,17 @@
 -namespace {
 -QStringList defaultRecordingDirectories() {
 +QStringList screenRecordingFallbackDirectories(const QString& moviesDirectory,
 +                                               const QString& documentsDirectory,
 +                                               const QString& applicationDataDirectory) {
-@@ -18,6 +20,10 @@
+     QStringList directories;
 -    for (QStandardPaths::StandardLocation location :
 -         {QStandardPaths::MoviesLocation, QStandardPaths::DocumentsLocation}) {
 -        const QString directory = QStandardPaths::writableLocation(location);
@@ -27,16 +42,35 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp to su
 +        const QDir applicationData(applicationDataDirectory);
 +        append(applicationData.filePath(QStringLiteral("Movies")));
 +        append(applicationData.filePath(QStringLiteral("Documents")));
-@@ -27 +32,0 @@
+     }
+     return directories;
+ }
+@@ -27,4 +37,3 @@
 -} // namespace
-@@ -47 +52,5 @@
+ 
+ QStringList screenRecordingDirectories(const QDateTime& timestamp,
+                                        const storage::ScreenshotExportContext& names) {
+@@ -44,7 +53,15 @@
+                                   storage::containsTimeVariables(configuredTemplate))) {
+         directories.push_back(configured);
+     }
 -    for (const QString& fallback : defaultRecordingDirectories()) {
++    QString moviesDirectory = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (moviesDirectory.isEmpty())
++        moviesDirectory = snow_shot::platform::ohos::userMoviesDirectory();
++#endif
 +    const QStringList fallbacks = screenRecordingFallbackDirectories(
-+        QStandardPaths::writableLocation(QStandardPaths::MoviesLocation),
-+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
++        moviesDirectory, QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
 +        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
 +    for (const QString& fallback : fallbacks) {
-@@ -67,0 +77,28 @@
+         if (!directories.contains(fallback, Qt::CaseInsensitive)) {
+             directories.push_back(fallback);
+         }
+@@ -65,6 +82,34 @@
+     return directories.isEmpty() ? QString() : directories.constFirst();
+ }
+ 
 +QString screenRecordingDirectoryProbePath(const QString& path) {
 +    if (path.isEmpty())
 +        return {};
@@ -65,3 +99,6 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp to su
 +    return probe.remove();
 +}
 +
+ QString screenRecordingOutputPath(const QStringList& directories, const QString& baseName,
+                                   const QString& extension) {
+     const QString normalizedExtension =

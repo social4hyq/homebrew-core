@@ -1,18 +1,21 @@
-OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp to support OHOS image export.
+OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp for OHOS.
 
 --- a/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotimagefileservice.cpp
-@@ -5,6 +5,9 @@
+@@ -5,6 +5,12 @@
  #include "snowimageqtcodec.h"
  #include "snow_shot/storage/exportfilename.h"
  #include "snow_shot/storage/timevariables.h"
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/platform/ohos/userpaths.h"
++#endif
  
  #include <QClipboard>
  #include <QCoreApplication>
-@@ -355,15 +358,17 @@
+@@ -355,15 +361,17 @@
  }
  
  QString ScreenshotImageFileService::saveDialogFilter() {
@@ -39,14 +42,27 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp t
  }
  
  QStringList ScreenshotImageFileService::automaticDirectories() {
-@@ -378,6 +383,20 @@
+@@ -370,4 +378,13 @@
+     QStringList directories;
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // Weak-sandbox builds can write the host-visible user Pictures directory.
++    // Prefer it even when an older configuration still points at a denied
++    // public directory such as Documents.
++    const QString hostPictures = snow_shot::platform::ohos::userPicturesDirectory();
++    if (!hostPictures.isEmpty()) {
++        directories.push_back(hostPictures);
++    }
++#endif
+     for (QStandardPaths::StandardLocation location :
+          {QStandardPaths::PicturesLocation, QStandardPaths::DocumentsLocation}) {
+         const QString directory = QStandardPaths::writableLocation(location);
+@@ -378,6 +395,19 @@
              directories.push_back(directory);
          }
      }
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    // The app sandbox can only write inside its own files directory. Keep the
-+    // user-configured directory attempts for compatibility, then fall back to
-+    // an app-local Pictures directory so automatic saves still succeed.
++    // Strong-sandbox deployments cannot write the host user directories. Keep
++    // an app-local Pictures directory as the last fallback for basic variants.
 +    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 +    if (!appData.isEmpty()) {
 +        for (const QString& directory :
@@ -60,7 +76,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotimagefileservice.cpp t
      return directories;
  }
  
-@@ -469,6 +488,11 @@
+@@ -469,6 +499,11 @@
  }
  
  QString ScreenshotImageFileService::normalizedPath(QString path, ScreenshotImageFileFormat format) {

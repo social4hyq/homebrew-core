@@ -1,0 +1,128 @@
+OHOS: adapt snow_shot/src/app/mcp/screenshotmcpserver.cpp for OHOS.
+
+--- a/snow_shot/src/app/mcp/screenshotmcpserver.cpp
++++ b/snow_shot/src/app/mcp/screenshotmcpserver.cpp
+@@ -33,6 +33,15 @@
+ #include <sddl.h>
+ #include <aclapi.h>
+ #endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include "snow_shot/platform/ohos/userpaths.h"
++#include <cstddef>
++#include <cstring>
++#include <errno.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
+ 
+ Q_DECLARE_METATYPE(snow_shot::runtime::RuntimeActivityLease)
+ 
+@@ -140,8 +149,39 @@
+         m_server = new QLocalServer(this);
+         m_server->setSocketOptions(QLocalServer::UserAccessOption);
+         m_server->setMaxPendingConnections(8);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        // The weak-sandbox user storage is an hmdfs/FUSE mount that does not allow
++        // binding Unix socket files. Use the Linux abstract namespace while keeping
++        // the host-visible descriptor file in the shared runtime directory.
++        const QByteArray encoded = m_name.toUtf8();
++        struct sockaddr_un addr;
++        std::memset(&addr, 0, sizeof(addr));
++        addr.sun_family = AF_UNIX;
++        if (encoded.isEmpty() ||
++            static_cast<size_t>(encoded.size() + 1) >= sizeof(addr.sun_path))
++            return QStringLiteral("socket name is too long");
++        std::memcpy(addr.sun_path + 1, encoded.constData(),
++                    static_cast<size_t>(encoded.size()));
++        const socklen_t length =
++            static_cast<socklen_t>(offsetof(struct sockaddr_un, sun_path) + 1 +
++                                   static_cast<size_t>(encoded.size()));
++        const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++        if (fd < 0)
++            return QString::fromLocal8Bit(std::strerror(errno));
++        if (::bind(fd, reinterpret_cast<const struct sockaddr*>(&addr), length) != 0 ||
++            ::listen(fd, 8) != 0) {
++            const QString error = QString::fromLocal8Bit(std::strerror(errno));
++            ::close(fd);
++            return error;
++        }
++        if (!m_server->listen(fd)) {
++            ::close(fd);
++            return m_server->errorString();
++        }
++#else
+         if (!m_server->listen(m_name))
+             return m_server->errorString();
++#endif
+         connect(m_server, &QLocalServer::newConnection, this, [this] { accept(); });
+         auto* deadlines = new QTimer(this);
+         connect(deadlines, &QTimer::timeout, this, [this] {
+@@ -501,13 +541,15 @@
+ QString ScreenshotMcpServer::defaultRuntimeDirectory() {
+     if (!edition::isMini && distribution::isStoreManaged())
+         return distribution::mcpRuntimeDirectory();
+-#ifdef Q_OS_WIN
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // The external stdio bridge runs as a host process, so publish the
++    // descriptor and socket under the host-visible user data directory.
++    const QString hostDirectory = snow_shot::platform::ohos::mcpRuntimeDirectory();
++    if (!hostDirectory.isEmpty())
++        return hostDirectory;
++#endif
+     return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+         .filePath(edition::registryName() + QStringLiteral("/mcp"));
+-#else
+-    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+-        .filePath(edition::registryName() + QStringLiteral("/mcp"));
+-#endif
+ }
+ ScreenshotMcpServer::ScreenshotMcpServer(QObject* parent, QString runtimeDirectory)
+     : QObject(parent) {
+@@ -559,7 +601,10 @@
+ #ifdef Q_OS_WIN
+     m_socketName = edition::productId() + QStringLiteral("-mcp-") + m_generation;
+ #else
+-#ifdef Q_OS_MACOS
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // Abstract-namespace socket name; it carries no filesystem path.
++    m_socketName = edition::productId() + QStringLiteral("-mcp-") + m_generation;
++#elif defined(Q_OS_MACOS)
+     // Keep sun_path below macOS's 104-byte capacity, independent of HOME/TMPDIR.
+     // QTemporaryDir atomically creates a new 0700 directory; never reuse a PID path.
+     m_socketDirectory = std::make_unique<QTemporaryDir>(
+@@ -613,6 +658,10 @@
+                               }),
+                               Qt::BlockingQueuedConnection);
+     if (!listenError.isEmpty() || !writeDescriptor()) {
++        if (!listenError.isEmpty())
++            qWarning() << "SNOW_MCP_LISTEN_FAILED" << m_socketName << listenError;
++        else
++            qWarning() << "SNOW_MCP_DESCRIPTOR_FAILED" << m_descriptorPath;
+         stop();
+         return fail(listenError.isEmpty() ? McpStartupError::Descriptor
+                                           : McpStartupError::LocalEndpoint);
+@@ -783,10 +832,21 @@
+ bool ScreenshotMcpServer::writeDescriptor() {
+     QSaveFile file(m_descriptorPath);
+     file.setDirectWriteFallback(false);
+-    if (!file.open(QIODevice::WriteOnly) ||
+-        !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
++    if (!file.open(QIODevice::WriteOnly)) {
+         return false;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    // The stdio bridge runs in a separate host process (different uid/group)
++    // that only needs to read the token-bearing descriptor.
++    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
++                             QFileDevice::ReadGroup)) {
++        return false;
++    }
++#else
++    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
++        return false;
++    }
++#endif
+     const QJsonObject object{
+         {QStringLiteral("protocol"), kProtocol},
+         {QStringLiteral("socket"), m_socketName},
