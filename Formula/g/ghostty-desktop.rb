@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 40
+  revision 41
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r18"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "12bbd9315ef65f8f6bb9b04a99873d57b3f08d369f8553bdb2f9318947036540"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r20"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c8a24e9501faa6742419b591fbbbb10aa0706ba3ecb15c8fe7091c8d340eb112"
   end
 
   depends_on "node" => :build
@@ -329,17 +329,128 @@ class GhosttyDesktop < Formula
       },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+
+    (bin/"ghostty-desktop").write <<~EOS
+      #!/bin/sh
+      set -eu
+
+      AA="${AA:-/usr/bin/aa}"
+      if [ ! -x "$AA" ]; then
+        AA=aa
+      fi
+      BUNDLE="com.social4hyq.ghosttyprototype"
+      ABILITY="EntryAbility"
+
+      launch() {
+        exec "$AA" start -a "$ABILITY" -b "$BUNDLE" "$@"
+      }
+
+      usage() {
+        cat <<'EOF'
+      Usage:
+        ghostty-desktop                         Launch or focus Ghostty
+        ghostty-desktop +new-tab                Open a new tab
+        ghostty-desktop +new-window             Open a new window
+        ghostty-desktop +split <direction>      Split left|right|up|down
+        ghostty-desktop +goto-tab <index>       Focus tab (1-based)
+        ghostty-desktop +font-size <points>     Set font size (8-80)
+        ghostty-desktop +reset-font             Reset font size
+        ghostty-desktop +toggle-quick-terminal  Toggle Quick Terminal
+        ghostty-desktop +reload-config          Reload configuration
+        ghostty-desktop --uri <ghostty-uri>     Send an arbitrary ghostty:// URI
+      EOF
+      }
+
+      if [ "$#" -eq 0 ]; then
+        launch
+      fi
+
+      case "$1" in
+        -h|--help|help|+help|+list-commands)
+          usage
+          exit 0
+          ;;
+        --uri)
+          if [ "$#" -lt 2 ]; then
+            echo "Missing URI" >&2
+            exit 2
+          fi
+          launch -U "$2"
+          ;;
+        +*)
+          cmd=${1#+}
+          shift
+          case "$cmd" in
+            goto-tab|tab)
+              if [ "$#" -lt 1 ]; then echo "Missing tab index" >&2; exit 2; fi
+              uri="ghostty://goto-tab/$1"
+              ;;
+            font-size|set-font-size)
+              if [ "$#" -lt 1 ]; then echo "Missing font size" >&2; exit 2; fi
+              uri="ghostty://font-size/$1"
+              ;;
+            split|new-split|split-left|split-right|split-up|split-down)
+              if [ "$#" -ge 1 ]; then
+                uri="ghostty://split/$1"
+              else
+                uri="ghostty://$cmd"
+              fi
+              ;;
+            resize-split)
+              if [ "$#" -lt 1 ]; then echo "Missing split direction" >&2; exit 2; fi
+              uri="ghostty://resize-split/$1"
+              if [ "$#" -ge 2 ]; then
+                uri="$uri?amount=$2"
+              fi
+              ;;
+            find|search)
+              if [ "$#" -lt 1 ]; then
+                uri="ghostty://find"
+              else
+                encoded=$(printf '%s' "$1" | sed 's/ /%20/g')
+                uri="ghostty://search?query=$encoded"
+              fi
+              ;;
+            *)
+              uri="ghostty://$cmd"
+              ;;
+          esac
+          launch -U "$uri"
+          ;;
+        ghostty://*|ghostty-desktop://*)
+          launch -U "$1"
+          ;;
+        *)
+          echo "Unknown argument: $1" >&2
+          usage >&2
+          exit 2
+          ;;
+      esac
+    EOS
+    chmod 0755, bin/"ghostty-desktop"
   end
 
   def caveats
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install ghostty-desktop
+
+      Launch or control Ghostty from the host:
+        ghostty-desktop
+        ghostty-desktop +new-window
+        ghostty-desktop --uri "ghostty://new-tab"
     EOS
   end
 
   test do
-    refute_path_exists bin/"ghostty-desktop"
+    cli = bin/"ghostty-desktop"
+    assert_predicate cli, :executable?
+    cli_content = cli.read
+    assert_includes cli_content, "com.social4hyq.ghosttyprototype"
+    assert_includes cli_content, "+toggle-quick-terminal"
+    assert_includes cli_content, "ghostty://goto-tab/$1"
+    assert_includes cli_content, "ghostty://resize-split/$1"
+    assert_match "Launch or focus Ghostty", shell_output("#{cli} +help")
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
