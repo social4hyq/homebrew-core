@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5923 @@
+@@ -0,0 +1,6032 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -185,6 +185,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char shell_path[4096] = "/system/bin/sh";
 +static char shell_lib_path[4096] = "";
 +static char shell_command[4300] = "exec /system/bin/sh -i";
++static char configured_command[4300] = "";
++static char configured_initial_command[4300] = "";
++static char configured_working_directory[4096] = "";
++static bool initial_command_used = false;
 +static char config_file_path[4200] = "";
 +static char compat_config_path[4300] = "";
 +static char window_slot[32] = "";
@@ -1015,7 +1019,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void wakeup_cb(void *userdata) { (void)userdata; }
 +
++static bool dir_accessible(const char *path);
++
 +static const char *default_shell_cwd(void) {
++    if (configured_working_directory[0] && dir_accessible(configured_working_directory)) {
++        return configured_working_directory;
++    }
++    if (access("/storage/Users/currentUser", X_OK) == 0) return "/storage/Users/currentUser";
++    if (access(working_directory, X_OK) == 0) return working_directory;
++    return "/data/storage/el2/base/haps/entry/files";
++}
++
++static const char *shell_home_dir(void) {
 +    if (access("/storage/Users/currentUser", X_OK) == 0) return "/storage/Users/currentUser";
 +    if (access(working_directory, X_OK) == 0) return working_directory;
 +    return "/data/storage/el2/base/haps/entry/files";
@@ -1256,11 +1271,39 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(config_file_path, sizeof(config_file_path), new_path);
 +}
 +
++static void trim_config_value(char *v, char *vend, char **out) {
++    while (v < vend && (*v == ' ' || *v == '\t')) v++;
++    while (vend > v && (vend[-1] == '\n' || vend[-1] == '\r' ||
++                        vend[-1] == ' ' || vend[-1] == '\t')) vend--;
++    *vend = '\0';
++    if ((v[0] == '"' || v[0] == '\'') && vend - v >= 2 && vend[-1] == v[0]) {
++        v++;
++        vend[-1] = '\0';
++    }
++    *out = v;
++}
++
++static void strip_command_prefix(char **v) {
++    if (strncmp(*v, "direct:", 7) == 0) {
++        *v += 7;
++    } else if (strncmp(*v, "shell:", 6) == 0) {
++        *v += 6;
++    } else if (strncmp(*v, "direct: ", 8) == 0) {
++        *v += 8;
++    } else if (strncmp(*v, "shell: ", 7) == 0) {
++        *v += 7;
++    }
++    while (**v == ' ' || **v == '\t') (*v)++;
++}
++
 +static void apply_configured_command(void) {
++    configured_command[0] = '\0';
++    configured_initial_command[0] = '\0';
++    configured_working_directory[0] = '\0';
 +    if (!config_file_path[0]) return;
 +    FILE *f = fopen(config_file_path, "rb");
 +    if (!f) return;
-+    char line[1024];
++    char line[8192];
 +    while (fgets(line, sizeof(line), f)) {
 +        char *p = line;
 +        while (*p == ' ' || *p == '\t') p++;
@@ -1269,28 +1312,49 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (!eq) continue;
 +        char *kend = eq;
 +        while (kend > p && (kend[-1] == ' ' || kend[-1] == '\t')) kend--;
-+        if (kend - p != 7 || strncmp(p, "command", 7) != 0) continue;
-+        char *v = eq + 1;
-+        while (*v == ' ' || *v == '\t') v++;
-+        char *vend = v + strlen(v);
-+        while (vend > v && (vend[-1] == '\n' || vend[-1] == '\r' ||
-+                            vend[-1] == ' ' || vend[-1] == '\t')) vend--;
-+        *vend = '\0';
-+        if ((v[0] == '"' || v[0] == '\'') && vend - v >= 2 && vend[-1] == v[0]) {
-+            v++;
-+            vend[-1] = '\0';
-+        }
-+        if (strncmp(v, "direct:", 7) == 0) {
-+            v += 7;
-+        } else if (strncmp(v, "shell:", 6) == 0) {
-+            v += 6;
-+        }
-+        while (*v == ' ' || *v == '\t') v++;
-+        if (*v == '\0') continue;
-+        if (strchr(v, ' ') || strchr(v, '\t')) continue;
-+        if (v[0] == '/' && strlen(v) < sizeof(shell_path) && access(v, X_OK) == 0) {
-+            set_string(shell_path, sizeof(shell_path), v);
-+            break;
++        size_t klen = (size_t)(kend - p);
++        char *v = NULL;
++        trim_config_value(eq + 1, eq + 1 + strlen(eq + 1), &v);
++        if (!v || !v[0]) continue;
++        if (klen == 7 && strncmp(p, "command", 7) == 0) {
++            char *cmd = v;
++            strip_command_prefix(&cmd);
++            if (cmd[0]) set_string(configured_command, sizeof(configured_command), cmd);
++            const char *first_end = cmd;
++            while (*first_end && *first_end != ' ' && *first_end != '\t') first_end++;
++            size_t first_len = (size_t)(first_end - cmd);
++            if (first_len > 0 && first_len < sizeof(shell_path) && cmd[0] == '/') {
++                char candidate[4096];
++                memcpy(candidate, cmd, first_len);
++                candidate[first_len] = '\0';
++                if (access(candidate, X_OK) == 0) {
++                    set_string(shell_path, sizeof(shell_path), candidate);
++                }
++            }
++        } else if (klen == 15 && strncmp(p, "initial-command", 15) == 0) {
++            char *cmd = v;
++            strip_command_prefix(&cmd);
++            if (cmd[0]) set_string(configured_initial_command, sizeof(configured_initial_command), cmd);
++        } else if (klen == 17 && strncmp(p, "working-directory", 17) == 0) {
++            const char *home = shell_home_dir();
++            if (strcmp(v, "home") == 0) {
++                set_string(configured_working_directory, sizeof(configured_working_directory), home);
++            } else if (strncmp(v, "~/", 2) == 0) {
++                char expanded[4096];
++                snprintf(expanded, sizeof(expanded), "%s/%s", home, v + 2);
++                if (dir_accessible(expanded)) {
++                    set_string(configured_working_directory, sizeof(configured_working_directory), expanded);
++                }
++            } else if (strcmp(v, "inherit") == 0) {
++                char cwd[4096];
++                if (getcwd(cwd, sizeof(cwd)) && dir_accessible(cwd)) {
++                    set_string(configured_working_directory, sizeof(configured_working_directory), cwd);
++                }
++            } else if (v[0] == '/') {
++                if (dir_accessible(v)) {
++                    set_string(configured_working_directory, sizeof(configured_working_directory), v);
++                }
++            }
 +        }
 +    }
 +    fclose(f);
@@ -1345,6 +1409,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return strstr(base, name) != NULL;
 +}
 +
++static bool shell_basename_equals(const char *path, const char *name) {
++    if (!path || !name) return false;
++    const char *base = strrchr(path, '/');
++    base = base ? base + 1 : path;
++    return strcmp(base, name) == 0;
++}
++
 +static int build_env_vars(ghostty_env_var_s *env_vars, int max,
 +                          char *zdotdir_buf, size_t zdotdir_cap,
 +                          ShellEnvPaths *paths) {
@@ -1396,6 +1467,27 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "XDG_DATA_DIRS", paths->fish_xdg };
 +            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_INTEGRATION_XDG_DIR", paths->fish_dir };
 +        }
++    } else if (shell_integration_enabled &&
++               (shell_basename_equals(shell_path, "elvish") ||
++                shell_basename_equals(shell_path, "nu")) && paths) {
++        snprintf(paths->fish_dir, sizeof(paths->fish_dir),
++                 "%s/ghostty-resources/shell-integration", working_directory);
++        char probe[4400];
++        if (shell_basename_equals(shell_path, "elvish")) {
++            snprintf(probe, sizeof(probe), "%s/elvish/lib/ghostty-integration.elv", paths->fish_dir);
++        } else {
++            snprintf(probe, sizeof(probe), "%s/nushell/vendor/autoload/ghostty.nu", paths->fish_dir);
++        }
++        if (access(probe, R_OK) == 0) {
++            const char *existing = getenv("XDG_DATA_DIRS");
++            if (existing && existing[0]) {
++                snprintf(paths->fish_xdg, sizeof(paths->fish_xdg), "%s:%s", paths->fish_dir, existing);
++            } else {
++                snprintf(paths->fish_xdg, sizeof(paths->fish_xdg), "%s:/usr/local/share:/usr/share", paths->fish_dir);
++            }
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "XDG_DATA_DIRS", paths->fish_xdg };
++            if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_INTEGRATION_XDG_DIR", paths->fish_dir };
++        }
 +    }
 +    if (shell_lib_path[0] && n < max) {
 +        env_vars[n++] = (ghostty_env_var_s){ "LD_LIBRARY_PATH", shell_lib_path };
@@ -1430,6 +1522,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +               inherited_window_cwd[0] && dir_accessible(inherited_window_cwd)) {
 +        set_string(wd, sizeof(wd), inherited_window_cwd);
 +    } else if (context == GHOSTTY_SURFACE_CONTEXT_WINDOW &&
++               configured_working_directory[0] && dir_accessible(configured_working_directory)) {
++        set_string(wd, sizeof(wd), configured_working_directory);
++    } else if (context == GHOSTTY_SURFACE_CONTEXT_WINDOW &&
 +               access("/storage/Users/currentUser", X_OK) == 0) {
 +        set_string(wd, sizeof(wd), "/storage/Users/currentUser");
 +    } else if (dir_accessible(working_directory)) {
@@ -1459,7 +1554,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    cfg.userdata = pane;
 +    cfg.scale_factor = 1.0;
 +    cfg.working_directory = wd;
-+    cfg.command = shell_command;
++    const char *selected_command = shell_command;
++    if (!initial_command_used && configured_initial_command[0]) {
++        selected_command = configured_initial_command;
++        initial_command_used = true;
++    } else if (configured_command[0]) {
++        selected_command = configured_command;
++    }
++    cfg.command = selected_command;
 +    /* zdotdir_buf must outlive the surface_new call below. */
 +    cfg.env_vars = env_vars;
 +    cfg.env_var_count = (size_t)env_count;
@@ -3238,6 +3340,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void reload_config_for_pane(Pane *pane) {
 +    if (!app) return;
++    apply_configured_command();
 +    ghostty_config_t cfg = load_config_from_files();
 +    if (!cfg) return;
 +    set_theme_from_config(cfg);
@@ -4311,6 +4414,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static napi_value start_session(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    if (running) free_surface();
++    initial_command_used = false;
 +    last_error[0] = '\0';
 +
 +    if (access(working_directory, X_OK) != 0) {
@@ -4377,6 +4481,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        snprintf(shell_command, sizeof(shell_command), "exec %s --posix -l -i", shell_path);
 +    } else if (shell_basename_is(shell_path, "zsh") || shell_basename_is(shell_path, "fish")) {
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -l -i", shell_path);
++    } else if (shell_basename_equals(shell_path, "nu")) {
++        snprintf(shell_command, sizeof(shell_command), "exec %s --execute 'use ghostty *'", shell_path);
 +    } else {
 +        snprintf(shell_command, sizeof(shell_command), "exec %s -i", shell_path);
 +    }
@@ -5095,6 +5201,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "mouseHideWhileTyping", mouse_hide_while_typing);
 +    buf_kv_str(&b, "bellAudioPath", bell_audio_path);
 +    buf_kv_double(&b, "bellAudioVolume", bell_audio_volume);
++    buf_kv_str(&b, "configuredCommand", configured_command);
++    buf_kv_str(&b, "configuredInitialCommand", configured_initial_command);
++    buf_kv_str(&b, "configuredWorkingDirectory", configured_working_directory);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
