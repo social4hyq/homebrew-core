@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     url :stable
@@ -582,6 +582,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "Noto Sans Mono CJK SC"
     assert_includes native_library, "quick-terminal-position"
     assert_includes native_library, "quick-terminal-size"
+    assert_includes native_library, "drag-handle"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
