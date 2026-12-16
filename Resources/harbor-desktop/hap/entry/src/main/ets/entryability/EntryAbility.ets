@@ -50,19 +50,15 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    let hideRequested = false;
-    if (want !== undefined && want.parameters !== undefined) {
-      hideRequested = want.parameters['hide'] === true;
-    }
-    if (hideRequested) {
-      this.startHidden = true;
-    }
+    // The system may replay the original hidden-launch Want when the ability
+    // is brought back from the tray. Never hide here: only the initial
+    // onCreate()/boot launch should decide to start hidden.
+    this.startHidden = false;
+    hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d',
+      launchParam !== undefined ? launchParam.launchReason : -1);
     this.daemon.ensureDaemon().catch((error: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'ensureDaemon in onNewWant failed: %{public}s', JSON.stringify(error));
     });
-    if (hideRequested && this.trayRegistered) {
-      this.hideToTray();
-    }
     this.refreshAutoStartupStatus();
   }
 
@@ -125,6 +121,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private showWindow(): void {
+    this.startHidden = false;
     this.context.showAbility().then(() => {
       hilog.info(DOMAIN, TAG, 'showAbility OK');
     }).catch((error: BusinessError) => {

@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad215428278dee4d500dd1281492ec9c2f5a8c360c800d091ec04ee0a0fdbb26"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "432a9ce32488b6d1e44734648cedeceaa96173803a841c0c507810e91086997f"
   end
 
   depends_on "node" => :build
@@ -218,6 +218,7 @@ class HarborDesktop < Formula
     assert_match "startBackgroundRunning", ability_source
     assert_match "addToStatusBar", ability_source
     assert_match "windowStageClose", ability_source
+    refute_match "hideRequested && this.trayRegistered", ability_source
     assert_match "updateStatusBarMenu", ability_source
     assert_match "subMenu", ability_source
     assert_match "启动已启用服务", ability_source
