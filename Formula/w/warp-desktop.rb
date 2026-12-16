@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 11
+  revision 12
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r12"
@@ -237,9 +237,10 @@ class WarpDesktop < Formula
       restore, file drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
       (warposs:// browser redirect and OHOS Asset Store credential storage), cloud
       preference/Warp Drive sync, system tray with close-to-tray background residency,
-      auto-startup status/settings entry, and system-wide global hotkeys (activation
-      hotkey / quake mode via OHOS InputKit) are enabled; paid cloud/AI features are not
-      verified yet.
+      auto-startup status/settings entry, system-wide global hotkeys (activation hotkey /
+      quake mode via OHOS InputKit), and basic screen-reader announcements via AccessibilityKit
+      are enabled (full virtual control-tree navigation is not supported); paid cloud/AI
+      features are not verified yet.
     EOS
   end
 
@@ -316,6 +317,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system"
+    assert_includes library.force_encoding(Encoding::BINARY), "warp.system.AnnounceRequest"
     system "unzip", "-tq", hap
   end
 end
