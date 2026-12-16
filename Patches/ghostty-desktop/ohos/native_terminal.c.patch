@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6032 @@
+@@ -0,0 +1,6369 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -189,6 +189,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char configured_initial_command[4300] = "";
 +static char configured_working_directory[4096] = "";
 +static bool initial_command_used = false;
++static long long undo_timeout_ms = 5000;
 +static char config_file_path[4200] = "";
 +static char compat_config_path[4300] = "";
 +static char window_slot[32] = "";
@@ -1296,10 +1297,45 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    while (**v == ' ' || **v == '\t') (*v)++;
 +}
 +
++static bool parse_duration_ms(const char *text, long long *out_ms) {
++    if (!text || !out_ms) return false;
++    const char *p = text;
++    double total_ms = 0.0;
++    bool any = false;
++    while (*p) {
++        while (*p == ' ' || *p == '\t') p++;
++        if (!*p) break;
++        char *end = NULL;
++        double number = strtod(p, &end);
++        if (end == p || number < 0.0) return false;
++        p = end;
++        while (*p == ' ' || *p == '\t') p++;
++        double factor = 0.0;
++        if (strncmp(p, "ms", 2) == 0) { factor = 1.0; p += 2; }
++        else if (strncmp(p, "us", 2) == 0) { factor = 0.001; p += 2; }
++        else if (strncmp(p, "ns", 2) == 0) { factor = 0.000001; p += 2; }
++        else if (*p == '\xc2' && (unsigned char)p[1] == 0xb5 && p[2] == 's') { factor = 0.001; p += 3; }
++        else if (*p == 's') { factor = 1000.0; p++; }
++        else if (*p == 'm') { factor = 60000.0; p++; }
++        else if (*p == 'h') { factor = 3600000.0; p++; }
++        else if (*p == 'd') { factor = 86400000.0; p++; }
++        else if (*p == 'w') { factor = 604800000.0; p++; }
++        else if (*p == 'y') { factor = 31536000000.0; p++; }
++        else return false;
++        total_ms += number * factor;
++        any = true;
++    }
++    if (!any) return false;
++    if (total_ms < 0.0) total_ms = 0.0;
++    *out_ms = (long long)(total_ms + 0.5);
++    return true;
++}
++
 +static void apply_configured_command(void) {
 +    configured_command[0] = '\0';
 +    configured_initial_command[0] = '\0';
 +    configured_working_directory[0] = '\0';
++    undo_timeout_ms = 5000;
 +    if (!config_file_path[0]) return;
 +    FILE *f = fopen(config_file_path, "rb");
 +    if (!f) return;
@@ -1335,6 +1371,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            char *cmd = v;
 +            strip_command_prefix(&cmd);
 +            if (cmd[0]) set_string(configured_initial_command, sizeof(configured_initial_command), cmd);
++        } else if (klen == 12 && strncmp(p, "undo-timeout", 12) == 0) {
++            long long parsed = 0;
++            if (parse_duration_ms(v, &parsed)) undo_timeout_ms = parsed;
 +        } else if (klen == 17 && strncmp(p, "working-directory", 17) == 0) {
 +            const char *home = shell_home_dir();
 +            if (strcmp(v, "home") == 0) {
@@ -1904,7 +1943,291 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
++#define MAX_UNDO_ENTRIES 16
++
++typedef struct UndoNode {
++    bool leaf;
++    bool horizontal;
++    bool active;
++    double ratio;
++    char cwd[1024];
++    char title[512];
++    struct UndoNode *a;
++    struct UndoNode *b;
++} UndoNode;
++
++typedef struct {
++    UndoNode *root;
++    char tab_title[512];
++    bool zoomed;
++    int tab_index;
++    long long expires_ms;
++} TabSnapshot;
++
++static TabSnapshot undo_stack[MAX_UNDO_ENTRIES];
++static int undo_stack_count = 0;
++static TabSnapshot redo_stack[MAX_UNDO_ENTRIES];
++static int redo_stack_count = 0;
++
++static long long undo_now_ms(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (long long)ts.tv_sec * 1000ll + ts.tv_nsec / 1000000ll;
++}
++
++static void free_undo_node(UndoNode *n) {
++    if (!n) return;
++    if (!n->leaf) {
++        free_undo_node(n->a);
++        free_undo_node(n->b);
++    }
++    free(n);
++}
++
++static void free_tab_snapshot(TabSnapshot *snap) {
++    if (!snap) return;
++    free_undo_node(snap->root);
++    memset(snap, 0, sizeof(*snap));
++}
++
++static UndoNode *snapshot_tree_node(Node *n, int active_index, int *counter) {
++    if (!n) return NULL;
++    UndoNode *out = calloc(1, sizeof(UndoNode));
++    if (!out) return NULL;
++    if (n->kind == NODE_SPLIT) {
++        out->leaf = false;
++        out->horizontal = n->horizontal;
++        out->ratio = n->ratio;
++        out->a = snapshot_tree_node(n->a, active_index, counter);
++        out->b = snapshot_tree_node(n->b, active_index, counter);
++        if (!out->a || !out->b) {
++            free_undo_node(out);
++            return NULL;
++        }
++        return out;
++    }
++    out->leaf = true;
++    if (n->pane) {
++        set_string(out->cwd, sizeof(out->cwd), n->pane->pwd);
++        set_string(out->title, sizeof(out->title), n->pane->title);
++        out->active = ((*counter) == active_index);
++    }
++    (*counter)++;
++    return out;
++}
++
++static bool create_tab_snapshot(Tab *tab, int tab_idx, TabSnapshot *out) {
++    if (!tab || !tab->root || !out) return false;
++    memset(out, 0, sizeof(*out));
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    int active_index = 0;
++    for (int i = 0; i < count; i++) {
++        if (leaves[i] == tab->active) { active_index = i; break; }
++    }
++    int counter = 0;
++    out->root = snapshot_tree_node(tab->root, active_index, &counter);
++    if (!out->root) return false;
++    set_string(out->tab_title, sizeof(out->tab_title), tab->tab_title);
++    out->zoomed = tab->zoomed;
++    out->tab_index = tab_idx;
++    return true;
++}
++
++static void clear_redo_stack(void) {
++    for (int i = 0; i < redo_stack_count; i++) free_tab_snapshot(&redo_stack[i]);
++    redo_stack_count = 0;
++}
++
++static void clear_undo_stacks(void) {
++    for (int i = 0; i < undo_stack_count; i++) free_tab_snapshot(&undo_stack[i]);
++    undo_stack_count = 0;
++    clear_redo_stack();
++}
++
++static void purge_expired_snapshots(void) {
++    long long now = undo_now_ms();
++    int keep = 0;
++    for (int i = 0; i < undo_stack_count; i++) {
++        if (undo_stack[i].expires_ms > now) {
++            if (keep != i) undo_stack[keep] = undo_stack[i];
++            keep++;
++        } else {
++            free_tab_snapshot(&undo_stack[i]);
++        }
++    }
++    undo_stack_count = keep;
++    keep = 0;
++    for (int i = 0; i < redo_stack_count; i++) {
++        if (redo_stack[i].expires_ms > now) {
++            if (keep != i) redo_stack[keep] = redo_stack[i];
++            keep++;
++        } else {
++            free_tab_snapshot(&redo_stack[i]);
++        }
++    }
++    redo_stack_count = keep;
++}
++
++static void push_undo_snapshot(TabSnapshot *snap) {
++    clear_redo_stack();
++    if (!snap || !snap->root) return;
++    if (undo_timeout_ms <= 0) {
++        free_tab_snapshot(snap);
++        return;
++    }
++    purge_expired_snapshots();
++    if (undo_stack_count >= MAX_UNDO_ENTRIES) {
++        free_tab_snapshot(&undo_stack[0]);
++        if (undo_stack_count > 1) {
++            memmove(&undo_stack[0], &undo_stack[1],
++                    sizeof(TabSnapshot) * (size_t)(undo_stack_count - 1));
++        }
++        undo_stack_count--;
++    }
++    snap->expires_ms = undo_now_ms() + undo_timeout_ms;
++    undo_stack[undo_stack_count++] = *snap;
++    memset(snap, 0, sizeof(*snap));
++}
++
++static Node *restore_snapshot_node(UndoNode *un, Node *parent, Pane **active_out) {
++    if (!un) return NULL;
++    if (un->leaf) {
++        const char *cwd = (un->cwd[0] && dir_accessible(un->cwd)) ? un->cwd : default_shell_cwd();
++        Pane *pane = create_pane_for_surface_ex(NULL, GHOSTTY_SURFACE_CONTEXT_TAB, cwd);
++        if (!pane) return NULL;
++        if (un->title[0]) set_string(pane->title, sizeof(pane->title), un->title);
++        Node *leaf = node_new_leaf(pane);
++        if (!leaf) {
++            free_pane(pane);
++            return NULL;
++        }
++        leaf->parent = parent;
++        if (un->active && active_out) *active_out = pane;
++        return leaf;
++    }
++    Node *split = calloc(1, sizeof(Node));
++    if (!split) return NULL;
++    split->kind = NODE_SPLIT;
++    split->horizontal = un->horizontal;
++    split->ratio = un->ratio;
++    split->parent = parent;
++    split->a = restore_snapshot_node(un->a, split, active_out);
++    if (!split->a) {
++        free(split);
++        return NULL;
++    }
++    split->b = restore_snapshot_node(un->b, split, active_out);
++    if (!split->b) {
++        node_free_tree(split->a);
++        free(split);
++        return NULL;
++    }
++    return split;
++}
++
++static bool insert_tab_from_snapshot(TabSnapshot *snap) {
++    if (!snap || !snap->root || tab_count >= MAX_TABS) return false;
++    Pane *active_pane = NULL;
++    Node *root = restore_snapshot_node(snap->root, NULL, &active_pane);
++    if (!root) return false;
++    int insert = snap->tab_index;
++    if (insert < 0) insert = 0;
++    if (insert > tab_count) insert = tab_count;
++    if (insert < tab_count) {
++        memmove(&tabs[insert + 1], &tabs[insert],
++                sizeof(Tab) * (size_t)(tab_count - insert));
++    }
++    Tab *tab = &tabs[insert];
++    memset(tab, 0, sizeof(*tab));
++    tab->root = root;
++    if (!active_pane) active_pane = first_leaf_pane(root);
++    tab->active = active_pane;
++    tab->zoomed = snap->zoomed;
++    tab->progress = -1;
++    set_string(tab->tab_title, sizeof(tab->tab_title), snap->tab_title);
++    active_tab = insert;
++    tab_count++;
++    apply_focus_states();
++    return true;
++}
++
++static void undo_last_tab(void) {
++    purge_expired_snapshots();
++    if (undo_stack_count <= 0) return;
++    TabSnapshot snap = undo_stack[--undo_stack_count];
++    memset(&undo_stack[undo_stack_count], 0, sizeof(TabSnapshot));
++    if (!insert_tab_from_snapshot(&snap)) {
++        free_tab_snapshot(&snap);
++        return;
++    }
++    TabSnapshot redo_snap;
++    if (create_tab_snapshot(&tabs[active_tab], active_tab, &redo_snap)) {
++        if (undo_timeout_ms > 0) {
++            if (redo_stack_count >= MAX_UNDO_ENTRIES) {
++                free_tab_snapshot(&redo_stack[0]);
++                if (redo_stack_count > 1) {
++                    memmove(&redo_stack[0], &redo_stack[1],
++                            sizeof(TabSnapshot) * (size_t)(redo_stack_count - 1));
++                }
++                redo_stack_count--;
++            }
++            redo_snap.expires_ms = undo_now_ms() + undo_timeout_ms;
++            redo_stack[redo_stack_count++] = redo_snap;
++        } else {
++            free_tab_snapshot(&redo_snap);
++        }
++    }
++    free_tab_snapshot(&snap);
++}
++
++static void close_tab_index_internal(int idx, bool record_undo);
++
++static void redo_last_tab(void) {
++    purge_expired_snapshots();
++    if (redo_stack_count <= 0) return;
++    TabSnapshot snap = redo_stack[--redo_stack_count];
++    memset(&redo_stack[redo_stack_count], 0, sizeof(TabSnapshot));
++    int idx = snap.tab_index;
++    if (idx < 0 || idx >= tab_count) {
++        free_tab_snapshot(&snap);
++        return;
++    }
++    TabSnapshot undo_snap;
++    bool have_undo = create_tab_snapshot(&tabs[idx], idx, &undo_snap);
++    close_tab_index_internal(idx, false);
++    if (have_undo) {
++        if (undo_timeout_ms > 0) {
++            undo_snap.expires_ms = undo_now_ms() + undo_timeout_ms;
++            if (undo_stack_count >= MAX_UNDO_ENTRIES) {
++                free_tab_snapshot(&undo_stack[0]);
++                if (undo_stack_count > 1) {
++                    memmove(&undo_stack[0], &undo_stack[1],
++                            sizeof(TabSnapshot) * (size_t)(undo_stack_count - 1));
++                }
++                undo_stack_count--;
++            }
++            undo_stack[undo_stack_count++] = undo_snap;
++        } else {
++            free_tab_snapshot(&undo_snap);
++        }
++    }
++    free_tab_snapshot(&snap);
++}
++
 +static void close_tab_index(int idx) {
++    if (idx < 0 || idx >= tab_count) return;
++    TabSnapshot snap;
++    if (create_tab_snapshot(&tabs[idx], idx, &snap)) {
++        push_undo_snapshot(&snap);
++    } else {
++        clear_redo_stack();
++    }
++    close_tab_index_internal(idx, false);
++}
++
++static void close_tab_index_internal(int idx, bool record_undo) {
++    (void)record_undo;
 +    if (idx < 0 || idx >= tab_count) return;
 +    Tab *tab = &tabs[idx];
 +    node_free_tree(tab->root);
@@ -2072,6 +2395,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +}
 +
 +static void free_surface(void) {
++    clear_undo_stacks();
 +    if (direct_egl_pane && direct_egl_pane->surface) {
 +        ghostty_surface_ohos_set_native_window(direct_egl_pane->surface, NULL);
 +    }
@@ -3121,8 +3445,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
-+        case GHOSTTY_ACTION_UNDO:
-+        case GHOSTTY_ACTION_REDO:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
 +            return true;
 +
@@ -3141,6 +3463,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
++        case GHOSTTY_ACTION_UNDO:
++        case GHOSTTY_ACTION_REDO:
 +        case GHOSTTY_ACTION_RESET_WINDOW_SIZE:
 +        case GHOSTTY_ACTION_RESIZE_WINDOW:
 +        case GHOSTTY_ACTION_KEY_TABLE:
@@ -3682,6 +4006,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +            event_start("show-on-screen-keyboard");
 +            event_end();
++            break;
++
++        case GHOSTTY_ACTION_UNDO:
++            undo_last_tab();
++            break;
++
++        case GHOSTTY_ACTION_REDO:
++            redo_last_tab();
 +            break;
 +
 +        case GHOSTTY_ACTION_SET_TAB_TITLE:
@@ -4415,6 +4747,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    (void)info;
 +    if (running) free_surface();
 +    initial_command_used = false;
++    clear_undo_stacks();
 +    last_error[0] = '\0';
 +
 +    if (access(working_directory, X_OK) != 0) {
@@ -5204,6 +5537,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "configuredCommand", configured_command);
 +    buf_kv_str(&b, "configuredInitialCommand", configured_initial_command);
 +    buf_kv_str(&b, "configuredWorkingDirectory", configured_working_directory);
++    buf_kv_int(&b, "undoTimeoutMs", undo_timeout_ms);
++    purge_expired_snapshots();
++    buf_kv_bool(&b, "undoAvailable", undo_stack_count > 0);
++    buf_kv_bool(&b, "redoAvailable", redo_stack_count > 0);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];

@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 52
+  revision 53
 
   livecheck do
     url :stable
@@ -642,6 +642,9 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "nushell/vendor/autoload/ghostty.nu"
     assert_includes native_library, "elvish/lib/ghostty-integration.elv"
     assert_includes native_library, "use ghostty *"
+    assert_includes native_library, "undo-timeout"
+    assert_includes native_library, "undoAvailable"
+    assert_includes native_library, "redoAvailable"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
