@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 58
+  revision 59
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r37"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6f34b77ffce2a2c5b2f62c021953e5b2f3f140305439793d28d018f9fa1dd2c6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r38"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ee3d429e72942cd94a1e33a7fbbd2e67b5c8a9e4529abee6c6ac737d3bb32c55"
   end
 
   depends_on "node" => :build
@@ -587,6 +587,12 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "refreshInspectorText"
     assert_includes bytecode, "Terminal Inspector"
     assert_includes bytecode, "Secure input"
+    assert_includes bytecode, "parseGlobalQuickHotkey"
+    assert_includes bytecode, "reloadQuickTerminalHotkey"
+    assert_includes bytecode, "keyCodeForName"
+    assert_includes bytecode, "presentWindow"
+    assert_includes bytecode, "renderer-health"
+    assert_includes bytecode, "present-terminal"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -694,6 +700,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "secure-input"
     assert_includes native_library, "secureInput"
     assert_includes native_library, "inspector"
+    assert_includes native_library, "present-terminal"
+    assert_includes native_library, "renderer-health"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

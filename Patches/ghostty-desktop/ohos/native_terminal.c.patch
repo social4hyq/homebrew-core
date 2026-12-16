@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6683 @@
+@@ -0,0 +1,6697 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -3605,11 +3605,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_RENDER:
 +        case GHOSTTY_ACTION_CELL_SIZE:
-+        case GHOSTTY_ACTION_RENDERER_HEALTH:
 +        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
-+        case GHOSTTY_ACTION_PRESENT_TERMINAL:
 +            return true;
 +
 +        case GHOSTTY_ACTION_QUIT:
@@ -3627,6 +3625,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
++        case GHOSTTY_ACTION_PRESENT_TERMINAL:
++        case GHOSTTY_ACTION_RENDERER_HEALTH:
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +        case GHOSTTY_ACTION_INSPECTOR:
 +        case GHOSTTY_ACTION_UNDO:
@@ -3710,6 +3710,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +        case GHOSTTY_ACTION_INSPECTOR:
 +            a.i1 = (int)action.action.inspector;
++            break;
++        case GHOSTTY_ACTION_RENDERER_HEALTH:
++            a.i1 = (int)action.action.renderer_health;
 +            break;
 +        case GHOSTTY_ACTION_KEY_TABLE:
 +            a.i1 = (int)action.action.key_table.tag;
@@ -4195,6 +4198,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_INSPECTOR:
 +            event_start("inspector");
 +            event_int("state", (long long)a->i1);
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_PRESENT_TERMINAL:
++            event_start("present-terminal");
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_RENDERER_HEALTH:
++            event_start("renderer-health");
++            event_bool("healthy", a->i1 == GHOSTTY_RENDERER_HEALTH_HEALTHY);
 +            event_end();
 +            break;
 +
