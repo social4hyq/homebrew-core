@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 10
+  revision 11
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "79160e04eab2a94c043e49b3b986fe5734e0cebc664799bb4cb46e666e905a1d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c786f63737b0aa9c7b820cfc4126920a503b987b87e2a6ea0df67bf24d184c41"
   end
 
   depends_on "node" => :build
@@ -257,6 +257,7 @@ class HarborDesktop < Formula
     assert_match "readLogTail", daemon_source
     assert_match "readUnitFile", daemon_source
     assert_match "readManagerEnvironmentInfo", daemon_source
+    assert_match "clearUnitLog", daemon_source
     assert_match "setRuntimePath", daemon_source
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
@@ -278,5 +279,7 @@ class HarborDesktop < Formula
     assert_match "expandedLogPane", index_source
     assert_match "unitViewerOpen", index_source
     assert_match "envViewerOpen", index_source
+    assert_match "logFontSize", index_source
+    assert_match "clearCurrentLog", index_source
   end
 end

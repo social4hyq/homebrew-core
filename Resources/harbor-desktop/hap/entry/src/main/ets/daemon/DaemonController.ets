@@ -372,6 +372,22 @@ export class DaemonController {
     return this.runSystemctl(['daemon-reload'], 4000);
   }
 
+  clearUnitLog(unit: ServiceUnit): CommandResult {
+    if (unit.log_path.length === 0) {
+      return { code: 1, output: '该服务没有日志文件' };
+    }
+    if (!pathExists(unit.log_path)) {
+      return { code: 0, output: '' };
+    }
+    try {
+      const file = fileIo.openSync(unit.log_path, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      fileIo.closeSync(file);
+      return { code: 0, output: '' };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
   readUnitFile(unit: ServiceUnit): string {
     if (unit.source.length === 0) {
       return '该服务没有 Unit 文件路径。';
