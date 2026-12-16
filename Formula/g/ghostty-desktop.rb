@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 55
+  revision 56
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r34"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e66658488151aea29075928565e6c7cf23bc19a23b72f4538a30f54545caaae"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r35"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c09bb48c8af65487460403f64b7a08300d75e30628214140d2185724de02d591"
   end
 
   depends_on "node" => :build
@@ -669,6 +669,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "move-tab-to-new-window"
     assert_includes native_library, "goto-window"
     assert_includes native_library, "Cannot move the only tab to a new window"
+    assert_includes native_library, "quick-terminal-animation-duration"
+    assert_includes native_library, "quickTerminalAnimationDuration"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

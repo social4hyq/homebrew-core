@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6508 @@
+@@ -0,0 +1,6616 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -233,6 +233,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static Pane *quick_pane = NULL;
 +static bool quick_visible = false;
 +static bool quick_autohide = false;
++static double quick_animation_duration = 0.2;
++static double quick_anim_progress = 0.0;
++static double quick_anim_from = 0.0;
++static bool quick_anim_target = false;
++static bool quick_anim_active = false;
++static long long quick_anim_start_ms = 0;
 +static char quick_position[16] = "top";
 +static QuickTerminalSizeC quick_primary = {0};
 +static QuickTerminalSizeC quick_secondary = {0};
@@ -1111,6 +1117,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                           strlen("quick-terminal-autohide"))) {
 +        quick_autohide = autohide;
 +    }
++    double anim = 0.2;
++    if (ghostty_config_get(cfg, &anim, "quick-terminal-animation-duration",
++                           strlen("quick-terminal-animation-duration"))) {
++        if (anim < 0.0) anim = 0.0;
++        if (anim > 5.0) anim = 5.0;
++    }
++    quick_animation_duration = anim;
 +    const char *pos = NULL;
 +    if (ghostty_config_get(cfg, &pos, "quick-terminal-position",
 +                           strlen("quick-terminal-position")) && pos && pos[0]) {
@@ -1656,6 +1669,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    Pane *p = quick_pane;
 +    quick_pane = NULL;
 +    quick_visible = false;
++    quick_anim_active = false;
++    quick_anim_progress = 0.0;
++    quick_anim_target = false;
 +    if (!p) return;
 +    Node *n = p->node;
 +    p->node = NULL;
@@ -1730,24 +1746,64 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
-+static bool toggle_quick_terminal_state(void) {
-+    if (!running || !app) return false;
-+    if (quick_visible) {
-+        quick_visible = false;
-+        drag_split = NULL;
-+        reset_pane_drag();
-+        divider_hover = 0;
-+        apply_focus_states();
++static long long quick_now_ms(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (long long)ts.tv_sec * 1000ll + ts.tv_nsec / 1000000ll;
++}
++
++static void quick_anim_begin(bool target) {
++    quick_anim_from = quick_anim_progress;
++    quick_anim_target = target;
++    quick_anim_start_ms = quick_now_ms();
++    quick_anim_active = quick_animation_duration > 0.001;
++    if (!quick_anim_active) {
++        quick_anim_progress = target ? 1.0 : 0.0;
++    }
++}
++
++static void update_quick_animation(void) {
++    if (!quick_anim_active) return;
++    long long now = quick_now_ms();
++    double elapsed = (double)(now - quick_anim_start_ms) / 1000.0;
++    double t = quick_animation_duration > 0.001 ? elapsed / quick_animation_duration : 1.0;
++    if (t < 0.0) t = 0.0;
++    if (t > 1.0) t = 1.0;
++    if (quick_anim_target) {
++        quick_anim_progress = quick_anim_from + (1.0 - quick_anim_from) * t;
 +    } else {
++        quick_anim_progress = quick_anim_from * (1.0 - t);
++    }
++    if (t >= 1.0) {
++        quick_anim_active = false;
++        quick_anim_progress = quick_anim_target ? 1.0 : 0.0;
++        if (!quick_anim_target && quick_visible) {
++            quick_visible = false;
++            drag_split = NULL;
++            reset_pane_drag();
++            divider_hover = 0;
++            apply_focus_states();
++        }
++    }
++}
++
++static void set_quick_terminal_visible(bool visible) {
++    if (!running || !app) return;
++    if (visible) {
++        if (quick_visible && (quick_anim_target || !quick_anim_active)) return;
 +        if (!quick_pane) {
 +            quick_pane = create_pane_for_surface_ex(NULL, GHOSTTY_SURFACE_CONTEXT_WINDOW, NULL);
-+            if (!quick_pane) return false;
++            if (!quick_pane) return;
 +            Node *n = node_new_leaf(quick_pane);
 +            if (!n) {
 +                free_pane(quick_pane);
 +                quick_pane = NULL;
-+                return false;
++                return;
 +            }
++            quick_anim_progress = 0.0;
++        }
++        if (!quick_visible) {
++            quick_anim_progress = 0.0;
 +        }
 +        quick_visible = true;
 +        uint64_t w = last_surface_width, h = last_surface_height;
@@ -1760,11 +1816,29 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        prepare_quick_pane(w, h);
 +        if (quick_pane && quick_pane->surface) ghostty_surface_refresh(quick_pane->surface);
 +        apply_focus_states();
++        quick_anim_begin(true);
++    } else {
++        if (!quick_visible || !quick_anim_active && quick_anim_progress <= 0.0) return;
++        if (quick_anim_active && !quick_anim_target) return;
++        drag_split = NULL;
++        reset_pane_drag();
++        divider_hover = 0;
++        apply_focus_states();
++        quick_anim_begin(false);
++        if (!quick_anim_active) {
++            quick_visible = false;
++        }
 +    }
 +    event_start("quick-terminal");
-+    event_bool("visible", quick_visible);
++    event_bool("visible", visible);
 +    event_end();
-+    return quick_visible;
++}
++
++static bool toggle_quick_terminal_state(void) {
++    if (!running || !app) return false;
++    bool want_visible = !quick_visible || (quick_anim_active && !quick_anim_target);
++    set_quick_terminal_visible(want_visible);
++    return want_visible;
 +}
 +
 +static bool create_new_tab(Pane *source, const char *title) {
@@ -2695,6 +2769,32 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
++static void blit_signed_frame(uint8_t *canvas, uint32_t w, uint32_t h,
++                              const uint8_t *frame, uint32_t fw, uint32_t fh,
++                              int64_t dst_x, int64_t dst_y, uint64_t dw, uint64_t dh) {
++    if (!canvas || !frame || fw == 0 || fh == 0 || dw == 0 || dh == 0) return;
++    int64_t x1 = dst_x + (int64_t)dw;
++    int64_t y1 = dst_y + (int64_t)dh;
++    if (x1 <= 0 || y1 <= 0 || dst_x >= (int64_t)w || dst_y >= (int64_t)h) return;
++    uint64_t start_x = dst_x < 0 ? (uint64_t)(-dst_x) : 0;
++    for (uint64_t dy = 0; dy < dh; dy++) {
++        int64_t canvas_row = (int64_t)h - dst_y - (int64_t)dh + (int64_t)dy;
++        if (canvas_row < 0 || canvas_row >= (int64_t)h) continue;
++        uint64_t sy = dy * fh / dh;
++        if (sy >= fh) sy = fh - 1;
++        const uint32_t *src_row = (const uint32_t *)(frame + (size_t)sy * fw * 4u);
++        uint32_t *dst_row = (uint32_t *)(canvas + ((size_t)canvas_row * w));
++        for (uint64_t dx = start_x; dx < dw; dx++) {
++            int64_t screen_x = dst_x + (int64_t)dx;
++            if (screen_x < 0) continue;
++            if (screen_x >= (int64_t)w) break;
++            uint64_t sx = dx * fw / dw;
++            if (sx >= fw) sx = fw - 1;
++            dst_row[screen_x] = src_row[sx];
++        }
++    }
++}
++
 +static void macos_split_divider_color(uint8_t *r, uint8_t *g, uint8_t *b) {
 +    if (theme_divider_set) {
 +        *r = theme_divider[0];
@@ -3117,32 +3217,38 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        quick_pane->frame_w > 0 && quick_pane->frame_h > 0) {
 +        Node *qn = quick_pane->node;
 +        if (qn->rw > 0 && qn->rh > 0) {
-+            if (qn->rw == quick_pane->frame_w && qn->rh == quick_pane->frame_h) {
-+                uint64_t dst_top_row = (uint64_t)h - qn->ry - qn->rh;
-+                for (uint64_t sy = 0; sy < qn->rh; sy++) {
-+                    uint64_t dy = dst_top_row + sy;
-+                    if (dy >= h) break;
-+                    const uint8_t *src = quick_pane->frame + (size_t)sy * (size_t)qn->rw * 4u;
-+                    uint8_t *dst = canvas_pixels + ((size_t)dy * (size_t)w + (size_t)qn->rx) * 4u;
-+                    memcpy(dst, src, (size_t)qn->rw * 4u);
++            int64_t qdx = 0, qdy = 0;
++            double remaining = 1.0 - quick_anim_progress;
++            if (remaining > 0.001) {
++                if (strcmp(quick_position, "bottom") == 0) {
++                    qdy = (int64_t)lround((double)qn->rh * remaining);
++                } else if (strcmp(quick_position, "left") == 0) {
++                    qdx = -(int64_t)lround((double)qn->rw * remaining);
++                } else if (strcmp(quick_position, "right") == 0) {
++                    qdx = (int64_t)lround((double)qn->rw * remaining);
++                } else if (strcmp(quick_position, "center") == 0) {
++                    qdy = -(int64_t)lround((double)(qn->ry + qn->rh) * remaining);
++                } else {
++                    qdy = -(int64_t)lround((double)qn->rh * remaining);
 +                }
-+            } else {
-+                blit_scaled_frame(canvas_pixels, (uint32_t)w, (uint32_t)h,
-+                                  quick_pane->frame, quick_pane->frame_w, quick_pane->frame_h,
-+                                  qn->rx, qn->ry, qn->rw, qn->rh);
 +            }
++            blit_signed_frame(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                              quick_pane->frame, quick_pane->frame_w, quick_pane->frame_h,
++                              (int64_t)qn->rx + qdx, (int64_t)qn->ry + qdy, qn->rw, qn->rh);
 +            uint64_t edge = 2;
-+            blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
-+                              qn->rx, qn->ry, qn->rw, edge, 0, 0, 0, 1.0);
-+            if (qn->rh > edge) {
++            if (remaining <= 0.001) {
 +                blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
-+                                  qn->rx, qn->ry + qn->rh - edge, qn->rw, edge, 0, 0, 0, 1.0);
-+            }
-+            blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
-+                              qn->rx, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
-+            if (qn->rw > edge) {
++                                  qn->rx, qn->ry, qn->rw, edge, 0, 0, 0, 1.0);
++                if (qn->rh > edge) {
++                    blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                      qn->rx, qn->ry + qn->rh - edge, qn->rw, edge, 0, 0, 0, 1.0);
++                }
 +                blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
-+                                  qn->rx + qn->rw - edge, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
++                                  qn->rx, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
++                if (qn->rw > edge) {
++                    blend_canvas_rect(canvas_pixels, (uint32_t)w, (uint32_t)h,
++                                      qn->rx + qn->rw - edge, qn->ry, edge, qn->rh, 0, 0, 0, 1.0);
++                }
 +            }
 +        }
 +    }
@@ -4951,6 +5057,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    (void)info;
 +    if (!running || !app) return text(env, "");
 +    drain_actions();
++    update_quick_animation();
 +    layout_and_size_visible();
 +    ghostty_app_tick(app);
 +    drain_actions();
@@ -5585,6 +5692,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "undoAvailable", undo_stack_count > 0);
 +    buf_kv_bool(&b, "redoAvailable", redo_stack_count > 0);
 +    buf_kv_bool(&b, "quickTerminalAutohide", quick_autohide);
++    buf_kv_double(&b, "quickTerminalAnimationDuration", quick_animation_duration);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
 +        Pane *overlay_leaves[MAX_LEAVES];
@@ -6254,7 +6362,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static napi_value hide_quick_terminal_napi(napi_env env, napi_callback_info info) {
 +    (void)info;
-+    if (quick_visible) toggle_quick_terminal_state();
++    if (quick_visible) set_quick_terminal_visible(false);
 +    return text(env, "");
 +}
 +
