@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 16
+  revision 17
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r18"
@@ -236,7 +236,8 @@ class WarpDesktop < Formula
 
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
-      pickers, desktop notifications, system theme following, bundled resources,
+      pickers, desktop notifications (including click-to-focus), system theme following,
+      bundled resources,
       system IME input, CJK/emoji rendering, multi-window management, multi-display
       window placement and per-display DPI scaling, session/window restore, file
       drag-and-drop, sandbox diagnostic/panic logs, Warp account sign-in
@@ -247,11 +248,10 @@ class WarpDesktop < Formula
       virtual XComponent accessibility tree exposing the current/recent Warp announcements
       plus New window/New tab/Open settings/Quit actions (full per-control canvas navigation
       and editing is not supported), microphone permission and local OHAudio voice capture,
-      Ctrl+V paste, mouse-wheel/touchpad scrolling via ArkUI AxisEvent forwarding, and a
-      built-in DeepSeek custom endpoint (deepseek-chat and deepseek-reasoner; requires the
-      user to enter a DeepSeek API key) are enabled; cloud voice transcription still requires
-      Warp's online voice service; DeepSeek inference has been verified with a user-supplied
-      key; paid cloud/AI features are not verified yet.
+      Ctrl+V paste, mouse-wheel/touchpad scrolling via ArkUI AxisEvent forwarding, and
+      user-configured custom inference endpoints (configured in Warp settings with your own
+      API key) are enabled; cloud voice transcription still requires Warp's online voice
+      service; paid cloud/AI features are not verified yet.
     EOS
   end
 
@@ -346,9 +346,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS axis scroll"
-    assert_includes library.force_encoding(Encoding::BINARY), "https://api.deepseek.com"
-    assert_includes library.force_encoding(Encoding::BINARY), "deepseek-reasoner"
-    assert_includes library.force_encoding(Encoding::BINARY), "API key not set"
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     system "unzip", "-tq", hap
   end
