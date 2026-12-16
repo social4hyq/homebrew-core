@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5180 @@
+@@ -0,0 +1,5477 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -226,6 +226,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char quick_position[16] = "top";
 +static QuickTerminalSizeC quick_primary = {0};
 +static QuickTerminalSizeC quick_secondary = {0};
++
++typedef enum {
++    DROP_LEFT = 0,
++    DROP_RIGHT = 1,
++    DROP_UP = 2,
++    DROP_DOWN = 3,
++} PaneDropDir;
++
++static char drag_handle_mode[16] = "auto";
++static Pane *drag_pane = NULL;
++static Pane *drag_drop_target = NULL;
++static Pane *drag_handle_hover = NULL;
++static int drag_drop_dir = -1;
++static bool drag_dragging = false;
++static double drag_start_x = 0.0;
++static double drag_start_y = 0.0;
++
++static void reset_pane_drag(void);
 +
 +static void apply_shell_feature_bits(uint32_t bits) {
 +    shell_feature_bits = bits;
@@ -965,6 +983,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void wakeup_cb(void *userdata) { (void)userdata; }
 +
++static void parse_drag_handle_config(ghostty_config_t cfg) {
++    set_string(drag_handle_mode, sizeof(drag_handle_mode), "auto");
++    if (!cfg) return;
++    const char *mode = NULL;
++    if (ghostty_config_get(cfg, &mode, "drag-handle", strlen("drag-handle")) &&
++        mode && mode[0]) {
++        if (strcmp(mode, "always") == 0 || strcmp(mode, "never") == 0) {
++            set_string(drag_handle_mode, sizeof(drag_handle_mode), mode);
++        }
++    }
++}
++
 +static void parse_quick_config(ghostty_config_t cfg) {
 +    set_string(quick_position, sizeof(quick_position), "top");
 +    memset(&quick_primary, 0, sizeof(quick_primary));
@@ -1060,6 +1090,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    } else {
 +        apply_bell_features(12u);
 +    }
++    parse_drag_handle_config(cfg);
 +    parse_quick_config(cfg);
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
@@ -1418,6 +1449,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (quick_visible) {
 +        quick_visible = false;
 +        drag_split = NULL;
++        reset_pane_drag();
 +        divider_hover = 0;
 +        apply_focus_states();
 +    } else {
@@ -1547,6 +1579,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void close_pane(Pane *pane) {
 +    if (!pane || pane->closing) return;
++    if (drag_pane == pane || drag_drop_target == pane || drag_handle_hover == pane) {
++        reset_pane_drag();
++        drag_handle_hover = NULL;
++    }
 +    if (pane == quick_pane) {
 +        free_quick_pane();
 +        apply_focus_states();
@@ -1780,6 +1816,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    canvas_width = 0;
 +    canvas_height = 0;
 +    drag_split = NULL;
++    drag_handle_hover = NULL;
++    reset_pane_drag();
 +    divider_hover = 0;
 +    reset_pending_close();
 +    clear_palette_commands();
@@ -2060,6 +2098,214 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    }
 +}
 +
++static bool drag_handles_visible_for_tab(Tab *tab) {
++    if (strcmp(drag_handle_mode, "never") == 0) return false;
++    if (!tab || !tab->root) return false;
++    if (strcmp(drag_handle_mode, "always") == 0) return true;
++    return count_leaves(tab->root) > 1;
++}
++
++static Pane *find_pane_drag_handle(Tab *tab, uint64_t px, uint64_t py) {
++    if (!tab || !tab->root || tab->zoomed) return NULL;
++    if (count_leaves(tab->root) <= 1) return NULL;
++    if (!drag_handles_visible_for_tab(tab)) return NULL;
++    double density = display_density > 0.0f ? (double)display_density : 1.0;
++    uint64_t hit_w = (uint64_t)lround(48.0 * density);
++    uint64_t hit_h = (uint64_t)lround(24.0 * density);
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    for (int i = 0; i < count; i++) {
++        Pane *p = leaves[i];
++        if (!p || !p->surface || p->closing || !p->node) continue;
++        Node *n = p->node;
++        if (n->rw < hit_w * 2 || n->rh < hit_h * 2) continue;
++        uint64_t hx = n->rx + (n->rw - hit_w) / 2;
++        uint64_t hy = n->ry + (uint64_t)lround(2.0 * density);
++        if (px >= hx && px < hx + hit_w && py >= hy && py < hy + hit_h) return p;
++    }
++    return NULL;
++}
++
++static void reset_pane_drag(void) {
++    drag_pane = NULL;
++    drag_drop_target = NULL;
++    drag_drop_dir = -1;
++    drag_dragging = false;
++    drag_start_x = 0.0;
++    drag_start_y = 0.0;
++}
++
++static int calc_drop_dir(Pane *target, uint64_t px, uint64_t py) {
++    if (!target || !target->node) return -1;
++    Node *n = target->node;
++    double rw = (double)(n->rw > 0 ? n->rw : 1);
++    double rh = (double)(n->rh > 0 ? n->rh : 1);
++    double l = (px > n->rx ? (double)(px - n->rx) : 0.0) / rw;
++    double t = (py > n->ry ? (double)(py - n->ry) : 0.0) / rh;
++    if (l < 0.0) l = 0.0;
++    if (l > 1.0) l = 1.0;
++    if (t < 0.0) t = 0.0;
++    if (t > 1.0) t = 1.0;
++    double r = 1.0 - l;
++    double b = 1.0 - t;
++    double min_dist = l;
++    int dir = DROP_LEFT;
++    if (r < min_dist) { min_dist = r; dir = DROP_RIGHT; }
++    if (t < min_dist) { min_dist = t; dir = DROP_UP; }
++    if (b < min_dist) { dir = DROP_DOWN; }
++    return dir;
++}
++
++static void update_pane_drag_target(Tab *tab, uint64_t px, uint64_t py) {
++    drag_drop_target = NULL;
++    drag_drop_dir = -1;
++    if (!tab || !tab->root || !drag_pane) return;
++    layout_tab(tab, last_surface_width, last_surface_height, true);
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    for (int i = 0; i < count; i++) {
++        Pane *p = leaves[i];
++        if (!p || p == drag_pane || !p->node) continue;
++        Node *n = p->node;
++        if (px >= n->rx && px < n->rx + n->rw && py >= n->ry && py < n->ry + n->rh) {
++            drag_drop_target = p;
++            drag_drop_dir = calc_drop_dir(p, px, py);
++            return;
++        }
++    }
++}
++
++static Node *detach_leaf_node(Tab *tab, Node *leaf) {
++    if (!tab || !tab->root || !leaf || leaf->kind != NODE_LEAF) return NULL;
++    if (tab->root == leaf) {
++        tab->root = NULL;
++        leaf->parent = NULL;
++        return leaf;
++    }
++    Node *parent = leaf->parent;
++    if (!parent || parent->kind != NODE_SPLIT) return NULL;
++    Node *sibling = (parent->a == leaf) ? parent->b : parent->a;
++    if (!sibling) return NULL;
++    Node *grand = parent->parent;
++    sibling->parent = grand;
++    if (!grand) {
++        tab->root = sibling;
++    } else if (grand->a == parent) {
++        grand->a = sibling;
++    } else if (grand->b == parent) {
++        grand->b = sibling;
++    }
++    parent->a = NULL;
++    parent->b = NULL;
++    free(parent);
++    leaf->parent = NULL;
++    return leaf;
++}
++
++static bool move_pane_between(Tab *tab, Pane *source, Pane *target, int dir) {
++    if (!tab || !source || !target || source == target || dir < 0 || dir > 3) return false;
++    if (source->closing || target->closing) return false;
++    Node *source_leaf = source->node;
++    Node *target_leaf = target->node;
++    if (!source_leaf || !target_leaf || source_leaf->kind != NODE_LEAF ||
++        target_leaf->kind != NODE_LEAF || source_leaf == target_leaf) return false;
++    Node *split = calloc(1, sizeof(Node));
++    if (!split) return false;
++    split->kind = NODE_SPLIT;
++    split->ratio = 0.5;
++    split->horizontal = (dir == DROP_LEFT || dir == DROP_RIGHT);
++    detach_leaf_node(tab, source_leaf);
++    if (dir == DROP_LEFT || dir == DROP_UP) {
++        split->a = source_leaf;
++        split->b = target_leaf;
++    } else {
++        split->a = target_leaf;
++        split->b = source_leaf;
++    }
++    Node *parent = target_leaf->parent;
++    split->parent = parent;
++    target_leaf->parent = split;
++    source_leaf->parent = split;
++    if (!parent) {
++        tab->root = split;
++    } else if (parent->a == target_leaf) {
++        parent->a = split;
++    } else if (parent->b == target_leaf) {
++        parent->b = split;
++    } else {
++        free(split);
++        return false;
++    }
++    tab->active = source;
++    tab->zoomed = false;
++    tab->progress = -1;
++    divider_hover = 0;
++    drag_split = NULL;
++    apply_focus_states();
++    return true;
++}
++
++static void draw_pane_drag_overlay(uint8_t *canvas, uint32_t cw, uint32_t ch, Tab *tab) {
++    if (!canvas || !tab || !drag_dragging || !drag_pane || !drag_drop_target ||
++        !drag_drop_target->node || quick_visible) return;
++    if (find_tab_index_for_pane(drag_pane) != find_tab_index_for_pane(drag_drop_target)) return;
++    Node *n = drag_drop_target->node;
++    if (n->rw == 0 || n->rh == 0) return;
++    uint64_t rx = n->rx, ry = n->ry, rw = n->rw, rh = n->rh;
++    switch (drag_drop_dir) {
++        case DROP_LEFT:
++            rw = rw / 2;
++            break;
++        case DROP_RIGHT:
++            rx += rw / 2;
++            rw -= rw / 2;
++            break;
++        case DROP_UP:
++            rh = rh / 2;
++            break;
++        case DROP_DOWN:
++            ry += rh / 2;
++            rh -= rh / 2;
++            break;
++        default:
++            return;
++    }
++    blend_canvas_rect(canvas, cw, ch, rx, ry, rw, rh, 0x5a, 0xa7, 0xff, 0.30);
++    uint64_t edge = 2;
++    if (drag_drop_dir == DROP_LEFT) {
++        blend_canvas_rect(canvas, cw, ch, n->rx, n->ry, edge, n->rh, 0x5a, 0xa7, 0xff, 0.85);
++    } else if (drag_drop_dir == DROP_RIGHT) {
++        blend_canvas_rect(canvas, cw, ch, n->rx + n->rw - edge, n->ry, edge, n->rh, 0x5a, 0xa7, 0xff, 0.85);
++    } else if (drag_drop_dir == DROP_UP) {
++        blend_canvas_rect(canvas, cw, ch, n->rx, n->ry, n->rw, edge, 0x5a, 0xa7, 0xff, 0.85);
++    } else if (drag_drop_dir == DROP_DOWN) {
++        blend_canvas_rect(canvas, cw, ch, n->rx, n->ry + n->rh - edge, n->rw, edge, 0x5a, 0xa7, 0xff, 0.85);
++    }
++}
++
++static void draw_pane_drag_handles(uint8_t *canvas, uint32_t cw, uint32_t ch, Tab *tab) {
++    if (!canvas || !tab || !tab->root || tab->zoomed || quick_visible) return;
++    if (!drag_handles_visible_for_tab(tab)) return;
++    double density = display_density > 0.0f ? (double)display_density : 1.0;
++    uint64_t hw = (uint64_t)lround(28.0 * density);
++    uint64_t hh = (uint64_t)lround(3.0 * density);
++    if (hw < 16) hw = 16;
++    if (hh < 2) hh = 2;
++    Pane *leaves[MAX_LEAVES];
++    int count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    for (int i = 0; i < count; i++) {
++        Pane *p = leaves[i];
++        if (!p || !p->node || !p->surface || p->closing) continue;
++        Node *n = p->node;
++        if (n->rw < hw * 2 || n->rh < hh * 4) continue;
++        uint64_t x = n->rx + (n->rw - hw) / 2;
++        uint64_t y = n->ry + (uint64_t)lround(7.0 * density);
++        double alpha = (p == drag_handle_hover || p == drag_pane) ? 0.58 : 0.28;
++        blend_canvas_rect(canvas, cw, ch, x, y, hw, hh,
++                          theme_fg[0], theme_fg[1], theme_fg[2], alpha);
++    }
++}
++
 +static void render_visible(uint64_t w, uint64_t h) {
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root || w == 0 || h == 0) return;
@@ -2084,7 +2330,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        ghostty_ohos_take_frame(quick_pane->surface, on_frame_pixels_for_pane, quick_pane);
 +    }
 +
-+    bool single_full = (!quick_visible && count == 1 && leaves[0] && leaves[0]->frame &&
++    bool single_full = (!quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
++                        count == 1 && leaves[0] && leaves[0]->frame &&
 +                        leaves[0]->frame_w == (uint32_t)w && leaves[0]->frame_h == (uint32_t)h &&
 +                        leaves[0]->node && leaves[0]->node->rx == 0 && leaves[0]->node->ry == 0 &&
 +                        leaves[0]->node->rw == w && leaves[0]->node->rh == h &&
@@ -2147,6 +2394,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        macos_split_divider_color(&dr, &dg, &db);
 +        draw_divider(canvas_pixels, (uint32_t)w, (uint32_t)h, tab->root, dr, dg, db);
 +    }
++    draw_pane_drag_overlay(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
++    draw_pane_drag_handles(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
 +    if (quick_visible && quick_pane && quick_pane->frame && quick_pane->node &&
 +        quick_pane->frame_w > 0 && quick_pane->frame_h > 0) {
 +        Node *qn = quick_pane->node;
@@ -3047,6 +3296,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                if (current_config) ghostty_config_free(current_config);
 +                current_config = a->config_clone;
 +                a->config_clone = NULL;
++                parse_drag_handle_config(current_config);
 +                parse_quick_config(current_config);
 +            }
 +            unfocused_split_opacity = a->unfocused_opacity > 0.0f ? (double)a->unfocused_opacity : 0.7;
@@ -4179,6 +4429,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        active_tab = index;
 +        tabs[active_tab].bell = false;
 +        divider_hover = 0;
++        drag_handle_hover = NULL;
++        reset_pane_drag();
 +        apply_focus_states();
 +    }
 +    return text(env, "");
@@ -4531,6 +4783,26 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        return;
 +    }
++    if (drag_pane) {
++        if (drag_pane->closing) {
++            reset_pane_drag();
++            return;
++        }
++        double dx = x_px - drag_start_x;
++        double dy = y_px - drag_start_y;
++        if (!drag_dragging && dx * dx + dy * dy > 36.0) drag_dragging = true;
++        if (drag_dragging) {
++            Tab *drag_tab = tab_for_pane(drag_pane);
++            if (drag_tab && last_surface_width > 0 && last_surface_height > 0) {
++                update_pane_drag_target(drag_tab, px, py);
++            } else {
++                drag_drop_target = NULL;
++                drag_drop_dir = -1;
++            }
++        }
++        divider_hover = 0;
++        return;
++    }
 +    if (drag_split) {
 +        double ratio;
 +        if (drag_split->horizontal) {
@@ -4557,6 +4829,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            return;
 +        }
 +    }
++    drag_handle_hover = find_pane_drag_handle(tab, px, py);
 +    divider_hover = 0;
 +    Pane *pane = pane_at_pixel(px, py);
 +    if (!pane && tab->active) pane = tab->active;
@@ -4601,10 +4874,33 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        return;
 +    }
++    if (drag_pane) {
++        if (!press) {
++            if (drag_dragging && drag_drop_target && drag_drop_target != drag_pane && drag_drop_dir >= 0) {
++                Tab *drag_tab = tab_for_pane(drag_pane);
++                move_pane_between(drag_tab, drag_pane, drag_drop_target, drag_drop_dir);
++            }
++            reset_pane_drag();
++        }
++        return;
++    }
 +    Tab *tab = active_tab_ptr();
 +    if (!tab || !tab->root) return;
 +    if (last_surface_width == 0 || last_surface_height == 0) return;
 +    layout_tab(tab, last_surface_width, last_surface_height, true);
++    if (button == 1 && press && !quick_visible) {
++        Pane *handle_pane = find_pane_drag_handle(tab, px, py);
++        if (handle_pane) {
++            drag_pane = handle_pane;
++            drag_start_x = x_px;
++            drag_start_y = y_px;
++            drag_dragging = false;
++            drag_drop_target = NULL;
++            drag_drop_dir = -1;
++            drag_handle_hover = handle_pane;
++            return;
++        }
++    }
 +    ghostty_input_mouse_state_e state = press ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE;
 +    ghostty_input_mouse_button_e gbutton = GHOSTTY_MOUSE_LEFT;
 +    if (button == 2) gbutton = GHOSTTY_MOUSE_RIGHT;
@@ -4737,6 +5033,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +void terminal_platform_hover(bool is_hover) {
 +    if (!is_hover && !drag_split) divider_hover = 0;
++    if (!is_hover && !drag_pane) drag_handle_hover = NULL;
 +}
 +
 +void terminal_platform_context_menu(double x_px, double y_px) {

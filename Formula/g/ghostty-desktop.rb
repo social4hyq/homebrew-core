@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r22"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8f2c79f0f56f7a9fe27938e3bf63ec65162409a32e04c97d842edb3cf6bc9746"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r23"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "697269265d77a606cb891ca876e2d5d20b3b7e87c5f977dcb13f37e0a6156a92"
   end
 
   depends_on "node" => :build
@@ -582,6 +582,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "Noto Sans Mono CJK SC"
     assert_includes native_library, "quick-terminal-position"
     assert_includes native_library, "quick-terminal-size"
+    assert_includes native_library, "drag-handle"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"
