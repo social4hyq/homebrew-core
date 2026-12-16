@@ -605,6 +605,13 @@ struct Index {
     return unit.pid > 0 ? '' + unit.pid : '—';
   }
 
+  private dependencyText(items: string[] | undefined): string {
+    if (items === undefined || items.length === 0) {
+      return '—';
+    }
+    return items.join('、');
+  }
+
   private uptimeText(unit: ServiceUnit): string {
     const seconds = unit.uptime_seconds;
     if (seconds === undefined || seconds === null || seconds < 0) {
@@ -915,6 +922,46 @@ struct Index {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
         }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+      }
+      .width('100%')
+
+      Row({ space: 12 }) {
+        Column({ space: 4 }) {
+          Text('Requires 依赖')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.dependencyText(unit.requires))
+            .fontSize(12)
+            .fontColor(COLOR_INK)
+            .width('100%')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+        Column({ space: 4 }) {
+          Text('After 启动顺序')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.dependencyText(unit.after))
+            .fontSize(12)
+            .fontColor(COLOR_INK)
+            .width('100%')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         .padding(12)
         .backgroundColor(COLOR_SURFACE)

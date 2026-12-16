@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 15
+  revision 16
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r15"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1f1a7970cb28f641e13737e6c3419314eb70bdf52f53607902adb1d3de4932ec"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r16"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ab1cd7eb346c28f0c226f5f70ca8bddab21eb9ad74d02f30eca9add8d54faf4a"
   end
 
   depends_on "node" => :build
@@ -260,6 +260,8 @@ class HarborDesktop < Formula
     assert_match "clearUnitLog", daemon_source
     assert_match "uptime_seconds", daemon_source
     assert_match "memory_bytes", daemon_source
+    assert_match "after", daemon_source
+    assert_match "requires", daemon_source
     assert_match "saveEnvironmentFile", daemon_source
     assert_match "saveUnitFile", daemon_source
     assert_match "createUnitFile", daemon_source
@@ -291,6 +293,7 @@ class HarborDesktop < Formula
     assert_match "clearCurrentLog", index_source
     assert_match "uptimeText", index_source
     assert_match "memoryText", index_source
+    assert_match "dependencyText", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source
