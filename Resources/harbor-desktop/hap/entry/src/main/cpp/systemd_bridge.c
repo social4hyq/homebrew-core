@@ -285,6 +285,72 @@ static napi_value Spawn(napi_env env, napi_callback_info info) {
   return ret;
 }
 
+/* writeTextFile(path, text, mode) -> 0 on success, negative errno on failure. */
+static napi_value WriteTextFile(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value args[3];
+  napi_get_cb_info(env, info, &argc, args, NULL, NULL);
+  if (argc < 3) {
+    napi_throw_error(env, NULL, "writeTextFile needs (path, text, mode)");
+    return NULL;
+  }
+  char path[1024];
+  int32_t mode = 0644;
+  get_str(env, args[0], path, sizeof(path));
+  napi_get_value_int32(env, args[2], &mode);
+  size_t len = 0;
+  if (napi_get_value_string_utf8(env, args[1], NULL, 0, &len) != napi_ok) {
+    napi_value ret;
+    napi_create_int32(env, -EINVAL, &ret);
+    return ret;
+  }
+  char *text = (char *)malloc(len + 1);
+  if (!text) {
+    napi_value ret;
+    napi_create_int32(env, -ENOMEM, &ret);
+    return ret;
+  }
+  size_t copied = 0;
+  napi_get_value_string_utf8(env, args[1], text, len + 1, &copied);
+  ensure_parent_dir(path);
+  char tmp[1100];
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  unlink(tmp);
+  errno = 0;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, mode);
+  if (fd < 0) {
+    int err = errno ? errno : 1;
+    free(text);
+    napi_value ret;
+    napi_create_int32(env, -err, &ret);
+    return ret;
+  }
+  size_t written = 0;
+  int failed = 0;
+  while (written < copied) {
+    ssize_t n = write(fd, text + written, copied - written);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      failed = errno ? errno : 1;
+      break;
+    }
+    written += (size_t)n;
+  }
+  fsync(fd);
+  close(fd);
+  free(text);
+  if (failed == 0 && chmod(tmp, (mode_t)mode) != 0) {
+    failed = errno ? errno : 1;
+  }
+  if (failed == 0 && rename(tmp, path) != 0) {
+    failed = errno ? errno : 1;
+  }
+  if (failed != 0) unlink(tmp);
+  napi_value ret;
+  napi_create_int32(env, failed == 0 ? 0 : -failed, &ret);
+  return ret;
+}
+
 /* installRuntime(path, data) -> 0 on success, negative errno on failure. */
 static napi_value InstallRuntime(napi_env env, napi_callback_info info) {
   size_t argc = 2;
@@ -631,6 +697,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     { "killAndWait", NULL, KillAndWait, NULL, NULL, NULL, napi_default, NULL },
     { "runCapture", NULL, RunCapture, NULL, NULL, NULL, napi_default, NULL },
     { "installRuntime", NULL, InstallRuntime, NULL, NULL, NULL, napi_default, NULL },
+    { "writeTextFile", NULL, WriteTextFile, NULL, NULL, NULL, napi_default, NULL },
   };
   napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
   return exports;

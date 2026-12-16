@@ -434,6 +434,76 @@ export class DaemonController {
     return out;
   }
 
+  private environmentDir(): string {
+    return HOME + '/.config/environment.d';
+  }
+
+  private isValidEnvFileName(name: string): boolean {
+    if (name.length <= 5 || name !== name.trim()) {
+      return false;
+    }
+    if (!name.endsWith('.conf')) {
+      return false;
+    }
+    if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+      return false;
+    }
+    return true;
+  }
+
+  listEnvironmentFiles(): string[] {
+    const dir = this.environmentDir();
+    let files: string[] = [];
+    try {
+      files = fileIo.listFileSync(dir);
+    } catch (error) {
+      return [];
+    }
+    const result: string[] = [];
+    for (const name of files) {
+      if (name.endsWith('.conf')) {
+        result.push(name);
+      }
+    }
+    result.sort();
+    return result;
+  }
+
+  readEnvironmentFile(name: string): string {
+    if (!this.isValidEnvFileName(name)) {
+      return '';
+    }
+    const path = this.environmentDir() + '/' + name;
+    if (!pathExists(path)) {
+      return '';
+    }
+    const raw = readText(path);
+    if (raw.length > 65536) {
+      return raw.substring(0, 65536);
+    }
+    return raw;
+  }
+
+  saveEnvironmentFile(name: string, content: string): CommandResult {
+    if (!this.isValidEnvFileName(name)) {
+      return { code: 1, output: '文件名必须形如 99-custom.conf，且不能包含路径分隔符' };
+    }
+    const path = this.environmentDir() + '/' + name;
+    try {
+      const result: number = systemdBridge.writeTextFile(path, content, 0o640);
+      if (result !== 0) {
+        return { code: 1, output: '写入失败（errno ' + (-result) + '）' };
+      }
+      return { code: 0, output: '' };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
+  reloadDaemonConfiguration(): CommandResult {
+    return this.runSystemctl(['daemon-reload'], 4000);
+  }
+
   readManagerEnvironmentInfo(): string {
     const result = this.runSystemctl(['show-environment'], 6000);
     let out = this.environmentConfigText();

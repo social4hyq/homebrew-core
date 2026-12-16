@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 12
+  revision 13
 
   livecheck do
     skip "Source lives in this tap"
@@ -260,10 +260,13 @@ class HarborDesktop < Formula
     assert_match "clearUnitLog", daemon_source
     assert_match "uptime_seconds", daemon_source
     assert_match "memory_bytes", daemon_source
+    assert_match "saveEnvironmentFile", daemon_source
+    assert_match "listEnvironmentFiles", daemon_source
     assert_match "setRuntimePath", daemon_source
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
     assert_match "installRuntime", bridge_source
+    assert_match "writeTextFile", bridge_source
     assert_match "errno != ESRCH", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
@@ -285,5 +288,7 @@ class HarborDesktop < Formula
     assert_match "clearCurrentLog", index_source
     assert_match "uptimeText", index_source
     assert_match "memoryText", index_source
+    assert_match "envEditorName", index_source
+    assert_match "saveEnvFile", index_source
   end
 end
