@@ -1,8 +1,7 @@
 diff --git a/crates/dap_adapters/src/codelldb.rs b/crates/dap_adapters/src/codelldb.rs
-index 1437c12..7727fd0 100644
 --- a/crates/dap_adapters/src/codelldb.rs
 +++ b/crates/dap_adapters/src/codelldb.rs
-@@ -17,6 +17,72 @@ pub(crate) struct CodeLldbDebugAdapter {
+@@ -17,6 +17,72 @@
      path_to_codelldb: OnceLock<String>,
  }
  
@@ -75,7 +74,26 @@ index 1437c12..7727fd0 100644
  impl CodeLldbDebugAdapter {
      const ADAPTER_NAME: &'static str = "CodeLLDB";
  
-@@ -338,11 +404,38 @@ impl DebugAdapter for CodeLldbDebugAdapter {
+@@ -23,3 +89,18 @@
++    #[cfg(target_env = "ohos")]
++    fn ohos_host_installed_adapter() -> Option<PathBuf> {
++        if let Some(paths) = std::env::var_os("PATH") {
++            for directory in std::env::split_paths(&paths) {
++                let candidate = directory.join("lldb-vscode");
++                if candidate.is_file() {
++                    return Some(candidate);
++                }
++            }
++        }
++        let home = std::env::var_os("HOME").map(PathBuf::from)?;
++        let candidate = home.join(".local/share/zed/codelldb/adapter/codelldb");
++        candidate.is_file().then_some(candidate)
++    }
++
+     async fn request_args(
+         &self,
+         delegate: &Arc<dyn DapDelegate>,
+@@ -338,6 +419,32 @@
          user_env: Option<HashMap<String, String>>,
          _: &mut AsyncApp,
      ) -> Result<DebugAdapterBinary> {
@@ -102,9 +120,13 @@ index 1437c12..7727fd0 100644
 +                    .await?,
 +            });
 +        }
++        #[cfg(target_env = "ohos")]
++        let user_installed_path =
++            user_installed_path.or_else(Self::ohos_host_installed_adapter);
          let mut command = user_installed_path
              .map(|p| p.to_string_lossy().into_owned())
              .or(self.path_to_codelldb.get().cloned());
+@@ -344,5 +451,9 @@
  
          if command.is_none() {
 +            anyhow::ensure!(
@@ -114,3 +136,41 @@ index 1437c12..7727fd0 100644
              delegate.output_to_console(format!("Checking latest version of {}...", self.name()));
              let adapter_path = paths::debug_adapters_dir().join(&Self::ADAPTER_NAME);
              let version_path = match self.fetch_latest_adapter_version(delegate).await {
+@@ -387,6 +498,25 @@
+             command = Some(path);
+         };
+         let mut json_config = config.config.clone();
++        let use_ohos_lldb_vscode = {
++            #[cfg(target_env = "ohos")]
++            {
++                command.as_deref().is_some_and(|path| {
++                    std::path::Path::new(path)
++                        .file_name()
++                        .is_some_and(|name| name == "lldb-vscode")
++                })
++            }
++            #[cfg(not(target_env = "ohos"))]
++            {
++                false
++            }
++        };
++        if use_ohos_lldb_vscode
++            && let Some(config_obj) = json_config.as_object_mut()
++        {
++            config_obj.remove("sourceLanguages");
++        }
+ 
+         // Auto-detect Rust projects and add sourceLanguages if not present.
+         // This enables panic breakpoints to work correctly with CodeLLDB.
+@@ -407,7 +537,10 @@
+             command: Some(command.unwrap()),
+             cwd: Some(delegate.worktree_root_path().to_path_buf()),
+             arguments: user_args.unwrap_or_else(|| {
+-                if let Some(config) = json_config.as_object_mut()
++                if use_ohos_lldb_vscode {
++                    // lldb-vscode does not accept CodeLLDB's --settings switch.
++                    Vec::new()
++                } else if let Some(config) = json_config.as_object_mut()
+                     && let Some(source_languages) = config.get("sourceLanguages").filter(|value| {
+                         value
+                             .as_array()

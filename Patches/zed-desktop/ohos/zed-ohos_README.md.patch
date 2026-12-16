@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/README.md b/zed-ohos/README.md
 new file mode 100644
-index 0000000..5baefce
+index 0000000..62fb652
 --- /dev/null
 +++ b/zed-ohos/README.md
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,382 @@
 +> [!IMPORTANT]
 +> Remove this line to confirm you've reviewed this PR before submitting.
 +
@@ -248,8 +248,13 @@ index 0000000..5baefce
 +]
 +```
 +
-+CodeLLDB now supports an existing DAP server through `tcp_connection`, without
-+first downloading a local adapter:
++On OHOS the bundled SDK's `lldb-vscode` on the host PATH is used as the
++CodeLLDB adapter automatically (for example
++`~/.harmonybrew/opt/ohos-sdk/native/llvm/bin/lldb-vscode`); a host-installed
++`~/.local/share/zed/codelldb/adapter/codelldb` is also detected. This avoids
++CodeLLDB's incompatible Linux download, and the adapter receives no CodeLLDB-only
++`--settings` switch. CodeLLDB also supports an existing DAP server through
++`tcp_connection`, without first downloading a local adapter:
 +
 +```json
 +[
