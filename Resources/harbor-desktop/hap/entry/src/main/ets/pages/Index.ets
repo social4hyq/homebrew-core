@@ -512,6 +512,45 @@ struct Index {
     return unit.pid > 0 ? '' + unit.pid : '—';
   }
 
+  private uptimeText(unit: ServiceUnit): string {
+    const seconds = unit.uptime_seconds;
+    if (seconds === undefined || seconds === null || seconds < 0) {
+      return '—';
+    }
+    const total = Math.floor(seconds);
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (days > 0) {
+      return days + 'd ' + hours + 'h';
+    }
+    if (hours > 0) {
+      return hours + 'h ' + minutes + 'm';
+    }
+    if (minutes > 0) {
+      return minutes + 'm ' + secs + 's';
+    }
+    return secs + 's';
+  }
+
+  private memoryText(unit: ServiceUnit): string {
+    const bytes = unit.memory_bytes;
+    if (bytes === undefined || bytes === null || bytes < 0) {
+      return '—';
+    }
+    if (bytes >= 1073741824) {
+      return (bytes / 1073741824).toFixed(1) + ' GB';
+    }
+    if (bytes >= 1048576) {
+      return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+    if (bytes >= 1024) {
+      return (bytes / 1024).toFixed(1) + ' KB';
+    }
+    return bytes + ' B';
+  }
+
   private exitText(unit: ServiceUnit): string {
     if (unit.exit_code === undefined || unit.exit_code === null) {
       return '—';
@@ -782,6 +821,40 @@ struct Index {
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+      }
+      .width('100%')
+
+      Row({ space: 12 }) {
+        Column({ space: 4 }) {
+          Text('运行时长')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.uptimeText(unit))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+        .layoutWeight(1)
+        .padding(12)
+        .backgroundColor(COLOR_SURFACE)
+        .borderRadius(10)
+        .border({ width: 1, color: COLOR_LINE })
+        Column({ space: 4 }) {
+          Text('内存占用')
+            .fontSize(11)
+            .fontColor(COLOR_MUTED)
+          Text(this.memoryText(unit))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_INK)
+            .copyOption(CopyOptions.LocalDevice)
         }
         .layoutWeight(1)
         .padding(12)
