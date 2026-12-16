@@ -5,7 +5,7 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     skip "Source lives in this tap"
@@ -115,6 +115,8 @@ class OhosSystemd < Formula
       system bin/"systemctl", "--user", "start", "hello"
       assert_equal "active", shell_output("#{bin}/systemctl --user is-active hello").strip
       assert_match "ActiveState=active", shell_output("#{bin}/systemctl --user show hello -p ActiveState")
+      assert_match "UptimeSeconds=", shell_output("#{bin}/systemctl --user show hello -p UptimeSeconds")
+      assert_match "MemoryBytes=", shell_output("#{bin}/systemctl --user show hello -p MemoryBytes")
       sleep 0.3
       assert_match "hello-ohos-systemd", shell_output("#{bin}/journalctl --user -u hello -n 10")
       system bin/"systemctl", "--user", "stop", "hello"
