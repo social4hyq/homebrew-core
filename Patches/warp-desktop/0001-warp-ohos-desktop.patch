@@ -2034,9 +2034,11 @@
   "static_assertions",
   "string-offset",
   "tempfile",
-@@ -16513,18 +17016,21 @@
+@@ -16513,18 +17016,23 @@
   "markdown_parser",
   "memmap2",
++ "napi-derive-ohos",
++ "napi-ohos",
   "native-dialog",
 - "nix 0.26.4",
 + "nix 0.30.1",
@@ -2759,7 +2761,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,219 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use std::io::Write;
@@ -2939,6 +2941,11 @@
 +
 +    if let Err(error) = app.register_plugin(NotificationBridgePlugin) {
 +        diag_error(format!("failed to register notification plugin: {error}"));
++    }
++    if let Err(error) =
++        app.register_plugin(warpui::windowing::winit::ohos_system::WarpSystemBridgePlugin)
++    {
++        diag_error(format!("failed to register warp system plugin: {error}"));
 +    }
 +    warpui::windowing::winit::set_openharmony_app(app);
 +
@@ -3132,23 +3139,28 @@
      // Detect isolation platform outside pre_exec, since detect() is not async-signal-safe.
 --- a/crates/warpui/Cargo.toml
 +++ b/crates/warpui/Cargo.toml
-@@ -164,8 +164,15 @@
+@@ -164,7 +164,7 @@
  winit.workspace = true
  wgpu.workspace = true
  
 -[target.'cfg(not(any(target_os = "macos", target_family = "wasm")))'.dependencies]
 +[target.'cfg(not(any(target_os = "macos", target_family = "wasm", target_env = "ohos")))'.dependencies]
  global-hotkey = "0.7.0"
-+takecell = "0.1.1"
-+
+ takecell = "0.1.1"
+ 
+@@ -171,3 +171,12 @@
 +[target.'cfg(target_env = "ohos")'.dependencies]
++napi-derive-ohos.workspace = true
++napi-ohos.workspace = true
 +openharmony-ability.workspace = true
 +openharmony-ability-derive.workspace = true
 +openharmony-ability-plugin-notification = "=1.0.0-beta.7"
 +winit-ohos.workspace = true
- takecell = "0.1.1"
- 
++takecell = "0.1.1"
++
  [target.'cfg(target_family = "wasm")'.dependencies]
+ gloo.workspace = true
+ js-sys = "0.3.69"
 --- a/crates/warpui/build.rs
 +++ b/crates/warpui/build.rs
 @@ -19,6 +19,8 @@
@@ -4133,7 +4145,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,6 +992,138 @@
+@@ -960,6 +992,146 @@
          }
      }
  
@@ -4158,6 +4170,14 @@
 +    #[cfg(target_env = "ohos")]
 +    pub(crate) fn handle_open_urls(&mut self, urls: Vec<String>) {
 +        self.callbacks.open_urls(urls);
++    }
++
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn handle_ohos_new_window(&mut self) {
++        self.ui_app.update(|ctx| {
++            ctx.dispatch_global_action("root_view:open_new", &());
++            ctx.dispatch_global_action("workspace:save_app", &());
++        });
 +    }
 +
 +    #[cfg(target_env = "ohos")]
@@ -4272,13 +4292,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
-@@ -966,4 +1130,4 @@
+@@ -966,4 +1138,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1148,7 @@
+@@ -984,7 +1156,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -4287,7 +4307,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1206,115 @@
+@@ -1042,8 +1214,115 @@
          }
      }
  
@@ -4404,7 +4424,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1164,8 +1435,13 @@
+@@ -1164,8 +1443,13 @@
                      },
                  ))
              }
@@ -4419,7 +4439,7 @@
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
                          crate::event::Event::LeftMouseDragged {
-@@ -1175,7 +1451,7 @@
+@@ -1175,7 +1459,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4428,7 +4448,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
-@@ -1182,17 +1458,38 @@
+@@ -1182,17 +1466,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -4477,7 +4497,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
-@@ -1199,8 +1496,21 @@
+@@ -1199,8 +1504,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -4502,7 +4522,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
-@@ -1207,50 +1517,8 @@
+@@ -1207,50 +1525,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -4555,7 +4575,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1527,7 @@
+@@ -1259,6 +1535,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -4563,7 +4583,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1589,7 @@
+@@ -1320,7 +1597,7 @@
                      None => None,
                  }
              }
@@ -4572,7 +4592,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1622,6 @@
+@@ -1353,33 +1630,6 @@
                  }
                  None
              }
@@ -4606,7 +4626,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1666,9 @@
+@@ -1424,9 +1674,9 @@
                      )
                      .await;
  
@@ -4618,16 +4638,25 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,7 +1709,7 @@
+@@ -1467,8 +1717,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
++        // On OHOS the root window belongs to the UIAbility and cannot be destroyed
++        // independently. Closing it hides the ability to the status bar tray instead
++        // of tearing down the process; explicit Quit still terminates normally.
++        #[cfg(target_env = "ohos")]
++        if winit_window_id.into_raw() == 0 && super::ohos::hide_root_window_to_tray() {
++            return;
++        }
++
          if matches!(
              termination_mode,
-@@ -1485,8 +1727,10 @@
+             TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
+@@ -1485,8 +1743,10 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -4639,7 +4668,7 @@
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +1740,30 @@
+@@ -1496,11 +1756,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -4673,7 +4702,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +1789,11 @@
+@@ -1526,6 +1805,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -4685,7 +4714,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +1807,14 @@
+@@ -1539,6 +1823,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -4700,7 +4729,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +1843,8 @@
+@@ -1567,6 +1859,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -4709,7 +4738,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +1863,11 @@
+@@ -1585,8 +1879,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -4721,7 +4750,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,7 +2106,7 @@
+@@ -1825,7 +2122,7 @@
              );
  
              let is_wayland = {
@@ -4730,7 +4759,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
-@@ -1832,7 +2113,7 @@
+@@ -1832,7 +2129,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -4739,7 +4768,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2164,8 @@
+@@ -1883,8 +2180,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -4750,7 +4779,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2182,7 @@
+@@ -1901,7 +2198,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -4818,12 +4847,14 @@
      use crate::windowing::winit::linux::LinuxClipboard;
 --- a/crates/warpui/src/windowing/winit/mod.rs
 +++ b/crates/warpui/src/windowing/winit/mod.rs
-@@ -1,8 +1,12 @@
+@@ -1,8 +1,14 @@
  pub(crate) mod app;
  pub mod delegate;
  mod event_loop;
 +#[cfg(target_env = "ohos")]
 +mod ohos_host;
++#[cfg(target_env = "ohos")]
++pub mod ohos_system;
 +pub(crate) mod proxy;
 +pub mod ohos;
  pub(crate) mod fonts;
@@ -4832,7 +4863,7 @@
  pub mod linux;
  
  mod notifications;
-@@ -15,9 +19,14 @@
+@@ -15,9 +21,14 @@
  pub mod windows;
  
  use app::CustomEvent;
@@ -4997,7 +5028,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,424 @@
+@@ -0,0 +1,466 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5007,6 +5038,48 @@
 +
 +#[cfg(target_env = "ohos")]
 +static OHOS_APP: Mutex<Option<openharmony_ability::OpenHarmonyApp>> = Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum OhosSystemAction {
++    NewWindow,
++    Quit,
++}
++
++#[cfg(target_env = "ohos")]
++static SYSTEM_ACTIONS: Mutex<std::collections::VecDeque<OhosSystemAction>> =
++    Mutex::new(std::collections::VecDeque::new());
++
++#[cfg(target_env = "ohos")]
++pub fn push_system_action(action: OhosSystemAction) {
++    SYSTEM_ACTIONS.lock().push_back(action);
++    if let Some(app) = openharmony_app() {
++        app.create_waker().wake();
++    }
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn take_system_actions() -> Vec<OhosSystemAction> {
++    SYSTEM_ACTIONS.lock().drain(..).collect()
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn hide_root_window_to_tray() -> bool {
++    spawn_plugin_task("Hide to tray", |app| {
++        let client = match super::ohos_system::WarpSystemClient::new(&app) {
++            Ok(client) => client,
++            Err(error) => {
++                log::warn!("OHOS hide-to-tray client unavailable: {error}");
++                return;
++            }
++        };
++        match futures::executor::block_on(client.hide_to_tray()) {
++            Ok(true) => log::info!("OHOS root window hidden to tray"),
++            Ok(false) => log::warn!("OHOS hide-to-tray was not accepted"),
++            Err(error) => log::warn!("OHOS hide-to-tray failed: {error}"),
++        }
++    })
++}
 +
 +#[cfg(target_env = "ohos")]
 +static IME_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -5424,7 +5497,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,164 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -5439,6 +5512,7 @@
 +use super::app::CustomEvent;
 +use super::proxy::{Event, EventLoopProxy};
 +use super::EventLoop as WarpEventLoop;
++use crate::platform::TerminationMode;
 +
 +pub(super) struct OhosHost {
 +    inner: ManuallyDrop<WarpEventLoop>,
@@ -5461,7 +5535,7 @@
 +        }
 +    }
 +
-+    fn drain_platform_events(&mut self) {
++    fn drain_platform_events(&mut self, event_loop: &dyn ActiveEventLoop) {
 +        let mut urls = Vec::new();
 +        while let Ok(event) = self.platform_events.try_recv() {
 +            match event {
@@ -5474,6 +5548,18 @@
 +        }
 +        if !urls.is_empty() {
 +            self.inner.handle_open_urls(urls);
++        }
++        for action in super::ohos::take_system_actions() {
++            match action {
++                super::ohos::OhosSystemAction::NewWindow => {
++                    self.inner.handle_ohos_new_window();
++                }
++                super::ohos::OhosSystemAction::Quit => {
++                    let _ = self
++                        .proxy
++                        .send_event(CustomEvent::Terminate(TerminationMode::Cancellable));
++                }
++            }
 +        }
 +    }
 +
@@ -5534,7 +5620,7 @@
 +            self.inner.handle_ohos_surface_created();
 +        }
 +        self.drain_events(event_loop);
-+        self.drain_platform_events();
++        self.drain_platform_events(event_loop);
 +    }
 +
 +    fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -5563,17 +5649,129 @@
 +    }
 +
 +    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-+        self.drain_platform_events();
++        self.drain_platform_events(event_loop);
 +        self.drain_events(event_loop);
 +    }
 +
 +    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
-+        self.drain_platform_events();
++        self.drain_platform_events(event_loop);
 +        self.check_system_theme(event_loop);
 +        self.drain_events(event_loop);
 +        self.inner.apply_ohos_ime_key_fixes();
 +        self.inner.apply_ohos_window_size_fixes();
 +        self.arm_ime_fix_wakeup();
++    }
++}
+--- /dev/null
++++ b/crates/warpui/src/windowing/winit/ohos_system.rs
+@@ -0,0 +1,109 @@
++//! OpenHarmony bridge for tray/autostart actions and global keyboard shortcuts.
++
++use napi_derive_ohos::napi;
++use napi_ohos::{bindgen_prelude::Unknown, Error, Result};
++use openharmony_ability::{
++    impl_bridge_napi_type, AsyncBridge, BridgeCallOptions, BridgeContextRequirement,
++    BridgeMainThreadEvent, BridgePlugin, BridgeRuntime, OpenHarmonyApp,
++};
++
++use super::ohos::{OhosSystemAction, push_system_action};
++
++pub const WARP_SYSTEM_PLUGIN_ID: &str = "warp.system";
++
++pub struct WarpSystemBridgePlugin;
++
++impl BridgePlugin for WarpSystemBridgePlugin {
++    type Mode = AsyncBridge;
++
++    const ID: &'static str = WARP_SYSTEM_PLUGIN_ID;
++    const REQUIRED_CONTEXTS: &'static [BridgeContextRequirement] =
++        &[BridgeContextRequirement::Ability];
++
++    fn on_main_thread_event<'env>(
++        &self,
++        event: BridgeMainThreadEvent<'env>,
++    ) -> Result<Unknown<'env>> {
++        match event.name() {
++            "action" => {
++                let request: WarpSystemActionRequest = event.decode()?;
++                let accepted = handle_action(&request);
++                event.respond(accepted)
++            }
++            other => Err(Error::from_reason(format!(
++                "Unsupported {WARP_SYSTEM_PLUGIN_ID} main-thread event '{other}'"
++            ))),
++        }
++    }
++}
++
++fn handle_action(request: &WarpSystemActionRequest) -> bool {
++    match request.action.as_str() {
++        "new-window" => {
++            log::info!("OHOS system action: new window");
++            push_system_action(OhosSystemAction::NewWindow);
++            true
++        }
++        "quit" => {
++            log::info!("OHOS system action: quit");
++            push_system_action(OhosSystemAction::Quit);
++            true
++        }
++        other => {
++            log::warn!("OHOS system action: unsupported '{}'", other);
++            false
++        }
++    }
++}
++
++#[napi(object)]
++#[derive(Clone, Debug, Default)]
++pub struct WarpSystemEmptyRequest {}
++impl_bridge_napi_type!(WarpSystemEmptyRequest, "warp.system.EmptyRequest");
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WarpSystemAcknowledgement {
++    pub accepted: bool,
++}
++impl_bridge_napi_type!(WarpSystemAcknowledgement, "warp.system.Acknowledgement");
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WarpSystemActionRequest {
++    pub action: String,
++    pub value: String,
++}
++impl_bridge_napi_type!(WarpSystemActionRequest, "warp.system.ActionRequest");
++
++/// Worker-safe facade for calls from Rust into the ArkTS system integration plugin.
++#[derive(Clone)]
++pub struct WarpSystemClient {
++    bridge: BridgeRuntime,
++}
++
++impl WarpSystemClient {
++    pub fn new(app: &OpenHarmonyApp) -> Result<Self> {
++        Ok(Self {
++            bridge: app.bridge()?,
++        })
++    }
++
++    pub async fn hide_to_tray(&self) -> Result<bool> {
++        let response = self
++            .bridge
++            .call_async::<WarpSystemBridgePlugin, WarpSystemEmptyRequest, WarpSystemAcknowledgement>(
++                "hide-to-tray",
++                WarpSystemEmptyRequest::default(),
++                BridgeCallOptions::default(),
++            )
++            .await?;
++        Ok(response.accepted)
++    }
++}
++
++impl std::fmt::Debug for WarpSystemClient {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("WarpSystemClient").finish_non_exhaustive()
 +    }
 +}
 --- /dev/null
