@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     skip "Source lives in this tap"
@@ -218,6 +218,7 @@ class HarborDesktop < Formula
     assert_match "startBackgroundRunning", ability_source
     assert_match "addToStatusBar", ability_source
     assert_match "windowStageClose", ability_source
+    refute_match "hideRequested && this.trayRegistered", ability_source
     assert_match "updateStatusBarMenu", ability_source
     assert_match "subMenu", ability_source
     assert_match "启动已启用服务", ability_source
