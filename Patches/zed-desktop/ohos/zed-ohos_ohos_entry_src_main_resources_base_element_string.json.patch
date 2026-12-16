@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/resources/base/element/string.json b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
 new file mode 100644
-index 0000000..f4798d4
+index 0000000..b75d567
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,16 @@
 +{
 +  "string": [
 +    {
@@ -13,6 +13,10 @@ index 0000000..f4798d4
 +    {
 +      "name": "pasteboard_permission_reason",
 +      "value": "Paste text and files into the editor"
++    },
++    {
++      "name": "keep_background_permission_reason",
++      "value": "Keep calls and screen sharing active in the background"
 +    }
 +  ]
 +}

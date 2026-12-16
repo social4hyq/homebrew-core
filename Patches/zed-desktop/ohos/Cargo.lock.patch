@@ -1,8 +1,7 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 04d05f7..2c2faad 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1357,8 +1357,10 @@ dependencies = [
+@@ -1357,8 +1357,10 @@
   "crossbeam-queue",
   "futures 0.3.34",
   "gpui",
@@ -13,10 +12,20 @@ index 04d05f7..2c2faad 100644
   "parking_lot",
   "rodio",
   "settings",
-@@ -12261,6 +12263,19 @@ dependencies = [
+@@ -10325,6 +10327,7 @@
+  "postage",
+  "rodio",
+  "serde",
++ "serde_json",
+  "serde_urlencoded",
+  "settings",
+  "simplelog",
+@@ -12259,6 +12262,19 @@
+  "tower-http 0.6.11",
+  "url",
   "web-time",
- ]
- 
++]
++
 +[[package]]
 +name = "ohos-audio-base-sys"
 +version = "0.1.0"
@@ -28,12 +37,10 @@ index 04d05f7..2c2faad 100644
 +source = "git+https://github.com/ohos-rs/ohos-native-bindings.git?rev=b732254b974f5a0a85c58cd1c20744b3f32e81fd#b732254b974f5a0a85c58cd1c20744b3f32e81fd"
 +dependencies = [
 + "ohos-audio-base-sys",
-+]
-+
+ ]
+ 
  [[package]]
- name = "ollama"
- version = "0.1.0"
-@@ -18300,14 +18315,17 @@ dependencies = [
+@@ -18300,14 +18316,17 @@
   "log",
   "parking_lot",
   "percent-encoding",
@@ -51,7 +58,7 @@ index 04d05f7..2c2faad 100644
   "theme",
   "theme_settings",
   "thiserror 2.0.21",
-@@ -22808,6 +22826,7 @@ dependencies = [
+@@ -22808,6 +22827,7 @@
   "gpui_tokio",
   "hang_telemetry",
   "http_client",
@@ -59,7 +66,7 @@ index 04d05f7..2c2faad 100644
   "image",
   "image_viewer",
   "input_latency_ui",
-@@ -22825,6 +22844,7 @@ dependencies = [
+@@ -22825,6 +22845,7 @@
   "language_selector",
   "language_tools",
   "languages",

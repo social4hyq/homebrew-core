@@ -1,14 +1,18 @@
 diff --git a/zed-ohos/src/zed_ohos.rs b/zed-ohos/src/zed_ohos.rs
 new file mode 100644
-index 0000000..3230ae9
+index 0000000..69243d1
 --- /dev/null
 +++ b/zed-ohos/src/zed_ohos.rs
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,161 @@
++mod livekit_bridge;
++
++use livekit_bridge::{LiveKitBridgePlugin, OhosLiveKitBackend};
 +use log::{Level, LevelFilter, Log, Metadata, Record};
 +use openharmony_ability::OpenHarmonyApp;
 +use openharmony_ability_plugin_permission::{PermissionBridgePlugin, PermissionExt};
 +use openharmony_ability_plugin_updater::{Updater, UpdaterBridgePlugin};
 +use std::ffi::{CString, c_char};
++use std::sync::Arc;
 +
 +struct ZedHiLog;
 +
@@ -82,6 +86,14 @@ index 0000000..3230ae9
 +    if let Err(error) = app.register_plugin(PermissionBridgePlugin) {
 +        log::error!("Failed to register the OpenHarmony permission bridge: {error}");
 +        return;
++    }
++    if let Err(error) = app.register_plugin(LiveKitBridgePlugin) {
++        log::error!("Failed to register the OpenHarmony LiveKit bridge: {error}");
++        return;
++    }
++    match livekit_client::ohos::set_backend(Arc::new(OhosLiveKitBackend::new(app.clone()))) {
++        Ok(()) => log::info!("Registered OpenHarmony LiveKit backend"),
++        Err(error) => log::warn!("Failed to register OpenHarmony LiveKit backend: {error}"),
 +    }
 +    if let Err(error) = app.register_plugin(UpdaterBridgePlugin) {
 +        log::warn!("Failed to register the OpenHarmony updater bridge: {error}");
