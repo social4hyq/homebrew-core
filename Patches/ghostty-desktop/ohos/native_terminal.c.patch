@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,5477 @@
+@@ -0,0 +1,5519 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -1788,6 +1788,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    last_surface_height = height;
 +}
 +
++void terminal_platform_surface_created(void) {
++    if (!running || !app) return;
++    for (int t = 0; t < tab_count; t++) {
++        Pane *leaves[MAX_LEAVES];
++        int count = collect_leaves(tabs[t].root, leaves, MAX_LEAVES);
++        for (int i = 0; i < count; i++) {
++            Pane *p = leaves[i];
++            if (p && p->surface && !p->closing) ghostty_surface_refresh(p->surface);
++        }
++    }
++    if (quick_pane && quick_pane->surface && !quick_pane->closing) {
++        ghostty_surface_refresh(quick_pane->surface);
++    }
++}
++
 +static void free_surface(void) {
 +    close_all_tabs();
 +    free_quick_pane();
@@ -1907,6 +1922,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    pane->frame = copy;
 +    pane->frame_w = width;
 +    pane->frame_h = height;
++}
++
++static bool direct_frame_presented = false;
++
++static void on_frame_pixels_direct(void *userdata, const uint8_t *pixels,
++                                   uint32_t width, uint32_t height) {
++    (void)userdata;
++    if (!pixels || width == 0 || height == 0) return;
++    if (renderer_present_frame(pixels, width, height)) direct_frame_presented = true;
 +}
 +
 +static Pane *pane_at_pixel(uint64_t x, uint64_t y) {
@@ -2316,6 +2340,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        count = 1;
 +    } else {
 +        count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    }
++    bool direct_single = (!quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
++                          count == 1 && leaves[0] && leaves[0]->surface &&
++                          !leaves[0]->closing && leaves[0]->node &&
++                          leaves[0]->node->rx == 0 && leaves[0]->node->ry == 0 &&
++                          leaves[0]->node->rw == w && leaves[0]->node->rh == h &&
++                          leaves[0]->node->rw == leaves[0]->last_w &&
++                          leaves[0]->node->rh == leaves[0]->last_h &&
++                          (!tab->root || tab->root->kind == NODE_LEAF || tab->zoomed));
++    if (direct_single) {
++        direct_frame_presented = false;
++        ghostty_ohos_take_frame(leaves[0]->surface, on_frame_pixels_direct, NULL);
++        if (direct_frame_presented) return;
++        if (leaves[0]->frame &&
++            leaves[0]->frame_w == (uint32_t)w && leaves[0]->frame_h == (uint32_t)h) {
++            renderer_present_frame(leaves[0]->frame, leaves[0]->frame_w, leaves[0]->frame_h);
++        }
++        return;
 +    }
 +    for (int i = 0; i < count; i++) {
 +        Pane *p = leaves[i];
