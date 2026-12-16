@@ -1,8 +1,30 @@
 diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/javascript.rs
-index de4337a..77312ab 100644
 --- a/crates/dap_adapters/src/javascript.rs
 +++ b/crates/dap_adapters/src/javascript.rs
-@@ -98,7 +98,14 @@ impl JsDebugAdapter {
+@@ -17,6 +17,22 @@
+ 
+ impl JsDebugAdapter {
+     const ADAPTER_NAME: &'static str = "JavaScript";
++
++    #[cfg(target_env = "ohos")]
++    fn ohos_host_installed_adapter() -> Option<PathBuf> {
++        let home = std::env::var_os("HOME").map(PathBuf::from)?;
++        for relative in [
++            ".local/share/zed/js-debug/src/dapDebugServer.js",
++            ".local/share/zed-jsdebug/js-debug/src/dapDebugServer.js",
++            ".harmonybrew/opt/vscode-js-debug/libexec/js-debug/src/dapDebugServer.js",
++        ] {
++            let path = home.join(relative);
++            if path.is_file() {
++                return Some(path);
++            }
++        }
++        None
++    }
+     const ADAPTER_NPM_NAME: &'static str = "vscode-js-debug";
+     const ADAPTER_PATH: &'static str = "js-debug/src/dapDebugServer.js";
+     const DWARF_DEBUGGING_PACKAGE_NAME: &'static str = "@vscode/dwarf-debugging";
+@@ -98,7 +114,14 @@
          let tcp_connection = task_definition.tcp_connection.clone().unwrap_or_default();
          let (host, port, timeout) = crate::configure_tcp_connection(tcp_connection).await?;
  
@@ -18,7 +40,7 @@ index de4337a..77312ab 100644
  
          let mut configuration = task_definition.config.clone();
          if let Some(configuration) = configuration.as_object_mut() {
-@@ -150,6 +157,9 @@ impl JsDebugAdapter {
+@@ -150,6 +173,9 @@
                  .entry("cwd")
                  .or_insert(delegate.worktree_root_path().to_string_lossy().into());
  
@@ -28,7 +50,7 @@ index de4337a..77312ab 100644
              configuration
                  .entry("console")
                  .or_insert("externalTerminal".into());
-@@ -190,14 +200,7 @@ impl JsDebugAdapter {
+@@ -190,14 +216,7 @@
          };
  
          Ok(DebugAdapterBinary {
@@ -44,7 +66,36 @@ index de4337a..77312ab 100644
              arguments,
              cwd: Some(delegate.worktree_root_path().to_path_buf()),
              envs,
-@@ -616,3 +619,52 @@ fn normalize_task_type(task_type: &mut Value) {
+@@ -542,7 +561,14 @@
+         user_env: Option<HashMap<String, String>>,
+         cx: &mut AsyncApp,
+     ) -> Result<DebugAdapterBinary> {
+-        if self.checked.set(()).is_ok() {
++        #[cfg(target_env = "ohos")]
++        let user_installed_path =
++            user_installed_path.or_else(Self::ohos_host_installed_adapter);
++        // Explicit user paths and OHOS host-installed adapters need no network update.
++        // A configured path used to still try GitHub, adding a timeout before every
++        // first debug session. The managed download path keeps its version check.
++        let use_managed_adapter = user_installed_path.is_none();
++        if use_managed_adapter && self.checked.set(()).is_ok() {
+             delegate.output_to_console(format!("Checking latest version of {}...", self.name()));
+             if let Some(version) = self.fetch_latest_adapter_version(delegate).await.log_err() {
+                 adapters::download_adapter_from_github(
+@@ -556,11 +582,7 @@
+                 delegate.output_to_console(format!("{} debug adapter is up to date", self.name()));
+             }
+ 
+-            // Don't install the DWARF debugging if the user has specified their own debugger path
+-            // we don't want to mess up their install.
+-            if user_installed_path.is_none()
+-                && let Err(error) = self.install_dwarf_debugging(delegate).await
+-            {
++            if let Err(error) = self.install_dwarf_debugging(delegate).await {
+                 delegate.output_to_console(format!(
+                     "Failed to install {}: {error:#}",
+                     Self::DWARF_DEBUGGING_PACKAGE_NAME
+@@ -616,3 +638,52 @@
  
      *task_type = Value::String(new_name);
  }
