@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 9
+  revision 10
 
   livecheck do
     skip "Source lives in this tap"
@@ -255,6 +255,8 @@ class HarborDesktop < Formula
     assert_match "--autostart", daemon_source
     assert_match "listUnits", daemon_source
     assert_match "readLogTail", daemon_source
+    assert_match "readUnitFile", daemon_source
+    assert_match "readManagerEnvironmentInfo", daemon_source
     assert_match "setRuntimePath", daemon_source
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
@@ -274,5 +276,7 @@ class HarborDesktop < Formula
     assert_match "logExpanded", index_source
     assert_match "copyOption", index_source
     assert_match "expandedLogPane", index_source
+    assert_match "unitViewerOpen", index_source
+    assert_match "envViewerOpen", index_source
   end
 end

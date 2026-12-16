@@ -372,6 +372,64 @@ export class DaemonController {
     return this.runSystemctl(['daemon-reload'], 4000);
   }
 
+  readUnitFile(unit: ServiceUnit): string {
+    if (unit.source.length === 0) {
+      return '该服务没有 Unit 文件路径。';
+    }
+    if (!pathExists(unit.source)) {
+      return '找不到 Unit 文件：' + unit.source;
+    }
+    const raw = readText(unit.source);
+    if (raw.length === 0) {
+      return '（Unit 文件为空或无法读取）\n' + unit.source;
+    }
+    if (raw.length > 65536) {
+      return raw.substring(0, 65536) + '\n…（已截断）';
+    }
+    return raw;
+  }
+
+  private environmentConfigText(): string {
+    const dir = HOME + '/.config/environment.d';
+    let files: string[] = [];
+    try {
+      files = fileIo.listFileSync(dir);
+    } catch (error) {
+      files = [];
+    }
+    const confFiles: string[] = [];
+    for (const name of files) {
+      if (name.endsWith('.conf')) {
+        confFiles.push(name);
+      }
+    }
+    confFiles.sort();
+    let out = '# 环境配置目录: ' + dir + '\n';
+    if (confFiles.length === 0) {
+      out += '（暂无 environment.d/*.conf 文件）\n';
+    } else {
+      for (const name of confFiles) {
+        out += '\n# ===== ' + name + ' =====\n';
+        out += readText(dir + '/' + name) + '\n';
+      }
+    }
+    return out;
+  }
+
+  readManagerEnvironmentInfo(): string {
+    const result = this.runSystemctl(['show-environment'], 6000);
+    let out = this.environmentConfigText();
+    out += '\n# ===== 当前托管环境（systemctl --user show-environment）=====\n';
+    if (result.code !== 0) {
+      out += '读取失败：' + (result.output.length > 0 ? result.output : '未知错误');
+    } else if (result.output.length === 0) {
+      out += '（无环境变量）';
+    } else {
+      out += result.output;
+    }
+    return out;
+  }
+
   readLogTail(unit: ServiceUnit, maxLines: number): string {
     if (!unit.log_path || unit.log_path.length === 0) {
       return '该服务没有配置日志路径。';
