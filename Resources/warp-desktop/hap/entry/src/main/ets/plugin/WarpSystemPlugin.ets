@@ -12,6 +12,7 @@ import Want from '@ohos.app.ability.Want';
 import { BusinessError } from '@ohos.base';
 import emitter from '@ohos.events.emitter';
 import hilog from '@ohos.hilog';
+import { inputConsumer } from '@kit.InputKit';
 import image from '@ohos.multimedia.image';
 import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
 import wantAgent from '@ohos.wantAgent';
@@ -43,6 +44,21 @@ class WarpSystemAcknowledgement {
   }
 }
 
+interface WarpSystemShortcut {
+  portableText: string;
+  preKeys: number[];
+  finalKey: number;
+}
+
+interface WarpSystemShortcutsRequest {
+  shortcuts: WarpSystemShortcut[];
+}
+
+interface ArkHotkeySubscription {
+  options: inputConsumer.HotkeyOptions;
+  callback: (event: inputConsumer.HotkeyOptions) => void;
+}
+
 export class WarpSystemPlugin extends AsyncPluginBase {
   readonly id = 'warp.system';
   readonly requires: BridgeContextRequirement[] = ['ability'];
@@ -59,6 +75,7 @@ export class WarpSystemPlugin extends AsyncPluginBase {
   private startHidden: boolean = false;
   private hiddenToTray: boolean = false;
   private cleanedUp: boolean = false;
+  private shortcutSubscriptions: Map<string, ArkHotkeySubscription> = new Map();
 
   constructor(options?: WarpSystemPluginOptions) {
     super();
@@ -99,7 +116,73 @@ export class WarpSystemPlugin extends AsyncPluginBase {
         value: new WarpSystemAcknowledgement(accepted),
       };
     }
+    if (action === 'sync-shortcuts') {
+      expectBridgeRequestType(payload, this.id, action, 'warp.system.ShortcutsRequest');
+      const request = payload.value as WarpSystemShortcutsRequest;
+      if (!request || !Array.isArray(request.shortcuts)) {
+        throw new Error('Warp shortcuts request requires a shortcuts array');
+      }
+      this.applyShortcuts(request.shortcuts);
+      if (!context.isActive()) {
+        throw new Error('Warp system bridge session closed during sync-shortcuts');
+      }
+      return {
+        typeName: 'warp.system.Acknowledgement',
+        value: new WarpSystemAcknowledgement(true),
+      };
+    }
     throw new Error(`Unsupported warp.system action '${action}'`);
+  }
+
+  private applyShortcuts(shortcuts: WarpSystemShortcut[]): void {
+    const desired: Map<string, WarpSystemShortcut> = new Map();
+    shortcuts.forEach((spec: WarpSystemShortcut) => {
+      if (!spec || typeof spec.portableText !== 'string' || spec.portableText.length === 0 ||
+        !Array.isArray(spec.preKeys) || spec.preKeys.length === 0 || spec.preKeys.length > 4 ||
+        !Number.isInteger(spec.finalKey) || spec.finalKey <= 0 ||
+        spec.preKeys.some((key: number) => !Number.isInteger(key) || key <= 0)) {
+        hilog.warn(DOMAIN, TAG, 'ignoring invalid global shortcut registration');
+        return;
+      }
+      desired.set(spec.portableText, spec);
+    });
+    this.shortcutSubscriptions.forEach((subscription: ArkHotkeySubscription, portableText: string) => {
+      if (desired.has(portableText)) {
+        return;
+      }
+      try {
+        inputConsumer.off('hotkeyChange', subscription.options, subscription.callback);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'unregister shortcut %{public}s failed: %{public}s',
+          portableText, String(error));
+      }
+      this.shortcutSubscriptions.delete(portableText);
+    });
+    desired.forEach((spec: WarpSystemShortcut, portableText: string) => {
+      if (this.shortcutSubscriptions.has(portableText)) {
+        return;
+      }
+      const options: inputConsumer.HotkeyOptions = {
+        preKeys: spec.preKeys.slice(),
+        finalKey: spec.finalKey,
+        isRepeat: false,
+      };
+      const callback = (_event: inputConsumer.HotkeyOptions): void => {
+        if (this.cleanedUp) {
+          return;
+        }
+        hilog.info(DOMAIN, TAG, 'global shortcut triggered: %{public}s', portableText);
+        this.sendAction('shortcut', portableText);
+      };
+      try {
+        inputConsumer.on('hotkeyChange', options, callback);
+        this.shortcutSubscriptions.set(portableText, { options, callback });
+        hilog.info(DOMAIN, TAG, 'registered global shortcut: %{public}s', portableText);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'register shortcut %{public}s failed: %{public}s',
+          portableText, String(error));
+      }
+    });
   }
 
   private sendAction(action: string, value: string): boolean {
@@ -461,6 +544,15 @@ export class WarpSystemPlugin extends AsyncPluginBase {
       this.trayMenuRefreshTimer = -1;
     }
     this.stopKeepAlive();
+    this.shortcutSubscriptions.forEach((subscription: ArkHotkeySubscription, portableText: string) => {
+      try {
+        inputConsumer.off('hotkeyChange', subscription.options, subscription.callback);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'shortcut cleanup %{public}s failed: %{public}s',
+          portableText, String(error));
+      }
+    });
+    this.shortcutSubscriptions.clear();
     try {
       statusBarManager.off('statusBarIconClick');
       statusBarManager.off('rightMenuClick');
