@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4028 @@
+@@ -0,0 +1,4221 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -125,6 +125,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  windowTitlebarBackground?: string;
 +  windowTitlebarForeground?: string;
 +  windowShowTabBar?: string;
++  windowColorspace?: string;
++  secureInput?: boolean;
++  undoAvailable?: boolean;
++  redoAvailable?: boolean;
 +}
 +
 +interface UiEvent {
@@ -155,6 +159,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  state?: number;
 +  canRemember?: boolean;
 +  reason?: string;
++  enabled?: boolean;
 +}
 +
 +interface PaletteCommand {
@@ -250,6 +255,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State keyTableName: string = '';
 +  @State tabOverviewVisible: boolean = false;
 +  @State tabBarMode: string = 'always';
++  @State inspectorVisible: boolean = false;
++  @State inspectorText: string = '';
++  @State secureInputEnabled: boolean = false;
 +  @State readonlyMode: boolean = false;
 +  @State hasSelection: boolean = false;
 +  @State paneExited: boolean = false;
@@ -310,6 +318,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private quickTerminalAutohide: boolean = false;
 +  private windowTheme: string = 'auto';
 +  private titlebarBackground: string = '';
++  private windowColorspace: string = 'srgb';
++  private appliedWindowColorspace: string = '';
++  private appliedSecureInput: boolean = false;
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
@@ -1073,6 +1084,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (themeChanged) {
 +      this.recomputeTheme();
 +    }
++    if (typeof st.windowColorspace === 'string' &&
++      st.windowColorspace !== this.windowColorspace) {
++      this.windowColorspace = st.windowColorspace;
++    }
++    if (this.windowColorspace !== this.appliedWindowColorspace) {
++      this.appliedWindowColorspace = this.windowColorspace;
++      this.applyWindowColorspace();
++    }
++    if (st.secureInput !== undefined) {
++      const secure = st.secureInput === true;
++      if (secure !== this.secureInputEnabled || secure !== this.appliedSecureInput) {
++        this.applySecureInput(secure);
++      }
++    }
++    if (this.inspectorVisible && this.tickCount % 60 === 0) {
++      this.refreshInspectorText();
++    }
 +    if (st.bellAudioVolume !== undefined) {
 +      const volume = Number(st.bellAudioVolume);
 +      if (Number.isFinite(volume)) {
@@ -1214,6 +1242,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.resetWindowSize(ev.width ?? 0, ev.height ?? 0);
 +    } else if (type === 'resize-window') {
 +      this.resizeWindowFromProgram(ev.width ?? 0, ev.height ?? 0);
++    } else if (type === 'secure-input') {
++      this.applySecureInput(ev.enabled === true);
++    } else if (type === 'inspector') {
++      this.handleInspectorAction(ev.state ?? 0);
 +    } else if (type === 'key-table') {
 +      const tableState = ev.state ?? 1;
 +      const tableName = ev.name ?? '';
@@ -1581,7 +1613,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else if (command === 'copy' || command === 'paste' || command === 'select-all' ||
 +      command === 'clear-screen' || command === 'reset-terminal' || command === 'toggle-readonly' ||
 +      command === 'toggle-fullscreen' || command === 'toggle-maximize' || command === 'toggle-ime' ||
-+      command === 'command-palette' || command === 'prompt-surface-title' ||
++      command === 'command-palette' || command === 'inspector' || command === 'prompt-surface-title' ||
 +      command === 'prompt-tab-title' || command === 'prompt-window-title' ||
 +      command === 'copy-title' || command === 'about') {
 +      this.executeCommand(command);
@@ -1871,6 +1903,86 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        win.minimize().catch(() => {});
 +      }).catch(() => {});
 +    } catch (error) {
++    }
++  }
++
++  private applyWindowColorspace(): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          const space = this.windowColorspace === 'display-p3'
++            ? window.ColorSpace.WIDE_GAMUT : window.ColorSpace.DEFAULT;
++          win.setWindowColorSpace(space).catch(() => {});
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private applySecureInput(enabled: boolean): void {
++    this.secureInputEnabled = enabled;
++    this.appliedSecureInput = enabled;
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.setWindowPrivacyMode(enabled).catch(() => {});
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private refreshInspectorText(): void {
++    try {
++      const st = JSON.parse(terminal.state()) as GhosttyState;
++      const fontPoints = ((st.fontPoints ?? 1600) / 100).toFixed(1);
++      const lines: string[] = [
++        `Window: ${st.windowTitle || 'Ghostty'}`,
++        `Surface: ${st.paneTitle || 'Shell'}`,
++        `Working directory: ${st.pwd || '(unknown)'}`,
++        `Tabs: ${st.tabCount} · Panes: ${st.paneCount} · Active tab: ${st.activeTab + 1}`,
++        `Grid: ${st.cells.columns} × ${st.cells.rows} cells (${st.cells.width}×${st.cells.height}px)`,
++        `Cell size: ${st.cells.cellWidth}×${st.cells.cellHeight}px`,
++        `Theme: ${this.windowTheme} · Colorspace: ${this.windowColorspace}`,
++        `Background: ${st.background} · Foreground: ${st.foreground}`,
++        `Font size: ${fontPoints} pt`,
++        `Window slot: ${this.windowSlot.length > 0 ? this.windowSlot : 'main'}`,
++        `Tab bar: ${this.tabBarMode} · Quick Terminal autohide: ${this.quickTerminalAutohide ? 'on' : 'off'}`,
++        `Secure input: ${this.secureInputEnabled ? 'on' : 'off'}`,
++        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
++        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
++        `Config: ${st.configPath || this.configPath}`
++      ];
++      this.inspectorText = lines.join('\n');
++    } catch (error) {
++      this.inspectorText = 'Unable to read terminal state';
++    }
++  }
++
++  private openInspector(): void {
++    this.menuVisible = false;
++    this.paletteVisible = false;
++    this.contextMenuVisible = false;
++    this.refreshInspectorText();
++    this.inspectorVisible = true;
++  }
++
++  private closeInspector(): void {
++    this.inspectorVisible = false;
++    this.focusTerminal();
++  }
++
++  private handleInspectorAction(action: number): void {
++    if (action === 1) {
++      this.openInspector();
++    } else if (action === 2) {
++      this.closeInspector();
++    } else if (this.inspectorVisible) {
++      this.closeInspector();
++    } else {
++      this.openInspector();
 +    }
 +  }
 +
@@ -2206,6 +2318,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'find-next', category: 'View', title: 'Find Next', detail: 'Jump to the next search match', shortcut: '⌘G' },
 +      { id: 'find-previous', category: 'View', title: 'Find Previous', detail: 'Jump to the previous search match', shortcut: '⌘⇧G' },
 +      { id: 'command-palette', category: 'View', title: 'Command Palette', detail: 'Search and run Ghostty commands', shortcut: 'Ctrl+Shift+P  ⌘⇧P' },
++      { id: 'inspector', category: 'View', title: 'Terminal Inspector', detail: 'Show terminal and renderer diagnostic information', shortcut: '' },
 +      { id: 'toggle-fullscreen', category: 'View', title: 'Toggle Fullscreen', detail: 'Enter or leave fullscreen', shortcut: 'Ctrl+Enter  ⌘⇧⏎' },
 +      { id: 'toggle-maximize', category: 'View', title: 'Toggle Maximize', detail: 'Maximize or restore the window', shortcut: '' },
 +      { id: 'toggle-ime', category: 'View', title: 'Toggle Input Method', detail: 'Show or hide the IME composition bar', shortcut: '' },
@@ -2278,6 +2391,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (id === 'find-selection') return 'search_selection';
 +    if (id === 'find-next' || id === 'find-previous') return 'navigate_search';
 +    if (id === 'command-palette') return 'toggle_command_palette';
++    if (id === 'inspector') return 'inspector';
 +    if (id === 'toggle-fullscreen') return 'toggle_fullscreen';
 +    if (id === 'toggle-maximize') return 'toggle_maximize';
 +    if (id === 'prompt-surface-title') return 'prompt_surface_title';
@@ -2462,6 +2576,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.runNative(terminal.navigateSearch(false));
 +    } else if (id === 'command-palette') {
 +      this.openPalette();
++      return;
++    } else if (id === 'inspector') {
++      this.runNative(terminal.bindingAction('inspector:toggle'));
 +      return;
 +    } else if (id === 'toggle-fullscreen') {
 +      this.runNative(terminal.bindingAction('toggle_fullscreen'));
@@ -2693,7 +2810,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (this.paletteVisible || this.menuVisible || this.contextMenuVisible ||
 +      this.tabOverviewVisible || this.clipboardConfirmVisible || this.closeConfirmVisible ||
-+      this.renameVisible || this.configEditorVisible) {
++      this.renameVisible || this.configEditorVisible || this.inspectorVisible) {
 +      return false;
 +    }
 +    let name = this.keyName(event.keyCode);
@@ -3225,6 +3342,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .position({ x: 12, y: this.keySequenceActive ? 46 : 12 })
 +          }
 +
++          if (this.secureInputEnabled) {
++            Row() {
++              Text('Secure input')
++                .fontSize(11)
++                .fontColor(this.foreground)
++            }
++            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(6)
++            .border({ width: 1, color: this.accent })
++            .position({
++              x: 12,
++              y: this.keySequenceActive ? (this.keyTableName.length > 0 ? 80 : 46) :
++                (this.keyTableName.length > 0 ? 46 : 12)
++            })
++          }
++
 +          if (this.scrollVisible) {
 +            Column()
 +              .width(4)
@@ -3418,6 +3552,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuRow('New Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
 +                this.MenuSeparator()
 +                this.MenuRow('Command Palette…', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
++                this.MenuRow('Terminal Inspector', this.menuKey('inspector', ''), 'inspector')
 +                this.MenuRow('Find…', this.menuKey('start_search', '⌘F'), 'find')
 +                this.MenuRow('Toggle Split Zoom', this.menuKey('toggle_split_zoom', '⌘⏎'), 'toggle-split-zoom')
 +                this.MenuRow('Equalize Splits', this.menuKey('equalize_splits', '⌘⌃='), 'equalize-splits')
@@ -3537,6 +3672,64 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        }
 +        .width('100%')
 +        .height('100%')
++      }
++
++      if (this.inspectorVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++            .onClick(() => this.closeInspector())
++          Column() {
++            Row() {
++              Text('Terminal Inspector')
++                .fontSize(16)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              Blank()
++              Button('×')
++                .id('inspectorCloseButton')
++                .fontSize(17)
++                .fontColor(this.mutedColor)
++                .backgroundColor(Color.Transparent)
++                .width(32)
++                .height(30)
++                .padding(0)
++                .onClick(() => this.closeInspector())
++            }
++            .width('100%')
++            .padding({ left: 18, right: 10, top: 12, bottom: 8 })
++            Divider().color(this.edgeColor).strokeWidth(1)
++            Scroll() {
++              Text(this.inspectorText)
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .width('100%')
++                .padding(14)
++            }
++            .width('100%')
++            .constraintSize({ maxHeight: Math.max(260, this.termHeight - 200) })
++            .scrollBar(BarState.Auto)
++          }
++          .width(580)
++          .constraintSize({ maxWidth: '88%' })
++          .backgroundColor(this.overlayBg)
++          .borderRadius(14)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 28, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++        .id('inspectorOverlay')
++        .focusable(true)
++        .onKeyEvent((event: KeyEvent): boolean => {
++          if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++            this.closeInspector();
++            return true;
++          }
++          return false;
++        })
 +      }
 +
 +      if (this.tabOverviewVisible) {
