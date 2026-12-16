@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 8
+  revision 9
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "13c86c04f8fb2e60447f6be49a6c28567fc1ddbbdd915f01eb3a88cb5b2a781b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1ebc3bac0d051f4441b4bf3caca895af70b27c8d13e9f66cfd2ee91aaf19e988"
   end
 
   depends_on "node" => :build
@@ -271,5 +271,8 @@ class HarborDesktop < Formula
     assert_match "正在启动守护进程", index_source
     assert_match "harborDaemonError", index_source
     assert_match "守护进程启动失败", index_source
+    assert_match "logExpanded", index_source
+    assert_match "copyOption", index_source
+    assert_match "expandedLogPane", index_source
   end
 end
