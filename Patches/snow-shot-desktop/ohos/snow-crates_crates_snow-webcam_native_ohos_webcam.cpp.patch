@@ -2,7 +2,7 @@ OHOS: implement the Camera Kit webcam native bridge.
 
 --- /dev/null
 +++ b/snow-crates/crates/snow-webcam/native/ohos_webcam.cpp
-@@ -0,0 +1,805 @@
+@@ -0,0 +1,810 @@
 +#include <accesstoken/ability_access_control.h>
 +#include <multimedia/image_framework/image/image_native.h>
 +#include <multimedia/image_framework/image/image_source_native.h>
@@ -351,17 +351,22 @@ OHOS: implement the Camera Kit webcam native bridge.
 +                pixelmap != nullptr) {
 +                converted = pixelmap_to_rgba(pixelmap, rgba, width, height, error);
 +            }
++            if (pixelmap != nullptr) {
++                static_cast<void>(OH_PixelmapNative_Release(pixelmap));
++                static_cast<void>(OH_PixelmapNative_Destroy(&pixelmap));
++            }
++            static_cast<void>(OH_PictureNative_Release(picture));
 +        }
 +    }
 +    if (!converted) {
++        error.clear();
 +        OH_ImageNative* image = nullptr;
 +        if (OH_PhotoNative_GetMainImage(photo, &image) != CAMERA_OK || image == nullptr) {
-+            if (error.empty()) {
-+                error = "OHOS webcam photo did not contain an image.";
-+            }
++            error = "OHOS webcam photo did not contain an image.";
 +            return false;
 +        }
 +        std::vector<uint8_t> bytes;
++        // OH_PhotoNative owns the main image; OH_PhotoNative_Release frees it.
 +        if (!extract_image_bytes(image, bytes, error) ||
 +            !decode_image_bytes(bytes, rgba, width, height, error)) {
 +            return false;
