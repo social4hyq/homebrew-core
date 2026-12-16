@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3835 @@
+@@ -0,0 +1,3843 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -780,6 +780,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.ensureDir(root + '/zsh');
 +      this.ensureDir(root + '/bash');
 +      this.ensureDir(root + '/fish/vendor_conf.d');
++      this.ensureDir(root + '/elvish/lib');
++      this.ensureDir(root + '/nushell/vendor/autoload');
 +      const rm = ctx.resourceManager;
 +      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/zsh/zshenv', root + '/zsh/.zshenv');
 +      this.writeIntegrationFile(rm, 'ghostty-resources/shell-integration/zsh/ghostty-integration',
@@ -791,6 +793,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.writeIntegrationFile(rm,
 +        'ghostty-resources/shell-integration/fish/vendor_conf.d/ghostty-shell-integration.fish',
 +        root + '/fish/vendor_conf.d/ghostty-shell-integration.fish');
++      this.writeIntegrationFile(rm,
++        'ghostty-resources/shell-integration/elvish/lib/ghostty-integration.elv',
++        root + '/elvish/lib/ghostty-integration.elv');
++      this.writeIntegrationFile(rm,
++        'ghostty-resources/shell-integration/nushell/vendor/autoload/ghostty.nu',
++        root + '/nushell/vendor/autoload/ghostty.nu');
 +    } catch (error) {
 +      // Shell integration is optional; the fallback shell still works.
 +    }
