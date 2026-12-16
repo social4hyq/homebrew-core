@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 34
+  revision 35
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "51a4cff0277652bdadb4c78fc0a0fe953e47fe8d952aa00be80e9259effbeaf7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "68a42b25f12aa71e5a4069bcaf993aac47f7cf835b7eaf74f9cf9a1df55821ee"
   end
 
   depends_on "node" => :build
@@ -451,6 +451,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "GSESS1"
     assert_includes native_library, "media_play_pause"
     assert_includes native_library, "audio_volume_up"
+    assert_includes native_library, "set_font_size:%.2f"
     assert_includes native_library, "ghostty-session.txt"
     assert_includes native_library, "Expected tab indices"
     assert_includes native_library, "dividerHover"
