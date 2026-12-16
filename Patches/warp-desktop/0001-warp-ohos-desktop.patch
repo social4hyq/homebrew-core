@@ -5436,13 +5436,13 @@
 +    IME_OPEN.load(std::sync::atomic::Ordering::Relaxed)
 +}
 +
-+/// Queues a one-time IME reattach with API-26 hardware key consumption disabled.
++/// Queues an IME reattach with API-26 hardware key consumption disabled.
 +///
-+/// winit-ohos enables key consumption when it attaches the native IME. On
-+/// HarmonyOS PC that causes plain Enter presses to be consumed by the IME
-+/// without delivering an IME enter callback, so the window never receives
-+/// Enter. The fix must run only after winit has finished its own initial IME
-+/// attachment (which happens asynchronously after window/surface creation).
++/// winit-ohos enables key consumption whenever it attaches (or re-attaches on
++/// window focus) the native IME. On HarmonyOS PC that causes plain Enter
++/// presses to be consumed by the IME without delivering an IME enter callback,
++/// so the window never receives Enter. The fix runs after winit's own IME
++/// attachment (asynchronously after window/surface creation and focus gain).
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn request_ime_key_consumption_fix(
 +    window_id: i64,
@@ -6319,7 +6319,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,228 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -6516,7 +6516,10 @@
 +        }
 +        if matches!(event, WindowEvent::Focused(true)) {
 +            let raw_id = window_id.into_raw() as i64;
-+            super::ohos::request_ime_key_consumption_fix_if_needed(
++            // winit-ohos re-enables IME hardware-key consumption whenever it
++            // re-attaches the IME after gaining focus. Re-apply our disables
++            // on every focus-in so Enter keeps reaching the editor.
++            super::ohos::request_ime_key_consumption_fix(
 +                raw_id,
 +                std::time::Duration::from_millis(150),
 +            );

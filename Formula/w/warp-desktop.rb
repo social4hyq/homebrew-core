@@ -250,8 +250,8 @@ class WarpDesktop < Formula
       Ctrl+V paste, mouse-wheel/touchpad scrolling via ArkUI AxisEvent forwarding, and a
       built-in DeepSeek custom endpoint (deepseek-chat and deepseek-reasoner; requires the
       user to enter a DeepSeek API key) are enabled; cloud voice transcription still requires
-      Warp's online voice service; DeepSeek inference and paid cloud/AI features are not
-      verified yet.
+      Warp's online voice service; DeepSeek inference has been verified with a user-supplied
+      key; paid cloud/AI features are not verified yet.
     EOS
   end
 
