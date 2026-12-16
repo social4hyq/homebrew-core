@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,3379 @@
+@@ -0,0 +1,3393 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -262,6 +262,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private pressedKeys: number[] = [];
 +  private windowSlot: string = '';
 +  private globalHotkeyRegistered: boolean = false;
++  private displayChangeListener = (_displayId: number): void => {
++    try {
++      terminal.density(display.getDefaultDisplaySync().densityPixels);
++    } catch (error) {
++    }
++  };
 +  private globalHotkeyOptions: inputConsumer.HotkeyOptions = {
 +    preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
 +    finalKey: KeyCode.KEYCODE_GRAVE,
@@ -340,6 +346,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.applySystemColorScheme();
 +    setTimeout(() => this.restoreWindowState(), 150);
 +    try {
++      display.on('change', this.displayChangeListener);
++    } catch (error) {
++    }
++    try {
 +      getContext(this).eventHub.on('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.on('ghosttyUri', this.ghosttyUriListener);
 +      getContext(this).eventHub.on('appBackground', this.appBackgroundListener);
@@ -354,6 +364,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +
 +  aboutToDisappear(): void {
 +    this.unregisterQuickTerminalHotkey();
++    try {
++      display.off('change', this.displayChangeListener);
++    } catch (error) {
++    }
 +    try {
 +      getContext(this).eventHub.off('systemColorMode', this.systemColorListener);
 +      getContext(this).eventHub.off('ghosttyUri', this.ghosttyUriListener);
