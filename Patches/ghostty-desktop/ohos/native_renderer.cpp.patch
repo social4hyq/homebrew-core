@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,281 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
@@ -15,6 +15,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +
 +extern "C" void terminal_platform_surface_size(uint64_t width, uint64_t height);
 +extern "C" void terminal_platform_surface_created(void);
++extern "C" void terminal_platform_surface_destroyed(void);
 +extern "C" void terminal_platform_pointer_move(double x_px, double y_px, int mods);
 +extern "C" void terminal_platform_pointer_button(double x_px, double y_px, int button, int action, int mods);
 +extern "C" void terminal_platform_pointer_scroll(double x_px, double y_px, double dx, double dy, int mods);
@@ -68,6 +69,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +}
 +
 +void on_surface_destroyed(OH_NativeXComponent *, void *) {
++    terminal_platform_surface_destroyed();
 +    window = nullptr;
 +    surface_width = 0;
 +    surface_height = 0;
@@ -227,6 +229,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +    OH_NativeXComponent_RegisterMouseEventCallback(component, &mouse_callbacks);
 +    OH_NativeXComponent_RegisterUIInputEventCallback(
 +        component, on_ui_input_event, ARKUI_UIINPUTEVENT_TYPE_AXIS);
++}
++
++void *renderer_native_window(void) {
++    return window;
 +}
 +
 +bool renderer_present_frame(const uint8_t *pixels, uint32_t width, uint32_t height) {

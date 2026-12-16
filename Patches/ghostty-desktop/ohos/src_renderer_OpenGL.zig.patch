@@ -1,4 +1,4 @@
-OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zig)
+OHOS: use the OpenGL ES 3.2 renderer and direct EGL presentation (src/renderer/OpenGL.zig)
 --- a/src/renderer/OpenGL.zig
 +++ b/src/renderer/OpenGL.zig
 @@ -2,6 +2,7 @@
@@ -21,7 +21,19 @@ OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zi
  
  alloc: std.mem.Allocator,
  
-@@ -56,17 +56,18 @@
+@@ -49,6 +49,11 @@
+ 
+ egl_context: *gl.egl.Context,
+ 
++/// OHOS native window and EGL surface for direct GPU presentation.
++ohos_native_window: ?*anyopaque = null,
++ohos_native_surface: ?*egl.Surface = null,
++ohos_direct_active: std.atomic.Value(bool) = .init(false),
++
+ pub fn init(
+     alloc: Allocator,
+     device: *const Device,
+@@ -56,17 +61,18 @@
  ) !OpenGL {
      const display = device.display;
  
@@ -50,7 +62,18 @@ OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zi
          log.warn("failed to create EGL context err={}", .{err});
          return err;
      };
-@@ -184,6 +185,8 @@
+@@ -90,6 +96,10 @@
+ }
+ 
+ pub fn deinit(self: *OpenGL) void {
++    if (self.ohos_native_surface) |surface| {
++        surface.destroy(self.device.display) catch {};
++        self.ohos_native_surface = null;
++    }
+     self.device.display.releaseCurrent();
+     self.egl_context.destroy(self.device.display) catch {};
+     self.* = undefined;
+@@ -184,6 +194,8 @@
          return error.OpenGLOutdated;
      }
  
@@ -59,8 +82,103 @@ OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zi
      // Enable debug output for the context.
      try gl.enable(gl.c.GL_DEBUG_OUTPUT);
  
-@@ -281,7 +284,7 @@
+@@ -210,6 +222,10 @@
+ /// the main thread.
+ pub fn threadExit(self: *OpenGL) void {
+     self.device.display.releaseCurrent();
++    if (self.ohos_native_surface) |surface| {
++        surface.destroy(self.device.display) catch {};
++        self.ohos_native_surface = null;
++    }
+     gl.glad.unload();
+ }
+ 
+@@ -216,3 +232,41 @@
++pub fn setOhosDirectActive(self: *OpenGL, active: bool) void {
++    self.ohos_direct_active.store(active, .seq_cst);
++}
++
++pub fn ohosDirectActive(self: *const OpenGL) bool {
++    return self.ohos_direct_active.load(.seq_cst);
++}
++
++/// Enable or disable direct EGL rendering to an OHOS native window.
++pub fn setOhosNativeWindow(self: *OpenGL, window: ?*anyopaque) !void {
++    if (comptime !is_ohos) return;
++    const display = self.device.display;
++    if (self.ohos_native_surface) |surface| {
++        display.makeCurrent(null, null, self.egl_context) catch {};
++        surface.destroy(display) catch {};
++        self.ohos_native_surface = null;
++    }
++    self.ohos_direct_active.store(false, .seq_cst);
++    self.ohos_native_window = window;
++    if (window) |native_window| {
++        const surface = try egl.Surface.create(
++            display,
++            self.device.config,
++            native_window,
++            &.{ egl.c.EGL_GL_COLORSPACE, egl.c.EGL_GL_COLORSPACE_SRGB, egl.c.EGL_NONE },
++        );
++        errdefer surface.destroy(display) catch {};
++        try display.makeCurrent(surface, surface, self.egl_context);
++        self.ohos_native_surface = surface;
++        log.info("OHOS direct EGL presentation enabled", .{});
++    } else {
++        self.ohos_native_window = null;
++        display.makeCurrent(null, null, self.egl_context) catch |err| {
++            log.warn("failed to restore surfaceless EGL context err={}", .{err});
++        };
++    }
++}
++
+ /// Get the current size of the runtime surface.
+ pub fn surfaceSize(self: *const OpenGL) !struct { width: u32, height: u32 } {
+     _ = self;
+@@ -279,9 +333,49 @@
+     target: Target,
+     presentation_health: rendererpkg.Health,
  ) !ExportedFrame {
++    if (is_ohos) {
++        if (self.ohos_native_surface) |surface| {
++            const width: gl.c.GLint = @intCast(target.width);
++            const height: gl.c.GLint = @intCast(target.height);
++            gl.disable(gl.c.GL_FRAMEBUFFER_SRGB) catch {};
++            {
++                const read_bind = try target.framebuffer.bind(.read);
++                defer read_bind.unbind();
++                const export_bind = try target.export_framebuffer.bind(.draw);
++                defer export_bind.unbind();
++                try gl.blitFramebuffer(
++                    0, 0, width, height,
++                    0, 0, width, height,
++                    .{ .color_buffer_bit = true },
++                    .nearest,
++                );
++            }
++            {
++                const export_read = try target.export_framebuffer.bind(.read);
++                defer export_read.unbind();
++                gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch {};
++                var previous_draw: gl.c.GLint = 0;
++                gl.glad.context.GetIntegerv.?(gl.c.GL_DRAW_FRAMEBUFFER_BINDING, &previous_draw);
++                gl.glad.context.BindFramebuffer.?(gl.c.GL_DRAW_FRAMEBUFFER, 0);
++                defer gl.glad.context.BindFramebuffer.?(gl.c.GL_DRAW_FRAMEBUFFER, @intCast(previous_draw));
++                gl.viewport(0, 0, width, height) catch {};
++                try gl.blitFramebuffer(
++                    0, 0, width, height,
++                    0, 0, width, height,
++                    .{ .color_buffer_bit = true },
++                    .nearest,
++                );
++            }
++            gl.disable(gl.c.GL_FRAMEBUFFER_SRGB) catch {};
++            gl.finish();
++            try surface.swapBuffers(self.device.display);
++            return .{ .ohos_direct = {} };
++        }
++    }
++
      // We only export DMABUFs when the apprt can present them.
      // Otherwise, use CPU buffers.
 -    if (presentation_health == .healthy) {
@@ -68,7 +186,29 @@ OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zi
          if (target.exportDmabuf(self.device.display, self.egl_context)) |dmabuf| {
              return .{ .dmabuf = dmabuf };
          } else |_| {
-@@ -414,8 +417,8 @@
+@@ -296,7 +390,6 @@
+         .alloc = self.alloc,
+     } };
+ }
+-
+ /// A finished frame exported for presentation by the apprt.
+ pub const ExportedFrame = union(enum) {
+     dmabuf: Dmabuf,
+@@ -303,4 +396,5 @@
+     memory: Memory,
++    ohos_direct: void,
+ 
+     /// RGBA8 pixel data with premultiplied alpha, tightly packed
+     /// (`width * 4` bytes per row), in CPU memory.
+@@ -319,6 +413,7 @@
+         switch (self) {
+             .dmabuf => |v| v.deinit(),
+             .memory => |v| v.deinit(),
++            .ohos_direct => {},
+         }
+     }
+ };
+@@ -414,8 +509,8 @@
      _ = self;
      const format: gl.Texture.Format, const internal_format: gl.Texture.InternalFormat =
          switch (atlas.format) {
@@ -79,7 +219,7 @@ OHOS: use the OpenGL ES 3.2 renderer path on OpenHarmony (src/renderer/OpenGL.zi
              else => @panic("unsupported atlas format for OpenGL texture"),
          };
  
-@@ -423,7 +426,7 @@
+@@ -423,7 +518,7 @@
          .{
              .format = format,
              .internal_format = internal_format,

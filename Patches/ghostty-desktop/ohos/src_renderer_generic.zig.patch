@@ -1,7 +1,34 @@
-OHOS: return ShadersDefunct instead of aborting when shaders fail (src/renderer/generic.zig)
+OHOS: handle shader defunct errors and native window messages (src/renderer/generic.zig)
 --- a/src/renderer/generic.zig
 +++ b/src/renderer/generic.zig
-@@ -1821,7 +1821,7 @@
+@@ -1209,6 +1209,26 @@
+             self.presentation_health.store(health, .seq_cst);
+         }
+ 
++        /// Update the OHOS native window used for direct EGL presentation.
++        pub fn setOhosNativeWindow(self: *Self, window: ?*anyopaque) !void {
++            if (@hasDecl(GraphicsAPI, "setOhosNativeWindow")) {
++                try self.api.setOhosNativeWindow(window);
++            }
++        }
++
++        pub fn setOhosDirectActive(self: *Self, active: bool) void {
++            if (@hasDecl(GraphicsAPI, "setOhosDirectActive")) {
++                self.api.setOhosDirectActive(active);
++            }
++        }
++
++        pub fn ohosDirectActive(self: *const Self) bool {
++            if (@hasDecl(GraphicsAPI, "ohosDirectActive")) {
++                return self.api.ohosDirectActive();
++            }
++            return false;
++        }
++
+         /// Returns how well frames can be presented.
+         pub fn presentationHealth(self: *Self) Health {
+             return self.presentation_health.load(.seq_cst);
+@@ -1821,7 +1841,7 @@
              }
  
              // Our shaders should not be defunct at this point.

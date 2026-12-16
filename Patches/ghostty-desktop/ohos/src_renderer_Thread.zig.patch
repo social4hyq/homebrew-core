@@ -1,0 +1,26 @@
+OHOS: handle native window presentation messages on render thread (src/renderer/Thread.zig)
+--- a/src/renderer/Thread.zig
++++ b/src/renderer/Thread.zig
+@@ -401,6 +401,22 @@
+ 
+             .presentation_health => |v| self.renderer.setPresentationHealth(v),
+ 
++            .ohos_native_window => |v| {
++                if (v) |window| {
++                    self.renderer.setOhosNativeWindow(window) catch |err| {
++                        log.warn("failed to set OHOS native window err={}", .{err});
++                        self.renderer.setOhosDirectActive(false);
++                        continue;
++                    };
++                    self.renderer.setOhosDirectActive(true);
++                } else {
++                    self.renderer.setOhosNativeWindow(null) catch |err| {
++                        log.warn("failed to clear OHOS native window err={}", .{err});
++                    };
++                    self.renderer.setOhosDirectActive(false);
++                }
++            },
++
+             .resize => |v| self.renderer.setScreenSize(v),
+ 
+             .change_config => |config| {
