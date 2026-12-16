@@ -4,11 +4,13 @@
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -44,6 +46,8 @@ def get_paths():
         "home": home,
         "prefix": prefix,
         "brew_opt": prefix / "opt",
+        "config_home": config_home,
+        "environment_d": config_home / "environment.d",
         "user_units": user_units,
         "wants_dir": user_units / "default.target.wants",
         "daemonbox_units": config_home / "daemonbox" / "units",
@@ -67,11 +71,135 @@ def normalize_unit_name(name):
     return name
 
 
-def _strip_quotes(val):
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_ENV_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"'}
+
+
+def is_valid_env_name(name):
+    return bool(_ENV_NAME_RE.match(name or ""))
+
+
+def _parse_env_value(val):
     val = val.strip()
     if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-        return val[1:-1]
+        inner = val[1:-1]
+        if val[0] == "'":
+            return inner
+        out = []
+        i = 0
+        while i < len(inner):
+            ch = inner[i]
+            if ch == "\\" and i + 1 < len(inner) and inner[i + 1] in _ENV_ESCAPES:
+                out.append(_ENV_ESCAPES[inner[i + 1]])
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+        return "".join(out)
     return val
+
+
+def _strip_quotes(val):
+    return _parse_env_value(val)
+
+
+def parse_env_text(text, target_env=None):
+    env = target_env if target_env is not None else {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if not is_valid_env_name(key):
+            continue
+        env[key] = _parse_env_value(val)
+    return env
+
+
+def read_env_file(path):
+    p = Path(path)
+    try:
+        if not p.is_file():
+            return {}
+        return parse_env_text(p.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return {}
+
+
+def _format_env_value(value):
+    val = str(value)
+    needs_quote = (
+        val != val.strip()
+        or any(ch.isspace() or ch in '"\'\\#;' for ch in val)
+    )
+    if not needs_quote:
+        return val
+    escaped = (
+        val.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def write_env_file(path, env, header=None, mode=0o640):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    if header:
+        lines.append(f"# {header}")
+    for key in sorted(env):
+        if not is_valid_env_name(key):
+            continue
+        lines.append(f"{key}={_format_env_value(env[key])}")
+    text = "\n".join(lines) + ("\n" if lines else "")
+    fd, tmp = tempfile.mkstemp(prefix=".env-", dir=str(p.parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, p)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def environment_d_dirs(paths=None):
+    paths = paths or get_paths()
+    config_home = paths.get("config_home")
+    if config_home is None:
+        config_home = _env_path("XDG_CONFIG_HOME", Path.home() / ".config")
+    return [
+        Path("/usr/lib/environment.d"),
+        Path("/run/environment.d"),
+        Path("/etc/environment.d"),
+        Path(config_home) / "environment.d",
+    ]
+
+
+def load_environment_d(paths=None):
+    env = {}
+    for directory in environment_d_dirs(paths):
+        try:
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.glob("*.conf")):
+                if not path.is_file():
+                    continue
+                env.update(read_env_file(path))
+        except OSError:
+            continue
+    return env
 
 
 def _parse_env_assignments(raw, target_env):
@@ -85,16 +213,8 @@ def _load_env_file(path_str, target_env):
     optional = path_str.startswith("-")
     p = Path(path_str[1:] if optional else path_str).expanduser()
     if not p.is_file():
-        if optional:
-            return
         return
-    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if "=" in line:
-            k, v = line.split("=", 1)
-            target_env[k.strip()] = _strip_quotes(v)
+    target_env.update(read_env_file(p))
 
 
 def parse_service_file(path, unit_name=None):

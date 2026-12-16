@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_common import (  # noqa: E402
     discover_units,
     get_paths,
+    load_environment_d,
     normalize_unit_name,
     resolve_log_path,
 )
@@ -64,10 +65,17 @@ class UnitState:
 class Supervisor:
     def __init__(self):
         self.paths = get_paths()
+        self.base_env = os.environ.copy()
+        self.manager_env = dict(self.base_env)
         self.units = {}
         self.states = {}
         self.stopping = False
+        self.reload_environment()
         self.reload_units()
+
+    def reload_environment(self):
+        self.manager_env = dict(self.base_env)
+        self.manager_env.update(load_environment_d(self.paths))
 
     def reload_units(self):
         self.units = discover_units()
@@ -102,7 +110,7 @@ class Supervisor:
         _rotate_log_if_needed(log_path)
         log_f = open(log_path, "a", encoding="utf-8")
 
-        env = os.environ.copy()
+        env = dict(self.manager_env)
         env.update(u.get("environment") or {})
         cwd = u.get("working_directory") or str(self.paths["home"])
         if not os.path.isdir(cwd):
@@ -304,7 +312,10 @@ class Supervisor:
         cmd = req.get("cmd")
         if cmd == "ping":
             return {"ok": True, "pid": os.getpid()}
+        if cmd == "show-environment":
+            return {"ok": True, "environment": self.manager_env}
         if cmd == "daemon-reload":
+            self.reload_environment()
             self.reload_units()
             return {"ok": True, "count": len(self.states)}
         if cmd == "start":
