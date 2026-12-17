@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 18
+  revision 19
 
   livecheck do
     skip "Source lives in this tap"
@@ -246,6 +246,8 @@ class HarborDesktop < Formula
     assert_match "menuCode: code", ability_source
     assert_match "harborDaemonError", ability_source
     assert_match "ensureBundledRuntime", ability_source
+    assert_match "restoreWindowRect", ability_source
+    assert_match "windowRectChange", ability_source
     assert_match "getRawFileContentSync", ability_source
     assert_match "installRuntime", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read

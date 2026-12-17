@@ -3,6 +3,7 @@ import systemdBridge from 'libsystemd_bridge.so';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
+import preferences from '@ohos.data.preferences';
 import hilog from '@ohos.hilog';
 import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
 import wantAgent from '@ohos.wantAgent';
@@ -31,6 +32,70 @@ export default class EntryAbility extends UIAbility {
   private autoStartupState: string = 'unknown';
   private autoStartupRequestSeq: number = 0;
   private bundledRuntimeReady: boolean = false;
+  private windowPrefs: preferences.Preferences | undefined = undefined;
+  private windowSaveTimer: number = -1;
+  private restoringWindow: boolean = false;
+
+  private saveWindowRect(rect: window.Rect): void {
+    if (this.restoringWindow || this.windowPrefs === undefined) {
+      return;
+    }
+    const left = Math.round(rect.left);
+    const top = Math.round(rect.top);
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    if (width < 100 || height < 100) {
+      return;
+    }
+    if (this.windowSaveTimer >= 0) {
+      clearTimeout(this.windowSaveTimer);
+    }
+    this.windowSaveTimer = setTimeout(() => {
+      this.windowSaveTimer = -1;
+      if (this.windowPrefs === undefined) {
+        return;
+      }
+      try {
+        this.windowPrefs.putSync('left', left);
+        this.windowPrefs.putSync('top', top);
+        this.windowPrefs.putSync('width', width);
+        this.windowPrefs.putSync('height', height);
+        this.windowPrefs.flushSync();
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'save window rect failed: %{public}s', JSON.stringify(error));
+      }
+    }, 400);
+  }
+
+  private restoreWindowRect(win: window.Window): void {
+    if (this.windowPrefs === undefined) {
+      return;
+    }
+    try {
+      const savedWidth: number = this.windowPrefs.getSync('width', 0) as number;
+      const savedHeight: number = this.windowPrefs.getSync('height', 0) as number;
+      const savedLeft: number = this.windowPrefs.getSync('left', -1) as number;
+      const savedTop: number = this.windowPrefs.getSync('top', -1) as number;
+      if (savedWidth < 960 || savedHeight < 640) {
+        return;
+      }
+      this.restoringWindow = true;
+      win.resize(savedWidth, savedHeight).then(() => {
+        if (savedLeft >= 0 && savedTop >= 0) {
+          return win.moveWindowTo(savedLeft, savedTop);
+        }
+        return Promise.resolve();
+      }).catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'restore window rect failed: %{public}s', JSON.stringify(error));
+      });
+      setTimeout(() => {
+        this.restoringWindow = false;
+      }, 800);
+    } catch (error) {
+      this.restoringWindow = false;
+      hilog.warn(DOMAIN, TAG, 'read window prefs failed: %{public}s', JSON.stringify(error));
+    }
+  }
 
   private ensureBundledRuntime(): void {
     const runtimePath = RUNTIME_BIN_PATH;
@@ -508,6 +573,15 @@ export default class EntryAbility extends UIAbility {
           win.setWindowLimits({ minWidth: 960, minHeight: 640 }).catch((error: BusinessError) => {
             hilog.warn(DOMAIN, TAG, 'setWindowLimits failed: %{public}s', JSON.stringify(error));
           });
+          try {
+            this.windowPrefs = preferences.getPreferencesSync(this.context, { name: 'harbor_window' });
+            this.restoreWindowRect(win);
+            win.on('windowRectChange', (options: window.RectChangeOptions) => {
+              this.saveWindowRect(options.rect);
+            });
+          } catch (error) {
+            hilog.warn(DOMAIN, TAG, 'init window prefs failed: %{public}s', JSON.stringify(error));
+          }
           this.startKeepAlive().catch((error: BusinessError) => {
             hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
           });
@@ -544,6 +618,13 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'onBackground');
+    if (this.mainWindow !== undefined && this.windowPrefs !== undefined) {
+      try {
+        this.saveWindowRect(this.mainWindow.getWindowProperties().windowRect);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'save window rect on background failed: %{public}s', JSON.stringify(error));
+      }
+    }
   }
 
   onDestroy(): void {
