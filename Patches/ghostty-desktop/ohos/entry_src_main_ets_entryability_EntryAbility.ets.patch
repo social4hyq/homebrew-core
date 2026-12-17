@@ -1,12 +1,28 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/EntryAbility.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,63 @@
-+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+@@ -0,0 +1,80 @@
++import { AbilityConstant, abilityAccessCtrl, Configuration, ConfigurationConstant, Permissions, UIAbility, Want } from '@kit.AbilityKit';
 +import { window } from '@kit.ArkUI';
 +
 +export default class EntryAbility extends UIAbility {
 +  private pendingUri: string = '';
++  private clipboardPermissionRequested: boolean = false;
++
++  private requestClipboardPermission(): void {
++    if (this.clipboardPermissionRequested) {
++      return;
++    }
++    this.clipboardPermissionRequested = true;
++    try {
++      const manager = abilityAccessCtrl.createAtManager();
++      manager.requestPermissionsFromUser(
++        this.context,
++        ['ohos.permission.READ_PASTEBOARD'] as Permissions[]
++      ).catch(() => {});
++    } catch (error) {
++    }
++  }
 +
 +  private emitUri(uri: string): void {
 +    if (!uri) {
@@ -56,6 +72,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/entryability/
 +  }
 +
 +  onWindowStageCreate(stage: window.WindowStage): void {
++    setTimeout(() => this.requestClipboardPermission(), 500);
 +    stage.loadContent('pages/Index', (err) => {
 +      if (!err && this.pendingUri.length > 0) {
 +        const uri = this.pendingUri;
