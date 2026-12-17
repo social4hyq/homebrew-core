@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,5423 @@
+@@ -0,0 +1,5447 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -2996,6 +2996,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.contextMenuVisible = false;
 +  }
 +
++  private hoverAppMenu(category: string, anchorX: number): void {
++    if (!this.menuVisible || this.menuCategory === category) {
++      return;
++    }
++    this.menuCategory = category;
++    this.menuSubmenu = '';
++    this.menuAnchorX = anchorX;
++  }
++
 +  private toggleMenuSubmenu(submenuId: string): void {
 +    this.menuSubmenu = this.menuSubmenu === submenuId ? '' : submenuId;
 +  }
@@ -3922,6 +3931,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    .width('100%')
 +    .height(30)
 +    .padding({ left: 12, right: 12 })
++    .onHover((isHover: boolean) => {
++      if (isHover && this.menuSubmenu.length > 0) {
++        this.menuSubmenu = '';
++      }
++    })
 +    .onClick(() => this.executeCommand(commandId))
 +  }
 +
@@ -3939,6 +3953,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    .width('100%')
 +    .height(30)
 +    .padding({ left: 12, right: 12 })
++    .onHover((isHover: boolean) => {
++      if (isHover && this.menuSubmenu !== submenuId) {
++        this.menuSubmenu = submenuId;
++      }
++    })
 +    .onClick(() => this.toggleMenuSubmenu(submenuId))
 +  }
 +
@@ -3994,6 +4013,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      .textAlign(TextAlign.Center)
 +      .borderRadius(6)
 +      .backgroundColor(this.menuVisible && this.menuCategory === category ? this.chromeActive : Color.Transparent)
++      .onHover((isHover: boolean) => {
++        if (isHover) {
++          this.hoverAppMenu(category, anchorX);
++        }
++      })
 +      .onClick(() => this.toggleAppMenu(category, anchorX))
 +  }
 +
