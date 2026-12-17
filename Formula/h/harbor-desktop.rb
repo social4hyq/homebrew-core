@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 23
+  revision 24
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1ac236b316e4b05da12f1a425279aeadc1cb5fae07bd0fb49faf63295e1bf773"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "de5475569864286345d0af6b4368ffe65ed7094e8863ef655f41ed04d99a14a4"
   end
 
   depends_on "node" => :build
@@ -270,6 +270,7 @@ class HarborDesktop < Formula
     assert_match "saveUnitFile", daemon_source
     assert_match "createUnitFile", daemon_source
     assert_match "deleteUnitFile", daemon_source
+    assert_match "template?: boolean", daemon_source
     assert_match "isUnitEditable", daemon_source
     assert_match "listEnvironmentFiles", daemon_source
     assert_match "setRuntimePath", daemon_source
@@ -309,6 +310,8 @@ class HarborDesktop < Formula
     assert_match "logLineColor", index_source
     assert_match "logCollapsed", index_source
     assert_match "saveLogPrefs", index_source
+    assert_match "isTemplateUnit", index_source
+    assert_match "runTemplateInstance", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source

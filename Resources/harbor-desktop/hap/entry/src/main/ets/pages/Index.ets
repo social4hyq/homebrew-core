@@ -66,6 +66,7 @@ struct Index {
   @State historyText: string = '暂无操作历史';
   @State newUnitName: string = '';
   @State newUnitContent: string = '';
+  @State templateInstanceName: string = '';
   @State unitText: string = '';
   @State envText: string = '';
   @State envFiles: string[] = [];
@@ -549,6 +550,49 @@ struct Index {
 
   private selectUnit(unit: ServiceUnit): void {
     this.selectedName = unit.name;
+    this.templateInstanceName = '';
+    this.loadLog(true);
+  }
+
+  private isTemplateUnit(unit: ServiceUnit): boolean {
+    return unit.template === true || unit.name.indexOf('@.') >= 0;
+  }
+
+  private runTemplateInstance(unit: ServiceUnit, enable: boolean): void {
+    const instance = this.templateInstanceName.trim();
+    if (instance.length === 0) {
+      this.statusMessage = '请输入实例名称';
+      return;
+    }
+    if (!/^[A-Za-z0-9_.:-]+$/.test(instance)) {
+      this.statusMessage = '实例名称只能包含字母、数字、点、下划线、冒号和短横线';
+      return;
+    }
+    const fullName = unit.name.replace('@.', '@' + instance + '.');
+    const startResult = this.daemon.startUnit(fullName);
+    if (startResult.code !== 0) {
+      const failure = startResult.output.length > 0 ? startResult.output : fullName;
+      this.statusMessage = '启动实例失败：' + failure;
+      this.recordHistory('启动模板实例', fullName, '失败：' + failure);
+      return;
+    }
+    let message = '已启动实例：' + fullName;
+    let resultText = '成功';
+    if (enable) {
+      const enableResult = this.daemon.enableUnit(fullName);
+      if (enableResult.code === 0) {
+        message += '，已设置开机自启';
+        resultText = '已启动并启用';
+      } else {
+        message += '，启用失败：' + enableResult.output;
+        resultText = '已启动，启用失败';
+      }
+    }
+    this.statusMessage = message;
+    this.recordHistory(enable ? '启动并启用模板实例' : '启动模板实例', fullName, resultText);
+    this.refresh(false);
+    this.selectedName = fullName;
+    this.templateInstanceName = '';
     this.loadLog(true);
   }
 
@@ -1038,6 +1082,14 @@ struct Index {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
+          if (this.isTemplateUnit(unit)) {
+            Text('模板')
+              .fontSize(10)
+              .fontColor('#7C4A03')
+              .backgroundColor('#FDE9C8')
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+          }
           Text(this.statusLabel(unit))
             .fontSize(11)
             .fontColor(this.statusColor(unit))
@@ -1136,11 +1188,11 @@ struct Index {
       .width('100%')
 
       Row({ space: 8 }) {
-        this.actionButton('启动', 'start', unit, unit.active_state !== 'active' && unit.active_state !== 'activating', COLOR_RUNNING)
-        this.actionButton('停止', 'stop', unit, unit.active_state === 'active' || unit.active_state === 'activating', '#4B646C')
-        this.actionButton('重启', 'restart', unit, true, '#2563EB')
+        this.actionButton('启动', 'start', unit, !this.isTemplateUnit(unit) && unit.active_state !== 'active' && unit.active_state !== 'activating', COLOR_RUNNING)
+        this.actionButton('停止', 'stop', unit, !this.isTemplateUnit(unit) && (unit.active_state === 'active' || unit.active_state === 'activating'), '#4B646C')
+        this.actionButton('重启', 'restart', unit, !this.isTemplateUnit(unit), '#2563EB')
         this.actionButton(unit.enabled === 'enabled' ? '禁用自启' : '启用自启',
-          unit.enabled === 'enabled' ? 'disable' : 'enable', unit, true, COLOR_ACCENT)
+          unit.enabled === 'enabled' ? 'disable' : 'enable', unit, !this.isTemplateUnit(unit), COLOR_ACCENT)
         Blank()
         Button('刷新日志')
           .fontSize(12)
@@ -1154,6 +1206,53 @@ struct Index {
           })
       }
       .width('100%')
+
+      if (this.isTemplateUnit(unit)) {
+        Column({ space: 8 }) {
+          Text('模板实例')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#7C4A03')
+            .width('100%')
+          Text('该 Unit 是模板（@），需指定实例名后启动或启用；%i 会替换为实例名。')
+            .fontSize(11)
+            .fontColor('#8A5A1A')
+            .width('100%')
+          Row({ space: 8 }) {
+            TextInput({ placeholder: '实例名称，如 work', text: this.templateInstanceName })
+              .height(34)
+              .fontSize(12)
+              .layoutWeight(1)
+              .onChange((value: string) => {
+                this.templateInstanceName = value;
+              })
+            Button('启动实例')
+              .fontSize(12)
+              .height(34)
+              .fontColor('#FFFFFF')
+              .backgroundColor(COLOR_ACCENT)
+              .borderRadius(8)
+              .onClick(() => {
+                this.runTemplateInstance(unit, false);
+              })
+            Button('启动并启用')
+              .fontSize(12)
+              .height(34)
+              .fontColor('#FFFFFF')
+              .backgroundColor(COLOR_RUNNING)
+              .borderRadius(8)
+              .onClick(() => {
+                this.runTemplateInstance(unit, true);
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor('#FFF6E5')
+        .borderRadius(10)
+        .border({ width: 1, color: '#F0D39A' })
+      }
 
       Row({ space: 10 }) {
         Column({ space: 4 }) {
