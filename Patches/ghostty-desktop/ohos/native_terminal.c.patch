@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7191 @@
+@@ -0,0 +1,7192 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -1305,6 +1305,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &vsync, "window-vsync", strlen("window-vsync"))) {
 +        window_vsync_config = vsync;
 +    }
++    renderer_set_swap_interval(window_vsync_config);
 +    const char *option_alt = NULL;
 +    if (ghostty_config_get(cfg, &option_alt, "macos-option-as-alt",
 +                           strlen("macos-option-as-alt")) && option_alt && option_alt[0]) {

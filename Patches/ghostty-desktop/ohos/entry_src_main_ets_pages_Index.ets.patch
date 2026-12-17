@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4992 @@
+@@ -0,0 +1,5002 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -400,6 +400,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private macosTitlebarProxyIcon: string = 'visible';
 +  private macosWindowShadow: boolean = true;
 +  private appliedWindowShadow: boolean = true;
++  private macosNonNativeFullscreen: string = 'false';
 +  private floatOnTop: boolean = false;
 +  private appliedFloatOnTop: boolean = false;
 +  private macosAutoSecureInput: boolean = true;
@@ -1179,6 +1180,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (st.macosAutoSecureInput !== undefined) {
 +      this.macosAutoSecureInput = st.macosAutoSecureInput !== false;
++    }
++    if (typeof st.macosNonNativeFullscreen === 'string') {
++      this.macosNonNativeFullscreen = st.macosNonNativeFullscreen;
 +    }
 +    if (st.macosWindowShadow !== undefined) {
 +      const shadow = st.macosWindowShadow !== false;
@@ -2051,6 +2055,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      win.setWindowLayoutFullScreen(this.isFullscreen).catch(() => {
 +        this.showToast('Unable to toggle fullscreen');
 +      });
++      if (this.macosNonNativeFullscreen !== 'false') {
++        try {
++          win.setWindowDecorVisible(this.isFullscreen ? false : this.lastWindowDecorationsConfig);
++        } catch (error) {
++        }
++      }
 +    }).catch(() => {
 +      this.showToast('Unable to access the window');
 +    });

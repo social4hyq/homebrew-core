@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 --- /dev/null
 +++ b/ohos/native/renderer.cpp
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,290 @@
 +#include "renderer.h"
 +
 +#include <ace/xcomponent/native_interface_xcomponent.h>
@@ -31,6 +31,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +int last_mouse_button = 1;
 +bool touch_pressed = false;
 +bool touch_moved = false;
++int32_t swap_interval = 1;
 +int64_t touch_down_ms = 0;
 +float touch_start_x = 0.0f;
 +float touch_start_y = 0.0f;
@@ -49,6 +50,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +        uint64_t usage = NATIVEBUFFER_USAGE_CPU_READ_OFTEN | NATIVEBUFFER_USAGE_CPU_WRITE |
 +                         NATIVEBUFFER_USAGE_HW_RENDER | NATIVEBUFFER_USAGE_HW_TEXTURE;
 +        OH_NativeWindow_NativeWindowHandleOpt(window, SET_USAGE, usage);
++        OH_NativeWindow_NativeWindowHandleOpt(window, SET_SWAP_INTERVAL, swap_interval);
 +        if (surface_width > 0 && surface_height > 0) {
 +            OH_NativeWindow_NativeWindowHandleOpt(window, SET_BUFFER_GEOMETRY,
 +                                                  int32_t(surface_width), int32_t(surface_height));
@@ -274,6 +276,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/renderer.cpp
 +    }
 +    const bool flushed = OH_NativeWindow_UnlockAndFlushBuffer(window) == 0;
 +    return flushed && can_write;
++}
++
++void renderer_set_swap_interval(bool enabled) {
++    swap_interval = enabled ? 1 : 0;
++    if (window) {
++        OH_NativeWindow_NativeWindowHandleOpt(window, SET_SWAP_INTERVAL, swap_interval);
++    }
 +}
 +
 +bool renderer_surface_size(uint64_t *width, uint64_t *height) {
