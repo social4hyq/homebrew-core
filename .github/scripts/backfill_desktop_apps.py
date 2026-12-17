@@ -197,9 +197,17 @@ def main():
 
     atomgit_tag, mirror_tag, expected_version, package_spec = formula_info(root, args.formula)
     print(f"== {args.formula}: version={expected_version} mirror={mirror_tag} atomgit={atomgit_tag} ==")
-    release = github_json(
-        f"https://api.github.com/repos/{args.repo}/releases/tags/{mirror_tag}", token)
-    assets = release.get("assets") or []
+    try:
+        release = github_json(
+            f"https://api.github.com/repos/{args.repo}/releases/tags/{mirror_tag}", token)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        # Older releases (e.g. opencode 2.4.5) predate the version-scoped
+        # GitHub mirror tag and only exist under the AtomGit -rN tag.
+        release = None
+        print(f"GitHub mirror release {mirror_tag} not found; will create it")
+    assets = (release or {}).get("assets") or []
     existing_app = next(
         (asset for asset in assets
          if asset.get("name", "").endswith(".app.tar.xz")),
@@ -306,6 +314,16 @@ def main():
             print(f"dry-run: would upload {archive_name} to AtomGit {atomgit_tag}")
             return
 
+        # Older bottle releases may not have a version-scoped GitHub mirror
+        # release yet; create it so the app archive and metadata have a home.
+        if release is None:
+            env = dict(os.environ, GH_TOKEN=token)
+            subprocess.run([
+                "gh", "release", "create", mirror_tag, "-R", args.repo,
+                "--title", mirror_tag,
+                "--notes", f"Desktop app package for {mirror_tag} (AtomGit release: {atomgit_tag}).",
+            ], check=True, env=env)
+            print(f"created GitHub mirror release {mirror_tag}")
         github_files = [metadata_path]
         if existing_app is None:
             github_files.insert(0, archive)

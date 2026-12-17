@@ -7,6 +7,12 @@ name: desktop-app-backfill
 # sidecar to the GitHub version release, and refreshes its release notes.
 on:
   workflow_dispatch:
+    inputs:
+      formula:
+        description: 'Only backfill one formula (leave empty for all)'
+        required: false
+        default: ''
+        type: string
 
 defaults:
   run:
@@ -44,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Backfill desktop app release assets
+        if: ${{ inputs.formula == '' || inputs.formula == matrix.formula }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
