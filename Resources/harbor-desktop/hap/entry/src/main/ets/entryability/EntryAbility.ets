@@ -25,6 +25,7 @@ export default class EntryAbility extends UIAbility {
   private startHidden: boolean = false;
   private trayRegistered: boolean = false;
   private keepAliveStarted: boolean = false;
+  private keepAliveStarting: boolean = false;
   private cleanedUp: boolean = false;
   private trayTimer: number = -1;
   private trayMenuSignature: string = '';
@@ -138,6 +139,9 @@ export default class EntryAbility extends UIAbility {
       autoStartup ? 'true' : 'false',
       this.startHidden ? 'true' : 'false');
     this.ensureDaemonTracked();
+    this.startKeepAlive().catch((error: BusinessError) => {
+      hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
+    });
     this.refreshAutoStartupStatus();
   }
 
@@ -573,10 +577,10 @@ export default class EntryAbility extends UIAbility {
   }
 
   private async startKeepAlive(): Promise<void> {
-    if (this.keepAliveStarted) {
+    if (this.keepAliveStarted || this.keepAliveStarting) {
       return;
     }
-    this.keepAliveStarted = true;
+    this.keepAliveStarting = true;
     try {
       const wants: Want[] = [{
         bundleName: BUNDLE_NAME,
@@ -591,9 +595,12 @@ export default class EntryAbility extends UIAbility {
       });
       await backgroundTaskManager.startBackgroundRunning(
         this.context, backgroundTaskManager.BackgroundMode.TASK_KEEPING, agent);
+      this.keepAliveStarted = true;
       hilog.info(DOMAIN, TAG, 'startBackgroundRunning OK');
     } catch (error) {
       hilog.error(DOMAIN, TAG, 'startBackgroundRunning failed: %{public}s', JSON.stringify(error));
+    } finally {
+      this.keepAliveStarting = false;
     }
   }
 
@@ -618,12 +625,24 @@ export default class EntryAbility extends UIAbility {
     // Register the status bar icon first; hideAbility() requires it.
     this.setupTray();
 
+    if (this.startHidden) {
+      // Boot/tray launch: start keep-alive while still foreground, then hide
+      // before loading UI so the main window never appears on startup.
+      this.startKeepAlive().catch((error: BusinessError) => {
+        hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
+      });
+      this.hideToTray();
+    }
+
     windowStage.loadContent('pages/Index', (err: BusinessError) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'loadContent failed: %{public}s', JSON.stringify(err));
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent OK');
+      if (this.startHidden && !this.cleanedUp) {
+        this.hideToTray();
+      }
     });
 
     try {
@@ -650,14 +669,8 @@ export default class EntryAbility extends UIAbility {
           this.startKeepAlive().catch((error: BusinessError) => {
             hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
           });
-          if (this.startHidden) {
-            // Let the tray registration and window creation settle, then hide
-            // so boot auto-start runs only as a tray icon.
-            setTimeout(() => {
-              if (this.startHidden && !this.cleanedUp) {
-                this.hideToTray();
-              }
-            }, 300);
+          if (this.startHidden && !this.cleanedUp) {
+            this.hideToTray();
           }
         }
       });
