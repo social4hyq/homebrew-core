@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6712 @@
+@@ -0,0 +1,6744 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -277,6 +277,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_titlebar_fg[8] = "";
 +static char window_show_tab_bar_mode[16] = "always";
 +static char window_colorspace_mode[16] = "srgb";
++static bool window_step_resize = false;
 +static bool secure_input_enabled = false;
 +static double background_opacity_config = 1.0;
 +static Pane *drag_pane = NULL;
@@ -314,6 +315,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (bits & 2u) {
 +        if (pos > 0) buf[pos++] = ',';
 +        const char *feature = "sudo";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++    }
++    if (bits & 8u) {
++        if (pos > 0) buf[pos++] = ',';
++        const char *feature = "ssh-env";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++    }
++    if (bits & 16u) {
++        if (pos > 0) buf[pos++] = ',';
++        const char *feature = "ssh-terminfo";
++        size_t n = strlen(feature);
++        memcpy(buf + pos, feature, n); pos += n;
++    }
++    if (bits & 32u) {
++        if (pos > 0) buf[pos++] = ',';
++        const char *feature = "path";
 +        size_t n = strlen(feature);
 +        memcpy(buf + pos, feature, n); pos += n;
 +    }
@@ -1147,6 +1166,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void parse_behavior_config(ghostty_config_t cfg) {
 +    mouse_hide_while_typing = false;
++    window_step_resize = false;
 +    set_string(right_click_action, sizeof(right_click_action), "context-menu");
 +    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
 +    window_decorations_config = true;
@@ -1184,6 +1204,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &hide_mouse, "mouse-hide-while-typing",
 +                           strlen("mouse-hide-while-typing"))) {
 +        mouse_hide_while_typing = hide_mouse;
++    }
++    bool step_resize = false;
++    if (ghostty_config_get(cfg, &step_resize, "window-step-resize",
++                           strlen("window-step-resize"))) {
++        window_step_resize = step_resize;
 +    }
 +    const char *right_click = NULL;
 +    if (ghostty_config_get(cfg, &right_click, "right-click-action",
@@ -1507,6 +1532,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    char bash_hist[4300];
 +    char fish_dir[4300];
 +    char fish_xdg[4400];
++    char resources_dir[4400];
 +} ShellEnvPaths;
 +
 +static bool shell_basename_is(const char *path, const char *name) {
@@ -1540,6 +1566,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        "/usr/local/bin:/usr/bin:/bin:/system/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin" };
 +    if (shell_integration_enabled && n < max) {
 +        env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_FEATURES", shell_features_env };
++    }
++    if (shell_integration_enabled && paths) {
++        snprintf(paths->resources_dir, sizeof(paths->resources_dir),
++                 "%s/ghostty-resources", working_directory);
++        if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_RESOURCES_DIR", paths->resources_dir };
 +    }
 +    if (shell_integration_enabled && shell_basename_is(shell_path, "zsh") && zdotdir_buf && zdotdir_cap > 0) {
 +        snprintf(zdotdir_buf, zdotdir_cap,
@@ -5787,6 +5818,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowTitlebarForeground", window_titlebar_fg);
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
++    buf_kv_bool(&b, "windowStepResize", window_step_resize);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);
 +    buf_kv_double(&b, "backgroundOpacity", background_opacity_config);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
