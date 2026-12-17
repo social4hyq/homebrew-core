@@ -376,6 +376,21 @@ export class DaemonController {
     return this.runSystemctl(['daemon-reload'], 4000);
   }
 
+  deleteUnitFile(unit: ServiceUnit): CommandResult {
+    if (!this.isUnitEditable(unit)) {
+      return { code: 1, output: '仅支持删除 ~/.config/systemd/user 下的 .service 文件' };
+    }
+    if (!pathExists(unit.source)) {
+      return { code: 0, output: '' };
+    }
+    try {
+      fileIo.unlinkSync(unit.source);
+      return { code: 0, output: '' };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
   createUnitFile(rawName: string, content: string): CommandResult {
     let name = rawName.trim();
     if (name.length === 0) {

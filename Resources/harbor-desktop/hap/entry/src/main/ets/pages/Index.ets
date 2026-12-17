@@ -48,6 +48,7 @@ struct Index {
   @State logFontSize: number = 11;
   @State unitViewerOpen: boolean = false;
   @State unitEditable: boolean = false;
+  @State unitDeleteConfirm: boolean = false;
   @State unitEditorContent: string = '';
   @State envViewerOpen: boolean = false;
   @State newUnitOpen: boolean = false;
@@ -360,7 +361,7 @@ struct Index {
     this.newUnitOpen = true;
   }
 
-  private createNewUnit(): void {
+  private createNewUnit(enable: boolean): void {
     const result = this.daemon.createUnitFile(this.newUnitName, this.newUnitContent);
     if (result.code !== 0) {
       this.statusMessage = '创建服务失败：' + result.output;
@@ -368,11 +369,18 @@ struct Index {
     }
     const createdName = result.output;
     const reload = this.daemon.reloadDaemonConfiguration();
-    if (reload.code !== 0) {
-      this.statusMessage = '已创建 ' + createdName + '，但重载失败：' + reload.output;
-    } else {
-      this.statusMessage = '已创建并重载服务：' + createdName;
+    let message = reload.code === 0
+      ? '已创建并重载服务：' + createdName
+      : '已创建 ' + createdName + '，但重载失败：' + reload.output;
+    if (enable && reload.code === 0) {
+      const enableResult = this.daemon.enableUnit(createdName);
+      if (enableResult.code === 0) {
+        message += '，已设置开机自启';
+      } else {
+        message += '，启用失败：' + enableResult.output;
+      }
     }
+    this.statusMessage = message;
     this.newUnitOpen = false;
     this.refresh(false);
     this.selectedName = createdName;
@@ -384,9 +392,27 @@ struct Index {
     this.unitText = text;
     this.unitEditorContent = text;
     this.unitEditable = this.daemon.isUnitEditable(unit);
+    this.unitDeleteConfirm = false;
     this.envViewerOpen = false;
     this.logExpanded = false;
     this.unitViewerOpen = true;
+  }
+
+  private deleteCurrentUnit(unit: ServiceUnit): void {
+    this.daemon.disableUnit(unit.name);
+    const result = this.daemon.deleteUnitFile(unit);
+    if (result.code !== 0) {
+      this.statusMessage = '删除服务失败：' + result.output;
+      return;
+    }
+    const reload = this.daemon.reloadDaemonConfiguration();
+    this.unitDeleteConfirm = false;
+    this.unitViewerOpen = false;
+    this.selectedName = '';
+    this.statusMessage = reload.code === 0
+      ? '已删除服务：' + unit.name
+      : '已删除 ' + unit.name + '，但重载失败：' + reload.output;
+    this.refresh(false);
   }
 
   private saveCurrentUnit(unit: ServiceUnit): void {
@@ -1444,14 +1470,23 @@ struct Index {
           .fontSize(11)
           .fontColor('#8BA7AE')
         Blank()
-        Button('创建并重载')
+        Button('创建并启用')
           .fontSize(12)
           .height(32)
           .fontColor('#FFFFFF')
           .backgroundColor(COLOR_ACCENT)
           .borderRadius(8)
           .onClick(() => {
-            this.createNewUnit();
+            this.createNewUnit(true);
+          })
+        Button('仅创建')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.createNewUnit(false);
           })
         Button('关闭')
           .fontSize(12)
@@ -1470,7 +1505,7 @@ struct Index {
         .onChange((value: string) => {
           this.newUnitName = value;
         })
-      Text('内容需包含 [Service] 与 ExecStart=；创建后会自动 daemon-reload')
+      Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
         .fontSize(10)
         .fontColor('#6F8E96')
         .width('100%')
@@ -1520,6 +1555,22 @@ struct Index {
             .borderRadius(8)
             .onClick(() => {
               this.saveCurrentUnit(this.selectedUnit());
+            })
+        }
+        if (this.unitEditable) {
+          Button(this.unitDeleteConfirm ? '确认删除' : '删除服务')
+            .fontSize(12)
+            .height(32)
+            .fontColor('#FFFFFF')
+            .backgroundColor(COLOR_DANGER)
+            .borderRadius(8)
+            .onClick(() => {
+              if (!this.unitDeleteConfirm) {
+                this.unitDeleteConfirm = true;
+                this.statusMessage = '再次点击确认删除 ' + this.selectedUnit().name;
+                return;
+              }
+              this.deleteCurrentUnit(this.selectedUnit());
             })
         }
         Button('关闭')
