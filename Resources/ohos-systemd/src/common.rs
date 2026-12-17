@@ -41,6 +41,7 @@ pub struct Paths {
 pub struct UnitSpec {
     pub name: String,
     pub source: String,
+    pub template: bool,
     pub description: String,
     pub after: Vec<String>,
     pub requires: Vec<String>,
@@ -63,6 +64,7 @@ impl UnitSpec {
             description: name.clone(),
             name,
             source: path.to_string_lossy().to_string(),
+            template: false,
             after: Vec::new(),
             requires: Vec::new(),
             service_type: "simple".to_string(),
@@ -417,7 +419,35 @@ fn parse_env_assignments(raw: &str, target: &mut BTreeMap<String, String>) {
     }
 }
 
+pub fn template_instance_parts(instance_name: &str) -> Option<(String, String)> {
+    let (prefix, rest) = instance_name.split_once('@')?;
+    if prefix.is_empty() || rest.starts_with('.') {
+        return None;
+    }
+    let (instance, suffix) = rest.rsplit_once('.')?;
+    if instance.is_empty() || suffix.is_empty() {
+        return None;
+    }
+    Some((format!("{prefix}@.{suffix}"), instance.to_string()))
+}
+
+fn apply_instance_tokens(text: &str, instance: &str, full_name: &str) -> String {
+    let short_name = full_name.strip_suffix(".service").unwrap_or(full_name);
+    text.replace("%I", instance)
+        .replace("%i", instance)
+        .replace("%N", short_name)
+        .replace("%n", full_name)
+}
+
 pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
+    parse_service_file_with_instance(path, unit_name, None)
+}
+
+pub fn parse_service_file_with_instance(
+    path: &Path,
+    unit_name: Option<String>,
+    instance: Option<&str>,
+) -> UnitSpec {
     let default_name = unit_name.unwrap_or_else(|| {
         path.file_name()
             .and_then(|name| name.to_str())
@@ -443,7 +473,12 @@ pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
             continue;
         };
         let key = key.trim();
-        let val = val.trim();
+        let raw_val = val.trim();
+        let substituted = match instance {
+            Some(inst) => apply_instance_tokens(raw_val, inst, &unit.name),
+            None => raw_val.to_string(),
+        };
+        let val = substituted.as_str();
         match section.as_str() {
             "unit" => match key {
                 "Description" => unit.description = val.to_string(),
@@ -485,6 +520,13 @@ pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
             }
             _ => {}
         }
+    }
+    if instance.is_none() {
+        let filename = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        unit.template = instance.is_none() && filename.contains("@.");
     }
     unit
 }
@@ -638,6 +680,30 @@ pub fn discover_units_with_paths(paths: &Paths) -> BTreeMap<String, UnitSpec> {
             if !unit.exec_start.is_empty() {
                 units.insert(unit.name.clone(), unit);
             }
+        }
+    }
+
+    for path in sorted_paths(&paths.wants_dir) {
+        let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let name = normalize_unit_name(filename);
+        let Some((template_name, instance)) = template_instance_parts(&name) else {
+            continue;
+        };
+        if units.contains_key(&name) {
+            continue;
+        }
+        let Some(template) = units.get(&template_name) else {
+            continue;
+        };
+        if !template.template {
+            continue;
+        }
+        let source = PathBuf::from(&template.source);
+        let unit = parse_service_file_with_instance(&source, Some(name.clone()), Some(&instance));
+        if !unit.exec_start.is_empty() {
+            units.insert(name, unit);
         }
     }
 
