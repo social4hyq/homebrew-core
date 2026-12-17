@@ -206,7 +206,7 @@ block = "\n".join([
     f"- 应用：{meta.get('name') or meta.get('formula')}",
     f"- 文件：`{meta.get('file')}`（{meta.get('size')} 字节）",
     f"- SHA-256：`{meta.get('sha256')}`",
-    f"- 安装：下载并解压 `.app.tar.xz`，双击其中的 `.app` 按系统提示完成侧载安装。",
+    f"- 安装：下载 `.app` 后直接双击，按系统提示完成侧载安装。",
     f"- AtomGit 下载：{meta.get('atomgit_url') or '（未上传）'}",
     f"- GitHub 镜像：{meta.get('github_url') or '（未上传）'}",
     end,
@@ -247,7 +247,7 @@ publish_desktop_app() { # $1 = GitHub mirror tag
     rm -rf "$out_dir"
     return 0
   fi
-  archive="$out_dir/$FORMULA-$version.app.tar.xz"
+  archive="$out_dir/$FORMULA-$version.app"
   metadata="$out_dir/$FORMULA-$version.app.json"
   before=$(sha256sum "$archive" | cut -d ' ' -f 1)
 
@@ -259,13 +259,13 @@ publish_desktop_app() { # $1 = GitHub mirror tag
       --notes "Desktop app package for $mirror_tag (AtomGit release: $TAG)." || true
   fi
   if gh release upload "$mirror_tag" "$archive" "$metadata" --clobber -R "$MIRROR_REPO"; then
-    echo "uploaded desktop app archive to GitHub release $mirror_tag: $(basename "$archive")"
+    echo "uploaded desktop app to GitHub release $mirror_tag: $(basename "$archive")"
   else
     echo "::warning::could not upload $(basename "$archive") to GitHub release $mirror_tag"
   fi
 
   if atomgit_upload_asset "$TAG" "$archive" "$(basename "$archive")"; then
-    echo "uploaded desktop app archive to AtomGit release $TAG: $(basename "$archive")"
+    echo "uploaded desktop app to AtomGit release $TAG: $(basename "$archive")"
   else
     echo "::warning::could not upload $(basename "$archive") to AtomGit release $TAG (GitHub mirror retains it)"
   fi
@@ -273,7 +273,7 @@ publish_desktop_app() { # $1 = GitHub mirror tag
   update_desktop_release_notes "$mirror_tag" "$metadata"
   after=$(sha256sum "$archive" | cut -d ' ' -f 1)
   [ "$before" = "$after" ] || echo "::error::desktop app archive changed while publishing $FORMULA"
-  echo "::notice::desktop download ready for $FORMULA $version: $archive"
+  echo "::notice::desktop download ready for $FORMULA $version: $(basename "$archive")"
   rm -rf "$out_dir"
   return 0
 }

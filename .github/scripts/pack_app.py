@@ -12,7 +12,8 @@ self-contained deliverable:
   3. signs the staged HAP with the supplied developer material and verifies
      the signature with the same hap-sign-tool;
   4. wraps the signed HAP into the .app container
-     (manifest.json + Contents/<bundle>/<bundle>-signed.hap).
+     (manifest.json + Contents/<bundle_with_underscores>/<module>-default.hap,
+      the layout produced by DevEco Studio installerMode).
 
 Without signing material the tool stops after the unsigned HAP; an unsigned
 .app cannot be installed, so it is not produced.
@@ -47,6 +48,7 @@ def add_file(archive, name, source, mode, stored=False):
     entry = ZipInfo(name)
     entry.create_system = 3
     entry.compress_type = ZIP_STORED if stored else ZIP_DEFLATED
+    entry.flag_bits = 0x800
     entry.external_attr = (stat.S_IFREG | mode) << 16
     with Path(source).open('rb') as inp, archive.open(entry, 'w') as out:
         shutil.copyfileobj(inp, out)
@@ -305,23 +307,35 @@ def sign_ohos_hap(unsigned, signing, output, workdir):
 
 def wrap_app(signed, module, output, distribution_type):
     app = module['app']
+    mod = module.get('module') or {}
     bundle = app['bundleName']
+    # HarmonyOS PC's AppGallery installer only accepts the DevEco installerMode
+    # layout: Contents/<bundle with dots replaced by underscores>/<module>-default.hap.
+    # Dotted directory names and <bundle>-signed.hap archives are rejected.
+    bundle_dir = bundle.replace('.', '_')
+    module_name = mod.get('name') or 'entry'
+    path = f'Contents/{bundle_dir}'
     manifest = {
         'version': 1,
         'distributionType': distribution_type,
         'apps': [{
             'bundleName': bundle,
+            'coreApp': True,
+            'minAPIVersion': app['minAPIVersion'],
+            'path': path,
             'versionCode': app['versionCode'],
             'versionName': app['versionName'],
-            'minAPIVersion': app['minAPIVersion'],
-            'path': f'Contents/{bundle}',
-            'coreApp': True,
         }],
     }
-    inner = f'Contents/{bundle}/{bundle}-signed.hap'
+    inner = f'{path}/{module_name}-default.hap'
     with ZipFile(output, 'x', compression=ZIP_DEFLATED) as archive:
         add_file(archive, inner, signed, 0o644)
-        archive.writestr('manifest.json', json.dumps(manifest, separators=(',', ':')))
+        manifest_entry = ZipInfo('manifest.json')
+        manifest_entry.create_system = 3
+        manifest_entry.compress_type = ZIP_DEFLATED
+        manifest_entry.flag_bits = 0x800
+        manifest_entry.external_attr = (stat.S_IFREG | 0o644) << 16
+        archive.writestr(manifest_entry, json.dumps(manifest, separators=(',', ':')))
     with ZipFile(output) as archive, Path(signed).open('rb') as source:
         if archive.namelist() != [inner, 'manifest.json']:
             raise SystemExit(f'unexpected .app members: {archive.namelist()}')
