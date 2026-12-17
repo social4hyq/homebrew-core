@@ -204,7 +204,7 @@ def update_release_notes(repo, tag, metadata, token):
         f"- 应用：{metadata.get('name') or metadata.get('formula')}",
         f"- 文件：`{metadata.get('file')}`（{metadata.get('size')} 字节）",
         f"- SHA-256：`{metadata.get('sha256')}`",
-        "- 安装：下载 `.app` 后直接双击，按系统提示完成侧载安装。",
+        "- 安装：AtomGit 提供可直接双击的 `.app`；GitHub 镜像为压缩包，解压后双击 `.app`。",
         f"- AtomGit 下载：{metadata.get('atomgit_url') or '（未上传）'}",
         f"- GitHub 镜像：{metadata.get('github_url') or '（未上传）'}",
         end,
@@ -384,11 +384,15 @@ def main():
         release = None
         print(f"GitHub mirror release {mirror_tag} not found; will create it")
     assets = (release or {}).get("assets") or []
+    keep_names = {
+        f"{args.formula}-{expected_version}-app.tar.xz",
+        f"{args.formula}-{expected_version}.app",
+    }
     legacy_assets = [
         asset["name"] for asset in assets
-        if asset.get("name", "").endswith(".app.tar.xz")
-        or (asset.get("name", "").endswith(".app")
-            and asset.get("name") != f"{args.formula}-{expected_version}.app")
+        if asset.get("name", "") not in keep_names
+        and (asset.get("name", "").endswith(".app.tar.xz")
+             or asset.get("name", "").endswith(".app"))
     ]
     existing_app = next(
         (asset for asset in assets
@@ -446,6 +450,7 @@ def main():
 
         stage_dir = work_dir / "stage"
         stage_dir.mkdir()
+        github_archive_name = f"{args.formula}-{expected_version}-app.tar.xz"
         bundle_cmd = [
             sys.executable, "-I", str(HERE / "desktop_apps.py"), "bundle",
             "--formula", args.formula,
@@ -458,6 +463,7 @@ def main():
             "--out-dir", str(stage_dir),
             "--atomgit-tag", atomgit_tag,
             "--github-tag", mirror_tag,
+            "--github-file", github_archive_name,
         ]
         if app_meta.get("minAPIVersion") is not None:
             bundle_cmd += ["--api", str(app_meta["minAPIVersion"])]
@@ -465,6 +471,13 @@ def main():
         bundled = json.loads(result.stdout)
         archive = Path(bundled["archive"])
         metadata_path = Path(bundled["metadata"])
+        github_archive = stage_dir / github_archive_name
+        tar_env = dict(os.environ)
+        tar_env["XZ_OPT"] = "-9e -T0"
+        subprocess.run(
+            ["tar", "-cJf", str(github_archive), "-C", str(stage_dir), archive.name],
+            check=True, env=tar_env,
+        )
         metadata = json.loads(metadata_path.read_text())
         with ZipFile(signed_app) as signed_zip:
             metadata["manifest"] = json.loads(signed_zip.read("manifest.json"))
@@ -488,8 +501,8 @@ def main():
                 "--notes", f"Desktop app package for {mirror_tag} (AtomGit release: {atomgit_tag}).",
             ], check=True, env=env)
             print(f"created GitHub mirror release {mirror_tag}")
-        upload_github(args.repo, mirror_tag, [archive, metadata_path], token)
-        print(f"uploaded to GitHub release {mirror_tag}: {archive.name}, {metadata_path.name}")
+        upload_github(args.repo, mirror_tag, [github_archive, metadata_path], token)
+        print(f"uploaded to GitHub release {mirror_tag}: {github_archive.name}, {metadata_path.name}")
         for name in legacy_assets:
             delete_github_asset(args.repo, mirror_tag, name, token)
             print(f"removed legacy GitHub asset {mirror_tag}/{name}")
