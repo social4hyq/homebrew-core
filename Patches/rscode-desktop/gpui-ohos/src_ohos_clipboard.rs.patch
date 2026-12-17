@@ -1,0 +1,119 @@
+--- a/src/ohos/clipboard.rs
++++ b/src/ohos/clipboard.rs
+@@ -17,7 +17,7 @@
+ };
+ use openharmony_ability::OpenHarmonyApp;
+ use openharmony_ability_plugin_clipboard::{
+-    ClipboardBridgePlugin, ClipboardClient, ClipboardError, ClipboardRecord,
++    ClipboardBridgePlugin, ClipboardClient, ClipboardError, ClipboardMimeContent, ClipboardRecord,
+ };
+ 
+ const METADATA_MIME: &str = "application/x-gpui-ohos-text-metadata-v1";
+@@ -328,6 +328,107 @@
+         self.foreground_executor
+             .spawn(async move { receiver.await.map_err(anyhow::Error::from)? })
+     }
++
++    pub(crate) fn write_format(
++        &self,
++        format: String,
++        data: Vec<u8>,
++        beside_text: bool,
++    ) -> Task<Result<()>> {
++        let Some(app) = self.app.borrow().clone() else {
++            return Task::ready(Err(anyhow::anyhow!("Clipboard is unavailable")));
++        };
++        let client = match ClipboardClient::new(&app)
++            .and_then(|client| client.with_metadata_mime_type(METADATA_MIME))
++        {
++            Ok(client) => client,
++            Err(error) => return Task::ready(Err(error.into())),
++        };
++        let clipboard = self.clone();
++        let operation = self.next_operation();
++        // The format write supersedes any pending text write's cached item; ordering is
++        // still preserved through `write_tail`.
++        *self.cache.borrow_mut() = None;
++        *self.pending_write_item.borrow_mut() = None;
++        let previous = self.write_tail.borrow().clone();
++        let (complete, completion) = oneshot::channel();
++        *self.write_tail.borrow_mut() = Some(
++            completion
++                .map(|_: Result<(), oneshot::Canceled>| ())
++                .boxed_local()
++                .shared(),
++        );
++        let (sender, receiver) = oneshot::channel();
++        self.foreground_executor
++            .spawn(async move {
++                if let Some(previous) = previous {
++                    previous.await;
++                }
++                let result = clipboard
++                    .background_executor
++                    .spawn(async move {
++                        let mut contents = if beside_text {
++                            let listing = client.read_mime(Vec::new(), true).await?;
++                            let available: Vec<String> = listing
++                                .available
++                                .into_iter()
++                                .filter(|mime| !mime.eq_ignore_ascii_case(&format))
++                                .collect();
++                            if available.is_empty() {
++                                Vec::new()
++                            } else {
++                                client.read_mime(available, false).await?.contents
++                            }
++                        } else {
++                            Vec::new()
++                        };
++                        contents.push(ClipboardMimeContent { mime: format, data });
++                        client.write_mime(contents).await?;
++                        Ok::<_, ClipboardError>(())
++                    })
++                    .await;
++                if clipboard.operation.get() == operation {
++                    *clipboard.cache.borrow_mut() = None;
++                }
++                let _ = complete.send(());
++                if let Err(Err(error)) = sender.send(result.map_err(anyhow::Error::from)) {
++                    log::warn!("Abandoned OHOS clipboard format write failed: {error}");
++                }
++            })
++            .detach();
++        self.foreground_executor
++            .spawn(async move { receiver.await.map_err(anyhow::Error::from)? })
++    }
++
++    pub(crate) fn read_format(&self, format: &str) -> Option<Vec<u8>> {
++        let app = self.app.borrow().clone()?;
++        let client = ClipboardClient::new(&app)
++            .and_then(|client| client.with_metadata_mime_type(METADATA_MIME))
++            .ok()?;
++        let format = format.to_owned();
++        let (sender, receiver) = std::sync::mpsc::channel();
++        std::thread::Builder::new()
++            .name("ohos-clipboard-format".into())
++            .spawn(move || {
++                let result = futures::executor::block_on(async {
++                    let response = client.read_mime(vec![format.clone()], false).await?;
++                    Ok::<_, ClipboardError>(
++                        response
++                            .contents
++                            .into_iter()
++                            .find(|content| content.mime.eq_ignore_ascii_case(&format))
++                            .map(|content| content.data),
++                    )
++                });
++                let _ = sender.send(result);
++            })
++            .ok()?;
++        receiver
++            .recv_timeout(std::time::Duration::from_secs(2))
++            .ok()?
++            .ok()
++            .flatten()
++    }
+ }
+ 
+ fn query_revision(plugin: &ClipboardBridgePlugin) -> Option<u32> {

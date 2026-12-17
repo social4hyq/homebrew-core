@@ -202,3 +202,27 @@
  
              if let Some(status) = self.pending_window_status.borrow_mut().remove(&window_id) {
                  let _ = window.apply_window_status(status);
+@@ -2791,6 +2844,23 @@
+             .detach();
+     }
+ 
++    fn write_clipboard_format(&self, format: &str, data: Vec<u8>, beside_text: bool) {
++        let write = self
++            .clipboard
++            .write_format(format.to_owned(), data, beside_text);
++        self.foreground_executor
++            .spawn(async move {
++                if let Err(error) = write.await {
++                    warn!("Failed to write OHOS clipboard format: {error}");
++                }
++            })
++            .detach();
++    }
++
++    fn read_clipboard_format(&self, format: &str) -> Option<Vec<u8>> {
++        self.clipboard.read_format(format)
++    }
++
+     fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>> {
+         let alias = credential_alias(url);
+         let username = username.to_owned();

@@ -1,0 +1,25 @@
+diff --git a/native/crates/app/src/command_palette.rs b/native/crates/app/src/command_palette.rs
+index 808a945..ff97aaa 100644
+--- a/native/crates/app/src/command_palette.rs
++++ b/native/crates/app/src/command_palette.rs
+@@ -233,7 +233,7 @@ impl MenuItem {
+ /// The reference's label of a workbench or editor command: `MenuRegistry.getCommand`'s title, else the command
+ /// palette item's, else the editor action's (keybindingsEditor.ts `getActionsLabels`).
+ pub fn reference_label(id: &str) -> Option<&'static str> {
+-    REFERENCE["labels"][id].as_str().or_else(|| (cfg!(target_os = "linux") && id == PASTE_SELECTION).then_some("Terminal: Paste Selection into Active Terminal"))
++    REFERENCE["labels"][id].as_str().or_else(|| (cfg!(all(target_os = "linux", not(target_env = "ohos"))) && id == PASTE_SELECTION).then_some("Terminal: Paste Selection into Active Terminal"))
+ }
+ 
+ /// terminal.clipboard.contribution.ts registers `pasteSelection` (f1) only on Linux, so the reference's dump, made on
+@@ -300,9 +300,9 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
+     }
+     items.push(MenuItem { id: crate::workbench::manage_stores::MANAGE_STORES.into(), title: "Manage Stores...".into(), category: Some(crate::nls::localize_key(Some("vs/workbench/contrib/extensions/common/extensions#extensions"), "Extensions").into_owned()), description: None, when: None, precondition: None, source: None });
+     // terminal.clipboard.contribution.ts `terminalAvailableWhenClause`, the precondition and so the f1 item's `when`.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let available = "terminalHasBeenCreated || terminalProcessSupported";
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     items.push(MenuItem {
+         id: PASTE_SELECTION.into(),
+         title: crate::nls::localize_key(Some("vs/workbench/contrib/terminalContrib/clipboard/browser/terminal.clipboard.contribution#workbench.action.terminal.pasteSelection"), "Paste Selection into Active Terminal").into_owned(),
