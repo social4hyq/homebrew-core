@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 68
+  revision 69
 
   livecheck do
     url :stable
@@ -651,6 +651,15 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Float on Top"
     assert_includes bytecode, "toggle-secure-input"
     assert_includes bytecode, "toggle-float-on-top"
+    assert_includes bytecode, "configErrorsVisible"
+    assert_includes bytecode, "configErrorsText"
+    assert_includes bytecode, "configErrorCount"
+    assert_includes bytecode, "configErrorsOverlay"
+    assert_includes bytecode, "configErrorsCloseButton"
+    assert_includes bytecode, "Configuration Errors"
+    assert_includes bytecode, "config-errors"
+    assert_includes bytecode, "openConfigErrors"
+    assert_includes bytecode, "closeConfigErrors"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -809,6 +818,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "floatOnTop"
     assert_includes native_library, "renderer_set_swap_interval"
     assert_includes native_library, "swap_interval"
+    assert_includes native_library, "configErrors"
+    assert_includes native_library, "configErrorCount"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
