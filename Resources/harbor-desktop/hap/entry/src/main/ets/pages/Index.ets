@@ -201,7 +201,7 @@ struct Index {
     if (this.themeMode === 'light') {
       return '浅色';
     }
-    return '跟随系统';
+    return '跟随';
   }
 
   private cycleThemeMode(): void {
@@ -2872,7 +2872,7 @@ struct Index {
               .layoutWeight(1)
           }
           .width('100%')
-          Text(this.daemonDetailText() + ' · 关闭窗口驻留托盘')
+          Text(this.daemonDetailText() + ' · 托盘驻留')
             .fontSize(9)
             .fontColor(this.color('#6F8E96'))
             .width('100%')
