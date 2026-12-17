@@ -1,0 +1,59 @@
+diff --git a/native/crates/app/src/workbench/shell_command.rs b/native/crates/app/src/workbench/shell_command.rs
+index b826668..1127759 100644
+--- a/native/crates/app/src/workbench/shell_command.rs
++++ b/native/crates/app/src/workbench/shell_command.rs
+@@ -67,14 +67,32 @@ fn shell_script(app_root: &Path) -> PathBuf {
+     app_root.join("bin/code")
+ }
+ 
++/// The packaged OHOS app writes its CLI launcher to `resources/app/bin/<applicationName>`.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn shell_script(app_root: &Path) -> PathBuf {
++    app_root.join("bin").join(application_name())
++}
++
+ /// package-linux writes `bin/<applicationName>` beside `resources/app`, as VS Code's Linux archive.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ fn shell_script(app_root: &Path) -> PathBuf {
+     app_root.ancestors().nth(2).unwrap_or(app_root).join("bin").join(application_name())
+ }
+ 
++/// The folder in PATH the command goes to: on Linux the user's own, which needs no privileges and which the
++/// desktop file's `Exec=<applicationName>` finds. OHOS terminals run with the host home and PATH, so the
++/// launcher belongs in the host user's `~/.local/bin` there too.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn command_folder() -> PathBuf {
++    crate::ohos_entry::host_home()
++        .map(|home| home.join(".local/bin"))
++        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/bin")))
++        .unwrap_or_else(|| PathBuf::from("/storage/Users/currentUser/.local/bin"))
++}
++
+ /// The folder in PATH the command goes to: on Linux the user's own, which needs no privileges and which the
+ /// desktop file's `Exec=<applicationName>` finds.
++#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
+ fn command_folder() -> PathBuf {
+     match cfg!(target_os = "linux") {
+         true => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/bin"),
+@@ -89,6 +107,20 @@ async fn install_shell_command(link: &ShellCommandLink, cx: &mut AsyncWindowCont
+     if is_installed(link).map_err(|error| error.to_string())? {
+         return Ok(true);
+     }
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        let installed = link
++            .source
++            .parent()
++            .ok_or_else(|| std::io::Error::new(ErrorKind::InvalidInput, "command has no parent folder"))
++            .and_then(std::fs::create_dir_all)
++            .and_then(|()| {
++                let _ = std::fs::remove_file(&link.source);
++                std::os::unix::fs::symlink(&link.target, &link.source)
++            })
++            .is_ok();
++        return installed.then_some(true).ok_or_else(|| localize_args("vs/platform/native/electron-main/nativeHostMainService#cantCreateBinFolder", "Unable to install the shell command '{0}'.", &[&link.source.to_string_lossy()]));
++    }
+     if cfg!(target_os = "linux") {
+         let installed = Command::new("/bin/sh").arg("-c").arg(install_script(link)).status().is_ok_and(|status| status.success());
+         return installed.then_some(true).ok_or_else(|| localize_args("vs/platform/native/electron-main/nativeHostMainService#cantCreateBinFolder", "Unable to install the shell command '{0}'.", &[&link.source.to_string_lossy()]));

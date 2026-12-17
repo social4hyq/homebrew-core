@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_entry.rs b/native/crates/app/src/ohos_entry.rs
 new file mode 100644
-index 0000000..9ddb2f4
+index 0000000..9159d2c
 --- /dev/null
 +++ b/native/crates/app/src/ohos_entry.rs
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,273 @@
 +//! OpenHarmony HAP entry point: the napi module ArkTS loads as librscode_app.so.
 +
 +use openharmony_ability::OpenHarmonyApp;
@@ -13,6 +13,70 @@ index 0000000..9ddb2f4
 +    static APP: RefCell<Option<OpenHarmonyApp>> = const { RefCell::new(None) };
 +    static APP_HANDLE: RefCell<Option<OpenHarmonyApp>> = const { RefCell::new(None) };
 +    static APPLICATION: RefCell<Option<gpui::ApplicationHandle>> = const { RefCell::new(None) };
++    static LAUNCH_WANT: RefCell<String> = const { RefCell::new(String::new()) };
++}
++
++/// Stores the cold-start Want parameters before `init` runs the workbench. ArkTS calls this from
++/// `EntryAbility.onCreate` (the ability framework only dispatches `onAbilityCreateWithWant`
++/// after the native module's `init`, which is already too late to choose the initial window).
++#[napi_derive_ohos::napi]
++pub fn set_launch_want(json: String) {
++    LAUNCH_WANT.with(|slot| *slot.borrow_mut() = json);
++}
++
++pub(crate) fn take_launch_want() -> String {
++    LAUNCH_WANT.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
++}
++
++pub(crate) struct LaunchCli {
++    pub args: Vec<String>,
++    pub cwd: Option<String>,
++}
++
++/// The `rscodeCli` Want parameter written by `resources/app/bin/rscode`:
++/// `{"args": [...], "cwd": "..."}`, stored as a JSON string inside `want.parameters`.
++pub(crate) fn parse_launch_want(parameters_json: &str) -> Option<LaunchCli> {
++    let serde_json::Value::Object(parameters) = serde_json::from_str::<serde_json::Value>(parameters_json).ok()? else {
++        return None;
++    };
++    let cli = parameters.get("rscodeCli")?.as_str()?;
++    let serde_json::Value::Object(cli) = serde_json::from_str::<serde_json::Value>(cli).ok()? else {
++        return None;
++    };
++    let cwd = cli.get("cwd").and_then(|value| value.as_str()).filter(|cwd| !cwd.is_empty()).map(str::to_owned);
++    let args = cli
++        .get("args")
++        .and_then(|value| value.as_array())
++        .map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect())
++        .unwrap_or_default();
++    Some(LaunchCli { args, cwd })
++}
++
++/// A warm launch while the app is starting may arrive as `onNewWant` before or after the launcher's
++/// socket is listening. Re-send its command line over that socket until the running instance takes it.
++#[napi_derive_ohos::napi]
++pub fn handle_new_want(json: String) {
++    let Some(cli) = parse_launch_want(&json) else { return };
++    let Some(user_data) = std::env::var_os("RSCODE_USER_DATA").map(std::path::PathBuf::from) else { return };
++    let socket = crate::launch::socket_path(&user_data);
++    let mut args = vec!["rscode".to_owned()];
++    args.extend(cli.args);
++    let cwd = cli.cwd.unwrap_or_else(|| std::env::current_dir().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default());
++    let message = serde_json::json!({ "args": args, "cwd": cwd, "launchedFromCli": true });
++    let _ = std::thread::Builder::new().name("ohos-new-want".into()).spawn(move || {
++        use std::io::{BufRead, BufReader, Write};
++        for _ in 0..600 {
++            if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) {
++                if writeln!(stream, "{message}").is_ok() {
++                    let mut answer = String::new();
++                    if BufReader::new(stream).read_line(&mut answer).is_ok_and(|read| read > 0) {
++                        return;
++                    }
++                }
++            }
++            std::thread::sleep(std::time::Duration::from_millis(100));
++        }
++    });
 +}
 +
 +pub(crate) fn take_app() -> Option<OpenHarmonyApp> {

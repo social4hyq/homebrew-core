@@ -1,0 +1,11 @@
+diff --git a/src/lifecycle.rs b/src/lifecycle.rs
+--- a/src/lifecycle.rs
++++ b/src/lifecycle.rs
+@@ -367,6 +367,7 @@
+             let parameters_json = data
+                 .get_named_property::<String>("parametersJson")
+                 .unwrap_or_default();
++            on_ability_create_with_want_app.store_want_parameters(&parameters_json);
+             on_ability_create_with_want_app.store_continuation(is_continuation, &parameters_json);
+             Ok(())
+         })?;
