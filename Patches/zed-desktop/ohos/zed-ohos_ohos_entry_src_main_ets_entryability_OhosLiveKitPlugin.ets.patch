@@ -1,0 +1,931 @@
+diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
+new file mode 100644
+index 0000000..fe01b3d
+--- /dev/null
++++ b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
+@@ -0,0 +1,925 @@
++import abilityAccessCtrl, { Permissions } from "@ohos.abilityAccessCtrl";
++import common from "@ohos.app.ability.common";
++import bundleManager from "@ohos.bundle.bundleManager";
++import backgroundTaskManager from "@ohos.resourceschedule.backgroundTaskManager";
++import wantAgent, { WantAgent } from "@ohos.app.ability.wantAgent";
++import {
++  AsyncPluginBase,
++  BridgeCallContext,
++  BridgeContextRequirement,
++  BridgePluginContext,
++  BridgePluginHookContext,
++  BridgeTypedValue,
++  WindowManager,
++  expectBridgeRequestType,
++} from "@ohos-rs/ability";
++import {
++  ActiveSpeakersChangedEvent,
++  AudioTrackPublishOptions,
++  BackgroundServiceMode,
++  CapturePermission,
++  ConnectOptions,
++  createConnectOptions,
++  createLiveKitOverrides,
++  EventListener,
++  LkRemoteVideoTrack,
++  LiveKit,
++  LocalAudioTrackOptions,
++  LocalTrackPublication,
++  ParticipantConnectedEvent,
++  ParticipantDisconnectedEvent,
++  PermissionHostProxy,
++  PermissionState,
++  RemoteParticipant,
++  RemoteTrackPublication,
++  RenderedVideoFrame,
++  Room,
++  RoomConnectedEvent,
++  RoomConnectionQualityChangedEvent,
++  RoomDisconnectedEvent,
++  RoomEvent,
++  RoomFailedToConnectEvent,
++  RoomLocalTrackSubscribedEvent,
++  RoomReconnectedEvent,
++  RoomReconnectingEvent,
++  RoomTrackMuteStateChangedEvent,
++  RoomTrackPublishedEvent,
++  RoomTrackSubscribedEvent,
++  RoomTrackSubscriptionFailedEvent,
++  RoomTrackUnpublishedEvent,
++  RoomTrackUnsubscribedEvent,
++  ScreenCaptureAuthorizationResult,
++  ScreenCaptureAuthorized,
++  ScreenCaptureHostProxy,
++  ScreenCaptureParams,
++  TrackKind,
++  TrackSource,
++  VideoFrameObserver,
++  VideoFrameObserverOptions,
++} from "@hxa-atpc/client_sdk";
++
++const REQUEST_TYPE = "ohos.livekit.Payload";
++const EVENT_TYPE = "ohos.livekit.Event";
++const TAG = "OhosLiveKitPlugin";
++
++interface WireRequest {
++  session?: number;
++  url?: string;
++  token?: string;
++  name?: string;
++  sid?: string;
++  observer?: number;
++  width?: number;
++  height?: number;
++  fps?: number;
++  muted?: boolean;
++  enabled?: boolean;
++}
++
++class LiveKitPayload {
++  readonly payload: string;
++
++  constructor(payload: string) {
++    this.payload = payload;
++  }
++}
++
++class LiveKitEvent {
++  readonly session: number;
++  readonly kind: string;
++  readonly payload: string;
++
++  constructor(session: number, kind: string, payload: string) {
++    this.session = session;
++    this.kind = kind;
++    this.payload = payload;
++  }
++}
++
++class SessionRuntime {
++  readonly session: number;
++  readonly room: Room;
++  readonly listener: EventListener<RoomEvent>;
++  readonly observers: Map<number, VideoFrameObserver> = new Map<number, VideoFrameObserver>();
++  active: boolean = true;
++
++  constructor(session: number, room: Room, listener: EventListener<RoomEvent>) {
++    this.session = session;
++    this.room = room;
++    this.listener = listener;
++  }
++}
++
++class OhosPermissionHostProxy implements PermissionHostProxy {
++  private context: common.UIAbilityContext;
++  private atManager: abilityAccessCtrl.AtManager;
++  private denied: Set<number> = new Set<number>();
++
++  constructor(context: common.UIAbilityContext) {
++    this.context = context;
++    this.atManager = abilityAccessCtrl.createAtManager();
++  }
++
++  private permissionName(permission: CapturePermission): string {
++    if (permission === CapturePermission.MICROPHONE) {
++      return "ohos.permission.MICROPHONE";
++    }
++    if (permission === CapturePermission.CAMERA) {
++      return "ohos.permission.CAMERA";
++    }
++    return "";
++  }
++
++  private abilityContext(): common.UIAbilityContext {
++    try {
++      const focusedWindow = WindowManager.getInstance().getFocusedWindow();
++      if (focusedWindow !== null) {
++        const host = focusedWindow.getUIContext().getHostContext();
++        if (host !== undefined) {
++          return host as common.UIAbilityContext;
++        }
++      }
++    } catch (error) {
++      console.warn(`[${TAG}] focused window lookup failed: ${String(error)}`);
++    }
++    return this.context;
++  }
++
++  async requestPermission(permission: CapturePermission): Promise<boolean> {
++    const name = this.permissionName(permission);
++    if (name.length === 0) {
++      return false;
++    }
++    if (this.checkPermission(permission) === PermissionState.AUTHORIZED) {
++      return true;
++    }
++    try {
++      const result = await this.atManager.requestPermissionsFromUser(
++        this.abilityContext(),
++        [name as Permissions],
++      );
++      const granted = result.authResults.length > 0 &&
++        result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
++      if (granted) {
++        this.denied.delete(permission);
++      } else {
++        this.denied.add(permission);
++      }
++      return granted;
++    } catch (error) {
++      console.warn(`[${TAG}] permission request failed: ${String(error)}`);
++      return false;
++    }
++  }
++
++  checkPermission(permission: CapturePermission): PermissionState {
++    const name = this.permissionName(permission);
++    if (name.length === 0) {
++      return PermissionState.DENIED;
++    }
++    try {
++      const info = bundleManager.getBundleInfoForSelfSync(
++        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
++      );
++      const tokenId = info.appInfo.accessTokenId;
++      const status = this.atManager.checkAccessTokenSync(tokenId, name as Permissions);
++      if (status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
++        return PermissionState.AUTHORIZED;
++      }
++      return this.denied.has(permission) ? PermissionState.DENIED : PermissionState.NOT_DETERMINED;
++    } catch (error) {
++      console.warn(`[${TAG}] permission check failed: ${String(error)}`);
++      return PermissionState.NOT_DETERMINED;
++    }
++  }
++}
++
++class OhosScreenCaptureHostProxy implements ScreenCaptureHostProxy {
++  private context: common.UIAbilityContext;
++  private running: boolean = false;
++
++  constructor(context: common.UIAbilityContext) {
++    this.context = context;
++  }
++
++  async requestScreenCaptureAuthorization(
++    _params: ScreenCaptureParams,
++  ): Promise<ScreenCaptureAuthorizationResult> {
++    // The native WebRTC media chain owns the system screen capture picker and
++    // recorder. The host only keeps the ability alive while capture is active.
++    return new ScreenCaptureAuthorized("", -1);
++  }
++
++  async startForegroundService(mode: BackgroundServiceMode): Promise<void> {
++    if (this.running) {
++      return;
++    }
++    try {
++      const abilityContext = this.context;
++      const info = abilityContext.abilityInfo;
++      const agent: WantAgent = await wantAgent.getWantAgent({
++        wants: [{
++          bundleName: info.bundleName,
++          abilityName: info.name,
++        }],
++        operationType: wantAgent.OperationType.START_ABILITY,
++        requestCode: 0,
++        wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG],
++      });
++      const backgroundMode = mode === BackgroundServiceMode.AUDIO_RECORDING
++        ? backgroundTaskManager.BackgroundMode.AUDIO_RECORDING
++        : backgroundTaskManager.BackgroundMode.DATA_TRANSFER;
++      await backgroundTaskManager.startBackgroundRunning(
++        abilityContext,
++        backgroundMode,
++        agent,
++      );
++      this.running = true;
++    } catch (error) {
++      console.warn(`[${TAG}] startBackgroundRunning failed: ${String(error)}`);
++    }
++  }
++
++  async stopForegroundService(): Promise<void> {
++    if (!this.running) {
++      return;
++    }
++    this.running = false;
++    try {
++      await backgroundTaskManager.stopBackgroundRunning(this.context);
++    } catch (error) {
++      console.warn(`[${TAG}] stopBackgroundRunning failed: ${String(error)}`);
++    }
++  }
++
++  async enableScreenAudio(_enabled: boolean): Promise<void> {
++    // Screen audio is not requested by Zed calls; the SDK uses native screen
++    // capture for video-only screen sharing here.
++  }
++}
++
++export class OhosLiveKitPlugin extends AsyncPluginBase {
++  readonly id = "ohos.livekit";
++  readonly requires: BridgeContextRequirement[] = ["ability"];
++
++  private sessions: Map<number, SessionRuntime> = new Map<number, SessionRuntime>();
++  private pluginContext: BridgePluginContext | null = null;
++  private permissionProxy: OhosPermissionHostProxy | null = null;
++  private screenProxy: OhosScreenCaptureHostProxy | null = null;
++  private active: boolean = false;
++
++  onInstall(_context: BridgePluginHookContext): void {
++    if (this.active) {
++      return;
++    }
++    this.active = true;
++    this.pluginContext = this.getContext();
++    const abilityContext = this.pluginContext.abilityContext;
++    this.permissionProxy = new OhosPermissionHostProxy(abilityContext);
++    this.screenProxy = new OhosScreenCaptureHostProxy(abilityContext);
++  }
++
++  async onDispose(): Promise<void> {
++    this.active = false;
++    const runtimes: SessionRuntime[] = [];
++    for (const runtime of this.sessions.values()) {
++      runtimes.push(runtime);
++    }
++    this.sessions.clear();
++    for (const runtime of runtimes) {
++      this.disposeSession(runtime);
++    }
++    if (this.screenProxy !== null) {
++      await this.screenProxy.stopForegroundService();
++    }
++  }
++
++  async invokeAsync(
++    action: string,
++    request: BridgeTypedValue,
++    context: BridgeCallContext,
++  ): Promise<BridgeTypedValue> {
++    if (!context.isActive()) {
++      throw new Error("OpenHarmony LiveKit bridge session is no longer active");
++    }
++    const envelope = expectBridgeRequestType(request, this.id, action, REQUEST_TYPE) as LiveKitPayload;
++    const raw: WireRequest = JSON.parse(envelope.payload) as WireRequest;
++    let result: string = "{}";
++    if (action === "connect") {
++      result = await this.connect(raw);
++    } else if (action === "disconnect") {
++      this.disconnect(raw);
++    } else if (action === "publish-microphone") {
++      result = await this.publishMicrophone(raw);
++    } else if (action === "unpublish-track") {
++      await this.unpublishTrack(raw);
++    } else if (action === "set-local-muted") {
++      this.setLocalMuted(raw);
++    } else if (action === "set-remote-enabled") {
++      this.setRemoteEnabled(raw);
++    } else if (action === "publish-screen") {
++      result = await this.publishScreen(raw);
++    } else if (action === "start-video-observer") {
++      this.startVideoObserver(raw);
++    } else if (action === "stop-video-observer") {
++      this.stopVideoObserver(raw);
++    } else {
++      throw new Error(`Unsupported ${this.id} action '${action}'`);
++    }
++    return { typeName: REQUEST_TYPE, value: new LiveKitPayload(result) };
++  }
++
++  private async connect(raw: WireRequest): Promise<string> {
++    const session = raw.session as number;
++    const url = raw.url as string;
++    const token = raw.token as string;
++    const overrides = createLiveKitOverrides();
++    overrides.permissionHostProxy = this.permissionProxy;
++    overrides.screenCaptureHostProxy = this.screenProxy;
++    const room = LiveKit.create(overrides);
++    const runtime = new SessionRuntime(
++      session,
++      room,
++      (event: RoomEvent): void => {
++        this.onRoomEvent(runtime, event);
++      },
++    );
++    this.sessions.set(session, runtime);
++    room.events.on(runtime.listener);
++    const options: ConnectOptions = createConnectOptions();
++    options.audio = false;
++    options.video = false;
++    options.autoSubscribe = true;
++    try {
++      await room.connect(url, token, options);
++    } catch (error) {
++      this.sessions.delete(session);
++      this.disposeSession(runtime);
++      throw error instanceof Error ? error : new Error(String(error));
++    }
++    const identity = room.localParticipant.identity;
++    const identityValue = identity === null ? "" : identity.value;
++    const result: ESObject = {
++      sid: room.sid,
++      name: room.name,
++      identity: identityValue,
++    };
++    return JSON.stringify(result);
++  }
++
++  private disconnect(raw: WireRequest): void {
++    const session = raw.session as number;
++    const runtime = this.sessions.get(session);
++    if (runtime !== undefined) {
++      this.sessions.delete(session);
++      this.disposeSession(runtime);
++    }
++  }
++
++  private disposeSession(runtime: SessionRuntime): void {
++    if (!runtime.active) {
++      return;
++    }
++    runtime.active = false;
++    for (const observer of runtime.observers.values()) {
++      try {
++        observer.stop();
++      } catch (error) {
++        console.warn(`[${TAG}] stopping observer failed: ${String(error)}`);
++      }
++    }
++    runtime.observers.clear();
++    try {
++      runtime.room.events.off(runtime.listener);
++    } catch (error) {
++      console.warn(`[${TAG}] removing room listener failed: ${String(error)}`);
++    }
++    try {
++      runtime.room.disconnect(true);
++    } catch (error) {
++      console.warn(`[${TAG}] disconnecting room failed: ${String(error)}`);
++    }
++    try {
++      runtime.room.release();
++    } catch (error) {
++      console.warn(`[${TAG}] releasing room failed: ${String(error)}`);
++    }
++  }
++
++  private requireSession(raw: WireRequest): SessionRuntime {
++    const session = raw.session as number;
++    const runtime = this.sessions.get(session);
++    if (runtime === undefined) {
++      throw new Error(`LiveKit session ${session} is not connected`);
++    }
++    return runtime;
++  }
++
++  private async publishMicrophone(raw: WireRequest): Promise<string> {
++    const runtime = this.requireSession(raw);
++    const local = runtime.room.localParticipant;
++    const audioOptions = new LocalAudioTrackOptions();
++    const publishOptions = new AudioTrackPublishOptions();
++    publishOptions.name = raw.name as string;
++    const ok = await local.setMicrophoneEnabled(true, audioOptions, publishOptions);
++    if (!ok) {
++      throw new Error("Could not enable the microphone");
++    }
++    const publication = this.findLocalPublicationBySource(
++      runtime,
++      TrackSource.MICROPHONE,
++      TrackKind.AUDIO,
++    );
++    if (publication === null) {
++      throw new Error("Microphone publication was not created");
++    }
++    const result: ESObject = { sid: publication.sid };
++    return JSON.stringify(result);
++  }
++
++  private async publishScreen(raw: WireRequest): Promise<string> {
++    const runtime = this.requireSession(raw);
++    const params = new ScreenCaptureParams(0, 0, 15, false);
++    const ok = await runtime.room.localParticipant.setScreenShareEnabled(true, params);
++    if (!ok) {
++      throw new Error("Screen sharing was cancelled or could not start");
++    }
++    const publication = this.findLocalPublicationBySource(
++      runtime,
++      TrackSource.SCREEN_SHARE,
++      TrackKind.VIDEO,
++    );
++    if (publication === null) {
++      throw new Error("Screen share publication was not created");
++    }
++    const result: ESObject = { sid: publication.sid };
++    return JSON.stringify(result);
++  }
++
++  private async unpublishTrack(raw: WireRequest): Promise<void> {
++    const runtime = this.requireSession(raw);
++    const sid = raw.sid as string;
++    const publication = this.findLocalPublication(runtime, sid);
++    if (publication === null) {
++      return;
++    }
++    if (publication.source === TrackSource.SCREEN_SHARE) {
++      await runtime.room.localParticipant.setScreenShareEnabled(false);
++      return;
++    }
++    const track = publication.mediaTrack;
++    if (track !== null) {
++      runtime.room.localParticipant.unpublishTrack(track, true);
++    } else if (publication.source === TrackSource.MICROPHONE) {
++      await runtime.room.localParticipant.setMicrophoneEnabled(false);
++    }
++  }
++
++  private setLocalMuted(raw: WireRequest): void {
++    const runtime = this.requireSession(raw);
++    const publication = this.findLocalPublication(runtime, raw.sid as string);
++    if (publication !== null) {
++      publication.setMuted(raw.muted as boolean);
++    }
++  }
++
++  private setRemoteEnabled(raw: WireRequest): void {
++    const runtime = this.requireSession(raw);
++    const publication = this.findRemotePublication(runtime, raw.sid as string);
++    if (publication !== null) {
++      publication.setEnabled(raw.enabled as boolean);
++    }
++  }
++
++  private startVideoObserver(raw: WireRequest): void {
++    const runtime = this.requireSession(raw);
++    const sid = raw.sid as string;
++    const observerId = raw.observer as number;
++    const publication = this.findRemotePublication(runtime, sid);
++    if (publication === null) {
++      throw new Error(`Remote video publication ${sid} was not found`);
++    }
++    const remoteTrack = publication.remoteTrack;
++    if (remoteTrack === null || !(remoteTrack instanceof LkRemoteVideoTrack)) {
++      throw new Error(`Remote video track ${sid} is not available`);
++    }
++    const options = new VideoFrameObserverOptions();
++    options.width = raw.width as number;
++    options.height = raw.height as number;
++    options.maxFps = raw.fps as number;
++    const videoTrack = remoteTrack as LkRemoteVideoTrack;
++    const observer = videoTrack.startFrameObserver(
++      options,
++      (frame: RenderedVideoFrame): void => {
++        this.emitVideoFrame(runtime, observerId, frame);
++      },
++    );
++    runtime.observers.set(observerId, observer);
++  }
++
++  private stopVideoObserver(raw: WireRequest): void {
++    const session = raw.session as number;
++    const observerId = raw.observer as number;
++    const runtime = this.sessions.get(session);
++    if (runtime === undefined) {
++      return;
++    }
++    const observer = runtime.observers.get(observerId);
++    if (observer !== undefined) {
++      runtime.observers.delete(observerId);
++      try {
++        observer.stop();
++      } catch (error) {
++        console.warn(`[${TAG}] stopping observer failed: ${String(error)}`);
++      }
++    }
++  }
++
++  private findLocalPublication(runtime: SessionRuntime, sid: string): LocalTrackPublication | null {
++    for (const publication of runtime.room.localParticipant.trackPublications.values()) {
++      if (publication.sid === sid) {
++        return publication as LocalTrackPublication;
++      }
++    }
++    return null;
++  }
++
++  private findLocalPublicationBySource(
++    runtime: SessionRuntime,
++    source: TrackSource,
++    kind: TrackKind,
++  ): LocalTrackPublication | null {
++    for (const publication of runtime.room.localParticipant.trackPublications.values()) {
++      if (publication.source === source && publication.kind === kind) {
++        return publication as LocalTrackPublication;
++      }
++    }
++    return null;
++  }
++
++  private findRemotePublication(runtime: SessionRuntime, sid: string): RemoteTrackPublication | null {
++    for (const participant of runtime.room.remoteParticipants.values()) {
++      for (const publication of participant.trackPublications.values()) {
++        if (publication.sid === sid) {
++          return publication as RemoteTrackPublication;
++        }
++      }
++    }
++    return null;
++  }
++
++  private emitEvent(runtime: SessionRuntime, kind: string, payload: ESObject): void {
++    if (!this.active || !runtime.active || this.pluginContext === null ||
++      !this.pluginContext.isActive()) {
++      return;
++    }
++    try {
++      this.pluginContext.invokeNativeSync(
++        "event",
++        EVENT_TYPE,
++        "std.bool",
++        new LiveKitEvent(runtime.session, kind, JSON.stringify(payload)),
++      );
++    } catch (error) {
++      console.warn(`[${TAG}] event '${kind}' dispatch failed: ${String(error)}`);
++    }
++  }
++
++  private emitVideoFrame(
++    runtime: SessionRuntime,
++    observerId: number,
++    frame: RenderedVideoFrame,
++  ): void {
++    if (!this.active || !runtime.active || this.pluginContext === null ||
++      !this.pluginContext.isActive()) {
++      return;
++    }
++    try {
++      const pixels = new Uint8Array(frame.data);
++      const packed = new Uint8Array(20 + pixels.byteLength);
++      packed[0] = observerId & 0xff;
++      packed[1] = (observerId >>> 8) & 0xff;
++      packed[2] = (observerId >>> 16) & 0xff;
++      packed[3] = (observerId >>> 24) & 0xff;
++      packed[8] = frame.width & 0xff;
++      packed[9] = (frame.width >>> 8) & 0xff;
++      packed[10] = (frame.width >>> 16) & 0xff;
++      packed[11] = (frame.width >>> 24) & 0xff;
++      packed[12] = frame.height & 0xff;
++      packed[13] = (frame.height >>> 8) & 0xff;
++      packed[14] = (frame.height >>> 16) & 0xff;
++      packed[15] = (frame.height >>> 24) & 0xff;
++      packed[16] = frame.stride & 0xff;
++      packed[17] = (frame.stride >>> 8) & 0xff;
++      packed[18] = (frame.stride >>> 16) & 0xff;
++      packed[19] = (frame.stride >>> 24) & 0xff;
++      packed.set(pixels, 20);
++      this.pluginContext.invokeNativeSync(
++        "video-frame",
++        "std.bytes",
++        "std.bool",
++        packed,
++      );
++    } catch (error) {
++      console.warn(`[${TAG}] video frame dispatch failed: ${String(error)}`);
++    }
++  }
++
++  private participantIdentity(participant: RemoteParticipant | null): string {
++    if (participant === null) {
++      return "";
++    }
++    const identity = participant.identity;
++    return identity === null ? "" : identity.value;
++  }
++
++  private resolveIdentity(runtime: SessionRuntime, participantSid: string): string {
++    const participant = runtime.room.getParticipantBySid(participantSid);
++    if (participant === null) {
++      return "";
++    }
++    const identity = participant.identity;
++    return identity === null ? "" : identity.value;
++  }
++
++  private localSid(runtime: SessionRuntime): string {
++    const sid = runtime.room.localParticipant.sid;
++    return sid === null || sid === undefined ? "" : sid.value;
++  }
++
++  private collectTracks(participant: RemoteParticipant): ESObject[] {
++    const tracks: ESObject[] = [];
++    for (const publication of participant.trackPublications.values()) {
++      const item: ESObject = {
++        sid: publication.sid,
++        name: publication.name,
++        kind: publication.kind === TrackKind.AUDIO ? "audio" : "video",
++        source: publication.source,
++        muted: publication.muted,
++        subscribed: publication.subscribed,
++        enabled: true,
++      };
++      tracks.push(item);
++    }
++    return tracks;
++  }
++
++  private onRoomEvent(runtime: SessionRuntime, event: RoomEvent): void {
++    if (!runtime.active) {
++      return;
++    }
++    try {
++      if (event instanceof RoomConnectedEvent) {
++        const localIdentity = runtime.room.localParticipant.identity;
++        const payload: ESObject = {
++          sid: event.roomSid,
++          name: event.roomName,
++          identity: localIdentity === null ? "" : localIdentity.value,
++        };
++        this.emitEvent(runtime, "connected", payload);
++      } else if (event instanceof RoomReconnectingEvent) {
++        this.emitEvent(runtime, "reconnecting", {});
++      } else if (event instanceof RoomReconnectedEvent) {
++        this.emitEvent(runtime, "reconnected", {});
++      } else if (event instanceof RoomDisconnectedEvent) {
++        const payload: ESObject = {
++          reason: String(event.reason),
++          error: event.error === null ? "" : String(event.error),
++        };
++        this.emitEvent(runtime, "disconnected", payload);
++      } else if (event instanceof RoomFailedToConnectEvent) {
++        const payload: ESObject = {
++          reason: "FAILED_TO_CONNECT",
++          error: event.error === null ? "" : String(event.error),
++        };
++        this.emitEvent(runtime, "disconnected", payload);
++      } else if (event instanceof ParticipantConnectedEvent) {
++        this.onParticipantConnected(runtime, event);
++      } else if (event instanceof ParticipantDisconnectedEvent) {
++        const info = event.participant;
++        if (info !== null) {
++          const payload: ESObject = { identity: info.identity };
++          this.emitEvent(runtime, "participant_disconnected", payload);
++        }
++      } else if (event instanceof ActiveSpeakersChangedEvent) {
++        const identities: string[] = [];
++        for (const speaker of event.speakers) {
++          identities.push(speaker.identity);
++        }
++        const payload: ESObject = { identities: identities };
++        this.emitEvent(runtime, "active_speakers", payload);
++      } else if (event instanceof RoomConnectionQualityChangedEvent) {
++        const identity = this.resolveIdentity(runtime, event.participantSid);
++        if (identity.length > 0) {
++          const payload: ESObject = {
++            identity: identity,
++            quality: event.quality,
++          };
++          this.emitEvent(runtime, "quality_changed", payload);
++        }
++      } else if (event instanceof RoomTrackPublishedEvent) {
++        this.onTrackPublished(runtime, event);
++      } else if (event instanceof RoomTrackUnpublishedEvent) {
++        this.onTrackUnpublished(runtime, event);
++      } else if (event instanceof RoomTrackSubscribedEvent) {
++        this.onTrackSubscribed(runtime, event);
++      } else if (event instanceof RoomTrackUnsubscribedEvent) {
++        this.onTrackUnsubscribed(runtime, event);
++      } else if (event instanceof RoomTrackSubscriptionFailedEvent) {
++        const identity = this.resolveIdentity(runtime, event.participantSid);
++        if (identity.length > 0 && event.trackSid.length > 0) {
++          const payload: ESObject = {
++            sid: event.trackSid,
++            participant: identity,
++          };
++          this.emitEvent(runtime, "track_subscription_failed", payload);
++        }
++      } else if (event instanceof RoomTrackMuteStateChangedEvent) {
++        this.onTrackMuteChanged(runtime, event);
++      } else if (event instanceof RoomLocalTrackSubscribedEvent) {
++        // The local publisher already published the track; no state change.
++      }
++    } catch (error) {
++      console.warn(`[${TAG}] room event handling failed: ${String(error)}`);
++    }
++  }
++
++  private onParticipantConnected(runtime: SessionRuntime, event: ParticipantConnectedEvent): void {
++    const info = event.participant;
++    if (info === null) {
++      return;
++    }
++    const candidate = runtime.room.getParticipantByIdentity(info.identity);
++    const participant = candidate === null ? null : candidate as RemoteParticipant;
++    const payload: ESObject = {
++      identity: info.identity,
++      sid: info.sid,
++      quality: participant === null ? 1 : participant.connectionQuality,
++      audio: participant === null ? 0 : participant.audioLevel,
++      tracks: participant === null ? [] : this.collectTracks(participant),
++    };
++    this.emitEvent(runtime, "participant_connected", payload);
++  }
++
++  private onTrackPublished(runtime: SessionRuntime, event: RoomTrackPublishedEvent): void {
++    const track = event.track;
++    if (track === null) {
++      return;
++    }
++    const kind = track.type === 0 ? "audio" : "video";
++    if (event.participantSid === this.localSid(runtime)) {
++      const payload: ESObject = {
++        sid: track.sid,
++        name: track.name,
++        kind: kind,
++        source: track.source,
++      };
++      this.emitEvent(runtime, "local_track_published", payload);
++      return;
++    }
++    const identity = this.resolveIdentity(runtime, event.participantSid);
++    if (identity.length === 0) {
++      return;
++    }
++    const payload: ESObject = {
++      sid: track.sid,
++      name: track.name,
++      kind: kind,
++      source: track.source,
++      muted: track.muted,
++      participant: identity,
++    };
++    this.emitEvent(runtime, "track_published", payload);
++  }
++
++  private onTrackUnpublished(runtime: SessionRuntime, event: RoomTrackUnpublishedEvent): void {
++    const track = event.track;
++    if (track === null) {
++      return;
++    }
++    if (event.participantSid === this.localSid(runtime)) {
++      const payload: ESObject = { identity: track.sid };
++      this.emitEvent(runtime, "local_track_unpublished", payload);
++      return;
++    }
++    const identity = this.resolveIdentity(runtime, event.participantSid);
++    if (identity.length === 0) {
++      return;
++    }
++    const payload: ESObject = {
++      sid: track.sid,
++      name: track.name,
++      kind: track.type === 0 ? "audio" : "video",
++      source: track.source,
++      muted: track.muted,
++      participant: identity,
++    };
++    this.emitEvent(runtime, "track_unpublished", payload);
++  }
++
++  private onTrackSubscribed(runtime: SessionRuntime, event: RoomTrackSubscribedEvent): void {
++    const track = event.track;
++    const publication = event.publication;
++    const info = event.trackInfo;
++    let sid = "";
++    if (track !== null) {
++      sid = track.sid;
++    } else if (publication !== null) {
++      sid = publication.sid;
++    } else if (info !== null) {
++      sid = info.sid;
++    }
++    if (sid.length === 0) {
++      return;
++    }
++    let identity = this.participantIdentity(event.remoteParticipant ?? event.participant);
++    if (identity.length === 0) {
++      identity = this.resolveIdentity(runtime, event.participantSid);
++    }
++    if (identity.length === 0) {
++      return;
++    }
++    const kind = track !== null
++      ? (track.kind === TrackKind.AUDIO ? "audio" : "video")
++      : (info !== null && info.type === 0 ? "audio" : "video");
++    const name = track !== null
++      ? track.name
++      : (publication !== null ? publication.name : (info !== null ? info.name : ""));
++    const source = publication !== null
++      ? publication.source
++      : (info !== null ? info.source : 0);
++    const muted = publication !== null
++      ? publication.muted
++      : (track !== null ? track.muted : false);
++    const payload: ESObject = {
++      sid: sid,
++      name: name,
++      kind: kind,
++      source: source,
++      muted: muted,
++      participant: identity,
++    };
++    this.emitEvent(runtime, "track_subscribed", payload);
++  }
++
++  private onTrackUnsubscribed(runtime: SessionRuntime, event: RoomTrackUnsubscribedEvent): void {
++    const track = event.track;
++    const publication = event.publication;
++    const info = event.trackInfo;
++    let sid = "";
++    if (track !== null) {
++      sid = track.sid;
++    } else if (publication !== null) {
++      sid = publication.sid;
++    } else if (info !== null) {
++      sid = info.sid;
++    }
++    if (sid.length === 0) {
++      return;
++    }
++    let identity = this.participantIdentity(event.remoteParticipant ?? event.participant);
++    if (identity.length === 0) {
++      identity = this.resolveIdentity(runtime, event.participantSid);
++    }
++    if (identity.length === 0) {
++      return;
++    }
++    const kind = track !== null
++      ? (track.kind === TrackKind.AUDIO ? "audio" : "video")
++      : (info !== null && info.type === 0 ? "audio" : "video");
++    const name = track !== null
++      ? track.name
++      : (publication !== null ? publication.name : (info !== null ? info.name : ""));
++    const source = publication !== null
++      ? publication.source
++      : (info !== null ? info.source : 0);
++    const payload: ESObject = {
++      sid: sid,
++      name: name,
++      kind: kind,
++      source: source,
++      muted: false,
++      participant: identity,
++    };
++    this.emitEvent(runtime, "track_unsubscribed", payload);
++  }
++
++  private onTrackMuteChanged(runtime: SessionRuntime, event: RoomTrackMuteStateChangedEvent): void {
++    const track = event.track;
++    if (track === null) {
++      return;
++    }
++    const local = event.participantSid === this.localSid(runtime);
++    const identity = local ? "" : this.resolveIdentity(runtime, event.participantSid);
++    if (!local && identity.length === 0) {
++      return;
++    }
++    const payload: ESObject = {
++      sid: track.sid,
++      participant: identity,
++      muted: event.muted,
++      local: local,
++    };
++    this.emitEvent(runtime, event.muted ? "track_muted" : "track_unmuted", payload);
++  }
++}

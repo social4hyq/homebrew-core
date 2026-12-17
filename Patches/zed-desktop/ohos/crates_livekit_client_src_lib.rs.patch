@@ -1,8 +1,8 @@
 diff --git a/crates/livekit_client/src/lib.rs b/crates/livekit_client/src/lib.rs
-index 709db81..1427e6d 100644
+index 709db81..83c0bcf 100644
 --- a/crates/livekit_client/src/lib.rs
 +++ b/crates/livekit_client/src/lib.rs
-@@ -1,9 +1,12 @@
+@@ -1,5 +1,7 @@
 +#[cfg(not(target_env = "ohos"))]
  use anyhow::Context as _;
  use collections::HashMap;
@@ -10,52 +10,76 @@ index 709db81..1427e6d 100644
  use cpal::DeviceId;
  
  mod remote_video_track_view;
+@@ -6,4 +8,5 @@
  pub use remote_video_track_view::{RemoteVideoTrackView, RemoteVideoTrackViewEvent};
 +#[cfg(not(target_env = "ohos"))]
  use rodio::DeviceTrait as _;
  use serde::{Deserialize, Serialize};
  
-@@ -15,6 +18,7 @@ pub use record::CaptureInput;
-     not(any(
-         test,
-         feature = "test-support",
-+        target_env = "ohos",
-         all(target_os = "windows", target_env = "gnu"),
-         target_os = "freebsd"
-     ))
-@@ -25,6 +29,7 @@ mod livekit_client;
-     not(any(
-         test,
-         feature = "test-support",
-+        target_env = "ohos",
-         all(target_os = "windows", target_env = "gnu"),
-         target_os = "freebsd"
-     ))
-@@ -36,6 +41,7 @@ pub use livekit_client::*;
+@@ -10,24 +13,30 @@
+ mod record;
+ pub use record::CaptureInput;
+ 
+-#[cfg(any(
+-    rust_analyzer,
+-    not(any(
+-        test,
+-        feature = "test-support",
+-        all(target_os = "windows", target_env = "gnu"),
+-        target_os = "freebsd"
+-    ))
++#[cfg(all(
++    not(target_env = "ohos"),
++    any(
++        rust_analyzer,
++        not(any(
++            test,
++            feature = "test-support",
++            all(target_os = "windows", target_env = "gnu"),
++            target_os = "freebsd"
++        ))
++    )
+ ))]
+ mod livekit_client;
+-#[cfg(any(
+-    rust_analyzer,
+-    not(any(
+-        test,
+-        feature = "test-support",
+-        all(target_os = "windows", target_env = "gnu"),
+-        target_os = "freebsd"
+-    ))
++#[cfg(all(
++    not(target_env = "ohos"),
++    any(
++        rust_analyzer,
++        not(any(
++            test,
++            feature = "test-support",
++            all(target_os = "windows", target_env = "gnu"),
++            target_os = "freebsd"
++        ))
++    )
+ ))]
+ pub use livekit_client::*;
+ 
+@@ -34,4 +43,15 @@
+ #[cfg(all(
++    target_env = "ohos",
++    not(any(test, feature = "test-support"))
++))]
++pub mod ohos;
++#[cfg(all(
++    target_env = "ohos",
++    not(any(test, feature = "test-support"))
++))]
++pub use ohos::*;
++
++#[cfg(all(
+     not(rust_analyzer),
      any(
          test,
-         feature = "test-support",
-+        target_env = "ohos",
-         all(target_os = "windows", target_env = "gnu"),
-         target_os = "freebsd"
-     )
-@@ -46,6 +52,7 @@ mod mock_client;
-     any(
-         test,
-         feature = "test-support",
-+        target_env = "ohos",
-         all(target_os = "windows", target_env = "gnu"),
-         target_os = "freebsd"
-     )
-@@ -56,6 +63,7 @@ pub mod test;
-     any(
-         test,
-         feature = "test-support",
-+        target_env = "ohos",
-         all(target_os = "windows", target_env = "gnu"),
-         target_os = "freebsd"
-     )
-@@ -212,6 +220,7 @@ pub enum RoomEvent {
+@@ -212,6 +232,7 @@
      Reconnected,
  }
  
@@ -63,7 +87,7 @@ index 709db81..1427e6d 100644
  pub(crate) fn default_device(
      input: bool,
      device_id: Option<&DeviceId>,
-@@ -229,6 +238,7 @@ pub(crate) fn default_device(
+@@ -229,6 +250,7 @@
      Ok((device, config))
  }
  
@@ -71,7 +95,7 @@ index 709db81..1427e6d 100644
  pub(crate) fn get_sample_data(
      sample_format: cpal::SampleFormat,
      data: &cpal::Data,
-@@ -249,6 +259,7 @@ pub(crate) fn get_sample_data(
+@@ -249,6 +271,7 @@
      }
  }
  

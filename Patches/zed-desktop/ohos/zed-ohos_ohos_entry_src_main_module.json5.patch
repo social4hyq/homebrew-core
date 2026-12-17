@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/module.json5 b/zed-ohos/ohos/entry/src/main/module.json5
 new file mode 100644
-index 0000000..69cb879
+index 0000000..b806d1a
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/module.json5
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,72 @@
 +{
 +  "module": {
 +    "name": "entry",
@@ -20,6 +20,11 @@ index 0000000..69cb879
 +        "usedScene": { "abilities": ["EntryAbility", "WorkspaceAbility"], "when": "inuse" }
 +      },
 +      { "name": "ohos.permission.INTERNET" },
++      { "name": "ohos.permission.GET_NETWORK_INFO" },
++      {
++        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
++        "reason": "$string:keep_background_permission_reason"
++      },
 +      { "name": "ohos.permission.CUSTOM_SANDBOX" },
 +      { "name": "ohos.permission.READ_WRITE_USER_FILE" },
 +      { "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY" },
@@ -40,6 +45,10 @@ index 0000000..69cb879
 +        "label": "$string:app_name",
 +        "startWindowIcon": "$media:zed_icon",
 +        "startWindowBackground": "$color:start_window_background",
++        "backgroundModes": [
++          "audioRecording",
++          "dataTransfer"
++        ],
 +        "exported": true,
 +        "skills": [
 +          { "entities": ["entity.system.home"], "actions": ["ohos.want.action.home"] },

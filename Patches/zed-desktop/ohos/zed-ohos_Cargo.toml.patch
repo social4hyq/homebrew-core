@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/Cargo.toml b/zed-ohos/Cargo.toml
 new file mode 100644
-index 0000000..42a56e1
+index 0000000..7afda66
 --- /dev/null
 +++ b/zed-ohos/Cargo.toml
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +[package]
 +name = "zed-ohos"
 +version = "0.1.0"
@@ -23,6 +23,7 @@ index 0000000..42a56e1
 +auto_update = { path = "../crates/auto_update" }
 +futures = "0.3"
 +gpui-ohos = { path = "../vendor/gpui-ohos", default-features = false, features = ["gles", "api-26"] }
++livekit_client = { path = "../crates/livekit_client" }
 +log = "0.4"
 +napi-derive-ohos = "=1.2.0"
 +napi-ohos = "=1.2.0"

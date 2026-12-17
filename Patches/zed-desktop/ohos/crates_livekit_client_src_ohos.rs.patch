@@ -1,0 +1,1534 @@
+diff --git a/crates/livekit_client/src/ohos.rs b/crates/livekit_client/src/ohos.rs
+new file mode 100644
+index 0000000..130ccdc
+--- /dev/null
++++ b/crates/livekit_client/src/ohos.rs
+@@ -0,0 +1,1528 @@
++use crate::{
++    ConnectionQuality, LocalTrack, Participant, RemoteAudioPlaybackStats, RemoteTrack, RoomEvent,
++    TrackPublication,
++};
++use anyhow::{Context as _, Result, anyhow};
++use collections::HashMap;
++use futures::channel::mpsc;
++use futures::{Future, Stream};
++use gpui::{
++    App, AsyncApp, DevicePixels, ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, Task,
++    size,
++};
++use image::{Frame, RgbaImage};
++use parking_lot::Mutex;
++use serde::Deserialize;
++use serde_json::json;
++use smallvec::SmallVec;
++use std::pin::Pin;
++use std::str::FromStr;
++use std::sync::{
++    Arc, OnceLock, Weak,
++    atomic::{AtomicU64, Ordering},
++};
++use std::task::{Context as TaskContext, Poll};
++
++/// Transport used by the OpenHarmony LiveKit backend to talk to the ArkTS
++/// `@hxa-atpc/client_sdk` host plugin. Implemented by zed-ohos on top of the
++/// generic ability bridge.
++pub trait Backend: Send + Sync + 'static {
++    fn call(
++        &self,
++        action: &'static str,
++        payload: String,
++        timeout_ms: u32,
++    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
++}
++
++static BACKEND: OnceLock<Arc<dyn Backend>> = OnceLock::new();
++
++pub fn set_backend(backend: Arc<dyn Backend>) -> Result<(), String> {
++    BACKEND
++        .set(backend)
++        .map_err(|_| "OpenHarmony LiveKit backend is already registered".to_string())
++}
++
++fn backend() -> Option<Arc<dyn Backend>> {
++    BACKEND.get().cloned()
++}
++
++async fn call_backend(
++    backend: Arc<dyn Backend>,
++    action: &'static str,
++    payload: String,
++    timeout_ms: u32,
++) -> Result<String> {
++    backend
++        .call(action, payload, timeout_ms)
++        .await
++        .map_err(|error| anyhow!(error))
++}
++
++#[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
++pub struct ParticipantIdentity(pub String);
++
++impl std::fmt::Display for ParticipantIdentity {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        self.0.fmt(f)
++    }
++}
++
++#[derive(Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
++pub struct TrackSid(pub(crate) String);
++
++impl std::fmt::Display for TrackSid {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        self.0.fmt(f)
++    }
++}
++
++impl TryFrom<String> for TrackSid {
++    type Error = anyhow::Error;
++
++    fn try_from(value: String) -> Result<Self, Self::Error> {
++        Ok(Self(value))
++    }
++}
++
++impl FromStr for TrackSid {
++    type Err = anyhow::Error;
++
++    fn from_str(value: &str) -> Result<Self, Self::Err> {
++        Ok(Self(value.to_string()))
++    }
++}
++
++#[derive(Copy, Clone, Debug, Eq, PartialEq)]
++#[non_exhaustive]
++pub enum ConnectionState {
++    Connected,
++    Disconnected,
++    Reconnecting,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct SessionStats {
++    pub publisher_stats: Vec<RtcStats>,
++    pub subscriber_stats: Vec<RtcStats>,
++}
++
++#[derive(Clone, Debug)]
++pub enum RtcStats {}
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++enum MediaKind {
++    Audio,
++    Video,
++}
++
++#[derive(Clone, Debug)]
++struct PublicationState {
++    sid: String,
++    name: String,
++    kind: MediaKind,
++    source: i32,
++    muted: bool,
++    enabled: bool,
++    has_track: bool,
++    subscribed: bool,
++}
++
++#[derive(Clone, Debug)]
++struct RemoteParticipantState {
++    sid: String,
++    quality: ConnectionQuality,
++    audio_level: f32,
++    publications: HashMap<String, PublicationState>,
++}
++
++impl RemoteParticipantState {
++    fn new(sid: String) -> Self {
++        Self {
++            sid,
++            quality: ConnectionQuality::Good,
++            audio_level: 0.0,
++            publications: HashMap::default(),
++        }
++    }
++}
++
++struct SessionState {
++    connection_state: ConnectionState,
++    room_sid: String,
++    room_name: String,
++    local_identity: String,
++    local_quality: ConnectionQuality,
++    local_audio_level: f32,
++    local_publications: HashMap<String, PublicationState>,
++    participants: HashMap<String, RemoteParticipantState>,
++}
++
++impl Default for SessionState {
++    fn default() -> Self {
++        Self {
++            connection_state: ConnectionState::Disconnected,
++            room_sid: String::new(),
++            room_name: String::new(),
++            local_identity: String::new(),
++            local_quality: ConnectionQuality::Good,
++            local_audio_level: 0.0,
++            local_publications: HashMap::default(),
++            participants: HashMap::default(),
++        }
++    }
++}
++
++static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
++static SESSIONS: OnceLock<Mutex<HashMap<u64, Weak<SessionInner>>>> = OnceLock::new();
++
++fn sessions() -> &'static Mutex<HashMap<u64, Weak<SessionInner>>> {
++    SESSIONS.get_or_init(|| Mutex::new(HashMap::default()))
++}
++
++struct SessionInner {
++    id: u64,
++    backend: Option<Arc<dyn Backend>>,
++    state: Mutex<SessionState>,
++    event_tx: Mutex<Option<mpsc::UnboundedSender<RoomEvent>>>,
++}
++
++impl std::fmt::Debug for SessionInner {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("OhosSession").field("id", &self.id).finish()
++    }
++}
++
++impl Drop for SessionInner {
++    fn drop(&mut self) {
++        if let Some(sessions) = SESSIONS.get() {
++            sessions.lock().remove(&self.id);
++        }
++        let Some(backend) = self.backend.clone() else {
++            return;
++        };
++        let payload = json!({ "session": self.id }).to_string();
++        let _ = std::thread::Builder::new()
++            .name("ohos-livekit-cleanup".into())
++            .spawn(move || {
++                let _ = futures::executor::block_on(backend.call("disconnect", payload, 5_000));
++            });
++    }
++}
++
++#[derive(Clone, Debug)]
++struct Session(Arc<SessionInner>);
++
++impl Session {
++    fn new(id: u64, backend: Arc<dyn Backend>, tx: mpsc::UnboundedSender<RoomEvent>) -> Self {
++        Self(Arc::new(SessionInner {
++            id,
++            backend: Some(backend),
++            state: Mutex::new(SessionState::default()),
++            event_tx: Mutex::new(Some(tx)),
++        }))
++    }
++
++    fn id(&self) -> u64 {
++        self.0.id
++    }
++
++    fn send(&self, event: RoomEvent) {
++        if let Some(tx) = self.0.event_tx.lock().as_ref() {
++            let _ = tx.unbounded_send(event);
++        }
++    }
++
++    async fn call(&self, action: &'static str, payload: String, timeout_ms: u32) -> Result<String> {
++        let backend = self
++            .0
++            .backend
++            .clone()
++            .ok_or_else(|| anyhow!("OpenHarmony LiveKit backend is unavailable"))?;
++        call_backend(backend, action, payload, timeout_ms).await
++    }
++
++    fn participant(&self, identity: &str) -> RemoteParticipant {
++        RemoteParticipant {
++            session: self.clone(),
++            identity: identity.to_string(),
++        }
++    }
++
++    fn publication(&self, participant: &str, sid: &str) -> RemoteTrackPublication {
++        RemoteTrackPublication {
++            session: self.clone(),
++            participant: participant.to_string(),
++            sid: TrackSid(sid.to_string()),
++        }
++    }
++
++    fn remote_track(&self, kind: &MediaKind, sid: &str) -> RemoteTrack {
++        match kind {
++            MediaKind::Audio => RemoteTrack::Audio(RemoteAudioTrack {
++                session: self.clone(),
++                sid: TrackSid(sid.to_string()),
++                rtc_id: sid.to_string(),
++            }),
++            MediaKind::Video => RemoteTrack::Video(RemoteVideoTrack {
++                session: self.clone(),
++                sid: TrackSid(sid.to_string()),
++            }),
++        }
++    }
++
++    fn handle_event(&self, kind: &str, payload: &str) -> Result<()> {
++        match kind {
++            "connected" => {
++                let event: ConnectInfo = serde_json::from_str(payload).unwrap_or_default();
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    if !event.sid.is_empty() {
++                        state.room_sid = event.sid;
++                    }
++                    if !event.name.is_empty() {
++                        state.room_name = event.name;
++                    }
++                    if !event.identity.is_empty() {
++                        state.local_identity = event.identity;
++                    }
++                    state.connection_state = ConnectionState::Connected;
++                    let participants_with_tracks = state
++                        .participants
++                        .iter()
++                        .map(|(identity, participant)| {
++                            let publications = participant
++                                .publications
++                                .values()
++                                .filter(|publication| publication.has_track)
++                                .map(|publication| self.publication(identity, &publication.sid))
++                                .collect();
++                            (self.participant(identity), publications)
++                        })
++                        .collect();
++                    RoomEvent::Connected {
++                        participants_with_tracks,
++                    }
++                };
++                self.send(room_event);
++            }
++            "reconnecting" => {
++                self.0.state.lock().connection_state = ConnectionState::Reconnecting;
++                self.send(RoomEvent::Reconnecting);
++            }
++            "reconnected" => {
++                self.0.state.lock().connection_state = ConnectionState::Connected;
++                self.send(RoomEvent::Reconnected);
++            }
++            "disconnected" => {
++                self.0.state.lock().connection_state = ConnectionState::Disconnected;
++                self.send(RoomEvent::Disconnected {
++                    reason: "SIGNAL_CLOSE",
++                });
++            }
++            "participant_connected" => {
++                let event: ParticipantEvent = serde_json::from_str(payload)?;
++                if event.identity.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let participant = state
++                        .participants
++                        .entry(event.identity.clone())
++                        .or_insert_with(|| RemoteParticipantState::new(event.sid.clone()));
++                    if !event.sid.is_empty() {
++                        participant.sid = event.sid;
++                    }
++                    participant.quality = connection_quality(event.quality);
++                    participant.audio_level = event.audio;
++                    for track in event.tracks {
++                        let Some(kind) = parse_kind(&track.kind) else {
++                            continue;
++                        };
++                        participant.publications.insert(
++                            track.sid.clone(),
++                            PublicationState {
++                                sid: track.sid,
++                                name: track.name,
++                                kind,
++                                source: track.source,
++                                muted: track.muted,
++                                enabled: track.enabled,
++                                has_track: track.subscribed,
++                                subscribed: track.subscribed,
++                            },
++                        );
++                    }
++                    RoomEvent::ParticipantConnected(self.participant(&event.identity))
++                };
++                self.send(room_event);
++            }
++            "participant_disconnected" => {
++                let event: IdentityEvent = serde_json::from_str(payload)?;
++                if event.identity.is_empty() {
++                    return Ok(());
++                }
++                self.0
++                    .state
++                    .lock()
++                    .participants
++                    .remove(&event.identity);
++                self.send(RoomEvent::ParticipantDisconnected(
++                    self.participant(&event.identity),
++                ));
++            }
++            "track_subscribed" => {
++                let event: TrackEvent = serde_json::from_str(payload)?;
++                let Some(kind) = parse_kind(&event.kind) else {
++                    return Ok(());
++                };
++                if event.participant.is_empty() || event.sid.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let participant = state
++                        .participants
++                        .entry(event.participant.clone())
++                        .or_insert_with(|| RemoteParticipantState::new(String::new()));
++                    let publication = participant
++                        .publications
++                        .entry(event.sid.clone())
++                        .or_insert_with(|| PublicationState {
++                            sid: event.sid.clone(),
++                            name: event.name.clone(),
++                            kind: kind.clone(),
++                            source: event.source,
++                            muted: event.muted,
++                            enabled: true,
++                            has_track: false,
++                            subscribed: false,
++                        });
++                    if !event.name.is_empty() {
++                        publication.name = event.name;
++                    }
++                    publication.kind = kind.clone();
++                    publication.source = event.source;
++                    publication.muted = event.muted;
++                    publication.has_track = true;
++                    publication.subscribed = true;
++                    let track = self.remote_track(&kind, &event.sid);
++                    RoomEvent::TrackSubscribed {
++                        track,
++                        publication: self.publication(&event.participant, &event.sid),
++                        participant: self.participant(&event.participant),
++                    }
++                };
++                self.send(room_event);
++            }
++            "track_unsubscribed" => {
++                let event: TrackEvent = serde_json::from_str(payload)?;
++                if event.participant.is_empty() || event.sid.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let mut kind = parse_kind(&event.kind);
++                    if let Some(participant) = state.participants.get_mut(&event.participant) {
++                        if let Some(publication) = participant.publications.get_mut(&event.sid) {
++                            publication.has_track = false;
++                            publication.subscribed = false;
++                            if kind.is_none() {
++                                kind = Some(publication.kind.clone());
++                            }
++                        }
++                    }
++                    let kind = kind.unwrap_or(MediaKind::Video);
++                    let track = self.remote_track(&kind, &event.sid);
++                    RoomEvent::TrackUnsubscribed {
++                        track,
++                        publication: self.publication(&event.participant, &event.sid),
++                        participant: self.participant(&event.participant),
++                    }
++                };
++                self.send(room_event);
++            }
++            "track_published" => {
++                let event: TrackEvent = serde_json::from_str(payload)?;
++                let Some(kind) = parse_kind(&event.kind) else {
++                    return Ok(());
++                };
++                if event.participant.is_empty() || event.sid.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let participant = state
++                        .participants
++                        .entry(event.participant.clone())
++                        .or_insert_with(|| RemoteParticipantState::new(String::new()));
++                    let publication = participant
++                        .publications
++                        .entry(event.sid.clone())
++                        .or_insert_with(|| PublicationState {
++                            sid: event.sid.clone(),
++                            name: event.name.clone(),
++                            kind: kind.clone(),
++                            source: event.source,
++                            muted: event.muted,
++                            enabled: true,
++                            has_track: false,
++                            subscribed: false,
++                        });
++                    publication.name = event.name;
++                    publication.kind = kind;
++                    publication.source = event.source;
++                    publication.muted = event.muted;
++                    RoomEvent::TrackPublished {
++                        publication: self.publication(&event.participant, &event.sid),
++                        participant: self.participant(&event.participant),
++                    }
++                };
++                self.send(room_event);
++            }
++            "track_unpublished" => {
++                let event: TrackEvent = serde_json::from_str(payload)?;
++                if event.participant.is_empty() || event.sid.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    if let Some(participant) = state.participants.get_mut(&event.participant) {
++                        participant.publications.remove(&event.sid);
++                    }
++                    RoomEvent::TrackUnpublished {
++                        publication: self.publication(&event.participant, &event.sid),
++                        participant: self.participant(&event.participant),
++                    }
++                };
++                self.send(room_event);
++            }
++            "track_muted" | "track_unmuted" => {
++                let event: MuteEvent = serde_json::from_str(payload)?;
++                if event.sid.is_empty() {
++                    return Ok(());
++                }
++                let muted = kind == "track_muted" || event.muted;
++                if event.local {
++                    let mut state = self.0.state.lock();
++                    if let Some(publication) = state.local_publications.get_mut(&event.sid) {
++                        publication.muted = muted;
++                    }
++                    return Ok(());
++                }
++                if event.participant.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let mut found = false;
++                    if let Some(participant) = state.participants.get_mut(&event.participant)
++                        && let Some(publication) = participant.publications.get_mut(&event.sid)
++                    {
++                        publication.muted = muted;
++                        found = true;
++                    }
++                    if !found {
++                        return Ok(());
++                    }
++                    let publication = TrackPublication::Remote(
++                        self.publication(&event.participant, &event.sid),
++                    );
++                    let participant = Participant::Remote(self.participant(&event.participant));
++                    if muted {
++                        RoomEvent::TrackMuted {
++                            participant,
++                            publication,
++                        }
++                    } else {
++                        RoomEvent::TrackUnmuted {
++                            participant,
++                            publication,
++                        }
++                    }
++                };
++                self.send(room_event);
++            }
++            "active_speakers" => {
++                let event: SpeakersEvent = serde_json::from_str(payload)?;
++                let room_event = {
++                    let state = self.0.state.lock();
++                    let speakers = event
++                        .identities
++                        .into_iter()
++                        .filter_map(|identity| {
++                            if identity == state.local_identity {
++                                Some(Participant::Local(LocalParticipant {
++                                    session: self.clone(),
++                                }))
++                            } else if state.participants.contains_key(&identity) {
++                                Some(Participant::Remote(self.participant(&identity)))
++                            } else {
++                                None
++                            }
++                        })
++                        .collect();
++                    RoomEvent::ActiveSpeakersChanged { speakers }
++                };
++                self.send(room_event);
++            }
++            "quality_changed" => {
++                let event: QualityEvent = serde_json::from_str(payload)?;
++                let quality = connection_quality(event.quality);
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    let participant = if event.identity == state.local_identity {
++                        state.local_quality = quality;
++                        Participant::Local(LocalParticipant {
++                            session: self.clone(),
++                        })
++                    } else if let Some(participant) = state.participants.get_mut(&event.identity)
++                    {
++                        participant.quality = quality;
++                        Participant::Remote(self.participant(&event.identity))
++                    } else {
++                        return Ok(());
++                    };
++                    RoomEvent::ConnectionQualityChanged {
++                        participant,
++                        quality,
++                    }
++                };
++                self.send(room_event);
++            }
++            "local_track_published" => {
++                let event: LocalTrackEvent = serde_json::from_str(payload)?;
++                let Some(kind) = parse_kind(&event.kind) else {
++                    return Ok(());
++                };
++                if event.sid.is_empty() {
++                    return Ok(());
++                }
++                let room_event = {
++                    let mut state = self.0.state.lock();
++                    state.local_publications.insert(
++                        event.sid.clone(),
++                        PublicationState {
++                            sid: event.sid.clone(),
++                            name: event.name,
++                            kind: kind.clone(),
++                            source: event.source,
++                            muted: false,
++                            enabled: true,
++                            has_track: true,
++                            subscribed: true,
++                        },
++                    );
++                    let track = match kind {
++                        MediaKind::Audio => LocalTrack::Audio(LocalAudioTrack),
++                        MediaKind::Video => LocalTrack::Video(LocalVideoTrack),
++                    };
++                    RoomEvent::LocalTrackPublished {
++                        publication: LocalTrackPublication {
++                            session: self.clone(),
++                            sid: TrackSid(event.sid),
++                        },
++                        track,
++                        participant: LocalParticipant {
++                            session: self.clone(),
++                        },
++                    }
++                };
++                self.send(room_event);
++            }
++            "local_track_unpublished" => {
++                let event: IdentityEvent = serde_json::from_str(payload)?;
++                let sid = event.identity;
++                if sid.is_empty() {
++                    return Ok(());
++                }
++                self.0.state.lock().local_publications.remove(&sid);
++                self.send(RoomEvent::LocalTrackUnpublished {
++                    publication: LocalTrackPublication {
++                        session: self.clone(),
++                        sid: TrackSid(sid),
++                    },
++                    participant: LocalParticipant {
++                        session: self.clone(),
++                    },
++                });
++            }
++            "track_subscription_failed" => {
++                let event: SubscriptionFailedEvent = serde_json::from_str(payload)?;
++                if event.participant.is_empty() || event.sid.is_empty() {
++                    return Ok(());
++                }
++                self.send(RoomEvent::TrackSubscriptionFailed {
++                    participant: self.participant(&event.participant),
++                    track_sid: TrackSid(event.sid),
++                });
++            }
++            other => {
++                log::debug!("ignoring OHOS LiveKit event '{other}'");
++            }
++        }
++        Ok(())
++    }
++}
++
++#[derive(Deserialize, Default)]
++struct ConnectInfo {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    name: String,
++    #[serde(default)]
++    identity: String,
++}
++
++#[derive(Deserialize, Default)]
++struct SidInfo {
++    #[serde(default)]
++    sid: String,
++}
++
++#[derive(Deserialize, Default)]
++struct TrackDesc {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    name: String,
++    #[serde(default)]
++    kind: String,
++    #[serde(default)]
++    source: i32,
++    #[serde(default)]
++    muted: bool,
++    #[serde(default)]
++    subscribed: bool,
++    #[serde(default = "default_true")]
++    enabled: bool,
++}
++
++fn default_true() -> bool {
++    true
++}
++
++#[derive(Deserialize, Default)]
++struct ParticipantEvent {
++    #[serde(default)]
++    identity: String,
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    quality: i32,
++    #[serde(default)]
++    audio: f32,
++    #[serde(default)]
++    tracks: Vec<TrackDesc>,
++}
++
++#[derive(Deserialize, Default)]
++struct TrackEvent {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    name: String,
++    #[serde(default)]
++    kind: String,
++    #[serde(default)]
++    source: i32,
++    #[serde(default)]
++    muted: bool,
++    #[serde(default)]
++    participant: String,
++}
++
++#[derive(Deserialize, Default)]
++struct MuteEvent {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    participant: String,
++    #[serde(default)]
++    muted: bool,
++    #[serde(default)]
++    local: bool,
++}
++
++#[derive(Deserialize, Default)]
++struct SpeakersEvent {
++    #[serde(default)]
++    identities: Vec<String>,
++}
++
++#[derive(Deserialize, Default)]
++struct QualityEvent {
++    #[serde(default)]
++    identity: String,
++    #[serde(default)]
++    quality: i32,
++}
++
++#[derive(Deserialize, Default)]
++struct LocalTrackEvent {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    name: String,
++    #[serde(default)]
++    kind: String,
++    #[serde(default)]
++    source: i32,
++}
++
++#[derive(Deserialize, Default)]
++struct IdentityEvent {
++    #[serde(default)]
++    identity: String,
++}
++
++#[derive(Deserialize, Default)]
++struct SubscriptionFailedEvent {
++    #[serde(default)]
++    sid: String,
++    #[serde(default)]
++    participant: String,
++}
++
++fn parse_kind(kind: &str) -> Option<MediaKind> {
++    match kind {
++        "audio" => Some(MediaKind::Audio),
++        "video" => Some(MediaKind::Video),
++        _ => None,
++    }
++}
++
++fn connection_quality(quality: i32) -> ConnectionQuality {
++    match quality {
++        0 => ConnectionQuality::Excellent,
++        1 => ConnectionQuality::Good,
++        2 => ConnectionQuality::Poor,
++        4 => ConnectionQuality::Lost,
++        _ => ConnectionQuality::Good,
++    }
++}
++
++pub fn handle_bridge_event(session_id: u64, kind: String, payload: String) {
++    let Some(inner) = sessions()
++        .lock()
++        .get(&session_id)
++        .and_then(|weak| weak.upgrade())
++    else {
++        return;
++    };
++    let session = Session(inner);
++    if let Err(error) = session.handle_event(&kind, &payload) {
++        log::warn!("OpenHarmony LiveKit event '{kind}' failed: {error:#}");
++    }
++}
++
++struct RawVideoFrame {
++    width: u32,
++    height: u32,
++    stride: u32,
++    pixels: Vec<u8>,
++}
++
++static VIDEO_ROUTES: OnceLock<Mutex<HashMap<u64, mpsc::UnboundedSender<RawVideoFrame>>>> =
++    OnceLock::new();
++
++pub fn handle_bridge_video_frame(
++    observer: u64,
++    width: u32,
++    height: u32,
++    stride: u32,
++    pixels: Vec<u8>,
++) {
++    let Some(routes) = VIDEO_ROUTES.get() else {
++        return;
++    };
++    let sender = routes.lock().get(&observer).cloned();
++    if let Some(sender) = sender {
++        let _ = sender.unbounded_send(RawVideoFrame {
++            width,
++            height,
++            stride,
++            pixels,
++        });
++    }
++}
++
++#[derive(Clone, Debug)]
++pub struct RemoteAudioTrack {
++    session: Session,
++    sid: TrackSid,
++    rtc_id: String,
++}
++
++#[derive(Clone, Debug)]
++pub struct RemoteVideoTrack {
++    session: Session,
++    sid: TrackSid,
++}
++
++#[derive(Clone, Debug)]
++pub struct LocalAudioTrack;
++
++#[derive(Clone, Debug)]
++pub struct LocalVideoTrack;
++
++#[derive(Clone, Debug)]
++pub struct RemoteTrackPublication {
++    session: Session,
++    participant: String,
++    sid: TrackSid,
++}
++
++#[derive(Clone, Debug)]
++pub struct LocalTrackPublication {
++    session: Session,
++    sid: TrackSid,
++}
++
++#[derive(Clone, Debug)]
++pub struct RemoteParticipant {
++    session: Session,
++    identity: String,
++}
++
++#[derive(Clone, Debug)]
++pub struct LocalParticipant {
++    session: Session,
++}
++
++#[derive(Clone, Debug)]
++pub struct Room(Session);
++
++#[derive(Clone, Debug, Default)]
++pub struct AudioStream {}
++
++impl AudioStream {
++    pub fn remote_playback_stats(&self) -> Option<RemoteAudioPlaybackStats> {
++        None
++    }
++}
++
++pub(crate) type RemoteVideoFrame = Arc<gpui::RenderImage>;
++
++struct ObserverCleanup {
++    observer: u64,
++    session: u64,
++    backend: Option<Arc<dyn Backend>>,
++}
++
++impl Drop for ObserverCleanup {
++    fn drop(&mut self) {
++        if let Some(routes) = VIDEO_ROUTES.get() {
++            routes.lock().remove(&self.observer);
++        }
++        let Some(backend) = self.backend.clone() else {
++            return;
++        };
++        let payload = json!({
++            "session": self.session,
++            "observer": self.observer,
++        })
++        .to_string();
++        let _ = std::thread::Builder::new()
++            .name("ohos-livekit-video-observer".into())
++            .spawn(move || {
++                let _ =
++                    futures::executor::block_on(backend.call("stop-video-observer", payload, 5_000));
++            });
++    }
++}
++
++struct OhosVideoStream {
++    rx: mpsc::UnboundedReceiver<RawVideoFrame>,
++    _cleanup: ObserverCleanup,
++}
++
++impl Stream for OhosVideoStream {
++    type Item = RemoteVideoFrame;
++
++    fn poll_next(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Option<Self::Item>> {
++        loop {
++            match Pin::new(&mut self.rx).poll_next(cx) {
++                Poll::Ready(Some(raw)) => {
++                    if let Some(frame) = raw_video_frame_to_image(raw) {
++                        return Poll::Ready(Some(frame));
++                    }
++                }
++                Poll::Ready(None) => return Poll::Ready(None),
++                Poll::Pending => return Poll::Pending,
++            }
++        }
++    }
++}
++
++fn raw_video_frame_to_image(frame: RawVideoFrame) -> Option<RemoteVideoFrame> {
++    if frame.width == 0 || frame.height == 0 || frame.width > 4096 || frame.height > 4096 {
++        return None;
++    }
++    let width = frame.width as usize;
++    let height = frame.height as usize;
++    let row_bytes = width.checked_mul(4)?;
++    let stride = frame.stride as usize;
++    if stride < row_bytes {
++        return None;
++    }
++    let mut pixels = if stride == row_bytes {
++        frame.pixels
++    } else {
++        let mut packed = Vec::with_capacity(row_bytes.checked_mul(height)?);
++        for row in 0..height {
++            let start = row.checked_mul(stride)?;
++            let end = start.checked_add(row_bytes)?;
++            let row_pixels = frame.pixels.get(start..end)?;
++            packed.extend_from_slice(row_pixels);
++        }
++        packed
++    };
++    let expected = row_bytes.checked_mul(height)?;
++    if pixels.len() < expected {
++        return None;
++    }
++    pixels.truncate(expected);
++    let image = RgbaImage::from_raw(frame.width, frame.height, pixels)?;
++    Some(Arc::new(gpui::RenderImage::new(SmallVec::from_elem(
++        Frame::new(image),
++        1,
++    ))))
++}
++
++static NEXT_OBSERVER: AtomicU64 = AtomicU64::new(1);
++
++pub(crate) fn play_remote_video_track(
++    track: &RemoteVideoTrack,
++    executor: &gpui::BackgroundExecutor,
++) -> impl Stream<Item = RemoteVideoFrame> + use<> {
++    let observer = NEXT_OBSERVER.fetch_add(1, Ordering::Relaxed);
++    let (tx, rx) = mpsc::unbounded();
++    VIDEO_ROUTES
++        .get_or_init(|| Mutex::new(HashMap::default()))
++        .lock()
++        .insert(observer, tx);
++
++    let session = track.session.id();
++    let sid = track.sid.0.clone();
++    let backend = track.session.0.backend.clone();
++    if let Some(backend) = backend.clone() {
++        let payload = json!({
++            "session": session,
++            "sid": sid,
++            "observer": observer,
++            "width": 448,
++            "height": 252,
++            "fps": 10,
++        })
++        .to_string();
++        executor
++            .spawn(async move {
++                if let Err(error) =
++                    call_backend(backend, "start-video-observer", payload, 15_000).await
++                {
++                    log::warn!("OpenHarmony LiveKit failed to start video observer: {error:#}");
++                    if let Some(routes) = VIDEO_ROUTES.get() {
++                        routes.lock().remove(&observer);
++                    }
++                }
++            })
++            .detach();
++    }
++
++    OhosVideoStream {
++        rx,
++        _cleanup: ObserverCleanup {
++            observer,
++            session,
++            backend,
++        },
++    }
++}
++
++impl Room {
++    pub async fn connect(
++        url: String,
++        token: String,
++        _cx: &mut AsyncApp,
++    ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>)> {
++        let backend =
++            backend().ok_or_else(|| anyhow!("OpenHarmony LiveKit bridge is not available"))?;
++        let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
++        let (tx, rx) = mpsc::unbounded();
++        let session = Session::new(id, backend, tx);
++        sessions()
++            .lock()
++            .insert(id, Arc::downgrade(&session.0));
++
++        let payload = json!({
++            "session": id,
++            "url": url,
++            "token": token,
++        })
++        .to_string();
++        let response = match session.call("connect", payload, 60_000).await {
++            Ok(response) => response,
++            Err(error) => {
++                sessions().lock().remove(&id);
++                return Err(error.context("connecting to LiveKit"));
++            }
++        };
++        let info: ConnectInfo = serde_json::from_str(&response).unwrap_or_default();
++        {
++            let mut state = session.0.state.lock();
++            if !info.sid.is_empty() {
++                state.room_sid = info.sid;
++            }
++            if !info.name.is_empty() {
++                state.room_name = info.name;
++            }
++            if !info.identity.is_empty() {
++                state.local_identity = info.identity;
++            }
++            state.connection_state = ConnectionState::Connected;
++        }
++        Ok((Room(session), rx))
++    }
++
++    pub fn local_participant(&self) -> LocalParticipant {
++        LocalParticipant {
++            session: self.0.clone(),
++        }
++    }
++
++    pub fn remote_participants(&self) -> HashMap<ParticipantIdentity, RemoteParticipant> {
++        self.0
++            .0
++            .state
++            .lock()
++            .participants
++            .keys()
++            .map(|identity| {
++                (
++                    ParticipantIdentity(identity.clone()),
++                    RemoteParticipant {
++                        session: self.0.clone(),
++                        identity: identity.clone(),
++                    },
++                )
++            })
++            .collect()
++    }
++
++    pub fn connection_state(&self) -> ConnectionState {
++        self.0.0.state.lock().connection_state
++    }
++
++    pub fn name(&self) -> String {
++        self.0.0.state.lock().room_name.clone()
++    }
++
++    pub async fn sid(&self) -> String {
++        self.0.0.state.lock().room_sid.clone()
++    }
++
++    pub async fn publish_local_microphone_track(
++        &self,
++        user_name: String,
++        is_staff: bool,
++        _cx: &mut AsyncApp,
++    ) -> Result<(LocalTrackPublication, AudioStream, Arc<AtomicU64>)> {
++        #[derive(serde::Serialize)]
++        struct Speaker {
++            name: String,
++            is_staff: bool,
++        }
++        let name = serde_urlencoded::to_string(&Speaker {
++            name: user_name,
++            is_staff,
++        })
++        .context("Could not encode user information in track name")?;
++        let payload = json!({
++            "session": self.0.id(),
++            "name": name,
++        })
++        .to_string();
++        let response = self
++            .0
++            .call("publish-microphone", payload, 30_000)
++            .await
++            .context("publishing the microphone")?;
++        let info: SidInfo = serde_json::from_str(&response)?;
++        if info.sid.is_empty() {
++            return Err(anyhow!("OpenHarmony LiveKit microphone publication has no sid"));
++        }
++        self.0.0.state.lock().local_publications.insert(
++            info.sid.clone(),
++            PublicationState {
++                sid: info.sid.clone(),
++                name: String::new(),
++                kind: MediaKind::Audio,
++                source: 1,
++                muted: false,
++                enabled: true,
++                has_track: true,
++                subscribed: true,
++            },
++        );
++        Ok((
++            LocalTrackPublication {
++                session: self.0.clone(),
++                sid: TrackSid(info.sid),
++            },
++            AudioStream::default(),
++            Arc::new(AtomicU64::new(0)),
++        ))
++    }
++
++    pub async fn unpublish_local_track(
++        &self,
++        sid: TrackSid,
++        cx: &mut AsyncApp,
++    ) -> Result<LocalTrackPublication> {
++        self.local_participant().unpublish_track(sid, cx).await
++    }
++
++    pub fn play_remote_audio_track(
++        &self,
++        _track: &RemoteAudioTrack,
++        _cx: &App,
++    ) -> Result<AudioStream> {
++        Ok(AudioStream::default())
++    }
++
++    pub async fn get_stats(&self) -> Result<SessionStats> {
++        Ok(SessionStats::default())
++    }
++
++    pub fn stats_task(&self, _cx: &impl gpui::AppContext) -> Task<Result<SessionStats>> {
++        Task::ready(Ok(SessionStats::default()))
++    }
++}
++
++impl LocalParticipant {
++    pub fn connection_quality(&self) -> ConnectionQuality {
++        self.session.0.state.lock().local_quality
++    }
++
++    pub fn audio_level(&self) -> f32 {
++        self.session.0.state.lock().local_audio_level
++    }
++
++    pub async fn publish_screenshare_track(
++        &self,
++        source: &dyn ScreenCaptureSource,
++        _cx: &mut AsyncApp,
++    ) -> Result<(LocalTrackPublication, Box<dyn ScreenCaptureStream>)> {
++        let metadata = source.metadata().unwrap_or_else(|_| SourceMetadata {
++            id: 0,
++            is_main: Some(true),
++            label: None,
++            resolution: size(DevicePixels(1), DevicePixels(1)),
++        });
++        self.publish_screenshare_with_metadata(metadata).await
++    }
++
++    /// Compatibility entry point for Linux builds, which expose a dedicated
++    /// Wayland capture path. On OpenHarmony the native SDK owns the system
++    /// screen-capture picker, so this delegates to the regular screen-share
++    /// publication path.
++    #[cfg(target_os = "linux")]
++    pub async fn publish_screenshare_track_wayland(
++        &self,
++        _cx: &mut AsyncApp,
++    ) -> Result<(
++        LocalTrackPublication,
++        Box<dyn ScreenCaptureStream>,
++        futures::channel::oneshot::Receiver<()>,
++    )> {
++        let metadata = SourceMetadata {
++            id: 0,
++            is_main: Some(true),
++            label: None,
++            resolution: size(DevicePixels(1), DevicePixels(1)),
++        };
++        let (publication, stream) = self.publish_screenshare_with_metadata(metadata).await?;
++        let (_failure_tx, failure_rx) = futures::channel::oneshot::channel();
++        Ok((publication, stream, failure_rx))
++    }
++
++    async fn publish_screenshare_with_metadata(
++        &self,
++        metadata: SourceMetadata,
++    ) -> Result<(LocalTrackPublication, Box<dyn ScreenCaptureStream>)> {
++        let payload = json!({ "session": self.session.id() }).to_string();
++        let response = self
++            .session
++            .call("publish-screen", payload, 0)
++            .await
++            .context("sharing the screen")?;
++        let info: SidInfo = serde_json::from_str(&response)?;
++        if info.sid.is_empty() {
++            return Err(anyhow!("OpenHarmony LiveKit screen publication has no sid"));
++        }
++        self.session.0.state.lock().local_publications.insert(
++            info.sid.clone(),
++            PublicationState {
++                sid: info.sid.clone(),
++                name: String::new(),
++                kind: MediaKind::Video,
++                source: 2,
++                muted: false,
++                enabled: true,
++                has_track: true,
++                subscribed: true,
++            },
++        );
++        Ok((
++            LocalTrackPublication {
++                session: self.session.clone(),
++                sid: TrackSid(info.sid),
++            },
++            Box::new(OhosScreenCaptureStream { metadata }),
++        ))
++    }
++
++    pub async fn unpublish_track(
++        &self,
++        sid: TrackSid,
++        _cx: &mut AsyncApp,
++    ) -> Result<LocalTrackPublication> {
++        let payload = json!({
++            "session": self.session.id(),
++            "sid": sid.0,
++        })
++        .to_string();
++        self.session
++            .call("unpublish-track", payload, 30_000)
++            .await
++            .context("unpublishing a track")?;
++        self.session.0.state.lock().local_publications.remove(&sid.0);
++        Ok(LocalTrackPublication {
++            session: self.session.clone(),
++            sid,
++        })
++    }
++}
++
++struct OhosScreenCaptureStream {
++    metadata: SourceMetadata,
++}
++
++impl ScreenCaptureStream for OhosScreenCaptureStream {
++    fn metadata(&self) -> Result<SourceMetadata> {
++        Ok(self.metadata.clone())
++    }
++}
++
++impl LocalTrackPublication {
++    pub fn mute(&self, cx: &App) {
++        self.set_muted(true, cx);
++    }
++
++    pub fn unmute(&self, cx: &App) {
++        self.set_muted(false, cx);
++    }
++
++    fn set_muted(&self, muted: bool, cx: &App) {
++        {
++            let mut state = self.session.0.state.lock();
++            if let Some(publication) = state.local_publications.get_mut(&self.sid.0) {
++                publication.muted = muted;
++            }
++        }
++        let Some(backend) = self.session.0.backend.clone() else {
++            return;
++        };
++        let payload = json!({
++            "session": self.session.id(),
++            "sid": self.sid.0,
++            "muted": muted,
++        })
++        .to_string();
++        cx.background_executor()
++            .spawn(async move {
++                if let Err(error) = call_backend(backend, "set-local-muted", payload, 5_000).await {
++                    log::warn!("OpenHarmony LiveKit failed to set track muted: {error:#}");
++                }
++            })
++            .detach();
++    }
++
++    pub fn sid(&self) -> TrackSid {
++        self.sid.clone()
++    }
++
++    pub fn is_muted(&self) -> bool {
++        self.session
++            .0
++            .state
++            .lock()
++            .local_publications
++            .get(&self.sid.0)
++            .is_some_and(|publication| publication.muted)
++    }
++}
++
++impl RemoteParticipant {
++    pub fn connection_quality(&self) -> ConnectionQuality {
++        self.session
++            .0
++            .state
++            .lock()
++            .participants
++            .get(&self.identity)
++            .map_or(ConnectionQuality::Lost, |participant| {
++                participant.quality
++            })
++    }
++
++    pub fn audio_level(&self) -> f32 {
++        self.session
++            .0
++            .state
++            .lock()
++            .participants
++            .get(&self.identity)
++            .map_or(0.0, |participant| participant.audio_level)
++    }
++
++    pub fn identity(&self) -> ParticipantIdentity {
++        ParticipantIdentity(self.identity.clone())
++    }
++
++    pub fn track_publications(&self) -> HashMap<TrackSid, RemoteTrackPublication> {
++        let state = self.session.0.state.lock();
++        state
++            .participants
++            .get(&self.identity)
++            .map(|participant| {
++                participant
++                    .publications
++                    .keys()
++                    .map(|sid| {
++                        (
++                            TrackSid(sid.clone()),
++                            RemoteTrackPublication {
++                                session: self.session.clone(),
++                                participant: self.identity.clone(),
++                                sid: TrackSid(sid.clone()),
++                            },
++                        )
++                    })
++                    .collect()
++            })
++            .unwrap_or_default()
++    }
++}
++
++impl RemoteAudioTrack {
++    pub fn sid(&self) -> TrackSid {
++        self.sid.clone()
++    }
++
++    pub fn rtc_track_id(&self) -> String {
++        self.rtc_id.clone()
++    }
++}
++
++impl RemoteVideoTrack {
++    pub fn sid(&self) -> TrackSid {
++        self.sid.clone()
++    }
++}
++
++impl RemoteTrackPublication {
++    fn publication_state(&self) -> Option<PublicationState> {
++        self.session
++            .0
++            .state
++            .lock()
++            .participants
++            .get(&self.participant)
++            .and_then(|participant| participant.publications.get(&self.sid.0))
++            .cloned()
++    }
++
++    pub fn is_muted(&self) -> bool {
++        self.publication_state().is_some_and(|publication| publication.muted)
++    }
++
++    pub fn is_enabled(&self) -> bool {
++        self.publication_state().is_some_and(|publication| publication.enabled)
++    }
++
++    pub fn track(&self) -> Option<RemoteTrack> {
++        let publication = self.publication_state()?;
++        if !publication.has_track {
++            return None;
++        }
++        Some(self.session.remote_track(&publication.kind, &self.sid.0))
++    }
++
++    pub fn is_audio(&self) -> bool {
++        self.publication_state()
++            .is_some_and(|publication| publication.kind == MediaKind::Audio)
++    }
++
++    pub fn set_enabled(&self, enabled: bool, cx: &App) {
++        {
++            let mut state = self.session.0.state.lock();
++            if let Some(participant) = state.participants.get_mut(&self.participant)
++                && let Some(publication) = participant.publications.get_mut(&self.sid.0)
++            {
++                publication.enabled = enabled;
++            }
++        }
++        let Some(backend) = self.session.0.backend.clone() else {
++            return;
++        };
++        let payload = json!({
++            "session": self.session.id(),
++            "sid": self.sid.0,
++            "enabled": enabled,
++        })
++        .to_string();
++        cx.background_executor()
++            .spawn(async move {
++                if let Err(error) = call_backend(backend, "set-remote-enabled", payload, 5_000).await
++                {
++                    log::warn!("OpenHarmony LiveKit failed to enable remote track: {error:#}");
++                }
++            })
++            .detach();
++    }
++
++    pub fn sid(&self) -> TrackSid {
++        self.sid.clone()
++    }
++}
++
++impl Participant {
++    pub fn identity(&self) -> ParticipantIdentity {
++        match self {
++            Participant::Local(local_participant) => {
++                ParticipantIdentity(local_participant.session.0.state.lock().local_identity.clone())
++            }
++            Participant::Remote(remote_participant) => {
++                ParticipantIdentity(remote_participant.identity.clone())
++            }
++        }
++    }
++
++    pub fn connection_quality(&self) -> ConnectionQuality {
++        match self {
++            Participant::Local(local_participant) => local_participant.connection_quality(),
++            Participant::Remote(remote_participant) => remote_participant.connection_quality(),
++        }
++    }
++
++    pub fn audio_level(&self) -> f32 {
++        match self {
++            Participant::Local(local_participant) => local_participant.audio_level(),
++            Participant::Remote(remote_participant) => remote_participant.audio_level(),
++        }
++    }
++}

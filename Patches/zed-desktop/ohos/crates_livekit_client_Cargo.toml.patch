@@ -1,8 +1,7 @@
 diff --git a/crates/livekit_client/Cargo.toml b/crates/livekit_client/Cargo.toml
-index 651854e..8c48890 100644
 --- a/crates/livekit_client/Cargo.toml
 +++ b/crates/livekit_client/Cargo.toml
-@@ -24,9 +24,8 @@ anyhow.workspace = true
+@@ -24,9 +24,8 @@
  async-trait.workspace = true
  audio.workspace = true
  collections.workspace = true
@@ -13,12 +12,13 @@ index 651854e..8c48890 100644
  gpui_tokio.workspace = true
  http_client_tls.workspace = true
  image.workspace = true
-@@ -35,27 +34,34 @@ log.workspace = true
+@@ -35,27 +34,35 @@
  nanoid = { workspace = true, optional = true }
  parking_lot.workspace = true
  postage = { workspace = true, optional = true, features = ["futures-traits", "logging", "blocking"] }
 -rodio.workspace = true
  serde.workspace = true
++serde_json.workspace = true
  serde_urlencoded.workspace = true
  settings.workspace = true
  smallvec.workspace = true

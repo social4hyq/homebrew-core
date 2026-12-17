@@ -1,0 +1,117 @@
+diff --git a/zed-ohos/src/livekit_bridge.rs b/zed-ohos/src/livekit_bridge.rs
+new file mode 100644
+index 0000000..53f6c18
+--- /dev/null
++++ b/zed-ohos/src/livekit_bridge.rs
+@@ -0,0 +1,111 @@
++use napi_derive_ohos::napi;
++use napi_ohos::{Error as NapiError, Result as NapiResult, bindgen_prelude::Unknown};
++use openharmony_ability::{
++    AsyncBridge, BridgeCallOptions, BridgeContextRequirement, BridgeMainThreadEvent, BridgePlugin,
++    OpenHarmonyApp, impl_bridge_napi_type,
++};
++use std::future::Future;
++use std::pin::Pin;
++
++const LIVEKIT_BRIDGE_ID: &str = "ohos.livekit";
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct LiveKitPayload {
++    pub payload: String,
++}
++
++impl_bridge_napi_type!(LiveKitPayload, "ohos.livekit.Payload");
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct LiveKitEvent {
++    pub session: u32,
++    pub kind: String,
++    pub payload: String,
++}
++
++impl_bridge_napi_type!(LiveKitEvent, "ohos.livekit.Event");
++
++pub struct LiveKitBridgePlugin;
++
++impl BridgePlugin for LiveKitBridgePlugin {
++    type Mode = AsyncBridge;
++
++    const ID: &'static str = LIVEKIT_BRIDGE_ID;
++    const REQUIRED_CONTEXTS: &'static [BridgeContextRequirement] =
++        &[BridgeContextRequirement::Ability];
++
++    fn on_main_thread_event<'env>(
++        &self,
++        event: BridgeMainThreadEvent<'env>,
++    ) -> NapiResult<Unknown<'env>> {
++        match event.name() {
++            "event" => {
++                let bridge_event: LiveKitEvent = event.decode()?;
++                livekit_client::ohos::handle_bridge_event(
++                    u64::from(bridge_event.session),
++                    bridge_event.kind,
++                    bridge_event.payload,
++                );
++                event.respond(true)
++            }
++            "video-frame" => {
++                let bytes: Vec<u8> = event.decode()?;
++                if bytes.len() < 20 {
++                    return event.respond(true);
++                }
++                let observer = u64::from_le_bytes(bytes[0..8].try_into().unwrap_or([0; 8]));
++                let width = u32::from_le_bytes(bytes[8..12].try_into().unwrap_or([0; 4]));
++                let height = u32::from_le_bytes(bytes[12..16].try_into().unwrap_or([0; 4]));
++                let stride = u32::from_le_bytes(bytes[16..20].try_into().unwrap_or([0; 4]));
++                let pixels = bytes[20..].to_vec();
++                livekit_client::ohos::handle_bridge_video_frame(
++                    observer, width, height, stride, pixels,
++                );
++                event.respond(true)
++            }
++            other => Err(NapiError::from_reason(format!(
++                "Unsupported {LIVEKIT_BRIDGE_ID} event '{other}'"
++            ))),
++        }
++    }
++}
++
++pub struct OhosLiveKitBackend {
++    app: OpenHarmonyApp,
++}
++
++impl OhosLiveKitBackend {
++    pub fn new(app: OpenHarmonyApp) -> Self {
++        Self { app }
++    }
++}
++
++impl livekit_client::ohos::Backend for OhosLiveKitBackend {
++    fn call(
++        &self,
++        action: &'static str,
++        payload: String,
++        timeout_ms: u32,
++    ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> {
++        let app = self.app.clone();
++        Box::pin(async move {
++            let bridge = app.bridge().map_err(|error| error.to_string())?;
++            let options = if timeout_ms == 0 {
++                BridgeCallOptions::for_user_interaction()
++            } else {
++                BridgeCallOptions::default().with_timeout_ms(timeout_ms)
++            };
++            let response = bridge
++                .call_async::<LiveKitBridgePlugin, LiveKitPayload, LiveKitPayload>(
++                    action,
++                    LiveKitPayload { payload },
++                    options,
++                )
++                .await
++                .map_err(|error| error.to_string())?;
++            Ok(response.payload)
++        })
++    }
++}
