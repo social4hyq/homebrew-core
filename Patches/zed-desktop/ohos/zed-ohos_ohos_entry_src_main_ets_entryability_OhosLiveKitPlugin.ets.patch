@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
 new file mode 100644
-index 0000000..fe01b3d
+index 0000000..1f37a33
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
-@@ -0,0 +1,925 @@
+@@ -0,0 +1,1062 @@
 +import abilityAccessCtrl, { Permissions } from "@ohos.abilityAccessCtrl";
 +import common from "@ohos.app.ability.common";
 +import bundleManager from "@ohos.bundle.bundleManager";
@@ -39,6 +39,9 @@ index 0000000..fe01b3d
 +  RemoteParticipant,
 +  RemoteTrackPublication,
 +  RenderedVideoFrame,
++  RTCStats,
++  RTCStatsCollectorCallback,
++  RTCStatsReport,
 +  Room,
 +  RoomConnectedEvent,
 +  RoomConnectionQualityChangedEvent,
@@ -329,6 +332,8 @@ index 0000000..fe01b3d
 +      this.startVideoObserver(raw);
 +    } else if (action === "stop-video-observer") {
 +      this.stopVideoObserver(raw);
++    } else if (action === "get-stats") {
++      result = await this.collectStats(raw);
 +    } else {
 +      throw new Error(`Unsupported ${this.id} action '${action}'`);
 +    }
@@ -572,6 +577,138 @@ index 0000000..fe01b3d
 +      }
 +    }
 +    return null;
++  }
++
++  private collectStats(raw: WireRequest): Promise<string> {
++    const runtime = this.requireSession(raw);
++    return new Promise<string>((resolve, reject) => {
++      let remaining = 2;
++      let publisherStats: ESObject[] = [];
++      let subscriberStats: ESObject[] = [];
++      let settled = false;
++      const finish = (): void => {
++        if (settled) {
++          return;
++        }
++        remaining -= 1;
++        if (remaining > 0) {
++          return;
++        }
++        settled = true;
++        const result: ESObject = {
++          publisher_stats: publisherStats,
++          subscriber_stats: subscriberStats,
++        };
++        resolve(JSON.stringify(result));
++      };
++      const fail = (error: Error): void => {
++        if (settled) {
++          return;
++        }
++        settled = true;
++        reject(error);
++      };
++      try {
++        const publisherCallback: RTCStatsCollectorCallback = {
++          onStatsDelivered: (report: RTCStatsReport): void => {
++            try {
++              publisherStats = this.serializeStatsReport(report);
++              finish();
++            } catch (error) {
++              fail(error instanceof Error ? error : new Error(String(error)));
++            }
++          },
++        };
++        runtime.room.getPublisherRTCStats(publisherCallback);
++        const subscriberCallback: RTCStatsCollectorCallback = {
++          onStatsDelivered: (report: RTCStatsReport): void => {
++            try {
++              subscriberStats = this.serializeStatsReport(report);
++              finish();
++            } catch (error) {
++              fail(error instanceof Error ? error : new Error(String(error)));
++            }
++          },
++        };
++        runtime.room.getSubscriberRTCStats(subscriberCallback);
++      } catch (error) {
++        fail(error instanceof Error ? error : new Error(String(error)));
++      }
++    });
++  }
++
++  private serializeStatsReport(report: RTCStatsReport | null): ESObject[] {
++    const result: ESObject[] = [];
++    if (report === null || report === undefined) {
++      return result;
++    }
++    const stats: Map<string, RTCStats> = report.stats;
++    if (stats === null || stats === undefined) {
++      return result;
++    }
++    stats.forEach((stat: RTCStats): void => {
++      const type: string = String(stat.type);
++      const values: Record<string, Object> = stat.values;
++      if (type === "candidate-pair") {
++        const item: ESObject = {
++          kind: type,
++          id: stat.id,
++          current_round_trip_time: this.statNumber(values, "currentRoundTripTime"),
++        };
++        result.push(item);
++      } else if (type === "inbound-rtp") {
++        let mediaKind: string = this.statString(values, "kind");
++        if (mediaKind.length === 0) {
++          mediaKind = this.statString(values, "mediaType");
++        }
++        const item: ESObject = {
++          kind: type,
++          id: stat.id,
++          media_kind: mediaKind,
++          track_identifier: this.statString(values, "trackIdentifier"),
++          packets_received: Math.trunc(this.statNumber(values, "packetsReceived")),
++          packets_lost: Math.trunc(this.statNumber(values, "packetsLost")),
++          jitter: this.statNumber(values, "jitter"),
++          jitter_buffer_delay: this.statNumber(values, "jitterBufferDelay"),
++          jitter_buffer_emitted_count: Math.trunc(this.statNumber(values, "jitterBufferEmittedCount")),
++          concealed_samples: Math.trunc(this.statNumber(values, "concealedSamples")),
++          concealment_events: Math.trunc(this.statNumber(values, "concealmentEvents")),
++          inserted_samples_for_deceleration: Math.trunc(
++            this.statNumber(values, "insertedSamplesForDeceleration"),
++          ),
++          removed_samples_for_acceleration: Math.trunc(
++            this.statNumber(values, "removedSamplesForAcceleration"),
++          ),
++        };
++        result.push(item);
++      } else if (type === "remote-inbound-rtp") {
++        const item: ESObject = {
++          kind: type,
++          id: stat.id,
++          round_trip_time: this.statNumber(values, "roundTripTime"),
++        };
++        result.push(item);
++      }
++    });
++    return result;
++  }
++
++  private statNumber(values: Record<string, Object>, key: string): number {
++    const value: ESObject = values[key] as ESObject;
++    if (typeof value === "number") {
++      const parsed: number = value as number;
++      return Number.isFinite(parsed) ? parsed : 0;
++    }
++    if (typeof value === "string") {
++      const parsed: number = Number(value as string);
++      return Number.isFinite(parsed) ? parsed : 0;
++    }
++    return 0;
++  }
++
++  private statString(values: Record<string, Object>, key: string): string {
++    const value: ESObject = values[key] as ESObject;
++    return typeof value === "string" ? value as string : "";
 +  }
 +
 +  private emitEvent(runtime: SessionRuntime, kind: string, payload: ESObject): void {

@@ -1,9 +1,9 @@
 diff --git a/crates/livekit_client/src/ohos.rs b/crates/livekit_client/src/ohos.rs
 new file mode 100644
-index 0000000..d3edcdc
+index 0000000..0362570
 --- /dev/null
 +++ b/crates/livekit_client/src/ohos.rs
-@@ -0,0 +1,1533 @@
+@@ -0,0 +1,1697 @@
 +use crate::{
 +    ConnectionQuality, LocalTrack, Participant, RemoteAudioPlaybackStats, RemoteTrack, RoomEvent,
 +    TrackPublication,
@@ -13,8 +13,8 @@ index 0000000..d3edcdc
 +use futures::channel::mpsc;
 +use futures::{Future, Stream};
 +use gpui::{
-+    App, AsyncApp, DevicePixels, ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, Task,
-+    size,
++    App, AppContext as _, AsyncApp, DevicePixels, ScreenCaptureSource, ScreenCaptureStream,
++    SourceMetadata, Task, size,
 +};
 +use image::{Frame, RgbaImage};
 +use parking_lot::Mutex;
@@ -113,8 +113,165 @@ index 0000000..d3edcdc
 +    pub subscriber_stats: Vec<RtcStats>,
 +}
 +
++#[derive(Clone, Debug, Default)]
++pub struct RtcStatsBase {
++    pub id: String,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct RtcStreamStats {
++    pub kind: String,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct RtcReceivedRtpStats {
++    pub packets_received: u64,
++    pub packets_lost: i64,
++    pub jitter: f64,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct RtcInboundRtpStats {
++    pub track_identifier: String,
++    pub jitter_buffer_delay: f64,
++    pub jitter_buffer_emitted_count: u64,
++    pub concealed_samples: u64,
++    pub concealment_events: u64,
++    pub inserted_samples_for_deceleration: u64,
++    pub removed_samples_for_acceleration: u64,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct InboundRtpStats {
++    pub rtc: RtcStatsBase,
++    pub stream: RtcStreamStats,
++    pub received: RtcReceivedRtpStats,
++    pub inbound: RtcInboundRtpStats,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct CandidatePairDetails {
++    pub current_round_trip_time: f64,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct CandidatePairStats {
++    pub candidate_pair: CandidatePairDetails,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct RemoteInboundRtpDetails {
++    pub round_trip_time: f64,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct RemoteInboundRtpStats {
++    pub remote_inbound: RemoteInboundRtpDetails,
++}
++
 +#[derive(Clone, Debug)]
-+pub enum RtcStats {}
++pub enum RtcStats {
++    InboundRtp(InboundRtpStats),
++    CandidatePair(CandidatePairStats),
++    RemoteInboundRtp(RemoteInboundRtpStats),
++}
++
++#[derive(Deserialize, Default)]
++struct WireStatsResponse {
++    #[serde(default)]
++    publisher_stats: Vec<WireStat>,
++    #[serde(default)]
++    subscriber_stats: Vec<WireStat>,
++}
++
++#[derive(Deserialize, Default)]
++struct WireStat {
++    #[serde(default)]
++    kind: String,
++    #[serde(default)]
++    id: String,
++    #[serde(default)]
++    media_kind: String,
++    #[serde(default)]
++    track_identifier: String,
++    #[serde(default)]
++    packets_received: u64,
++    #[serde(default)]
++    packets_lost: i64,
++    #[serde(default)]
++    jitter: f64,
++    #[serde(default)]
++    jitter_buffer_delay: f64,
++    #[serde(default)]
++    jitter_buffer_emitted_count: u64,
++    #[serde(default)]
++    concealed_samples: u64,
++    #[serde(default)]
++    concealment_events: u64,
++    #[serde(default)]
++    inserted_samples_for_deceleration: u64,
++    #[serde(default)]
++    removed_samples_for_acceleration: u64,
++    #[serde(default)]
++    current_round_trip_time: f64,
++    #[serde(default)]
++    round_trip_time: f64,
++}
++
++impl WireStat {
++    fn into_rtc_stats(self) -> Option<RtcStats> {
++        match self.kind.as_str() {
++            "candidate-pair" => Some(RtcStats::CandidatePair(CandidatePairStats {
++                candidate_pair: CandidatePairDetails {
++                    current_round_trip_time: self.current_round_trip_time,
++                },
++            })),
++            "inbound-rtp" => Some(RtcStats::InboundRtp(InboundRtpStats {
++                rtc: RtcStatsBase { id: self.id },
++                stream: RtcStreamStats {
++                    kind: self.media_kind,
++                },
++                received: RtcReceivedRtpStats {
++                    packets_received: self.packets_received,
++                    packets_lost: self.packets_lost,
++                    jitter: self.jitter,
++                },
++                inbound: RtcInboundRtpStats {
++                    track_identifier: self.track_identifier,
++                    jitter_buffer_delay: self.jitter_buffer_delay,
++                    jitter_buffer_emitted_count: self.jitter_buffer_emitted_count,
++                    concealed_samples: self.concealed_samples,
++                    concealment_events: self.concealment_events,
++                    inserted_samples_for_deceleration: self.inserted_samples_for_deceleration,
++                    removed_samples_for_acceleration: self.removed_samples_for_acceleration,
++                },
++            })),
++            "remote-inbound-rtp" => Some(RtcStats::RemoteInboundRtp(RemoteInboundRtpStats {
++                remote_inbound: RemoteInboundRtpDetails {
++                    round_trip_time: self.round_trip_time,
++                },
++            })),
++            _ => None,
++        }
++    }
++}
++
++fn parse_session_stats(response: &str) -> Result<SessionStats> {
++    let wire: WireStatsResponse =
++        serde_json::from_str(response).context("parsing OpenHarmony LiveKit stats response")?;
++    Ok(SessionStats {
++        publisher_stats: wire
++            .publisher_stats
++            .into_iter()
++            .filter_map(WireStat::into_rtc_stats)
++            .collect(),
++        subscriber_stats: wire
++            .subscriber_stats
++            .into_iter()
++            .filter_map(WireStat::into_rtc_stats)
++            .collect(),
++    })
++}
 +
 +#[derive(Clone, Debug, PartialEq, Eq)]
 +enum MediaKind {
@@ -1205,11 +1362,18 @@ index 0000000..d3edcdc
 +    }
 +
 +    pub async fn get_stats(&self) -> Result<SessionStats> {
-+        Ok(SessionStats::default())
++        let payload = json!({ "session": self.0.id() }).to_string();
++        let response = self
++            .0
++            .call("get-stats", payload, 5_000)
++            .await
++            .context("fetching OpenHarmony LiveKit stats")?;
++        parse_session_stats(&response)
 +    }
 +
-+    pub fn stats_task(&self, _cx: &impl gpui::AppContext) -> Task<Result<SessionStats>> {
-+        Task::ready(Ok(SessionStats::default()))
++    pub fn stats_task(&self, cx: &impl gpui::AppContext) -> Task<Result<SessionStats>> {
++        let room = self.clone();
++        cx.background_spawn(async move { room.get_stats().await })
 +    }
 +}
 +
