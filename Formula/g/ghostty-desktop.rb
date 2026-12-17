@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 60
+  revision 61
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r39"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1827c32e2cf2212afe82f50c33174bfd913d784b04b4c42f8c148b60e7522b24"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r40"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c2fe943032cb49efbdeaa8deca0f1ccb5f87f85c0eb68a88e6276d11278006e4"
   end
 
   depends_on "node" => :build
@@ -598,6 +598,10 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "transparentBackground"
     assert_includes bytecode, "toggle-background-opacity"
     assert_includes bytecode, "Toggle Background Opacity"
+    assert_includes bytecode, "bindStepResizeWindow"
+    assert_includes bytecode, "applyWindowStepResize"
+    assert_includes bytecode, "windowSizeListener"
+    assert_includes bytecode, "windowStepResize"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -710,6 +714,11 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "background-opacity"
     assert_includes native_library, "backgroundOpacity"
     assert_includes native_library, "toggle-background-opacity"
+    assert_includes native_library, "window-step-resize"
+    assert_includes native_library, "windowStepResize"
+    assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
+    assert_includes native_library, "ssh-env"
+    assert_includes native_library, "ssh-terminfo"
     assert_includes native_library, "Expected a window slot name"
     assert_includes native_library, "window-slot-%d.pid"
     assert_includes native_library, "ghostty-session.txt"

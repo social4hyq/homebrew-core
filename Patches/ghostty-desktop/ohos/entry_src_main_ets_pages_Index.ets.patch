@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4421 @@
+@@ -0,0 +1,4532 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -130,6 +130,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  undoAvailable?: boolean;
 +  redoAvailable?: boolean;
 +  backgroundOpacity?: number;
++  windowStepResize?: boolean;
 +}
 +
 +interface UiEvent {
@@ -323,6 +324,33 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private windowColorspace: string = 'srgb';
 +  private appliedWindowColorspace: string = '';
 +  private appliedSecureInput: boolean = false;
++  private windowStepResize: boolean = false;
++  private stepCellWidth: number = 0;
++  private stepCellHeight: number = 0;
++  private stepSurfaceWidth: number = 0;
++  private stepSurfaceHeight: number = 0;
++  private stepResizeTimer: number = -1;
++  private stepResizing: boolean = false;
++  private stepWindowBound: boolean = false;
++  private stepWindow: window.Window | null = null;
++  private lastWindowWidthPx: number = 0;
++  private lastWindowHeightPx: number = 0;
++  private windowSizeListener = (size: window.Size): void => {
++    if (!this.windowStepResize || this.stepResizing || this.isFullscreen || this.isMaximized) {
++      return;
++    }
++    if (!size || size.width <= 0 || size.height <= 0) {
++      return;
++    }
++    this.lastWindowWidthPx = size.width;
++    this.lastWindowHeightPx = size.height;
++    if (this.stepResizeTimer >= 0) {
++      clearTimeout(this.stepResizeTimer);
++    }
++    this.stepResizeTimer = setTimeout(() => {
++      this.applyWindowStepResize();
++    }, 140);
++  };
 +  private backgroundOpacity: number = 1;
 +  private backgroundOpacityForcedOpaque: boolean = false;
 +  @State transparentBackground: boolean = false;
@@ -415,6 +443,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.applySystemColorScheme();
 +    if (this.windowSlot.length === 0) {
 +      this.reloadQuickTerminalHotkey();
++      setTimeout(() => this.bindStepResizeWindow(), 150);
 +    }
 +    if (this.openConfigAfterLoad) {
 +      this.openConfigAfterLoad = false;
@@ -458,6 +487,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      clearInterval(this.frameTimer);
 +      this.frameTimer = -1;
 +    }
++    if (this.stepResizeTimer >= 0) {
++      clearTimeout(this.stepResizeTimer);
++      this.stepResizeTimer = -1;
++    }
++    if (this.stepWindow != null && this.stepWindowBound) {
++      try {
++        this.stepWindow.off('windowSizeChange', this.windowSizeListener);
++      } catch (error) {
++      }
++    }
++    this.stepWindowBound = false;
++    this.stepWindow = null;
 +    if (this.toastTimer >= 0) {
 +      clearTimeout(this.toastTimer);
 +      this.toastTimer = -1;
@@ -1113,6 +1154,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      }
 +      this.updateBackgroundOpacityView(changed);
 +    }
++    if (st.cells && Number(st.cells.cellWidth) > 0 && Number(st.cells.cellHeight) > 0) {
++      this.stepCellWidth = Number(st.cells.cellWidth);
++      this.stepCellHeight = Number(st.cells.cellHeight);
++      this.stepSurfaceWidth = Number(st.cells.width);
++      this.stepSurfaceHeight = Number(st.cells.height);
++    }
++    if (st.windowStepResize !== undefined) {
++      this.windowStepResize = st.windowStepResize === true;
++    }
++    this.bindStepResizeWindow();
 +    if (this.inspectorVisible && this.tickCount % 60 === 0) {
 +      this.refreshInspectorText();
 +    }
@@ -1935,6 +1986,66 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        win.minimize().catch(() => {});
 +      }).catch(() => {});
 +    } catch (error) {
++    }
++  }
++
++  private bindStepResizeWindow(): void {
++    if (this.stepWindowBound) {
++      return;
++    }
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        if (this.stepWindowBound || this.windowSlot.length > 0) {
++          return;
++        }
++        try {
++          this.stepWindow = win;
++          win.on('windowSizeChange', this.windowSizeListener);
++          this.stepWindowBound = true;
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private applyWindowStepResize(): void {
++    this.stepResizeTimer = -1;
++    if (!this.windowStepResize || this.stepResizing || this.isFullscreen || this.isMaximized) {
++      return;
++    }
++    const win = this.stepWindow;
++    const cellW = this.stepCellWidth;
++    const cellH = this.stepCellHeight;
++    if (!win || cellW <= 0 || cellH <= 0) {
++      return;
++    }
++    try {
++      const rect = win.getWindowProperties().windowRect;
++      if (!rect || rect.width < 400 || rect.height < 300) {
++        return;
++      }
++      const width = Math.round(rect.width);
++      const height = Math.round(rect.height);
++      const extraW = Math.max(0, width - Math.round(this.stepSurfaceWidth));
++      const extraH = Math.max(0, height - Math.round(this.stepSurfaceHeight));
++      const cols = Math.max(10, Math.round((width - extraW) / cellW));
++      const rows = Math.max(4, Math.round((height - extraH) / cellH));
++      const targetW = Math.round(cols * cellW + extraW);
++      const targetH = Math.round(rows * cellH + extraH);
++      if (Math.abs(targetW - width) < 1 && Math.abs(targetH - height) < 1) {
++        return;
++      }
++      this.stepResizing = true;
++      win.resize(targetW, targetH).then(() => {
++        setTimeout(() => {
++          this.stepResizing = false;
++        }, 100);
++      }).catch(() => {
++        this.stepResizing = false;
++      });
++    } catch (error) {
++      this.stepResizing = false;
 +    }
 +  }
 +
