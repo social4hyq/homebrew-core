@@ -1,0 +1,77 @@
+diff --git a/native/crates/app/src/accessibility_signals.rs b/native/crates/app/src/accessibility_signals.rs
+index 462ceab..04277be 100644
+--- a/native/crates/app/src/accessibility_signals.rs
++++ b/native/crates/app/src/accessibility_signals.rs
+@@ -339,27 +339,68 @@ pub struct SoundPlayer {
+     media: PathBuf,
+     #[cfg(target_os = "macos")]
+     sounds: HashMap<&'static str, Retained<NSSound>>,
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     players: HashMap<&'static str, std::process::Child>,
++    /// The AVPlayer sessions of the OHOS audio plugin, one per sound file.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    audio: Option<gpui_ohos::NativeAudioService>,
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    players: HashMap<&'static str, gpui_ohos::NativeAudioPlayer>,
+     /// The files MCI opened, each under its own alias.
+     #[cfg(target_os = "windows")]
+     opened: std::collections::HashSet<&'static str>,
+ }
+ 
+ impl SoundPlayer {
+-    pub fn new(app_root: &Path) -> Self {
++    pub fn new(app_root: &Path, cx: &gpui::App) -> Self {
++        #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++        let _ = cx;
+         SoundPlayer {
+             media: app_root.join("src/vs/platform/accessibilitySignal/browser/media"),
+             #[cfg(target_os = "macos")]
+             sounds: HashMap::new(),
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
++            players: HashMap::new(),
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            audio: crate::ohos_platform::audio_service(cx),
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
+             players: HashMap::new(),
+             #[cfg(target_os = "windows")]
+             opened: std::collections::HashSet::new(),
+         }
+     }
+ 
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    pub fn play(&mut self, file_name: &'static str, volume_percent: f64) {
++        use std::collections::hash_map::Entry;
++        let Some(audio) = &self.audio else {
++            return;
++        };
++        let path = self.media.join(file_name);
++        let volume = (volume_percent / 100.).clamp(0., 1.);
++        let player = match self.players.entry(file_name) {
++            Entry::Occupied(entry) => entry.into_mut(),
++            Entry::Vacant(entry) => match audio.player(gpui_ohos::NativeAudioPlayerOptions { diagnostics: true }) {
++                Ok(player) => entry.insert(player),
++                Err(error) => {
++                    eprintln!("Error while playing sound: {error} ({file_name})");
++                    return;
++                }
++            },
++        };
++        let source = match std::fs::File::open(&path) {
++            Ok(source) => source,
++            Err(error) => {
++                eprintln!("Error while playing sound: {error} ({})", path.display());
++                return;
++            }
++        };
++        if let Err(error) = player.replace_and_play(source, volume, true, file_name.to_owned()) {
++            eprintln!("Error while playing sound: {error} ({})", path.display());
++        }
++    }
++
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     pub fn play(&mut self, file_name: &'static str, volume_percent: f64) {
+         use std::process::Command;
+         // A replayed sound starts over, as the macOS player's stop and rewind; the kill and wait also reap a player that ended.

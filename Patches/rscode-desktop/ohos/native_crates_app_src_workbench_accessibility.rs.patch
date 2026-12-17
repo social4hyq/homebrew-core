@@ -1,7 +1,16 @@
 diff --git a/native/crates/app/src/workbench/accessibility.rs b/native/crates/app/src/workbench/accessibility.rs
-index 9db3f3d..04bea85 100644
+index 9db3f3d..af31d9d 100644
 --- a/native/crates/app/src/workbench/accessibility.rs
 +++ b/native/crates/app/src/workbench/accessibility.rs
+@@ -56,7 +56,7 @@ pub struct AccessibilityState {
+ impl AccessibilityState {
+     pub fn new(app_root: &Path, cx: &mut Context<Workbench>) -> Self {
+         let view = super::accessible_view::AccessibleViewState::new(cx);
+-        AccessibilityState { sounds: SoundPlayer::new(app_root), screen_reader_attached: false, prompted: false, alert: None, status: None, cursor: None, line: None, ignored_line_signals: HashSet::new(), version: (0, 0, None), pending: Vec::new(), watched: Vec::new(), view }
++        AccessibilityState { sounds: SoundPlayer::new(app_root, cx), screen_reader_attached: false, prompted: false, alert: None, status: None, cursor: None, line: None, ignored_line_signals: HashSet::new(), version: (0, 0, None), pending: Vec::new(), watched: Vec::new(), view }
+     }
+ }
+ 
 @@ -570,9 +570,14 @@ pub(crate) fn screen_reader_running() -> bool {
      objc2_app_kit::NSWorkspace::sharedWorkspace().isVoiceOverEnabled() || ASSISTIVE_APP_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
  }
