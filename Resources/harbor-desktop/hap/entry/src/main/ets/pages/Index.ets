@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
 import pasteboard from '@ohos.pasteboard';
+import preferences from '@ohos.data.preferences';
 import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
@@ -15,6 +16,13 @@ const COLOR_RUNNING = '#16A36A';
 const COLOR_STOPPED = '#88989C';
 const COLOR_WARNING = '#C77A12';
 const COLOR_DANGER = '#C0392B';
+
+interface HistoryEntry {
+  time: string;
+  action: string;
+  target: string;
+  result: string;
+}
 
 function emptyUnit(): ServiceUnit {
   return {
@@ -52,6 +60,8 @@ struct Index {
   @State unitEditorContent: string = '';
   @State envViewerOpen: boolean = false;
   @State newUnitOpen: boolean = false;
+  @State historyOpen: boolean = false;
+  @State historyText: string = '暂无操作历史';
   @State newUnitName: string = '';
   @State newUnitContent: string = '';
   @State unitText: string = '';
@@ -72,8 +82,11 @@ struct Index {
   private startupPollCount: number = 0;
   private logScroller: Scroller = new Scroller();
   private expandedLogScroller: Scroller = new Scroller();
+  private historyEntries: HistoryEntry[] = [];
+  private historyPrefs: preferences.Preferences | undefined = undefined;
 
   aboutToAppear(): void {
+    this.loadHistory();
     this.refresh(true);
     this.pollDaemonStartup();
     this.refreshTimer = setInterval(() => {
@@ -90,6 +103,95 @@ struct Index {
       clearTimeout(this.startupPollTimer);
       this.startupPollTimer = -1;
     }
+  }
+
+  private formatHistory(): string {
+    if (this.historyEntries.length === 0) {
+      return '暂无操作历史';
+    }
+    const lines: string[] = [];
+    for (let i = 0; i < this.historyEntries.length; i++) {
+      const e = this.historyEntries[i];
+      lines.push('[' + e.time + '] ' + e.action + ' ' + e.target + ' → ' + e.result);
+    }
+    return lines.join('\n');
+  }
+
+  private loadHistory(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.historyPrefs = preferences.getPreferencesSync(context, { name: 'harbor_history' });
+      const raw: string = this.historyPrefs.getSync('entries', '[]') as string;
+      const parsed: HistoryEntry[] = JSON.parse(raw) as HistoryEntry[];
+      if (parsed !== undefined && parsed !== null) {
+        this.historyEntries = parsed.slice(0, 100);
+      }
+    } catch (error) {
+      this.historyEntries = [];
+    }
+    this.historyText = this.formatHistory();
+  }
+
+  private persistHistory(): void {
+    if (this.historyPrefs === undefined) {
+      return;
+    }
+    try {
+      this.historyPrefs.putSync('entries', JSON.stringify(this.historyEntries));
+      this.historyPrefs.flushSync();
+    } catch (error) {
+      // Ignore persistence errors; history remains available in memory.
+    }
+  }
+
+  private recordHistory(action: string, target: string, result: string): void {
+    const now = new Date();
+    const hh = now.getHours() < 10 ? '0' + now.getHours() : '' + now.getHours();
+    const mm = now.getMinutes() < 10 ? '0' + now.getMinutes() : '' + now.getMinutes();
+    const ss = now.getSeconds() < 10 ? '0' + now.getSeconds() : '' + now.getSeconds();
+    const entry: HistoryEntry = {
+      time: hh + ':' + mm + ':' + ss,
+      action: action,
+      target: target,
+      result: result
+    };
+    this.historyEntries = [entry].concat(this.historyEntries).slice(0, 100);
+    this.historyText = this.formatHistory();
+    this.persistHistory();
+  }
+
+  private clearHistory(): void {
+    this.historyEntries = [];
+    this.historyText = '暂无操作历史';
+    this.persistHistory();
+    this.statusMessage = '已清空操作历史';
+  }
+
+  private openHistory(): void {
+    this.logExpanded = false;
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.newUnitOpen = false;
+    this.historyOpen = true;
+  }
+
+  private actionLabel(action: string): string {
+    if (action === 'start') {
+      return '启动服务';
+    }
+    if (action === 'stop') {
+      return '停止服务';
+    }
+    if (action === 'restart') {
+      return '重启服务';
+    }
+    if (action === 'enable') {
+      return '启用自启';
+    }
+    if (action === 'disable') {
+      return '禁用自启';
+    }
+    return action;
   }
 
   private pollDaemonStartup(): void {
@@ -346,9 +448,11 @@ struct Index {
     const result = this.daemon.clearUnitLog(unit);
     if (result.code === 0) {
       this.statusMessage = '已清空日志：' + unit.name;
+      this.recordHistory('清空日志', unit.name, '成功');
       this.loadLog(true);
     } else {
       this.statusMessage = '清空日志失败：' + result.output;
+      this.recordHistory('清空日志', unit.name, '失败：' + result.output);
     }
   }
 
@@ -365,6 +469,7 @@ struct Index {
     const result = this.daemon.createUnitFile(this.newUnitName, this.newUnitContent);
     if (result.code !== 0) {
       this.statusMessage = '创建服务失败：' + result.output;
+      this.recordHistory('新建服务', this.newUnitName, '失败：' + result.output);
       return;
     }
     const createdName = result.output;
@@ -381,6 +486,7 @@ struct Index {
       }
     }
     this.statusMessage = message;
+    this.recordHistory('新建服务', createdName, enable ? '已创建并启用' : '已创建');
     this.newUnitOpen = false;
     this.refresh(false);
     this.selectedName = createdName;
@@ -403,8 +509,10 @@ struct Index {
     const result = this.daemon.deleteUnitFile(unit);
     if (result.code !== 0) {
       this.statusMessage = '删除服务失败：' + result.output;
+      this.recordHistory('删除服务', unit.name, '失败：' + result.output);
       return;
     }
+    this.recordHistory('删除服务', unit.name, '成功');
     const reload = this.daemon.reloadDaemonConfiguration();
     this.unitDeleteConfirm = false;
     this.unitViewerOpen = false;
@@ -419,8 +527,10 @@ struct Index {
     const result = this.daemon.saveUnitFile(unit, this.unitEditorContent);
     if (result.code !== 0) {
       this.statusMessage = '保存 Unit 失败：' + result.output;
+      this.recordHistory('保存 Unit', unit.name, '失败：' + result.output);
       return;
     }
+    this.recordHistory('保存 Unit', unit.name, '成功');
     const reload = this.daemon.reloadDaemonConfiguration();
     if (reload.code !== 0) {
       this.statusMessage = '已保存 Unit，但重载失败：' + reload.output;
@@ -450,8 +560,10 @@ struct Index {
     const result = this.daemon.saveEnvironmentFile(this.envEditorName.trim(), this.envEditorContent);
     if (result.code !== 0) {
       this.statusMessage = '保存环境配置失败：' + result.output;
+      this.recordHistory('保存环境变量', this.envEditorName.trim(), '失败：' + result.output);
       return;
     }
+    this.recordHistory('保存环境变量', this.envEditorName.trim(), '成功');
     this.envEditorName = this.envEditorName.trim();
     const reload = this.daemon.reloadDaemonConfiguration();
     if (reload.code !== 0) {
@@ -493,8 +605,11 @@ struct Index {
     }
     if (result.code === 0) {
       this.statusMessage = '已完成操作：' + name;
+      this.recordHistory(this.actionLabel(action), name, '成功');
     } else {
-      this.statusMessage = '操作失败：' + (result.output.length > 0 ? result.output : name);
+      const failure = result.output.length > 0 ? result.output : name;
+      this.statusMessage = '操作失败：' + failure;
+      this.recordHistory(this.actionLabel(action), name, '失败：' + failure);
     }
     this.refresh(false);
   }
@@ -503,8 +618,10 @@ struct Index {
     const result = this.daemon.startEnabled();
     if (result.code === 0) {
       this.statusMessage = '已启动全部已启用服务';
+      this.recordHistory('启动全部已启用服务', 'all', '成功');
     } else {
       this.statusMessage = '启动失败：' + result.output;
+      this.recordHistory('启动全部已启用服务', 'all', '失败：' + result.output);
     }
     this.refresh(false);
   }
@@ -1757,6 +1874,71 @@ struct Index {
     .backgroundColor('#0E1D2A')
   }
 
+  @Builder
+  historyPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('操作历史')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('最近 ' + this.historyEntries.length + ' 条')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.historyText, '操作历史');
+          })
+        Button('清空历史')
+          .fontSize(12)
+          .height(32)
+          .fontColor('#FFFFFF')
+          .backgroundColor(COLOR_DANGER)
+          .borderRadius(8)
+          .onClick(() => {
+            this.clearHistory();
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.historyOpen = false;
+          })
+      }
+      .width('100%')
+      Scroll() {
+        Text(this.historyText)
+          .fontSize(12)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
   build() {
     Stack() {
       Row() {
@@ -1892,6 +2074,17 @@ struct Index {
         .backgroundColor('#162F3D')
         .borderRadius(12)
         .width('100%')
+
+        Button('操作历史')
+          .fontSize(11)
+          .height(32)
+          .fontColor('#D7E8E6')
+          .backgroundColor('#162F3D')
+          .borderRadius(10)
+          .width('100%')
+          .onClick(() => {
+            this.openHistory();
+          })
       }
       .width(210)
       .height('100%')
@@ -2106,6 +2299,9 @@ struct Index {
       }
       if (this.newUnitOpen) {
         this.newUnitPane()
+      }
+      if (this.historyOpen) {
+        this.historyPane()
       }
     }
     .width('100%')
