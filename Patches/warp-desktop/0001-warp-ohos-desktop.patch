@@ -4295,7 +4295,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,6 +992,209 @@
+@@ -960,6 +992,217 @@
          }
      }
  
@@ -4476,7 +4476,15 @@
 +
 +    #[cfg(target_env = "ohos")]
 +    fn recreate_ohos_renderers(&mut self, window_target: &dyn ActiveEventLoop) {
-+        let window_ids: Vec<_> = self.ui_app.read(|ctx| ctx.window_ids().collect());
++        let window_ids: Vec<_> = self.ui_app.read(|ctx| {
++            ctx.window_ids()
++                .filter(|window_id| {
++                    ctx.windows()
++                        .platform_window(*window_id)
++                        .is_some_and(|window| downcast_window(window.as_ref()).has_renderer())
++                })
++                .collect()
++        });
 +        if window_ids.is_empty() {
 +            return;
 +        }
@@ -4505,13 +4513,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
-@@ -966,4 +1201,4 @@
+@@ -966,4 +1209,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1219,7 @@
+@@ -984,7 +1227,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -4520,7 +4528,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1277,115 @@
+@@ -1042,8 +1285,115 @@
          }
      }
  
@@ -4637,7 +4645,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1106,7 +1448,18 @@
+@@ -1106,7 +1456,18 @@
                          .expect("window should exist")
                          .backing_scale_factor()
                  });
@@ -4657,13 +4665,13 @@
                  let size = window.size();
                  self.callbacks
                      .for_window(window)
-@@ -1113,4 +1466,4 @@
+@@ -1113,4 +1474,4 @@
 -                    .window_moved(RectF::new(vec2f(position.x, position.y), size));
 +                    .window_moved(RectF::new(position, size));
                  self.callbacks.window_moved();
              }
              ConvertedEvent::MoveWindowBy {
-@@ -1164,8 +1517,13 @@
+@@ -1164,8 +1525,13 @@
                      },
                  ))
              }
@@ -4678,7 +4686,7 @@
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
                          crate::event::Event::LeftMouseDragged {
-@@ -1175,7 +1533,7 @@
+@@ -1175,7 +1541,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4687,7 +4695,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
-@@ -1182,17 +1540,38 @@
+@@ -1182,17 +1548,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -4736,7 +4744,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
-@@ -1199,8 +1578,21 @@
+@@ -1199,8 +1586,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -4761,7 +4769,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
-@@ -1207,50 +1599,8 @@
+@@ -1207,50 +1607,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -4814,7 +4822,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1609,7 @@
+@@ -1259,6 +1617,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -4822,7 +4830,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1671,7 @@
+@@ -1320,7 +1679,7 @@
                      None => None,
                  }
              }
@@ -4831,7 +4839,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1704,6 @@
+@@ -1353,33 +1712,6 @@
                  }
                  None
              }
@@ -4865,7 +4873,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1748,9 @@
+@@ -1424,9 +1756,9 @@
                      )
                      .await;
  
@@ -4877,7 +4885,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,8 +1791,16 @@
+@@ -1467,8 +1799,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -4895,7 +4903,7 @@
          if matches!(
              termination_mode,
              TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
-@@ -1485,8 +1817,10 @@
+@@ -1485,8 +1825,10 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -4907,7 +4915,7 @@
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +1830,30 @@
+@@ -1496,11 +1838,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -4941,7 +4949,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +1879,11 @@
+@@ -1526,6 +1887,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -4953,7 +4961,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +1897,14 @@
+@@ -1539,6 +1905,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -4968,7 +4976,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +1933,8 @@
+@@ -1567,6 +1941,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -4977,7 +4985,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +1953,11 @@
+@@ -1585,8 +1961,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -4989,7 +4997,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,7 +2196,7 @@
+@@ -1825,7 +2204,7 @@
              );
  
              let is_wayland = {
@@ -4998,7 +5006,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
-@@ -1832,7 +2203,7 @@
+@@ -1832,7 +2211,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -5007,7 +5015,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2254,8 @@
+@@ -1883,8 +2262,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -5018,7 +5026,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2272,7 @@
+@@ -1901,7 +2280,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -6987,7 +6995,7 @@
  mod x11;
  
  #[cfg(windows)]
-@@ -23,13 +23,15 @@
+@@ -23,8 +23,8 @@
  #[cfg(windows)]
  use windows::Win32::Graphics::Dwm;
  use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
@@ -6998,6 +7006,7 @@
  #[cfg(not(target_family = "wasm"))]
  use winit::monitor::MonitorHandle;
  #[cfg(windows)]
+@@ -31,5 +31,7 @@
  use winit::platform::windows::{BackdropType, WindowExtWindows};
 -use winit::window::{CursorIcon, Fullscreen, ResizeDirection, UserAttentionType, WindowLevel};
 +use winit::cursor::CursorIcon;
@@ -7141,7 +7150,7 @@
                          get_os_window_manager_name_internal(self.x11_manager.as_ref())
                      } else {
                          None
-@@ -457,12 +487,12 @@
+@@ -457,7 +487,7 @@
      }
  }
  
@@ -7150,6 +7159,7 @@
  pub fn get_os_window_manager_name() -> Option<String> {
      get_os_window_manager_name_internal(x11::X11Manager::new().ok().as_ref())
  }
+@@ -464,5 +494,5 @@
  
 -#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +#[cfg(linux_desktop)]
@@ -7174,7 +7184,7 @@
      if adapter_has_rendering_offset_bug(adapter_info) {
          log::warn!(
              "Enabling native window decorations to work around a rendering offset bug in the \
-@@ -663,19 +693,44 @@
+@@ -663,6 +693,27 @@
      }
  }
  
@@ -7202,6 +7212,7 @@
  struct RenderingResources {
      resources: Resources,
      renderer: Renderer,
+@@ -669,10 +720,10 @@
  }
  
  struct Inner {
@@ -7214,6 +7225,7 @@
      gpu_power_preference: GPUPowerPreference,
      backend_preference: Option<wgpu::Backend>,
      rendering_resources: Option<RenderingResources>,
+@@ -679,3 +730,7 @@
 +    #[cfg(target_env = "ohos")]
 +    ohos_target_surface_size: Option<Vector2F>,
 +    #[cfg(target_env = "ohos")]
@@ -7239,7 +7251,7 @@
          window_options: WindowOptions,
          window_class: &Option<String>,
          tiling_window_manager: bool,
-@@ -745,26 +800,48 @@
+@@ -745,7 +800,7 @@
              tiling_window_manager,
          )?;
  
@@ -7248,9 +7260,10 @@
  
          // Use the window's size as the initial surface size, ensuring that the
          // surface has a minimum size of 1 along each dimension.
+@@ -752,20 +807,42 @@
 -        let initial_surface_size = window.inner_size().to_vec2f().max(Vector2F::splat(1.));
 +        let initial_surface_size = window.surface_size().to_vec2f().max(Vector2F::splat(1.));
-+
+ 
 +        // On OHOS, secondary windows are created asynchronously by ArkTS. Their native
 +        // surface only becomes available when the platform invokes `can_create_surfaces`,
 +        // so the renderer must be created later by `ensure_renderer`.
@@ -7258,7 +7271,7 @@
 +        let defer_renderer = window.id() != winit::window::WindowId::from_raw(0);
 +        #[cfg(not(target_env = "ohos"))]
 +        let defer_renderer = false;
- 
++
          let gpu_power_preference = window_options.gpu_power_preference;
          let backend_preference = window_options.backend_preference.map(to_wgpu_backend);
 -        let resources = Resources::new(
@@ -7269,10 +7282,6 @@
 -            initial_surface_size,
 -            downrank_non_nvidia_vulkan_adapters,
 -        )?;
--
--        enable_decorations_if_needed(&window, &resources.adapter.get_info());
--
--        let renderer = Renderer::new(&resources, GlyphConfig::default());
 +        #[cfg(target_env = "ohos")]
 +        let ohos_target_surface_size = match &window_options.bounds {
 +            WindowBounds::ExactPosition(bounds) => Some(bounds.size()),
@@ -7300,8 +7309,13 @@
 +            Some(RenderingResources { resources, renderer })
 +        };
  
+-        enable_decorations_if_needed(&window, &resources.adapter.get_info());
+-
+-        let renderer = Renderer::new(&resources, GlyphConfig::default());
+-
          let window_id = window.id();
          self.inner.replace(Some(Inner {
+             window,
 @@ -773,10 +850,15 @@
              is_cloaked: true,
              gpu_power_preference,
@@ -7322,7 +7336,7 @@
              on_gpu_device_selected: window_options.on_gpu_device_info_reported,
              active_drag_resize_direction: None,
              surface_size: initial_surface_size,
-@@ -786,6 +868,127 @@
+@@ -786,6 +868,134 @@
          Ok(window_id)
      }
  
@@ -7416,6 +7430,13 @@
 +        if inner.rendering_resources.is_some() {
 +            return;
 +        }
++        // Sub-windows are registered before their native OHOS surface is
++        // created. Avoid reporting a renderer creation error for them; the
++        // next surface-created callback will retry once the handle exists.
++        if winit::raw_window_handle::HasWindowHandle::window_handle(inner.window.as_ref()).is_err()
++        {
++            return;
++        }
 +
 +        let surface_size = inner.window.surface_size().to_vec2f().max(Vector2F::splat(1.));
 +        let resources = match Resources::new(
@@ -7450,7 +7471,7 @@
      pub fn update_size_if_needed(&self) -> Result<(), renderer::Error> {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -896,7 +1099,7 @@
+@@ -896,7 +1106,7 @@
      }
  
      /// Drops the window's renderer and all associated resources.
@@ -7459,10 +7480,19 @@
      pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -912,8 +1115,20 @@
+@@ -912,8 +1122,29 @@
          crate::rendering::wgpu::reset_wgpu_instance(display_handle);
      }
  
++    /// Whether this window currently has GPU rendering resources.
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn has_renderer(&self) -> bool {
++        self.inner
++            .borrow()
++            .as_ref()
++            .is_some_and(|inner| inner.rendering_resources.is_some())
++    }
++
 +    /// Drops this window's renderer while keeping the shared `wgpu::Instance` alive for
 +    /// other windows. On OHOS, resetting the global instance while sibling windows still
 +    /// exist destroys the shared EGL display and leaves those windows unable to present.
@@ -7481,7 +7511,7 @@
      pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -924,7 +1139,7 @@
+@@ -924,7 +1155,7 @@
          };
  
          let resources = match Resources::new(
@@ -7490,7 +7520,7 @@
              inner.gpu_power_preference,
              inner.backend_preference,
              &inner.on_gpu_device_selected,
-@@ -940,7 +1155,7 @@
+@@ -940,7 +1171,7 @@
              }
          };
  
@@ -7499,7 +7529,7 @@
  
          let renderer = Renderer::new(&resources, GlyphConfig::default());
  
-@@ -986,14 +1201,14 @@
+@@ -986,9 +1217,9 @@
          };
  
          if let Some(resize_direction) = &drag_resize_direction {
@@ -7512,13 +7542,14 @@
          }
  
          // Reset the cursor icon if we stopped resizing.
+@@ -995,5 +1226,5 @@
          if inner.active_drag_resize_direction.is_some() && drag_resize_direction.is_none() {
 -            inner.window.set_cursor(winit::window::Cursor::default());
 +            inner.window.set_cursor(winit::cursor::Cursor::default());
          }
  
          inner.active_drag_resize_direction = drag_resize_direction;
-@@ -1100,13 +1315,34 @@
+@@ -1100,9 +1331,30 @@
          P: Into<Position>,
          S: Into<Size>,
      {
@@ -7550,12 +7581,13 @@
          }
      }
  
+@@ -1109,4 +1361,4 @@
 -    pub fn drag_window(&self) -> Result<(), ExternalError> {
 +    pub fn drag_window(&self) -> Result<(), winit::error::RequestError> {
          let inner = self.inner.borrow();
          let Some(inner) = inner.as_ref() else {
              return Ok(());
-@@ -1123,7 +1359,7 @@
+@@ -1123,7 +1375,7 @@
  
      pub fn set_outer_position(&self, position: PhysicalPosition<i32>) {
          if let Some(inner) = self.inner.borrow().as_ref() {
@@ -7564,7 +7596,7 @@
          }
      }
  
-@@ -1188,12 +1424,33 @@
+@@ -1188,12 +1440,33 @@
      }
  
      fn set_bounds(&self, bounds: RectF) {
@@ -7600,7 +7632,7 @@
              match resize_result {
                  Some(resulting_size) => {
                      if resulting_size == requested_size.to_physical(window.scale_factor()) {
-@@ -1255,14 +1512,14 @@
+@@ -1255,7 +1528,7 @@
                  Cursor::DragCopy => CursorIcon::Copy,
              };
  
@@ -7609,6 +7641,7 @@
          }
      }
  }
+@@ -1262,7 +1535,7 @@
  
  #[cfg(target_family = "wasm")]
  fn create_window(
@@ -7617,7 +7650,7 @@
      _window_options: &WindowOptions,
      _window_class: &Option<String>,
      _tiling_window_manager: bool,
-@@ -1296,15 +1553,15 @@
+@@ -1296,7 +1569,7 @@
  
  #[cfg(not(target_family = "wasm"))]
  fn create_window(
@@ -7626,17 +7659,19 @@
      window_options: &WindowOptions,
      _window_class: &Option<String>,
      tiling_window_manager: bool,
+@@ -1303,4 +1576,4 @@
 -) -> Result<winit::window::Window> {
 +) -> Result<Box<dyn winit::window::Window>> {
      let decorations = !window_options.hide_title_bar;
  
      let mut window_attributes = winit::window::WindowAttributes::default()
+@@ -1307,4 +1580,4 @@
 -        .with_min_inner_size(MIN_WINDOW_SIZE)
 +        .with_min_surface_size(MIN_WINDOW_SIZE)
          .with_decorations(decorations)
          .with_window_level(window_level_for_style(window_options.style))
          .with_transparent(true);
-@@ -1386,6 +1643,13 @@
+@@ -1386,6 +1659,13 @@
          }
      };
  
@@ -7650,7 +7685,7 @@
      if let Some(origin) = origin {
          let mut position =
              Position::Logical(LogicalPosition::new(origin.x() as f64, origin.y() as f64));
-@@ -1394,14 +1658,30 @@
+@@ -1394,7 +1674,16 @@
          if let (Some(monitor), true) = (most_overlapping_monitor, cfg!(windows)) {
              position = Position::Physical(position.to_physical(monitor.scale_factor()));
          }
@@ -7668,6 +7703,7 @@
      }
  
      if let Some(size) = size {
+@@ -1401,7 +1690,14 @@
 -        window_attributes.inner_size = Some(Size::Logical(LogicalSize::new(
 -            size.x() as f64,
 -            size.y() as f64,
@@ -7686,7 +7722,7 @@
      }
  
      match window_options.fullscreen_state {
-@@ -1414,7 +1694,7 @@
+@@ -1414,7 +1710,7 @@
          FullscreenState::Normal => {}
      }
  
@@ -7695,7 +7731,7 @@
      if let Some(window_class) = _window_class.as_deref() {
          use winit::platform::x11::{WindowAttributesExtX11, WindowType};
  
-@@ -1431,17 +1711,36 @@
+@@ -1431,6 +1727,15 @@
          }
      }
  
@@ -7711,6 +7747,7 @@
      #[allow(clippy::let_and_return)]
      let created_window = window_target
          .create_window(window_attributes)
+@@ -1437,6 +1742,6 @@
          .map_err(Into::into);
  
 -    #[cfg(target_os = "linux")]
@@ -7718,6 +7755,7 @@
      if let Ok(window) = created_window.as_ref() {
          window.set_ime_allowed(true);
          log::debug!("IME allowed on newly created Linux window");
+@@ -1443,5 +1748,15 @@
      }
  
 +    #[cfg(target_env = "ohos")]
@@ -7733,7 +7771,7 @@
      #[cfg(windows)]
      {
          use super::windows::WindowExt;
-@@ -1670,39 +1969,57 @@
+@@ -1670,7 +1985,7 @@
              .borrow()
              .as_ref()
              .map_or(Vector2F::zero(), |inner| {
@@ -7742,6 +7780,7 @@
                  Vector2F::new(size.width, size.height)
              })
      }
+@@ -1677,25 +1992,35 @@
  
      fn origin(&self) -> Vector2F {
 -        let scale_factor = self.backing_scale_factor() as f64;
@@ -7797,6 +7836,7 @@
      }
  
      fn backing_scale_factor(&self) -> f32 {
+@@ -1702,7 +2027,15 @@
 -        self.inner
 -            .borrow()
 -            .as_ref()
