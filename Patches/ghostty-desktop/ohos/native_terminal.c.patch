@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7122 @@
+@@ -0,0 +1,7167 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -288,6 +288,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static long long quit_timer_deadline_ms = 0;
 +static bool quick_restore_visible = false;
 +static char quick_screen_mode[16] = "main";
++static char quick_space_behavior[16] = "move";
 +static bool focus_follows_mouse = false;
 +static char window_title_font_family[256] = "";
 +static int notify_command_finish_mode = 0;
@@ -297,6 +298,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char macos_window_buttons[16] = "visible";
 +static char macos_titlebar_style[16] = "transparent";
 +static char macos_titlebar_proxy_icon[16] = "visible";
++static bool macos_window_shadow = true;
++static char macos_non_native_fullscreen[24] = "false";
++static bool window_vsync_config = true;
++static char macos_option_as_alt[16] = "auto";
 +static bool macos_secure_input_indication = true;
 +static bool macos_auto_secure_input = true;
 +static bool secure_input_enabled = false;
@@ -1171,6 +1176,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static void parse_quick_config(ghostty_config_t cfg) {
 +    set_string(quick_position, sizeof(quick_position), "top");
 +    set_string(quick_screen_mode, sizeof(quick_screen_mode), "main");
++    set_string(quick_space_behavior, sizeof(quick_space_behavior), "move");
 +    memset(&quick_primary, 0, sizeof(quick_primary));
 +    memset(&quick_secondary, 0, sizeof(quick_secondary));
 +    quick_autohide = false;
@@ -1199,6 +1205,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        else if (strcmp(screen, "macos-menu-bar") == 0) set_string(quick_screen_mode, sizeof(quick_screen_mode), "macos-menu-bar");
 +        else set_string(quick_screen_mode, sizeof(quick_screen_mode), "main");
 +    }
++    const char *space_behavior = NULL;
++    if (ghostty_config_get(cfg, &space_behavior, "quick-terminal-space-behavior",
++                           strlen("quick-terminal-space-behavior")) && space_behavior && space_behavior[0]) {
++        if (strcmp(space_behavior, "remain") == 0) set_string(quick_space_behavior, sizeof(quick_space_behavior), "remain");
++        else set_string(quick_space_behavior, sizeof(quick_space_behavior), "move");
++    }
 +    QuickTerminalSizePairC size;
 +    memset(&size, 0, sizeof(size));
 +    if (ghostty_config_get(cfg, &size, "quick-terminal-size",
@@ -1226,6 +1238,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(macos_window_buttons, sizeof(macos_window_buttons), "visible");
 +    set_string(macos_titlebar_style, sizeof(macos_titlebar_style), "transparent");
 +    set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "visible");
++    macos_window_shadow = true;
++    set_string(macos_non_native_fullscreen, sizeof(macos_non_native_fullscreen), "false");
++    window_vsync_config = true;
++    set_string(macos_option_as_alt, sizeof(macos_option_as_alt), "auto");
 +    macos_secure_input_indication = true;
 +    macos_auto_secure_input = true;
 +    set_string(window_theme_mode, sizeof(window_theme_mode), "auto");
@@ -1268,6 +1284,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &auto_secure, "macos-auto-secure-input",
 +                           strlen("macos-auto-secure-input"))) {
 +        macos_auto_secure_input = auto_secure;
++    }
++    bool window_shadow = true;
++    if (ghostty_config_get(cfg, &window_shadow, "macos-window-shadow",
++                           strlen("macos-window-shadow"))) {
++        macos_window_shadow = window_shadow;
++    }
++    const char *non_native = NULL;
++    if (ghostty_config_get(cfg, &non_native, "macos-non-native-fullscreen",
++                           strlen("macos-non-native-fullscreen")) && non_native && non_native[0]) {
++        if (strcmp(non_native, "true") == 0 || strcmp(non_native, "visible-menu") == 0 ||
++            strcmp(non_native, "padded-notch") == 0) {
++            set_string(macos_non_native_fullscreen, sizeof(macos_non_native_fullscreen), non_native);
++        } else {
++            set_string(macos_non_native_fullscreen, sizeof(macos_non_native_fullscreen), "false");
++        }
++    }
++    bool vsync = true;
++    if (ghostty_config_get(cfg, &vsync, "window-vsync", strlen("window-vsync"))) {
++        window_vsync_config = vsync;
++    }
++    const char *option_alt = NULL;
++    if (ghostty_config_get(cfg, &option_alt, "macos-option-as-alt",
++                           strlen("macos-option-as-alt")) && option_alt && option_alt[0]) {
++        set_string(macos_option_as_alt, sizeof(macos_option_as_alt), option_alt);
 +    }
 +    const char *colorspace = NULL;
 +    if (ghostty_config_get(cfg, &colorspace, "window-colorspace",
@@ -6152,6 +6192,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "macosWindowButtons", macos_window_buttons);
 +    buf_kv_str(&b, "macosTitlebarStyle", macos_titlebar_style);
 +    buf_kv_str(&b, "macosTitlebarProxyIcon", macos_titlebar_proxy_icon);
++    buf_kv_bool(&b, "macosWindowShadow", macos_window_shadow);
++    buf_kv_str(&b, "macosNonNativeFullscreen", macos_non_native_fullscreen);
++    buf_kv_bool(&b, "windowVsync", window_vsync_config);
++    buf_kv_str(&b, "macosOptionAsAlt", macos_option_as_alt);
++    buf_kv_str(&b, "quickTerminalSpaceBehavior", quick_space_behavior);
 +    buf_kv_bool(&b, "macosSecureInputIndication", macos_secure_input_indication);
 +    buf_kv_bool(&b, "macosAutoSecureInput", macos_auto_secure_input);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);

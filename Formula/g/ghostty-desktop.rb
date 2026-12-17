@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 65
+  revision 66
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r44"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a4dd9d15aa8e0fa19a9b5071486e6b9a2c1a4f4eb121f614a76274b8a16d2aa4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r46"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "29a2cfdbf6aa398622801454c369c2e6e56b58ced2d3dcc38acfb22ec425b84c"
   end
 
   depends_on "node" => :build
@@ -476,7 +476,13 @@ class GhosttyDesktop < Formula
                  module_json.dig("module", "abilities").map { |ability| ability["name"] }
     assert_equal ":window1", module_json.dig("module", "abilities", 1, "process")
     assert module_json.fetch("module").fetch("extractNativeLibs")
-    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE ohos.permission.INTERNET],
+    expected_permissions = %w[
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.INTERNET
+      ohos.permission.SET_WINDOW_TRANSPARENT
+    ]
+    assert_equal expected_permissions,
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
     assert_equal "singleton", module_json.dig("module", "abilities", 0, "launchType")
 
@@ -627,6 +633,15 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "macosAutoSecureInput"
     assert_includes bytecode, "Proxy icon:"
     assert_includes bytecode, "Auto secure input:"
+    assert_includes bytecode, "applyWindowShadow"
+    assert_includes bytecode, "macosWindowShadow"
+    assert_includes bytecode, "macosNonNativeFullscreen"
+    assert_includes bytecode, "windowVsync"
+    assert_includes bytecode, "macosOptionAsAlt"
+    assert_includes bytecode, "quickTerminalSpaceBehavior"
+    assert_includes bytecode, "Window shadow:"
+    assert_includes bytecode, "Non-native fullscreen:"
+    assert_includes bytecode, "Option as alt:"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -770,6 +785,16 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "tabcolor="
     assert_includes native_library, "export-terminal-io"
     assert_includes native_library, "ghostty-terminal-io.txt"
+    assert_includes native_library, "macos-window-shadow"
+    assert_includes native_library, "macos-non-native-fullscreen"
+    assert_includes native_library, "window-vsync"
+    assert_includes native_library, "macos-option-as-alt"
+    assert_includes native_library, "quick-terminal-space-behavior"
+    assert_includes native_library, "macosWindowShadow"
+    assert_includes native_library, "macosNonNativeFullscreen"
+    assert_includes native_library, "windowVsync"
+    assert_includes native_library, "macosOptionAsAlt"
+    assert_includes native_library, "quickTerminalSpaceBehavior"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
