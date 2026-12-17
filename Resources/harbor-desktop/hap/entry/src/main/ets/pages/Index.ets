@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
 import pasteboard from '@ohos.pasteboard';
 import preferences from '@ohos.data.preferences';
-import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
+import { CommandResult, DaemonController, HOME, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
 const COLOR_MUTED = '#5F7479';
@@ -805,6 +805,31 @@ struct Index {
     this.refresh(false);
   }
 
+  private unitSourceLabel(unit: ServiceUnit): string {
+    if (unit.source.startsWith(HOME + '/.config/systemd/user')) {
+      return '用户';
+    }
+    if (unit.source.indexOf('/.harmonybrew/') >= 0 || unit.source.indexOf('/opt/harmonybrew/') >= 0 ||
+      unit.source.indexOf('/opt/homebrew/') >= 0) {
+      return 'Homebrew';
+    }
+    return '外部';
+  }
+
+  private isReadOnlyUnit(unit: ServiceUnit): boolean {
+    return !this.daemon.isUnitEditable(unit);
+  }
+
+  private countReadOnly(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (this.isReadOnlyUnit(unit)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   private filteredUnits(): ServiceUnit[] {
     const keyword = this.query.trim().toLowerCase();
     return this.units.filter((unit: ServiceUnit) => {
@@ -817,6 +842,8 @@ struct Index {
         matchFilter = unit.enabled === 'enabled';
       } else if (this.filter === 'failed') {
         matchFilter = unit.active_state === 'failed';
+      } else if (this.filter === 'readonly') {
+        matchFilter = this.isReadOnlyUnit(unit);
       }
       if (!matchFilter) {
         return false;
@@ -883,6 +910,9 @@ struct Index {
     }
     if (this.filter === 'failed') {
       return '异常服务';
+    }
+    if (this.filter === 'readonly') {
+      return '只读 Unit';
     }
     return '全部服务';
   }
@@ -1104,6 +1134,14 @@ struct Index {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
+          if (this.unitSourceLabel(unit) !== '用户') {
+            Text(this.unitSourceLabel(unit))
+              .fontSize(10)
+              .fontColor('#4B5563')
+              .backgroundColor('#E5E7EB')
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+          }
           if (this.isTimerUnit(unit)) {
             Text('定时器')
               .fontSize(10)
@@ -2327,6 +2365,7 @@ struct Index {
         this.filterItem('stopped', '已停止', this.countStopped())
         this.filterItem('enabled', '开机自启', this.countEnabled())
         this.filterItem('failed', '异常服务', this.countFailed())
+        this.filterItem('readonly', '只读 Unit', this.countReadOnly())
 
         Blank()
 
