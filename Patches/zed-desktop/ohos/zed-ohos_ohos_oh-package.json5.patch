@@ -1,13 +1,13 @@
 diff --git a/zed-ohos/ohos/oh-package.json5 b/zed-ohos/ohos/oh-package.json5
 new file mode 100644
-index 0000000..63d0ba8
+index 0000000..1e3eb23
 --- /dev/null
 +++ b/zed-ohos/ohos/oh-package.json5
 @@ -0,0 +1,10 @@
 +{
 +  "modelVersion": "6.0.0",
 +  "dependencies": {
-+    "@hxa-atpc/client_sdk": "1.0.0"
++    "@hxa-atpc/client_sdk": "file:./hars/client_sdk.har"
 +  },
 +  "devDependencies": {
 +    "@ohos/hypium": "1.0.24",

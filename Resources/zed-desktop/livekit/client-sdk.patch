@@ -1,0 +1,128 @@
+diff --git a/ohos_library/src/main/ets/capture/LocalTrackPublisher.ets b/ohos_library/src/main/ets/capture/LocalTrackPublisher.ets
+index f1d87bd..1f1e0c9 100644
+--- a/ohos_library/src/main/ets/capture/LocalTrackPublisher.ets
++++ b/ohos_library/src/main/ets/capture/LocalTrackPublisher.ets
+@@ -327,7 +327,6 @@ export class LocalTrackPublisher {
+     options: LocalAudioTrackOptions | null = null,
+     publishOptions: AudioTrackPublishOptions | null = null,
+   ): Promise<void> {
+-    if (enabled) { this.requireMicrophoneMode(); }
+     if (!enabled) { this.cancelMicrophonePrewarm(); }
+     const operation = this.audioOperation.then(async (): Promise<void> => {
+       this.checkActive();
+@@ -356,7 +355,6 @@ export class LocalTrackPublisher {
+    */
+   public async prewarmMicrophone(setMuted: (held: boolean) => void, options: LocalAudioTrackOptions,
+     publishOptions: AudioTrackPublishOptions): Promise<void> {
+-    this.requireMicrophoneMode();
+     const generation = this.microphonePrewarmGeneration;
+     const operation = this.audioOperation.then(async (): Promise<void> => {
+       this.checkActive();
+@@ -573,7 +571,6 @@ export class LocalTrackPublisher {
+   /** Publishes a caller-owned audio track without creating another track. */
+   public async publishAudioTrack(track: LocalAudioTrack,
+     options: AudioTrackPublishOptions = new AudioTrackPublishOptions()): Promise<LocalTrackPublication> {
+-    this.requireMicrophoneMode();
+     this.cancelMicrophonePrewarm();
+     this.checkActive(); this.requireCanPublish(options.source);
+     this.beginExplicitPublication(track.id());
+@@ -887,7 +884,6 @@ export class LocalTrackPublisher {
+    * @returns LocalAudioTrack（未发布，调用方负责 addTrack + 信令）。
+    */
+   public createAudioTrack(options: LocalAudioTrackOptions, name: string = ''): LocalAudioTrack {
+-    this.requireMicrophoneMode();
+     // 构造音频约束（echoCancellation/noiseSuppression/autoGainControl）。
+     const constraints: MediaTrackConstraints = this.buildAudioConstraints(options);
+     const source: AudioSource = this.config.factory.createAudioSource(constraints);
+@@ -1303,12 +1299,11 @@ export class LocalTrackPublisher {
+         throw new PublishException('This capture backend does not expose screen audio publishing');
+       }
+       this.requireCanPublish(TrackSource.SCREEN_SHARE_AUDIO);
+-      const hasAudio = Array.from(this.publishedTracks.values()).some((publication: LocalTrackPublication): boolean =>
+-        publication.kind === TrackKind.AUDIO);
+-      if (hasAudio || this.pendingAudio !== null || this.microphonePrewarm !== null || this.publishingTracks.size > 0) {
+-        throw new PublishException('Screen system audio requires exclusive audio publishing');
++      if (this.pendingAudio !== null || this.microphonePrewarm !== null || this.publishingTracks.size > 0) {
++        throw new PublishException('Screen system audio requires completed audio publishing');
+       }
+     }
++    const hasMicrophone = this.audioPublication !== null;
+     const session = new ScreenPublishSession();
+     session.includeAudio = options.includeAudio;
+     session.capturer = new SystemScreenCapturer(host);
+@@ -1322,8 +1317,12 @@ export class LocalTrackPublisher {
+         session.track = session.pair.video;
+         session.audioTrack = session.pair.audio;
+         this.checkScreenSession(session);
+-        session.recordingControlled = true;
+-        this.config.engine.setAudioRecording(false);
++        // With an active microphone the native layer routes system audio to the
++        // screen-audio sender directly, so the microphone capture stays live.
++        session.recordingControlled = !hasMicrophone;
++        if (session.recordingControlled) {
++          this.config.engine.setAudioRecording(false);
++        }
+       } else { session.track = this.createScreencastTrack('', options); }
+       this.checkScreenSession(session);
+       session.track.capturerStopped((): void => {
+@@ -1352,8 +1351,10 @@ export class LocalTrackPublisher {
+           TrackSource.SCREEN_SHARE_AUDIO, TrackKind.AUDIO, session.audioTrack, null, audioOptions, false);
+         session.audioPublication = await session.pendingAudioPublication;
+         this.checkScreenSession(session);
+-        this.config.engine.setAudioRecording(true);
+-        this.checkScreenSession(session);
++        if (session.recordingControlled) {
++          this.config.engine.setAudioRecording(true);
++          this.checkScreenSession(session);
++        }
+       }
+       this.screenPublication = pub;
+       return pub;
+@@ -1363,12 +1364,6 @@ export class LocalTrackPublisher {
+     }
+   }
+ 
+-  private requireMicrophoneMode(): void {
+-    if (this.config.factory.supportsScreenAudio === true || this.screenSession?.includeAudio) {
+-      throw new PublishException('This media factory uses fixed system audio and does not allow microphone publishing');
+-    }
+-  }
+-
+   private checkScreenSession(session: ScreenPublishSession): void {
+     this.checkActive();
+     if (session.terminal || this.screenSession !== session) { throw new PublishException('Screen capture ended'); }
+diff --git a/ohos_library/src/main/ets/room/LiveKit.ets b/ohos_library/src/main/ets/room/LiveKit.ets
+index 0dc1166..5d2b51b 100644
+--- a/ohos_library/src/main/ets/room/LiveKit.ets
++++ b/ohos_library/src/main/ets/room/LiveKit.ets
+@@ -235,7 +235,9 @@ export class LiveKit {
+       ? overrides.participantRegistry : new RoomParticipantRegistry();
+ 
+     const sharedFactory = captureFactory;
+-    roomConfig.systemAudioOnly = sharedFactory?.supportsScreenAudio === true;
++    // System audio capture is routed per track by the OHOS native media layer,
++    // so a room that supports screen audio still allows microphone publishing.
++    roomConfig.systemAudioOnly = false;
+     const audioModule = overrides?.rtcFactoryOptions?.audioDeviceModule ?? overrides?.audioOptions?.audioDeviceModule;
+     if (sharedFactory?.setSpeakerMute !== undefined) {
+       roomConfig.setSpeakerMute = (muted: boolean): void => sharedFactory.setSpeakerMute?.(muted);
+diff --git a/ohos_library/src/main/ets/webrtc/RtcEngine.ets b/ohos_library/src/main/ets/webrtc/RtcEngine.ets
+index 0a184f6..7460f0b 100644
+--- a/ohos_library/src/main/ets/webrtc/RtcEngine.ets
++++ b/ohos_library/src/main/ets/webrtc/RtcEngine.ets
+@@ -543,7 +543,6 @@ class OhosPeerAdapterFactoryThinWrapper implements PeerConnectionFactory {
+ 
+   public createAudioSource(constraints?: MediaTrackConstraints): AudioSource {
+     this.checkActive();
+-    if (this.supportsScreenAudio) { throw new Error('Microphone sources are disabled in system-audio-only mode'); }
+     const source = new OhosAudioSource(this.nativeFactory.createAudioSource(
+       toNativeMediaConstraints(constraints)));
+     if (this.ownsAdm && !this.localAudioInputInitialized) {
+@@ -634,7 +633,6 @@ class OhosPeerAdapterFactoryThinWrapper implements PeerConnectionFactory {
+ 
+   public createAudioTrack(id: string, source: AudioSource): LocalAudioTrack {
+     this.checkActive();
+-    if (this.supportsScreenAudio) { throw new Error('System-audio-only mode requires paired screen audio tracks'); }
+     if (!(source instanceof OhosAudioSource)) {
+       throw new Error('Audio source belongs to another media engine');
+     }

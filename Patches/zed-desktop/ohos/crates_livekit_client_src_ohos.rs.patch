@@ -1,9 +1,9 @@
 diff --git a/crates/livekit_client/src/ohos.rs b/crates/livekit_client/src/ohos.rs
 new file mode 100644
-index 0000000..0362570
+index 0000000..dffd32b
 --- /dev/null
 +++ b/crates/livekit_client/src/ohos.rs
-@@ -0,0 +1,1697 @@
+@@ -0,0 +1,1717 @@
 +use crate::{
 +    ConnectionQuality, LocalTrack, Participant, RemoteAudioPlaybackStats, RemoteTrack, RoomEvent,
 +    TrackPublication,
@@ -139,6 +139,11 @@ index 0000000..0362570
 +    pub concealment_events: u64,
 +    pub inserted_samples_for_deceleration: u64,
 +    pub removed_samples_for_acceleration: u64,
++    pub playback_frames_received: u64,
++    pub playback_frames_dropped: u64,
++    pub playback_queue_underflows: u64,
++    pub playback_current_queue_depth: u64,
++    pub playback_maximum_queue_depth: u64,
 +}
 +
 +#[derive(Clone, Debug, Default)]
@@ -213,6 +218,16 @@ index 0000000..0362570
 +    #[serde(default)]
 +    removed_samples_for_acceleration: u64,
 +    #[serde(default)]
++    playback_frames_received: u64,
++    #[serde(default)]
++    playback_frames_dropped: u64,
++    #[serde(default)]
++    playback_queue_underflows: u64,
++    #[serde(default)]
++    playback_current_queue_depth: u64,
++    #[serde(default)]
++    playback_maximum_queue_depth: u64,
++    #[serde(default)]
 +    current_round_trip_time: f64,
 +    #[serde(default)]
 +    round_trip_time: f64,
@@ -244,6 +259,11 @@ index 0000000..0362570
 +                    concealment_events: self.concealment_events,
 +                    inserted_samples_for_deceleration: self.inserted_samples_for_deceleration,
 +                    removed_samples_for_acceleration: self.removed_samples_for_acceleration,
++                    playback_frames_received: self.playback_frames_received,
++                    playback_frames_dropped: self.playback_frames_dropped,
++                    playback_queue_underflows: self.playback_queue_underflows,
++                    playback_current_queue_depth: self.playback_current_queue_depth,
++                    playback_maximum_queue_depth: self.playback_maximum_queue_depth,
 +                },
 +            })),
 +            "remote-inbound-rtp" => Some(RtcStats::RemoteInboundRtp(RemoteInboundRtpStats {

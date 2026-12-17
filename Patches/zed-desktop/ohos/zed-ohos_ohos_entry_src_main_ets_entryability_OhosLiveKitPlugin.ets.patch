@@ -1,14 +1,15 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
 new file mode 100644
-index 0000000..1f37a33
+index 0000000..eecbb88
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/OhosLiveKitPlugin.ets
-@@ -0,0 +1,1062 @@
+@@ -0,0 +1,1083 @@
 +import abilityAccessCtrl, { Permissions } from "@ohos.abilityAccessCtrl";
 +import common from "@ohos.app.ability.common";
 +import bundleManager from "@ohos.bundle.bundleManager";
 +import backgroundTaskManager from "@ohos.resourceschedule.backgroundTaskManager";
 +import wantAgent, { WantAgent } from "@ohos.app.ability.wantAgent";
++import webrtc from "@ohos/webrtc";
 +import {
 +  AsyncPluginBase,
 +  BridgeCallContext,
@@ -42,6 +43,7 @@ index 0000000..1f37a33
 +  RTCStats,
 +  RTCStatsCollectorCallback,
 +  RTCStatsReport,
++  RtcFactoryInitializeOptionsEx,
 +  Room,
 +  RoomConnectedEvent,
 +  RoomConnectionQualityChangedEvent,
@@ -275,7 +277,17 @@ index 0000000..1f37a33
 +  private pluginContext: BridgePluginContext | null = null;
 +  private permissionProxy: OhosPermissionHostProxy | null = null;
 +  private screenProxy: OhosScreenCaptureHostProxy | null = null;
++  private screenAudioDefaultFactory: webrtc.PeerConnectionFactory | null = null;
 +  private active: boolean = false;
++
++  private ensureScreenAudioDefaultFactory(): webrtc.PeerConnectionFactory {
++    if (this.screenAudioDefaultFactory === null) {
++      const factory = new webrtc.PeerConnectionFactory();
++      webrtc.PeerConnectionFactory.setDefault(factory);
++      this.screenAudioDefaultFactory = factory;
++    }
++    return this.screenAudioDefaultFactory;
++  }
 +
 +  onInstall(_context: BridgePluginHookContext): void {
 +    if (this.active) {
@@ -347,6 +359,10 @@ index 0000000..1f37a33
 +    const overrides = createLiveKitOverrides();
 +    overrides.permissionHostProxy = this.permissionProxy;
 +    overrides.screenCaptureHostProxy = this.screenProxy;
++    const factoryOptions: RtcFactoryInitializeOptionsEx = {
++      screenAudioDefaultFactory: this.ensureScreenAudioDefaultFactory(),
++    };
++    overrides.rtcFactoryOptions = factoryOptions;
 +    const room = LiveKit.create(overrides);
 +    const runtime = new SessionRuntime(
 +      session,
@@ -450,7 +466,7 @@ index 0000000..1f37a33
 +
 +  private async publishScreen(raw: WireRequest): Promise<string> {
 +    const runtime = this.requireSession(raw);
-+    const params = new ScreenCaptureParams(0, 0, 15, false);
++    const params = new ScreenCaptureParams(0, 0, 15, true);
 +    const ok = await runtime.room.localParticipant.setScreenShareEnabled(true, params);
 +    if (!ok) {
 +      throw new Error("Screen sharing was cancelled or could not start");
@@ -679,6 +695,11 @@ index 0000000..1f37a33
 +          removed_samples_for_acceleration: Math.trunc(
 +            this.statNumber(values, "removedSamplesForAcceleration"),
 +          ),
++          playback_frames_received: Math.trunc(this.statNumber(values, "playbackFramesReceived")),
++          playback_frames_dropped: Math.trunc(this.statNumber(values, "playbackFramesDropped")),
++          playback_queue_underflows: Math.trunc(this.statNumber(values, "playbackQueueUnderflows")),
++          playback_current_queue_depth: Math.trunc(this.statNumber(values, "playbackCurrentQueueDepth")),
++          playback_maximum_queue_depth: Math.trunc(this.statNumber(values, "playbackMaximumQueueDepth")),
 +        };
 +        result.push(item);
 +      } else if (type === "remote-inbound-rtp") {
