@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4532 @@
+@@ -0,0 +1,4569 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -131,6 +131,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  redoAvailable?: boolean;
 +  backgroundOpacity?: number;
 +  windowStepResize?: boolean;
++  macosWindowButtons?: string;
++  macosTitlebarStyle?: string;
++  macosSecureInputIndication?: boolean;
 +}
 +
 +interface UiEvent {
@@ -321,6 +324,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private quickTerminalAutohide: boolean = false;
 +  private windowTheme: string = 'auto';
 +  private titlebarBackground: string = '';
++  private titlebarForeground: string = '';
++  private lastWindowButtonsVisible: boolean = true;
++  private secureInputIndication: boolean = true;
 +  private windowColorspace: string = 'srgb';
 +  private appliedWindowColorspace: string = '';
 +  private appliedSecureInput: boolean = false;
@@ -354,6 +360,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private backgroundOpacity: number = 1;
 +  private backgroundOpacityForcedOpaque: boolean = false;
 +  @State transparentBackground: boolean = false;
++  @State chromeForeground: string = '#eeeeee';
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
@@ -1123,6 +1130,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.titlebarBackground = st.windowTitlebarBackground;
 +      themeChanged = true;
 +    }
++    if (typeof st.windowTitlebarForeground === 'string' &&
++      st.windowTitlebarForeground !== this.titlebarForeground) {
++      this.titlebarForeground = st.windowTitlebarForeground;
++      themeChanged = true;
++    }
++    if (typeof st.macosWindowButtons === 'string') {
++      const visible = st.macosWindowButtons !== 'hidden';
++      if (visible !== this.lastWindowButtonsVisible) {
++        this.lastWindowButtonsVisible = visible;
++        this.applyWindowButtonsVisible(visible);
++      }
++    }
++    if (st.macosSecureInputIndication !== undefined) {
++      this.secureInputIndication = st.macosSecureInputIndication !== false;
++    }
 +    if (typeof st.windowShowTabBar === 'string' &&
 +      st.windowShowTabBar !== this.tabBarMode) {
 +      this.tabBarMode = st.windowShowTabBar;
@@ -1173,7 +1195,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.bellAudioVolume = Math.max(0, Math.min(1, volume));
 +      }
 +    }
-+    const decorVisible = st.windowDecorationsVisible !== false;
++    const decorVisible = st.windowDecorationsVisible !== false &&
++      st.macosTitlebarStyle !== 'hidden';
 +    if (decorVisible !== this.lastWindowDecorationsConfig) {
 +      this.lastWindowDecorationsConfig = decorVisible;
 +      setTimeout(() => this.applyWindowDecorations(decorVisible), 80);
@@ -1777,6 +1800,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.edgeColor = this.toHex(this.blend(fg, uiBg, 0.72));
 +    this.mutedColor = this.toHex(this.blend(fg, uiBg, 0.42));
 +    this.accent = this.isLight ? '#0a66d8' : '#5aa7ff';
++    this.chromeForeground = (this.windowTheme === 'ghostty' && this.titlebarForeground.length > 0)
++      ? this.titlebarForeground : this.foreground;
 +  }
 +
 +  private tabBarVisible(): boolean {
@@ -1963,6 +1988,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }).catch(() => {
 +      this.showToast('Unable to access the window');
 +    });
++  }
++
++  private applyWindowButtonsVisible(visible: boolean): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.setWindowTitleButtonVisible(visible, visible, visible);
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
 +  }
 +
 +  private applyWindowDecorations(visible: boolean): void {
@@ -3331,7 +3368,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      }
 +      Text(tab.title.length > 0 ? tab.title : 'Shell')
 +        .fontSize(12)
-+        .fontColor(this.foreground)
++        .fontColor(this.chromeForeground)
 +        .maxLines(1)
 +        .textOverflow({ overflow: TextOverflow.Ellipsis })
 +        .constraintSize({ maxWidth: 150 })
@@ -3652,7 +3689,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            .position({ x: 12, y: this.keySequenceActive ? 46 : 12 })
 +          }
 +
-+          if (this.secureInputEnabled) {
++          if (this.secureInputEnabled && this.secureInputIndication) {
 +            Row() {
 +              Text('Secure input')
 +                .fontSize(11)
