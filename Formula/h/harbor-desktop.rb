@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 28
+  revision 29
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r28"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c2758eecddd0270b3066d5c58af07f91270297641e566b1ff4c4ac13ca16ea4b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r29"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0d47bd1cedefbcb91b15d0cea32f8a1c820ea7f24a15e57ce0699f088bed3eed"
   end
 
   depends_on "node" => :build
@@ -323,6 +323,7 @@ class HarborDesktop < Formula
     assert_match "setThemeMode", index_source
     assert_match "darkColor", index_source
     assert_match "harbor_theme", index_source
+    assert_match "logCollapsed ? 0 : 2", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source

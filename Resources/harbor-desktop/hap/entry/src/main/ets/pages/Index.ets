@@ -1499,318 +1499,328 @@ struct Index {
       }
       .width('100%')
 
-      if (this.isTemplateUnit(this.selectedUnit())) {
-        Column({ space: 8 }) {
-          Text('模板实例')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color('#7C4A03'))
+      // Scrollable metadata keeps the log pane visible at normal window sizes.
+      Scroll() {
+        Column({ space: 12 }) {
+          if (this.isTemplateUnit(this.selectedUnit())) {
+            Column({ space: 8 }) {
+              Text('模板实例')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color('#7C4A03'))
+                .width('100%')
+              Text('该 Unit 是模板（@），需指定实例名后启动或启用；%i 会替换为实例名。')
+                .fontSize(11)
+                .fontColor(this.color('#8A5A1A'))
+                .width('100%')
+              Row({ space: 8 }) {
+                TextInput({ placeholder: '实例名称，如 work', text: this.templateInstanceName })
+                  .height(34)
+                  .fontSize(12)
+                  .layoutWeight(1)
+                  .onChange((value: string) => {
+                    this.templateInstanceName = value;
+                  })
+                Button('启动实例')
+                  .fontSize(12)
+                  .height(34)
+                  .fontColor('#FFFFFF')
+                  .backgroundColor(this.color(COLOR_ACCENT))
+                  .borderRadius(8)
+                  .onClick(() => {
+                    this.runTemplateInstance(this.selectedUnit(), false);
+                  })
+                Button('启动并启用')
+                  .fontSize(12)
+                  .height(34)
+                  .fontColor('#FFFFFF')
+                  .backgroundColor(this.color(COLOR_RUNNING))
+                  .borderRadius(8)
+                  .onClick(() => {
+                    this.runTemplateInstance(this.selectedUnit(), true);
+                  })
+              }
+              .width('100%')
+            }
             .width('100%')
-          Text('该 Unit 是模板（@），需指定实例名后启动或启用；%i 会替换为实例名。')
-            .fontSize(11)
-            .fontColor(this.color('#8A5A1A'))
+            .padding(12)
+            .backgroundColor(this.color('#FFF6E5'))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color('#F0D39A') })
+          }
+
+          if (this.isTimerUnit(this.selectedUnit())) {
+            Column({ space: 6 }) {
+              Text('定时器配置')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color('#1E3A8A'))
+                .width('100%')
+              Text('触发目标：' + this.timerTargetText(this.selectedUnit()))
+                .fontSize(12)
+                .fontColor(this.color('#223B6B'))
+                .width('100%')
+                .copyOption(CopyOptions.LocalDevice)
+                .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+              Text('下次触发：' + this.timerNextText(this.selectedUnit()))
+                .fontSize(12)
+                .fontColor(this.color('#223B6B'))
+                .width('100%')
+            }
             .width('100%')
-          Row({ space: 8 }) {
-            TextInput({ placeholder: '实例名称，如 work', text: this.templateInstanceName })
-              .height(34)
+            .padding(12)
+            .backgroundColor(this.color('#EFF6FF'))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color('#BFDBFE') })
+          }
+
+          Row({ space: 10 }) {
+            Column({ space: 4 }) {
+              Text('运行状态')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            Column({ space: 4 }) {
+              Text('PID')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.pidText(this.selectedUnit()))
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            Column({ space: 4 }) {
+              Text('自动重启次数')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text('' + this.selectedUnit().restarts)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            Column({ space: 4 }) {
+              Text('退出码')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.exitText(this.selectedUnit()))
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+          }
+          .width('100%')
+
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
+              Text('Requires 依赖')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.dependencyText(this.selectedUnit().requires))
+                .fontSize(12)
+                .fontColor(this.color(COLOR_INK))
+                .width('100%')
+                .wordBreak(WordBreak.BREAK_ALL)
+                .copyOption(CopyOptions.LocalDevice)
+                .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            Column({ space: 4 }) {
+              Text('After 启动顺序')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.dependencyText(this.selectedUnit().after))
+                .fontSize(12)
+                .fontColor(this.color(COLOR_INK))
+                .width('100%')
+                .wordBreak(WordBreak.BREAK_ALL)
+                .copyOption(CopyOptions.LocalDevice)
+                .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+          }
+          .width('100%')
+
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
+              Text('运行时长')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.uptimeText(this.selectedUnit()))
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            Column({ space: 4 }) {
+              Text('内存占用')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.memoryText(this.selectedUnit()))
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_INK))
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            .layoutWeight(1)
+            .padding(12)
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+          }
+          .width('100%')
+
+          Column({ space: 8 }) {
+            Text('启动命令')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+              .width('100%')
+            Text(this.commandText(this.selectedUnit()))
               .fontSize(12)
-              .layoutWeight(1)
-              .onChange((value: string) => {
-                this.templateInstanceName = value;
-              })
-            Button('启动实例')
-              .fontSize(12)
-              .height(34)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color(COLOR_ACCENT))
+              .fontColor(this.color(COLOR_INK))
+              .width('100%')
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+              .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+          }
+          .padding(12)
+          .backgroundColor(this.color(COLOR_SURFACE))
+          .borderRadius(10)
+          .border({ width: 1, color: this.color(COLOR_LINE) })
+          .width('100%')
+
+          Row({ space: 12 }) {
+            Column({ space: 4 }) {
+              Text('Unit 文件')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_INK))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .copyOption(CopyOptions.LocalDevice)
+                .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Column({ space: 4 }) {
+              Text('日志文件')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_MUTED))
+              Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_INK))
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .copyOption(CopyOptions.LocalDevice)
+                .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          }
+          .width('100%')
+
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Button('查看 Unit 文件')
+              .fontSize(11)
+              .height(30)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color('#E7F0EF'))
               .borderRadius(8)
+              .margin({ right: 8, bottom: 4 })
               .onClick(() => {
-                this.runTemplateInstance(this.selectedUnit(), false);
+                this.openUnitViewer(this.selectedUnit());
               })
-            Button('启动并启用')
-              .fontSize(12)
-              .height(34)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color(COLOR_RUNNING))
+            Button('查看环境变量')
+              .fontSize(11)
+              .height(30)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color('#E7F0EF'))
               .borderRadius(8)
+              .margin({ right: 8, bottom: 4 })
               .onClick(() => {
-                this.runTemplateInstance(this.selectedUnit(), true);
+                this.openEnvViewer();
+              })
+            Button('依赖图')
+              .fontSize(11)
+              .height(30)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color('#E7F0EF'))
+              .borderRadius(8)
+              .margin({ right: 8, bottom: 4 })
+              .onClick(() => {
+                this.openDependencyGraph();
+              })
+            Button('复制 Unit 路径')
+              .fontSize(11)
+              .height(30)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color('#E7F0EF'))
+              .borderRadius(8)
+              .margin({ right: 8, bottom: 4 })
+              .onClick(() => {
+                this.copyText(this.selectedUnit().source, ' Unit 路径');
+              })
+            Button('复制日志路径')
+              .fontSize(11)
+              .height(30)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color('#E7F0EF'))
+              .borderRadius(8)
+              .margin({ right: 8, bottom: 4 })
+              .onClick(() => {
+                this.copyText(this.selectedUnit().log_path, '日志路径');
               })
           }
           .width('100%')
         }
         .width('100%')
-        .padding(12)
-        .backgroundColor(this.color('#FFF6E5'))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color('#F0D39A') })
-      }
-
-      if (this.isTimerUnit(this.selectedUnit())) {
-        Column({ space: 6 }) {
-          Text('定时器配置')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color('#1E3A8A'))
-            .width('100%')
-          Text('触发目标：' + this.timerTargetText(this.selectedUnit()))
-            .fontSize(12)
-            .fontColor(this.color('#223B6B'))
-            .width('100%')
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-          Text('下次触发：' + this.timerNextText(this.selectedUnit()))
-            .fontSize(12)
-            .fontColor(this.color('#223B6B'))
-            .width('100%')
-        }
-        .width('100%')
-        .padding(12)
-        .backgroundColor(this.color('#EFF6FF'))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color('#BFDBFE') })
-      }
-
-      Row({ space: 10 }) {
-        Column({ space: 4 }) {
-          Text('运行状态')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-        Column({ space: 4 }) {
-          Text('PID')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.pidText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-        Column({ space: 4 }) {
-          Text('自动重启次数')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text('' + this.selectedUnit().restarts)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-        Column({ space: 4 }) {
-          Text('退出码')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.exitText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
       }
       .width('100%')
-
-      Row({ space: 12 }) {
-        Column({ space: 4 }) {
-          Text('Requires 依赖')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.dependencyText(this.selectedUnit().requires))
-            .fontSize(12)
-            .fontColor(this.color(COLOR_INK))
-            .width('100%')
-            .wordBreak(WordBreak.BREAK_ALL)
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-        Column({ space: 4 }) {
-          Text('After 启动顺序')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.dependencyText(this.selectedUnit().after))
-            .fontSize(12)
-            .fontColor(this.color(COLOR_INK))
-            .width('100%')
-            .wordBreak(WordBreak.BREAK_ALL)
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-      }
-      .width('100%')
-
-      Row({ space: 12 }) {
-        Column({ space: 4 }) {
-          Text('运行时长')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.uptimeText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-        Column({ space: 4 }) {
-          Text('内存占用')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.memoryText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .layoutWeight(1)
-        .padding(12)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
-      }
-      .width('100%')
-
-      Column({ space: 8 }) {
-        Text('启动命令')
-          .fontSize(11)
-          .fontColor(this.color(COLOR_MUTED))
-          .width('100%')
-        Text(this.commandText(this.selectedUnit()))
-          .fontSize(12)
-          .fontColor(this.color(COLOR_INK))
-          .width('100%')
-          .maxLines(3)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      }
-      .padding(12)
-      .backgroundColor(this.color(COLOR_SURFACE))
-      .borderRadius(10)
-      .border({ width: 1, color: this.color(COLOR_LINE) })
-      .width('100%')
-
-      Row({ space: 12 }) {
-        Column({ space: 4 }) {
-          Text('Unit 文件')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_INK))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Column({ space: 4 }) {
-          Text('日志文件')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
-            .fontSize(11)
-            .fontColor(this.color(COLOR_INK))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-      }
-      .width('100%')
-
-      Flex({ wrap: FlexWrap.Wrap }) {
-        Button('查看 Unit 文件')
-          .fontSize(11)
-          .height(30)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 8, bottom: 4 })
-          .onClick(() => {
-            this.openUnitViewer(this.selectedUnit());
-          })
-        Button('查看环境变量')
-          .fontSize(11)
-          .height(30)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 8, bottom: 4 })
-          .onClick(() => {
-            this.openEnvViewer();
-          })
-        Button('依赖图')
-          .fontSize(11)
-          .height(30)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 8, bottom: 4 })
-          .onClick(() => {
-            this.openDependencyGraph();
-          })
-        Button('复制 Unit 路径')
-          .fontSize(11)
-          .height(30)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 8, bottom: 4 })
-          .onClick(() => {
-            this.copyText(this.selectedUnit().source, ' Unit 路径');
-          })
-        Button('复制日志路径')
-          .fontSize(11)
-          .height(30)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 8, bottom: 4 })
-          .onClick(() => {
-            this.copyText(this.selectedUnit().log_path, '日志路径');
-          })
-      }
-      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
 
       Column({ space: 8 }) {
         Row({ space: 8 }) {
@@ -1840,7 +1850,7 @@ struct Index {
         }
       }
       .width('100%')
-      .layoutWeight(this.logCollapsed ? 0 : 1)
+      .layoutWeight(this.logCollapsed ? 0 : 2)
     }
     .width('100%')
     .height('100%')
