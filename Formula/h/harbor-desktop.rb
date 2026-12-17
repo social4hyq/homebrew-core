@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 32
+  revision 33
 
   livecheck do
     skip "Source lives in this tap"
@@ -327,6 +327,9 @@ class HarborDesktop < Formula
     assert_match "配置与依赖", index_source
     assert_match "logToolbarCompact", index_source
     assert_match "themeModeLabel", index_source
+    assert_match "pendingEnabledCount", index_source
+    assert_match "startEnabledButtonLabel", index_source
+    assert_match "startingEnabled", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source
