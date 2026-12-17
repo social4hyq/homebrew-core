@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
 import pasteboard from '@ohos.pasteboard';
+import preferences from '@ohos.data.preferences';
 import { CommandResult, DaemonController, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
@@ -15,6 +16,13 @@ const COLOR_RUNNING = '#16A36A';
 const COLOR_STOPPED = '#88989C';
 const COLOR_WARNING = '#C77A12';
 const COLOR_DANGER = '#C0392B';
+
+interface HistoryEntry {
+  time: string;
+  action: string;
+  target: string;
+  result: string;
+}
 
 function emptyUnit(): ServiceUnit {
   return {
@@ -45,6 +53,7 @@ struct Index {
   @State logPaused: boolean = false;
   @State logFollow: boolean = true;
   @State logExpanded: boolean = false;
+  @State logCollapsed: boolean = false;
   @State logFontSize: number = 11;
   @State unitViewerOpen: boolean = false;
   @State unitEditable: boolean = false;
@@ -52,6 +61,9 @@ struct Index {
   @State unitEditorContent: string = '';
   @State envViewerOpen: boolean = false;
   @State newUnitOpen: boolean = false;
+  @State historyOpen: boolean = false;
+  @State depGraphOpen: boolean = false;
+  @State historyText: string = '暂无操作历史';
   @State newUnitName: string = '';
   @State newUnitContent: string = '';
   @State unitText: string = '';
@@ -72,8 +84,13 @@ struct Index {
   private startupPollCount: number = 0;
   private logScroller: Scroller = new Scroller();
   private expandedLogScroller: Scroller = new Scroller();
+  private historyEntries: HistoryEntry[] = [];
+  private historyPrefs: preferences.Preferences | undefined = undefined;
+  private logPrefs: preferences.Preferences | undefined = undefined;
 
   aboutToAppear(): void {
+    this.loadHistory();
+    this.loadLogPrefs();
     this.refresh(true);
     this.pollDaemonStartup();
     this.refreshTimer = setInterval(() => {
@@ -90,6 +107,203 @@ struct Index {
       clearTimeout(this.startupPollTimer);
       this.startupPollTimer = -1;
     }
+  }
+
+  private loadLogPrefs(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.logPrefs = preferences.getPreferencesSync(context, { name: 'harbor_log' });
+      const limit: number = this.logPrefs.getSync('lineLimit', 80) as number;
+      if (limit === 80 || limit === 200 || limit === 500) {
+        this.logLineLimit = limit;
+      }
+      const level: string = this.logPrefs.getSync('levelFilter', 'all') as string;
+      if (level === 'all' || level === 'error' || level === 'warn') {
+        this.logLevelFilter = level;
+      }
+      const font: number = this.logPrefs.getSync('fontSize', 11) as number;
+      if (font >= 9 && font <= 18) {
+        this.logFontSize = font;
+      }
+      this.logFollow = this.logPrefs.getSync('follow', true) as boolean;
+      this.logCollapsed = this.logPrefs.getSync('collapsed', false) as boolean;
+    } catch (error) {
+      this.logPrefs = undefined;
+    }
+  }
+
+  private saveLogPrefs(): void {
+    if (this.logPrefs === undefined) {
+      return;
+    }
+    try {
+      this.logPrefs.putSync('lineLimit', this.logLineLimit);
+      this.logPrefs.putSync('levelFilter', this.logLevelFilter);
+      this.logPrefs.putSync('fontSize', this.logFontSize);
+      this.logPrefs.putSync('follow', this.logFollow);
+      this.logPrefs.putSync('collapsed', this.logCollapsed);
+      this.logPrefs.flushSync();
+    } catch (error) {
+      // Ignore preference write failures; controls still work for this session.
+    }
+  }
+
+  private logLineColor(line: string): string {
+    const lower = line.toLowerCase();
+    if (lower.includes('error') || lower.includes('fail') ||
+      lower.includes('exception') || lower.includes('fatal') ||
+      lower.includes('panic') || lower.includes('traceback') ||
+      line.includes('失败') || line.includes('错误')) {
+      return '#FF8A80';
+    }
+    if (lower.includes('warn') || line.includes('警告')) {
+      return '#FFD180';
+    }
+    return '#D7E8E6';
+  }
+
+  private logDisplayLines(): string[] {
+    const text = this.logDisplayText();
+    if (text.length === 0) {
+      return ['暂无日志输出'];
+    }
+    return text.split('\n');
+  }
+
+  private formatHistory(): string {
+    if (this.historyEntries.length === 0) {
+      return '暂无操作历史';
+    }
+    const lines: string[] = [];
+    for (let i = 0; i < this.historyEntries.length; i++) {
+      const e = this.historyEntries[i];
+      lines.push('[' + e.time + '] ' + e.action + ' ' + e.target + ' → ' + e.result);
+    }
+    return lines.join('\n');
+  }
+
+  private loadHistory(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.historyPrefs = preferences.getPreferencesSync(context, { name: 'harbor_history' });
+      const raw: string = this.historyPrefs.getSync('entries', '[]') as string;
+      const parsed: HistoryEntry[] = JSON.parse(raw) as HistoryEntry[];
+      if (parsed !== undefined && parsed !== null) {
+        this.historyEntries = parsed.slice(0, 100);
+      }
+    } catch (error) {
+      this.historyEntries = [];
+    }
+    this.historyText = this.formatHistory();
+  }
+
+  private persistHistory(): void {
+    if (this.historyPrefs === undefined) {
+      return;
+    }
+    try {
+      this.historyPrefs.putSync('entries', JSON.stringify(this.historyEntries));
+      this.historyPrefs.flushSync();
+    } catch (error) {
+      // Ignore persistence errors; history remains available in memory.
+    }
+  }
+
+  private recordHistory(action: string, target: string, result: string): void {
+    const now = new Date();
+    const hh = now.getHours() < 10 ? '0' + now.getHours() : '' + now.getHours();
+    const mm = now.getMinutes() < 10 ? '0' + now.getMinutes() : '' + now.getMinutes();
+    const ss = now.getSeconds() < 10 ? '0' + now.getSeconds() : '' + now.getSeconds();
+    const entry: HistoryEntry = {
+      time: hh + ':' + mm + ':' + ss,
+      action: action,
+      target: target,
+      result: result
+    };
+    this.historyEntries = [entry].concat(this.historyEntries).slice(0, 100);
+    this.historyText = this.formatHistory();
+    this.persistHistory();
+  }
+
+  private clearHistory(): void {
+    this.historyEntries = [];
+    this.historyText = '暂无操作历史';
+    this.persistHistory();
+    this.statusMessage = '已清空操作历史';
+  }
+
+  private openHistory(): void {
+    this.logExpanded = false;
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.newUnitOpen = false;
+    this.depGraphOpen = false;
+    this.historyOpen = true;
+  }
+
+  private openDependencyGraph(): void {
+    this.logExpanded = false;
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.newUnitOpen = false;
+    this.historyOpen = false;
+    this.depGraphOpen = true;
+  }
+
+  private reverseDependencyNames(names: string[] | undefined, field: string): string[] {
+    const result: string[] = [];
+    const needle = this.selectedName;
+    for (let i = 0; i < this.units.length; i++) {
+      const unit = this.units[i];
+      const deps: string[] | undefined = field === 'requires' ? unit.requires : unit.after;
+      if (deps === undefined) {
+        continue;
+      }
+      for (let j = 0; j < deps.length; j++) {
+        if (deps[j] === needle) {
+          result.push(unit.name);
+          break;
+        }
+      }
+    }
+    if (names === undefined) {
+      return result;
+    }
+    return result;
+  }
+
+  private dependencyGraphText(): string {
+    const unit = this.selectedUnit();
+    const requiredBy = this.reverseDependencyNames(unit.requires, 'requires');
+    const followedBy = this.reverseDependencyNames(unit.after, 'after');
+    const lines: string[] = [];
+    lines.push('服务：' + unit.name);
+    lines.push('');
+    lines.push('Requires 依赖（硬依赖）：' + this.dependencyText(unit.requires));
+    lines.push('被 Requires（依赖此服务）：' + (requiredBy.length > 0 ? requiredBy.join('、') : '—'));
+    lines.push('');
+    lines.push('After 启动顺序：' + this.dependencyText(unit.after));
+    lines.push('后续启动（After 此服务）：' + (followedBy.length > 0 ? followedBy.join('、') : '—'));
+    return lines.join('\n');
+  }
+
+  private actionLabel(action: string): string {
+    if (action === 'start') {
+      return '启动服务';
+    }
+    if (action === 'stop') {
+      return '停止服务';
+    }
+    if (action === 'restart') {
+      return '重启服务';
+    }
+    if (action === 'enable') {
+      return '启用自启';
+    }
+    if (action === 'disable') {
+      return '禁用自启';
+    }
+    return action;
   }
 
   private pollDaemonStartup(): void {
@@ -346,9 +560,11 @@ struct Index {
     const result = this.daemon.clearUnitLog(unit);
     if (result.code === 0) {
       this.statusMessage = '已清空日志：' + unit.name;
+      this.recordHistory('清空日志', unit.name, '成功');
       this.loadLog(true);
     } else {
       this.statusMessage = '清空日志失败：' + result.output;
+      this.recordHistory('清空日志', unit.name, '失败：' + result.output);
     }
   }
 
@@ -365,6 +581,7 @@ struct Index {
     const result = this.daemon.createUnitFile(this.newUnitName, this.newUnitContent);
     if (result.code !== 0) {
       this.statusMessage = '创建服务失败：' + result.output;
+      this.recordHistory('新建服务', this.newUnitName, '失败：' + result.output);
       return;
     }
     const createdName = result.output;
@@ -381,6 +598,7 @@ struct Index {
       }
     }
     this.statusMessage = message;
+    this.recordHistory('新建服务', createdName, enable ? '已创建并启用' : '已创建');
     this.newUnitOpen = false;
     this.refresh(false);
     this.selectedName = createdName;
@@ -393,6 +611,7 @@ struct Index {
     this.unitEditorContent = text;
     this.unitEditable = this.daemon.isUnitEditable(unit);
     this.unitDeleteConfirm = false;
+    this.depGraphOpen = false;
     this.envViewerOpen = false;
     this.logExpanded = false;
     this.unitViewerOpen = true;
@@ -403,8 +622,10 @@ struct Index {
     const result = this.daemon.deleteUnitFile(unit);
     if (result.code !== 0) {
       this.statusMessage = '删除服务失败：' + result.output;
+      this.recordHistory('删除服务', unit.name, '失败：' + result.output);
       return;
     }
+    this.recordHistory('删除服务', unit.name, '成功');
     const reload = this.daemon.reloadDaemonConfiguration();
     this.unitDeleteConfirm = false;
     this.unitViewerOpen = false;
@@ -419,8 +640,10 @@ struct Index {
     const result = this.daemon.saveUnitFile(unit, this.unitEditorContent);
     if (result.code !== 0) {
       this.statusMessage = '保存 Unit 失败：' + result.output;
+      this.recordHistory('保存 Unit', unit.name, '失败：' + result.output);
       return;
     }
+    this.recordHistory('保存 Unit', unit.name, '成功');
     const reload = this.daemon.reloadDaemonConfiguration();
     if (reload.code !== 0) {
       this.statusMessage = '已保存 Unit，但重载失败：' + reload.output;
@@ -450,8 +673,10 @@ struct Index {
     const result = this.daemon.saveEnvironmentFile(this.envEditorName.trim(), this.envEditorContent);
     if (result.code !== 0) {
       this.statusMessage = '保存环境配置失败：' + result.output;
+      this.recordHistory('保存环境变量', this.envEditorName.trim(), '失败：' + result.output);
       return;
     }
+    this.recordHistory('保存环境变量', this.envEditorName.trim(), '成功');
     this.envEditorName = this.envEditorName.trim();
     const reload = this.daemon.reloadDaemonConfiguration();
     if (reload.code !== 0) {
@@ -493,8 +718,11 @@ struct Index {
     }
     if (result.code === 0) {
       this.statusMessage = '已完成操作：' + name;
+      this.recordHistory(this.actionLabel(action), name, '成功');
     } else {
-      this.statusMessage = '操作失败：' + (result.output.length > 0 ? result.output : name);
+      const failure = result.output.length > 0 ? result.output : name;
+      this.statusMessage = '操作失败：' + failure;
+      this.recordHistory(this.actionLabel(action), name, '失败：' + failure);
     }
     this.refresh(false);
   }
@@ -503,8 +731,10 @@ struct Index {
     const result = this.daemon.startEnabled();
     if (result.code === 0) {
       this.statusMessage = '已启动全部已启用服务';
+      this.recordHistory('启动全部已启用服务', 'all', '成功');
     } else {
       this.statusMessage = '启动失败：' + result.output;
+      this.recordHistory('启动全部已启用服务', 'all', '失败：' + result.output);
     }
     this.refresh(false);
   }
@@ -1133,6 +1363,16 @@ struct Index {
           .onClick(() => {
             this.openEnvViewer();
           })
+        Button('依赖图')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
+          .onClick(() => {
+            this.openDependencyGraph();
+          })
         Button('复制 Unit 路径')
           .fontSize(11)
           .height(30)
@@ -1157,7 +1397,7 @@ struct Index {
       .width('100%')
 
       Column({ space: 8 }) {
-        Row() {
+        Row({ space: 8 }) {
           Text('最近日志')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
@@ -1166,13 +1406,25 @@ struct Index {
           Text(this.logMetaText())
             .fontSize(11)
             .fontColor(COLOR_MUTED)
+          Button(this.logCollapsed ? '展开' : '收起')
+            .fontSize(10)
+            .height(24)
+            .fontColor(COLOR_INK)
+            .backgroundColor('#E7F0EF')
+            .borderRadius(8)
+            .onClick(() => {
+              this.logCollapsed = !this.logCollapsed;
+              this.saveLogPrefs();
+            })
         }
         .width('100%')
-        this.logToolbar(false)
-        this.logBody(false, this.logFontSize)
+        if (!this.logCollapsed) {
+          this.logToolbar(false)
+          this.logBody(false, this.logFontSize)
+        }
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.logCollapsed ? 0 : 1)
     }
     .width('100%')
     .height('100%')
@@ -1190,6 +1442,7 @@ struct Index {
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
         this.logLineLimit = limit;
+        this.saveLogPrefs();
         this.loadLog(true);
       })
   }
@@ -1205,6 +1458,7 @@ struct Index {
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
         this.logLevelFilter = level;
+        this.saveLogPrefs();
         if (this.logFollow) {
           setTimeout(() => {
             if (this.logExpanded) {
@@ -1272,6 +1526,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFollow = !this.logFollow;
+            this.saveLogPrefs();
             if (this.logFollow) {
               if (this.logExpanded) {
                 this.expandedLogScroller.scrollEdge(Edge.Bottom);
@@ -1310,6 +1565,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.max(9, this.logFontSize - 1);
+            this.saveLogPrefs();
           })
         Button('A+')
           .fontSize(11)
@@ -1320,6 +1576,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.min(18, this.logFontSize + 1);
+            this.saveLogPrefs();
           })
         Button('顶部')
           .fontSize(11)
@@ -1386,17 +1643,28 @@ struct Index {
   }
 
   @Builder
-  logBody(expanded: boolean, fontSize: number) {
-    if (expanded) {
-      Scroll(this.expandedLogScroller) {
-        Text(this.logDisplayText())
+  logLines(fontSize: number) {
+    Column({ space: 0 }) {
+      ForEach(this.logDisplayLines(), (line: string, index: number) => {
+        Text(line.length > 0 ? line : ' ')
           .fontSize(fontSize)
-          .fontColor('#D7E8E6')
+          .fontColor(this.logLineColor(line))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }, (line: string, index: number) => index + '|' + line)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  logBody(expanded: boolean, fontSize: number) {
+    if (expanded) {
+      Scroll(this.expandedLogScroller) {
+        this.logLines(fontSize)
       }
       .width('100%')
       .layoutWeight(1)
@@ -1407,14 +1675,7 @@ struct Index {
       .align(Alignment.TopStart)
     } else {
       Scroll(this.logScroller) {
-        Text(this.logDisplayText())
-          .fontSize(fontSize)
-          .fontColor('#D7E8E6')
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
-          .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        this.logLines(fontSize)
       }
       .width('100%')
       .layoutWeight(1)
@@ -1757,6 +2018,127 @@ struct Index {
     .backgroundColor('#0E1D2A')
   }
 
+  @Builder
+  dependencyGraphPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('依赖图 · ' + this.selectedName)
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('Requires / After 关系')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.dependencyGraphText(), '依赖图');
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.depGraphOpen = false;
+          })
+      }
+      .width('100%')
+      Scroll() {
+        Text(this.dependencyGraphText())
+          .fontSize(13)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
+  @Builder
+  historyPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('操作历史')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('最近 ' + this.historyEntries.length + ' 条')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.historyText, '操作历史');
+          })
+        Button('清空历史')
+          .fontSize(12)
+          .height(32)
+          .fontColor('#FFFFFF')
+          .backgroundColor(COLOR_DANGER)
+          .borderRadius(8)
+          .onClick(() => {
+            this.clearHistory();
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.historyOpen = false;
+          })
+      }
+      .width('100%')
+      Scroll() {
+        Text(this.historyText)
+          .fontSize(12)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
   build() {
     Stack() {
       Row() {
@@ -1809,46 +2191,7 @@ struct Index {
               .fontWeight(FontWeight.Medium)
           }
           .width('100%')
-          if (this.countFailed() > 0) {
-          Row({ space: 12 }) {
-            Text('!')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
-              .width(32)
-              .height(32)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(COLOR_DANGER)
-              .borderRadius(16)
-            Column({ space: 3 }) {
-              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#8B1E14')
-              Text('点击查看异常服务并打开日志排查')
-                .fontSize(12)
-                .fontColor('#A84235')
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button('查看异常')
-              .fontSize(12)
-              .fontColor('#FFFFFF')
-              .backgroundColor(COLOR_DANGER)
-              .height(32)
-              .borderRadius(8)
-              .onClick(() => {
-                this.filter = 'failed';
-              })
-          }
-          .width('100%')
-          .padding(14)
-          .backgroundColor('#FDECEA')
-          .borderRadius(12)
-          .border({ width: 1, color: '#F5B7B1' })
-        }
-
-        if (this.autoStartupState === 'disabled') {
+          if (this.autoStartupState === 'disabled') {
             Text('点击去系统设置开启')
               .fontSize(10)
               .fontColor('#F5C77E')
@@ -1892,6 +2235,17 @@ struct Index {
         .backgroundColor('#162F3D')
         .borderRadius(12)
         .width('100%')
+
+        Button('操作历史')
+          .fontSize(11)
+          .height(32)
+          .fontColor('#D7E8E6')
+          .backgroundColor('#162F3D')
+          .borderRadius(10)
+          .width('100%')
+          .onClick(() => {
+            this.openHistory();
+          })
       }
       .width(210)
       .height('100%')
@@ -1935,6 +2289,45 @@ struct Index {
             })
         }
         .width('100%')
+
+        if (this.countFailed() > 0) {
+          Row({ space: 12 }) {
+            Text('!')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(COLOR_DANGER)
+              .borderRadius(16)
+            Column({ space: 3 }) {
+              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#8B1E14')
+              Text('点击查看异常服务并打开日志排查')
+                .fontSize(12)
+                .fontColor('#A84235')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Button('查看异常')
+              .fontSize(12)
+              .fontColor('#FFFFFF')
+              .backgroundColor(COLOR_DANGER)
+              .height(32)
+              .borderRadius(8)
+              .onClick(() => {
+                this.filter = 'failed';
+              })
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor('#FDECEA')
+          .borderRadius(12)
+          .border({ width: 1, color: '#F5B7B1' })
+        }
 
         if (this.autoStartupState === 'disabled') {
           Row({ space: 12 }) {
@@ -2106,6 +2499,12 @@ struct Index {
       }
       if (this.newUnitOpen) {
         this.newUnitPane()
+      }
+      if (this.historyOpen) {
+        this.historyPane()
+      }
+      if (this.depGraphOpen) {
+        this.dependencyGraphPane()
       }
     }
     .width('100%')
