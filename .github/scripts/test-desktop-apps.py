@@ -45,6 +45,7 @@ def test_bundle_writes_archive_and_metadata():
             "--out-dir", str(out),
             "--atomgit-tag", "demo-desktop-v1.2.3-r4",
             "--github-tag", "demo-desktop-v1.2.3",
+            "--github-file", "demo-desktop-1.2.3-app.tar.xz",
         ], check=True, capture_output=True, text=True)
         data = json.loads(result.stdout)
         assert data["formula"] == "demo-desktop"
@@ -59,10 +60,11 @@ def test_bundle_writes_archive_and_metadata():
         assert meta["version_code"] == 10203
         assert meta["api"] == "12"
         assert meta["file"] == "demo-desktop-1.2.3.app"
+        assert meta["github_file"] == "demo-desktop-1.2.3-app.tar.xz"
         assert meta["atomgit_url"].endswith(
             "/releases/download/demo-desktop-v1.2.3-r4/demo-desktop-1.2.3.app")
         assert meta["github_url"].endswith(
-            "/releases/download/demo-desktop-v1.2.3/demo-desktop-1.2.3.app")
+            "/releases/download/demo-desktop-v1.2.3/demo-desktop-1.2.3-app.tar.xz")
 
 
 def test_build_catalog_and_html():

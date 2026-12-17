@@ -46,6 +46,10 @@ def canonical_names(formula, version):
     )
 
 
+def github_archive_name(formula, version):
+    return f"{formula}-{version}-app.tar.xz"
+
+
 def release_url(base, tag, filename):
     return "/".join([
         base.rstrip("/"),
@@ -79,6 +83,7 @@ def cmd_bundle(args):
         raise SystemExit("bundle needs version, bundle id and version code (via --report or flags)")
     name = args.name or spec.get("id") or args.formula
     inner_name, archive_name, metadata_name = canonical_names(args.formula, version)
+    github_file = args.github_file or archive_name
     api = args.api
     if api is None:
         manifest = report.get("manifest") or {}
@@ -122,9 +127,10 @@ def cmd_bundle(args):
                 if args.atomgit_tag else None)
         ),
         "github_release_tag": args.github_tag or None,
+        "github_file": github_file,
         "github_url": (
             args.github_url
-            or (release_url(GITHUB_RELEASE_BASE, args.github_tag, archive_name)
+            or (release_url(GITHUB_RELEASE_BASE, args.github_tag, github_file)
                 if args.github_tag else None)
         ),
         "manifest": report.get("manifest"),
@@ -186,6 +192,7 @@ def build_catalog(metadata_docs, formulas):
                 "api": doc.get("api"),
                 "file": doc.get("file"),
                 "inner_file": doc.get("inner_file"),
+                "github_file": doc.get("github_file") or doc.get("file"),
                 "size": doc.get("size"),
                 "sha256": doc.get("sha256"),
                 "published_at": doc.get("published_at"),
@@ -282,10 +289,16 @@ def render_html(catalog):
                 f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载</a>'
             )
         if app.get("github_url"):
+            github_label = "GitHub 镜像（压缩包）" if app.get("github_file") and app.get("github_file") != app.get("file") else "GitHub 镜像"
             buttons.append(
-                f'<a class="btn" href="{esc(app["github_url"], quote=True)}">GitHub 镜像</a>'
+                f'<a class="btn" href="{esc(app["github_url"], quote=True)}">{github_label}</a>'
             )
         buttons_html = "".join(buttons) or '<span class="muted">暂无下载链接</span>'
+        github_file_row = ""
+        if app.get("github_file") and app.get("github_file") != app.get("file"):
+            github_file_row = (
+                f'<div><dt>GitHub</dt><dd class="mono">{esc(app["github_file"])}</dd></div>'
+            )
         cards.append(f"""
       <article class="card">
         <div class="card-head">
@@ -296,6 +309,7 @@ def render_html(catalog):
         <p class="desc">{esc(app.get("description") or "")}</p>
         <dl class="meta">
           <div><dt>文件</dt><dd class="mono">{esc(app.get("file") or "")}</dd></div>
+          {github_file_row}
           <div><dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd></div>
           <div><dt>发布</dt><dd>{esc((app.get("published_at") or "")[:10])}</dd></div>
         </dl>
@@ -401,8 +415,8 @@ def render_html(catalog):
     <p>由 GitHub Releases 自动生成的桌面应用 <code>.app</code> 侧载安装包列表。</p>
   </header>
   <div class="notice">
-    <strong>安装步骤：</strong>下载 <code>.app</code> 文件 → 直接双击 → 按系统提示完成侧载安装（若提示来源限制，请先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）。
-    下载后可用页面中的 SHA-256 校验文件完整性；建议优先使用 AtomGit 下载。
+    <strong>安装步骤：</strong>优先点击 AtomGit 下载 <code>.app</code> 文件 → 直接双击 → 按系统提示完成侧载安装（若提示来源限制，请先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）。
+    GitHub 镜像为 <code>.tar.xz</code> 压缩包（GitHub release 不允许直接上传 <code>.app</code> 扩展名），解压后双击其中的 <code>.app</code> 即可。下载后可用页面中的 SHA-256 校验文件完整性。
   </div>
   <section class="grid">{''.join(cards)}</section>
   {unavailable_html}
@@ -469,6 +483,7 @@ def main():
     bundle.add_argument("--atomgit-url")
     bundle.add_argument("--github-tag", default="")
     bundle.add_argument("--github-url")
+    bundle.add_argument("--github-file")
     bundle.set_defaults(func=cmd_bundle)
 
     index = sub.add_parser("index", help="render the desktop download page from release metadata")
