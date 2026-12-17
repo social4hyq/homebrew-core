@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 17
+  revision 18
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r17"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7892b0bae16a5162f5b677a9f31ed4598f3105cdd73b3c998edd8f8ff088a76f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r18"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2ec2730831c3bcb8123d415dcdb660f757a51d589a3b3c95a4466cc5e4e3bb3b"
   end
 
   depends_on "node" => :build
@@ -265,6 +265,7 @@ class HarborDesktop < Formula
     assert_match "saveEnvironmentFile", daemon_source
     assert_match "saveUnitFile", daemon_source
     assert_match "createUnitFile", daemon_source
+    assert_match "deleteUnitFile", daemon_source
     assert_match "isUnitEditable", daemon_source
     assert_match "listEnvironmentFiles", daemon_source
     assert_match "setRuntimePath", daemon_source
@@ -302,5 +303,7 @@ class HarborDesktop < Formula
     assert_match "saveCurrentUnit", index_source
     assert_match "newUnitOpen", index_source
     assert_match "createNewUnit", index_source
+    assert_match "unitDeleteConfirm", index_source
+    assert_match "deleteCurrentUnit", index_source
   end
 end
