@@ -1,0 +1,10 @@
+--- a/src/ohos/fast/rounded_clip.rs
++++ b/src/ohos/fast/rounded_clip.rs
+@@ -218,6 +218,7 @@
+         "fs_quad",
+         "fs_shadow",
+         "fs_path",
++        "fs_path_tile",
+         "fs_underline",
+         "fs_mono_sprite",
+         "fs_poly_sprite",

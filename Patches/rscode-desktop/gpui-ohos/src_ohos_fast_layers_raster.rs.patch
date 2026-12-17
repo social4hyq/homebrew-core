@@ -1,0 +1,37 @@
+--- a/src/ohos/fast/layers/raster.rs
++++ b/src/ohos/fast/layers/raster.rs
+@@ -14,8 +14,7 @@
+ use gpui::{Rgba, Scene, SceneLayers, TileCoord};
+ 
+ use crate::ohos::wgpu_renderer::fast::frame::{
+-    DrawGraph, FrameState, FrameTarget, PathBatch, PathTargets, PathUpload, SceneDraw, SceneUpload,
+-    draw_scene,
++    DrawGraph, FrameState, FrameTarget, PathTargets, PathUpload, SceneDraw, SceneUpload, draw_scene,
+ };
+ 
+ /// A tile to rasterize this frame, with the part of its layer's content
+@@ -51,7 +50,7 @@
+ }
+ 
+ /// Records the passes that rasterize `tile` into its texture, whose scene's
+-/// instance data is `upload` and whose paths are `path_batches` of `paths`.
++/// instance data is `upload` and whose path tiles are in `paths`.
+ #[allow(clippy::too_many_arguments)]
+ pub(crate) fn rasterize(
+     target: &FrameTarget,
+@@ -61,7 +60,6 @@
+     tile: &TileRaster,
+     upload: &SceneUpload,
+     paths: &PathUpload,
+-    path_batches: &[PathBatch],
+     graph: &DrawGraph,
+ ) {
+     let layer = &layers.frames[tile.layer];
+@@ -82,7 +80,6 @@
+             scene: &tile.scene,
+             upload,
+             paths,
+-            path_batches,
+             view,
+             clear: Some(clear_color(layer.background)),
+             label: "layer_tile_pass",
