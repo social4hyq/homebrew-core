@@ -562,6 +562,13 @@ struct Index {
     return unit.kind === 'timer' || unit.name.endsWith('.timer');
   }
 
+  private timerTargetText(unit: ServiceUnit): string {
+    if (unit.timer_unit === undefined || unit.timer_unit === null || unit.timer_unit.length === 0) {
+      return '—';
+    }
+    return unit.timer_unit;
+  }
+
   private timerNextText(unit: ServiceUnit): string {
     const next = unit.timer_next_seconds;
     if (next === undefined || next === null) {
@@ -1204,47 +1211,103 @@ struct Index {
     })
   }
 
+  private actionButtonRealAction(action: string): string {
+    if (action === 'toggle') {
+      return this.selectedUnit().enabled === 'enabled' ? 'disable' : 'enable';
+    }
+    return action;
+  }
+
+  private actionButtonLabel(action: string): string {
+    const real = this.actionButtonRealAction(action);
+    if (real === 'start') {
+      return '启动';
+    }
+    if (real === 'stop') {
+      return '停止';
+    }
+    if (real === 'restart') {
+      return '重启';
+    }
+    if (real === 'enable') {
+      return '启用自启';
+    }
+    if (real === 'disable') {
+      return '禁用自启';
+    }
+    return real;
+  }
+
+  private actionButtonEnabled(action: string): boolean {
+    const unit = this.selectedUnit();
+    if (this.isTemplateUnit(unit)) {
+      return false;
+    }
+    const real = this.actionButtonRealAction(action);
+    if (real === 'start') {
+      return unit.active_state !== 'active' && unit.active_state !== 'activating';
+    }
+    if (real === 'stop') {
+      return unit.active_state === 'active' || unit.active_state === 'activating';
+    }
+    return true;
+  }
+
+  private actionButtonAccent(action: string): string {
+    const real = this.actionButtonRealAction(action);
+    if (real === 'start') {
+      return COLOR_RUNNING;
+    }
+    if (real === 'stop') {
+      return '#4B646C';
+    }
+    if (real === 'restart') {
+      return '#2563EB';
+    }
+    return COLOR_ACCENT;
+  }
+
   @Builder
-  actionButton(label: string, action: string, unit: ServiceUnit, enabled: boolean, accent: string) {
-    Button(label)
+  actionButton(action: string) {
+    Button(this.actionButtonLabel(action))
       .fontSize(13)
-      .fontColor(enabled ? '#FFFFFF' : '#9AA8AB')
-      .backgroundColor(enabled ? accent : '#E6ECEB')
+      .fontColor(this.actionButtonEnabled(action) ? '#FFFFFF' : '#9AA8AB')
+      .backgroundColor(this.actionButtonEnabled(action) ? this.actionButtonAccent(action) : '#E6ECEB')
       .height(34)
       .padding({ left: 14, right: 14 })
       .borderRadius(9)
-      .enabled(enabled)
+      .enabled(this.actionButtonEnabled(action))
       .onClick(() => {
-        this.runAction(action, unit.name);
+        this.runAction(this.actionButtonRealAction(action), this.selectedUnit().name);
       })
   }
 
   @Builder
-  detailPane(unit: ServiceUnit) {
+  detailPane() {
     Column({ space: 14 }) {
       Row({ space: 12 }) {
         Column({ space: 6 }) {
           Row({ space: 8 }) {
-            Text(unit.name)
+            Text(this.selectedUnit().name)
               .fontSize(22)
               .fontWeight(FontWeight.Bold)
               .fontColor(COLOR_INK)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.statusLabel(unit))
+            Text(this.statusLabel(this.selectedUnit()))
               .fontSize(12)
-              .fontColor(this.statusColor(unit))
-              .backgroundColor(this.statusSoftColor(unit))
+              .fontColor(this.statusColor(this.selectedUnit()))
+              .backgroundColor(this.statusSoftColor(this.selectedUnit()))
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
               .borderRadius(10)
-            Text(this.enabledLabel(unit))
+            Text(this.enabledLabel(this.selectedUnit()))
               .fontSize(12)
-              .fontColor(unit.enabled === 'enabled' ? COLOR_ACCENT : COLOR_MUTED)
-              .backgroundColor(unit.enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
+              .fontColor(this.selectedUnit().enabled === 'enabled' ? COLOR_ACCENT : COLOR_MUTED)
+              .backgroundColor(this.selectedUnit().enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
               .borderRadius(10)
           }
-          Text(unit.description)
+          Text(this.selectedUnit().description)
             .fontSize(13)
             .fontColor(COLOR_MUTED)
             .maxLines(2)
@@ -1256,11 +1319,10 @@ struct Index {
       .width('100%')
 
       Row({ space: 8 }) {
-        this.actionButton('启动', 'start', unit, !this.isTemplateUnit(unit) && unit.active_state !== 'active' && unit.active_state !== 'activating', COLOR_RUNNING)
-        this.actionButton('停止', 'stop', unit, !this.isTemplateUnit(unit) && (unit.active_state === 'active' || unit.active_state === 'activating'), '#4B646C')
-        this.actionButton('重启', 'restart', unit, !this.isTemplateUnit(unit), '#2563EB')
-        this.actionButton(unit.enabled === 'enabled' ? '禁用自启' : '启用自启',
-          unit.enabled === 'enabled' ? 'disable' : 'enable', unit, !this.isTemplateUnit(unit), COLOR_ACCENT)
+        this.actionButton('start')
+        this.actionButton('stop')
+        this.actionButton('restart')
+        this.actionButton('toggle')
         Blank()
         Button('刷新日志')
           .fontSize(12)
@@ -1275,7 +1337,7 @@ struct Index {
       }
       .width('100%')
 
-      if (this.isTemplateUnit(unit)) {
+      if (this.isTemplateUnit(this.selectedUnit())) {
         Column({ space: 8 }) {
           Text('模板实例')
             .fontSize(12)
@@ -1301,7 +1363,7 @@ struct Index {
               .backgroundColor(COLOR_ACCENT)
               .borderRadius(8)
               .onClick(() => {
-                this.runTemplateInstance(unit, false);
+                this.runTemplateInstance(this.selectedUnit(), false);
               })
             Button('启动并启用')
               .fontSize(12)
@@ -1310,7 +1372,7 @@ struct Index {
               .backgroundColor(COLOR_RUNNING)
               .borderRadius(8)
               .onClick(() => {
-                this.runTemplateInstance(unit, true);
+                this.runTemplateInstance(this.selectedUnit(), true);
               })
           }
           .width('100%')
@@ -1322,20 +1384,20 @@ struct Index {
         .border({ width: 1, color: '#F0D39A' })
       }
 
-      if (this.isTimerUnit(unit)) {
+      if (this.isTimerUnit(this.selectedUnit())) {
         Column({ space: 6 }) {
           Text('定时器配置')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor('#1E3A8A')
             .width('100%')
-          Text('触发目标：' + (unit.timer_unit !== undefined && unit.timer_unit !== null && unit.timer_unit.length > 0 ? unit.timer_unit : '—'))
+          Text('触发目标：' + this.timerTargetText(this.selectedUnit()))
             .fontSize(12)
             .fontColor('#223B6B')
             .width('100%')
             .copyOption(CopyOptions.LocalDevice)
             .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-          Text('下次触发：' + this.timerNextText(unit))
+          Text('下次触发：' + this.timerNextText(this.selectedUnit()))
             .fontSize(12)
             .fontColor('#223B6B')
             .width('100%')
@@ -1352,7 +1414,7 @@ struct Index {
           Text('运行状态')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(unit.active_state + ' / ' + unit.sub_state)
+          Text(this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1366,7 +1428,7 @@ struct Index {
           Text('PID')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.pidText(unit))
+          Text(this.pidText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1381,7 +1443,7 @@ struct Index {
           Text('自动重启次数')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text('' + unit.restarts)
+          Text('' + this.selectedUnit().restarts)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1395,7 +1457,7 @@ struct Index {
           Text('退出码')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.exitText(unit))
+          Text(this.exitText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1413,7 +1475,7 @@ struct Index {
           Text('Requires 依赖')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.dependencyText(unit.requires))
+          Text(this.dependencyText(this.selectedUnit().requires))
             .fontSize(12)
             .fontColor(COLOR_INK)
             .width('100%')
@@ -1431,7 +1493,7 @@ struct Index {
           Text('After 启动顺序')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.dependencyText(unit.after))
+          Text(this.dependencyText(this.selectedUnit().after))
             .fontSize(12)
             .fontColor(COLOR_INK)
             .width('100%')
@@ -1453,7 +1515,7 @@ struct Index {
           Text('运行时长')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.uptimeText(unit))
+          Text(this.uptimeText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1468,7 +1530,7 @@ struct Index {
           Text('内存占用')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(this.memoryText(unit))
+          Text(this.memoryText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_INK)
@@ -1487,7 +1549,7 @@ struct Index {
           .fontSize(11)
           .fontColor(COLOR_MUTED)
           .width('100%')
-        Text(this.commandText(unit))
+        Text(this.commandText(this.selectedUnit()))
           .fontSize(12)
           .fontColor(COLOR_INK)
           .width('100%')
@@ -1507,7 +1569,7 @@ struct Index {
           Text('Unit 文件')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(unit.source.length > 0 ? unit.source : '—')
+          Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
             .fontSize(11)
             .fontColor(COLOR_INK)
             .maxLines(2)
@@ -1521,7 +1583,7 @@ struct Index {
           Text('日志文件')
             .fontSize(11)
             .fontColor(COLOR_MUTED)
-          Text(unit.log_path.length > 0 ? unit.log_path : '—')
+          Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
             .fontSize(11)
             .fontColor(COLOR_INK)
             .maxLines(2)
@@ -1543,7 +1605,7 @@ struct Index {
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.openUnitViewer(unit);
+            this.openUnitViewer(this.selectedUnit());
           })
         Button('查看环境变量')
           .fontSize(11)
@@ -1573,7 +1635,7 @@ struct Index {
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.copyText(unit.source, ' Unit 路径');
+            this.copyText(this.selectedUnit().source, ' Unit 路径');
           })
         Button('复制日志路径')
           .fontSize(11)
@@ -1583,7 +1645,7 @@ struct Index {
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
-            this.copyText(unit.log_path, '日志路径');
+            this.copyText(this.selectedUnit().log_path, '日志路径');
           })
       }
       .width('100%')
@@ -2631,7 +2693,7 @@ struct Index {
           // Detail
           Column() {
             if (this.selectedName.length > 0 && this.units.length > 0) {
-              this.detailPane(this.selectedUnit())
+              this.detailPane()
             } else {
               Column({ space: 10 }) {
                 Text('服务详情')

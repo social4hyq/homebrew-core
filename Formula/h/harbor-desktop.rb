@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 26
+  revision 27
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r26"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "791c8c7e4f987a079c74e6e8b0e57ad32f64a917080df83f3c698e675983abdc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r27"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8845b8a8751baba8ab1258a6b3b81a6238410156723bee8b18842b4e2757ade"
   end
 
   depends_on "node" => :build
@@ -317,6 +317,8 @@ class HarborDesktop < Formula
     assert_match "timerNextText", index_source
     assert_match "unitSourceLabel", index_source
     assert_match "countReadOnly", index_source
+    assert_match "detailPane()", index_source
+    assert_match "actionButtonRealAction", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source
