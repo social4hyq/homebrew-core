@@ -37,7 +37,29 @@
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "skills": [
-          { "entities": ["entity.system.home"], "actions": ["ohos.want.action.home"] }
+          { "entities": ["entity.system.home"], "actions": ["ohos.want.action.home"] },
+          {
+            "entities": ["entity.system.browsable"],
+            "actions": ["ohos.want.action.viewData"],
+            "uris": [
+              { "scheme": "rscode" },
+              { "scheme": "file", "type": "text/plain", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/markdown", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/css", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/javascript", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/javascript", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/json", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/xml", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/x-yaml", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/yaml", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "application/x-sh", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/x-python", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/x-c", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/x-c++", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/x-java", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "text/x-rust", "linkFeature": "FileOpen" }
+            ]
+          }
         ]
       }
     ]

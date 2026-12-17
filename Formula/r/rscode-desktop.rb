@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -381,6 +381,11 @@ class RscodeDesktop < Formula
       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
       ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
     ].each { |name| assert_includes permissions, name }
+    uris = manifest.dig("module", "abilities").flat_map do |ability|
+      (ability["skills"] || []).flat_map { |skill| skill["uris"] || [] }
+    end
+    assert uris.any? { |uri| uri["scheme"] == "rscode" }
+    assert uris.any? { |uri| uri["scheme"] == "file" && uri["linkFeature"] == "FileOpen" }
     assert_equal "com.social4hyq.rscode", manifest.dig("app", "bundleName")
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
