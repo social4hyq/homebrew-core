@@ -2,6 +2,8 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@ohos.base';
 import pasteboard from '@ohos.pasteboard';
 import preferences from '@ohos.data.preferences';
+import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
+import uiAppearance from '@ohos.uiAppearance';
 import { CommandResult, DaemonController, HOME, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#142A33';
@@ -79,6 +81,8 @@ struct Index {
   @State daemonStarting: boolean = true;
   @StorageLink('harborAutoStartupState') autoStartupState: string = 'unknown';
   @StorageLink('harborDaemonError') daemonError: string = '';
+  @StorageLink('harborSystemDark') systemDark: boolean = false;
+  @State themeMode: string = 'system';
   private daemon: DaemonController = new DaemonController();
   private refreshTimer: number = -1;
   private startupPollTimer: number = -1;
@@ -88,13 +92,19 @@ struct Index {
   private historyEntries: HistoryEntry[] = [];
   private historyPrefs: preferences.Preferences | undefined = undefined;
   private logPrefs: preferences.Preferences | undefined = undefined;
+  private themePrefs: preferences.Preferences | undefined = undefined;
 
   aboutToAppear(): void {
     this.loadHistory();
     this.loadLogPrefs();
+    this.loadThemePrefs();
     this.refresh(true);
     this.pollDaemonStartup();
     this.refreshTimer = setInterval(() => {
+      const currentSystemDark = this.detectSystemDark();
+      if (currentSystemDark !== this.systemDark) {
+        this.systemDark = currentSystemDark;
+      }
       this.refresh(false);
     }, 5000);
   }
@@ -108,6 +118,158 @@ struct Index {
       clearTimeout(this.startupPollTimer);
       this.startupPollTimer = -1;
     }
+  }
+
+  private detectSystemDark(): boolean {
+    try {
+      return uiAppearance.getDarkMode() === uiAppearance.DarkMode.ALWAYS_DARK;
+    } catch (error) {
+      try {
+        const context = getContext(this) as common.UIAbilityContext;
+        return context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      } catch (inner) {
+        return false;
+      }
+    }
+  }
+
+  private loadThemePrefs(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.themePrefs = preferences.getPreferencesSync(context, { name: 'harbor_theme' });
+      const saved: string = this.themePrefs.getSync('mode', 'system') as string;
+      if (saved === 'system' || saved === 'light' || saved === 'dark') {
+        this.themeMode = saved;
+      }
+    } catch (error) {
+      this.themePrefs = undefined;
+    }
+    this.systemDark = this.detectSystemDark();
+    this.applyAppColorMode();
+  }
+
+  private saveThemePrefs(): void {
+    if (this.themePrefs === undefined) {
+      return;
+    }
+    try {
+      this.themePrefs.putSync('mode', this.themeMode);
+      this.themePrefs.flushSync();
+    } catch (error) {
+      // Ignore preference write failures; the selected theme still applies now.
+    }
+  }
+
+  private applyAppColorMode(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      const appContext = context.getApplicationContext();
+      if (this.themeMode === 'dark') {
+        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      } else if (this.themeMode === 'light') {
+        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      } else {
+        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+      }
+    } catch (error) {
+      // Fallback palette still follows themeMode/systemDark even if API fails.
+    }
+  }
+
+  private setThemeMode(mode: string): void {
+    if (mode !== 'system' && mode !== 'light' && mode !== 'dark') {
+      return;
+    }
+    this.themeMode = mode;
+    this.saveThemePrefs();
+    this.applyAppColorMode();
+    if (mode === 'dark') {
+      this.statusMessage = '主题已切换为深色';
+    } else if (mode === 'light') {
+      this.statusMessage = '主题已切换为浅色';
+    } else {
+      this.statusMessage = '主题已切换为跟随系统';
+    }
+  }
+
+  private isDarkTheme(): boolean {
+    return this.themeMode === 'dark' || (this.themeMode === 'system' && this.systemDark);
+  }
+
+  private darkColor(light: string): string {
+    switch (light) {
+      case "#142A33": return "#E8F3F2";
+      case "#5F7479": return "#9AB0B5";
+      case "#F3F6F5": return "#0B141A";
+      case "#FFFFFF": return "#12212B";
+      case "#DDE6E4": return "#223640";
+      case "#0F766E": return "#2BB8A8";
+      case "#14B8A6": return "#2DD4BF";
+      case "#0E1D2A": return "#09151D";
+      case "#16A36A": return "#34D399";
+      case "#88989C": return "#93A6AC";
+      case "#C77A12": return "#F0AD4E";
+      case "#C0392B": return "#F87171";
+      case "#162F3D": return "#10232E";
+      case "#16303D": return "#122D38";
+      case "#193340": return "#132A34";
+      case "#1B4B52": return "#17454C";
+      case "#1E3A8A": return "#93C5FD";
+      case "#223B6B": return "#BFD6FF";
+      case "#245A5F": return "#2C6670";
+      case "#2563EB": return "#4F8DF7";
+      case "#4B5563": return "#C3D2D8";
+      case "#4B646C": return "#5C7A83";
+      case "#4CE0B8": return "#4CE0B8";
+      case "#6F8E96": return "#82A0A8";
+      case "#79C7BE": return "#3E9A91";
+      case "#7B8F94": return "#8FA7AC";
+      case "#7C4A03": return "#F5B95B";
+      case "#88A2A9": return "#8FAAB0";
+      case "#8A4B00": return "#FFC46B";
+      case "#8A5A1A": return "#F0C680";
+      case "#8A9A9E": return "#7F989E";
+      case "#8B1E14": return "#FFB3AA";
+      case "#8BA7AE": return "#9BB6BC";
+      case "#9AA8AB": return "#7C9198";
+      case "#9EB0B4": return "#6F868E";
+      case "#A84235": return "#F2A198";
+      case "#B45309": return "#F5B041";
+      case "#B8C9CE": return "#B4C7CC";
+      case "#BFDBFE": return "#2C4A6B";
+      case "#D7E8E6": return "#D9EAE8";
+      case "#D8F7F1": return "#D8F7F1";
+      case "#DBEAFE": return "#1E3A5F";
+      case "#E3F4EC": return "#163A2D";
+      case "#E4F2EF": return "#1B353B";
+      case "#E5E7EB": return "#2A3A43";
+      case "#E6ECEB": return "#2A3A42";
+      case "#E7F0EF": return "#1B303A";
+      case "#E8F5F2": return "#173B38";
+      case "#EDF1F1": return "#24343D";
+      case "#EFF6FF": return "#172B3F";
+      case "#F0D39A": return "#6B4E22";
+      case "#F1F6F5": return "#172A34";
+      case "#F2FBF9": return "#F0FAF8";
+      case "#F5B7B1": return "#7A3A35";
+      case "#F5C77E": return "#F5C77E";
+      case "#F9E4E1": return "#3F2320";
+      case "#FBF1DF": return "#3A2E18";
+      case "#FDE9C8": return "#4A3415";
+      case "#FDECEA": return "#3A1E1C";
+      case "#FF8A80": return "#FF8A80";
+      case "#FFD180": return "#FFD180";
+      case "#FFF6E5": return "#352914";
+      default: return "";
+    }
+  }
+
+  private color(light: string): string {
+    if (!this.isDarkTheme()) {
+      return light;
+    }
+    const dark = this.darkColor(light);
+    return dark.length > 0 ? dark : light;
   }
 
   private loadLogPrefs(): void {
@@ -155,12 +317,12 @@ struct Index {
       lower.includes('exception') || lower.includes('fatal') ||
       lower.includes('panic') || lower.includes('traceback') ||
       line.includes('失败') || line.includes('错误')) {
-      return '#FF8A80';
+      return this.color('#FF8A80');
     }
     if (lower.includes('warn') || line.includes('警告')) {
-      return '#FFD180';
+      return this.color('#FFD180');
     }
-    return '#D7E8E6';
+    return this.color('#D7E8E6');
   }
 
   private logDisplayLines(): string[] {
@@ -371,12 +533,12 @@ struct Index {
 
   private autoStartupColor(): string {
     if (this.autoStartupState === 'enabled') {
-      return '#4CE0B8';
+      return this.color('#4CE0B8');
     }
     if (this.autoStartupState === 'disabled') {
-      return '#F5C77E';
+      return this.color('#F5C77E');
     }
-    return '#8BA7AE';
+    return this.color('#8BA7AE');
   }
 
   private refresh(showMessage: boolean): void {
@@ -942,28 +1104,28 @@ struct Index {
 
   private statusColor(unit: ServiceUnit): string {
     if (unit.active_state === 'active') {
-      return COLOR_RUNNING;
+      return this.color(COLOR_RUNNING);
     }
     if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
-      return COLOR_WARNING;
+      return this.color(COLOR_WARNING);
     }
     if (unit.active_state === 'failed') {
-      return COLOR_DANGER;
+      return this.color(COLOR_DANGER);
     }
-    return COLOR_STOPPED;
+    return this.color(COLOR_STOPPED);
   }
 
   private statusSoftColor(unit: ServiceUnit): string {
     if (unit.active_state === 'active') {
-      return '#E3F4EC';
+      return this.color('#E3F4EC');
     }
     if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
-      return '#FBF1DF';
+      return this.color('#FBF1DF');
     }
     if (unit.active_state === 'failed') {
-      return '#F9E4E1';
+      return this.color('#F9E4E1');
     }
-    return '#EDF1F1';
+    return this.color('#EDF1F1');
   }
 
   private statusMark(unit: ServiceUnit): string {
@@ -1075,21 +1237,21 @@ struct Index {
     Row() {
       Text(label)
         .fontSize(14)
-        .fontColor(this.filter === key ? '#FFFFFF' : '#B8C9CE')
+        .fontColor(this.filter === key ? '#FFFFFF' : this.color('#B8C9CE'))
         .fontWeight(this.filter === key ? FontWeight.Medium : FontWeight.Normal)
       Blank()
       Text('' + count)
         .fontSize(12)
-        .fontColor(this.filter === key ? '#D8F7F1' : '#88A2A9')
+        .fontColor(this.filter === key ? this.color('#D8F7F1') : this.color('#88A2A9'))
         .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-        .backgroundColor(this.filter === key ? '#245A5F' : '#193340')
+        .backgroundColor(this.filter === key ? this.color('#245A5F') : this.color('#193340'))
         .borderRadius(10)
     }
     .width('100%')
     .height(38)
     .padding({ left: 12, right: 10 })
     .borderRadius(10)
-    .backgroundColor(this.filter === key ? '#1B4B52' : Color.Transparent)
+    .backgroundColor(this.filter === key ? this.color('#1B4B52') : Color.Transparent)
     .onClick(() => {
       this.filter = key;
     })
@@ -1101,7 +1263,7 @@ struct Index {
       Row() {
         Text(label)
           .fontSize(12)
-          .fontColor(COLOR_MUTED)
+          .fontColor(this.color(COLOR_MUTED))
         Blank()
         Text(hint)
           .fontSize(11)
@@ -1116,9 +1278,9 @@ struct Index {
     }
     .layoutWeight(1)
     .padding(14)
-    .backgroundColor(COLOR_SURFACE)
+    .backgroundColor(this.color(COLOR_SURFACE))
     .borderRadius(14)
-    .border({ width: 1, color: COLOR_LINE })
+    .border({ width: 1, color: this.color(COLOR_LINE) })
   }
 
   @Builder
@@ -1137,31 +1299,31 @@ struct Index {
           Text(unit.name.endsWith('.service') ? unit.name.substring(0, unit.name.length - 8) : unit.name)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           if (this.unitSourceLabel(unit) !== '用户') {
             Text(this.unitSourceLabel(unit))
               .fontSize(10)
-              .fontColor('#4B5563')
-              .backgroundColor('#E5E7EB')
+              .fontColor(this.color('#4B5563'))
+              .backgroundColor(this.color('#E5E7EB'))
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(6)
           }
           if (this.isTimerUnit(unit)) {
             Text('定时器')
               .fontSize(10)
-              .fontColor('#1E3A8A')
-              .backgroundColor('#DBEAFE')
+              .fontColor(this.color('#1E3A8A'))
+              .backgroundColor(this.color('#DBEAFE'))
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(6)
           }
           if (this.isTemplateUnit(unit)) {
             Text('模板')
               .fontSize(10)
-              .fontColor('#7C4A03')
-              .backgroundColor('#FDE9C8')
+              .fontColor(this.color('#7C4A03'))
+              .backgroundColor(this.color('#FDE9C8'))
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(6)
           }
@@ -1175,20 +1337,20 @@ struct Index {
         .width('100%')
         Text(unit.description)
           .fontSize(12)
-          .fontColor(COLOR_MUTED)
+          .fontColor(this.color(COLOR_MUTED))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         Row({ space: 8 }) {
           Text(unit.enabled === 'enabled' ? '自启' : '手动')
             .fontSize(10)
-            .fontColor(unit.enabled === 'enabled' ? COLOR_ACCENT : COLOR_STOPPED)
-            .backgroundColor(unit.enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
+            .fontColor(unit.enabled === 'enabled' ? this.color(COLOR_ACCENT) : this.color(COLOR_STOPPED))
+            .backgroundColor(unit.enabled === 'enabled' ? this.color('#E3F4EC') : this.color('#EDF1F1'))
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .borderRadius(6)
           Text(unit.pid > 0 ? 'PID ' + unit.pid : unit.sub_state)
             .fontSize(11)
-            .fontColor('#7B8F94')
+            .fontColor(this.color('#7B8F94'))
           Blank()
           Text(this.statusMark(unit))
             .fontSize(12)
@@ -1200,11 +1362,11 @@ struct Index {
     }
     .width('100%')
     .padding(14)
-    .backgroundColor(this.selectedName === unit.name ? '#E8F5F2' : COLOR_SURFACE)
+    .backgroundColor(this.selectedName === unit.name ? this.color('#E8F5F2') : this.color(COLOR_SURFACE))
     .borderRadius(12)
     .border({
       width: 1,
-      color: this.selectedName === unit.name ? '#79C7BE' : COLOR_LINE
+      color: this.selectedName === unit.name ? this.color('#79C7BE') : this.color(COLOR_LINE)
     })
     .onClick(() => {
       this.selectUnit(unit);
@@ -1256,23 +1418,23 @@ struct Index {
   private actionButtonAccent(action: string): string {
     const real = this.actionButtonRealAction(action);
     if (real === 'start') {
-      return COLOR_RUNNING;
+      return this.color(COLOR_RUNNING);
     }
     if (real === 'stop') {
-      return '#4B646C';
+      return this.color('#4B646C');
     }
     if (real === 'restart') {
-      return '#2563EB';
+      return this.color('#2563EB');
     }
-    return COLOR_ACCENT;
+    return this.color(COLOR_ACCENT);
   }
 
   @Builder
   actionButton(action: string) {
     Button(this.actionButtonLabel(action))
       .fontSize(13)
-      .fontColor(this.actionButtonEnabled(action) ? '#FFFFFF' : '#9AA8AB')
-      .backgroundColor(this.actionButtonEnabled(action) ? this.actionButtonAccent(action) : '#E6ECEB')
+      .fontColor(this.actionButtonEnabled(action) ? '#FFFFFF' : this.color('#9AA8AB'))
+      .backgroundColor(this.actionButtonEnabled(action) ? this.actionButtonAccent(action) : this.color('#E6ECEB'))
       .height(34)
       .padding({ left: 14, right: 14 })
       .borderRadius(9)
@@ -1291,7 +1453,7 @@ struct Index {
             Text(this.selectedUnit().name)
               .fontSize(22)
               .fontWeight(FontWeight.Bold)
-              .fontColor(COLOR_INK)
+              .fontColor(this.color(COLOR_INK))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(this.statusLabel(this.selectedUnit()))
@@ -1302,14 +1464,14 @@ struct Index {
               .borderRadius(10)
             Text(this.enabledLabel(this.selectedUnit()))
               .fontSize(12)
-              .fontColor(this.selectedUnit().enabled === 'enabled' ? COLOR_ACCENT : COLOR_MUTED)
-              .backgroundColor(this.selectedUnit().enabled === 'enabled' ? '#E3F4EC' : '#EDF1F1')
+              .fontColor(this.selectedUnit().enabled === 'enabled' ? this.color(COLOR_ACCENT) : this.color(COLOR_MUTED))
+              .backgroundColor(this.selectedUnit().enabled === 'enabled' ? this.color('#E3F4EC') : this.color('#EDF1F1'))
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
               .borderRadius(10)
           }
           Text(this.selectedUnit().description)
             .fontSize(13)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -1326,8 +1488,8 @@ struct Index {
         Blank()
         Button('刷新日志')
           .fontSize(12)
-          .fontColor(COLOR_ACCENT)
-          .backgroundColor('#E4F2EF')
+          .fontColor(this.color(COLOR_ACCENT))
+          .backgroundColor(this.color('#E4F2EF'))
           .height(34)
           .borderRadius(9)
           .onClick(() => {
@@ -1342,11 +1504,11 @@ struct Index {
           Text('模板实例')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#7C4A03')
+            .fontColor(this.color('#7C4A03'))
             .width('100%')
           Text('该 Unit 是模板（@），需指定实例名后启动或启用；%i 会替换为实例名。')
             .fontSize(11)
-            .fontColor('#8A5A1A')
+            .fontColor(this.color('#8A5A1A'))
             .width('100%')
           Row({ space: 8 }) {
             TextInput({ placeholder: '实例名称，如 work', text: this.templateInstanceName })
@@ -1360,7 +1522,7 @@ struct Index {
               .fontSize(12)
               .height(34)
               .fontColor('#FFFFFF')
-              .backgroundColor(COLOR_ACCENT)
+              .backgroundColor(this.color(COLOR_ACCENT))
               .borderRadius(8)
               .onClick(() => {
                 this.runTemplateInstance(this.selectedUnit(), false);
@@ -1369,7 +1531,7 @@ struct Index {
               .fontSize(12)
               .height(34)
               .fontColor('#FFFFFF')
-              .backgroundColor(COLOR_RUNNING)
+              .backgroundColor(this.color(COLOR_RUNNING))
               .borderRadius(8)
               .onClick(() => {
                 this.runTemplateInstance(this.selectedUnit(), true);
@@ -1379,9 +1541,9 @@ struct Index {
         }
         .width('100%')
         .padding(12)
-        .backgroundColor('#FFF6E5')
+        .backgroundColor(this.color('#FFF6E5'))
         .borderRadius(10)
-        .border({ width: 1, color: '#F0D39A' })
+        .border({ width: 1, color: this.color('#F0D39A') })
       }
 
       if (this.isTimerUnit(this.selectedUnit())) {
@@ -1389,84 +1551,84 @@ struct Index {
           Text('定时器配置')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#1E3A8A')
+            .fontColor(this.color('#1E3A8A'))
             .width('100%')
           Text('触发目标：' + this.timerTargetText(this.selectedUnit()))
             .fontSize(12)
-            .fontColor('#223B6B')
+            .fontColor(this.color('#223B6B'))
             .width('100%')
             .copyOption(CopyOptions.LocalDevice)
             .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
           Text('下次触发：' + this.timerNextText(this.selectedUnit()))
             .fontSize(12)
-            .fontColor('#223B6B')
+            .fontColor(this.color('#223B6B'))
             .width('100%')
         }
         .width('100%')
         .padding(12)
-        .backgroundColor('#EFF6FF')
+        .backgroundColor(this.color('#EFF6FF'))
         .borderRadius(10)
-        .border({ width: 1, color: '#BFDBFE' })
+        .border({ width: 1, color: this.color('#BFDBFE') })
       }
 
       Row({ space: 10 }) {
         Column({ space: 4 }) {
           Text('运行状态')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
         Column({ space: 4 }) {
           Text('PID')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.pidText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .copyOption(CopyOptions.LocalDevice)
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
         Column({ space: 4 }) {
           Text('自动重启次数')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text('' + this.selectedUnit().restarts)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
         Column({ space: 4 }) {
           Text('退出码')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.exitText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
       }
       .width('100%')
 
@@ -1474,10 +1636,10 @@ struct Index {
         Column({ space: 4 }) {
           Text('Requires 依赖')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.dependencyText(this.selectedUnit().requires))
             .fontSize(12)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .width('100%')
             .wordBreak(WordBreak.BREAK_ALL)
             .copyOption(CopyOptions.LocalDevice)
@@ -1486,16 +1648,16 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
         Column({ space: 4 }) {
           Text('After 启动顺序')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.dependencyText(this.selectedUnit().after))
             .fontSize(12)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .width('100%')
             .wordBreak(WordBreak.BREAK_ALL)
             .copyOption(CopyOptions.LocalDevice)
@@ -1504,9 +1666,9 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
       }
       .width('100%')
 
@@ -1514,44 +1676,44 @@ struct Index {
         Column({ space: 4 }) {
           Text('运行时长')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.uptimeText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .copyOption(CopyOptions.LocalDevice)
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
         Column({ space: 4 }) {
           Text('内存占用')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.memoryText(this.selectedUnit()))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .copyOption(CopyOptions.LocalDevice)
         }
         .layoutWeight(1)
         .padding(12)
-        .backgroundColor(COLOR_SURFACE)
+        .backgroundColor(this.color(COLOR_SURFACE))
         .borderRadius(10)
-        .border({ width: 1, color: COLOR_LINE })
+        .border({ width: 1, color: this.color(COLOR_LINE) })
       }
       .width('100%')
 
       Column({ space: 8 }) {
         Text('启动命令')
           .fontSize(11)
-          .fontColor(COLOR_MUTED)
+          .fontColor(this.color(COLOR_MUTED))
           .width('100%')
         Text(this.commandText(this.selectedUnit()))
           .fontSize(12)
-          .fontColor(COLOR_INK)
+          .fontColor(this.color(COLOR_INK))
           .width('100%')
           .maxLines(3)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1559,19 +1721,19 @@ struct Index {
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
       }
       .padding(12)
-      .backgroundColor(COLOR_SURFACE)
+      .backgroundColor(this.color(COLOR_SURFACE))
       .borderRadius(10)
-      .border({ width: 1, color: COLOR_LINE })
+      .border({ width: 1, color: this.color(COLOR_LINE) })
       .width('100%')
 
       Row({ space: 12 }) {
         Column({ space: 4 }) {
           Text('Unit 文件')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
             .fontSize(11)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .copyOption(CopyOptions.LocalDevice)
@@ -1582,10 +1744,10 @@ struct Index {
         Column({ space: 4 }) {
           Text('日志文件')
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
             .fontSize(11)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .copyOption(CopyOptions.LocalDevice)
@@ -1600,8 +1762,8 @@ struct Index {
         Button('查看 Unit 文件')
           .fontSize(11)
           .height(30)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
@@ -1610,8 +1772,8 @@ struct Index {
         Button('查看环境变量')
           .fontSize(11)
           .height(30)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
@@ -1620,8 +1782,8 @@ struct Index {
         Button('依赖图')
           .fontSize(11)
           .height(30)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
@@ -1630,8 +1792,8 @@ struct Index {
         Button('复制 Unit 路径')
           .fontSize(11)
           .height(30)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
@@ -1640,8 +1802,8 @@ struct Index {
         Button('复制日志路径')
           .fontSize(11)
           .height(30)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 8, bottom: 4 })
           .onClick(() => {
@@ -1655,16 +1817,16 @@ struct Index {
           Text('最近日志')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(COLOR_INK)
+            .fontColor(this.color(COLOR_INK))
           Blank()
           Text(this.logMetaText())
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Button(this.logCollapsed ? '展开' : '收起')
             .fontSize(10)
             .height(24)
-            .fontColor(COLOR_INK)
-            .backgroundColor('#E7F0EF')
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color('#E7F0EF'))
             .borderRadius(8)
             .onClick(() => {
               this.logCollapsed = !this.logCollapsed;
@@ -1690,8 +1852,8 @@ struct Index {
     Button('' + limit + ' 行')
       .fontSize(11)
       .height(28)
-      .fontColor(this.logLineLimit === limit ? '#FFFFFF' : COLOR_INK)
-      .backgroundColor(this.logLineLimit === limit ? COLOR_ACCENT : '#E7F0EF')
+      .fontColor(this.logLineLimit === limit ? '#FFFFFF' : this.color(COLOR_INK))
+      .backgroundColor(this.logLineLimit === limit ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
       .borderRadius(8)
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
@@ -1706,8 +1868,8 @@ struct Index {
     Button(label)
       .fontSize(11)
       .height(28)
-      .fontColor(this.logLevelFilter === level ? '#FFFFFF' : COLOR_INK)
-      .backgroundColor(this.logLevelFilter === level ? activeColor : '#E7F0EF')
+      .fontColor(this.logLevelFilter === level ? '#FFFFFF' : this.color(COLOR_INK))
+      .backgroundColor(this.logLevelFilter === level ? activeColor : this.color('#E7F0EF'))
       .borderRadius(8)
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
@@ -1740,8 +1902,8 @@ struct Index {
           Button('清除')
             .fontSize(11)
             .height(28)
-            .backgroundColor('#E7F0EF')
-            .fontColor(COLOR_INK)
+            .backgroundColor(this.color('#E7F0EF'))
+            .fontColor(this.color(COLOR_INK))
             .borderRadius(8)
             .onClick(() => {
               this.logQuery = '';
@@ -1754,14 +1916,14 @@ struct Index {
         this.lineLimitChip(80)
         this.lineLimitChip(200)
         this.lineLimitChip(500)
-        this.logLevelChip('all', '全部', COLOR_ACCENT)
-        this.logLevelChip('error', '错误', COLOR_DANGER)
-        this.logLevelChip('warn', '警告', COLOR_WARNING)
+        this.logLevelChip('all', '全部', this.color(COLOR_ACCENT))
+        this.logLevelChip('error', '错误', this.color(COLOR_DANGER))
+        this.logLevelChip('warn', '警告', this.color(COLOR_WARNING))
         Button(this.logPaused ? '继续' : '暂停')
           .fontSize(11)
           .height(28)
-          .fontColor(this.logPaused ? '#FFFFFF' : COLOR_INK)
-          .backgroundColor(this.logPaused ? COLOR_WARNING : '#E7F0EF')
+          .fontColor(this.logPaused ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1774,8 +1936,8 @@ struct Index {
         Button(this.logFollow ? '跟随:开' : '跟随:关')
           .fontSize(11)
           .height(28)
-          .fontColor(this.logFollow ? '#FFFFFF' : COLOR_INK)
-          .backgroundColor(this.logFollow ? COLOR_ACCENT : '#E7F0EF')
+          .fontColor(this.logFollow ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.logFollow ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1792,8 +1954,8 @@ struct Index {
         Button('刷新')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1803,8 +1965,8 @@ struct Index {
         Button('复制全部')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1813,8 +1975,8 @@ struct Index {
         Button('A-')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1824,8 +1986,8 @@ struct Index {
         Button('A+')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1835,8 +1997,8 @@ struct Index {
         Button('顶部')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1849,8 +2011,8 @@ struct Index {
         Button('底部')
           .fontSize(11)
           .height(28)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1864,7 +2026,7 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor('#FFFFFF')
-          .backgroundColor(COLOR_DANGER)
+          .backgroundColor(this.color(COLOR_DANGER))
           .borderRadius(8)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
@@ -1875,7 +2037,7 @@ struct Index {
             .fontSize(11)
             .height(28)
             .fontColor('#FFFFFF')
-            .backgroundColor('#245A5F')
+            .backgroundColor(this.color('#245A5F'))
             .borderRadius(8)
             .margin({ right: 6, bottom: 4 })
             .onClick(() => {
@@ -1892,7 +2054,7 @@ struct Index {
     }
     .width('100%')
     .padding(8)
-    .backgroundColor(expanded ? '#16303D' : '#F1F6F5')
+    .backgroundColor(expanded ? this.color('#16303D') : this.color('#F1F6F5'))
     .borderRadius(10)
   }
 
@@ -1922,7 +2084,7 @@ struct Index {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
+      .backgroundColor(this.color('#0E1D2A'))
       .borderRadius(10)
       .padding(14)
       .scrollBar(BarState.Auto)
@@ -1933,7 +2095,7 @@ struct Index {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
+      .backgroundColor(this.color('#0E1D2A'))
       .borderRadius(10)
       .padding(12)
       .scrollBar(BarState.Auto)
@@ -1948,16 +2110,16 @@ struct Index {
         Text('日志 · ' + (this.selectedName.length > 0 ? this.selectedName : '未选择服务'))
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text(this.logMetaText())
           .fontSize(12)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Blank()
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.logExpanded = false;
@@ -1970,7 +2132,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   @Builder
@@ -1980,16 +2142,16 @@ struct Index {
         Text('新建服务')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text('保存到 ~/.config/systemd/user/<name>.service')
           .fontSize(11)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Blank()
         Button('创建并启用')
           .fontSize(12)
           .height(32)
           .fontColor('#FFFFFF')
-          .backgroundColor(COLOR_ACCENT)
+          .backgroundColor(this.color(COLOR_ACCENT))
           .borderRadius(8)
           .onClick(() => {
             this.createNewUnit(true);
@@ -1997,8 +2159,8 @@ struct Index {
         Button('仅创建')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.createNewUnit(false);
@@ -2006,8 +2168,8 @@ struct Index {
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.newUnitOpen = false;
@@ -2022,11 +2184,11 @@ struct Index {
         })
       Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
         .fontSize(10)
-        .fontColor('#6F8E96')
+        .fontColor(this.color('#6F8E96'))
         .width('100%')
       TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
         .fontSize(12)
-        .backgroundColor('#F1F6F5')
+        .backgroundColor(this.color('#F1F6F5'))
         .borderRadius(10)
         .width('100%')
         .layoutWeight(1)
@@ -2037,7 +2199,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   @Builder
@@ -2047,16 +2209,16 @@ struct Index {
         Text('Unit 文件 · ' + this.selectedName)
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text(this.unitEditable ? '可编辑' : '只读')
           .fontSize(11)
-          .fontColor(this.unitEditable ? '#4CE0B8' : '#8BA7AE')
+          .fontColor(this.unitEditable ? this.color('#4CE0B8') : this.color('#8BA7AE'))
         Blank()
         Button('复制全部')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.copyText(this.unitEditable ? this.unitEditorContent : this.unitText, ' Unit 文件');
@@ -2066,7 +2228,7 @@ struct Index {
             .fontSize(12)
             .height(32)
             .fontColor('#FFFFFF')
-            .backgroundColor(COLOR_ACCENT)
+            .backgroundColor(this.color(COLOR_ACCENT))
             .borderRadius(8)
             .onClick(() => {
               this.saveCurrentUnit(this.selectedUnit());
@@ -2077,7 +2239,7 @@ struct Index {
             .fontSize(12)
             .height(32)
             .fontColor('#FFFFFF')
-            .backgroundColor(COLOR_DANGER)
+            .backgroundColor(this.color(COLOR_DANGER))
             .borderRadius(8)
             .onClick(() => {
               if (!this.unitDeleteConfirm) {
@@ -2091,8 +2253,8 @@ struct Index {
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.unitViewerOpen = false;
@@ -2101,18 +2263,18 @@ struct Index {
       .width('100%')
       Text('路径：' + this.selectedUnit().source)
         .fontSize(11)
-        .fontColor('#8BA7AE')
+        .fontColor(this.color('#8BA7AE'))
         .width('100%')
         .copyOption(CopyOptions.LocalDevice)
         .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
       if (this.unitEditable) {
         Text('仅支持编辑 ~/.config/systemd/user 下的 .service；保存需包含 ExecStart=，保存后自动 daemon-reload')
           .fontSize(10)
-          .fontColor('#6F8E96')
+          .fontColor(this.color('#6F8E96'))
           .width('100%')
         TextArea({ placeholder: '# Unit 文件内容', text: this.unitEditorContent })
           .fontSize(12)
-          .backgroundColor('#F1F6F5')
+          .backgroundColor(this.color('#F1F6F5'))
           .borderRadius(10)
           .width('100%')
           .layoutWeight(1)
@@ -2122,12 +2284,12 @@ struct Index {
       } else {
         Text('该 Unit 来自 Homebrew 或外部路径，只读查看；可在详情页或使用编辑器修改对应文件')
           .fontSize(10)
-          .fontColor('#6F8E96')
+          .fontColor(this.color('#6F8E96'))
           .width('100%')
         Scroll() {
           Text(this.unitText)
             .fontSize(12)
-            .fontColor('#D7E8E6')
+            .fontColor(this.color('#D7E8E6'))
             .fontFamily('monospace')
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')
@@ -2136,7 +2298,7 @@ struct Index {
         }
         .width('100%')
         .layoutWeight(1)
-        .backgroundColor('#0E1D2A')
+        .backgroundColor(this.color('#0E1D2A'))
         .borderRadius(10)
         .padding(14)
         .scrollBar(BarState.Auto)
@@ -2146,7 +2308,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   @Builder
@@ -2156,16 +2318,16 @@ struct Index {
         Text('环境变量')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text('environment.d 编辑 + 当前 manager 环境')
           .fontSize(11)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Blank()
         Button('复制全部')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.copyText(this.envText, '环境变量');
@@ -2173,8 +2335,8 @@ struct Index {
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.envViewerOpen = false;
@@ -2185,14 +2347,14 @@ struct Index {
       Row({ space: 6 }) {
         Text('配置文件')
           .fontSize(11)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.envFiles, (name: string) => {
             Button(name)
               .fontSize(10)
               .height(26)
-              .fontColor(this.envEditorName === name ? '#FFFFFF' : COLOR_INK)
-              .backgroundColor(this.envEditorName === name ? COLOR_ACCENT : '#E7F0EF')
+              .fontColor(this.envEditorName === name ? '#FFFFFF' : this.color(COLOR_INK))
+              .backgroundColor(this.envEditorName === name ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
               .borderRadius(8)
               .margin({ right: 6, bottom: 4 })
               .onClick(() => {
@@ -2202,8 +2364,8 @@ struct Index {
           Button('新建')
             .fontSize(10)
             .height(26)
-            .fontColor(COLOR_INK)
-            .backgroundColor('#E7F0EF')
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color('#E7F0EF'))
             .borderRadius(8)
             .margin({ right: 6, bottom: 4 })
             .onClick(() => {
@@ -2226,7 +2388,7 @@ struct Index {
           .fontSize(11)
           .height(32)
           .fontColor('#FFFFFF')
-          .backgroundColor(COLOR_ACCENT)
+          .backgroundColor(this.color(COLOR_ACCENT))
           .borderRadius(8)
           .onClick(() => {
             this.saveEnvFile();
@@ -2237,7 +2399,7 @@ struct Index {
       TextArea({ placeholder: '# KEY=VALUE', text: this.envEditorContent })
         .height(150)
         .fontSize(12)
-        .backgroundColor('#F1F6F5')
+        .backgroundColor(this.color('#F1F6F5'))
         .borderRadius(10)
         .onChange((value: string) => {
           this.envEditorContent = value;
@@ -2245,13 +2407,13 @@ struct Index {
 
       Text('保存后写入 ~/.config/environment.d 并自动执行 daemon-reload；下方为当前配置与生效环境预览')
         .fontSize(10)
-        .fontColor('#6F8E96')
+        .fontColor(this.color('#6F8E96'))
         .width('100%')
 
       Scroll() {
         Text(this.envText)
           .fontSize(12)
-          .fontColor('#D7E8E6')
+          .fontColor(this.color('#D7E8E6'))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
@@ -2260,7 +2422,7 @@ struct Index {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
+      .backgroundColor(this.color('#0E1D2A'))
       .borderRadius(10)
       .padding(14)
       .scrollBar(BarState.Auto)
@@ -2269,7 +2431,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   @Builder
@@ -2279,16 +2441,16 @@ struct Index {
         Text('依赖图 · ' + this.selectedName)
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text('Requires / After 关系')
           .fontSize(11)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Blank()
         Button('复制全部')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.copyText(this.dependencyGraphText(), '依赖图');
@@ -2296,8 +2458,8 @@ struct Index {
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.depGraphOpen = false;
@@ -2307,7 +2469,7 @@ struct Index {
       Scroll() {
         Text(this.dependencyGraphText())
           .fontSize(13)
-          .fontColor('#D7E8E6')
+          .fontColor(this.color('#D7E8E6'))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
@@ -2316,7 +2478,7 @@ struct Index {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
+      .backgroundColor(this.color('#0E1D2A'))
       .borderRadius(10)
       .padding(14)
       .scrollBar(BarState.Auto)
@@ -2325,7 +2487,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   @Builder
@@ -2335,16 +2497,16 @@ struct Index {
         Text('操作历史')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#F2FBF9')
+          .fontColor(this.color('#F2FBF9'))
         Text('最近 ' + this.historyEntries.length + ' 条')
           .fontSize(11)
-          .fontColor('#8BA7AE')
+          .fontColor(this.color('#8BA7AE'))
         Blank()
         Button('复制全部')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.copyText(this.historyText, '操作历史');
@@ -2353,7 +2515,7 @@ struct Index {
           .fontSize(12)
           .height(32)
           .fontColor('#FFFFFF')
-          .backgroundColor(COLOR_DANGER)
+          .backgroundColor(this.color(COLOR_DANGER))
           .borderRadius(8)
           .onClick(() => {
             this.clearHistory();
@@ -2361,8 +2523,8 @@ struct Index {
         Button('关闭')
           .fontSize(12)
           .height(32)
-          .fontColor(COLOR_INK)
-          .backgroundColor('#E7F0EF')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#E7F0EF'))
           .borderRadius(8)
           .onClick(() => {
             this.historyOpen = false;
@@ -2372,7 +2534,7 @@ struct Index {
       Scroll() {
         Text(this.historyText)
           .fontSize(12)
-          .fontColor('#D7E8E6')
+          .fontColor(this.color('#D7E8E6'))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
@@ -2381,7 +2543,7 @@ struct Index {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor('#0E1D2A')
+      .backgroundColor(this.color('#0E1D2A'))
       .borderRadius(10)
       .padding(14)
       .scrollBar(BarState.Auto)
@@ -2390,7 +2552,7 @@ struct Index {
     .width('100%')
     .height('100%')
     .padding(24)
-    .backgroundColor('#0E1D2A')
+    .backgroundColor(this.color('#0E1D2A'))
   }
 
   build() {
@@ -2407,10 +2569,10 @@ struct Index {
             Text('服务坞')
               .fontSize(20)
               .fontWeight(FontWeight.Bold)
-              .fontColor('#F2FBF9')
+              .fontColor(this.color('#F2FBF9'))
             Text('Harbor Service Manager')
               .fontSize(10)
-              .fontColor('#8BA7AE')
+              .fontColor(this.color('#8BA7AE'))
           }
           .alignItems(HorizontalAlign.Start)
         }
@@ -2419,7 +2581,7 @@ struct Index {
 
         Text('服务')
           .fontSize(11)
-          .fontColor('#6F8E96')
+          .fontColor(this.color('#6F8E96'))
           .width('100%')
           .padding({ left: 6 })
         this.filterItem('all', '所有服务', this.units.length)
@@ -2438,7 +2600,7 @@ struct Index {
               .fontColor(this.autoStartupColor())
             Text('开机自启')
               .fontSize(12)
-              .fontColor('#B8C9CE')
+              .fontColor(this.color('#B8C9CE'))
             Blank()
             Text(this.autoStartupLabel())
               .fontSize(12)
@@ -2449,12 +2611,12 @@ struct Index {
           if (this.autoStartupState === 'disabled') {
             Text('点击去系统设置开启')
               .fontSize(10)
-              .fontColor('#F5C77E')
+              .fontColor(this.color('#F5C77E'))
               .width('100%')
           }
         }
         .padding(12)
-        .backgroundColor('#162F3D')
+        .backgroundColor(this.color('#162F3D'))
         .borderRadius(12)
         .width('100%')
         .onClick(() => {
@@ -2467,10 +2629,10 @@ struct Index {
           Row({ space: 8 }) {
             Text(this.daemonPid > 0 ? '●' : '○')
               .fontSize(12)
-              .fontColor(this.daemonPid > 0 ? '#4CE0B8' : '#8BA7AE')
+              .fontColor(this.daemonPid > 0 ? this.color('#4CE0B8') : this.color('#8BA7AE'))
             Text(this.daemonStatusLabel())
               .fontSize(12)
-              .fontColor('#D7E8E6')
+              .fontColor(this.color('#D7E8E6'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
@@ -2478,24 +2640,68 @@ struct Index {
           .width('100%')
           Text(this.daemonDetailText())
             .fontSize(11)
-            .fontColor('#8BA7AE')
+            .fontColor(this.color('#8BA7AE'))
             .width('100%')
             .copyOption(CopyOptions.LocalDevice)
           Text('关闭窗口将缩到托盘继续驻留')
             .fontSize(10)
-            .fontColor('#6F8E96')
+            .fontColor(this.color('#6F8E96'))
             .width('100%')
         }
         .padding(12)
-        .backgroundColor('#162F3D')
+        .backgroundColor(this.color('#162F3D'))
         .borderRadius(12)
+        .width('100%')
+
+        Column({ space: 6 }) {
+          Text('主题')
+            .fontSize(11)
+            .fontColor(this.color('#6F8E96'))
+            .width('100%')
+          Row({ space: 4 }) {
+            Button('跟随系统')
+              .fontSize(9)
+              .height(28)
+              .padding({ left: 2, right: 2 })
+              .layoutWeight(1)
+              .borderRadius(8)
+              .fontColor(this.themeMode === 'system' ? '#FFFFFF' : this.color(COLOR_INK))
+              .backgroundColor(this.themeMode === 'system' ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
+              .onClick(() => {
+                this.setThemeMode('system');
+              })
+            Button('浅色')
+              .fontSize(10)
+              .height(28)
+              .padding({ left: 2, right: 2 })
+              .layoutWeight(1)
+              .borderRadius(8)
+              .fontColor(this.themeMode === 'light' ? '#FFFFFF' : this.color(COLOR_INK))
+              .backgroundColor(this.themeMode === 'light' ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
+              .onClick(() => {
+                this.setThemeMode('light');
+              })
+            Button('深色')
+              .fontSize(10)
+              .height(28)
+              .padding({ left: 2, right: 2 })
+              .layoutWeight(1)
+              .borderRadius(8)
+              .fontColor(this.themeMode === 'dark' ? '#FFFFFF' : this.color(COLOR_INK))
+              .backgroundColor(this.themeMode === 'dark' ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
+              .onClick(() => {
+                this.setThemeMode('dark');
+              })
+          }
+          .width('100%')
+        }
         .width('100%')
 
         Button('操作历史')
           .fontSize(11)
           .height(32)
-          .fontColor('#D7E8E6')
-          .backgroundColor('#162F3D')
+          .fontColor(this.color('#D7E8E6'))
+          .backgroundColor(this.color('#162F3D'))
           .borderRadius(10)
           .width('100%')
           .onClick(() => {
@@ -2505,7 +2711,7 @@ struct Index {
       .width(210)
       .height('100%')
       .padding(16)
-      .backgroundColor(COLOR_SIDEBAR)
+      .backgroundColor(this.color(COLOR_SIDEBAR))
 
       // Main content
       Column({ space: 14 }) {
@@ -2514,20 +2720,20 @@ struct Index {
             Text(this.filterTitle())
               .fontSize(26)
               .fontWeight(FontWeight.Bold)
-              .fontColor(COLOR_INK)
+              .fontColor(this.color(COLOR_INK))
             Text('管理用户态服务：启动、停止、开机自启与日志查看')
               .fontSize(13)
-              .fontColor(COLOR_MUTED)
+              .fontColor(this.color(COLOR_MUTED))
           }
           .alignItems(HorizontalAlign.Start)
           Blank()
           Text('最近刷新 ' + this.lastRefresh)
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
           Button('刷新')
             .fontSize(13)
-            .fontColor(COLOR_ACCENT)
-            .backgroundColor('#E4F2EF')
+            .fontColor(this.color(COLOR_ACCENT))
+            .backgroundColor(this.color('#E4F2EF'))
             .height(36)
             .borderRadius(10)
             .onClick(() => {
@@ -2536,7 +2742,7 @@ struct Index {
           Button('启动已启用服务')
             .fontSize(13)
             .fontColor('#FFFFFF')
-            .backgroundColor(COLOR_ACCENT)
+            .backgroundColor(this.color(COLOR_ACCENT))
             .height(36)
             .borderRadius(10)
             .onClick(() => {
@@ -2554,23 +2760,23 @@ struct Index {
               .width(32)
               .height(32)
               .textAlign(TextAlign.Center)
-              .backgroundColor(COLOR_DANGER)
+              .backgroundColor(this.color(COLOR_DANGER))
               .borderRadius(16)
             Column({ space: 3 }) {
               Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
                 .fontSize(14)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#8B1E14')
+                .fontColor(this.color('#8B1E14'))
               Text('点击查看异常服务并打开日志排查')
                 .fontSize(12)
-                .fontColor('#A84235')
+                .fontColor(this.color('#A84235'))
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
             Button('查看异常')
               .fontSize(12)
               .fontColor('#FFFFFF')
-              .backgroundColor(COLOR_DANGER)
+              .backgroundColor(this.color(COLOR_DANGER))
               .height(32)
               .borderRadius(8)
               .onClick(() => {
@@ -2579,9 +2785,9 @@ struct Index {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor('#FDECEA')
+          .backgroundColor(this.color('#FDECEA'))
           .borderRadius(12)
-          .border({ width: 1, color: '#F5B7B1' })
+          .border({ width: 1, color: this.color('#F5B7B1') })
         }
 
         if (this.autoStartupState === 'disabled') {
@@ -2589,27 +2795,27 @@ struct Index {
             Text('!')
               .fontSize(20)
               .fontWeight(FontWeight.Bold)
-              .fontColor('#B45309')
+              .fontColor(this.color('#B45309'))
               .width(32)
               .height(32)
               .textAlign(TextAlign.Center)
-              .backgroundColor('#FDE9C8')
+              .backgroundColor(this.color('#FDE9C8'))
               .borderRadius(16)
             Column({ space: 3 }) {
               Text('开机自启未开启')
                 .fontSize(14)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#8A4B00')
+                .fontColor(this.color('#8A4B00'))
               Text('重启后 Magpie 等服务不会自动恢复。请打开设置 → 应用启动管理 → 添加应用 → 勾选服务坞。')
                 .fontSize(12)
-                .fontColor('#8A5A1A')
+                .fontColor(this.color('#8A5A1A'))
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
             Button('打开设置')
               .fontSize(12)
               .fontColor('#FFFFFF')
-              .backgroundColor('#C77A12')
+              .backgroundColor(this.color('#C77A12'))
               .height(32)
               .borderRadius(8)
               .onClick(() => {
@@ -2618,16 +2824,16 @@ struct Index {
           }
           .width('100%')
           .padding(14)
-          .backgroundColor('#FFF6E5')
+          .backgroundColor(this.color('#FFF6E5'))
           .borderRadius(12)
-          .border({ width: 1, color: '#F0D39A' })
+          .border({ width: 1, color: this.color('#F0D39A') })
         }
 
         Row({ space: 12 }) {
-          this.statCard('服务总数', this.units.length, COLOR_INK, '已发现')
-          this.statCard('运行中', this.countActive(), COLOR_RUNNING, 'Active')
-          this.statCard('开机自启', this.countEnabled(), COLOR_ACCENT, 'Enabled')
-          this.statCard('异常', this.countFailed(), COLOR_DANGER, 'Failed')
+          this.statCard('服务总数', this.units.length, this.color(COLOR_INK), '已发现')
+          this.statCard('运行中', this.countActive(), this.color(COLOR_RUNNING), 'Active')
+          this.statCard('开机自启', this.countEnabled(), this.color(COLOR_ACCENT), 'Enabled')
+          this.statCard('异常', this.countFailed(), this.color(COLOR_DANGER), 'Failed')
         }
         .width('100%')
 
@@ -2639,9 +2845,9 @@ struct Index {
                 .height(40)
                 .fontSize(13)
                 .layoutWeight(1)
-                .backgroundColor(COLOR_SURFACE)
+                .backgroundColor(this.color(COLOR_SURFACE))
                 .borderRadius(10)
-                .border({ width: 1, color: COLOR_LINE })
+                .border({ width: 1, color: this.color(COLOR_LINE) })
                 .onChange((value: string) => {
                   this.query = value;
                 })
@@ -2649,7 +2855,7 @@ struct Index {
                 .fontSize(12)
                 .height(40)
                 .fontColor('#FFFFFF')
-                .backgroundColor(COLOR_ACCENT)
+                .backgroundColor(this.color(COLOR_ACCENT))
                 .borderRadius(10)
                 .onClick(() => {
                   this.openNewUnit();
@@ -2660,13 +2866,13 @@ struct Index {
               Column({ space: 8 }) {
                 Text('○')
                   .fontSize(32)
-                  .fontColor('#9EB0B4')
+                  .fontColor(this.color('#9EB0B4'))
                 Text(this.units.length === 0 ? '还没有发现服务' : '没有匹配的服务')
                   .fontSize(14)
-                  .fontColor(COLOR_MUTED)
+                  .fontColor(this.color(COLOR_MUTED))
                 Text('在 ~/.config/systemd/user 或 Homebrew opt 中添加 .service 单元')
                   .fontSize(11)
-                  .fontColor('#8A9A9E')
+                  .fontColor(this.color('#8A9A9E'))
                   .textAlign(TextAlign.Center)
               }
               .width('100%')
@@ -2699,10 +2905,10 @@ struct Index {
                 Text('服务详情')
                   .fontSize(18)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(COLOR_INK)
+                  .fontColor(this.color(COLOR_INK))
                 Text('选择一个服务查看运行状态、启动命令和日志。')
                   .fontSize(13)
-                  .fontColor(COLOR_MUTED)
+                  .fontColor(this.color(COLOR_MUTED))
               }
               .width('100%')
               .height('100%')
@@ -2711,9 +2917,9 @@ struct Index {
           }
           .layoutWeight(1)
           .height('100%')
-          .backgroundColor(COLOR_SURFACE)
+          .backgroundColor(this.color(COLOR_SURFACE))
           .borderRadius(16)
-          .border({ width: 1, color: COLOR_LINE })
+          .border({ width: 1, color: this.color(COLOR_LINE) })
         }
         .width('100%')
         .layoutWeight(1)
@@ -2721,14 +2927,14 @@ struct Index {
         Row() {
           Text(this.statusMessage)
             .fontSize(11)
-            .fontColor(COLOR_MUTED)
+            .fontColor(this.color(COLOR_MUTED))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .copyOption(CopyOptions.LocalDevice)
             .layoutWeight(1)
           Text('Harbor · ' + this.daemon.prefixPath())
             .fontSize(10)
-            .fontColor('#8A9A9E')
+            .fontColor(this.color('#8A9A9E'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -2738,11 +2944,11 @@ struct Index {
         .layoutWeight(1)
         .height('100%')
         .padding(20)
-        .backgroundColor(COLOR_CANVAS)
+        .backgroundColor(this.color(COLOR_CANVAS))
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(COLOR_CANVAS)
+      .backgroundColor(this.color(COLOR_CANVAS))
       if (this.logExpanded) {
         this.expandedLogPane()
       }
