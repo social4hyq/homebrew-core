@@ -1,5 +1,5 @@
 diff --git a/native/crates/app/Cargo.toml b/native/crates/app/Cargo.toml
-index b95af9e..fa2d7af 100644
+index b95af9e..ee89e29 100644
 --- a/native/crates/app/Cargo.toml
 +++ b/native/crates/app/Cargo.toml
 @@ -8,6 +8,11 @@ license.workspace = true
@@ -31,7 +31,7 @@ index b95af9e..fa2d7af 100644
  # The zbus gpui_platform_linux's ashpd and oo7 use.
  zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
  ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "global_shortcuts", "raw_handle", "wayland"] }
-@@ -121,8 +125,24 @@ x11 = { version = "2", features = ["xlib"] }
+@@ -121,8 +125,25 @@ x11 = { version = "2", features = ["xlib"] }
  x11rb = { version = "0.13", features = ["allow-unsafe-code", "xkb", "xtest"] }
  xkbcommon = { version = "0.9", features = ["x11"] }
  
@@ -43,6 +43,7 @@ index b95af9e..fa2d7af 100644
 +openharmony-ability = "=1.0.0-beta.5"
 +openharmony-ability-derive = "=1.0.0-beta.5"
 +openharmony-ability-plugin-files = "=1.0.0-beta.5"
++openharmony-ability-plugin-global-shortcut = "=1.0.0-beta.5"
 +ohos-fileuri-binding = "0.2.4"
 +napi-ohos = "=1.2.0"
 +napi-derive-ohos = "=1.2.0"

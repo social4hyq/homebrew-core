@@ -5,6 +5,7 @@ import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
 import { FilesPlugin } from "@ohos-rs/ability-plugin-files";
+import { GlobalShortcutPlugin } from "@ohos-rs/ability-plugin-global-shortcut";
 import { MenuPlugin } from "@ohos-rs/ability-plugin-menu";
 import { NotificationPlugin } from "@ohos-rs/ability-plugin-notification";
 import { PermissionPlugin } from "@ohos-rs/ability-plugin-permission";
@@ -21,6 +22,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new AppControlPlugin()),
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
+    new LazyPlugin(() => new GlobalShortcutPlugin()),
     new LazyPlugin(() => new MenuPlugin({ handleKeyboardShortcuts: false, showMenuBar: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: "gpui-notification" })),
     new LazyPlugin(() => new PermissionPlugin()),

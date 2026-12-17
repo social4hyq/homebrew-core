@@ -1,0 +1,31 @@
+diff --git a/native/crates/app/src/settings_import.rs b/native/crates/app/src/settings_import.rs
+index 8f2d3d4..c41e749 100644
+--- a/native/crates/app/src/settings_import.rs
++++ b/native/crates/app/src/settings_import.rs
+@@ -23,6 +23,8 @@ pub struct Source {
+ }
+ 
+ /// The editors the import looks for in their user data folders under `home` (Electron's `appData`).
++/// On OpenHarmony the app's sandbox `home` rarely holds another editor's data, so the weak-sandbox
++/// host home (`/storage/Users/currentUser`) is scanned as well.
+ pub fn sources(home: &Path) -> Vec<Source> {
+     #[cfg(target_os = "macos")]
+     let support = home.join("Library/Application Support");
+@@ -32,7 +34,16 @@ pub fn sources(home: &Path) -> Vec<Source> {
+     // %APPDATA% is FOLDERID_RoamingAppData, moved folder included, set at logon.
+     #[cfg(target_os = "windows")]
+     let support = std::env::var_os("APPDATA").map_or_else(|| home.join("AppData").join("Roaming"), PathBuf::from);
+-    sources_in(home, &support)
++    let mut found = sources_in(home, &support);
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    if let Some(host) = crate::ohos_entry::host_home() {
++        for source in sources_in(&host, &host.join(".config")) {
++            if !found.iter().any(|known| known.name == source.name && known.user_dir == source.user_dir) {
++                found.push(source);
++            }
++        }
++    }
++    found
+ }
+ 
+ /// `sources` with the user data folders under `support`.
