@@ -4,6 +4,7 @@ import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
 import preferences from '@ohos.data.preferences';
+import notificationManager from '@ohos.notificationManager';
 import hilog from '@ohos.hilog';
 import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
 import wantAgent from '@ohos.wantAgent';
@@ -35,6 +36,9 @@ export default class EntryAbility extends UIAbility {
   private windowPrefs: preferences.Preferences | undefined = undefined;
   private windowSaveTimer: number = -1;
   private restoringWindow: boolean = false;
+  private unitStates: Map<string, string> = new Map<string, string>();
+  private unitStatesPrimed: boolean = false;
+  private notificationPermissionRequested: boolean = false;
 
   private saveWindowRect(rect: window.Rect): void {
     if (this.restoringWindow || this.windowPrefs === undefined) {
@@ -398,6 +402,7 @@ export default class EntryAbility extends UIAbility {
     this.trayBusy = true;
     try {
       const units = this.daemon.listUnits();
+      this.checkUnitFailures(units);
       const signatureParts: string[] = [];
       for (const unit of units) {
         signatureParts.push(unit.name + ':' + unit.active_state + ':' + unit.enabled + ':' + unit.pid);
@@ -460,6 +465,66 @@ export default class EntryAbility extends UIAbility {
   }
 
   // The status bar icon is also what makes context.hideAbility() available.
+  private notificationIdFor(name: string): number {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) % 1000000;
+    }
+    return 2000 + Math.abs(hash) % 8000;
+  }
+
+  private publishServiceFailure(unit: ServiceUnit): void {
+    if (!this.notificationPermissionRequested) {
+      this.notificationPermissionRequested = true;
+      notificationManager.requestEnableNotification(this.context).catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'requestEnableNotification failed: %{public}s', JSON.stringify(error));
+      });
+    }
+    const exitText = unit.exit_code === undefined || unit.exit_code === null
+      ? '未知' : '' + unit.exit_code;
+    const request: notificationManager.NotificationRequest = {
+      id: this.notificationIdFor(unit.name),
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+        normal: {
+          title: 'Harbor 服务异常',
+          text: unit.name + ' 已进入失败状态（退出码 ' + exitText + '）',
+          additionalText: '打开服务坞查看日志'
+        }
+      }
+    };
+    notificationManager.publish(request).catch((error: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'publish failure notification failed: %{public}s', JSON.stringify(error));
+    });
+  }
+
+  private checkUnitFailures(units: ServiceUnit[]): void {
+    if (!this.unitStatesPrimed) {
+      if (units.length === 0) {
+        return;
+      }
+      for (const unit of units) {
+        this.unitStates.set(unit.name, unit.active_state);
+      }
+      this.unitStatesPrimed = true;
+      return;
+    }
+    const seen: Set<string> = new Set<string>();
+    for (const unit of units) {
+      seen.add(unit.name);
+      const previous = this.unitStates.get(unit.name);
+      if (unit.active_state === 'failed' && previous !== undefined && previous !== 'failed') {
+        this.publishServiceFailure(unit);
+      }
+      this.unitStates.set(unit.name, unit.active_state);
+    }
+    for (const name of Array.from(this.unitStates.keys())) {
+      if (!seen.has(name)) {
+        this.unitStates.delete(name);
+      }
+    }
+  }
+
   private setupTray(): void {
     try {
       const iconWhite = this.makeTrayIcon($r('app.media.tray_white').id);
