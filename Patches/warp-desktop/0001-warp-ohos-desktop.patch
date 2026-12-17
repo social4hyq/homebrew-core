@@ -4328,16 +4328,23 @@
                  {
                      super::linux::watch_suspend_resume_changes(
                          self.proxy.clone(),
-@@ -623,6 +656,8 @@
+@@ -619,6 +652,8 @@
+                     Ok(winit_window_id) => {
+                         let window_state = WindowState::new(window_id);
+                         self.state.windows.insert(winit_window_id, window_state);
++                        #[cfg(target_env = "ohos")]
++                        super::ohos::register_window_menu_key(window_id, winit_window_id);
+                         // Now that the window has opened and we know its
                          // actual size, notify the framework that the window
                          // size may have (almost certainly) changed.
+@@ -625,4 +660,6 @@
                          self.callbacks.for_window(window).window_resized(window);
 +                        #[cfg(target_env = "ohos")]
 +                        self.sync_ohos_menu_to_window(winit_window_id);
                      }
                      Err(err) => {
                          report_error!(err.context("Failed to open window"));
-@@ -748,6 +783,9 @@
+@@ -748,6 +785,9 @@
                  });
              }
              Event::UserEvent(CustomEvent::ActiveCursorPositionUpdated) => {
@@ -4347,7 +4354,7 @@
                  if self.ime_enabled {
                      self.update_ime_position();
                  }
-@@ -754,6 +792,6 @@
+@@ -754,6 +794,6 @@
              }
              Event::UserEvent(CustomEvent::AboutToSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -4355,7 +4362,7 @@
                  self.prepare_for_sleep_on_linux(window_target);
  
                  self.callbacks.cpu_will_sleep();
-@@ -760,6 +798,6 @@
+@@ -760,6 +800,6 @@
              }
              Event::UserEvent(CustomEvent::ResumedFromSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -4363,7 +4370,7 @@
                  self.resume_from_sleep_on_linux();
  
                  self.callbacks.cpu_awakened();
-@@ -803,6 +841,19 @@
+@@ -803,6 +843,19 @@
              Event::UserEvent(CustomEvent::VisualViewportResized { width, height }) => {
                  self.handle_visual_viewport_resize(width, height);
              }
@@ -4383,7 +4390,7 @@
              Event::UserEvent(CustomEvent::MomentumScroll { window_id }) => {
                  let Some(window_state) = self.state.windows.get_mut(&window_id) else {
                      return;
-@@ -871,6 +922,13 @@
+@@ -871,6 +924,13 @@
                  // from here to make sure the app knows to update its active window.
                  self.state.pending_active_window_change = Some(ActiveWindowChange::FocusOut);
                  let _ = self.proxy.send_event(CustomEvent::ActiveWindowChanged);
@@ -4397,7 +4404,7 @@
              }
              Event::WindowEvent {
                  window_id,
-@@ -883,7 +941,7 @@
+@@ -883,7 +943,7 @@
                  event:
                      WindowEvent::ScaleFactorChanged {
                          scale_factor,
@@ -4406,7 +4413,7 @@
                      },
              } => {
                  // The following correction is only needed on Windows.
-@@ -919,7 +977,7 @@
+@@ -919,7 +979,7 @@
                  }
                  if request_new_size
                      && let Err(err) =
@@ -4415,7 +4422,7 @@
                  {
                      log::warn!("unable to correct window size: {err:#}");
                  }
-@@ -926,5 +984,7 @@
+@@ -926,5 +986,7 @@
              }
 -            Event::WindowEvent { window_id, event } => self.handle_window_event(window_id, event),
 +            Event::WindowEvent { window_id, event } => {
@@ -4424,7 +4431,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,6 +1020,352 @@
+@@ -960,6 +1022,352 @@
          }
      }
  
@@ -4777,13 +4784,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
-@@ -966,4 +1372,4 @@
+@@ -966,4 +1374,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1390,7 @@
+@@ -984,7 +1392,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -4792,7 +4799,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1448,115 @@
+@@ -1042,8 +1450,115 @@
          }
      }
  
@@ -4909,7 +4916,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1106,7 +1619,18 @@
+@@ -1106,7 +1621,18 @@
                          .expect("window should exist")
                          .backing_scale_factor()
                  });
@@ -4929,13 +4936,13 @@
                  let size = window.size();
                  self.callbacks
                      .for_window(window)
-@@ -1113,4 +1637,4 @@
+@@ -1113,4 +1639,4 @@
 -                    .window_moved(RectF::new(vec2f(position.x, position.y), size));
 +                    .window_moved(RectF::new(position, size));
                  self.callbacks.window_moved();
              }
              ConvertedEvent::MoveWindowBy {
-@@ -1164,8 +1688,13 @@
+@@ -1164,8 +1690,13 @@
                      },
                  ))
              }
@@ -4950,7 +4957,7 @@
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
                          crate::event::Event::LeftMouseDragged {
-@@ -1175,7 +1704,7 @@
+@@ -1175,7 +1706,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4959,7 +4966,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
-@@ -1182,17 +1711,38 @@
+@@ -1182,17 +1713,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -5008,7 +5015,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
-@@ -1199,8 +1749,21 @@
+@@ -1199,8 +1751,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -5033,7 +5040,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
-@@ -1207,50 +1770,8 @@
+@@ -1207,50 +1772,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -5086,7 +5093,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1780,7 @@
+@@ -1259,6 +1782,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -5094,7 +5101,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1842,7 @@
+@@ -1320,7 +1844,7 @@
                      None => None,
                  }
              }
@@ -5103,7 +5110,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1875,6 @@
+@@ -1353,33 +1877,6 @@
                  }
                  None
              }
@@ -5137,7 +5144,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1919,9 @@
+@@ -1424,9 +1921,9 @@
                      )
                      .await;
  
@@ -5149,7 +5156,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,8 +1962,16 @@
+@@ -1467,8 +1964,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -5167,7 +5174,7 @@
          if matches!(
              termination_mode,
              TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
-@@ -1485,8 +1988,14 @@
+@@ -1485,8 +1990,16 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -5180,10 +5187,12 @@
 +        if self.ohos_menu_window_id == Some(window_id) {
 +            self.ohos_menu_window_id = None;
 +        }
++        #[cfg(target_env = "ohos")]
++        super::ohos::unregister_window_menu_key(window_id);
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +2005,30 @@
+@@ -1496,11 +2009,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -5217,7 +5226,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +2054,11 @@
+@@ -1526,6 +2058,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -5229,7 +5238,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +2072,14 @@
+@@ -1539,6 +2076,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -5244,7 +5253,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +2108,8 @@
+@@ -1567,6 +2112,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -5253,7 +5262,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +2128,11 @@
+@@ -1585,8 +2132,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -5265,7 +5274,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,7 +2371,7 @@
+@@ -1825,7 +2375,7 @@
              );
  
              let is_wayland = {
@@ -5274,7 +5283,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
-@@ -1832,7 +2378,7 @@
+@@ -1832,7 +2382,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -5283,7 +5292,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2429,8 @@
+@@ -1883,8 +2433,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -5294,7 +5303,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2447,7 @@
+@@ -1901,7 +2451,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -5549,7 +5558,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,773 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5790,6 +5799,62 @@
 +#[cfg(target_env = "ohos")]
 +static MENU_SYNC_SENDER: Mutex<Option<std::sync::mpsc::Sender<(String, String)>>> =
 +    Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++static WINDOW_MENU_KEYS: Mutex<Option<std::collections::HashMap<crate::WindowId, String>>> =
++    Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn register_window_menu_key(
++    window_id: crate::WindowId,
++    winit_window_id: winit::window::WindowId,
++) {
++    WINDOW_MENU_KEYS
++        .lock()
++        .get_or_insert_with(std::collections::HashMap::new)
++        .insert(window_id, super::ohos_menu::window_key(winit_window_id));
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn unregister_window_menu_key(window_id: crate::WindowId) {
++    if let Some(keys) = WINDOW_MENU_KEYS.lock().as_mut() {
++        keys.remove(&window_id);
++    }
++}
++
++/// Opens the native application menu popup for `window_id` at content-local
++/// logical coordinates.
++#[cfg(target_env = "ohos")]
++pub fn popup_app_menu(window_id: crate::WindowId, x: f64, y: f64) -> bool {
++    let window_key = WINDOW_MENU_KEYS
++        .lock()
++        .as_ref()
++        .and_then(|keys| keys.get(&window_id).cloned());
++    let Some(window_key) = window_key else {
++        log::warn!("OHOS popup_app_menu: unknown window {window_id}");
++        return false;
++    };
++    spawn_plugin_task("Show app menu", move |app| {
++        let client = match openharmony_ability_plugin_menu::MenuClient::new(&app) {
++            Ok(client) => client,
++            Err(error) => {
++                log::warn!("OHOS menu client unavailable: {error}");
++                return;
++            }
++        };
++        let request = openharmony_ability_plugin_menu::MenuPopupMenubarRequest {
++            window_id: window_key,
++            menu_name: None,
++            x,
++            y,
++            restore_focus_id: None,
++        };
++        match futures::executor::block_on(client.popup_menubar(request)) {
++            Ok(()) => log::info!("OHOS app menu popup requested"),
++            Err(error) => log::warn!("OHOS app menu popup failed: {error}"),
++        }
++    })
++}
 +
 +/// Serialize menu bar updates through one worker thread so an older update
 +/// cannot overwrite a newer one on the ArkTS side.
@@ -10500,7 +10565,59 @@
              Self::WaylandCrashRecovery => true,
              Self::InvalidSettings => true,
          }
-@@ -23578,7 +23578,7 @@
+@@ -21258,6 +21258,9 @@
+                 .finish();
+         }
+ 
++        #[cfg(target_env = "ohos")]
++        tab_bar.add_child(self.render_ohos_app_menu_button(appearance));
++
+         // Check if vertical tabs mode is active
+         let vertical_tabs_active =
+             FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
+@@ -22086,6 +22089,41 @@
+         Align::new(button).finish()
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    fn render_ohos_app_menu_button(&self, appearance: &Appearance) -> Box<dyn Element> {
++        let theme = appearance.theme();
++        let icon_color = theme.sub_text_color(theme.background());
++        let button = icon_button_with_color(
++            appearance,
++            icons::Icon::Menu01,
++            false,
++            self.mouse_states.app_menu_button.clone(),
++            icon_color,
++        )
++        .with_hovered_styles(UiComponentStyles {
++            font_color: Some(icon_color.into()),
++            background: Some(theme.surface_2().into()),
++            ..UiComponentStyles::default()
++        })
++        .with_clicked_styles(UiComponentStyles {
++            font_color: Some(icon_color.into()),
++            background: Some(theme.background().into()),
++            ..UiComponentStyles::default()
++        })
++        .with_tooltip(self.render_tab_bar_icon_button_tooltip(
++            appearance,
++            "Menu".to_string(),
++            None,
++        ))
++        .build()
++        .on_click(|ctx, _, position| {
++            ctx.dispatch_action("ohos:show_app_menu", (position.x(), position.y()));
++        });
++        Container::new(Align::new(button.finish()).finish())
++            .with_margin_right(4.)
++            .finish()
++    }
++
+     fn render_settings_button(&self, appearance: &Appearance) -> Box<dyn Element> {
+         Align::new(
+             self.render_tab_bar_icon_button(
+@@ -23578,7 +23616,7 @@
                  .insert(flags::SHOW_AUTOSUGGESTION_IGNORE_BUTTON_FLAG);
          }
  
@@ -11119,7 +11236,7 @@
                  Either::Right(bindings)
 --- /dev/null
 +++ b/crates/warpui/src/platform/ohos.rs
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,28 @@
 +#![cfg(target_env = "ohos")]
 +
 +use warpui_core::platform::menu::MenuBar;
@@ -11141,6 +11258,12 @@
 +            AppBackend::Windowless(_) => (),
 +        }
 +    }
++}
++
++/// Opens the native application menu popup for `window_id` at content-local
++/// logical coordinates.
++pub fn show_app_menu(window_id: warpui_core::WindowId, x: f64, y: f64) -> bool {
++    crate::windowing::winit::ohos::popup_app_menu(window_id, x, y)
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_menu.rs
@@ -11523,3 +11646,39 @@
 +        }
 +    }
 +}
+--- a/app/src/workspace/global_actions.rs
++++ b/app/src/workspace/global_actions.rs
+@@ -101,8 +101,22 @@
+     app.add_global_action("app:undo_close", undo_close);
+     app.add_global_action("app:maybe_log_out", trigger_maybe_log_out);
+     app.add_global_action("app:log_out", trigger_log_out);
++    #[cfg(target_env = "ohos")]
++    app.add_global_action("ohos:show_app_menu", show_ohos_app_menu);
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn show_ohos_app_menu(position: &(f32, f32), ctx: &mut AppContext) {
++    let window_id = WindowManager::handle(ctx)
++        .as_ref(ctx)
++        .active_window()
++        .or_else(|| ctx.window_ids().next());
++    if let Some(window_id) = window_id {
++        let (x, y) = *position;
++        warpui::platform::ohos::show_app_menu(window_id, f64::from(x), f64::from(y) + 16.0);
++    }
++}
++
+ fn toggle_mouse_reporting(_: &(), ctx: &mut AppContext) {
+     AltScreenReporting::handle(ctx).update(ctx, |reporting, ctx| {
+         reporting
+--- a/app/src/workspace/util.rs
++++ b/app/src/workspace/util.rs
+@@ -35,6 +35,8 @@
+     pub(super) agent_management_view_button: MouseStateHandle,
+     pub(super) left_panel_icon: MouseStateHandle,
+     pub(super) settings_icon: MouseStateHandle,
++    #[cfg(target_env = "ohos")]
++    pub(super) app_menu_button: MouseStateHandle,
+     pub(super) dismiss_banner_button: MouseStateHandle,
+     pub(super) offline_icon: MouseStateHandle,
+     pub(super) avatar_icon: MouseStateHandle,
