@@ -62,6 +62,17 @@ block 中找到签名，数量不一致就报 `enable code signature failed: 851
 `signed_sha256` 是 `.app` 内嵌 HAP 的 SHA-256，可用来校验解包后的内容。
 打包步骤通过 `unsigned_hap` 和 `app` 输出两件产物的文件名。
 
+## 发布与用户下载
+
+`publish.sh` 在发布 bottle 的同时处理 `app-out/*.app`：
+
+- 将 `.app` 按 `<formula>-<version>.app` 规范化文件名后压缩为 `<formula>-<version>.app.tar.xz`；
+- 同时上传到 AtomGit 主 release（`<formula>-v<version>-rN`）和 GitHub 版本镜像 release（`<formula>-v<version>`）；
+- 在 GitHub release 额外上传 `<formula>-<version>.app.json` 元数据（大小、SHA-256、bundle/version、AtomGit/GitHub 下载链接等），并更新 release notes；
+- `.app` 上传失败只产生 warning，不影响已完成的 bottle 发布。
+
+`desktop-downloads.yml` 定时读取这些 release 元数据，生成并部署静态下载页（`index.html` + `index.json` + `SHA256SUMS`）到 GitHub Pages；`desktop-app-backfill.yml`（手动触发）用于把历史未发布资产从现有 release 资产或 `app-<formula>-run*` workflow artifact 回填到两个 release。
+
 ## 签名材料（GitHub Secret）
 
 仓库只配置一个 secret：`APP_SIGN_MATERIAL_JSON`。它是一个按 formula 名索引的

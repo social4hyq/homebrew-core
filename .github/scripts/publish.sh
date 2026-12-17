@@ -3,12 +3,10 @@
 # into the formula, and push to $PUSH_REF (default main; a PR's own head
 # branch when called from pr-validate.yml — see bottle-build.yml).
 source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/atomgit-upload.sh"
 
 : "${PUSH_REF:=main}"
 : "${REASON:=}"
-
-API=https://atomgit.com/api/v5/repos/social4hyq/homebrew-core
-ag() { curl -sS --fail-with-body -m 30 --retry 3 --retry-delay 5 --retry-connrefused -H "Authorization: Bearer $ATOMGIT_TOKEN" "$@"; }
 
 BOTTLE=$(ls bottle-out/*.tar.gz | head -1)
 FILENAME=$(basename "$BOTTLE")
@@ -57,211 +55,10 @@ sudo sysctl -q -w net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr 
 DEFROUTE=$(ip route show default 2>/dev/null)
 [ -n "$DEFROUTE" ] && { sudo ip route change $DEFROUTE initcwnd 64 initrwnd 64 2>/dev/null || true; }
 
-# 3. presigned upload URL (file_name required), then hedged PUT to OBS.
-#    The PUT lands on file.gitcode.com (one A record in front of a Huawei
-#    Cloud bucket), so every connection crosses the same long fat path and
-#    per-connection throughput is a lottery. 2026-11-19 bench (throwaway
-#    workflow runs, 6 uploads per config, same VM and edge IP):
-#      - one connection: 43 KiB/s .. 1.3 MiB/s back-to-back (3 of 6 landed
-#        above 850 KiB/s, 3 below 130) — that is how a 199 MiB bottle spent
-#        29m36s on a single PUT while the same bytes reach GitHub in 8s
-#      - 4 concurrent PUTs of the SAME object: the fastest finished a 64 MiB
-#        blob in 22.2s (3.03 MiB/s), 26x the single-connection rate, with
-#        the stored object byte-identical and exactly one attachment
-#      - BBR/initcwnd below is confirmed applied (cc=bbr, sysctls rc=0),
-#        x86 runners are no faster, the host speaks HTTP/1.1 only and has no
-#        multipart API — concurrency is the only lever that moves this.
-#    So race N PUTs of the same bytes and keep the first 2xx. Whole-object
-#    PUTs commit only when the body is fully received, so killing the losers
-#    cannot corrupt what the winner wrote.
-#    Two details came out of the first live attempt (run 44552723437):
-#      - duplicate uploads of an object that is already stored answer 203
-#        (Non-Authoritative Information), not 200 — accept any 2xx, or a good
-#        upload gets reported as a failure;
-#      - a per-connection --speed-limit is wrong here: K connections share one
-#        thin pipe, so every one of them can sit under the floor and curl
-#        aborts the whole hedge. Only the wall-clock deadline applies now, and
-#        a connection that dies is simply replaced (up to
-#        BOTTLE_UPLOAD_MAX_ATTEMPTS) instead of taking the step down with it.
-RESP=$(ag "$API/releases/$TAG/upload_url?file_name=$FILENAME")
-UPLOAD_URL=$(echo "$RESP" | jq -r .url)
-HDR_META=$(echo "$RESP" | jq -r '.headers["x-obs-meta-project-id"]')
-HDR_ACL=$(echo "$RESP" | jq -r '.headers["x-obs-acl"]')
-HDR_CB=$(echo "$RESP" | jq -r '.headers["x-obs-callback"]')
-SIZE=$(stat -c%s "$BOTTLE")
-
-HEDGE=${BOTTLE_UPLOAD_HEDGE:-4}                  # connections in the first wave
-HEDGE_MAX=${BOTTLE_UPLOAD_MAX:-12}               # hard cap on concurrency
-HEDGE_ATTEMPTS=${BOTTLE_UPLOAD_MAX_ATTEMPTS:-24} # total connections across replacements
-WAVE_DELAY=${BOTTLE_UPLOAD_WAVE_DELAY:-120}      # widen the hedge after this long
-UPLOAD_TIMEOUT=${BOTTLE_UPLOAD_TIMEOUT:-7200}    # wall-clock cap, matches the old per-PUT -m
-TARGET=$HEDGE
-UPLOAD_DIR=$(mktemp -d)
-PIDS=()
-LAUNCHED=0
-
-# Endpoint pool. The presigned URL comes back pointing at file.gitcode.com,
-# which is Beijing for every GitHub runner (China, the US and every public
-# DoH probed answer 116.205.2.91 — file.atomgit.com answers the same address
-# by name, and no public resolver hands out the overseas node). AtomGit's
-# Hong Kong node (159.138.147.37, Huawei Cloud HK, AS136907) accepts the very
-# same presigned PUT when pinned with --resolve: measured 7.24 MB/s for a
-# 32 MiB object while the Beijing path was doing ~13 KB/s in the same minute,
-# with the attachment registered in the same bucket and downloading back
-# byte-identical. So put half the hedge on each endpoint and let the race
-# decide. A dead endpoint only loses its own connections, which the
-# replacement logic re-fills (round-robin, so the default path takes over),
-# hence no separate fallback path. `BOTTLE_UPLOAD_OVERSEAS=""` turns it off.
-OVERSEAS=${BOTTLE_UPLOAD_OVERSEAS-file.atomgit.com@159.138.147.37}
-ENDPOINT_LABELS=("default")
-ENDPOINT_URLS=("$UPLOAD_URL")
-ENDPOINT_RESOLVE=("")
-for spec in $OVERSEAS; do
-  ehost=${spec%%@*}
-  eip=${spec#*@}
-  [ -n "$ehost" ] && [ -n "$eip" ] && [ "$ehost" != "$eip" ] || continue
-  ENDPOINT_LABELS+=("$ehost@$eip")
-  ENDPOINT_URLS+=("$(echo "$UPLOAD_URL" | sed -E "s#^(https://)[^/]+#\\1$ehost#")")
-  ENDPOINT_RESOLVE+=("--resolve $ehost:443:$eip")
-done
-ENDPOINTS=${#ENDPOINT_URLS[@]}
-NEXT_EP=0
-echo "== upload endpoints: $(printf '%s ' "${ENDPOINT_LABELS[@]}")=="
-
-# One whole-object PUT. `exec` makes the subshell become curl, so $! is
-# curl's own pid and killing it really closes the upload (a killed subshell
-# would leave curl orphaned and still writing). `-w` output lands in
-# $UPLOAD_DIR/<n>.code as "<http code> <seconds> <bytes> <bytes/s>".
-start_wave() { # $1 = how many connections to add
-  local n=$1 i ep
-  [ "$n" -gt 0 ] || return 0
-  for i in $(seq 1 "$n"); do
-    LAUNCHED=$((LAUNCHED + 1))
-    ep=$NEXT_EP
-    NEXT_EP=$(( (NEXT_EP + 1) % ENDPOINTS ))
-    echo "${ENDPOINT_LABELS[$ep]}" >"$UPLOAD_DIR/$LAUNCHED.ep"
-    ( exec curl -sS --fail-with-body --tcp-nodelay -H "Expect:" \
-        --connect-timeout 20 -m "$UPLOAD_TIMEOUT" -X PUT "${ENDPOINT_URLS[$ep]}" \
-        ${ENDPOINT_RESOLVE[$ep]} \
-        -H "x-obs-meta-project-id: $HDR_META" \
-        -H "x-obs-acl: $HDR_ACL" \
-        -H "x-obs-callback: $HDR_CB" \
-        -H "Content-Type: application/octet-stream" \
-        -o /dev/null --data-binary "@$BOTTLE" \
-        -w '%{http_code} %{time_total} %{size_upload} %{speed_upload}' \
-        >"$UPLOAD_DIR/$LAUNCHED.code" 2>"$UPLOAD_DIR/$LAUNCHED.err" ) &
-    PIDS+=("$!")
-  done
-  echo "== hedged PUT $FILENAME ($SIZE B): connections $((LAUNCHED - n + 1))-$LAUNCHED across $ENDPOINTS endpoint(s) =="
-}
-
-# `jobs` is unusable here: inside the $(...) command substitution that reads
-# it, a subshell reports no jobs of its own, so every curl looked "finished"
-# and the hedge kept spawning replacements while the first wave was still
-# uploading (caught by a local mock before the second live run). Track the
-# pids we launched instead; exec means each pid IS curl.
-count_alive() {
-  local n=0 i
-  for i in $(seq 1 "$LAUNCHED"); do
-    [ -s "$UPLOAD_DIR/$i.code" ] && continue
-    kill -0 "${PIDS[$((i - 1))]}" 2>/dev/null && n=$((n + 1))
-  done
-  echo "$n"
-}
-
-report_conns() {
-  local f
-  for f in "$UPLOAD_DIR"/*.code; do
-    [ -e "$f" ] || continue
-    echo "  conn $(basename "$f" .code) [$(cat "${f%.code}.ep" 2>/dev/null)]: [$(cat "$f" 2>/dev/null)] err=[$(tr '\r' '\n' <"${f%.code}.err" 2>/dev/null | grep -vE '^[[:space:]]*$' | tail -1)]"
-  done
-}
-
-WINNER=""
-start_wave "$TARGET"
-WAVE_AT=$SECONDS
-DEADLINE=$((SECONDS + UPLOAD_TIMEOUT))
-while :; do
-  for f in "$UPLOAD_DIR"/*.code; do
-    [ -s "$f" ] || continue
-    # curl's -w output has no trailing newline, so `read` returns EOF (non-zero)
-    # while still filling the variable — read the code with awk instead of
-    # gating on read's exit status.
-    code=$(awk 'NR==1{print $1; exit}' "$f" 2>/dev/null || true)
-    case "$code" in
-      2[0-9][0-9])
-        WINNER=$f
-        break 2
-        ;;
-    esac
-  done
-  ALIVE=$(count_alive)
-  # An unlucky start should not be waited out: widen before replacing, so the
-  # replacements below fill the new target.
-  if [ "$TARGET" -lt "$HEDGE_MAX" ] && [ $((SECONDS - WAVE_AT)) -ge "$WAVE_DELAY" ]; then
-    TARGET=$((TARGET + HEDGE))
-    [ "$TARGET" -gt "$HEDGE_MAX" ] && TARGET=$HEDGE_MAX
-    WAVE_AT=$SECONDS
-    echo "::notice::no completion after $((SECONDS))s; widening the hedge to $TARGET connections"
-  fi
-  if [ "$ALIVE" -lt "$TARGET" ] && [ "$LAUNCHED" -lt "$HEDGE_ATTEMPTS" ]; then
-    BATCH=$((TARGET - ALIVE))
-    [ $((LAUNCHED + BATCH)) -gt "$HEDGE_ATTEMPTS" ] && BATCH=$((HEDGE_ATTEMPTS - LAUNCHED))
-    echo "::notice::$ALIVE of $TARGET connections still running; starting $BATCH replacements"
-    start_wave "$BATCH"
-  fi
-  if [ "$ALIVE" -eq 0 ] && [ "$LAUNCHED" -ge "$HEDGE_ATTEMPTS" ]; then
-    echo "::error::all $LAUNCHED hedged upload connections failed"
-    report_conns
-    break
-  fi
-  if [ "$SECONDS" -ge "$DEADLINE" ]; then
-    echo "::error::hedged bottle upload did not finish within ${UPLOAD_TIMEOUT}s"
-    report_conns
-    break
-  fi
-  sleep 2
-done
-
-kill "${PIDS[@]}" 2>/dev/null || true
-wait 2>/dev/null || true
-[ -n "$WINNER" ] || { rm -rf "$UPLOAD_DIR"; exit 1; }
-echo "::notice::hedged upload won by connection $(basename "$WINNER" .code) [$(cat "${WINNER%.code}.ep" 2>/dev/null)]: $(cat "$WINNER")"
-report_conns
-
-# The asset only becomes downloadable once the OBS callback registers it, and
-# that can lag the PUT by a few seconds, so poll the byte count instead of
-# trusting the 2xx alone. A mismatch means a truncated object: fail here,
-# before the bottle commit is pushed.
-ACTUAL=""
-for _ in $(seq 1 20); do
-  # `|| true` matters: lib.sh sets pipefail, and a transient CDN error here
-  # must not abort a publish whose upload already succeeded.
-  ACTUAL=$(curl -sSL -m 60 -r 0-0 -o /dev/null -D - \
-    "https://atomgit.com/social4hyq/homebrew-core/releases/download/$TAG/$FILENAME" 2>/dev/null \
-    | tr -d '\r' | awk 'tolower($1)=="content-range:"{print $3}' | cut -d/ -f2 || true)
-  [ "$ACTUAL" = "$SIZE" ] && break
-  sleep 3
-done
-[ "$ACTUAL" = "$SIZE" ] || {
-  echo "::error::published asset is ${ACTUAL:-nothing} bytes, expected $SIZE; refusing to push the bottle commit"
-  rm -rf "$UPLOAD_DIR"
+if ! atomgit_upload_asset "$TAG" "$BOTTLE" "$FILENAME"; then
+  echo "::error::could not upload $FILENAME to AtomGit release $TAG"
   exit 1
-}
-echo "published asset size verified: $ACTUAL bytes"
-
-# Losers are killed within ~2s of the winner, but two near-tied connections
-# can both complete and atomgit then lists the same attachment name twice.
-# Both carry identical bytes; this only keeps the release tidy.
-ATTACH_IDS=$(ag "$API/releases/tags/$TAG" | jq -r --arg n "$FILENAME" '.assets[]?|select(.name==$n)|.id' || true)
-ATTACH_COUNT=$(grep -c . <<<"$ATTACH_IDS" || true)
-if [ "${ATTACH_COUNT:-0}" -gt 1 ]; then
-  echo "::warning::$ATTACH_COUNT attachments named $FILENAME; removing all but the last"
-  for id in $(head -n $((ATTACH_COUNT - 1)) <<<"$ATTACH_IDS"); do
-    ag -X DELETE "$API/releases/$TAG/attach_files/$id" || true
-  done
 fi
-rm -rf "$UPLOAD_DIR"
 
 # 4. merge bottle block back (--merge takes the json file, not the formula name)
 docker exec -w "$TAP_IN_CONTAINER/bottle-out" "$CONTAINER" bash -lc \
@@ -385,23 +182,113 @@ MIRROR_TAG=$(bottle_mirror_tag "$TAG") || {
   echo "::warning::could not derive the formula-version mirror tag from $TAG"
   exit 0
 }
+update_desktop_release_notes() { # $1 = GitHub mirror tag, $2 = metadata JSON path
+  local mirror_tag=$1 metadata=$2 current notes
+  current=$(gh release view "$mirror_tag" -R "$MIRROR_REPO" --json body -q .body 2>/dev/null || true)
+  if ! notes=$(python3 -I - "$current" "$metadata" <<'PYEOF'
+import json
+import sys
+
+body, metadata_path = sys.argv[1], sys.argv[2]
+meta = json.load(open(metadata_path, encoding="utf-8"))
+start = "<!-- harmonybrew-desktop-app:start -->"
+end = "<!-- harmonybrew-desktop-app:end -->"
+if start in body and end in body:
+    pre = body.split(start, 1)[0].rstrip()
+    post = body.split(end, 1)[1].lstrip("\n")
+    rest = "\n\n".join(part for part in (pre, post) if part)
+else:
+    rest = body.strip()
+block = "\n".join([
+    start,
+    "## 桌面应用安装包",
+    "",
+    f"- 应用：{meta.get('name') or meta.get('formula')}",
+    f"- 文件：`{meta.get('file')}`（{meta.get('size')} 字节）",
+    f"- SHA-256：`{meta.get('sha256')}`",
+    f"- 安装：下载并解压 `.app.tar.xz`，双击其中的 `.app` 按系统提示完成侧载安装。",
+    f"- AtomGit 下载：{meta.get('atomgit_url') or '（未上传）'}",
+    f"- GitHub 镜像：{meta.get('github_url') or '（未上传）'}",
+    end,
+])
+print((rest + "\n\n" if rest else "") + block)
+PYEOF
+); then
+    echo "::warning::could not render GitHub mirror release notes for $mirror_tag"
+    return 0
+  fi
+  gh release edit "$mirror_tag" -R "$MIRROR_REPO" --notes "$notes" >/dev/null || \
+    echo "::warning::could not update GitHub mirror release notes for $mirror_tag"
+}
+
+publish_desktop_app() { # $1 = GitHub mirror tag
+  local mirror_tag=$1 report=app-out/report.json spec="Resources/$FORMULA/app-package.json"
+  local -a app_files=()
+  shopt -s nullglob
+  app_files=(app-out/*.app)
+  shopt -u nullglob
+  [ "${#app_files[@]}" -gt 0 ] || return 0
+  if [ ! -f "$report" ]; then
+    echo "::warning::$FORMULA produced an .app without app-out/report.json; skipping release upload"
+    return 0
+  fi
+  local out_dir version archive metadata before after
+  out_dir=$(mktemp -d)
+  version=$(jq -r '.version_name // empty' "$report")
+  if [ -z "$version" ]; then
+    echo "::warning::$FORMULA app-out/report.json has no version_name; skipping release upload"
+    rm -rf "$out_dir"
+    return 0
+  fi
+  if ! python3 -I .github/scripts/desktop_apps.py bundle \
+      --formula "$FORMULA" --app "${app_files[0]}" --report "$report" --spec "$spec" \
+      --out-dir "$out_dir" --atomgit-tag "$TAG" --github-tag "$mirror_tag"; then
+    echo "::warning::could not stage desktop app bundle for $FORMULA"
+    rm -rf "$out_dir"
+    return 0
+  fi
+  archive="$out_dir/$FORMULA-$version.app.tar.xz"
+  metadata="$out_dir/$FORMULA-$version.app.json"
+  before=$(sha256sum "$archive" | cut -d ' ' -f 1)
+
+  # The GitHub version-scoped release normally exists from the bottle mirror;
+  # make sure it is present even when github_bottle_mirror failed earlier.
+  if ! gh release view "$mirror_tag" -R "$MIRROR_REPO" >/dev/null 2>&1; then
+    gh release create "$mirror_tag" -R "$MIRROR_REPO" \
+      --title "$mirror_tag" \
+      --notes "Desktop app package for $mirror_tag (AtomGit release: $TAG)." || true
+  fi
+  if gh release upload "$mirror_tag" "$archive" "$metadata" --clobber -R "$MIRROR_REPO"; then
+    echo "uploaded desktop app archive to GitHub release $mirror_tag: $(basename "$archive")"
+  else
+    echo "::warning::could not upload $(basename "$archive") to GitHub release $mirror_tag"
+  fi
+
+  if atomgit_upload_asset "$TAG" "$archive" "$(basename "$archive")"; then
+    echo "uploaded desktop app archive to AtomGit release $TAG: $(basename "$archive")"
+  else
+    echo "::warning::could not upload $(basename "$archive") to AtomGit release $TAG (GitHub mirror retains it)"
+  fi
+
+  update_desktop_release_notes "$mirror_tag" "$metadata"
+  after=$(sha256sum "$archive" | cut -d ' ' -f 1)
+  [ "$before" = "$after" ] || echo "::error::desktop app archive changed while publishing $FORMULA"
+  echo "::notice::desktop download ready for $FORMULA $version: $archive"
+  rm -rf "$out_dir"
+  return 0
+}
+
 if github_bottle_mirror "$MIRROR_REPO" "$MIRROR_TAG" "$BOTTLE" "$FILENAME" "$TAG" "$RUN_NUMBER"; then
   echo "github mirror release $MIRROR_TAG done"
-  shopt -s nullglob
-  APP_FILES=(app-out/*.app)
-  shopt -u nullglob
-  for app_file in "${APP_FILES[@]}"; do
-    app_name=$(basename "$app_file")
-    app_archive="${app_file}.tar.xz"
-    XZ_OPT="-9e -T0" tar -cJf "$app_archive" -C "$(dirname "$app_file")" "$app_name"
-    if gh release upload "$MIRROR_TAG" "$app_archive" --clobber -R "$MIRROR_REPO"; then
-      echo "uploaded .app archive to GitHub release $MIRROR_TAG: $(basename "$app_archive")"
-    else
-      echo "::warning::could not upload $(basename "$app_archive") to GitHub release $MIRROR_TAG"
-    fi
-    rm -f "$app_archive"
-  done
 else
   echo "::warning::GitHub mirror $MIRROR_TAG could not publish or verify $FILENAME; AtomGit publish is complete"
   echo "- GitHub mirror $MIRROR_TAG could not publish or verify $FILENAME (AtomGit publish OK)" >> "$GITHUB_STEP_SUMMARY"
+fi
+
+# 7. Publish the signed desktop .app (when this formula has an app-package
+# spec and signing succeeded) to both release hosts and write its metadata
+# sidecar for the automatically generated download page. Failures here must
+# not undo a successful bottle publish.
+if ! publish_desktop_app "$MIRROR_TAG"; then
+  echo "::warning::desktop app publishing failed for $FORMULA (bottle publish already completed)"
 fi

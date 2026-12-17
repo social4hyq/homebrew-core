@@ -89,3 +89,15 @@ Electron 桌面应用的运行时固定为 CPF-Electron 40.0.1（Chromium 144 / 
 ## 发布状态
 
 bottle 在 PR 合入时由 CI 构建并发布到公开 atomgit release，formula 的 `bottle do root_url` 指向对应 tag，`brew install` 直接 pour，无需本机源码构建。17 个 `*-desktop` formula 与三个命令组件均已发布 bottle。
+
+
+## 直接下载 `.app`（侧载安装）
+
+不依赖 `brew` 的用户可以从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载各应用最新发布的 `.app.tar.xz`：
+
+1. 下载 `<formula>-<version>.app.tar.xz`（或旧版本的既有命名归档）；
+2. 解压得到 `.app`；
+3. 双击 `.app`，按系统提示完成侧载安装；
+4. 可对照页面或 release 中的 SHA-256 校验下载文件。
+
+发布流水线会把签名后的 `.app.tar.xz` 同时上传到 AtomGit 主 release 与 GitHub 版本镜像 release，并在 GitHub release 附带 `<formula>-<version>.app.json` 元数据；下载页（workflow `desktop-downloads`）定时读取这些元数据生成静态页面、`index.json` 与 `SHA256SUMS`。使用 `ohos-app` 或 `brew install` 的部署流程不受影响。

@@ -18,6 +18,8 @@ ohos-app install obsidian-desktop
 
 `brew install <name>-desktop` 只交付 HAP 和描述文件，不会自动安装到设备。应用安装、升级与卸载方式见[桌面应用部署说明](docs/desktop-app-release-notes.md)。
 
+不想安装 brew 时，可以直接从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载已签名的 `.app.tar.xz`：解压后双击其中的 `.app` 即可侧载安装。下载页由 CI 根据 release 元数据自动生成，AtomGit 与 GitHub 双源提供下载。
+
 ## 桌面应用
 
 | 应用 | Formula | 说明 |
