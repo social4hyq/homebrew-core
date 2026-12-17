@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 72
+  revision 73
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r52"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5999999cfed4650ac08ff19fb9bedf245d7386004921368109214d965aaa3cfa"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r53"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "96bf0a6562ab6ba66ec614f7260a256db537b92dacab146a622bff79bcb2352a"
   end
 
   depends_on "node" => :build
@@ -307,6 +307,19 @@ class GhosttyDesktop < Formula
     app_manifest = module_json.fetch("app")
     odie "ghostty: HAP versionName does not match formula" if app_manifest.fetch("versionName") != version.to_s
 
+    # READ_PASTEBOARD is a user_grant ACL permission. Keep it out of the base
+    # module.json5 so hvigor build does not require an ACL profile; the ACL
+    # variant adds it via the ohos-app module overlay at install time.
+    requested = module_json.fetch("module").fetch("requestPermissions", [])
+    unless requested.any? { |permission| permission["name"] == "ohos.permission.READ_PASTEBOARD" }
+      requested << {
+        "name"      => "ohos.permission.READ_PASTEBOARD",
+        "reason"    => "Allow Ghostty to read clipboard contents for paste and clipboard integration",
+        "usedScene" => { "abilities" => ["EntryAbility"], "when" => "inuse" },
+      }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
+
     (pkgshare/"ohos").mkpath
     descriptor = {
       "schema_version"  => 1,
@@ -324,8 +337,12 @@ class GhosttyDesktop < Formula
       "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
       "signing_profile" => "ghostty-prototype",
       "variants"        => {
-        "default"     => "basic",
-        "definitions" => { "basic" => {} },
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => { "module_overlay" => "module-acl.json",
+                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+        },
       },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
@@ -433,7 +450,7 @@ class GhosttyDesktop < Formula
   def caveats
     <<~EOS
       Install the HAP on a connected device:
-        ohos-app install ghostty-desktop
+        ohos-app install ghostty-desktop --ensure-acl
 
       Launch or control Ghostty from the host:
         ghostty-desktop
@@ -458,8 +475,11 @@ class GhosttyDesktop < Formula
     assert_equal "entry", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
     assert_equal "ghostty-prototype", descriptor["signing_profile"]
-    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal({}, descriptor.dig("variants", "definitions", "basic"))
+    assert_equal "module-acl.json", descriptor.dig("variants", "definitions", "acl", "module_overlay")
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
 
     hap = libexec/"ghostty-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
@@ -485,6 +505,13 @@ class GhosttyDesktop < Formula
     ]
     assert_equal expected_permissions,
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
+    acl_module = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permission = acl_module.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.READ_PASTEBOARD"
+    end
+    refute_nil acl_permission
+    assert_includes acl_permission.fetch("reason"), "clipboard"
+    assert_equal ["EntryAbility"], acl_permission.dig("usedScene", "abilities")
     assert_equal "singleton", module_json.dig("module", "abilities", 0, "launchType")
 
     listing = shell_output("unzip -Z1 #{hap}")
@@ -670,6 +697,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Select Split"
     assert_includes bytecode, "Resize Split"
     assert_includes bytecode, "hoverAppMenu"
+    assert_includes bytecode, "requestClipboardPermission"
+    assert_includes bytecode, "READ_PASTEBOARD"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -703,7 +732,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "bell-features"
     assert_includes native_library, "bindingLabel"
     assert_includes native_library, "imePoint"
-    assert_includes native_library, "font-size = 16"
+    assert_includes native_library, "font-size = 13"
     assert_includes native_library, "no-cursor,no-title"
     assert_includes native_library, "GSESS1"
     assert_includes native_library, "media_play_pause"
