@@ -126,6 +126,19 @@ export class WarpSystemPlugin extends AsyncPluginBase {
         value: new WarpSystemAcknowledgement(accepted),
       };
     }
+    if (action === 'show-window') {
+      expectBridgeRequestType(payload, this.id, action, 'warp.system.EmptyRequest');
+      if (this.hiddenToTray) {
+        await this.showWindow();
+      }
+      if (!context.isActive()) {
+        throw new Error('Warp system bridge session closed during show-window');
+      }
+      return {
+        typeName: 'warp.system.Acknowledgement',
+        value: new WarpSystemAcknowledgement(true),
+      };
+    }
     if (action === 'sync-shortcuts') {
       expectBridgeRequestType(payload, this.id, action, 'warp.system.ShortcutsRequest');
       const request = payload.value as WarpSystemShortcutsRequest;
