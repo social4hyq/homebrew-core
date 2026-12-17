@@ -282,7 +282,7 @@ class HarborDesktop < Formula
     assert_match "errno != ESRCH", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
-    assert_match "最近日志", index_source
+    assert_match "实时日志", index_source
     assert_match "搜索服务名称", index_source
     assert_match "harborAutoStartupState", index_source
     assert_match "开机自启未开启", index_source
