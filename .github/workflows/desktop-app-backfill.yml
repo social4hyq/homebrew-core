@@ -1,10 +1,11 @@
 name: desktop-app-backfill
 
-# One-off/manual repair for desktop `.app` release assets. Each matrix job
-# backfills one formula from its existing GitHub release asset or its newest
-# app-<formula>-run* Actions artifact, uploads the archive to the current
-# AtomGit bottle release when missing, uploads the <formula>-<version>.app.json
-# sidecar to the GitHub version release, and refreshes its release notes.
+# Manual repair/backfill for desktop `.app` release assets. Each matrix job
+# takes the already-signed HAP from the existing GitHub release asset (or the
+# newest app-<formula>-run* Actions artifact), rewraps it in the DevEco
+# installerMode layout, re-signs the outer .app with the formula's signing
+# secret, uploads the direct <formula>-<version>.app + metadata sidecar to both
+# release hosts, removes legacy .app.tar.xz assets, and refreshes release notes.
 on:
   workflow_dispatch:
     inputs:
@@ -49,11 +50,32 @@ jobs:
           - zcode-desktop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Backfill desktop app release assets
+      - name: Resolve per-formula signing secret
+        if: ${{ inputs.formula == '' || inputs.formula == matrix.formula }}
+        id: app_signing_secret
+        run: |
+          name=$(printf '%s' "${{ matrix.formula }}" | LC_ALL=C tr '[:lower:]' '[:upper:]' | LC_ALL=C sed 's/[^A-Z0-9]/_/g')
+          echo "name=APP_SIGN_MATERIAL_${name}" >> "$GITHUB_OUTPUT"
+      - name: Set up Java for outer .app signing
+        if: ${{ inputs.formula == '' || inputs.formula == matrix.formula }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch hap-sign-tool.jar
+        if: ${{ inputs.formula == '' || inputs.formula == matrix.formula }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/hap-sign-tool.jar" \
+            https://raw.githubusercontent.com/openharmony/developtools_hapsigner/24ef0c843d94f68d16975cac42e377f31def48c6/dist/hap-sign-tool.jar
+          echo "9cee965bb292080a0d29fb48450091f5dcc9d010bb18da39175f581ffed7c4f4  $RUNNER_TEMP/hap-sign-tool.jar" | sha256sum -c -
+      - name: Repair desktop app release assets
         if: ${{ inputs.formula == '' || inputs.formula == matrix.formula }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          APP_SIGN_MATERIAL_JSON: ${{ secrets[steps.app_signing_secret.outputs.name] || secrets.APP_SIGN_MATERIAL_JSON }}
+          HAP_SIGNER_JAR: ${{ runner.temp }}/hap-sign-tool.jar
         run: |
           python3 -I .github/scripts/backfill_desktop_apps.py \
             --formula "${{ matrix.formula }}" --repo "${{ github.repository }}" --root .
