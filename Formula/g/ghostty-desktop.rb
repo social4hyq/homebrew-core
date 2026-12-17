@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 70
+  revision 71
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r50"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "036addf996c5c0942611d5ceaf66cda701e9a4ae23cbb3650512cd58e30beeda"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r51"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "873d2972d6372891ce183d634350e28fb8699da408e9a9bcf1ece0fa02a4961c"
   end
 
   depends_on "node" => :build
@@ -660,6 +660,15 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "config-errors"
     assert_includes bytecode, "openConfigErrors"
     assert_includes bytecode, "closeConfigErrors"
+    assert_includes bytecode, "menuBar"
+    assert_includes bytecode, "appMenuDropdown"
+    assert_includes bytecode, "menuSubmenu"
+    assert_includes bytecode, "Settings"
+    assert_includes bytecode, "Check for Updates..."
+    assert_includes bytecode, "Make Ghostty the Default Terminal"
+    assert_includes bytecode, "Ghostty Help"
+    assert_includes bytecode, "Select Split"
+    assert_includes bytecode, "Resize Split"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
