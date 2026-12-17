@@ -1,0 +1,13 @@
+diff --git a/native/crates/app/src/workbench/release_notes.rs b/native/crates/app/src/workbench/release_notes.rs
+index 294f5cb..74ef414 100644
+--- a/native/crates/app/src/workbench/release_notes.rs
++++ b/native/crates/app/src/workbench/release_notes.rs
+@@ -49,7 +49,7 @@ impl Workbench {
+             };
+             let text = file.find('#').map_or("", |start| &file[start..]).to_owned();
+             let version = crate::product::display_version();
+-            let base = format!("https://file+.vscode-resource.vscode-cdn.net{}/", super::media_preview::encode_path(&folder));
++            let base = format!("https://file+.{}{}/", crate::webview::RESOURCE_AUTHORITY, super::media_preview::encode_path(&folder));
+             let roots = json!([{ "scheme": "file", "path": folder }]);
+             workbench.open_release_notes(&version, &text, &base, roots, window, cx);
+             Outcome::done()

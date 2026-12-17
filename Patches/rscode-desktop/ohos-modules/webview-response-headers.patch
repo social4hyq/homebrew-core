@@ -1,0 +1,57 @@
+--- a/src/main/ets/WebviewPlugin.ets
++++ b/src/main/ets/WebviewPlugin.ets
+@@ -1596,30 +1596,7 @@
+  * drop ALL key events there.
+  */
+ function keySynthesisScripts(data: ManagedWebview): WebviewInitializationScript[] {
+-  const wid = data.windowId ?? 0;
+-  const base = data.initializationScripts ?? [];
+-  if (wid !== 0 || data.nativeTarget !== null) {
+-    return base;
+-  }
+-  // scriptRules are ArkWeb URL match patterns — an EMPTY array matches no
+-  // document (the shim silently never runs; observed 2026-08-28 as unsuppressed
+-  // native key events). "*" alone does not match custom protocols
+-  // (tauri://localhost), so reuse the UNION of the app's own init-script
+-  // rules — the shim must run exactly wherever those run. No init scripts → "*".
+-  const rules: Set<string> = new Set();
+-  for (const item of base) {
+-    for (const rule of item.scriptRules) {
+-      rules.add(rule);
+-    }
+-  }
+-  if (rules.size === 0) {
+-    rules.add("*");
+-  }
+-  const shim: WebviewInitializationScript = {
+-    script: KEY_SYNTHESIS_SHIM,
+-    scriptRules: Array.from(rules),
+-  };
+-  return base.concat([shim]);
++  return data.initializationScripts ?? [];
+ }
+ 
+ function handleControllerAttached(data: ManagedWebview): void {
+@@ -1666,12 +1643,8 @@
+       );
+     }
+ 
+-    // ohos-webview-key-synthesis: register the controller (ALL windows incl.
+-    // main — unlike the sub-window-only WindowManager map above) so
+-    // MainPage.onKeyPreIme can dispatch synthetic DOM key events into it.
+-    if (data.nativeTarget === null) {
+-      notifyKeySynthesisController(wid, data.controller as webview.WebviewController);
+-    }
++    // RSCode's GPUI workbench delivers keys to the focused surface and the host
++    // page forwards unhandled keys back; do not synthesize DOM keys into this webview.
+ 
+     data.didInitialLoad = true;
+     if (data.url) {
+@@ -2044,6 +2017,7 @@
+           webResponse.setResponseData(bodyBuffer);
+           webResponse.setResponseMimeType(response.mimeType || "application/octet-stream");
+           webResponse.setResponseCode(response.status || 200);
++          webResponse.setResponseHeader([{ headerKey: "Access-Control-Allow-Origin", headerValue: "*" }]);
+           webResponse.setResponseIsReady(true);
+           hilog.info(
+             0x1999,

@@ -1,0 +1,22 @@
+diff --git a/native/crates/app/src/workbench/welcome_page.rs b/native/crates/app/src/workbench/welcome_page.rs
+index 0866462..7be4a67 100644
+--- a/native/crates/app/src/workbench/welcome_page.rs
++++ b/native/crates/app/src/workbench/welcome_page.rs
+@@ -1382,7 +1382,7 @@ impl Workbench {
+         let label = self.color_themes.iter().find(|entry| entry.settings_id == self.theme.settings_id).map_or(self.theme.settings_id.clone(), |entry| entry.label.clone());
+         webview.send("styles", webview::theme_data(&self.theme, &label, &self.setting("editor"), self.setting("accessibility.underlineLinks") == true, self.is_motion_reduced()));
+         let allow_scripts = !matches!(media, Media::Svg { .. });
+-        webview.send("content", json!({ "contents": html, "title": "", "options": { "allowMultipleAPIAcquire": false, "allowScripts": allow_scripts, "allowForms": false }, "state": Value::Null, "cspSource": "'self' https://*.vscode-cdn.net", "confirmBeforeClose": "keyboardOnly" }));
++        webview.send("content", json!({ "contents": html, "title": "", "options": { "allowMultipleAPIAcquire": false, "allowScripts": allow_scripts, "allowForms": false }, "state": Value::Null, "cspSource": crate::webview::CSP_SOURCE, "confirmBeforeClose": "keyboardOnly" }));
+         self.welcome.media = Some(MediaWebview { step, theme, webview, checked_on, enabled: None });
+         self.post_enabled_context_keys(window);
+     }
+@@ -1571,7 +1571,7 @@ fn webview_uri(path: &str) -> String {
+         return path.to_owned();
+     }
+     let path = crate::uri::Uri::file(path).path;
+-    format!("https://file+.vscode-resource.vscode-cdn.net{}", path.replace('%', "%25").replace(' ', "%20").replace('#', "%23"))
++    format!("https://file+.{}{}", crate::webview::RESOURCE_AUTHORITY, path.replace('%', "%25").replace(' ', "%20").replace('#', "%23"))
+ }
+ 
+ /// gettingStartedDetailsRenderer.ts: links of any protocol (`override: '*'`), the media made absolute first.

@@ -1,0 +1,22 @@
+diff --git a/native/crates/app/src/workbench/media_preview.rs b/native/crates/app/src/workbench/media_preview.rs
+index e585528..7829e43 100644
+--- a/native/crates/app/src/workbench/media_preview.rs
++++ b/native/crates/app/src/workbench/media_preview.rs
+@@ -26,7 +26,7 @@ const VIDEO_PREVIEW_FILE_PATTERN: &str = "*.{mp4,webm}";
+ const AUDIO_PREVIEW_FILE_PATTERN: &str = "*.{mp3,wav,ogg,oga}";
+ const SELECT_IMAGE_ZOOM_LEVEL_COMMAND_ID: &str = "imagePreview.selectZoomLevel";
+ /// `webviewGenericCspSource`.
+-const CSP_SOURCE: &str = "'self' https://*.vscode-cdn.net";
++use crate::webview::CSP_SOURCE;
+ const IMAGE_PAGE: &str = include_str!("media_preview/image.html");
+ const PLAYER_PAGE: &str = include_str!("media_preview/player.html");
+ /// mediaPlayerEditorInput.ts `maxMediaSourceSize`.
+@@ -519,7 +519,7 @@ fn as_webview_uri(resource: &files::Resource) -> String {
+             authority.push_str(&format!("-{unit:04x}"));
+         }
+     }
+-    let mut uri = format!("https://{}+{authority}.vscode-resource.vscode-cdn.net{}", resource.scheme, encode_path(Path::new(&resource.path)));
++    let mut uri = format!("https://{}+{authority}.{}{}", resource.scheme, crate::webview::RESOURCE_AUTHORITY, encode_path(Path::new(&resource.path)));
+     if !resource.query.is_empty() {
+         uri.push_str(&format!("?{}", encode_path(Path::new(&resource.query))));
+     }
