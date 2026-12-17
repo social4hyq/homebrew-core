@@ -53,6 +53,7 @@ struct Index {
   @State logPaused: boolean = false;
   @State logFollow: boolean = true;
   @State logExpanded: boolean = false;
+  @State logCollapsed: boolean = false;
   @State logFontSize: number = 11;
   @State unitViewerOpen: boolean = false;
   @State unitEditable: boolean = false;
@@ -85,9 +86,11 @@ struct Index {
   private expandedLogScroller: Scroller = new Scroller();
   private historyEntries: HistoryEntry[] = [];
   private historyPrefs: preferences.Preferences | undefined = undefined;
+  private logPrefs: preferences.Preferences | undefined = undefined;
 
   aboutToAppear(): void {
     this.loadHistory();
+    this.loadLogPrefs();
     this.refresh(true);
     this.pollDaemonStartup();
     this.refreshTimer = setInterval(() => {
@@ -104,6 +107,67 @@ struct Index {
       clearTimeout(this.startupPollTimer);
       this.startupPollTimer = -1;
     }
+  }
+
+  private loadLogPrefs(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.logPrefs = preferences.getPreferencesSync(context, { name: 'harbor_log' });
+      const limit: number = this.logPrefs.getSync('lineLimit', 80) as number;
+      if (limit === 80 || limit === 200 || limit === 500) {
+        this.logLineLimit = limit;
+      }
+      const level: string = this.logPrefs.getSync('levelFilter', 'all') as string;
+      if (level === 'all' || level === 'error' || level === 'warn') {
+        this.logLevelFilter = level;
+      }
+      const font: number = this.logPrefs.getSync('fontSize', 11) as number;
+      if (font >= 9 && font <= 18) {
+        this.logFontSize = font;
+      }
+      this.logFollow = this.logPrefs.getSync('follow', true) as boolean;
+      this.logCollapsed = this.logPrefs.getSync('collapsed', false) as boolean;
+    } catch (error) {
+      this.logPrefs = undefined;
+    }
+  }
+
+  private saveLogPrefs(): void {
+    if (this.logPrefs === undefined) {
+      return;
+    }
+    try {
+      this.logPrefs.putSync('lineLimit', this.logLineLimit);
+      this.logPrefs.putSync('levelFilter', this.logLevelFilter);
+      this.logPrefs.putSync('fontSize', this.logFontSize);
+      this.logPrefs.putSync('follow', this.logFollow);
+      this.logPrefs.putSync('collapsed', this.logCollapsed);
+      this.logPrefs.flushSync();
+    } catch (error) {
+      // Ignore preference write failures; controls still work for this session.
+    }
+  }
+
+  private logLineColor(line: string): string {
+    const lower = line.toLowerCase();
+    if (lower.includes('error') || lower.includes('fail') ||
+      lower.includes('exception') || lower.includes('fatal') ||
+      lower.includes('panic') || lower.includes('traceback') ||
+      line.includes('失败') || line.includes('错误')) {
+      return '#FF8A80';
+    }
+    if (lower.includes('warn') || line.includes('警告')) {
+      return '#FFD180';
+    }
+    return '#D7E8E6';
+  }
+
+  private logDisplayLines(): string[] {
+    const text = this.logDisplayText();
+    if (text.length === 0) {
+      return ['暂无日志输出'];
+    }
+    return text.split('\n');
   }
 
   private formatHistory(): string {
@@ -1333,7 +1397,7 @@ struct Index {
       .width('100%')
 
       Column({ space: 8 }) {
-        Row() {
+        Row({ space: 8 }) {
           Text('最近日志')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
@@ -1342,13 +1406,25 @@ struct Index {
           Text(this.logMetaText())
             .fontSize(11)
             .fontColor(COLOR_MUTED)
+          Button(this.logCollapsed ? '展开' : '收起')
+            .fontSize(10)
+            .height(24)
+            .fontColor(COLOR_INK)
+            .backgroundColor('#E7F0EF')
+            .borderRadius(8)
+            .onClick(() => {
+              this.logCollapsed = !this.logCollapsed;
+              this.saveLogPrefs();
+            })
         }
         .width('100%')
-        this.logToolbar(false)
-        this.logBody(false, this.logFontSize)
+        if (!this.logCollapsed) {
+          this.logToolbar(false)
+          this.logBody(false, this.logFontSize)
+        }
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.logCollapsed ? 0 : 1)
     }
     .width('100%')
     .height('100%')
@@ -1366,6 +1442,7 @@ struct Index {
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
         this.logLineLimit = limit;
+        this.saveLogPrefs();
         this.loadLog(true);
       })
   }
@@ -1381,6 +1458,7 @@ struct Index {
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
         this.logLevelFilter = level;
+        this.saveLogPrefs();
         if (this.logFollow) {
           setTimeout(() => {
             if (this.logExpanded) {
@@ -1448,6 +1526,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFollow = !this.logFollow;
+            this.saveLogPrefs();
             if (this.logFollow) {
               if (this.logExpanded) {
                 this.expandedLogScroller.scrollEdge(Edge.Bottom);
@@ -1486,6 +1565,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.max(9, this.logFontSize - 1);
+            this.saveLogPrefs();
           })
         Button('A+')
           .fontSize(11)
@@ -1496,6 +1576,7 @@ struct Index {
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.min(18, this.logFontSize + 1);
+            this.saveLogPrefs();
           })
         Button('顶部')
           .fontSize(11)
@@ -1562,17 +1643,28 @@ struct Index {
   }
 
   @Builder
-  logBody(expanded: boolean, fontSize: number) {
-    if (expanded) {
-      Scroll(this.expandedLogScroller) {
-        Text(this.logDisplayText())
+  logLines(fontSize: number) {
+    Column({ space: 0 }) {
+      ForEach(this.logDisplayLines(), (line: string, index: number) => {
+        Text(line.length > 0 ? line : ' ')
           .fontSize(fontSize)
-          .fontColor('#D7E8E6')
+          .fontColor(this.logLineColor(line))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
           .width('100%')
           .copyOption(CopyOptions.LocalDevice)
           .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }, (line: string, index: number) => index + '|' + line)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  logBody(expanded: boolean, fontSize: number) {
+    if (expanded) {
+      Scroll(this.expandedLogScroller) {
+        this.logLines(fontSize)
       }
       .width('100%')
       .layoutWeight(1)
@@ -1583,14 +1675,7 @@ struct Index {
       .align(Alignment.TopStart)
     } else {
       Scroll(this.logScroller) {
-        Text(this.logDisplayText())
-          .fontSize(fontSize)
-          .fontColor('#D7E8E6')
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
-          .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        this.logLines(fontSize)
       }
       .width('100%')
       .layoutWeight(1)
