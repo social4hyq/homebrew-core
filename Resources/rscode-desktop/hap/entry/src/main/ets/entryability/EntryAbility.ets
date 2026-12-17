@@ -42,7 +42,19 @@ export default class EntryAbility extends NativeAbility {
     if (typeof nativeModule.init !== "function") {
       throw new Error("RSCode native module is unavailable");
     }
+    // Hand the cold-start Want parameters to the native module before init()
+    // starts the workbench, so a launcher can pass command-line arguments.
+    if (typeof nativeModule.setLaunchWant === "function") {
+      nativeModule.setLaunchWant(JSON.stringify(want.parameters ?? {}));
+    }
     super.onCreate(want, launchParam);
+  }
+
+  override onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    if (typeof nativeModule.handleNewWant === "function") {
+      nativeModule.handleNewWant(JSON.stringify(want.parameters ?? {}));
+    }
+    super.onNewWant(want, launchParam);
   }
 
   override onWindowStageCreate(windowStage: window.WindowStage): void {

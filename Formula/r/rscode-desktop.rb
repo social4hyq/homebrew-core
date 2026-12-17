@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b5fc655af02786f0959dd57440a29da73471ee534d0ac2398f0098a129dd5cf5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "41f73a1ced7cb2e0721e5137bcb0796061b0cfe40922ed640878657e538b541b"
   end
 
   depends_on "bash" => :build
@@ -136,6 +136,7 @@ class RscodeDesktop < Formula
     Resources/rscode-desktop/scripts/build-app.ts
     Resources/rscode-desktop/scripts/build-shell.py
     Resources/rscode-desktop/scripts/package-ohos.py
+    Resources/rscode-desktop/scripts/rscode-cli.js
   ].freeze
 
   # ohpm and pnpm fetch packages over the network; retry on transient 5xx.

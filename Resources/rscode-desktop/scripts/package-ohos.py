@@ -173,6 +173,34 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     # HNP installation does not preserve symlinks; materialize pnpm and extension links.
     materialize_tree(app_dir, target)
+    # The command line launcher runs under the bundled Bun and talks to the app's launch socket.
+    cli_source = Path(__file__).with_name("rscode-cli.js")
+    if cli_source.is_file():
+        app_bin = target / "bin"
+        app_bin.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(cli_source, app_bin / "rscode-cli.js")
+        (app_bin / "rscode-cli.js").chmod(0o644)
+        wrapper = app_bin / "rscode"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            "if [ -n \"$RSCODE_APP_ROOT\" ] && [ -f \"$RSCODE_APP_ROOT/bin/rscode-cli.js\" ]; then\n"
+            "  app_root=\"$RSCODE_APP_ROOT\"\n"
+            "else\n"
+            "  app_root=\"\"\n"
+            "  for candidate in /data/service/hnp/rscode-app.org/rscode-app_*/resources/app; do\n"
+            "    if [ -f \"$candidate/bin/rscode-cli.js\" ]; then app_root=\"$candidate\"; fi\n"
+            "  done\n"
+            "fi\n"
+            "if [ -z \"$app_root\" ]; then\n"
+            "  echo \"rscode: CLI script not found\" >&2\n"
+            "  exit 1\n"
+            "fi\n"
+            "if command -v bun >/dev/null 2>&1; then\n"
+            "  exec bun \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
+            "fi\n"
+            "exec /data/service/hnp/bin/bun \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
+        )
+        wrapper.chmod(0o755)
     # Bun on OHOS reports process.platform == "openharmony"; point the npm
     # package at the HNP-installed ripgrep instead of shipping a Linux binary.
     pkg = (target / "node_modules/.pnpm/@vscode+ripgrep-universal@1.18.0"
@@ -186,11 +214,12 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
         if old_fn in text and "openharmony" not in text:
             text = text.replace(old_fn, old_fn + "    if (os === 'openharmony') return '/data/service/hnp/bin/rg';\n", 1)
             index.write_text(text)
+    links = [{"source": "/resources/app/bin/rscode", "target": "rscode"}] if (stage / "resources/app/bin/rscode").is_file() else []
     (stage / "hnp.json").write_text(json.dumps({
         "type": "hnp-config",
         "name": "rscode-app",
         "version": version,
-        "install": {"links": []},
+        "install": {"links": links},
     }, indent=2) + "\n")
     return pack_hnp(stage, stage_root)
 

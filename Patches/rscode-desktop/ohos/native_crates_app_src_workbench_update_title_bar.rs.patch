@@ -1,0 +1,18 @@
+diff --git a/native/crates/app/src/workbench/update_title_bar.rs b/native/crates/app/src/workbench/update_title_bar.rs
+index 11c51dd..d2c9da2 100644
+--- a/native/crates/app/src/workbench/update_title_bar.rs
++++ b/native/crates/app/src/workbench/update_title_bar.rs
+@@ -473,6 +473,13 @@ fn tooltip_content(state: &State, mode: &str) -> TooltipContent {
+                     ),
+                     Some("info"),
+                 ),
++                DisablementReason::ManagedByPackageManager => (
++                    crate::nls::localize_key(
++                        Some("vs/workbench/contrib/update/browser/updateTooltip#updateTooltip.disabledManaged"),
++                        "Updates are managed by the package manager.",
++                    ),
++                    Some("info"),
++                ),
+             }),
+         ),
+         State::Idle { error: Some(error), .. } => TooltipContent {

@@ -1,0 +1,28 @@
+diff --git a/native/crates/app/src/update.rs b/native/crates/app/src/update.rs
+index 128fe76..dba2439 100644
+--- a/native/crates/app/src/update.rs
++++ b/native/crates/app/src/update.rs
+@@ -66,6 +66,8 @@ pub enum DisablementReason {
+     ManuallyDisabled,
+     /// No `updateUrl`, `commit` or `date` in product.json.
+     MissingConfiguration,
++    /// The platform installs updates through its package manager, not the app bundle.
++    ManagedByPackageManager,
+ }
+ 
+ /// `IUpdate`: one build in the feed.
+@@ -177,6 +179,14 @@ struct Config {
+ }
+ 
+ impl Config {
++    /// OpenHarmony apps are installed as HAPs by the system package manager; the app has no
++    /// self-update feed or installer, so report updates as managed externally.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    fn current() -> Result<Config, DisablementReason> {
++        Err(DisablementReason::ManagedByPackageManager)
++    }
++
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
+     fn current() -> Result<Config, DisablementReason> {
+         let bundle = install::running_bundle().ok_or(DisablementReason::NotBuilt)?;
+         let update_url = crate::product::get("updateUrl").as_str().filter(|url| !url.is_empty()).ok_or(DisablementReason::MissingConfiguration)?;

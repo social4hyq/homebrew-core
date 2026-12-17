@@ -1,5 +1,5 @@
 diff --git a/native/crates/app/src/main.rs b/native/crates/app/src/main.rs
-index ee5bbc0..2b8aaac 100644
+index ee5bbc0..6d3be82 100644
 --- a/native/crates/app/src/main.rs
 +++ b/native/crates/app/src/main.rs
 @@ -1,9 +1,13 @@
@@ -68,16 +68,24 @@ index ee5bbc0..2b8aaac 100644
  use serde_json::json;
  use anyhow::Context as _;
  use extension_host_start::{HostLaunch, HostProcess, HostStart};
-@@ -186,6 +214,16 @@ use workbench::Workbench;
+@@ -186,6 +214,24 @@ use workbench::Workbench;
  
  fn main() -> anyhow::Result<()> {
      perf::mark("code/didStartMain");
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +    let args: Vec<String> = {
-+        // The embedded OpenHarmony process exposes no argv; give the app its program name.
-+        let mut args: Vec<String> = std::env::args().collect();
-+        if args.is_empty() {
-+            args.push("rscode".to_owned());
++        // The embedded OpenHarmony process exposes no argv. The `rscode` launcher cold-starts it
++        // with `aa start --ps rscodeCli <json>`; EntryAbility.onCreate stored the Want parameters
++        // via `set_launch_want` before the native module started the workbench.
++        let mut args = vec!["rscode".to_owned()];
++        if let Some(cli) = crate::ohos_entry::parse_launch_want(&crate::ohos_entry::take_launch_want()) {
++            if let Some(cwd) = cli.cwd {
++                // SAFETY: still the first statements of main, before any worker thread starts.
++                unsafe {
++                    std::env::set_var("VSCODE_CWD", cwd);
++                }
++            }
++            args.extend(cli.args);
 +        }
 +        args
 +    };
@@ -85,7 +93,17 @@ index ee5bbc0..2b8aaac 100644
      let args: Vec<String> = std::env::args().collect();
      let cli_start = cli::is_cli_start(std::env::var_os("ELECTRON_RUN_AS_NODE").is_some(), &args);
      if !cli_start {
-@@ -213,8 +251,10 @@ fn main() -> anyhow::Result<()> {
+@@ -208,13 +254,20 @@ fn main() -> anyhow::Result<()> {
+         None => default_user_data()?,
+     };
+     std::fs::create_dir_all(&user_data).with_context(|| format!("creating {}", user_data.display()))?;
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    // SAFETY: set before any worker thread starts, for terminal children and the OHOS CLI launcher.
++    unsafe {
++        std::env::set_var("RSCODE_USER_DATA", &user_data);
++    }
+     workbench::command_line::USER_DATA.set(user_data.clone()).expect("set once");
+     // Packaged (product::BUNDLED_APP) the app files sit beside the binary's folder; run from the
      // checkout they are the VS Code tree (VSCODE_SRC, native/vscode_src.rs).
      #[cfg(target_os = "macos")]
      let bundled = std::env::current_exe()?.parent().and_then(|macos| macos.parent()).map(|contents| contents.join("Resources/app"));
@@ -97,7 +115,7 @@ index ee5bbc0..2b8aaac 100644
      let bundled = bundled.filter(|app| app.join("product.json").is_file());
      // process.ts `cwd()`: cli.rs passes its folder in `VSCODE_CWD`, `open` starts the app in `/`.
      let working_dir = match std::env::var_os("VSCODE_CWD") {
-@@ -264,7 +304,7 @@ fn main() -> anyhow::Result<()> {
+@@ -264,7 +317,7 @@ fn main() -> anyhow::Result<()> {
      // An unbundled build gets no `open-url` event: `--open-url <url>` hands the url in.
      let open_url = flag_value("--open-url");
      let shell_env_error = apply_shell_env(args.iter().any(|arg| arg == "--force-disable-user-env"), &user_data);
@@ -106,7 +124,7 @@ index ee5bbc0..2b8aaac 100644
      use_shared_memory_webview_frames();
      // main.ts: `--export-default-keybindings [folder]`, a folder relative to the working directory, else `<appRoot>/doc`.
      // keybindingsExport.contribution.ts ignores it on a stable build.
-@@ -315,10 +355,10 @@ fn main() -> anyhow::Result<()> {
+@@ -315,10 +368,10 @@ fn main() -> anyhow::Result<()> {
      let (url_sender, mut urls) = futures::channel::mpsc::unbounded::<Vec<String>>();
      application.on_open_urls(move |opened| drop(url_sender.unbounded_send(opened)));
      let no_cli_paths = positional.is_empty() && parsed.strings("folder-uri").is_empty();
@@ -119,7 +137,55 @@ index ee5bbc0..2b8aaac 100644
          webview::pump_gtk(cx);
          // app.ts `macOpenFiles`: AppKit sends the launch's documents before `applicationDidFinishLaunching:`; they take the
          // startup window's place and open from the task, as effects deferred from this callback never run.
-@@ -978,9 +1018,11 @@ fn configure_unc_access(user_data: &Path, extensions_folder: &Path) {
+@@ -371,6 +424,47 @@ fn main() -> anyhow::Result<()> {
+     Ok(())
+ }
+ 
++/// Runs an extension-management CLI request from the running instance's launch socket and answers its output.
++pub(crate) fn spawn_cli_request(args: Vec<String>, cwd: PathBuf, reply: futures::channel::oneshot::Sender<crate::launch::CliReply>, cx: &mut App) {
++    use std::io::Write as _;
++    let state = cx.global::<AppState>();
++    let (user_data, builtins) = (state.user_data.clone(), state.builtins.clone());
++    let _ = std::thread::Builder::new()
++        .name("cli-request".into())
++        .spawn(move || {
++            let mut stdout = Vec::new();
++            let mut stderr = Vec::new();
++            let code = match argv::parse_and_validate(args.get(1..).unwrap_or_default()) {
++                Ok((parsed, warnings)) => {
++                    for warning in warnings {
++                        let _ = writeln!(stderr, "{warning}");
++                    }
++                    if cli_process::handles(&parsed) {
++                        match cli_process::run(&parsed, &user_data, &cwd, &builtins, &mut stdout) {
++                            Ok(()) => 0,
++                            Err(error) => {
++                                let _ = writeln!(stderr, "{error:#}");
++                                1
++                            }
++                        }
++                    } else {
++                        let _ = writeln!(stderr, "This command cannot run through the running instance.");
++                        1
++                    }
++                }
++                Err(error) => {
++                    let _ = writeln!(stderr, "{error}");
++                    0
++                }
++            };
++            let _ = reply.send(crate::launch::CliReply {
++                code,
++                stdout: String::from_utf8_lossy(&stdout).into_owned(),
++                stderr: String::from_utf8_lossy(&stderr).into_owned(),
++            });
++        });
++}
++
+ /// What every window shares: the command line, the folders, the built-in extensions scanned at startup and the
+ /// application storage.
+ pub(crate) struct AppState {
+@@ -978,9 +1072,11 @@ fn configure_unc_access(user_data: &Path, extensions_folder: &Path) {
  
  /// main.ts `resolveShellEnv` merged into `process.env`: a Dock launch gets the login shell's PATH for the host,
  /// terminals and tasks. Runs before the host and the UI start.
@@ -133,7 +199,7 @@ index ee5bbc0..2b8aaac 100644
      let user_settings = Settings::load(Registry::with_extensions(&[]), user_data.join("User"), None);
      let timeout = shell_env::resolution_timeout(user_settings.get_value(Some("application.shellEnvironmentResolutionTimeout"), &Overrides::default()));
      match shell_env::resolve_shell_env(&env, force_disable, timeout) {
-@@ -999,11 +1041,17 @@ fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
+@@ -999,11 +1095,17 @@ fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
      }
  }
  
@@ -152,7 +218,7 @@ index ee5bbc0..2b8aaac 100644
  fn use_shared_memory_webview_frames() {
      const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
      if std::env::var_os(FORCE_SHM).is_none() {
-@@ -1043,6 +1091,17 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
+@@ -1043,6 +1145,17 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
      std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
  }
  
