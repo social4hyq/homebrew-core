@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 25
+  revision 26
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r27"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "90c079076a42b42290f5f5ce07917e3212a1f0712c45b0ccc1ee464cbb3ebb9a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r28"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "997bbe35668709acc7401f84518f8fa43d53a042a65936ce4fb44ae1eac0aa17"
   end
 
   depends_on "cmake" => :build

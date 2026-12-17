@@ -9888,6 +9888,17 @@
          #[cfg(windows)]
          FixedBinding::custom(
              CustomAction::WindowsPaste,
+@@ -471,7 +477,9 @@
+     }
+ 
+     // Register Linux-specific `FixedBinding`s.
+-    if OperatingSystem::get().is_linux() {
++    if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++        && OperatingSystem::get().is_linux()
++    {
+         // The Emacs banner banner binding is registered as a `FixedBinding` so
+         // that it doesn't get displayed under Settings --> Keyboard Shortcuts.
+         ctx.register_fixed_bindings([FixedBinding::new(
 --- a/app/src/terminal/view/init.rs
 +++ b/app/src/terminal/view/init.rs
 @@ -169,6 +169,12 @@
