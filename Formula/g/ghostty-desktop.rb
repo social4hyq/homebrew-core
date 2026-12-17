@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 67
+  revision 68
 
   livecheck do
     url :stable
@@ -807,6 +807,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "toggleSecureInput"
     assert_includes native_library, "float-window"
     assert_includes native_library, "floatOnTop"
+    assert_includes native_library, "renderer_set_swap_interval"
+    assert_includes native_library, "swap_interval"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
