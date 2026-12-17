@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 64
+  revision 65
 
   livecheck do
     url :stable
@@ -617,6 +617,16 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Initial window:"
     assert_includes bytecode, "Quick screen:"
     assert_includes bytecode, "Global hotkeys:"
+    assert_includes bytecode, "titlebarProxyIcon"
+    assert_includes bytecode, "tabColorMenu"
+    assert_includes bytecode, "setTabColor"
+    assert_includes bytecode, "copyText"
+    assert_includes bytecode, "export-terminal-io"
+    assert_includes bytecode, "tab-color"
+    assert_includes bytecode, "macosTitlebarProxyIcon"
+    assert_includes bytecode, "macosAutoSecureInput"
+    assert_includes bytecode, "Proxy icon:"
+    assert_includes bytecode, "Auto secure input:"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -751,6 +761,15 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "quitAfterLastWindowClosed"
     assert_includes native_library, "quickTerminalScreen"
     assert_includes native_library, "quick="
+    assert_includes native_library, "macos-titlebar-proxy-icon"
+    assert_includes native_library, "macos-auto-secure-input"
+    assert_includes native_library, "macosTitlebarProxyIcon"
+    assert_includes native_library, "macosAutoSecureInput"
+    assert_includes native_library, "setTabColor"
+    assert_includes native_library, "copyText"
+    assert_includes native_library, "tabcolor="
+    assert_includes native_library, "export-terminal-io"
+    assert_includes native_library, "ghostty-terminal-io.txt"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
