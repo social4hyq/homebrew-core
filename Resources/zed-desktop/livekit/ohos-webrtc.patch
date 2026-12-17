@@ -1,0 +1,739 @@
+diff --git a/api/stats/rtcstats_objects.h b/api/stats/rtcstats_objects.h
+index c28b6356..514a114b 100644
+--- a/api/stats/rtcstats_objects.h
++++ b/api/stats/rtcstats_objects.h
+@@ -334,6 +334,12 @@ class RTC_EXPORT RTCInboundRtpStreamStats final
+   RTCStatsMember<uint32_t> interruption_count;
+   RTCStatsMember<double> total_interruption_duration;
+   RTCStatsMember<double> min_playout_delay;
++  // Local playback diagnostics (OHOS audio output path).
++  RTCStatsMember<uint64_t> playback_frames_received;
++  RTCStatsMember<uint64_t> playback_frames_dropped;
++  RTCStatsMember<uint64_t> playback_queue_underflows;
++  RTCStatsMember<uint64_t> playback_current_queue_depth;
++  RTCStatsMember<uint64_t> playback_maximum_queue_depth;
+ };
+ 
+ // https://w3c.github.io/webrtc-stats/#outboundrtpstats-dict*
+diff --git a/audio/audio_frame_source.h b/audio/audio_frame_source.h
+new file mode 100644
+index 00000000..41daf339
+--- /dev/null
++++ b/audio/audio_frame_source.h
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (c) 2024 Archermind Technology (Nanjing) Co. Ltd.
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef AUDIO_AUDIO_FRAME_SOURCE_H_
++#define AUDIO_AUDIO_FRAME_SOURCE_H_
++
++#include <memory>
++#include <string>
++
++#include "api/audio/audio_frame.h"
++
++namespace webrtc {
++
++// Optional per-send-stream audio source. Normally every audio send stream
++// receives the audio captured by the AudioDeviceModule. A source registered
++// here for a track id receives its own PCM frames instead, without being mixed
++// into (or duplicated through) the shared microphone capture path.
++class AudioFrameSource {
++ public:
++  virtual ~AudioFrameSource() = default;
++
++  // Called on the worker thread when a send stream starts using this track.
++  virtual void OnSendStreamStarted(int sample_rate_hz, size_t num_channels) = 0;
++
++  // Called on the worker thread after the send stream stopped using it.
++  virtual void OnSendStreamStopped() = 0;
++
++  // Called on the audio capture thread once per 10 ms frame. Fills `frame`
++  // with 10 ms of 16-bit PCM at this source's native sample rate and channel
++  // count. Returning false drops the frame for this send stream.
++  virtual bool ReadAudioFrame(AudioFrame* frame) = 0;
++};
++
++using AudioFrameSourceLookup =
++    std::shared_ptr<AudioFrameSource> (*)(const std::string& track_id);
++
++// Installs the process-wide lookup used to resolve per-track audio sources.
++// Passing nullptr clears it.
++void SetAudioFrameSourceLookup(AudioFrameSourceLookup lookup);
++std::shared_ptr<AudioFrameSource> LookupAudioFrameSource(
++    const std::string& track_id);
++
++}  // namespace webrtc
++
++#endif  // AUDIO_AUDIO_FRAME_SOURCE_H_
+diff --git a/audio/audio_receive_stream.cc b/audio/audio_receive_stream.cc
+index 978bbb25..6269f2c3 100644
+--- a/audio/audio_receive_stream.cc
++++ b/audio/audio_receive_stream.cc
+@@ -249,6 +249,12 @@ webrtc::AudioReceiveStreamInterface::Stats AudioReceiveStreamImpl::GetStats(
+   RTC_DCHECK_RUN_ON(&worker_thread_checker_);
+   webrtc::AudioReceiveStreamInterface::Stats stats;
+   stats.remote_ssrc = remote_ssrc();
++  auto playback = channel_receive_->GetPlaybackStats();
++  stats.playback_frames_received = playback.frames_received;
++  stats.playback_frames_dropped = playback.frames_dropped;
++  stats.playback_queue_underflows = playback.queue_underflows;
++  stats.playback_current_queue_depth = playback.current_queue_depth;
++  stats.playback_maximum_queue_depth = playback.maximum_queue_depth;
+ 
+   webrtc::CallReceiveStatistics call_stats =
+       channel_receive_->GetRTCPStatistics();
+diff --git a/audio/audio_state.cc b/audio/audio_state.cc
+index 6f20e7b1..aca8db32 100644
+--- a/audio/audio_state.cc
++++ b/audio/audio_state.cc
+@@ -18,6 +18,7 @@
+ #include "api/sequence_checker.h"
+ #include "api/task_queue/task_queue_base.h"
+ #include "api/units/time_delta.h"
++#include "audio/audio_frame_source.h"
+ #include "audio/audio_receive_stream.h"
+ #include "audio/audio_send_stream.h"
+ #include "modules/audio_device/include/audio_device.h"
+@@ -95,6 +96,12 @@ void AudioState::AddSendingStream(webrtc::AudioSendStream* stream,
+   auto& properties = sending_streams_[stream];
+   properties.sample_rate_hz = sample_rate_hz;
+   properties.num_channels = num_channels;
++  if (std::shared_ptr<AudioFrameSource> source =
++          LookupAudioFrameSource(stream->GetConfig().track_id)) {
++    source->OnSendStreamStarted(sample_rate_hz, num_channels);
++    audio_transport_.SetSenderOverride(stream, std::move(source),
++                                       sample_rate_hz, num_channels);
++  }
+   UpdateAudioTransportWithSendingStreams();
+ 
+   // Make sure recording is initialized; start recording if enabled.
+@@ -114,6 +121,10 @@ void AudioState::RemoveSendingStream(webrtc::AudioSendStream* stream) {
+   RTC_DCHECK_RUN_ON(&thread_checker_);
+   auto count = sending_streams_.erase(stream);
+   RTC_DCHECK_EQ(1, count);
++  if (std::shared_ptr<AudioFrameSource> source =
++          audio_transport_.ClearSenderOverride(stream)) {
++    source->OnSendStreamStopped();
++  }
+   UpdateAudioTransportWithSendingStreams();
+   if (sending_streams_.empty()) {
+     config_.audio_device_module->StopRecording();
+diff --git a/audio/audio_transport_impl.cc b/audio/audio_transport_impl.cc
+index 42a81d5b..b8edef42 100644
+--- a/audio/audio_transport_impl.cc
++++ b/audio/audio_transport_impl.cc
+@@ -26,6 +26,25 @@ namespace webrtc {
+ 
+ namespace {
+ 
++AudioFrameSourceLookup g_audio_frame_source_lookup = nullptr;
++
++}  // namespace
++
++void SetAudioFrameSourceLookup(AudioFrameSourceLookup lookup) {
++  g_audio_frame_source_lookup = lookup;
++}
++
++std::shared_ptr<AudioFrameSource> LookupAudioFrameSource(
++    const std::string& track_id) {
++  AudioFrameSourceLookup lookup = g_audio_frame_source_lookup;
++  if (!lookup) {
++    return nullptr;
++  }
++  return lookup(track_id);
++}
++
++namespace {
++
+ // We want to process at the lowest sample rate and channel count possible
+ // without losing information. Choose the lowest native rate at least equal to
+ // the minimum of input and codec rates, choose lowest channel count, and
+@@ -189,14 +208,62 @@ void AudioTransportImpl::SendProcessedData(
+   if (audio_senders_.empty())
+     return;
+ 
+-  auto it = audio_senders_.begin();
+-  while (++it != audio_senders_.end()) {
+-    auto audio_frame_copy = std::make_unique<AudioFrame>();
+-    audio_frame_copy->CopyFrom(*audio_frame);
+-    (*it)->SendAudioData(std::move(audio_frame_copy));
++  for (AudioSender* sender : audio_senders_) {
++    auto override_it = sender_overrides_.find(sender);
++    if (override_it == sender_overrides_.end()) {
++      auto audio_frame_copy = std::make_unique<AudioFrame>();
++      audio_frame_copy->CopyFrom(*audio_frame);
++      sender->SendAudioData(std::move(audio_frame_copy));
++      continue;
++    }
++
++    // Per-track source: do not pass this stream the shared capture frame and
++    // do not apply microphone processing (AEC/NS/AGC) to it.
++    SenderOverride& sender_override = *override_it->second;
++    if (!sender_override.source) {
++      continue;
++    }
++    AudioFrame source_frame;
++    if (!sender_override.source->ReadAudioFrame(&source_frame)) {
++      continue;
++    }
++    auto output_frame = std::make_unique<AudioFrame>();
++    output_frame->sample_rate_hz_ = sender_override.sample_rate_hz;
++    output_frame->num_channels_ = sender_override.num_channels;
++    voe::RemixAndResample(source_frame, &sender_override.resampler,
++                          output_frame.get());
++    if (output_frame->samples_per_channel_ > 0) {
++      sender->SendAudioData(std::move(output_frame));
++    }
++  }
++}
++
++void AudioTransportImpl::SetSenderOverride(
++    AudioSender* sender,
++    std::shared_ptr<AudioFrameSource> source,
++    int sample_rate_hz,
++    size_t num_channels) {
++  if (!sender || !source) {
++    return;
++  }
++  MutexLock lock(&capture_lock_);
++  auto sender_override = std::make_unique<SenderOverride>();
++  sender_override->source = std::move(source);
++  sender_override->sample_rate_hz = sample_rate_hz;
++  sender_override->num_channels = num_channels;
++  sender_overrides_[sender] = std::move(sender_override);
++}
++
++std::shared_ptr<AudioFrameSource> AudioTransportImpl::ClearSenderOverride(
++    AudioSender* sender) {
++  MutexLock lock(&capture_lock_);
++  auto it = sender_overrides_.find(sender);
++  if (it == sender_overrides_.end()) {
++    return nullptr;
+   }
+-  // Send the original frame to the first stream w/o copying.
+-  (*audio_senders_.begin())->SendAudioData(std::move(audio_frame));
++  auto source = std::move(it->second->source);
++  sender_overrides_.erase(it);
++  return source;
+ }
+ 
+ // Mix all received streams, feed the result to the AudioProcessing module, then
+diff --git a/audio/audio_transport_impl.h b/audio/audio_transport_impl.h
+index 24b09d21..1a3ad351 100644
+--- a/audio/audio_transport_impl.h
++++ b/audio/audio_transport_impl.h
+@@ -11,11 +11,13 @@
+ #ifndef AUDIO_AUDIO_TRANSPORT_IMPL_H_
+ #define AUDIO_AUDIO_TRANSPORT_IMPL_H_
+ 
++#include <map>
+ #include <memory>
+ #include <vector>
+ 
+ #include "api/audio/audio_mixer.h"
+ #include "api/scoped_refptr.h"
++#include "audio/audio_frame_source.h"
+ #include "common_audio/resampler/include/push_resampler.h"
+ #include "modules/async_audio_processing/async_audio_processing.h"
+ #include "modules/audio_device/include/audio_device.h"
+@@ -87,7 +89,21 @@ class AudioTransportImpl : public AudioTransport {
+                           size_t send_num_channels);
+   void SetStereoChannelSwapping(bool enable);
+ 
++  // Routes `sender` to its own PCM source instead of the shared capture frame.
++  void SetSenderOverride(AudioSender* sender,
++                         std::shared_ptr<AudioFrameSource> source,
++                         int sample_rate_hz,
++                         size_t num_channels);
++  std::shared_ptr<AudioFrameSource> ClearSenderOverride(AudioSender* sender);
++
+  private:
++  struct SenderOverride {
++    std::shared_ptr<AudioFrameSource> source;
++    int sample_rate_hz = 48000;
++    size_t num_channels = 1;
++    PushResampler<int16_t> resampler;
++  };
++
+   void SendProcessedData(std::unique_ptr<AudioFrame> audio_frame);
+ 
+   // Shared.
+@@ -100,6 +116,8 @@ class AudioTransportImpl : public AudioTransport {
+ 
+   mutable Mutex capture_lock_;
+   std::vector<AudioSender*> audio_senders_ RTC_GUARDED_BY(capture_lock_);
++  std::map<AudioSender*, std::unique_ptr<SenderOverride>> sender_overrides_
++      RTC_GUARDED_BY(capture_lock_);
+   int send_sample_rate_hz_ RTC_GUARDED_BY(capture_lock_) = 8000;
+   size_t send_num_channels_ RTC_GUARDED_BY(capture_lock_) = 1;
+   bool swap_stereo_channels_ RTC_GUARDED_BY(capture_lock_) = false;
+diff --git a/audio/channel_receive.cc b/audio/channel_receive.cc
+index f5d214f6..fdd33817 100644
+--- a/audio/channel_receive.cc
++++ b/audio/channel_receive.cc
+@@ -11,6 +11,7 @@
+ #include "audio/channel_receive.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <map>
+ #include <memory>
+ #include <string>
+@@ -137,6 +138,7 @@ class ChannelReceive : public ChannelReceiveInterface,
+   NetworkStatistics GetNetworkStatistics(
+       bool get_and_clear_legacy_stats) const override;
+   AudioDecodingCallStats GetDecodingCallStatistics() const override;
++  AudioReceivePlaybackStats GetPlaybackStats() const override;
+ 
+   // Audio+Video Sync.
+   uint32_t GetDelayEstimate() const override;
+@@ -312,6 +314,14 @@ class ChannelReceive : public ChannelReceiveInterface,
+   mutable Mutex rtcp_counter_mutex_;
+   RtcpPacketTypeCounter rtcp_packet_type_counter_
+       RTC_GUARDED_BY(rtcp_counter_mutex_);
++
++  // Per-track local playback diagnostics. Updated on the audio thread from
++  // GetAudioFrameWithInfo() and read on the worker thread from GetStats().
++  std::atomic<uint64_t> playback_frames_received_{0};
++  std::atomic<uint64_t> playback_frames_dropped_{0};
++  std::atomic<uint64_t> playback_queue_underflows_{0};
++  std::atomic<uint64_t> playback_current_queue_depth_{0};
++  std::atomic<uint64_t> playback_maximum_queue_depth_{0};
+ };
+ 
+ void ChannelReceive::OnReceivedPayloadData(
+@@ -393,6 +403,7 @@ AudioMixer::Source::AudioFrameInfo ChannelReceive::GetAudioFrameWithInfo(
+                              &muted) == -1) {
+     RTC_DLOG(LS_ERROR)
+         << "ChannelReceive::GetAudioFrame() PlayoutData10Ms() failed!";
++    playback_frames_dropped_.fetch_add(1, std::memory_order_relaxed);
+     // In all likelihood, the audio in this frame is garbage. We return an
+     // error so that the audio mixer module doesn't add it to the mix. As
+     // a result, it won't be played out and the actions skipped here are
+@@ -403,6 +414,26 @@ AudioMixer::Source::AudioFrameInfo ChannelReceive::GetAudioFrameWithInfo(
+     return AudioMixer::Source::AudioFrameInfo::kError;
+   }
+ 
++  // Local playback diagnostics for this receive stream. The buffered depth is
++  // the current filtered jitter-buffer + sync-buffer delay expressed in 10 ms
++  // playout frames.
++  const int buffered_delay_ms = acm_receiver_.FilteredCurrentDelayMs();
++  const uint64_t queue_depth =
++      static_cast<uint64_t>(std::max(buffered_delay_ms, 0) / 10);
++  playback_current_queue_depth_.store(queue_depth,
++                                      std::memory_order_relaxed);
++  uint64_t previous_max =
++      playback_maximum_queue_depth_.load(std::memory_order_relaxed);
++  while (queue_depth > previous_max &&
++         !playback_maximum_queue_depth_.compare_exchange_weak(
++             previous_max, queue_depth, std::memory_order_relaxed)) {
++  }
++  if (muted) {
++    playback_queue_underflows_.fetch_add(1, std::memory_order_relaxed);
++  } else {
++    playback_frames_received_.fetch_add(1, std::memory_order_relaxed);
++  }
++
+   if (muted) {
+     // TODO(henrik.lundin): We should be able to do better than this. But we
+     // will have to go through all the cases below where the audio samples may
+@@ -958,6 +989,21 @@ AudioDecodingCallStats ChannelReceive::GetDecodingCallStatistics() const {
+   return stats;
+ }
+ 
++AudioReceivePlaybackStats ChannelReceive::GetPlaybackStats() const {
++  AudioReceivePlaybackStats stats;
++  stats.frames_received =
++      playback_frames_received_.load(std::memory_order_relaxed);
++  stats.frames_dropped =
++      playback_frames_dropped_.load(std::memory_order_relaxed);
++  stats.queue_underflows =
++      playback_queue_underflows_.load(std::memory_order_relaxed);
++  stats.current_queue_depth =
++      playback_current_queue_depth_.load(std::memory_order_relaxed);
++  stats.maximum_queue_depth =
++      playback_maximum_queue_depth_.load(std::memory_order_relaxed);
++  return stats;
++}
++
+ uint32_t ChannelReceive::GetDelayEstimate() const {
+   RTC_DCHECK_RUN_ON(&worker_thread_checker_);
+   // Return the current jitter buffer delay + playout delay.
+diff --git a/audio/channel_receive.h b/audio/channel_receive.h
+index ab691032..6c643f8a 100644
+--- a/audio/channel_receive.h
++++ b/audio/channel_receive.h
+@@ -11,6 +11,7 @@
+ #ifndef AUDIO_CHANNEL_RECEIVE_H_
+ #define AUDIO_CHANNEL_RECEIVE_H_
+ 
++#include <cstdint>
+ #include <map>
+ #include <memory>
+ #include <utility>
+@@ -82,6 +83,15 @@ namespace voe {
+ 
+ class ChannelSendInterface;
+ 
++// Per-receive-stream playback diagnostics for the local audio output path.
++struct AudioReceivePlaybackStats {
++  uint64_t frames_received = 0;
++  uint64_t frames_dropped = 0;
++  uint64_t queue_underflows = 0;
++  uint64_t current_queue_depth = 0;
++  uint64_t maximum_queue_depth = 0;
++};
++
+ // Interface class needed for AudioReceiveStreamInterface tests that use a
+ // MockChannelReceive.
+ 
+@@ -114,6 +124,7 @@ class ChannelReceiveInterface : public RtpPacketSinkInterface {
+   virtual NetworkStatistics GetNetworkStatistics(
+       bool get_and_clear_legacy_stats) const = 0;
+   virtual AudioDecodingCallStats GetDecodingCallStatistics() const = 0;
++  virtual AudioReceivePlaybackStats GetPlaybackStats() const { return {}; }
+ 
+   // Audio+Video Sync.
+   virtual uint32_t GetDelayEstimate() const = 0;
+diff --git a/call/audio_receive_stream.h b/call/audio_receive_stream.h
+index 4879311f..b3912f08 100644
+--- a/call/audio_receive_stream.h
++++ b/call/audio_receive_stream.h
+@@ -90,6 +90,12 @@ class AudioReceiveStreamInterface : public MediaReceiveStreamInterface {
+     int32_t total_interruption_duration_ms = 0;
+     // https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats-estimatedplayouttimestamp
+     absl::optional<int64_t> estimated_playout_ntp_timestamp_ms;
++    // Local audio playback diagnostics for this receive stream.
++    uint64_t playback_frames_received = 0;
++    uint64_t playback_frames_dropped = 0;
++    uint64_t playback_queue_underflows = 0;
++    uint64_t playback_current_queue_depth = 0;
++    uint64_t playback_maximum_queue_depth = 0;
+     // Remote outbound stats derived by the received RTCP sender reports.
+     // https://w3c.github.io/webrtc-stats/#remoteoutboundrtpstats-dict*
+     absl::optional<int64_t> last_sender_report_timestamp_ms;
+diff --git a/media/base/media_channel.h b/media/base/media_channel.h
+index f9418233..0585ddac 100644
+--- a/media/base/media_channel.h
++++ b/media/base/media_channel.h
+@@ -500,6 +500,12 @@ struct VoiceReceiverInfo : public MediaReceiverInfo {
+   int jitter_buffer_preferred_ms = 0;
+   int delay_estimate_ms = 0;
+   int audio_level = 0;
++  // Local audio playback diagnostics for this receive stream.
++  uint64_t playback_frames_received = 0;
++  uint64_t playback_frames_dropped = 0;
++  uint64_t playback_queue_underflows = 0;
++  uint64_t playback_current_queue_depth = 0;
++  uint64_t playback_maximum_queue_depth = 0;
+   // Stats below correspond to similarly-named fields in the WebRTC stats spec.
+   // https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats
+   double total_output_energy = 0.0;
+diff --git a/media/engine/webrtc_voice_engine.cc b/media/engine/webrtc_voice_engine.cc
+index adf8b5c5..480f970a 100644
+--- a/media/engine/webrtc_voice_engine.cc
++++ b/media/engine/webrtc_voice_engine.cc
+@@ -2585,6 +2585,11 @@ bool WebRtcVoiceReceiveChannel::GetStats(VoiceMediaReceiveInfo* info,
+         stats.jitter_buffer_target_delay_seconds;
+     rinfo.jitter_buffer_minimum_delay_seconds =
+         stats.jitter_buffer_minimum_delay_seconds;
++    rinfo.playback_frames_received = stats.playback_frames_received;
++    rinfo.playback_frames_dropped = stats.playback_frames_dropped;
++    rinfo.playback_queue_underflows = stats.playback_queue_underflows;
++    rinfo.playback_current_queue_depth = stats.playback_current_queue_depth;
++    rinfo.playback_maximum_queue_depth = stats.playback_maximum_queue_depth;
+     rinfo.inserted_samples_for_deceleration =
+         stats.inserted_samples_for_deceleration;
+     rinfo.removed_samples_for_acceleration =
+diff --git a/pc/rtc_stats_collector.cc b/pc/rtc_stats_collector.cc
+index 0797ba2a..e47f4946 100644
+--- a/pc/rtc_stats_collector.cc
++++ b/pc/rtc_stats_collector.cc
+@@ -508,6 +508,16 @@ std::unique_ptr<RTCInboundRtpStreamStats> CreateInboundAudioStreamStats(
+   inbound_audio->total_interruption_duration =
+       static_cast<double>(voice_receiver_info.total_interruption_duration_ms) /
+       rtc::kNumMillisecsPerSec;
++  inbound_audio->playback_frames_received =
++      voice_receiver_info.playback_frames_received;
++  inbound_audio->playback_frames_dropped =
++      voice_receiver_info.playback_frames_dropped;
++  inbound_audio->playback_queue_underflows =
++      voice_receiver_info.playback_queue_underflows;
++  inbound_audio->playback_current_queue_depth =
++      voice_receiver_info.playback_current_queue_depth;
++  inbound_audio->playback_maximum_queue_depth =
++      voice_receiver_info.playback_maximum_queue_depth;
+   return inbound_audio;
+ }
+ 
+diff --git a/sdk/ohos/BUILD.gn b/sdk/ohos/BUILD.gn
+index da1bd9e4..e41ddbce 100644
+--- a/sdk/ohos/BUILD.gn
++++ b/sdk/ohos/BUILD.gn
+@@ -56,6 +56,7 @@ if (is_ohos) {
+         "$ohos_webrtc_src_path/async_work/async_worker_get_user_media.cpp",
+         "$ohos_webrtc_src_path/audio_device/audio_capturer.cpp",
+         "$ohos_webrtc_src_path/audio_device/audio_device_enumerator.cpp",
++        "$ohos_webrtc_src_path/audio_device/audio_input_pump.cpp",
+         "$ohos_webrtc_src_path/audio_device/audio_renderer.cpp",
+         "$ohos_webrtc_src_path/audio_device/mixing_audio_input.cpp",
+         "$ohos_webrtc_src_path/audio_device/ohos_audio_device_module.cpp",
+@@ -137,6 +138,7 @@ if (is_ohos) {
+     ]
+ 
+     deps = [
++      "../../audio:audio",
+       "../../pc:libjingle_peerconnection",
+       "../../api:create_peerconnection_factory",
+       "../../api/task_queue:pending_task_safety_flag",
+diff --git a/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.cpp b/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.cpp
+index 23903beb..5ad83dec 100644
+--- a/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.cpp
++++ b/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.cpp
+@@ -168,6 +168,17 @@ void OhosAudioDeviceModule::RemoveAudioInput(std::shared_ptr<AudioInput> input)
+     inputs_.remove(input);
+ }
+ 
++bool OhosAudioDeviceModule::IsDefaultAudioInput(const std::shared_ptr<AudioInput>& input) const
++{
++    return input && input == defaultInput_;
++}
++
++bool OhosAudioDeviceModule::HasDefaultAudioInput() const
++{
++    std::lock_guard<std::mutex> lock(mut_);
++    return std::find(inputs_.begin(), inputs_.end(), defaultInput_) != inputs_.end();
++}
++
+ rtc::scoped_refptr<OhosLocalAudioSource> OhosAudioDeviceModule::CreateAudioSource(
+     cricket::AudioOptions options, rtc::Thread* signalingThread, std::shared_ptr<AudioInput> audioInput)
+ {
+diff --git a/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.h b/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.h
+index 634c5026..adeae0a6 100644
+--- a/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.h
++++ b/sdk/ohos/src/ohos_webrtc/audio_device/ohos_audio_device_module.h
+@@ -46,6 +46,8 @@ public:
+ 
+     void AddAudioInput(std::shared_ptr<AudioInput> input);
+     void RemoveAudioInput(std::shared_ptr<AudioInput> input);
++    bool IsDefaultAudioInput(const std::shared_ptr<AudioInput>& input) const;
++    bool HasDefaultAudioInput() const;
+ 
+     // Create default or system audio source
+     rtc::scoped_refptr<OhosLocalAudioSource> CreateAudioSource(
+diff --git a/sdk/ohos/src/ohos_webrtc/media_stream.cpp b/sdk/ohos/src/ohos_webrtc/media_stream.cpp
+index 5e59df5b..dab83bf7 100644
+--- a/sdk/ohos/src/ohos_webrtc/media_stream.cpp
++++ b/sdk/ohos/src/ohos_webrtc/media_stream.cpp
+@@ -138,13 +138,10 @@ NapiMediaStream::~NapiMediaStream()
+ 
+     RTC_DLOG(LS_VERBOSE) << __FUNCTION__ << " stream_=" << stream_.get();
+ 
+-    for (auto track : stream_->GetAudioTracks()) {
+-        factory_->RemoveAudioSource(track);
+-    }
+-
+-    for (auto track : stream_->GetVideoTracks()) {
+-        factory_->RemoveVideoSource(track);
+-    }
++    // Tracks may outlive the JS MediaStream wrapper that exposed them. Source
++    // mappings are owned by NapiMediaStreamTrack and removed when the track
++    // wrapper itself is destroyed; clearing them here broke later AddTrack /
++    // source lookups for tracks obtained via getDisplayMedia().
+ }
+ 
+ Napi::Value NapiMediaStream::GetId(const Napi::CallbackInfo& info)
+diff --git a/sdk/ohos/src/ohos_webrtc/peer_connection.cpp b/sdk/ohos/src/ohos_webrtc/peer_connection.cpp
+index ae9d9b4b..543920d1 100644
+--- a/sdk/ohos/src/ohos_webrtc/peer_connection.cpp
++++ b/sdk/ohos/src/ohos_webrtc/peer_connection.cpp
+@@ -814,11 +814,23 @@ Napi::Value NapiPeerConnection::AddTrack(const Napi::CallbackInfo& info)
+     }
+ 
+     if (track && track->kind() == MediaStreamTrackInterface::kAudioKind) {
+-        // Add audio input to adm
+         auto source = factory_->GetAudioSource(track);
+         auto adm = factory_->GetAudioDeviceModule();
+-        if (source && adm) {
+-            adm->AddAudioInput(source->GetAudioInput());
++        if (source && adm && source->GetAudioInput()) {
++            auto input = source->GetAudioInput();
++            if (adm->IsDefaultAudioInput(input)) {
++                // Microphone source: captured by the shared ADM input path.
++                adm->AddAudioInput(input);
++            } else if (adm->HasDefaultAudioInput()) {
++                // A microphone track is already active. Route this input (for
++                // example screen system audio) only to its own send stream so
++                // microphone and system audio stay independent tracks.
++                factory_->EnableAudioTrackOverride(track);
++            } else {
++                // Screen-audio-only session: keep the original single-track ADM
++                // capture path so the system audio input drives capture.
++                adm->AddAudioInput(input);
++            }
+         }
+     }
+ 
+@@ -867,11 +879,13 @@ Napi::Value NapiPeerConnection::RemoveTrack(const Napi::CallbackInfo& info)
+         NAPI_THROW(Error::New(info.Env(), message), info.Env().Undefined());
+     }
+     if (track && track->kind() == MediaStreamTrackInterface::kAudioKind) {
+-        // Remove audio input from adm
+-        auto source = factory_->GetAudioSource(track);
+-        auto adm = factory_->GetAudioDeviceModule();
+-        if (adm && source) {
+-            adm->RemoveAudioInput(source->GetAudioInput());
++        if (!factory_->DisableAudioTrackOverride(track)) {
++            // Remove shared ADM audio input (microphone or legacy screen audio).
++            auto source = factory_->GetAudioSource(track);
++            auto adm = factory_->GetAudioDeviceModule();
++            if (adm && source && source->GetAudioInput()) {
++                adm->RemoveAudioInput(source->GetAudioInput());
++            }
+         }
+     }
+ 
+diff --git a/sdk/ohos/src/ohos_webrtc/peer_connection_factory.cpp b/sdk/ohos/src/ohos_webrtc/peer_connection_factory.cpp
+index 3f01cd0e..0187809d 100644
+--- a/sdk/ohos/src/ohos_webrtc/peer_connection_factory.cpp
++++ b/sdk/ohos/src/ohos_webrtc/peer_connection_factory.cpp
+@@ -26,6 +26,7 @@
+ #include "media_source.h"
+ #include "media_stream_track.h"
+ #include "peer_connection.h"
++#include "audio_device/audio_input_pump.h"
+ #include "audio_device/ohos_audio_device_module.h"
+ #include "audio_device/ohos_local_audio_source.h"
+ #include "camera/camera_enumerator.h"
+@@ -192,6 +193,43 @@ void PeerConnectionFactoryWrapper::RemoveVideoSource(rtc::scoped_refptr<MediaStr
+     videoSources_.erase(track);
+ }
+ 
++PeerConnectionFactoryWrapper::~PeerConnectionFactoryWrapper()
++{
++    for (const auto& entry : audioTrackOverrides_) {
++        UnregisterTrackAudioFrameSource(entry.second);
++    }
++    audioTrackOverrides_.clear();
++}
++
++bool PeerConnectionFactoryWrapper::EnableAudioTrackOverride(rtc::scoped_refptr<MediaStreamTrackInterface> track)
++{
++    if (!track || track->kind() != MediaStreamTrackInterface::kAudioKind) {
++        return false;
++    }
++    auto source = GetAudioSource(track);
++    if (!source || !source->GetAudioInput()) {
++        return false;
++    }
++    std::string trackId = track->id();
++    auto pump = std::make_shared<AudioInputPump>(source->GetAudioInput());
++    RegisterTrackAudioFrameSource(trackId, pump);
++    audioTrackOverrides_[track] = std::move(trackId);
++    RTC_LOG(LS_INFO) << "Enabled per-track audio source for track " << track->id();
++    return true;
++}
++
++bool PeerConnectionFactoryWrapper::DisableAudioTrackOverride(rtc::scoped_refptr<MediaStreamTrackInterface> track)
++{
++    auto it = audioTrackOverrides_.find(track);
++    if (it == audioTrackOverrides_.end()) {
++        return false;
++    }
++    std::string trackId = it->second;
++    audioTrackOverrides_.erase(it);
++    UnregisterTrackAudioFrameSource(trackId);
++    return true;
++}
++
+ bool PeerConnectionFactoryWrapper::Init(
+     rtc::scoped_refptr<OhosAudioDeviceModule> adm, std::unique_ptr<VideoEncoderFactory> videoEncoderFactory,
+     std::unique_ptr<VideoDecoderFactory> videoDecoderFactory, rtc::scoped_refptr<AudioProcessing> audioProcessing)
+diff --git a/sdk/ohos/src/ohos_webrtc/peer_connection_factory.h b/sdk/ohos/src/ohos_webrtc/peer_connection_factory.h
+index 4aa7d1d8..ecdb8894 100644
+--- a/sdk/ohos/src/ohos_webrtc/peer_connection_factory.h
++++ b/sdk/ohos/src/ohos_webrtc/peer_connection_factory.h
+@@ -19,8 +19,10 @@
+ #include "video/video_track_source.h"
+ #include "audio_device/ohos_audio_device_module.h"
+ 
++#include <map>
+ #include <memory>
+ #include <mutex>
++#include <string>
+ 
+ #include "napi.h"
+ 
+@@ -43,6 +45,7 @@ public:
+ 
+     // Do not use this constructor directly, use 'Create' above.
+     PeerConnectionFactoryWrapper() = default;
++    ~PeerConnectionFactoryWrapper();
+ 
+     PeerConnectionFactoryInterface* GetFactory()
+     {
+@@ -90,6 +93,11 @@ public:
+     void RemoveAudioSource(rtc::scoped_refptr<MediaStreamTrackInterface> track);
+     void RemoveVideoSource(rtc::scoped_refptr<MediaStreamTrackInterface> track);
+ 
++    // Route a local audio track's own input directly to its send stream
++    // instead of mixing it into the shared microphone capture path.
++    bool EnableAudioTrackOverride(rtc::scoped_refptr<MediaStreamTrackInterface> track);
++    bool DisableAudioTrackOverride(rtc::scoped_refptr<MediaStreamTrackInterface> track);
++
+ protected:
+     bool Init(
+         rtc::scoped_refptr<OhosAudioDeviceModule> adm, std::unique_ptr<VideoEncoderFactory> videoEncoderFactory,
+@@ -108,6 +116,7 @@ private:
+ 
+     std::map<rtc::scoped_refptr<MediaStreamTrackInterface>, rtc::scoped_refptr<OhosLocalAudioSource>> audioSources_;
+     std::map<rtc::scoped_refptr<MediaStreamTrackInterface>, rtc::scoped_refptr<OhosVideoTrackSource>> videoSources_;
++    std::map<rtc::scoped_refptr<MediaStreamTrackInterface>, std::string> audioTrackOverrides_;
+ };
+ 
+ class NapiPeerConnectionFactory : public Napi::ObjectWrap<NapiPeerConnectionFactory> {
+diff --git a/stats/rtcstats_objects.cc b/stats/rtcstats_objects.cc
+index 77feaf87..1b558955 100644
+--- a/stats/rtcstats_objects.cc
++++ b/stats/rtcstats_objects.cc
+@@ -361,7 +361,12 @@ WEBRTC_RTCSTATS_IMPL(
+     &relative_packet_arrival_delay,
+     &interruption_count,
+     &total_interruption_duration,
+-    &min_playout_delay)
++    &min_playout_delay,
++    &playback_frames_received,
++    &playback_frames_dropped,
++    &playback_queue_underflows,
++    &playback_current_queue_depth,
++    &playback_maximum_queue_depth)
+ // clang-format on
+ 
+ RTCInboundRtpStreamStats::RTCInboundRtpStreamStats(std::string id,
+@@ -428,7 +433,12 @@ RTCInboundRtpStreamStats::RTCInboundRtpStreamStats(std::string id,
+       relative_packet_arrival_delay("relativePacketArrivalDelay"),
+       interruption_count("interruptionCount"),
+       total_interruption_duration("totalInterruptionDuration"),
+-      min_playout_delay("minPlayoutDelay") {}
++      min_playout_delay("minPlayoutDelay"),
++      playback_frames_received("playbackFramesReceived"),
++      playback_frames_dropped("playbackFramesDropped"),
++      playback_queue_underflows("playbackQueueUnderflows"),
++      playback_current_queue_depth("playbackCurrentQueueDepth"),
++      playback_maximum_queue_depth("playbackMaximumQueueDepth") {}
+ 
+ RTCInboundRtpStreamStats::RTCInboundRtpStreamStats(
+     const RTCInboundRtpStreamStats& other) = default;
