@@ -12,8 +12,8 @@ class OhosSystemd < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "38c1c8b79ae8ce9cd76b9f622e651e41bfd53241343a4d80d51a374ddc600af9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "007577577ea7a19fb33d22bc71f5beaae3d64a9653bbed0a6b60000361b54c74"
   end
 
   depends_on "rust" => :build
