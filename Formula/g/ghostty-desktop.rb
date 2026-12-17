@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 66
+  revision 67
 
   livecheck do
     url :stable
@@ -481,6 +481,7 @@ class GhosttyDesktop < Formula
       ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.INTERNET
       ohos.permission.SET_WINDOW_TRANSPARENT
+      ohos.permission.WINDOW_TOPMOST
     ]
     assert_equal expected_permissions,
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
@@ -642,6 +643,14 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Window shadow:"
     assert_includes bytecode, "Non-native fullscreen:"
     assert_includes bytecode, "Option as alt:"
+    assert_includes bytecode, "applyWindowTopmost"
+    assert_includes bytecode, "floatOnTop"
+    assert_includes bytecode, "float-window"
+    assert_includes bytecode, "toggleSecureInput"
+    assert_includes bytecode, "Secure Keyboard Entry"
+    assert_includes bytecode, "Float on Top"
+    assert_includes bytecode, "toggle-secure-input"
+    assert_includes bytecode, "toggle-float-on-top"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -795,6 +804,9 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "windowVsync"
     assert_includes native_library, "macosOptionAsAlt"
     assert_includes native_library, "quickTerminalSpaceBehavior"
+    assert_includes native_library, "toggleSecureInput"
+    assert_includes native_library, "float-window"
+    assert_includes native_library, "floatOnTop"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"

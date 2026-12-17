@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4920 @@
+@@ -0,0 +1,4992 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -43,12 +43,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +
 +interface GlobalHotkeyConfig {
 +  options: inputConsumer.HotkeyOptions;
-+  action: string;
++  actions: string[];
 +}
 +
 +interface RegisteredGlobalHotkey {
 +  options: inputConsumer.HotkeyOptions;
-+  action: string;
++  actions: string[];
 +  callback: (options: inputConsumer.HotkeyOptions) => void;
 +}
 +
@@ -151,6 +151,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  windowVsync?: boolean;
 +  macosOptionAsAlt?: string;
 +  quickTerminalSpaceBehavior?: string;
++  floatOnTop?: boolean;
 +  macosSecureInputIndication?: boolean;
 +  macosAutoSecureInput?: boolean;
 +  initialWindow?: boolean;
@@ -399,6 +400,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private macosTitlebarProxyIcon: string = 'visible';
 +  private macosWindowShadow: boolean = true;
 +  private appliedWindowShadow: boolean = true;
++  private floatOnTop: boolean = false;
++  private appliedFloatOnTop: boolean = false;
 +  private macosAutoSecureInput: boolean = true;
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
@@ -1184,6 +1187,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.applyWindowShadow(shadow);
 +      }
 +    }
++    if (st.floatOnTop !== undefined) {
++      const topmost = st.floatOnTop === true;
++      if (topmost !== this.floatOnTop || topmost !== this.appliedFloatOnTop) {
++        this.floatOnTop = topmost;
++        this.applyWindowTopmost(topmost);
++      }
++    }
 +    if (typeof st.windowShowTabBar === 'string' &&
 +      st.windowShowTabBar !== this.tabBarMode) {
 +      this.tabBarMode = st.windowShowTabBar;
@@ -1387,6 +1397,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.exportTerminalIo(ev.path ?? '', ev.name ?? 'ghostty-terminal-io.txt');
 +    } else if (type === 'secure-input') {
 +      this.applySecureInput(ev.enabled === true);
++    } else if (type === 'float-window') {
++      const topmost = ev.enabled === true;
++      this.floatOnTop = topmost;
++      this.applyWindowTopmost(topmost);
 +    } else if (type === 'inspector') {
 +      this.handleInspectorAction(ev.state ?? 0);
 +    } else if (type === 'key-table') {
@@ -1772,7 +1786,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      command === 'toggle-fullscreen' || command === 'toggle-maximize' || command === 'toggle-ime' ||
 +      command === 'command-palette' || command === 'inspector' || command === 'prompt-surface-title' ||
 +      command === 'prompt-tab-title' || command === 'prompt-window-title' ||
-+      command === 'copy-title' || command === 'about') {
++      command === 'copy-title' || command === 'about' || command === 'toggle-secure-input' ||
++      command === 'toggle-float-on-top') {
 +      this.executeCommand(command);
 +    } else {
 +      this.showToast('Unknown Ghostty URI: ' + raw);
@@ -2145,6 +2160,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +  }
 +
++  private applyWindowTopmost(enabled: boolean): void {
++    this.appliedFloatOnTop = enabled;
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.setWindowTopmost(enabled).catch(() => {});
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
 +  private applyWindowShadow(enabled: boolean): void {
 +    this.appliedWindowShadow = enabled;
 +    try {
@@ -2221,6 +2249,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Quick screen: ${st.quickTerminalScreen || 'main'} · Global hotkeys: ${this.globalHotkeyBindingCount}`,
 +        `Proxy icon: ${st.macosTitlebarProxyIcon || 'visible'} · Auto secure input: ${st.macosAutoSecureInput === false ? 'off' : 'on'}`,
 +        `Window shadow: ${this.macosWindowShadow ? 'on' : 'off'} · Vsync: ${st.windowVsync === false ? 'off' : 'on'} · Non-native fullscreen: ${st.macosNonNativeFullscreen || 'false'}`,
++        `Float on top: ${this.floatOnTop ? 'on' : 'off'}`,
 +        `Option as alt: ${st.macosOptionAsAlt || 'auto'} · Quick space: ${st.quickTerminalSpaceBehavior || 'move'}`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
@@ -2599,7 +2628,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private parseGlobalHotkeys(): GlobalHotkeyConfig[] {
 +    const result: GlobalHotkeyConfig[] = [];
 +    const seen: string[] = [];
-+    let hasQuick = false;
++    let lastGlobalIndex = -1;
 +    let raw = '';
 +    try {
 +      const path = terminal.configPath();
@@ -2625,6 +2654,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          continue;
 +        }
 +        const value = line.substring(firstEq + 1).trim();
++        if (value === 'clear') {
++          result.length = 0;
++          seen.length = 0;
++          lastGlobalIndex = -1;
++          continue;
++        }
++        if (value.startsWith('chain=')) {
++          const chained = value.substring(6).trim();
++          if (chained.length > 0 && lastGlobalIndex >= 0 && lastGlobalIndex < result.length) {
++            result[lastGlobalIndex].actions.push(chained);
++          }
++          continue;
++        }
 +        const valueEq = value.indexOf('=');
 +        if (valueEq < 0) {
 +          continue;
@@ -2681,31 +2723,49 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          continue;
 +        }
 +        const signature = keyCode + ':' + preKeys.slice().sort((a: number, b: number) => a - b).join(',');
-+        if (seen.includes(signature)) {
-+          continue;
-+        }
-+        seen.push(signature);
 +        const options: inputConsumer.HotkeyOptions = {
 +          preKeys: preKeys,
 +          finalKey: keyCode,
 +          isRepeat: false
 +        };
-+        result.push({ options: options, action: action });
-+        if (action === 'toggle_quick_terminal') {
-+          hasQuick = true;
++        if (action === 'unbind') {
++          const existing = seen.indexOf(signature);
++          if (existing >= 0) {
++            result.splice(existing, 1);
++            seen.splice(existing, 1);
++            if (lastGlobalIndex >= result.length) {
++              lastGlobalIndex = result.length - 1;
++            }
++          }
++          continue;
++        }
++        const existingIndex = seen.indexOf(signature);
++        if (existingIndex >= 0) {
++          result[existingIndex].options = options;
++          result[existingIndex].actions = [action];
++          lastGlobalIndex = existingIndex;
++        } else {
++          seen.push(signature);
++          result.push({ options: options, actions: [action] });
++          lastGlobalIndex = result.length - 1;
 +        }
 +      }
 +    }
++    let hasQuick = false;
++    for (let i = 0; i < result.length; i++) {
++      if (result[i].actions.includes('toggle_quick_terminal')) {
++        hasQuick = true;
++      }
++    }
 +    if (!hasQuick) {
-+      const fallback: GlobalHotkeyConfig = {
++      result.push({
 +        options: {
 +          preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
 +          finalKey: KeyCode.KEYCODE_GRAVE,
 +          isRepeat: false
 +        },
-+        action: 'toggle_quick_terminal'
-+      };
-+      result.push(fallback);
++        actions: ['toggle_quick_terminal']
++      });
 +    }
 +    return result;
 +  }
@@ -2715,13 +2775,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    const configs = this.parseGlobalHotkeys();
 +    for (let i = 0; i < configs.length; i++) {
 +      const config = configs[i];
-+      const action = config.action;
++      const actions = config.actions.slice();
 +      const callback = (_options: inputConsumer.HotkeyOptions): void => {
-+        this.handleGlobalHotkeyAction(action);
++        for (let j = 0; j < actions.length; j++) {
++          this.handleGlobalHotkeyAction(actions[j]);
++        }
 +      };
 +      this.globalHotkeyBindings.push({
 +        options: config.options,
-+        action: action,
++        actions: actions,
 +        callback: callback
 +      });
 +      try {
@@ -2917,6 +2979,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'find-previous', category: 'View', title: 'Find Previous', detail: 'Jump to the previous search match', shortcut: '⌘⇧G' },
 +      { id: 'command-palette', category: 'View', title: 'Command Palette', detail: 'Search and run Ghostty commands', shortcut: 'Ctrl+Shift+P  ⌘⇧P' },
 +      { id: 'inspector', category: 'View', title: 'Terminal Inspector', detail: 'Show terminal and renderer diagnostic information', shortcut: '' },
++      { id: 'toggle-secure-input', category: 'Terminal', title: 'Secure Keyboard Entry', detail: 'Toggle secure input manually', shortcut: '' },
++      { id: 'toggle-float-on-top', category: 'View', title: 'Float on Top', detail: 'Keep the window above other windows', shortcut: '' },
 +      { id: 'toggle-fullscreen', category: 'View', title: 'Toggle Fullscreen', detail: 'Enter or leave fullscreen', shortcut: 'Ctrl+Enter  ⌘⇧⏎' },
 +      { id: 'toggle-maximize', category: 'View', title: 'Toggle Maximize', detail: 'Maximize or restore the window', shortcut: '' },
 +      { id: 'toggle-ime', category: 'View', title: 'Toggle Input Method', detail: 'Show or hide the IME composition bar', shortcut: '' },
@@ -3178,6 +3242,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    } else if (id === 'inspector') {
 +      this.runNative(terminal.bindingAction('inspector:toggle'));
++      return;
++    } else if (id === 'toggle-secure-input') {
++      this.runNative(terminal.toggleSecureInput());
++      return;
++    } else if (id === 'toggle-float-on-top') {
++      this.runNative(terminal.bindingAction('toggle_window_float_on_top'));
 +      return;
 +    } else if (id === 'toggle-fullscreen') {
 +      this.runNative(terminal.bindingAction('toggle_fullscreen'));
@@ -4209,6 +4279,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuSeparator()
 +                this.MenuRow('Command Palette…', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
 +                this.MenuRow('Terminal Inspector', this.menuKey('inspector', ''), 'inspector')
++                this.MenuRow(this.secureInputEnabled ? 'Secure Keyboard Entry ✓' : 'Secure Keyboard Entry', this.menuKey('toggle_secure_input', ''), 'toggle-secure-input')
 +                this.MenuRow('Find…', this.menuKey('start_search', '⌘F'), 'find')
 +                this.MenuRow('Toggle Split Zoom', this.menuKey('toggle_split_zoom', '⌘⏎'), 'toggle-split-zoom')
 +                this.MenuRow('Equalize Splits', this.menuKey('equalize_splits', '⌘⌃='), 'equalize-splits')
@@ -4227,6 +4298,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
 +    this.MenuRow('Toggle Quick Terminal', this.menuKey('toggle_quick_terminal', ''), 'toggle-quick-terminal')
 +    this.MenuRow('Toggle Window Decorations', this.menuKey('toggle_window_decorations', ''), 'toggle-window-decorations')
++    this.MenuRow(this.floatOnTop ? 'Float on Top ✓' : 'Float on Top', this.menuKey('toggle_window_float_on_top', ''), 'toggle-float-on-top')
 +    this.MenuRow('Toggle Tab Overview', this.menuKey('toggle_tab_overview', ''), 'toggle-tab-overview')
 +    this.MenuRow('Reset Window Size', this.menuKey('reset_window_size', ''), 'reset-window-size')
 +    this.MenuRow('Toggle Background Opacity', this.menuKey('toggle_background_opacity', ''), 'toggle-background-opacity')

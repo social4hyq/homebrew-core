@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7167 @@
+@@ -0,0 +1,7191 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -305,6 +305,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool macos_secure_input_indication = true;
 +static bool macos_auto_secure_input = true;
 +static bool secure_input_enabled = false;
++static bool float_on_top = false;
 +static double background_opacity_config = 1.0;
 +static Pane *drag_pane = NULL;
 +static Pane *direct_egl_pane = NULL;
@@ -3839,7 +3840,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_RENDER:
 +        case GHOSTTY_ACTION_CELL_SIZE:
-+        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +            return true;
 +
 +        case GHOSTTY_ACTION_QUIT:
@@ -3857,6 +3857,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
++        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
@@ -3945,6 +3946,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +            a.i1 = (int)action.action.secure_input;
++            break;
++        case GHOSTTY_ACTION_FLOAT_WINDOW:
++            a.i1 = (int)action.action.float_window;
 +            break;
 +        case GHOSTTY_ACTION_INSPECTOR:
 +            a.i1 = (int)action.action.inspector;
@@ -4469,6 +4473,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            else secure_input_enabled = !secure_input_enabled;
 +            event_start("secure-input");
 +            event_bool("enabled", secure_input_enabled);
++            event_end();
++            break;
++
++        case GHOSTTY_ACTION_FLOAT_WINDOW:
++            if (a->i1 == GHOSTTY_FLOAT_WINDOW_ON) float_on_top = true;
++            else if (a->i1 == GHOSTTY_FLOAT_WINDOW_OFF) float_on_top = false;
++            else float_on_top = !float_on_top;
++            event_start("float-window");
++            event_bool("enabled", float_on_top);
 +            event_end();
 +            break;
 +
@@ -6200,6 +6213,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_bool(&b, "macosSecureInputIndication", macos_secure_input_indication);
 +    buf_kv_bool(&b, "macosAutoSecureInput", macos_auto_secure_input);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);
++    buf_kv_bool(&b, "floatOnTop", float_on_top);
 +    buf_kv_double(&b, "backgroundOpacity", background_opacity_config);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
 +    if (drag_split && atab && !atab->zoomed) {
@@ -6682,6 +6696,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, config_file_path);
 +}
 +
++static napi_value toggle_secure_input_napi(napi_env env, napi_callback_info info) {
++    (void)info;
++    secure_input_enabled = !secure_input_enabled;
++    event_start("secure-input");
++    event_bool("enabled", secure_input_enabled);
++    event_end();
++    return text(env, "");
++}
++
 +static napi_value set_tab_color_napi(napi_env env, napi_callback_info info) {
 +    napi_value args[2];
 +    size_t argc = 2;
@@ -7145,6 +7168,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "reloadConfig", .method = reload_config_napi },
 +        { .utf8name = "configPath", .method = config_path_napi },
 +        { .utf8name = "selectAll", .method = select_all },
++        { .utf8name = "toggleSecureInput", .method = toggle_secure_input_napi },
 +        { .utf8name = "setTabColor", .method = set_tab_color_napi },
 +        { .utf8name = "copyText", .method = copy_text_napi },
 +        { .utf8name = "copy", .method = copy_selection },
