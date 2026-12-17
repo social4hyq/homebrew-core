@@ -41,6 +41,12 @@ pub struct Paths {
 pub struct UnitSpec {
     pub name: String,
     pub source: String,
+    pub template: bool,
+    pub kind: String,
+    pub on_active_sec: Option<f64>,
+    pub on_boot_sec: Option<f64>,
+    pub on_unit_active_sec: Option<f64>,
+    pub timer_unit: Option<String>,
     pub description: String,
     pub after: Vec<String>,
     pub requires: Vec<String>,
@@ -63,6 +69,12 @@ impl UnitSpec {
             description: name.clone(),
             name,
             source: path.to_string_lossy().to_string(),
+            template: false,
+            kind: "service".to_string(),
+            on_active_sec: None,
+            on_boot_sec: None,
+            on_unit_active_sec: None,
+            timer_unit: None,
             after: Vec::new(),
             requires: Vec::new(),
             service_type: "simple".to_string(),
@@ -417,7 +429,90 @@ fn parse_env_assignments(raw: &str, target: &mut BTreeMap<String, String>) {
     }
 }
 
+pub fn parse_time_span(raw: &str) -> Option<f64> {
+    let text = raw.trim().to_lowercase();
+    if text.is_empty() {
+        return None;
+    }
+    let mut total = 0.0f64;
+    let mut matched = false;
+    let mut number = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch.is_ascii_digit() || ch == '.' {
+            number.push(ch);
+            i += 1;
+            continue;
+        }
+        if ch.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let mut unit = String::new();
+        while i < chars.len() && chars[i].is_ascii_alphabetic() {
+            unit.push(chars[i]);
+            i += 1;
+        }
+        if number.is_empty() || unit.is_empty() {
+            return None;
+        }
+        let value: f64 = number.parse().ok()?;
+        number.clear();
+        let factor = match unit.as_str() {
+            "ms" | "msec" | "millisecond" | "milliseconds" => 0.001,
+            "s" | "sec" | "second" | "seconds" => 1.0,
+            "m" | "min" | "minute" | "minutes" => 60.0,
+            "h" | "hr" | "hour" | "hours" => 3600.0,
+            "d" | "day" | "days" => 86400.0,
+            "w" | "week" | "weeks" => 604800.0,
+            _ => return None,
+        };
+        total += value * factor;
+        matched = true;
+    }
+    if !number.is_empty() {
+        let value: f64 = number.parse().ok()?;
+        total += value;
+        matched = true;
+    }
+    if matched {
+        Some(total.max(0.0))
+    } else {
+        None
+    }
+}
+
+pub fn template_instance_parts(instance_name: &str) -> Option<(String, String)> {
+    let (prefix, rest) = instance_name.split_once('@')?;
+    if prefix.is_empty() || rest.starts_with('.') {
+        return None;
+    }
+    let (instance, suffix) = rest.rsplit_once('.')?;
+    if instance.is_empty() || suffix.is_empty() {
+        return None;
+    }
+    Some((format!("{prefix}@.{suffix}"), instance.to_string()))
+}
+
+fn apply_instance_tokens(text: &str, instance: &str, full_name: &str) -> String {
+    let short_name = full_name.strip_suffix(".service").unwrap_or(full_name);
+    text.replace("%I", instance)
+        .replace("%i", instance)
+        .replace("%N", short_name)
+        .replace("%n", full_name)
+}
+
 pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
+    parse_service_file_with_instance(path, unit_name, None)
+}
+
+pub fn parse_service_file_with_instance(
+    path: &Path,
+    unit_name: Option<String>,
+    instance: Option<&str>,
+) -> UnitSpec {
     let default_name = unit_name.unwrap_or_else(|| {
         path.file_name()
             .and_then(|name| name.to_str())
@@ -443,7 +538,12 @@ pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
             continue;
         };
         let key = key.trim();
-        let val = val.trim();
+        let raw_val = val.trim();
+        let substituted = match instance {
+            Some(inst) => apply_instance_tokens(raw_val, inst, &unit.name),
+            None => raw_val.to_string(),
+        };
+        let val = substituted.as_str();
         match section.as_str() {
             "unit" => match key {
                 "Description" => unit.description = val.to_string(),
@@ -477,6 +577,13 @@ pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
                 "StandardError" => unit.standard_error = Some(val.to_string()),
                 _ => {}
             },
+            "timer" => match key {
+                "OnActiveSec" => unit.on_active_sec = parse_time_span(val),
+                "OnBootSec" => unit.on_boot_sec = parse_time_span(val),
+                "OnUnitActiveSec" => unit.on_unit_active_sec = parse_time_span(val),
+                "Unit" => unit.timer_unit = Some(normalize_unit_name(val)),
+                _ => {}
+            },
             "install" => {
                 if key == "WantedBy" {
                     unit.wanted_by
@@ -485,6 +592,20 @@ pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
             }
             _ => {}
         }
+    }
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if filename.ends_with(".timer") {
+        unit.kind = "timer".to_string();
+        if unit.timer_unit.is_none() {
+            let stem = unit.name.strip_suffix(".timer").unwrap_or(&unit.name);
+            unit.timer_unit = Some(format!("{stem}.service"));
+        }
+    }
+    if instance.is_none() {
+        unit.template = filename.contains("@.");
     }
     unit
 }
@@ -595,14 +716,14 @@ pub fn discover_units_with_paths(paths: &Paths) -> BTreeMap<String, UnitSpec> {
     }
 
     for path in sorted_paths(&paths.daemonbox_units) {
-        let is_service = path
+        let is_unit = path
             .file_name()
             .and_then(|name| name.to_str())
-            .map(|name| name.ends_with(".service"))
+            .map(|name| name.ends_with(".service") || name.ends_with(".timer"))
             .unwrap_or(false);
-        if is_service && path.is_file() {
+        if is_unit && path.is_file() {
             let unit = parse_service_file(&path, None);
-            if !unit.exec_start.is_empty() {
+            if !unit.exec_start.is_empty() || unit.kind == "timer" {
                 units.insert(unit.name.clone(), unit);
             }
         }
@@ -628,16 +749,40 @@ pub fn discover_units_with_paths(paths: &Paths) -> BTreeMap<String, UnitSpec> {
     }
 
     for path in sorted_paths(&paths.user_units) {
-        let is_service = path
+        let is_unit = path
             .file_name()
             .and_then(|name| name.to_str())
-            .map(|name| name.ends_with(".service"))
+            .map(|name| name.ends_with(".service") || name.ends_with(".timer"))
             .unwrap_or(false);
-        if is_service && path.is_file() {
+        if is_unit && path.is_file() {
             let unit = parse_service_file(&path, None);
-            if !unit.exec_start.is_empty() {
+            if !unit.exec_start.is_empty() || unit.kind == "timer" {
                 units.insert(unit.name.clone(), unit);
             }
+        }
+    }
+
+    for path in sorted_paths(&paths.wants_dir) {
+        let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let name = normalize_unit_name(filename);
+        let Some((template_name, instance)) = template_instance_parts(&name) else {
+            continue;
+        };
+        if units.contains_key(&name) {
+            continue;
+        }
+        let Some(template) = units.get(&template_name) else {
+            continue;
+        };
+        if !template.template {
+            continue;
+        }
+        let source = PathBuf::from(&template.source);
+        let unit = parse_service_file_with_instance(&source, Some(name.clone()), Some(&instance));
+        if !unit.exec_start.is_empty() {
+            units.insert(name, unit);
         }
     }
 
