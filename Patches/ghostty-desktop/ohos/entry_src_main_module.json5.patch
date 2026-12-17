@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 --- /dev/null
 +++ b/ohos/entry/src/main/module.json5
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,113 @@
 +{
 +  "module": {
 +    "name": "entry",
@@ -25,6 +25,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/module.json5
 +      },
 +      {
 +        "name": "ohos.permission.SET_WINDOW_TRANSPARENT"
++      },
++      {
++        "name": "ohos.permission.WINDOW_TOPMOST"
 +      }
 +    ],
 +    "pages": "$profile:main_pages",
