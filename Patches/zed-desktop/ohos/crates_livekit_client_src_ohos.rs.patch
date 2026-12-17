@@ -1,9 +1,9 @@
 diff --git a/crates/livekit_client/src/ohos.rs b/crates/livekit_client/src/ohos.rs
 new file mode 100644
-index 0000000..130ccdc
+index 0000000..d3edcdc
 --- /dev/null
 +++ b/crates/livekit_client/src/ohos.rs
-@@ -0,0 +1,1528 @@
+@@ -0,0 +1,1533 @@
 +use crate::{
 +    ConnectionQuality, LocalTrack, Participant, RemoteAudioPlaybackStats, RemoteTrack, RoomEvent,
 +    TrackPublication,
@@ -991,6 +991,11 @@ index 0000000..130ccdc
 +        return None;
 +    }
 +    pixels.truncate(expected);
++    // The native frame observer returns RGBA, while GPUI's RenderImage uses
++    // BGRA everywhere.
++    for pixel in pixels.chunks_exact_mut(4) {
++        pixel.swap(0, 2);
++    }
 +    let image = RgbaImage::from_raw(frame.width, frame.height, pixels)?;
 +    Some(Arc::new(gpui::RenderImage::new(SmallVec::from_elem(
 +        Frame::new(image),
