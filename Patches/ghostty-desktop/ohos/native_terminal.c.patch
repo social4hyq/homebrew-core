@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7208 @@
+@@ -0,0 +1,7307 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -167,6 +167,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    char *name;
 +    bool can_remember;
 +    ghostty_clipboard_request_e request;
++    ghostty_clipboard_content_s *contents;
++    size_t contents_len;
 +} PendingClipboard;
 +
 +typedef struct {
@@ -408,6 +410,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +} pending_close;
 +
 +static char *dup_str(const char *src);
++static void free_pending_clipboard(PendingClipboard *p);
 +
 +#define MAX_PALETTE_COMMANDS 256
 +typedef struct {
@@ -718,38 +721,73 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +/* Clipboard helpers                                                   */
 +/* ------------------------------------------------------------------ */
 +
-+static bool clipboard_write_rich(const char *content, size_t len, const char *html, size_t html_len) {
-+    if (!content) return false;
-+    char *copy = malloc(len + 1);
-+    if (!copy) return false;
-+    memcpy(copy, content, len);
-+    copy[len] = '\0';
++/* Write plain/HTML text plus optional arbitrary MIME entries (for example
++ * image/png from the Kitty clipboard protocol) into one OHOS UDMF record. */
++static bool clipboard_write_udmf(const char *content, size_t len,
++                                 const char *html, size_t html_len,
++                                 const ghostty_clipboard_content_s *entries,
++                                 size_t entries_len) {
++    bool has_html = html && html_len > 0;
++    bool has_extra = false;
++    if (entries) {
++        for (size_t i = 0; i < entries_len; i++) {
++            const ghostty_clipboard_content_s *entry = &entries[i];
++            if (!entry->mime || !entry->data || entry->len == 0) continue;
++            if (strcmp(entry->mime, "text/plain") == 0 ||
++                strcmp(entry->mime, "text/html") == 0) continue;
++            has_extra = true;
++            break;
++        }
++    }
++    if (!content && !has_html && !has_extra) return false;
++
++    char *copy = NULL;
++    if (content) {
++        copy = dup_n(content, len);
++        if (!copy) return false;
++    }
 +    char *html_copy = NULL;
-+    if (html && html_len > 0) {
-+        html_copy = malloc(html_len + 1);
-+        if (html_copy) {
-+            memcpy(html_copy, html, html_len);
-+            html_copy[html_len] = '\0';
++    if (has_html) {
++        html_copy = dup_n(html, html_len);
++        if (!html_copy) {
++            free(copy);
++            return false;
 +        }
 +    }
 +
 +    OH_Pasteboard *pasteboard = OH_Pasteboard_Create();
 +    OH_UdmfData *data = OH_UdmfData_Create();
 +    OH_UdmfRecord *record = OH_UdmfRecord_Create();
-+    OH_UdsPlainText *plain = OH_UdsPlainText_Create();
++    OH_UdsPlainText *plain = copy ? OH_UdsPlainText_Create() : NULL;
 +    OH_UdsHtml *html_uds = html_copy ? OH_UdsHtml_Create() : NULL;
 +    int status = -1;
-+    if (pasteboard && data && record && plain) {
-+        if (OH_UdsPlainText_SetContent(plain, copy) == 0 &&
++    bool added = false;
++    if (pasteboard && data && record) {
++        if (copy && plain &&
++            OH_UdsPlainText_SetContent(plain, copy) == 0 &&
 +            OH_UdmfRecord_AddPlainText(record, plain) == 0) {
-+            if (html_copy && html_uds &&
-+                OH_UdsHtml_SetContent(html_uds, html_copy) == 0 &&
-+                OH_UdsHtml_SetPlainContent(html_uds, copy) == 0) {
-+                OH_UdmfRecord_AddHtml(record, html_uds);
++            added = true;
++        }
++        if (html_copy && html_uds &&
++            OH_UdsHtml_SetContent(html_uds, html_copy) == 0 &&
++            OH_UdsHtml_SetPlainContent(html_uds, copy ? copy : "") == 0 &&
++            OH_UdmfRecord_AddHtml(record, html_uds) == 0) {
++            added = true;
++        }
++        if (entries) {
++            for (size_t i = 0; i < entries_len; i++) {
++                const ghostty_clipboard_content_s *entry = &entries[i];
++                if (!entry->mime || !entry->data || entry->len == 0) continue;
++                if (strcmp(entry->mime, "text/plain") == 0 ||
++                    strcmp(entry->mime, "text/html") == 0) continue;
++                if (OH_UdmfRecord_AddGeneralEntry(record, entry->mime,
++                        (unsigned char *)entry->data, (unsigned int)entry->len) == 0) {
++                    added = true;
++                }
 +            }
-+            if (OH_UdmfData_AddRecord(data, record) == 0) {
-+                status = OH_Pasteboard_SetData(pasteboard, data);
-+            }
++        }
++        if (added && OH_UdmfData_AddRecord(data, record) == 0) {
++            status = OH_Pasteboard_SetData(pasteboard, data);
 +        }
 +    }
 +    OH_UdsHtml_Destroy(html_uds);
@@ -760,6 +798,40 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    free(html_copy);
 +    free(copy);
 +    return status == 0;
++}
++
++static bool clipboard_write_rich(const char *content, size_t len, const char *html, size_t html_len) {
++    return clipboard_write_udmf(content, len, html, html_len, NULL, 0);
++}
++
++static bool clipboard_write_contents(const ghostty_clipboard_content_s *contents, size_t content_len) {
++    if (!contents || content_len == 0) return false;
++    const char *text = NULL;
++    size_t text_len = 0;
++    const char *html = NULL;
++    size_t html_len = 0;
++    for (size_t i = 0; i < content_len; i++) {
++        const ghostty_clipboard_content_s *entry = &contents[i];
++        if (!entry->mime || !entry->data) continue;
++        if (strcmp(entry->mime, "text/plain") == 0 && !text) {
++            text = entry->data;
++            text_len = entry->len;
++        } else if (strcmp(entry->mime, "text/html") == 0 && !html) {
++            html = entry->data;
++            html_len = entry->len;
++        }
++    }
++    if (!text) {
++        for (size_t i = 0; i < content_len; i++) {
++            const ghostty_clipboard_content_s *entry = &contents[i];
++            if (entry->mime && entry->data && strncmp(entry->mime, "text/", 5) == 0) {
++                text = entry->data;
++                text_len = entry->len;
++                break;
++            }
++        }
++    }
++    return clipboard_write_udmf(text, text_len, html, html_len, contents, content_len);
 +}
 +
 +static bool clipboard_write_plain(const char *content, size_t len) {
@@ -2776,11 +2848,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    for (int i = 0; i < MAX_PENDING_CLIPBOARD; i++) {
 +        PendingClipboard *p = &pending_clipboard[i];
 +        if (p->used) {
-+            free(p->mime);
-+            free(p->data);
-+            free(p->html);
-+            free(p->name);
-+            memset(p, 0, sizeof(*p));
++            free_pending_clipboard(p);
 +        }
 +    }
 +    free(canvas_pixels);
@@ -3543,6 +3611,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +/* Clipboard callbacks                                                 */
 +/* ------------------------------------------------------------------ */
 +
++static void free_pending_clipboard(PendingClipboard *p) {
++    if (!p) return;
++    if (p->contents) {
++        for (size_t i = 0; i < p->contents_len; i++) {
++            free(p->contents[i].mime);
++            free(p->contents[i].data);
++        }
++        free(p->contents);
++    }
++    free(p->mime);
++    free(p->data);
++    free(p->html);
++    free(p->name);
++    memset(p, 0, sizeof(*p));
++}
++
 +static void add_pending_clipboard(PendingClipboard *item) {
 +    for (int i = 0; i < MAX_PENDING_CLIPBOARD; i++) {
 +        if (!pending_clipboard[i].used) {
@@ -3570,10 +3654,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            return;
 +        }
 +    }
-+    free(item->mime);
-+    free(item->data);
-+    free(item->html);
-+    free(item->name);
++    free_pending_clipboard(item);
 +}
 +
 +static ghostty_clipboard_read_result_e read_clipboard_cb(
@@ -3698,52 +3779,68 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    const ghostty_clipboard_content_s *content, size_t content_len, bool confirm) {
 +    (void)userdata;
 +    (void)clipboard;
-+    const char *mime = NULL;
-+    const char *data = NULL;
-+    size_t len = 0;
-+    const char *html = NULL;
-+    size_t html_len = 0;
-+    for (size_t i = 0; i < content_len; i++) {
-+        if (!content[i].mime || !content[i].data) continue;
-+        if (strcmp(content[i].mime, "text/plain") == 0) {
-+            mime = "text/plain";
-+            data = content[i].data;
-+            len = content[i].len;
-+        } else if (strcmp(content[i].mime, "text/html") == 0) {
-+            html = content[i].data;
-+            html_len = content[i].len;
-+        }
-+    }
-+    if (!data) {
-+        for (size_t i = 0; i < content_len; i++) {
-+            if (content[i].mime && content[i].data && strncmp(content[i].mime, "text/", 5) == 0) {
-+                mime = content[i].mime;
-+                data = content[i].data;
-+                len = content[i].len;
-+                break;
-+            }
-+        }
-+    }
-+    if (!data) return;
++    if (!content || content_len == 0) return;
 +    if (!confirm) {
-+        clipboard_write_rich(data, len, html, html_len);
++        clipboard_write_contents(content, content_len);
 +        return;
 +    }
++
++    size_t valid_len = 0;
++    for (size_t i = 0; i < content_len; i++) {
++        if (content[i].mime && content[i].data) valid_len++;
++    }
++    if (valid_len == 0) return;
++
 +    PendingClipboard item;
 +    memset(&item, 0, sizeof(item));
 +    item.is_write = true;
 +    item.is_read = false;
-+    item.mime = dup_str(mime ? mime : "text/plain");
-+    item.data = dup_n(data, len);
-+    item.len = len;
-+    if (html && html_len > 0) {
-+        item.html = dup_n(html, html_len);
-+        item.html_len = html_len;
++    /* Preserve every MIME representation until the user confirms. */
++    item.contents = calloc(valid_len, sizeof(ghostty_clipboard_content_s));
++    if (!item.contents) return;
++    item.contents_len = valid_len;
++
++    const char *first_mime = NULL;
++    const char *preview_data = NULL;
++    size_t preview_len = 0;
++    size_t out_index = 0;
++    for (size_t i = 0; i < content_len; i++) {
++        const ghostty_clipboard_content_s *entry = &content[i];
++        if (!entry->mime || !entry->data) continue;
++        ghostty_clipboard_content_s *dst = &item.contents[out_index];
++        dst->mime = dup_str(entry->mime);
++        dst->data = dup_n(entry->data, entry->len);
++        dst->len = entry->len;
++        if (!dst->mime || !dst->data) {
++            item.contents_len = out_index + 1;
++            free_pending_clipboard(&item);
++            return;
++        }
++        out_index++;
++        if (!first_mime) first_mime = entry->mime;
++        bool is_plain = strcmp(entry->mime, "text/plain") == 0;
++        bool is_text = strncmp(entry->mime, "text/", 5) == 0;
++        if (is_plain) {
++            preview_data = entry->data;
++            preview_len = entry->len;
++        } else if (is_text && !preview_data) {
++            preview_data = entry->data;
++            preview_len = entry->len;
++        }
++    }
++    item.mime = dup_str(first_mime ? first_mime : "text/plain");
++    if (preview_data) {
++        item.data = dup_n(preview_data, preview_len);
++        item.len = preview_len;
++    } else if (first_mime) {
++        char label[512];
++        snprintf(label, sizeof(label), "[%s, %zu bytes]", first_mime,
++                 item.contents_len > 0 ? item.contents[0].len : (size_t)0);
++        item.data = dup_str(label);
++        item.len = item.data ? strlen(item.data) : 0;
 +    }
 +    if (!item.mime || !item.data) {
-+        free(item.mime);
-+        free(item.data);
-+        free(item.html);
++        free_pending_clipboard(&item);
 +        return;
 +    }
 +    add_pending_clipboard(&item);
@@ -6296,7 +6393,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        PendingClipboard *p = &pending_clipboard[i];
 +        if (!p->used || p->id != id) continue;
 +        if (p->is_write) {
-+            if (allow && p->data) clipboard_write_rich(p->data, p->len, p->html, p->html_len);
++            if (allow) {
++                if (p->contents && p->contents_len > 0) {
++                    clipboard_write_contents(p->contents, p->contents_len);
++                } else if (p->data) {
++                    clipboard_write_rich(p->data, p->len, p->html, p->html_len);
++                }
++            }
 +        } else if (p->is_read) {
 +            Pane *pane = find_pane_by_id(p->pane_id);
 +            if (pane && pane->surface && pane->surface == p->surface) {
@@ -6318,11 +6421,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                }
 +            }
 +        }
-+        free(p->mime);
-+        free(p->data);
-+        free(p->html);
-+        free(p->name);
-+        memset(p, 0, sizeof(*p));
++        free_pending_clipboard(p);
 +        break;
 +    }
 +    return text(env, "");
