@@ -1809,7 +1809,46 @@ struct Index {
               .fontWeight(FontWeight.Medium)
           }
           .width('100%')
-          if (this.autoStartupState === 'disabled') {
+          if (this.countFailed() > 0) {
+          Row({ space: 12 }) {
+            Text('!')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(COLOR_DANGER)
+              .borderRadius(16)
+            Column({ space: 3 }) {
+              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#8B1E14')
+              Text('点击查看异常服务并打开日志排查')
+                .fontSize(12)
+                .fontColor('#A84235')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Button('查看异常')
+              .fontSize(12)
+              .fontColor('#FFFFFF')
+              .backgroundColor(COLOR_DANGER)
+              .height(32)
+              .borderRadius(8)
+              .onClick(() => {
+                this.filter = 'failed';
+              })
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor('#FDECEA')
+          .borderRadius(12)
+          .border({ width: 1, color: '#F5B7B1' })
+        }
+
+        if (this.autoStartupState === 'disabled') {
             Text('点击去系统设置开启')
               .fontSize(10)
               .fontColor('#F5C77E')
