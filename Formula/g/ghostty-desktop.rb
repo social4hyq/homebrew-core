@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 68
+  revision 69
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r48"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c7473f31fb8358a9d35c4db41e809427f35a43cb1c857497f37efd90e1436c95"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r49"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d8cb101600e19b6e7c6d189afcdda06055195ffbb96b9b3f9d0cf51d2bcea76"
   end
 
   depends_on "node" => :build
@@ -651,6 +651,15 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Float on Top"
     assert_includes bytecode, "toggle-secure-input"
     assert_includes bytecode, "toggle-float-on-top"
+    assert_includes bytecode, "configErrorsVisible"
+    assert_includes bytecode, "configErrorsText"
+    assert_includes bytecode, "configErrorCount"
+    assert_includes bytecode, "configErrorsOverlay"
+    assert_includes bytecode, "configErrorsCloseButton"
+    assert_includes bytecode, "Configuration Errors"
+    assert_includes bytecode, "config-errors"
+    assert_includes bytecode, "openConfigErrors"
+    assert_includes bytecode, "closeConfigErrors"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -809,6 +818,8 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "floatOnTop"
     assert_includes native_library, "renderer_set_swap_interval"
     assert_includes native_library, "swap_interval"
+    assert_includes native_library, "configErrors"
+    assert_includes native_library, "configErrorCount"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7192 @@
+@@ -0,0 +1,7208 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -195,6 +195,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static bool restoring_transfer_session = false;
 +static long long undo_timeout_ms = 5000;
 +static char config_file_path[4200] = "";
++static char config_errors_text[8192] = "";
++static int config_errors_count = 0;
 +static char compat_config_path[4300] = "";
 +static char window_slot[32] = "";
 +static long long window_slot_reserved_ms[MAX_EXTRA_WINDOWS + 1] = {0};
@@ -1682,17 +1684,29 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +             config_file_path, diag_count);
 +    ohos_log(diag_line);
 +    const char *first_diag = NULL;
-+    for (uint32_t i = 0; i < diag_count && i < 8; i++) {
++    config_errors_text[0] = '\0';
++    config_errors_count = 0;
++    size_t errors_len = 0;
++    for (uint32_t i = 0; i < diag_count; i++) {
 +        ghostty_diagnostic_s diag = ghostty_config_get_diagnostic(cfg, i);
 +        if (diag.message) {
 +            ohos_log(diag.message);
 +            if (!first_diag) first_diag = diag.message;
++            config_errors_count++;
++            size_t msg_len = strlen(diag.message);
++            if (errors_len + msg_len + 2 < sizeof(config_errors_text)) {
++                if (errors_len > 0) config_errors_text[errors_len++] = '\n';
++                memcpy(config_errors_text + errors_len, diag.message, msg_len);
++                errors_len += msg_len;
++                config_errors_text[errors_len] = '\0';
++            }
 +        }
 +    }
 +    if (diag_count > 0) {
 +        event_start("config-error");
 +        event_str("message", first_diag ? first_diag : "Configuration error");
 +        event_int("count", (long long)diag_count);
++        event_str("details", config_errors_text);
 +        event_end();
 +    }
 +    return cfg;
@@ -6111,6 +6125,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "background", theme_bg_hex);
 +    buf_kv_str(&b, "foreground", theme_fg_hex);
 +    buf_kv_str(&b, "configPath", config_file_path);
++    buf_kv_int(&b, "configErrorCount", config_errors_count);
++    buf_kv_str(&b, "configErrors", config_errors_text);
 +    bool search_active = apane && apane->search_active;
 +    long long search_total = apane ? apane->search_total : -1;
 +    long long search_selected = apane ? apane->search_selected : -1;

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,5002 @@
+@@ -0,0 +1,5126 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -104,6 +104,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  background: string;
 +  foreground: string;
 +  configPath: string;
++  configErrorCount?: number;
++  configErrors?: string;
 +  search: SearchInfo;
 +  scrollbar: ScrollbarInfo;
 +  cells: CellsInfo;
@@ -183,6 +185,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  needle?: string;
 +  current?: string;
 +  message?: string;
++  details?: string;
 +  count?: number;
 +  system?: boolean;
 +  attention?: boolean;
@@ -276,6 +279,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State urlConfirmUrl: string = '';
 +  @State urlConfirmKind: string = '';
 +  @State configEditorVisible: boolean = false;
++  @State configErrorsVisible: boolean = false;
++  @State configErrorsText: string = '';
++  @State configErrorCount: number = 0;
 +  @State configText: string = '';
 +  @State configPath: string = '';
 +  @State renameVisible: boolean = false;
@@ -1280,6 +1286,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (st.configPath && this.configPath !== st.configPath) {
 +      this.configPath = st.configPath;
 +    }
++    if (st.configErrorCount !== undefined && st.configErrorCount !== this.configErrorCount) {
++      this.configErrorCount = st.configErrorCount;
++    }
++    if (typeof st.configErrors === 'string' && st.configErrors !== this.configErrorsText) {
++      this.configErrorsText = st.configErrors;
++    }
 +    if (st.background !== this.bgMain || st.foreground !== this.foreground) {
 +      this.bgMain = st.background;
 +      this.foreground = st.foreground;
@@ -1484,6 +1496,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } else if (type === 'config-error') {
 +      const msg = ev.message ?? 'Configuration error';
 +      const count = ev.count ?? 1;
++      this.configErrorCount = count;
++      if (typeof ev.details === 'string' && ev.details.length > 0) {
++        this.configErrorsText = ev.details;
++      } else if (this.configErrorsText.length === 0) {
++        this.configErrorsText = msg;
++      }
++      this.openConfigErrors();
 +      let body = msg;
 +      if (count > 1) {
 +        body += ` (+${count - 1} more)`;
@@ -1588,6 +1607,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      terminal.bindingAction('set_surface_title:' + value);
 +    }
 +    this.renameVisible = false;
++    this.focusTerminal();
++  }
++
++  private openConfigErrors(): void {
++    if (this.configErrorCount <= 0 && this.configErrorsText.length === 0) {
++      this.showToast('No configuration errors');
++      return;
++    }
++    this.menuVisible = false;
++    this.paletteVisible = false;
++    this.contextMenuVisible = false;
++    this.tabColorMenuVisible = false;
++    this.inspectorVisible = false;
++    this.configErrorsVisible = true;
++  }
++
++  private closeConfigErrors(): void {
++    this.configErrorsVisible = false;
 +    this.focusTerminal();
 +  }
 +
@@ -1791,7 +1828,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      command === 'command-palette' || command === 'inspector' || command === 'prompt-surface-title' ||
 +      command === 'prompt-tab-title' || command === 'prompt-window-title' ||
 +      command === 'copy-title' || command === 'about' || command === 'toggle-secure-input' ||
-+      command === 'toggle-float-on-top') {
++      command === 'toggle-float-on-top' || command === 'config-errors') {
 +      this.executeCommand(command);
 +    } else {
 +      this.showToast('Unknown Ghostty URI: ' + raw);
@@ -2263,7 +2300,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Option as alt: ${st.macosOptionAsAlt || 'auto'} · Quick space: ${st.quickTerminalSpaceBehavior || 'move'}`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
-+        `Config: ${st.configPath || this.configPath}`
++        `Config errors: ${st.configErrorCount ?? 0} · Config: ${st.configPath || this.configPath}`
 +      ];
 +      this.inspectorText = lines.join('\n');
 +    } catch (error) {
@@ -2991,6 +3028,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'inspector', category: 'View', title: 'Terminal Inspector', detail: 'Show terminal and renderer diagnostic information', shortcut: '' },
 +      { id: 'toggle-secure-input', category: 'Terminal', title: 'Secure Keyboard Entry', detail: 'Toggle secure input manually', shortcut: '' },
 +      { id: 'toggle-float-on-top', category: 'View', title: 'Float on Top', detail: 'Keep the window above other windows', shortcut: '' },
++      { id: 'config-errors', category: 'Config', title: 'Configuration Errors', detail: 'Show configuration diagnostics', shortcut: '' },
 +      { id: 'toggle-fullscreen', category: 'View', title: 'Toggle Fullscreen', detail: 'Enter or leave fullscreen', shortcut: 'Ctrl+Enter  ⌘⇧⏎' },
 +      { id: 'toggle-maximize', category: 'View', title: 'Toggle Maximize', detail: 'Maximize or restore the window', shortcut: '' },
 +      { id: 'toggle-ime', category: 'View', title: 'Toggle Input Method', detail: 'Show or hide the IME composition bar', shortcut: '' },
@@ -3258,6 +3296,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    } else if (id === 'toggle-float-on-top') {
 +      this.runNative(terminal.bindingAction('toggle_window_float_on_top'));
++      return;
++    } else if (id === 'config-errors') {
++      this.openConfigErrors();
 +      return;
 +    } else if (id === 'toggle-fullscreen') {
 +      this.runNative(terminal.bindingAction('toggle_fullscreen'));
@@ -4303,6 +4344,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                this.MenuRow('Reset Font Size', this.menuKey('reset_font_size', '⌘0'), 'reset-font')
 +                this.MenuSeparator()
 +                this.MenuRow('Open Configuration…', this.menuKey('open_config', '⌘,'), 'open-config')
++                this.MenuRow(this.configErrorCount > 0 ? `Configuration Errors… (${this.configErrorCount})` : 'Configuration Errors…', '', 'config-errors')
 +                this.MenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
 +                this.MenuRow('Toggle Input Method', '', 'toggle-ime')
 +                this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
@@ -4453,6 +4495,88 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        }
 +        .width('100%')
 +        .height('100%')
++      }
++
++      if (this.configErrorsVisible) {
++        Stack({ alignContent: Alignment.Center }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor('#77000000')
++            .onClick(() => this.closeConfigErrors())
++          Column() {
++            Row() {
++              Text('Configuration Errors')
++                .fontSize(16)
++                .fontWeight(FontWeight.Medium)
++                .fontColor(this.foreground)
++              Blank()
++              Text(`${this.configErrorCount}`)
++                .fontSize(11)
++                .fontColor(this.mutedColor)
++                .margin({ right: 10 })
++              Button('×')
++                .id('configErrorsCloseButton')
++                .fontSize(17)
++                .fontColor(this.mutedColor)
++                .backgroundColor(Color.Transparent)
++                .width(32)
++                .height(30)
++                .padding(0)
++                .onClick(() => this.closeConfigErrors())
++            }
++            .width('100%')
++            .padding({ left: 18, right: 10, top: 12, bottom: 8 })
++            Divider().color(this.edgeColor).strokeWidth(1)
++            Scroll() {
++              Text(this.configErrorsText.length > 0 ? this.configErrorsText : 'Configuration error')
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .width('100%')
++                .padding(14)
++            }
++            .width('100%')
++            .constraintSize({ maxHeight: Math.max(220, this.termHeight - 240) })
++            .scrollBar(BarState.Auto)
++            Row({ space: 8 }) {
++              Blank()
++              Button('Open Configuration…')
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .height(32)
++                .onClick(() => {
++                  this.closeConfigErrors();
++                  this.openConfigEditor();
++                })
++              Button('Close')
++                .fontSize(12)
++                .fontColor(this.foreground)
++                .backgroundColor(this.chromeActive)
++                .height(32)
++                .onClick(() => this.closeConfigErrors())
++            }
++            .width('100%')
++            .padding({ left: 14, right: 14, top: 8, bottom: 12 })
++          }
++          .width(620)
++          .constraintSize({ maxWidth: '90%' })
++          .backgroundColor(this.overlayBg)
++          .borderRadius(14)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 28, color: '#77000000', offsetY: 10 })
++        }
++        .width('100%')
++        .height('100%')
++        .id('configErrorsOverlay')
++        .focusable(true)
++        .onKeyEvent((event: KeyEvent): boolean => {
++          if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
++            this.closeConfigErrors();
++            return true;
++          }
++          return false;
++        })
 +      }
 +
 +      if (this.inspectorVisible) {
