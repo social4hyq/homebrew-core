@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 26
+  revision 27
 
   livecheck do
     skip "Source lives in this tap"
@@ -317,6 +317,8 @@ class HarborDesktop < Formula
     assert_match "timerNextText", index_source
     assert_match "unitSourceLabel", index_source
     assert_match "countReadOnly", index_source
+    assert_match "detailPane()", index_source
+    assert_match "actionButtonRealAction", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source
