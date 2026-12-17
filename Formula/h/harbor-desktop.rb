@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 33
+  revision 34
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r33"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7745b3e8bf45fc2fa82857585a173d0f7fc27d562a490ae82c4c69bc56b65414"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r34"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9880916a58c724f48821675625b2697f2ef28ecfdda9eaeb668a4ad72d8f924f"
   end
 
   depends_on "node" => :build
@@ -252,6 +252,8 @@ class HarborDesktop < Formula
     assert_match "publishServiceFailure", ability_source
     assert_match "getRawFileContentSync", ability_source
     assert_match "installRuntime", ability_source
+    assert_match "keepAliveStarting", ability_source
+    assert_match "loadContent OK", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "errorText", daemon_source
     assert_match "lastError", daemon_source
