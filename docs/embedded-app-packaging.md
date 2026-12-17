@@ -66,11 +66,10 @@ block 中找到签名，数量不一致就报 `enable code signature failed: 851
 
 `publish.sh` 在发布 bottle 的同时处理 `app-out/*.app`：
 
-- 将 `.app` 按 `<formula>-<version>.app` 规范化文件名后直接作为 release 资产上传（不再包 `.tar.xz`，下载后可直接双击安装）；
-- 同时上传到 AtomGit 主 release（`<formula>-v<version>-rN`）和 GitHub 版本镜像 release（`<formula>-v<version>`）；
-- 在 GitHub release 额外上传 `<formula>-<version>.app.json` 元数据（大小、SHA-256、bundle/version、AtomGit/GitHub 下载链接等），并更新 release notes；
-- release 资产直接使用 `.app`，不再额外压缩成 `.app.tar.xz`；
-- `.app` 上传失败只产生 warning，不影响已完成的 bottle 发布。
+- 将 `.app` 按 `<formula>-<version>.app` 规范化文件名后直接上传到 AtomGit 主 release（`<formula>-v<version>-rN`），下载后可直接双击安装；
+- GitHub 版本镜像 release（`<formula>-v<version>`）上传压缩包 `<formula>-<version>-app.tar.xz`（GitHub Release 拒绝 `.app` 扩展名），解压后双击同名 `.app`；
+- 在 GitHub release 额外上传 `<formula>-<version>.app.json` 元数据（大小、SHA-256、bundle/version、`atomgit_url`/`github_url`/`github_file` 等），并更新 release notes；
+- `.app` / 镜像上传失败只产生 warning，不影响已完成的 bottle 发布。
 
 `desktop-downloads.yml` 定时读取这些 release 元数据，生成并部署静态下载页（`index.html` + `index.json` + `SHA256SUMS`）到 GitHub Pages；`desktop-app-backfill.yml`（手动触发）用于把历史未发布资产从现有 release 资产或 `app-<formula>-run*` workflow artifact 回填到两个 release。
 
