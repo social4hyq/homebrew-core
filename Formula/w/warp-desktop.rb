@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 21
+  revision 22
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r23"
@@ -354,6 +354,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
+    assert_includes library.force_encoding(Encoding::BINARY), "root_view:minimize_window"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS axis scroll"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS audible bell renderer started"
