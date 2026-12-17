@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 20
+  revision 21
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r22"
@@ -305,6 +305,13 @@ class WarpDesktop < Formula
         Array(skill["uris"]).any? { |uri| uri["scheme"] == "warposs" }
     end
     assert auth_skill
+    file_skill = entry_ability.fetch("skills").find do |skill|
+      skill.fetch("actions", []).member?("ohos.want.action.viewData") &&
+        Array(skill["uris"]).any? do |uri|
+          uri["scheme"] == "file" && uri["type"] == "text/markdown" && uri["linkFeature"] == "FileOpen"
+        end
+    end
+    assert file_skill
 
     overlay_json = JSON.parse((pkgshare/"module-acl.json").read)
     overlay_permissions = overlay_json.dig("module", "requestPermissions")
