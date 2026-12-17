@@ -107,6 +107,7 @@ struct UnitState {
     restarts: u64,
     manual_stop: bool,
     restart_at: Option<Instant>,
+    timer_next: Option<Instant>,
 }
 
 impl UnitState {
@@ -122,6 +123,7 @@ impl UnitState {
             restarts: 0,
             manual_stop: false,
             restart_at: None,
+            timer_next: None,
         }
     }
 
@@ -133,6 +135,18 @@ impl UnitState {
         };
         let memory_bytes = if self.pid > 0 {
             read_rss_bytes(self.pid)
+        } else {
+            None
+        };
+        let timer_next_seconds = if self.spec.kind == "timer" {
+            self.timer_next.map(|at| {
+                let now = Instant::now();
+                if at > now {
+                    (at - now).as_secs_f64()
+                } else {
+                    0.0
+                }
+            })
         } else {
             None
         };
@@ -153,6 +167,9 @@ impl UnitState {
             "after": self.spec.after,
             "requires": self.spec.requires,
             "template": self.spec.template,
+            "kind": self.spec.kind,
+            "timer_unit": self.spec.timer_unit,
+            "timer_next_seconds": timer_next_seconds,
         })
     }
 }
@@ -164,6 +181,7 @@ pub struct Supervisor {
     units: BTreeMap<String, UnitSpec>,
     states: BTreeMap<String, UnitState>,
     stopping: bool,
+    boot_time: Instant,
 }
 
 impl Supervisor {
@@ -177,6 +195,7 @@ impl Supervisor {
             units: BTreeMap::new(),
             states: BTreeMap::new(),
             stopping: false,
+            boot_time: Instant::now(),
         };
         supervisor.reload_environment();
         supervisor.reload_units();
@@ -362,6 +381,41 @@ impl Supervisor {
         Ok(())
     }
 
+    fn start_timer(&mut self, name: &str) -> Value {
+        let Some(spec) = self.states.get(name).map(|state| state.spec.clone()) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        let now = Instant::now();
+        let mut candidates: Vec<Instant> = Vec::new();
+        if let Some(seconds) = spec.on_active_sec {
+            candidates.push(now + Duration::from_secs_f64(seconds.max(0.0)));
+        }
+        if let Some(seconds) = spec.on_boot_sec {
+            let elapsed = self.boot_time.elapsed().as_secs_f64();
+            candidates.push(now + Duration::from_secs_f64((seconds - elapsed).max(0.0)));
+        }
+        if let Some(seconds) = spec.on_unit_active_sec {
+            let mut delay = seconds;
+            if let Some(target) = spec.timer_unit.as_ref().and_then(|unit| self.states.get(unit)) {
+                if let Some(started) = target.started_at {
+                    delay = (seconds - started.elapsed().as_secs_f64()).max(0.0);
+                }
+            }
+            candidates.push(now + Duration::from_secs_f64(delay));
+        }
+        let next = candidates.into_iter().min();
+        if let Some(state) = self.states.get_mut(name) {
+            state.active_state = "active".to_string();
+            state.sub_state = "waiting".to_string();
+            state.pid = 0;
+            state.exit_code = None;
+            state.manual_stop = false;
+            state.restart_at = None;
+            state.timer_next = next;
+        }
+        json!({"ok": true, "unit": self.unit_view(name).unwrap()})
+    }
+
     fn error_response(&self, message: &str, code: i64) -> Value {
         json!({"ok": false, "error": message, "code": code})
     }
@@ -379,6 +433,9 @@ impl Supervisor {
                 &format!("{name}: template unit cannot be started directly; use an instance"),
                 1,
             );
+        }
+        if state.spec.kind == "timer" {
+            return self.start_timer(&name);
         }
         let already_running = state.child.is_some();
         let requires = state.spec.requires.clone();
@@ -410,6 +467,15 @@ impl Supervisor {
         let Some(state) = self.states.get_mut(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.kind == "timer" {
+            state.manual_stop = true;
+            state.restart_at = None;
+            state.timer_next = None;
+            state.active_state = "inactive".to_string();
+            state.sub_state = "dead".to_string();
+            state.pid = 0;
+            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        }
         state.manual_stop = true;
         state.restart_at = None;
         if state.child.is_none() {
@@ -558,7 +624,39 @@ impl Supervisor {
     fn poll_children(&mut self) {
         let names: Vec<String> = self.states.keys().cloned().collect();
         let mut restart_due = Vec::new();
+        let mut timer_fired: Vec<String> = Vec::new();
         for name in names {
+            if self
+                .states
+                .get(&name)
+                .map(|state| state.spec.kind == "timer")
+                .unwrap_or(false)
+            {
+                let mut fire = false;
+                if let Some(state) = self.states.get_mut(&name) {
+                    if state.active_state == "active" && !state.manual_stop {
+                        if let Some(next) = state.timer_next {
+                            if Instant::now() >= next {
+                                fire = true;
+                                if let Some(repeat) = state.spec.on_unit_active_sec {
+                                    state.timer_next = Some(
+                                        Instant::now()
+                                            + Duration::from_secs_f64(repeat.max(0.1)),
+                                    );
+                                } else {
+                                    state.timer_next = None;
+                                    state.active_state = "inactive".to_string();
+                                    state.sub_state = "dead".to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+                if fire {
+                    timer_fired.push(name);
+                }
+                continue;
+            }
             let mut needs_restart = false;
             if let Some(state) = self.states.get_mut(&name) {
                 let mut exited: Option<ExitStatus> = None;
@@ -634,6 +732,28 @@ impl Supervisor {
                 eprintln!("{err}");
                 if let Some(state) = self.states.get_mut(&name) {
                     state.restart_at = Some(Instant::now() + Duration::from_secs(1));
+                }
+            }
+        }
+        for timer_name in timer_fired {
+            let target = self
+                .states
+                .get(&timer_name)
+                .and_then(|state| state.spec.timer_unit.clone());
+            if let Some(target) = target {
+                let result = self.start_unit(&target);
+                if !result
+                    .get("ok")
+                    .and_then(|item| item.as_bool())
+                    .unwrap_or(false)
+                {
+                    eprintln!(
+                        "timer {timer_name}: failed to start {target}: {}",
+                        result
+                            .get("error")
+                            .and_then(|item| item.as_str())
+                            .unwrap_or("unknown error")
+                    );
                 }
             }
         }

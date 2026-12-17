@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 9
+  revision 10
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "38c1c8b79ae8ce9cd76b9f622e651e41bfd53241343a4d80d51a374ddc600af9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "007577577ea7a19fb33d22bc71f5beaae3d64a9653bbed0a6b60000361b54c74"
   end
 
   depends_on "rust" => :build
@@ -146,6 +146,35 @@ class OhosSystemd < Formula
       assert_equal "enabled", shell_output("#{bin}/systemctl --user is-enabled echo-worker@one").strip
       system bin/"systemctl", "--user", "stop", "echo-worker@one"
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-worker@one", 3).strip
+
+      (testpath/".config/systemd/user/echo-timer.service").write <<~INI
+        [Service]
+        ExecStart=/bin/sh -c "echo timer-target-running; sleep 30"
+        Restart=no
+      INI
+      (testpath/".config/systemd/user/echo-timer.timer").write <<~INI
+        [Unit]
+        Description=Test Timer
+
+        [Timer]
+        OnActiveSec=0.2
+        OnUnitActiveSec=0.3
+        Unit=echo-timer.service
+
+        [Install]
+        WantedBy=timers.target
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      assert_match "Kind=timer", shell_output("#{bin}/systemctl --user show echo-timer.timer -p Kind")
+      system bin/"systemctl", "--user", "start", "echo-timer.timer"
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-timer.timer").strip
+      sleep 0.5
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-timer").strip
+      assert_match "timer-target-running", shell_output("#{bin}/journalctl --user -u echo-timer -n 10")
+      assert_match "TimerUnit=echo-timer.service", shell_output("#{bin}/systemctl --user show echo-timer.timer -p TimerUnit")
+      system bin/"systemctl", "--user", "stop", "echo-timer.timer"
+      assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-timer.timer", 3).strip
+      system bin/"systemctl", "--user", "stop", "echo-timer"
     ensure
       pid_file = testpath/".run/ohos-systemd/systemd-userd.pid"
       system bin/"systemctl", "--user", "shutdown" if pid_file.exist?
