@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6980 @@
+@@ -0,0 +1,7122 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -103,6 +103,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    Node *root;
 +    Pane *active;
 +    char tab_title[512];
++    char color[16];
 +    bool bell;
 +    int progress_state;
 +    int progress;
@@ -122,6 +123,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    bool flag;
 +    char *s1;
 +    char *s2;
++    char *export_contents;
++    size_t export_len;
 +    ghostty_action_split_direction_e split_dir;
 +    ghostty_action_goto_split_e goto_split;
 +    ghostty_action_goto_tab_e goto_tab;
@@ -293,7 +296,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static long long notify_command_finish_after_ms = 5000;
 +static char macos_window_buttons[16] = "visible";
 +static char macos_titlebar_style[16] = "transparent";
++static char macos_titlebar_proxy_icon[16] = "visible";
 +static bool macos_secure_input_indication = true;
++static bool macos_auto_secure_input = true;
 +static bool secure_input_enabled = false;
 +static double background_opacity_config = 1.0;
 +static Pane *drag_pane = NULL;
@@ -928,8 +933,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (!a) return;
 +    free(a->s1);
 +    free(a->s2);
++    free(a->export_contents);
 +    a->s1 = NULL;
 +    a->s2 = NULL;
++    a->export_contents = NULL;
++    a->export_len = 0;
 +    if (a->config_clone) {
 +        ghostty_config_free(a->config_clone);
 +        a->config_clone = NULL;
@@ -1087,6 +1095,18 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return "/data/storage/el2/base/haps/entry/files";
 +}
 +
++static bool valid_tab_color(const char *color) {
++    if (!color || !color[0]) return false;
++    static const char *const colors[] = {
++        "none", "blue", "purple", "pink", "red", "orange",
++        "yellow", "green", "teal", "graphite"
++    };
++    for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
++        if (strcmp(color, colors[i]) == 0) return true;
++    }
++    return false;
++}
++
 +static void parse_layout_config(ghostty_config_t cfg) {
 +    window_new_tab_at_end = false;
 +    tab_inherit_cwd = true;
@@ -1205,7 +1225,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    window_decorations_config = true;
 +    set_string(macos_window_buttons, sizeof(macos_window_buttons), "visible");
 +    set_string(macos_titlebar_style, sizeof(macos_titlebar_style), "transparent");
++    set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "visible");
 +    macos_secure_input_indication = true;
++    macos_auto_secure_input = true;
 +    set_string(window_theme_mode, sizeof(window_theme_mode), "auto");
 +    window_titlebar_bg[0] = '\0';
 +    window_titlebar_fg[0] = '\0';
@@ -1230,10 +1252,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        titlebar_style && titlebar_style[0]) {
 +        set_string(macos_titlebar_style, sizeof(macos_titlebar_style), titlebar_style);
 +    }
++    const char *proxy_icon = NULL;
++    if (ghostty_config_get(cfg, &proxy_icon, "macos-titlebar-proxy-icon",
++                           strlen("macos-titlebar-proxy-icon")) &&
++        proxy_icon && proxy_icon[0]) {
++        if (strcmp(proxy_icon, "hidden") == 0) set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "hidden");
++        else set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "visible");
++    }
 +    bool secure_indication = true;
 +    if (ghostty_config_get(cfg, &secure_indication, "macos-secure-input-indication",
 +                           strlen("macos-secure-input-indication"))) {
 +        macos_secure_input_indication = secure_indication;
++    }
++    bool auto_secure = true;
++    if (ghostty_config_get(cfg, &auto_secure, "macos-auto-secure-input",
++                           strlen("macos-auto-secure-input"))) {
++        macos_auto_secure_input = auto_secure;
 +    }
 +    const char *colorspace = NULL;
 +    if (ghostty_config_get(cfg, &colorspace, "window-colorspace",
@@ -2225,6 +2259,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +typedef struct {
 +    UndoNode *root;
 +    char tab_title[512];
++    char color[16];
 +    bool zoomed;
 +    int tab_index;
 +    long long expires_ms;
@@ -2295,6 +2330,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    out->root = snapshot_tree_node(tab->root, active_index, &counter);
 +    if (!out->root) return false;
 +    set_string(out->tab_title, sizeof(out->tab_title), tab->tab_title);
++    set_string(out->color, sizeof(out->color), tab->color);
 +    out->zoomed = tab->zoomed;
 +    out->tab_index = tab_idx;
 +    return true;
@@ -2412,6 +2448,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    tab->zoomed = snap->zoomed;
 +    tab->progress = -1;
 +    set_string(tab->tab_title, sizeof(tab->tab_title), snap->tab_title);
++    set_string(tab->color, sizeof(tab->color), snap->color);
 +    active_tab = insert;
 +    tab_count++;
 +    apply_focus_states();
@@ -3687,6 +3724,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    memset(&a, 0, sizeof(a));
 +    a.tag = (int)action.tag;
 +    a.pane_id = pane_id;
++    if (action.tag == GHOSTTY_ACTION_SECURE_INPUT &&
++        target.tag == GHOSTTY_TARGET_SURFACE &&
++        !macos_auto_secure_input) {
++        return true;
++    }
 +
 +    switch (action.tag) {
 +        case GHOSTTY_ACTION_SET_TITLE:
@@ -3807,6 +3849,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_OPEN_URL:
 +        case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
 +        case GHOSTTY_ACTION_COMMAND_FINISHED:
++        case GHOSTTY_ACTION_EXPORT_TERMINAL_IO:
 +        case GHOSTTY_ACTION_START_SEARCH:
 +        case GHOSTTY_ACTION_END_SEARCH:
 +        case GHOSTTY_ACTION_COPY_TITLE_TO_CLIPBOARD:
@@ -3896,6 +3939,15 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +            break;
 +        case GHOSTTY_ACTION_COMMAND_FINISHED:
 +            a.command_finished = action.action.command_finished;
++            break;
++        case GHOSTTY_ACTION_EXPORT_TERMINAL_IO:
++            a.export_len = action.action.export_terminal_io.len;
++            if (action.action.export_terminal_io.contents && a.export_len > 0) {
++                a.export_contents = malloc(a.export_len + 1);
++                if (!a.export_contents) return false;
++                memcpy(a.export_contents, action.action.export_terminal_io.contents, a.export_len);
++                a.export_contents[a.export_len] = '\0';
++            }
 +            break;
 +        case GHOSTTY_ACTION_CONFIG_CHANGE:
 +            a.has_theme = action.action.config_change.config != NULL;
@@ -4409,6 +4461,33 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_REDO:
 +            redo_last_tab();
 +            break;
++
++        case GHOSTTY_ACTION_EXPORT_TERMINAL_IO: {
++            char export_path[4400];
++            const char *name = "ghostty-terminal-io.txt";
++            snprintf(export_path, sizeof(export_path), "%s/%s", working_directory, name);
++            bool written = false;
++            FILE *ef = fopen(export_path, "wb");
++            if (ef) {
++                if (a->export_len == 0 ||
++                    (a->export_contents && fwrite(a->export_contents, 1, a->export_len, ef) == a->export_len)) {
++                    written = true;
++                }
++                fclose(ef);
++            }
++            if (written) {
++                event_start("export-terminal-io");
++                event_str("path", export_path);
++                event_str("name", name);
++                event_end();
++            } else {
++                event_start("notification");
++                event_str("title", "Export Terminal IO");
++                event_str("body", "Unable to prepare terminal IO export.");
++                event_end();
++            }
++            break;
++        }
 +
 +        case GHOSTTY_ACTION_SET_TAB_TITLE:
 +            if (tab && a->s1) set_string(tab->tab_title, sizeof(tab->tab_title), a->s1);
@@ -5017,6 +5096,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_printf(&b, "active=%d\n", active_tab);
 +    if (quick_visible) buf_puts(&b, "quick=1\n");
 +    for (int i = 0; i < tab_count; i++) {
++        if (tabs[i].color[0] && strcmp(tabs[i].color, "none") != 0) {
++            buf_printf(&b, "tabcolor=%d:%s\n", i, tabs[i].color);
++        }
++    }
++    for (int i = 0; i < tab_count; i++) {
 +        Tab *tab = &tabs[i];
 +        if (!tab->root) continue;
 +        Pane *leaves[MAX_LEAVES];
@@ -5137,6 +5221,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    bool ok = true;
 +    int desired_active = -1;
 +    int desired_quick_visible = 0;
++    char restored_colors[MAX_TABS][16];
++    memset(restored_colors, 0, sizeof(restored_colors));
 +    char *saveptr = NULL;
 +    bool first_line = true;
 +    quick_restore_visible = false;
@@ -5154,6 +5240,16 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        if (strncmp(line, "quick=", 6) == 0) {
 +            desired_quick_visible = atoi(line + 6) != 0;
++            continue;
++        }
++        if (strncmp(line, "tabcolor=", 9) == 0) {
++            const char *colon = strchr(line + 9, ':');
++            if (colon) {
++                int idx = atoi(line + 9);
++                if (idx >= 0 && idx < MAX_TABS && valid_tab_color(colon + 1)) {
++                    set_string(restored_colors[idx], sizeof(restored_colors[idx]), colon + 1);
++                }
++            }
 +            continue;
 +        }
 +        if (strncmp(line, "tab=", 4) == 0 && tab_count < MAX_TABS) {
@@ -5180,6 +5276,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (tab_count > 0) {
 +            if (desired_active < 0 || desired_active >= tab_count) desired_active = 0;
 +            active_tab = desired_active;
++            for (int i = 0; i < tab_count; i++) {
++                if (restored_colors[i][0]) {
++                    set_string(tabs[i].color, sizeof(tabs[i].color), restored_colors[i]);
++                }
++            }
 +        } else {
 +            active_tab = -1;
 +        }
@@ -5926,6 +6027,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        buf_kv_int(&b, "progressState", progress_state);
 +        buf_kv_int(&b, "progress", progress);
++        buf_kv_str(&b, "color", tab->color[0] ? tab->color : "none");
 +        buf_kv_int(&b, "panes", count);
 +        buf_kv_bool(&b, "zoomed", tab->zoomed);
 +        buf_puts(&b, "}");
@@ -6049,7 +6151,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_int(&b, "notifyOnCommandFinishAfterMs", notify_command_finish_after_ms);
 +    buf_kv_str(&b, "macosWindowButtons", macos_window_buttons);
 +    buf_kv_str(&b, "macosTitlebarStyle", macos_titlebar_style);
++    buf_kv_str(&b, "macosTitlebarProxyIcon", macos_titlebar_proxy_icon);
 +    buf_kv_bool(&b, "macosSecureInputIndication", macos_secure_input_indication);
++    buf_kv_bool(&b, "macosAutoSecureInput", macos_auto_secure_input);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);
 +    buf_kv_double(&b, "backgroundOpacity", background_opacity_config);
 +    buf_puts(&b, ",\"resizeOverlay\":[");
@@ -6533,6 +6637,42 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    return text(env, config_file_path);
 +}
 +
++static napi_value set_tab_color_napi(napi_env env, napi_callback_info info) {
++    napi_value args[2];
++    size_t argc = 2;
++    int32_t index = -1;
++    char *color = NULL;
++    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
++        napi_get_value_int32(env, args[0], &index) != napi_ok ||
++        !read_napi_string(env, args[1], &color, NULL)) {
++        free(color);
++        return text(env, "Expected a tab index and color name");
++    }
++    if (index < 0) index = active_tab;
++    if (index < 0 || index >= tab_count || !valid_tab_color(color)) {
++        free(color);
++        return text(env, "Expected a tab index and color name");
++    }
++    set_string(tabs[index].color, sizeof(tabs[index].color), color);
++    free(color);
++    return text(env, "");
++}
++
++static napi_value copy_text_napi(napi_env env, napi_callback_info info) {
++    napi_value arg;
++    size_t argc = 1;
++    char *content = NULL;
++    size_t len = 0;
++    if (napi_get_cb_info(env, info, &argc, &arg, NULL, NULL) != napi_ok || argc != 1 ||
++        !read_napi_string(env, arg, &content, &len)) {
++        free(content);
++        return text(env, "Expected text to copy");
++    }
++    bool ok = clipboard_write_plain(content ? content : "", len);
++    free(content);
++    return text(env, ok ? "" : "Unable to update the system clipboard");
++}
++
 +static napi_value copy_selection(napi_env env, napi_callback_info info) {
 +    (void)info;
 +    Pane *pane = focused_pane();
@@ -6960,6 +7100,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        { .utf8name = "reloadConfig", .method = reload_config_napi },
 +        { .utf8name = "configPath", .method = config_path_napi },
 +        { .utf8name = "selectAll", .method = select_all },
++        { .utf8name = "setTabColor", .method = set_tab_color_napi },
++        { .utf8name = "copyText", .method = copy_text_napi },
 +        { .utf8name = "copy", .method = copy_selection },
 +        { .utf8name = "paste", .method = paste_clipboard },
 +        { .utf8name = "pasteText", .method = paste_text },

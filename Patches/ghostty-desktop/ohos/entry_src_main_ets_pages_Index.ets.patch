@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4671 @@
+@@ -0,0 +1,4891 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -15,11 +15,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +import fs from '@ohos.file.fs';
 +import { window } from '@kit.ArkUI';
 +import { common, ConfigurationConstant, wantConstant, wantAgent, WantAgent } from '@kit.AbilityKit';
-+import { fileUri } from '@kit.CoreFileKit';
++import { fileUri, picker } from '@kit.CoreFileKit';
 +
 +interface TabInfo {
 +  title: string;
 +  pwd: string;
++  color?: string;
 +  bell: boolean;
 +  progressState: number;
 +  progress: number;
@@ -144,7 +145,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  windowStepResize?: boolean;
 +  macosWindowButtons?: string;
 +  macosTitlebarStyle?: string;
++  macosTitlebarProxyIcon?: string;
 +  macosSecureInputIndication?: boolean;
++  macosAutoSecureInput?: boolean;
 +  initialWindow?: boolean;
 +  quitAfterLastWindowClosed?: boolean;
 +  quitAfterLastWindowClosedDelayMs?: number;
@@ -180,6 +183,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  border?: boolean;
 +  audio?: boolean;
 +  name?: string;
++  path?: string;
 +  width?: number;
 +  height?: number;
 +  state?: number;
@@ -383,6 +387,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State transparentBackground: boolean = false;
 +  @State chromeForeground: string = '#eeeeee';
 +  @State titlebarFontFamily: string = '';
++  @State tabColorMenuVisible: boolean = false;
++  @State tabColorMenuIndex: number = -1;
++  @State tabColorMenuX: number = 8;
++  @State tabColorMenuY: number = 44;
++  private macosTitlebarProxyIcon: string = 'visible';
++  private macosAutoSecureInput: boolean = true;
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
@@ -1046,7 +1056,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    let sig = '';
 +    for (let i = 0; i < st.tabs.length; i++) {
 +      const t = st.tabs[i];
-+      sig += `${t.title}\u0001${t.pwd}\u0001${t.bell ? 1 : 0}\u0001${t.progressState}\u0001${t.progress}\u0001${t.panes}\u0001${t.zoomed ? 1 : 0}\u0002`;
++      sig += `${t.title}\u0001${t.pwd}\u0001${t.color || 'none'}\u0001${t.bell ? 1 : 0}\u0001${t.progressState}\u0001${t.progress}\u0001${t.panes}\u0001${t.zoomed ? 1 : 0}\u0002`;
 +    }
 +    if (sig !== this.tabSignature) {
 +      this.tabSignature = sig;
@@ -1153,6 +1163,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    if (typeof st.windowTitleFontFamily === 'string' &&
 +      st.windowTitleFontFamily !== this.titlebarFontFamily) {
 +      this.titlebarFontFamily = st.windowTitleFontFamily;
++    }
++    if (typeof st.macosTitlebarProxyIcon === 'string') {
++      this.macosTitlebarProxyIcon = st.macosTitlebarProxyIcon;
++    }
++    if (st.macosAutoSecureInput !== undefined) {
++      this.macosAutoSecureInput = st.macosAutoSecureInput !== false;
 +    }
 +    if (typeof st.windowShowTabBar === 'string' &&
 +      st.windowShowTabBar !== this.tabBarMode) {
@@ -1353,6 +1369,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      if (ev.healthy === false) {
 +        this.showNotification('Renderer health', 'The terminal renderer reported an unhealthy state.');
 +      }
++    } else if (type === 'export-terminal-io') {
++      this.exportTerminalIo(ev.path ?? '', ev.name ?? 'ghostty-terminal-io.txt');
 +    } else if (type === 'secure-input') {
 +      this.applySecureInput(ev.enabled === true);
 +    } else if (type === 'inspector') {
@@ -1619,7 +1637,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    }
 +    this.refreshState();
-+    if (command === 'new-tab') {
++    if (command === 'tab-color') {
++      const color = (arg.length > 0 ? arg : this.uriParam(query, ['color', 'name', 'value'])).toLowerCase();
++      const indexRaw = this.uriParam(query, ['index', 'tab']);
++      const parsedIndex = indexRaw.length > 0 ? parseInt(indexRaw, 10) : this.activeTab;
++      const targetIndex = Number.isFinite(parsedIndex) ? parsedIndex : this.activeTab;
++      if (color.length === 0) {
++        this.openTabColorMenu(targetIndex);
++      } else {
++        this.applyTabColor(targetIndex, color);
++      }
++    } else if (command === 'new-tab') {
 +      this.executeCommand('new-tab');
 +    } else if (command === 'new-window') {
 +      this.openNewWindow();
@@ -2164,6 +2192,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Command finish: ${st.notifyOnCommandFinish || 'never'} · bell ${st.notifyOnCommandFinishBell === true ? 'on' : 'off'} · notify ${st.notifyOnCommandFinishNotify === true ? 'on' : 'off'} · after ${st.notifyOnCommandFinishAfterMs ?? 5000}ms`,
 +        `Initial window: ${st.initialWindow === false ? 'off' : 'on'} · Quit after last closed: ${st.quitAfterLastWindowClosed === true ? 'on' : 'off'}`,
 +        `Quick screen: ${st.quickTerminalScreen || 'main'} · Global hotkeys: ${this.globalHotkeyBindingCount}`,
++        `Proxy icon: ${st.macosTitlebarProxyIcon || 'visible'} · Auto secure input: ${st.macosAutoSecureInput === false ? 'off' : 'on'}`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
 +        `Config: ${st.configPath || this.configPath}`
@@ -2349,6 +2378,100 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.launchExternalUrl(url);
 +    }
 +    this.focusTerminal();
++  }
++
++  private tabColorHex(color: string): string {
++    switch (color) {
++      case 'blue': return '#3b82f6';
++      case 'purple': return '#a855f7';
++      case 'pink': return '#ec4899';
++      case 'red': return '#ef4444';
++      case 'orange': return '#f97316';
++      case 'yellow': return '#eab308';
++      case 'green': return '#22c55e';
++      case 'teal': return '#14b8a6';
++      case 'graphite': return '#6b7280';
++      default: return this.mutedColor;
++    }
++  }
++
++  private openTabColorMenu(index: number, x: number = 8, y: number = 44): void {
++    if (this.tabCount === 0) {
++      this.showToast('No active tab');
++      return;
++    }
++    let target = index;
++    if (target < 0 || target >= this.tabCount) {
++      target = this.activeTab >= 0 ? this.activeTab : 0;
++    }
++    this.menuVisible = false;
++    this.paletteVisible = false;
++    this.contextMenuVisible = false;
++    this.tabColorMenuIndex = target;
++    this.tabColorMenuX = Math.max(8, Math.min(Math.max(8, this.termWidth - 238), x));
++    this.tabColorMenuY = Math.max(40, Math.min(Math.max(40, this.termHeight - 150), y));
++    this.tabColorMenuVisible = true;
++  }
++
++  private closeTabColorMenu(): void {
++    this.tabColorMenuVisible = false;
++    this.tabColorMenuIndex = -1;
++  }
++
++  private applyTabColor(index: number, color: string): void {
++    const error = terminal.setTabColor(index, color);
++    if (error.length > 0) {
++      this.showToast(error);
++    }
++    this.closeTabColorMenu();
++    this.refreshState();
++  }
++
++  private copyTextToClipboard(text: string, toast: string): void {
++    if (!text) {
++      return;
++    }
++    try {
++      const error = terminal.copyText(text);
++      this.showToast(error.length > 0 ? error : toast);
++    } catch (error) {
++      this.showToast('Unable to copy text');
++    }
++  }
++
++  private exportTerminalIo(sourcePath: string, suggestedName: string): void {
++    if (!sourcePath) {
++      this.showToast('Nothing to export');
++      return;
++    }
++    try {
++      const options = new picker.DocumentSaveOptions();
++      options.newFileNames = [suggestedName.length > 0 ? suggestedName : 'ghostty-terminal-io.txt'];
++      const documentPicker = new picker.DocumentViewPicker(getContext(this) as common.UIAbilityContext);
++      documentPicker.save(options).then((uris: string[]) => {
++        if (!uris || uris.length === 0) {
++          return;
++        }
++        try {
++          const src = fs.openSync(sourcePath, fs.OpenMode.READ_ONLY);
++          const dst = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
++          fs.copyFileSync(src.fd, dst.fd);
++          fs.closeSync(src);
++          fs.closeSync(dst);
++          this.showToast('Terminal I/O exported');
++        } catch (error) {
++          this.showToast('Unable to save terminal I/O');
++        }
++        try {
++          fs.unlinkSync(sourcePath);
++        } catch (error) {
++        }
++      }).catch(() => {
++        this.showToast('Unable to open save dialog');
++      });
++    } catch (error) {
++      this.showToast('Unable to open save dialog');
++    }
 +  }
 +
 +  private keyCodeForName(name: string): number {
@@ -2738,6 +2861,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      { id: 'toggle-quick-terminal', category: 'View', title: 'Toggle Quick Terminal', detail: 'Show or hide the drop-down quick terminal', shortcut: 'Ctrl+Alt+`' },
 +      { id: 'toggle-window-decorations', category: 'View', title: 'Toggle Window Decorations', detail: 'Show or hide the system window title bar', shortcut: '' },
 +      { id: 'toggle-tab-overview', category: 'View', title: 'Toggle Tab Overview', detail: 'Show or hide the tab overview', shortcut: '' },
++      { id: 'set-tab-color', category: 'Tab', title: 'Tab Color…', detail: 'Choose a color for the current tab', shortcut: '' },
 +      { id: 'reset-window-size', category: 'View', title: 'Reset Window Size', detail: 'Reset the window to its default size', shortcut: '' },
 +      { id: 'toggle-background-opacity', category: 'View', title: 'Toggle Background Opacity', detail: 'Toggle the window between transparent and opaque', shortcut: '' },
 +      { id: 'equalize-splits', category: 'Split', title: 'Equalize Splits', detail: 'Give every split an equal size', shortcut: '⌘⌃=' },
@@ -3035,6 +3159,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return;
 +    } else if (id === 'toggle-tab-overview') {
 +      this.toggleTabOverview();
++      return;
++    } else if (id === 'set-tab-color') {
++      this.openTabColorMenu(this.activeTab);
 +      return;
 +    } else if (id === 'reset-window-size') {
 +      this.runNative(terminal.bindingAction('reset_window_size'));
@@ -3455,6 +3582,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @Builder
 +  TabChip(tab: TabInfo, index: number) {
 +    Row() {
++      if (tab.color && tab.color !== 'none') {
++        Text('●')
++          .fontSize(9)
++          .fontColor(this.tabColorHex(tab.color))
++          .margin({ right: 5 })
++      }
 +      if (tab.bell) {
 +        Text('●')
 +          .fontSize(8)
@@ -3495,7 +3628,30 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    .borderRadius(7)
 +    .backgroundColor(index === this.activeTab ? this.chromeActive : this.chromeBg)
 +    .onTouch((event: TouchEvent) => this.handleTabTouch(event, index))
++    .onMouse((event: MouseEvent) => {
++      if (event.button === MouseButton.Right && event.action === MouseAction.Press) {
++        event.stopPropagation();
++        this.openTabColorMenu(index, event.windowX, event.windowY);
++      }
++    })
 +    .onClick(() => this.selectTab(index))
++  }
++
++  @Builder
++  TabColorSwatch(color: string) {
++    Stack({ alignContent: Alignment.Center }) {
++      if (color === 'none') {
++        Text('∅')
++          .fontSize(13)
++          .fontColor(this.mutedColor)
++      }
++    }
++    .width(30)
++    .height(30)
++    .borderRadius(15)
++    .backgroundColor(color === 'none' ? Color.Transparent : this.tabColorHex(color))
++    .border({ width: 1, color: this.edgeColor })
++    .onClick(() => this.applyTabColor(this.tabColorMenuIndex, color))
 +  }
 +
 +  @Builder
@@ -3543,48 +3699,70 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    Stack({ alignContent: Alignment.TopStart }) {
 +      Column() {
 +        if (this.tabBarVisible()) {
-+        Row() {
-+          Scroll() {
-+            Row() {
-+              ForEach(this.tabs, (tab: TabInfo, index: number) => {
-+                this.TabChip(tab, index)
-+              }, (tab: TabInfo, index: number) => `${index}-${tab.title}-${tab.bell ? 1 : 0}-${tab.progressState}-${tab.zoomed ? 1 : 0}`)
++        Stack({ alignContent: Alignment.End }) {
++          Row() {
++            Scroll() {
++              Row() {
++                ForEach(this.tabs, (tab: TabInfo, index: number) => {
++                  this.TabChip(tab, index)
++                }, (tab: TabInfo, index: number) => `${index}-${tab.title}-${tab.color || 'none'}-${tab.bell ? 1 : 0}-${tab.progressState}-${tab.zoomed ? 1 : 0}`)
++              }
++              .width('100%')
++              .justifyContent(FlexAlign.Start)
++              .alignItems(VerticalAlign.Center)
 +            }
++            .scrollable(ScrollDirection.Horizontal)
++            .scrollBar(BarState.Off)
 +            .width('100%')
-+            .justifyContent(FlexAlign.Start)
-+            .alignItems(VerticalAlign.Center)
++            .height('100%')
 +          }
-+          .scrollable(ScrollDirection.Horizontal)
-+          .scrollBar(BarState.Off)
-+          .layoutWeight(1)
++          .width('100%')
 +          .height('100%')
++          .padding({ right: this.macosTitlebarProxyIcon !== 'hidden' ? 108 : 78 })
 +
-+          Button('+')
-+            .id('newTabButton')
-+            .fontSize(17)
-+            .fontColor(this.foreground)
-+            .backgroundColor(Color.Transparent)
-+            .width(32)
-+            .height(30)
-+            .margin({ left: 2, right: 2 })
-+            .onClick(() => {
-+              this.runNative(terminal.newTab());
-+              this.focusTerminal();
-+            })
++          Row() {
++            if (this.macosTitlebarProxyIcon !== 'hidden' && this.pwd.length > 0) {
++              Text('📁')
++                .id('titlebarProxyIcon')
++                .fontSize(15)
++                .fontColor(this.foreground)
++                .width(30)
++                .height(30)
++                .textAlign(TextAlign.Center)
++                .margin({ left: 2, right: 2 })
++                .onClick(() => this.copyTextToClipboard(this.pwd, 'Working directory copied'))
++            }
 +
-+          Button('⋯')
-+            .id('menuButton')
-+            .fontSize(18)
-+            .fontColor(this.foreground)
-+            .backgroundColor(Color.Transparent)
-+            .width(36)
-+            .height(30)
-+            .margin({ right: 4 })
-+            .onClick(() => {
-+              this.menuVisible = !this.menuVisible;
-+              this.paletteVisible = false;
-+              this.contextMenuVisible = false;
-+            })
++            Text('+')
++              .id('newTabButton')
++              .fontSize(20)
++              .fontColor(this.foreground)
++              .width(32)
++              .height(30)
++              .textAlign(TextAlign.Center)
++              .margin({ left: 2, right: 2 })
++              .onClick(() => {
++                this.runNative(terminal.newTab());
++                this.focusTerminal();
++              })
++
++            Text('⋯')
++              .id('menuButton')
++              .fontSize(20)
++              .fontColor(this.foreground)
++              .width(36)
++              .height(30)
++              .textAlign(TextAlign.Center)
++              .margin({ right: 4 })
++              .onClick(() => {
++                this.menuVisible = !this.menuVisible;
++                this.paletteVisible = false;
++                this.contextMenuVisible = false;
++              })
++          }
++          .height('100%')
++          .alignItems(VerticalAlign.Center)
++          .padding({ right: 4 })
 +        }
 +        .width('100%')
 +        .height(38)
@@ -4041,6 +4219,48 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        }
 +        .width('100%')
 +        .height('100%')
++      }
++
++      if (this.tabColorMenuVisible) {
++        Stack({ alignContent: Alignment.TopStart }) {
++          Column()
++            .width('100%')
++            .height('100%')
++            .backgroundColor(Color.Transparent)
++            .onClick(() => this.closeTabColorMenu())
++          Column() {
++            Text('Tab Color')
++              .fontSize(12)
++              .fontWeight(FontWeight.Medium)
++              .fontColor(this.foreground)
++              .margin({ bottom: 8 })
++            Row({ space: 6 }) {
++              this.TabColorSwatch('none')
++              this.TabColorSwatch('blue')
++              this.TabColorSwatch('purple')
++              this.TabColorSwatch('pink')
++              this.TabColorSwatch('red')
++            }
++            Row({ space: 6 }) {
++              this.TabColorSwatch('orange')
++              this.TabColorSwatch('yellow')
++              this.TabColorSwatch('green')
++              this.TabColorSwatch('teal')
++              this.TabColorSwatch('graphite')
++            }
++            .margin({ top: 6 })
++          }
++          .padding({ left: 12, right: 12, top: 10, bottom: 12 })
++          .width(222)
++          .backgroundColor(this.overlayBg)
++          .borderRadius(11)
++          .border({ width: 1, color: this.edgeColor })
++          .shadow({ radius: 20, color: '#55000000', offsetY: 6 })
++          .position({ x: this.tabColorMenuX, y: this.tabColorMenuY })
++        }
++        .width('100%')
++        .height('100%')
++        .id('tabColorMenu')
 +      }
 +
 +      if (this.paletteVisible) {

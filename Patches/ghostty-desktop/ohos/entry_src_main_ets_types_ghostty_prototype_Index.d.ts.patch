@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,65 @@
 +export const start: () => string;
 +export const stop: () => void;
 +export const saveSession: () => string;
@@ -57,6 +57,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/types/ghostty
 +export const configPath: () => string;
 +export const paletteCommands: () => string;
 +export const selectAll: () => string;
++export const setTabColor: (index: number, color: string) => string;
++export const copyText: (value: string) => string;
 +export const copy: () => string;
 +export const paste: () => string;
 +export const pasteText: (value: string) => string;
