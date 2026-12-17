@@ -669,6 +669,14 @@ pub fn main(argv: &[String]) -> i32 {
                             .unwrap_or_default(),
                     ),
                     (
+                        "Template",
+                        if unit.get("template").and_then(|item| item.as_bool()).unwrap_or(false) {
+                            "yes".to_string()
+                        } else {
+                            "no".to_string()
+                        },
+                    ),
+                    (
                         "Requires",
                         unit.get("requires")
                             .and_then(|item| item.as_array())

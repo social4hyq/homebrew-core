@@ -1,6 +1,6 @@
 use crate::common::{
     discover_units_with_paths, get_paths, load_environment_d, normalize_unit_name,
-    resolve_log_path, Paths, UnitSpec,
+    parse_service_file_with_instance, resolve_log_path, template_instance_parts, Paths, UnitSpec,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -152,6 +152,7 @@ impl UnitState {
             "memory_bytes": memory_bytes,
             "after": self.spec.after,
             "requires": self.spec.requires,
+            "template": self.spec.template,
         })
     }
 }
@@ -188,7 +189,36 @@ impl Supervisor {
     }
 
     fn reload_units(&mut self) {
+        let previous_instance_names: Vec<String> = self
+            .states
+            .keys()
+            .filter(|name| template_instance_parts(name).is_some())
+            .cloned()
+            .collect();
         self.units = discover_units_with_paths(&self.paths);
+        for instance_name in previous_instance_names {
+            if self.units.contains_key(&instance_name) {
+                continue;
+            }
+            let Some((template_name, instance)) = template_instance_parts(&instance_name) else {
+                continue;
+            };
+            let Some(template) = self.units.get(&template_name) else {
+                continue;
+            };
+            if !template.template {
+                continue;
+            }
+            let source = std::path::PathBuf::from(&template.source);
+            let spec = parse_service_file_with_instance(
+                &source,
+                Some(instance_name.clone()),
+                Some(&instance),
+            );
+            if !spec.exec_start.is_empty() {
+                self.units.insert(instance_name, spec);
+            }
+        }
         let names: Vec<String> = self.units.keys().cloned().collect();
         for name in &names {
             let spec = self.units.get(name).cloned().unwrap();
@@ -230,10 +260,47 @@ impl Supervisor {
             .map(|state| state.to_dict(self.enabled_text(name), &self.paths))
     }
 
+    fn ensure_unit(&mut self, name: &str) -> bool {
+        if self.states.contains_key(name) {
+            return true;
+        }
+        self.reload_units();
+        if self.states.contains_key(name) {
+            return true;
+        }
+        let Some((template_name, instance)) = template_instance_parts(name) else {
+            return false;
+        };
+        let Some(template) = self.units.get(&template_name) else {
+            return false;
+        };
+        if !template.template {
+            return false;
+        }
+        let source = std::path::PathBuf::from(&template.source);
+        let spec = parse_service_file_with_instance(
+            &source,
+            Some(name.to_string()),
+            Some(&instance),
+        );
+        if spec.exec_start.is_empty() {
+            return false;
+        }
+        self.units.insert(name.to_string(), spec.clone());
+        self.states
+            .insert(name.to_string(), UnitState::new(spec));
+        true
+    }
+
     fn spawn_unit(&mut self, name: &str) -> Result<(), String> {
         let Some(spec) = self.states.get(name).map(|state| state.spec.clone()) else {
             return Err(format!("Unit {name} not found."));
         };
+        if spec.template {
+            return Err(format!(
+                "{name}: template unit cannot be started directly; use an instance"
+            ));
+        }
         if spec.exec_start.is_empty() {
             return Err(format!("{name}: missing ExecStart"));
         }
@@ -301,12 +368,18 @@ impl Supervisor {
 
     fn start_unit(&mut self, raw_name: &str) -> Value {
         let name = normalize_unit_name(raw_name);
-        if !self.states.contains_key(&name) {
-            self.reload_units();
+        if !self.ensure_unit(&name) {
+            return self.error_response(&format!("Unit {name} not found."), 4);
         }
         let Some(state) = self.states.get(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.template {
+            return self.error_response(
+                &format!("{name}: template unit cannot be started directly; use an instance"),
+                1,
+            );
+        }
         let already_running = state.child.is_some();
         let requires = state.spec.requires.clone();
         if already_running {
@@ -408,12 +481,18 @@ impl Supervisor {
 
     fn enable_unit(&mut self, raw_name: &str) -> Value {
         let name = normalize_unit_name(raw_name);
-        if !self.states.contains_key(&name) {
-            self.reload_units();
+        if !self.ensure_unit(&name) {
+            return self.error_response(&format!("Unit {name} not found."), 4);
         }
         let Some(state) = self.states.get(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.template {
+            return self.error_response(
+                &format!("{name}: template unit cannot be enabled directly; use an instance"),
+                1,
+            );
+        }
         let source = state.spec.source.clone();
         if let Err(err) = fs::create_dir_all(&self.paths.wants_dir) {
             return self.error_response(&format!("create wants dir: {err}"), 1);
@@ -595,9 +674,7 @@ impl Supervisor {
             "start-enabled" => (self.start_enabled(), false),
             "is-enabled" => {
                 let name = normalize_unit_name(unit_arg);
-                if !self.states.contains_key(&name) {
-                    self.reload_units();
-                }
+                self.ensure_unit(&name);
                 if !self.states.contains_key(&name) {
                     return (
                         json!({"ok": false, "enabled": "not-found", "code": 4}),
@@ -634,9 +711,7 @@ impl Supervisor {
             }
             "status" | "show" => {
                 let name = normalize_unit_name(unit_arg);
-                if !self.states.contains_key(&name) {
-                    self.reload_units();
-                }
+                self.ensure_unit(&name);
                 if !self.states.contains_key(&name) {
                     return (
                         self.error_response(&format!("Unit {name} could not be found."), 4),
