@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6860 @@
+@@ -0,0 +1,6980 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -278,6 +278,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_show_tab_bar_mode[16] = "always";
 +static char window_colorspace_mode[16] = "srgb";
 +static bool window_step_resize = false;
++static bool initial_window_enabled = true;
++static bool quit_after_last_window_closed = false;
++static long long quit_after_last_window_closed_delay_ms = 0;
++static bool quit_timer_active = false;
++static long long quit_timer_deadline_ms = 0;
++static bool quick_restore_visible = false;
++static char quick_screen_mode[16] = "main";
 +static bool focus_follows_mouse = false;
 +static char window_title_font_family[256] = "";
 +static int notify_command_finish_mode = 0;
@@ -1143,6 +1150,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static void parse_quick_config(ghostty_config_t cfg) {
 +    set_string(quick_position, sizeof(quick_position), "top");
++    set_string(quick_screen_mode, sizeof(quick_screen_mode), "main");
 +    memset(&quick_primary, 0, sizeof(quick_primary));
 +    memset(&quick_secondary, 0, sizeof(quick_secondary));
 +    quick_autohide = false;
@@ -1164,6 +1172,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                           strlen("quick-terminal-position")) && pos && pos[0]) {
 +        set_string(quick_position, sizeof(quick_position), pos);
 +    }
++    const char *screen = NULL;
++    if (ghostty_config_get(cfg, &screen, "quick-terminal-screen",
++                           strlen("quick-terminal-screen")) && screen && screen[0]) {
++        if (strcmp(screen, "mouse") == 0) set_string(quick_screen_mode, sizeof(quick_screen_mode), "mouse");
++        else if (strcmp(screen, "macos-menu-bar") == 0) set_string(quick_screen_mode, sizeof(quick_screen_mode), "macos-menu-bar");
++        else set_string(quick_screen_mode, sizeof(quick_screen_mode), "main");
++    }
 +    QuickTerminalSizePairC size;
 +    memset(&size, 0, sizeof(size));
 +    if (ghostty_config_get(cfg, &size, "quick-terminal-size",
@@ -1176,6 +1191,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static void parse_behavior_config(ghostty_config_t cfg) {
 +    mouse_hide_while_typing = false;
 +    window_step_resize = false;
++    initial_window_enabled = true;
++    quit_after_last_window_closed = false;
++    quit_after_last_window_closed_delay_ms = 0;
 +    focus_follows_mouse = false;
 +    window_title_font_family[0] = '\0';
 +    notify_command_finish_mode = 0;
@@ -1244,6 +1262,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &step_resize, "window-step-resize",
 +                           strlen("window-step-resize"))) {
 +        window_step_resize = step_resize;
++    }
++    bool initial_window = true;
++    if (ghostty_config_get(cfg, &initial_window, "initial-window",
++                           strlen("initial-window"))) {
++        initial_window_enabled = initial_window;
++    }
++    bool quit_after_close = false;
++    if (ghostty_config_get(cfg, &quit_after_close, "quit-after-last-window-closed",
++                           strlen("quit-after-last-window-closed"))) {
++        quit_after_last_window_closed = quit_after_close;
++    }
++    size_t quit_delay_ns = 0;
++    if (ghostty_config_get(cfg, &quit_delay_ns, "quit-after-last-window-closed-delay",
++                           strlen("quit-after-last-window-closed-delay"))) {
++        quit_after_last_window_closed_delay_ms = (long long)(quit_delay_ns / 1000000ull);
++        if (quit_after_last_window_closed_delay_ms < 0) quit_after_last_window_closed_delay_ms = 0;
 +    }
 +    bool focus_mouse = false;
 +    if (ghostty_config_get(cfg, &focus_mouse, "focus-follows-mouse",
@@ -1958,6 +1992,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        prepare_quick_pane(w, h);
 +        if (quick_pane && quick_pane->surface) ghostty_surface_refresh(quick_pane->surface);
++        for (int t = 0; t < tab_count; t++) {
++            Pane *tleaves[MAX_LEAVES];
++            int tn = collect_leaves(tabs[t].root, tleaves, MAX_LEAVES);
++            for (int i = 0; i < tn; i++) {
++                if (tleaves[i] && tleaves[i]->surface) ghostty_surface_refresh(tleaves[i]->surface);
++            }
++        }
 +        apply_focus_states();
 +        quick_anim_begin(true);
 +    } else {
@@ -1986,8 +2027,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +static bool create_new_tab(Pane *source, const char *title) {
 +    if (tab_count >= MAX_TABS || !app) return false;
-+    Pane *pane = create_pane_for_surface_ex(source, GHOSTTY_SURFACE_CONTEXT_TAB,
-+                                            tab_inherit_cwd ? NULL : default_shell_cwd());
++    const char *cwd_override = (!source || !tab_inherit_cwd) ? default_shell_cwd() : NULL;
++    Pane *pane = create_pane_for_surface_ex(source, GHOSTTY_SURFACE_CONTEXT_TAB, cwd_override);
 +    if (!pane) return false;
 +    Node *leaf = node_new_leaf(pane);
 +    if (!leaf) {
@@ -2926,7 +2967,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        uint64_t sy = dy * fh / dh;
 +        if (sy >= fh) sy = fh - 1;
 +        const uint32_t *src_row = (const uint32_t *)(frame + (size_t)sy * fw * 4u);
-+        uint32_t *dst_row = (uint32_t *)(canvas + ((size_t)canvas_row * w));
++        uint32_t *dst_row = (uint32_t *)(canvas + ((size_t)canvas_row * w) * 4u);
 +        for (uint64_t dx = start_x; dx < dw; dx++) {
 +            int64_t screen_x = dst_x + (int64_t)dx;
 +            if (screen_x < 0) continue;
@@ -3251,16 +3292,21 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static void render_visible(uint64_t w, uint64_t h) {
 +    if (direct_egl_pane || direct_egl_disabling_pane) return;
 +    Tab *tab = active_tab_ptr();
-+    if (!tab || !tab->root || w == 0 || h == 0) return;
++    bool have_tab = tab && tab->root != NULL;
++    bool quick_active = quick_visible && quick_pane && quick_pane->surface && quick_pane->node &&
++                        quick_pane->node->rw > 0 && quick_pane->node->rh > 0;
++    if ((!have_tab && !quick_active) || w == 0 || h == 0) return;
 +    Pane *leaves[MAX_LEAVES];
-+    int count;
-+    if (tab->zoomed && tab->active && tab->active->node) {
-+        leaves[0] = tab->active;
-+        count = 1;
-+    } else {
-+        count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++    int count = 0;
++    if (have_tab) {
++        if (tab->zoomed && tab->active && tab->active->node) {
++            leaves[0] = tab->active;
++            count = 1;
++        } else {
++            count = collect_leaves(tab->root, leaves, MAX_LEAVES);
++        }
 +    }
-+    bool direct_single = (!quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
++    bool direct_single = (have_tab && !quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
 +                          count == 1 && leaves[0] && leaves[0]->surface &&
 +                          !leaves[0]->closing && leaves[0]->node &&
 +                          leaves[0]->node->rx == 0 && leaves[0]->node->ry == 0 &&
@@ -3290,8 +3336,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        quick_pane->node && quick_pane->node->rw > 0 && quick_pane->node->rh > 0) {
 +        ghostty_ohos_take_frame(quick_pane->surface, on_frame_pixels_for_pane, quick_pane);
 +    }
-+
-+    bool single_full = (!quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
++    bool single_full = (have_tab && !quick_visible && strcmp(drag_handle_mode, "always") != 0 &&
 +                        count == 1 && leaves[0] && leaves[0]->frame &&
 +                        leaves[0]->frame_w == (uint32_t)w && leaves[0]->frame_h == (uint32_t)h &&
 +                        leaves[0]->node && leaves[0]->node->rx == 0 && leaves[0]->node->ry == 0 &&
@@ -3336,7 +3381,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                              n->rx, n->ry, n->rw, n->rh);
 +        }
 +    }
-+    if (!tab->zoomed && tab->root && tab->root->kind == NODE_SPLIT) {
++    if (have_tab && !tab->zoomed && tab->root && tab->root->kind == NODE_SPLIT) {
 +        if (unfocused_split_opacity < 0.999) {
 +            double alpha = 1.0 - unfocused_split_opacity;
 +            uint8_t fr = theme_unfocused_fill_set ? theme_unfocused_fill[0] : theme_bg[0];
@@ -3355,8 +3400,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        macos_split_divider_color(&dr, &dg, &db);
 +        draw_divider(canvas_pixels, (uint32_t)w, (uint32_t)h, tab->root, dr, dg, db);
 +    }
-+    draw_pane_drag_overlay(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
-+    draw_pane_drag_handles(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
++    if (tab) {
++        draw_pane_drag_overlay(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
++        draw_pane_drag_handles(canvas_pixels, (uint32_t)w, (uint32_t)h, tab);
++    }
 +    if (quick_visible && quick_pane && quick_pane->frame && quick_pane->node &&
 +        quick_pane->frame_w > 0 && quick_pane->frame_h > 0) {
 +        Node *qn = quick_pane->node;
@@ -3710,7 +3757,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_RENDER:
 +        case GHOSTTY_ACTION_CELL_SIZE:
-+        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_FLOAT_WINDOW:
 +            return true;
 +
@@ -3729,6 +3775,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_TOGGLE_VISIBILITY:
 +        case GHOSTTY_ACTION_TOGGLE_QUICK_TERMINAL:
 +        case GHOSTTY_ACTION_TOGGLE_BACKGROUND_OPACITY:
++        case GHOSTTY_ACTION_QUIT_TIMER:
 +        case GHOSTTY_ACTION_SHOW_ON_SCREEN_KEYBOARD:
 +        case GHOSTTY_ACTION_PRESENT_TERMINAL:
 +        case GHOSTTY_ACTION_RENDERER_HEALTH:
@@ -3809,6 +3856,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        case GHOSTTY_ACTION_RESIZE_WINDOW:
 +            a.i1 = (int)action.action.resize_window.width;
 +            a.i2 = (int)action.action.resize_window.height;
++            break;
++        case GHOSTTY_ACTION_QUIT_TIMER:
++            a.flag = action.action.quit_timer == GHOSTTY_QUIT_TIMER_START;
 +            break;
 +        case GHOSTTY_ACTION_SECURE_INPUT:
 +            a.i1 = (int)action.action.secure_input;
@@ -4142,6 +4192,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    apply_focus_states();
 +}
 +
++static long long quit_timer_now_ms(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (long long)ts.tv_sec * 1000ll + ts.tv_nsec / 1000000ll;
++}
++
++static void check_quit_timer(void) {
++    if (!quit_timer_active) return;
++    if (quit_timer_now_ms() < quit_timer_deadline_ms) return;
++    quit_timer_active = false;
++    if (tab_count <= 0 && !quick_pane) emit_quit();
++}
++
 +static void handle_action(PendingAction *a) {
 +    Pane *pane = a->pane_id ? find_pane_by_id(a->pane_id) : NULL;
 +    Tab *tab = pane ? tab_for_pane(pane) : NULL;
@@ -4155,6 +4218,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_QUIT:
 +            request_close_window(PENDING_CLOSE_QUIT);
++            break;
++
++        case GHOSTTY_ACTION_QUIT_TIMER:
++            if (a->flag) {
++                quit_timer_active = quit_after_last_window_closed;
++                if (quit_timer_active) {
++                    long long delay = quit_after_last_window_closed_delay_ms;
++                    if (delay < 0) delay = 0;
++                    quit_timer_deadline_ms = quit_timer_now_ms() + delay;
++                    if (delay == 0) {
++                        quit_timer_active = false;
++                        if (tab_count <= 0 && !quick_pane) emit_quit();
++                    }
++                }
++            } else {
++                quit_timer_active = false;
++            }
 +            break;
 +
 +        case GHOSTTY_ACTION_NEW_WINDOW:
@@ -4927,7 +5007,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (!window_save_state_enabled) return true;
 +    char path[4400];
 +    session_file_path(path, sizeof(path));
-+    if (tab_count <= 0) {
++    if (tab_count <= 0 && !quick_visible) {
 +        unlink(path);
 +        return true;
 +    }
@@ -4935,6 +5015,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_init(&b);
 +    buf_puts(&b, "GSESS1\n");
 +    buf_printf(&b, "active=%d\n", active_tab);
++    if (quick_visible) buf_puts(&b, "quick=1\n");
 +    for (int i = 0; i < tab_count; i++) {
 +        Tab *tab = &tabs[i];
 +        if (!tab->root) continue;
@@ -5055,8 +5136,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +    bool ok = true;
 +    int desired_active = -1;
++    int desired_quick_visible = 0;
 +    char *saveptr = NULL;
 +    bool first_line = true;
++    quick_restore_visible = false;
 +    tab_count = 0;
 +    active_tab = -1;
 +    for (char *line = strtok_r(data, "\n", &saveptr); line; line = strtok_r(NULL, "\n", &saveptr)) {
@@ -5067,6 +5150,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +        if (strncmp(line, "active=", 7) == 0) {
 +            desired_active = atoi(line + 7);
++            continue;
++        }
++        if (strncmp(line, "quick=", 6) == 0) {
++            desired_quick_visible = atoi(line + 6) != 0;
 +            continue;
 +        }
 +        if (strncmp(line, "tab=", 4) == 0 && tab_count < MAX_TABS) {
@@ -5089,9 +5176,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        }
 +    }
 +    free(data);
-+    if (ok && tab_count > 0) {
-+        if (desired_active < 0 || desired_active >= tab_count) desired_active = 0;
-+        active_tab = desired_active;
++    if (ok && (tab_count > 0 || desired_quick_visible)) {
++        if (tab_count > 0) {
++            if (desired_active < 0 || desired_active >= tab_count) desired_active = 0;
++            active_tab = desired_active;
++        } else {
++            active_tab = -1;
++        }
++        quick_restore_visible = desired_quick_visible != 0;
 +        return true;
 +    }
 +    for (int i = 0; i < tab_count; i++) {
@@ -5188,6 +5280,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (consume_transfer_session_for_slot()) {
 +        restoring_transfer_session = true;
 +    }
++    quick_restore_visible = false;
 +    bool restored = restore_session_from_disk();
 +    restoring_transfer_session = false;
 +    if (restored) {
@@ -5207,6 +5300,27 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        inherited_window_cwd[0] = '\0';
 +        inherited_window_font_points = 0.0;
 +        running = true;
++        if (quick_restore_visible) {
++            quick_restore_visible = false;
++            set_quick_terminal_visible(true);
++        }
++        return text(env, "");
++    }
++
++    if (!initial_window_enabled && window_slot[0] == '\0') {
++        running = true;
++        tab_count = 0;
++        active_tab = -1;
++        if (quit_after_last_window_closed) {
++            quit_timer_active = true;
++            long long delay = quit_after_last_window_closed_delay_ms;
++            if (delay < 0) delay = 0;
++            quit_timer_deadline_ms = quit_timer_now_ms() + delay;
++            if (delay == 0) {
++                quit_timer_active = false;
++                emit_quit();
++            }
++        }
 +        return text(env, "");
 +    }
 +
@@ -5277,10 +5391,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    (void)info;
 +    if (!running || !app) return text(env, "");
 +    drain_actions();
++    check_quit_timer();
 +    update_quick_animation();
 +    layout_and_size_visible();
 +    ghostty_app_tick(app);
 +    drain_actions();
++    check_quit_timer();
 +    layout_and_size_visible();
 +    apply_focus_states();
 +    uint64_t w = 0, h = 0;
@@ -5919,6 +6035,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
 +    buf_kv_bool(&b, "windowStepResize", window_step_resize);
++    buf_kv_bool(&b, "initialWindow", initial_window_enabled);
++    buf_kv_bool(&b, "quitAfterLastWindowClosed", quit_after_last_window_closed);
++    buf_kv_int(&b, "quitAfterLastWindowClosedDelayMs", quit_after_last_window_closed_delay_ms);
++    buf_kv_str(&b, "quickTerminalScreen", quick_screen_mode);
 +    buf_kv_bool(&b, "focusFollowsMouse", focus_follows_mouse);
 +    buf_kv_str(&b, "windowTitleFontFamily", window_title_font_family);
 +    const char *notify_mode_name = notify_command_finish_mode == 2 ? "always" :
