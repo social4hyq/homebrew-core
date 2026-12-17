@@ -161,11 +161,13 @@ def test_stage_and_wrap(work):
           ".app SHA-256 differs from the report")
     with zipfile.ZipFile(app) as archive:
         names = archive.namelist()
-        inner = "Contents/com.example.testapp/com.example.testapp-signed.hap"
+        inner = "Contents/com_example_testapp/electron-default.hap"
         check(names == [inner, "manifest.json"], f"unexpected .app members: {names}")
         manifest = json.loads(archive.read("manifest.json"))
         check(manifest["distributionType"] == "developer_id", "wrong distributionType")
         check(manifest["apps"][0]["bundleName"] == "com.example.testapp", "wrong manifest bundle")
+        check(manifest["apps"][0]["path"] == "Contents/com_example_testapp", "wrong manifest path")
+        check(manifest["apps"][0]["coreApp"] is True, "wrong manifest coreApp")
         embedded = archive.read(inner)
         check(embedded == signed.read_bytes(), ".app embedded HAP differs")
         check(wrap_report["signed_sha256"] == hashlib.sha256(embedded).hexdigest(),

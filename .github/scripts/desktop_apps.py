@@ -2,9 +2,11 @@
 """Publish helpers for desktop `.app` release assets and the download page.
 
 The `bundle` command takes a signed `.app` produced by pack_app.py, gives it a
-stable formula-based archive name (`<formula>-<version>.app.tar.xz`), writes a
-small `<formula>-<version>.app.json` sidecar with hashes and download URLs, and
-records the bundle metadata needed by the download index.
+stable formula-based name (`<formula>-<version>.app`), writes a small
+`<formula>-<version>.app.json` sidecar with hashes and download URLs, and
+records the bundle metadata needed by the download index. The `.app` is the
+installer-ready archive itself, so users download and double-click it directly
+without an extra archive extraction step.
 
 The `index` command reads those sidecars from GitHub Releases and renders the
 static desktop download page (plus index.json and SHA256SUMS).
@@ -39,7 +41,7 @@ def sha256_file(path):
 def canonical_names(formula, version):
     return (
         f"{formula}-{version}.app",
-        f"{formula}-{version}.app.tar.xz",
+        f"{formula}-{version}.app",
         f"{formula}-{version}.app.json",
     )
 
@@ -91,19 +93,11 @@ def cmd_bundle(args):
     archive_path.unlink(missing_ok=True)
     metadata_path.unlink(missing_ok=True)
 
-    # The inner `.app` name is part of the user-visible filename extracted from
-    # the archive, so stage it under the stable formula slug. The signed `.app`
-    # container itself is byte-for-byte untouched.
-    with tempfile.TemporaryDirectory() as tmp:
-        staged = Path(tmp) / inner_name
-        shutil.copy2(app_path, staged)
-        env = dict(os.environ)
-        env["XZ_OPT"] = "-9e -T0"
-        subprocess.run(
-            ["tar", "-cJf", str(archive_path), "-C", tmp, inner_name],
-            check=True,
-            env=env,
-        )
+    # Publish the signed `.app` container directly under the stable formula
+    # slug: it is already a ZIP container and the HarmonyOS installer expects
+    # the `.app` extension, so an extra .tar.xz layer only adds an extraction
+    # step and confuses users. Bytes of the signed app are untouched.
+    shutil.copy2(app_path, archive_path)
 
     size = archive_path.stat().st_size
     digest = sha256_file(archive_path)
@@ -407,7 +401,7 @@ def render_html(catalog):
     <p>由 GitHub Releases 自动生成的桌面应用 <code>.app</code> 侧载安装包列表。</p>
   </header>
   <div class="notice">
-    <strong>安装步骤：</strong>下载 <code>.app.tar.xz</code> → 解压得到 <code>.app</code> → 双击 <code>.app</code> 按系统提示完成侧载安装。
+    <strong>安装步骤：</strong>下载 <code>.app</code> 文件 → 直接双击 → 按系统提示完成侧载安装（若提示来源限制，请先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）。
     下载后可用页面中的 SHA-256 校验文件完整性；建议优先使用 AtomGit 下载。
   </div>
   <section class="grid">{''.join(cards)}</section>
