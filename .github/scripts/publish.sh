@@ -206,7 +206,7 @@ block = "\n".join([
     f"- 应用：{meta.get('name') or meta.get('formula')}",
     f"- 文件：`{meta.get('file')}`（{meta.get('size')} 字节）",
     f"- SHA-256：`{meta.get('sha256')}`",
-    f"- 安装：下载 `.app` 后直接双击，按系统提示完成侧载安装。",
+    f"- 安装：AtomGit 提供可直接双击的 `.app`；GitHub 镜像为压缩包，解压后双击 `.app`。",
     f"- AtomGit 下载：{meta.get('atomgit_url') or '（未上传）'}",
     f"- GitHub 镜像：{meta.get('github_url') or '（未上传）'}",
     end,
@@ -240,15 +240,19 @@ publish_desktop_app() { # $1 = GitHub mirror tag
     rm -rf "$out_dir"
     return 0
   fi
+  local github_archive_name="$FORMULA-$version-app.tar.xz"
   if ! python3 -I .github/scripts/desktop_apps.py bundle \
       --formula "$FORMULA" --app "${app_files[0]}" --report "$report" --spec "$spec" \
-      --out-dir "$out_dir" --atomgit-tag "$TAG" --github-tag "$mirror_tag"; then
+      --out-dir "$out_dir" --atomgit-tag "$TAG" --github-tag "$mirror_tag" \
+      --github-file "$github_archive_name"; then
     echo "::warning::could not stage desktop app bundle for $FORMULA"
     rm -rf "$out_dir"
     return 0
   fi
   archive="$out_dir/$FORMULA-$version.app"
+  github_archive="$out_dir/$github_archive_name"
   metadata="$out_dir/$FORMULA-$version.app.json"
+  XZ_OPT="-9e -T0" tar -cJf "$github_archive" -C "$out_dir" "$(basename "$archive")"
   before=$(sha256sum "$archive" | cut -d ' ' -f 1)
 
   # The GitHub version-scoped release normally exists from the bottle mirror;
@@ -258,10 +262,10 @@ publish_desktop_app() { # $1 = GitHub mirror tag
       --title "$mirror_tag" \
       --notes "Desktop app package for $mirror_tag (AtomGit release: $TAG)." || true
   fi
-  if gh release upload "$mirror_tag" "$archive" "$metadata" --clobber -R "$MIRROR_REPO"; then
-    echo "uploaded desktop app to GitHub release $mirror_tag: $(basename "$archive")"
+  if gh release upload "$mirror_tag" "$github_archive" "$metadata" --clobber -R "$MIRROR_REPO"; then
+    echo "uploaded desktop app archive to GitHub release $mirror_tag: $(basename "$github_archive")"
   else
-    echo "::warning::could not upload $(basename "$archive") to GitHub release $mirror_tag"
+    echo "::warning::could not upload $(basename "$github_archive") to GitHub release $mirror_tag"
   fi
 
   if atomgit_upload_asset "$TAG" "$archive" "$(basename "$archive")"; then
