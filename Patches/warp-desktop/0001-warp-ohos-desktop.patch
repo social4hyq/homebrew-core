@@ -10344,3 +10344,188 @@
                  ))
              }
              SupportedPlatforms::WINDOWS => {
+--- a/app/src/util/file/external_editor/linux.rs
++++ b/app/src/util/file/external_editor/linux.rs
+@@ -357,29 +357,37 @@
+ /// Used so that if xdg-open will work on a file we already know about,
+ /// we can use line and col numbers.
+ fn get_app_for_file_from_mime(path: &Path) -> Option<Editor> {
+-    let mime_type = String::from_utf8(
+-        Command::new("xdg-mime")
+-            .arg("query")
+-            .arg("filetype")
+-            .arg(path)
+-            .output()
+-            .ok()?
+-            .stdout,
+-    )
+-    .ok()?;
++    #[cfg(target_env = "ohos")]
++    {
++        let _ = path;
++        None
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        let mime_type = String::from_utf8(
++            Command::new("xdg-mime")
++                .arg("query")
++                .arg("filetype")
++                .arg(path)
++                .output()
++                .ok()?
++                .stdout,
++        )
++        .ok()?;
+ 
+-    let default_app = String::from_utf8(
+-        Command::new("xdg-mime")
+-            .args(["query", "default", mime_type.trim()])
+-            .output()
+-            .ok()?
+-            .stdout,
+-    )
+-    .ok()?;
++        let default_app = String::from_utf8(
++            Command::new("xdg-mime")
++                .args(["query", "default", mime_type.trim()])
++                .output()
++                .ok()?
++                .stdout,
++        )
++        .ok()?;
+ 
+-    let app_id = default_app.trim().replace(".desktop", "");
++        let app_id = default_app.trim().replace(".desktop", "");
+ 
+-    get_editor_by_app_id(compute_editors_by_id(), app_id.as_str())
++        get_editor_by_app_id(compute_editors_by_id(), app_id.as_str())
++    }
+ }
+ 
+ static EDITORS_BY_ID: OnceLock<HashMap<&'static str, Editor>> = OnceLock::new();
+@@ -435,8 +443,30 @@
+     // Iterate through the .desktop files in the places they are typically
+     // installed and see if the app ID (file stem) matches a supported
+     // editor.
++    let mut desktop_paths: Vec<PathBuf> = freedesktop_desktop_entry::Iter::new(
++        freedesktop_desktop_entry::default_paths(),
++    )
++    .collect();
++    #[cfg(target_env = "ohos")]
++    {
++        for directory in [
++            "/storage/Users/currentUser/.local/share/applications",
++            "/storage/Users/currentUser/.harmonybrew/share/applications",
++            "/usr/local/share/applications",
++            "/usr/share/applications",
++        ] {
++            if let Ok(entries) = std::fs::read_dir(directory) {
++                for entry in entries.flatten() {
++                    let path = entry.path();
++                    if path.extension() == Some(OsStr::new("desktop")) {
++                        desktop_paths.push(path);
++                    }
++                }
++            }
++        }
++    }
+     let mut editors = HashMap::new();
+-    for path in freedesktop_desktop_entry::Iter::new(freedesktop_desktop_entry::default_paths()) {
++    for path in desktop_paths {
+         let Some(app_id) = path.file_stem().and_then(OsStr::to_str) else {
+             continue;
+         };
+@@ -446,7 +476,7 @@
+                     editors.insert(editor, metadata);
+                 }
+                 Err(e) => log::warn!("Failed to load editor config: {e:#}"),
+-            };
++            }
+             continue;
+         }
+     }
+@@ -453,6 +483,30 @@
+     editors
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn ohos_binary_name(editor: Editor) -> Option<&'static str> {
++    use Editor::*;
++    match editor {
++        VSCode => Some("code"),
++        VSCodeInsiders => Some("code-insiders"),
++        Windsurf => Some("windsurf"),
++        Cursor => Some("cursor"),
++        Zed | ZedPreview => Some("zed"),
++        _ => None,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_binary_in_path(binary: &str) -> bool {
++    let mut search_paths: Vec<PathBuf> = std::env::var_os("PATH")
++        .map(|paths| std::env::split_paths(&paths).collect())
++        .unwrap_or_default();
++    search_paths.push(PathBuf::from("/storage/Users/currentUser/.harmonybrew/bin"));
++    search_paths
++        .iter()
++        .any(|directory| directory.join(binary).is_file())
++}
++
+ impl Editor {
+     fn app_ids(&self) -> Option<&[&'static str]> {
+         use Editor::*;
+@@ -486,6 +540,12 @@
+ 
+     pub fn is_installed(&self, _ctx: &mut AppContext) -> bool {
+         use Editor::*;
++        #[cfg(target_env = "ohos")]
++        if let Some(binary) = ohos_binary_name(*self)
++            && ohos_binary_in_path(binary)
++        {
++            return true;
++        }
+         match self {
+             // For Zed editors on Linux, we need to detect which channel is installed by checking both
+             // the .desktop file and the actual binary location
+@@ -520,6 +580,39 @@
+         line_column_number: Option<LineAndColumnArg>,
+     ) -> Option<Command> {
+         use Editor::*;
++        #[cfg(target_env = "ohos")]
++        if let Some(binary) = ohos_binary_name(*self) {
++            let mut command = Command::new(binary);
++            match self {
++                VSCode | VSCodeInsiders | Windsurf | Cursor => {
++                    let suffix = line_column_number
++                        .as_ref()
++                        .map(LineAndColumnArg::to_string_suffix)
++                        .unwrap_or_default();
++                    command
++                        .arg("--goto")
++                        .arg(format!("{}{suffix}", file_path.display()));
++                }
++                Zed | ZedPreview => {
++                    let file_path_str = file_path.display().to_string();
++                    let position = match line_column_number {
++                        Some(line_col) => match line_col.column_num {
++                            Some(col) => format!("{file_path_str}:{}:{col}", line_col.line_num),
++                            None => format!("{file_path_str}:{}", line_col.line_num),
++                        },
++                        None => file_path_str,
++                    };
++                    command.arg(position);
++                }
++                _ => {
++                    command.arg(file_path);
++                }
++            }
++            command.stdin(std::process::Stdio::null());
++            command.stdout(std::process::Stdio::null());
++            command.stderr(std::process::Stdio::null());
++            return Some(command);
++        }
+         match self {
+             VSCode => {
+                 let suffix = line_column_number
