@@ -6399,7 +6399,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,258 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -6476,7 +6476,14 @@
 +                        self.inner.handle_ohos_notification_click(data);
 +                    } else {
 +                        log::info!("OHOS received platform want URI");
-+                        urls.push(uri);
++                        // OHOS pickers/file-manager hand out `file://docs/<abs-path>`
++                        // URIs; normalize them to standard `file:///<abs-path>` so
++                        // `url::Url::to_file_path()` can open the file.
++                        let normalized = uri
++                            .strip_prefix("file://docs/")
++                            .map(|path| format!("file:///{path}"))
++                            .unwrap_or(uri);
++                        urls.push(normalized);
 +                    }
 +                }
 +                _ => {}
