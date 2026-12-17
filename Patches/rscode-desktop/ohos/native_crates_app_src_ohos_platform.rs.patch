@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_platform.rs b/native/crates/app/src/ohos_platform.rs
 new file mode 100644
-index 0000000..ed9b165
+index 0000000..a202f79
 --- /dev/null
 +++ b/native/crates/app/src/ohos_platform.rs
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,390 @@
 +//! OpenHarmony platform state bridge: battery, thermal level, screen lock,
 +//! accessibility, metered network and power events.
 +//!
@@ -147,6 +147,20 @@ index 0000000..ed9b165
 +    }
 +    if let Err(error) = app.register_plugin(WebviewBridgePlugin::new()) {
 +        log::warn!("Failed to register OHOS webview plugin: {error}");
++    }
++    if let Err(error) = app.register_plugin(gpui_ohos::AudioBridgePlugin) {
++        log::warn!("Failed to register OHOS audio plugin: {error}");
++    }
++}
++
++pub(crate) fn audio_service(cx: &gpui::App) -> Option<gpui_ohos::NativeAudioService> {
++    let app = APP.get()?.clone();
++    match gpui_ohos::NativeAudioService::new(app, cx.foreground_executor().clone()) {
++        Ok(service) => Some(service),
++        Err(error) => {
++            log::warn!("Failed to create OHOS audio service: {error}");
++            None
++        }
 +    }
 +}
 +

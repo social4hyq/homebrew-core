@@ -1,0 +1,75 @@
+--- a/src/main/ets/AudioPlugin.ets
++++ b/src/main/ets/AudioPlugin.ets
+@@ -82,7 +82,7 @@
+               `[Audio] player=${request.player} source=${request.label} error=${message}`,
+             );
+           }
+-        });
++        }, this.getContext().abilityContext.cacheDir);
+         this.sessions.set(request.player, session);
+         session.begin(closing);
+       }
+--- a/src/main/ets/player_session.ets
++++ b/src/main/ets/player_session.ets
+@@ -16,10 +16,14 @@
+   private closeTask?: Promise<void>;
+   private source: fs.File;
+   private report: (message: string) => void;
++  private cacheDir: string;
++  private copied?: fs.File;
++  private copiedPath?: string;
+ 
+-  constructor(source: fs.File, report: (message: string) => void) {
++  constructor(source: fs.File, report: (message: string) => void, cacheDir: string) {
+     this.source = source;
+     this.report = report;
++    this.cacheDir = cacheDir;
+   }
+ 
+   update(volume: number, play: boolean): void {
+@@ -43,6 +47,11 @@
+       if (this.closed) {
+         return;
+       }
++      const cachePath = `${this.cacheDir}/rscode-audio-${Date.now()}-${Math.floor(Math.random() * 1000000)}.mp3`;
++      fs.copyFileSync(this.source.fd, cachePath);
++      const copied = fs.openSync(cachePath, fs.OpenMode.READ_ONLY);
++      this.copied = copied;
++      this.copiedPath = cachePath;
+       const player = await media.createAVPlayer();
+       this.player = player;
+       if (this.closed) {
+@@ -74,7 +83,11 @@
+       player.on("error", (failure: Error): void => {
+         this.fail(String(failure));
+       });
+-      player.fdSrc = { fd: this.source.fd };
++      player.fdSrc = {
++        fd: copied.fd,
++        offset: 0,
++        length: fs.statSync(copied.fd).size,
++      };
+     } catch (error) {
+       this.fail(String(error));
+     }
+@@ -147,6 +160,20 @@
+         this.sourceClosed = true;
+         fs.closeSync(this.source);
+       }
++      if (this.copied !== undefined) {
++        try {
++          fs.closeSync(this.copied);
++        } catch (_error) {
++        }
++        this.copied = undefined;
++      }
++      if (this.copiedPath !== undefined) {
++        try {
++          fs.unlinkSync(this.copiedPath);
++        } catch (_error) {
++        }
++        this.copiedPath = undefined;
++      }
+       this.player = undefined;
+     }
+   }
