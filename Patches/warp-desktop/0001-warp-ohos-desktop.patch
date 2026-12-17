@@ -9075,7 +9075,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_accessibility.rs
-@@ -0,0 +1,786 @@
+@@ -0,0 +1,797 @@
 +//! ArkUI accessibility provider for Warp's self-drawn XComponent surfaces.
 +//!
 +//! WarpUI renders through a single wgpu canvas, so ArkUI cannot infer controls
@@ -9111,6 +9111,7 @@
 +enum QuickAction {
 +    NewWindow,
 +    NewTab,
++    NewAgentConversation,
 +    OpenSettings,
 +    MinimizeWindow,
 +    ToggleFullscreen,
@@ -9118,14 +9119,19 @@
 +    Quit,
 +}
 +
-+const QUICK_ACTIONS: [(i32, QuickAction, &str); 7] = [
++const QUICK_ACTIONS: [(i32, QuickAction, &str); 8] = [
 +    (ACTION_BASE_ID, QuickAction::NewWindow, "New window"),
 +    (ACTION_BASE_ID + 1, QuickAction::NewTab, "New tab"),
-+    (ACTION_BASE_ID + 2, QuickAction::OpenSettings, "Open settings"),
-+    (ACTION_BASE_ID + 3, QuickAction::MinimizeWindow, "Minimize window"),
-+    (ACTION_BASE_ID + 4, QuickAction::ToggleFullscreen, "Toggle fullscreen"),
-+    (ACTION_BASE_ID + 5, QuickAction::CloseWindow, "Close window"),
-+    (ACTION_BASE_ID + 6, QuickAction::Quit, "Quit Warp"),
++    (
++        ACTION_BASE_ID + 2,
++        QuickAction::NewAgentConversation,
++        "New agent conversation",
++    ),
++    (ACTION_BASE_ID + 3, QuickAction::OpenSettings, "Open settings"),
++    (ACTION_BASE_ID + 4, QuickAction::MinimizeWindow, "Minimize window"),
++    (ACTION_BASE_ID + 5, QuickAction::ToggleFullscreen, "Toggle fullscreen"),
++    (ACTION_BASE_ID + 6, QuickAction::CloseWindow, "Close window"),
++    (ACTION_BASE_ID + 7, QuickAction::Quit, "Quit Warp"),
 +];
 +
 +#[derive(Clone, Debug)]
@@ -9812,6 +9818,11 @@
 +                                "warposs://action/new_tab?path=~".to_owned(),
 +                            ));
 +                        }
++                        QuickAction::NewAgentConversation => {
++                            push_system_action(OhosSystemAction::OpenUri(
++                                "warposs://action/new_agent_conversation".to_owned(),
++                            ));
++                        }
 +                        QuickAction::OpenSettings => {
 +                            push_system_action(OhosSystemAction::OpenUri(
 +                                "warposs://settings".to_owned(),
@@ -10051,6 +10062,15 @@
              Self::WaylandCrashRecovery => true,
              Self::InvalidSettings => true,
          }
+@@ -23578,7 +23578,7 @@
+                 .insert(flags::SHOW_AUTOSUGGESTION_IGNORE_BUTTON_FLAG);
+         }
+ 
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             let force_x11 = *crate::settings::LinuxAppConfiguration::as_ref(app)
+                 .force_x11
 --- a/crates/warp_cli/build.rs
 +++ b/crates/warp_cli/build.rs
 @@ -4,6 +4,6 @@
