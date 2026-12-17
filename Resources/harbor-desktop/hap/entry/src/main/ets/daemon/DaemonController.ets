@@ -29,6 +29,7 @@ export interface ServiceUnit {
   memory_bytes?: number | null;
   after?: string[];
   requires?: string[];
+  template?: boolean;
 }
 
 export interface CommandResult {
