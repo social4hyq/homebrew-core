@@ -1,6 +1,170 @@
 --- a/src/ohos/wgpu_renderer.rs
 +++ b/src/ohos/wgpu_renderer.rs
-@@ -1086,9 +1086,6 @@
+@@ -7,9 +7,10 @@
+ 
+ use bytemuck::{Pod, Zeroable};
+ #[cfg(not(feature = "fast"))]
+-use gpui::{AtlasTextureId, PaintedPath, PathCurve, PathPaint, PathTile, PrimitiveBatch};
++use gpui::{AtlasTextureId, PrimitiveBatch};
+ #[cfg(feature = "fast")]
+ use gpui::Point;
++use gpui::{PaintedPath, PathCurve, PathPaint, PathTile};
+ use gpui::{
+     Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, PolychromeSprite, Quad,
+     ScaledPixels, Scene, Shadow, Size, Underline, get_gamma_correction_ratios,
+@@ -18,7 +19,6 @@
+ #[cfg(not(feature = "fast"))]
+ use std::cell::RefCell;
+ use std::num::NonZeroU64;
+-#[cfg(not(feature = "fast"))]
+ use std::ops::Range;
+ use std::sync::Arc;
+ 
+@@ -30,7 +30,6 @@
+     pad: u32,
+ }
+ 
+-#[cfg(not(feature = "fast"))]
+ #[repr(C)]
+ #[derive(Clone, Copy, Pod, Zeroable)]
+ struct PathDataBases {
+@@ -40,7 +39,6 @@
+     pad1: u32,
+ }
+ 
+-#[cfg(not(feature = "fast"))]
+ const PATH_DATA_BASES_SIZE: NonZeroU64 = match NonZeroU64::new(std::mem::size_of::<PathDataBases>() as u64) {
+     Some(size) => size,
+     None => unreachable!(),
+@@ -110,7 +108,6 @@
+     path_rasterization: wgpu::RenderPipeline,
+     #[cfg(feature = "fast")]
+     paths: wgpu::RenderPipeline,
+-    #[cfg(not(feature = "fast"))]
+     path_tiles: wgpu::RenderPipeline,
+     underlines: wgpu::RenderPipeline,
+     mono_sprites: wgpu::RenderPipeline,
+@@ -122,7 +119,6 @@
+ pub(super) struct WgpuBindGroupLayouts {
+     globals: wgpu::BindGroupLayout,
+     textures: wgpu::BindGroupLayout,
+-    #[cfg(not(feature = "fast"))]
+     path_data: wgpu::BindGroupLayout,
+     #[cfg(feature = "fast")]
+     rounded_clip: fast::rounded_clip::Bindings,
+@@ -145,10 +141,8 @@
+     polychrome_sprites: InstanceBinding,
+ }
+ 
+-#[cfg(not(feature = "fast"))]
+ const PATH_DATA_TEXEL_BYTES: u32 = 16;
+ 
+-#[cfg(not(feature = "fast"))]
+ struct PathDataStorage {
+     width: u32,
+     height: u32,
+@@ -162,7 +156,6 @@
+     packed_bytes: Vec<u8>,
+ }
+ 
+-#[cfg(not(feature = "fast"))]
+ impl PathDataStorage {
+     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+         let max_texture_dimension = device.limits().max_texture_dimension_2d;
+@@ -235,13 +228,7 @@
+         })
+     }
+ 
+-    fn prepare_and_upload(
+-        &mut self,
+-        device: &wgpu::Device,
+-        queue: &wgpu::Queue,
+-        layout: &wgpu::BindGroupLayout,
+-        paths: &[PaintedPath],
+-    ) -> anyhow::Result<()> {
++    fn clear(&mut self) {
+         self.paints.clear();
+         self.curves.clear();
+         self.tiles.clear();
+@@ -248,3 +235,9 @@
++    }
++
++    /// Appends `paths`' paints, curves and tiles, returning the range of tile indices
++    /// written for them.
++    fn append_paths(&mut self, paths: &[PaintedPath]) -> Range<u32> {
++        let start = self.tiles.len() as u32;
+         for path in paths {
+             path.append_to(&mut self.paints, &mut self.curves, &mut self.tiles);
+         }
+@@ -251,3 +244,24 @@
++        start..self.tiles.len() as u32
++    }
++
++    fn tiles(&self) -> &[PathTile] {
++        &self.tiles
++    }
++
++    fn has_tiles(&self) -> bool {
++        !self.tiles.is_empty()
++    }
++
++    fn bind_group(&self) -> &wgpu::BindGroup {
++        &self.bind_group
++    }
++
++    fn finish_upload(
++        &mut self,
++        device: &wgpu::Device,
++        queue: &wgpu::Queue,
++        layout: &wgpu::BindGroupLayout,
++    ) -> anyhow::Result<()> {
+         if self.tiles.is_empty() {
+             return Ok(());
+         }
+@@ -314,6 +328,18 @@
+         queue.write_buffer(&self.bases_buffer, 0, bytemuck::bytes_of(&bases));
+         Ok(())
+     }
++
++    fn prepare_and_upload(
++        &mut self,
++        device: &wgpu::Device,
++        queue: &wgpu::Queue,
++        layout: &wgpu::BindGroupLayout,
++        paths: &[PaintedPath],
++    ) -> anyhow::Result<()> {
++        self.clear();
++        self.append_paths(paths);
++        self.finish_upload(device, queue, layout)
++    }
+ }
+ 
+ pub struct WgpuRenderer {
+@@ -685,7 +711,6 @@
+             ],
+         });
+ 
+-        #[cfg(not(feature = "fast"))]
+         let path_data = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+             label: Some("path_data_layout"),
+             entries: &[
+@@ -715,7 +740,6 @@
+         WgpuBindGroupLayouts {
+             globals,
+             textures,
+-            #[cfg(not(feature = "fast"))]
+             path_data,
+             #[cfg(feature = "fast")]
+             rounded_clip: fast::rounded_clip::Bindings::new(device),
+@@ -977,7 +1001,6 @@
+         }
+     }
+ 
+-    #[cfg(not(feature = "fast"))]
+     fn path_tile_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
+         const {
+             assert!(std::mem::size_of::<PathTile>() == 56);
+@@ -1086,9 +1109,6 @@
      fn mono_sprite_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
          const {
              assert!(std::mem::offset_of!(MonochromeSprite, order) == 0);
@@ -10,3 +174,19 @@
              assert!(std::mem::offset_of!(MonochromeSprite, animation) == 4);
              assert!(std::mem::offset_of!(MonochromeSprite, tile) == 8);
              assert!(std::mem::offset_of!(MonochromeSprite, bounds) == 40);
+@@ -1445,7 +1465,6 @@
+             )
+         };
+ 
+-        #[cfg(not(feature = "fast"))]
+         let path_tiles = create_pipeline(
+             "path_tiles",
+             "vs_path_tile",
+@@ -1536,7 +1555,6 @@
+             path_rasterization,
+             #[cfg(feature = "fast")]
+             paths,
+-            #[cfg(not(feature = "fast"))]
+             path_tiles,
+             underlines,
+             mono_sprites,

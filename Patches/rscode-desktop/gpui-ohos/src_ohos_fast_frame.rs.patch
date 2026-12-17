@@ -1,9 +1,198 @@
 --- a/src/ohos/fast/frame.rs
 +++ b/src/ohos/fast/frame.rs
-@@ -308,58 +308,7 @@
-     sprites: &mut Vec<PathSprite>,
-     path_batches: &mut Vec<PathBatch>,
- ) {
+@@ -8,7 +8,7 @@
+ use std::{borrow::Cow, ops::Range};
+ 
+ use anyhow::{Context as _, Result};
+-use gpui::{AtlasTextureId, Bounds, PrimitiveBatch, ScaledPixels, Scene};
++use gpui::{AtlasTextureId, PathTile, PrimitiveBatch, Scene};
+ 
+ use crate::ohos::wgpu_atlas::WgpuAtlas;
+ use crate::ohos::wgpu_renderer::fast::bind_groups::BindGroupCache;
+@@ -15,8 +15,7 @@
+ use crate::ohos::wgpu_renderer::fast::layers::{TileCache, composite, raster};
+ use crate::ohos::wgpu_renderer::fast::pass_state::PassState;
+ use crate::ohos::wgpu_renderer::{
+-    InstanceBinding, PathRasterizationVertex, PathSprite, WgpuBindGroupLayouts, WgpuPipelines,
+-    WgpuRenderer,
++    InstanceBinding, PathDataStorage, WgpuBindGroupLayouts, WgpuPipelines, WgpuRenderer,
+ };
+ 
+ /// How far apart, in device pixels, path batches must be to share the
+@@ -34,9 +33,7 @@
+ pub(crate) struct FrameState {
+     pub(crate) bind_groups: BindGroupCache,
+     pub(crate) layers: TileCache,
+-    vertices: Vec<PathRasterizationVertex>,
+-    sprites: Vec<PathSprite>,
+-    path_batches: Vec<PathBatch>,
++    path_data: Option<PathDataStorage>,
+ }
+ 
+ /// The GPU objects a frame is recorded with, borrowed from whoever owns them:
+@@ -132,17 +129,6 @@
+     }
+ }
+ 
+-/// A non-empty `PrimitiveBatch::Paths`: its vertices and sprites in the
+-/// frame's path uploads, and the bounds everything it draws stays within.
+-pub(crate) struct PathBatch {
+-    vertices: Range<u32>,
+-    sprites: Range<u32>,
+-    bounds: Bounds<ScaledPixels>,
+-    /// For the first batch of a group, the vertices of the whole group,
+-    /// rasterized together before the batch is drawn.
+-    group: Option<Range<u32>>,
+-}
+-
+ /// Where one scene's primitives landed in the instance buffer.
+ pub(crate) struct SceneUpload {
+     quads: InstanceBinding,
+@@ -153,18 +139,17 @@
+     polychrome_sprites: InstanceBinding,
+ }
+ 
+-/// Where the frame's path vertices and sprites, those of every scene it
+-/// draws, landed in the instance buffer.
++/// Where the frame's path tiles, those of every scene it draws, landed in
++/// the instance buffer.
+ pub(crate) struct PathUpload {
+-    vertices: InstanceBinding,
+-    sprites: InstanceBinding,
++    tiles: InstanceBinding,
+ }
+ 
+-/// A scene the frame draws, with its paths planned.
++/// A scene the frame draws, with the range of path tiles its paths occupy.
+ struct PlannedScene<'a> {
+     scene: &'a Scene,
+-    path_batches: Vec<PathBatch>,
+     groups: Vec<GroupPlan>,
++    path_tiles: Range<u32>,
+ }
+ 
+ struct GroupPlan {
+@@ -177,13 +162,7 @@
+     uploads: &'a [SceneUpload],
+ }
+ 
+-fn plan_scene<'a>(
+-    scene: &'a Scene,
+-    scenes: &mut Vec<PlannedScene<'a>>,
+-    vertices: &mut Vec<PathRasterizationVertex>,
+-    sprites: &mut Vec<PathSprite>,
+-    mut path_batches: Vec<PathBatch>,
+-) -> usize {
++fn plan_scene<'a>(scene: &'a Scene, scenes: &mut Vec<PlannedScene<'a>>) -> usize {
+     let mut groups = Vec::new();
+     for sprite in &scene.polychrome_sprites {
+         let Some(frame) =
+@@ -192,7 +171,7 @@
+             continue;
+         };
+         let child = frame.content.scene().expect("rounded clip content");
+-        let content = plan_scene(child, scenes, vertices, sprites, Vec::new());
++        let content = plan_scene(child, scenes);
+         groups.push(GroupPlan {
+             texture: sprite.tile.texture_id.index,
+             content,
+@@ -199,6 +178,5 @@
+         });
+     }
+-    plan_paths(scene, vertices, sprites, &mut path_batches);
+     let index = scenes.len();
+     scenes.push(PlannedScene {
+         scene,
+@@ -205,5 +183,5 @@
+-        path_batches,
+         groups,
++        path_tiles: 0..0,
+     });
+     index
+ }
+@@ -237,8 +215,6 @@
+         .begin_frame(&scene.layers, composite::composited_tiles(scene));
+     let rasters = raster::plan(&scene.layers, &planned);
+ 
+-    let mut vertices = std::mem::take(&mut state.vertices);
+-    let mut sprites = std::mem::take(&mut state.sprites);
+     let mut scenes = Vec::with_capacity(rasters.len() + 1);
+     let mut raster_indices = Vec::with_capacity(rasters.len());
+     for raster in &rasters {
+@@ -245,22 +221,29 @@
+-        raster_indices.push(plan_scene(
+-            &raster.scene,
+-            &mut scenes,
+-            &mut vertices,
+-            &mut sprites,
+-            Vec::new(),
+-        ));
++        raster_indices.push(plan_scene(&raster.scene, &mut scenes));
+     }
+-    let path_batches = std::mem::take(&mut state.path_batches);
+-    plan_scene(
+-        scene,
+-        &mut scenes,
+-        &mut vertices,
+-        &mut sprites,
+-        path_batches,
+-    );
++    plan_scene(scene, &mut scenes);
+ 
+-    host.prepare_paths(scenes.iter().any(|planned| !planned.scene.paths.is_empty()));
+-    let result = upload(host, &scenes, &vertices, &sprites)
++    let has_paths = scenes.iter().any(|planned| !planned.scene.paths.is_empty());
++    host.prepare_paths(has_paths);
++    if has_paths {
++        let target = host.target();
++        let storage = state.path_data.get_or_insert_with(|| {
++            PathDataStorage::new(target.device, &target.bind_group_layouts.path_data)
++        });
++        storage.clear();
++        for planned in &mut scenes {
++            planned.path_tiles = storage.append_paths(&planned.scene.paths);
++        }
++        storage.finish_upload(
++            target.device,
++            target.queue,
++            &target.bind_group_layouts.path_data,
++        )?;
++    }
++    let path_tiles = state
++        .path_data
++        .as_ref()
++        .map_or(&[][..], |storage| storage.tiles());
++    let result = upload(host, &scenes, path_tiles)
+         .with_context(|| {
+             format!(
+                 "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} monochrome sprites, {} subpixel sprites, {} polychrome sprites, {} layer tiles to rasterize",
+@@ -286,16 +269,6 @@
+         state.layers.clear();
+     }
+ 
+-    let mut path_batches = scenes
+-        .pop()
+-        .map(|main| main.path_batches)
+-        .unwrap_or_default();
+-    vertices.clear();
+-    sprites.clear();
+-    path_batches.clear();
+-    state.vertices = vertices;
+-    state.sprites = sprites;
+-    state.path_batches = path_batches;
+     result
+ }
+ 
+@@ -302,75 +275,3 @@
+-/// Collects every path batch's rasterization vertices and sprites, as
+-/// upstream's `draw_paths_to_intermediate` and `draw_paths_from_intermediate`
+-/// build them, and groups the batches.
+-fn plan_paths(
+-    scene: &Scene,
+-    vertices: &mut Vec<PathRasterizationVertex>,
+-    sprites: &mut Vec<PathSprite>,
+-    path_batches: &mut Vec<PathBatch>,
+-) {
 -    if scene.paths.is_empty() {
 -        return;
 -    }
@@ -56,11 +245,277 @@
 -        });
 -    }
 -    close_group(&mut path_batches[group_start..]);
-+    let _ = (scene, vertices, sprites, path_batches);
+-}
+-
+-/// Gives the first batch of `group` the vertices of all of it.
+-fn close_group(group: &mut [PathBatch]) {
+-    if let Some(end) = group.last().map(|last| last.vertices.end) {
+-        if let Some(first) = group.first_mut() {
+-            first.group = Some(first.vertices.start..end);
+-        }
+-    }
+-}
+-
+ /// Each scene keeps its own instance ranges, but all scene and path data
+ /// share one staging allocation. Preserve OHOS image flags inside child scenes.
+ fn upload(
+@@ -377,7 +278,6 @@
+     host: &mut impl FrameHost,
+     scenes: &[PlannedScene],
+-    vertices: &[PathRasterizationVertex],
+-    sprites: &[PathSprite],
++    path_tiles: &[PathTile],
+ ) -> Result<(Vec<SceneUpload>, PathUpload)> {
+     const SCENE_ARRAYS: usize = 6;
+     let mut encoded = Vec::with_capacity(scenes.len());
+@@ -395,7 +295,7 @@
+             }
+         }
+     }
+-    let mut arrays = Vec::with_capacity(scenes.len() * SCENE_ARRAYS + 2);
++    let mut arrays = Vec::with_capacity(scenes.len() * SCENE_ARRAYS + 1);
+     // SAFETY: GPUI primitives and path records are repr(C) plain data, with
+     // layouts shared by the native OHOS vertex declarations and WGSL inputs.
+     unsafe {
+@@ -410,10 +310,7 @@
+                 WgpuRenderer::instance_bytes(polychrome.as_ref()),
+             ]);
+         }
+-        arrays.extend([
+-            WgpuRenderer::instance_bytes(vertices),
+-            WgpuRenderer::instance_bytes(sprites),
+-        ]);
++        arrays.push(WgpuRenderer::instance_bytes(path_tiles));
+     }
+     let mut strides = [
+         size_of::<gpui::Quad>(),
+@@ -424,10 +321,7 @@
+         size_of::<gpui::PolychromeSprite>(),
+     ]
+     .repeat(scenes.len());
+-    strides.extend([
+-        size_of::<PathRasterizationVertex>(),
+-        size_of::<PathSprite>(),
+-    ]);
++    strides.push(size_of::<PathTile>());
+     let mut offsets = Vec::with_capacity(arrays.len());
+     let mut end = 0u64;
+     for bytes in &arrays {
+@@ -484,8 +378,7 @@
+     Ok((
+         uploads,
+         PathUpload {
+-            vertices: bind(paths),
+-            sprites: bind(paths + 1),
++            tiles: bind(paths),
+         },
+     ))
+ }
+@@ -520,7 +413,6 @@
+             tile,
+             &uploads[scene_index],
+             paths,
+-            &scenes[scene_index].path_batches,
+             &graph,
+         );
+     }
+@@ -533,7 +425,6 @@
+             scene,
+             upload: &uploads[main],
+             paths,
+-            path_batches: &scenes[main].path_batches,
+             view: frame_view,
+             clear: Some(clear),
+             label: "main_pass",
+@@ -554,7 +445,6 @@
+     pub(crate) scene: &'a Scene,
+     pub(crate) upload: &'a SceneUpload,
+     pub(crate) paths: &'a PathUpload,
+-    pub(crate) path_batches: &'a [PathBatch],
+     pub(crate) view: &'a wgpu::TextureView,
+     pub(crate) clear: Option<wgpu::Color>,
+     pub(crate) label: &'a str,
+@@ -578,16 +468,9 @@
+     upload: &'a SceneUpload,
+     batch: PrimitiveBatch,
+     clip: Option<usize>,
+-    path: Option<&'a PathBatch>,
+-    path_group: Option<Range<u32>>,
++    path_tiles: Option<Range<u32>>,
  }
  
- /// Gives the first batch of `group` the vertices of all of it.
-@@ -894,6 +843,7 @@
+-impl DrawStep<'_> {
+-    fn path_key(&self) -> (usize, Option<Range<u32>>) {
+-        (self.scene as *const Scene as usize, self.path_group.clone())
+-    }
+-}
+-
+ #[allow(clippy::too_many_arguments)]
+ fn collect_steps<'a>(
+     scene: &'a Scene,
+@@ -594,5 +477,4 @@
+     upload: &'a SceneUpload,
+-    paths: &'a [PathBatch],
+     graph: &'a DrawGraph<'a>,
+     clips: &mut Vec<crate::ohos::wgpu_renderer::fast::rounded_clip::Clip>,
+     binding: Option<usize>,
+@@ -599,8 +481,12 @@
+     steps: &mut Vec<DrawStep<'a>>,
+     clip_sets: &mut Vec<Vec<crate::ohos::wgpu_renderer::fast::rounded_clip::Clip>>,
+ ) {
+-    let mut path_index = 0;
+-    let mut path_group = None;
++    let plan = graph
++        .scenes
++        .iter()
++        .find(|plan| std::ptr::eq(plan.scene, scene))
++        .expect("planned scene");
++    let mut path_cursor = plan.path_tiles.start;
+     for batch in scene.batches() {
+         if let PrimitiveBatch::PolychromeSprites {
+             texture_id,
+@@ -629,7 +515,6 @@
+                     collect_steps(
+                         child.scene,
+                         &graph.uploads[group.content],
+-                        &child.path_batches,
+                         graph,
+                         clips,
+                         Some(child_binding),
+@@ -641,13 +526,17 @@
+                 continue;
+             }
+         }
+-        let path = if matches!(&batch, PrimitiveBatch::Paths(range) if !range.is_empty()) {
+-            let path = paths.get(path_index);
+-            path_index += 1;
+-            if let Some(group) = path.and_then(|path| path.group.clone()) {
+-                path_group = Some(group);
++        let path_tiles = if let PrimitiveBatch::Paths(range) = &batch {
++            if range.is_empty() {
++                None
++            } else {
++                let start = path_cursor;
++                path_cursor += scene.paths[range.clone()]
++                    .iter()
++                    .map(gpui::PaintedPath::tile_count)
++                    .sum::<usize>() as u32;
++                Some(start..path_cursor)
+             }
+-            path
+         } else {
+             None
+         };
+@@ -656,8 +545,7 @@
+             upload,
+             batch,
+             clip: binding,
+-            path,
+-            path_group: path_group.clone(),
++            path_tiles,
+         });
+     }
+ }
+@@ -679,11 +567,6 @@
+             view,
+         )
+     };
+-    let intermediate = draw
+-        .path_targets
+-        .intermediate
+-        .map(|view| texture_bind_group("path_intermediate_texture_bind_group", view));
+-
+     let mut steps = Vec::new();
+     let mut clip_sets = Vec::new();
+     collect_steps(
+@@ -690,6 +573,5 @@
+         draw.scene,
+         draw.upload,
+-        draw.path_batches,
+         draw.graph,
+         &mut Vec::new(),
+         None,
+@@ -707,17 +589,11 @@
+         .map(|data| &data.0)
+         .unwrap_or(&target.bind_group_layouts.rounded_clip.unmasked);
+     let clip_alignment = clip_data.as_ref().map_or(0, |data| data.1);
+-    let first_path = steps.iter().find(|step| step.path.is_some());
+-    let mut rasterized_group = first_path.and_then(|step| {
+-        rasterize_group(
+-            target,
+-            encoder,
+-            draw.path_targets,
+-            draw.paths,
+-            step.path_group.clone(),
+-        )
+-        .then_some(step.path_key())
+-    });
++    let path_data = state
++        .path_data
++        .as_ref()
++        .filter(|storage| storage.has_tiles())
++        .map(PathDataStorage::bind_group);
+     let mut pass = begin_main_pass(encoder, draw.view, draw.label, draw.clear);
+     let mut bound = PassState::default();
+     for step in steps {
+@@ -724,4 +600,3 @@
+-        let path_key = step.path_key();
+         let upload = step.upload;
+         let scene = step.scene;
+         let clip_offset = step
+@@ -771,33 +646,19 @@
+                 if range.is_empty() {
+                     continue;
+                 }
+-                let Some(batch) = step.path else {
++                let Some(tile_range) = step.path_tiles else {
+                     continue;
+                 };
+-                if rasterized_group != Some(path_key.clone()) {
+-                    drop(pass);
+-                    rasterized_group = rasterize_group(
+-                        target,
+-                        encoder,
+-                        draw.path_targets,
+-                        draw.paths,
+-                        step.path_group.clone(),
+-                    )
+-                    .then_some(path_key);
+-                    pass = begin_main_pass(encoder, draw.view, "main_pass_continued", None);
+-                    bound.forget();
+-                    pass.set_bind_group(3, clip_binding, &[clip_offset]);
+-                }
+-                if rasterized_group.is_none() || batch.vertices.is_empty() {
++                if tile_range.is_empty() {
+                     continue;
+                 }
+-                let Some(intermediate) = &intermediate else {
++                let Some(path_data) = path_data else {
+                     continue;
+                 };
+-                bound.set_pipeline(&mut pass, &pipelines.paths);
++                bound.set_pipeline(&mut pass, &pipelines.path_tiles);
+                 bound.set_bind_group(&mut pass, 0, draw.globals);
+-                bound.set_bind_group(&mut pass, 1, intermediate);
+-                let binding = draw.paths.sprites;
++                bound.set_bind_group(&mut pass, 1, path_data);
++                let binding = draw.paths.tiles;
+                 pass.set_vertex_buffer(
+                     0,
+                     target.instance_buffer.slice(
+@@ -804,8 +665,8 @@
+-                        binding.offset + u64::from(batch.sprites.start) * binding.stride
+-                            ..binding.offset + u64::from(batch.sprites.end) * binding.stride,
++                        binding.offset + u64::from(tile_range.start) * binding.stride
++                            .. binding.offset + u64::from(tile_range.end) * binding.stride,
+                     ),
+                 );
+-                pass.draw(0..4, 0..batch.sprites.len() as u32);
++                pass.draw(0..4, 0..tile_range.len() as u32);
+             }
+             PrimitiveBatch::Underlines(range) => draw_batch(
+                 &mut pass,
+@@ -894,6 +755,7 @@
              // Surfaces are macOS-only for video playback and are not
              // implemented by the WGPU renderer.
              PrimitiveBatch::Surfaces(_surfaces) => {}
@@ -68,3 +523,60 @@
          }
      }
      drop(pass);
+@@ -954,56 +816,3 @@
+     pass.draw(0..4, 0..range.len() as u32);
+ }
+ 
+-/// Rasterizes a group's range of the frame's path vertices into the cleared
+-/// intermediate texture, in a pass of its own, as upstream's
+-/// `draw_paths_to_intermediate` does for a batch. Returns false if there is
+-/// nothing to rasterize or no intermediate texture to rasterize into.
+-fn rasterize_group(
+-    target: &FrameTarget,
+-    encoder: &mut wgpu::CommandEncoder,
+-    targets: PathTargets,
+-    paths: &PathUpload,
+-    vertices: Option<Range<u32>>,
+-) -> bool {
+-    let Some(vertices) = vertices.filter(|vertices| !vertices.is_empty()) else {
+-        return false;
+-    };
+-    let Some(path_intermediate_view) = targets.intermediate else {
+-        return false;
+-    };
+-    let (target_view, resolve_target) = match targets.msaa {
+-        Some(msaa_view) => (msaa_view, Some(path_intermediate_view)),
+-        None => (path_intermediate_view, None),
+-    };
+-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+-        label: Some("path_rasterization_pass"),
+-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+-            view: target_view,
+-            resolve_target,
+-            ops: wgpu::Operations {
+-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+-                store: if resolve_target.is_some() {
+-                    wgpu::StoreOp::Discard
+-                } else {
+-                    wgpu::StoreOp::Store
+-                },
+-            },
+-            depth_slice: None,
+-        })],
+-        depth_stencil_attachment: None,
+-        ..Default::default()
+-    });
+-    pass.set_pipeline(&target.pipelines.path_rasterization);
+-    pass.set_bind_group(0, targets.globals, &[]);
+-    pass.set_bind_group(3, &target.bind_group_layouts.rounded_clip.unmasked, &[0]);
+-    let binding = paths.vertices;
+-    pass.set_vertex_buffer(
+-        0,
+-        target.instance_buffer.slice(
+-            binding.offset + u64::from(vertices.start) * binding.stride
+-                ..binding.offset + u64::from(vertices.end) * binding.stride,
+-        ),
+-    );
+-    pass.draw(0..vertices.len() as u32, 0..1);
+-    true
+-}
