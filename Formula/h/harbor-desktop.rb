@@ -12,8 +12,8 @@ class HarborDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r22"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "558857a820d1236c2752de2d410954b833c517de05b7fb2019e7dcc397510daf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r23"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1ac236b316e4b05da12f1a425279aeadc1cb5fae07bd0fb49faf63295e1bf773"
   end
 
   depends_on "node" => :build
