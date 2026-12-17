@@ -1,0 +1,13 @@
+diff --git a/native/crates/app/src/workbench/editor_insets.rs b/native/crates/app/src/workbench/editor_insets.rs
+index 5778d5c..1e84788 100644
+--- a/native/crates/app/src/workbench/editor_insets.rs
++++ b/native/crates/app/src/workbench/editor_insets.rs
+@@ -239,7 +239,7 @@ impl EditorInset {
+                 "title": Value::Null,
+                 "options": { "allowMultipleAPIAcquire": false, "allowScripts": allow_scripts, "allowForms": allow_forms },
+                 "state": Value::Null,
+-                "cspSource": "'self' https://*.vscode-cdn.net",
++                "cspSource": crate::webview::CSP_SOURCE,
+                 "confirmBeforeClose": "keyboardOnly",
+             }),
+         );

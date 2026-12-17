@@ -1,0 +1,22 @@
+diff --git a/native/crates/app/src/workbench/notebook_editor.rs b/native/crates/app/src/workbench/notebook_editor.rs
+index a5165df..7001544 100644
+--- a/native/crates/app/src/workbench/notebook_editor.rs
++++ b/native/crates/app/src/workbench/notebook_editor.rs
+@@ -379,7 +379,7 @@ impl Workbench {
+                 "title": crate::nls::localize_key(Some("vs/workbench/contrib/notebook/browser/view/renderers/backLayerWebView#webview title"), "Notebook webview content"),
+                 "options": { "allowMultipleAPIAcquire": true, "allowScripts": true, "allowForms": true },
+                 "state": null,
+-                "cspSource": "'self' https://*.vscode-cdn.net",
++                "cspSource": crate::webview::CSP_SOURCE,
+                 "confirmBeforeClose": "keyboardOnly",
+             }),
+         );
+@@ -1842,7 +1842,7 @@ fn parse_cell_id(id: &str) -> Option<u64> {
+ /// common/webview.ts `asWebviewUri` of a file.
+ fn webview_uri(path: &std::path::Path) -> String {
+     let path = path.to_string_lossy();
+-    format!("https://file+.vscode-resource.vscode-cdn.net{}", path.replace('%', "%25").replace(' ', "%20").replace('#', "%23"))
++    format!("https://file+.{}{}", crate::webview::RESOURCE_AUTHORITY, path.replace('%', "%25").replace(' ', "%20").replace('#', "%23"))
+ }
+ 
+ /// `encodeURIComponent`.

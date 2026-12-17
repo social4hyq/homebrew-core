@@ -1,0 +1,28 @@
+--- a/src/ohos/display.rs
++++ b/src/ohos/display.rs
+@@ -158,6 +158,16 @@
+     }
+ }
+ 
++/// Display queries convert every panel's orientation; OHOS reports `UNKNOWN` in some windowing modes and the
++/// binding's enum conversion panics on it. A failed query falls back to the default display metrics.
++fn display_query<T>(query: impl FnOnce() -> Option<T>) -> Option<T> {
++    let hook = std::panic::take_hook();
++    std::panic::set_hook(Box::new(|_| {}));
++    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(query)).ok().flatten();
++    std::panic::set_hook(hook);
++    answer
++}
++
+ pub(crate) fn seed_native_displays(app: &OpenHarmonyApp) -> (OhosDisplay, Vec<OhosDisplay>) {
+     if super::device::sdk_api_version() < 14 {
+         return (OhosDisplay::new(app.clone()), Vec::new());
+@@ -164,6 +174,6 @@
+     }
+-    let primary_info = openharmony_ability::display::primary_display().ok();
+-    let all_infos = openharmony_ability::display::all_displays().ok();
++    let primary_info = display_query(|| openharmony_ability::display::primary_display().ok());
++    let all_infos = display_query(|| openharmony_ability::display::all_displays().ok());
+     let primary_id = primary_info.as_ref().map(|info| info.id).or_else(|| {
+         all_infos
+             .as_ref()

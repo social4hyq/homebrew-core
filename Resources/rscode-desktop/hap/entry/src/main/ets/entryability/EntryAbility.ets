@@ -11,8 +11,10 @@ import { NotificationPlugin } from "@ohos-rs/ability-plugin-notification";
 import { PermissionPlugin } from "@ohos-rs/ability-plugin-permission";
 import { SystemStatePlugin } from "@ohos-rs/ability-plugin-system-state";
 import { UrlPlugin } from "@ohos-rs/ability-plugin-url";
+import { WebviewPlugin } from "@ohos-rs/ability-plugin-webview";
 import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
 import { PlatformStatePlugin } from "../plugins/PlatformStatePlugin";
+import { WebviewLayoutPlugin } from "../plugins/WebviewLayoutPlugin";
 import * as nativeModule from "librscode_app.so";
 
 export default class EntryAbility extends NativeAbility {
@@ -28,8 +30,10 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new PermissionPlugin()),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new UrlPlugin()),
+    new LazyPlugin(() => new WebviewPlugin()),
     new LazyPlugin(() => new WindowPlugin()),
     new LazyPlugin(() => new PlatformStatePlugin()),
+    new LazyPlugin(() => new WebviewLayoutPlugin()),
   ];
 
   private clipboardPermissionRequested: boolean = false;

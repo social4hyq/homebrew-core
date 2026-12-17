@@ -1,0 +1,13 @@
+diff --git a/native/crates/app/src/workbench/webview_panels.rs b/native/crates/app/src/workbench/webview_panels.rs
+index 7fcc7cf..f1dd1e7 100644
+--- a/native/crates/app/src/workbench/webview_panels.rs
++++ b/native/crates/app/src/workbench/webview_panels.rs
+@@ -1014,7 +1014,7 @@ impl WebviewPanel {
+                 "title": self.title,
+                 "options": { "allowMultipleAPIAcquire": false, "allowScripts": allow_scripts, "allowForms": allow_forms, "allowFullscreen": self.allow_fullscreen },
+                 "state": self.state,
+-                "cspSource": "'self' https://*.vscode-cdn.net",
++                "cspSource": crate::webview::CSP_SOURCE,
+                 "confirmBeforeClose": "keyboardOnly",
+             }),
+         );

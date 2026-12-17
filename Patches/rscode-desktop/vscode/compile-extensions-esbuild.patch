@@ -1,0 +1,21 @@
+--- a/build/gulpfile.extensions.ts
++++ b/build/gulpfile.extensions.ts
+@@ -179,12 +179,14 @@
+ 			.pipe(gulp.dest(out));
+ 	}));
+ 
+-	const compileTask = task.define(`compile-extension:${name}`, task.series(cleanTask, async () => {
++	const compileTask = task.define(`compile-extension:${name}`, task.series(cleanTask, () => {
++		const pipeline = createPipeline(false, true, true);
+ 		const nonts = gulp.src(src, srcOpts).pipe(filter(['**', '!**/*.{ts,mts,cts}'], { dot: true }));
+-		const copyNonTs = util.streamToPromise(nonts.pipe(gulp.dest(out)));
+-		const tsgo = spawnTsgo(absolutePath, { taskName: 'extensions' }, () => rewriteTsgoSourceMappingUrlsIfNeeded(false, out, baseUrl));
++		const input = merge(nonts, pipeline.tsProjectSrc());
+ 
+-		await Promise.all([copyNonTs, tsgo]);
++		return input
++			.pipe(pipeline())
++			.pipe(gulp.dest(out));
+ 	}));
+ 
+ 	const watchTask = task.define(`watch-extension:${name}`, task.series(cleanTask, () => {

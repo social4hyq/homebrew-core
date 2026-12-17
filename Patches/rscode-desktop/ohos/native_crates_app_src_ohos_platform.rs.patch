@@ -1,9 +1,9 @@
 diff --git a/native/crates/app/src/ohos_platform.rs b/native/crates/app/src/ohos_platform.rs
 new file mode 100644
-index 0000000..677d436
+index 0000000..ed9b165
 --- /dev/null
 +++ b/native/crates/app/src/ohos_platform.rs
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,376 @@
 +//! OpenHarmony platform state bridge: battery, thermal level, screen lock,
 +//! accessibility, metered network and power events.
 +//!
@@ -26,6 +26,7 @@ index 0000000..677d436
 +use openharmony_ability::{
 +    AsyncBridge, BridgeCallOptions, BridgeContextRequirement, BridgeMainThreadEvent, BridgePlugin, OpenHarmonyApp, impl_bridge_napi_type,
 +};
++use openharmony_ability_plugin_webview::WebviewBridgePlugin;
 +use serde_json::{Value, json};
 +
 +use crate::power::PowerEvent;
@@ -79,6 +80,43 @@ index 0000000..677d436
 +
 +impl_bridge_napi_type!(PlatformStateSnapshotResponse, "rscode.platform-state.SnapshotResponse");
 +
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WebviewBoundsRequest {
++    pub handle: u32,
++    pub x: f64,
++    pub y: f64,
++    pub width: f64,
++    pub height: f64,
++    pub visible: bool,
++    pub interactive: bool,
++}
++
++impl_bridge_napi_type!(WebviewBoundsRequest, "rscode.webview-layout.BoundsRequest");
++
++#[napi(object)]
++#[derive(Clone, Debug, Default)]
++pub struct WebviewEmptyRequest {}
++
++impl_bridge_napi_type!(WebviewEmptyRequest, "rscode.webview-layout.EmptyRequest");
++
++#[napi(object)]
++#[derive(Clone, Debug)]
++pub struct WebviewLayoutAcknowledgement {
++    pub accepted: bool,
++}
++
++impl_bridge_napi_type!(WebviewLayoutAcknowledgement, "rscode.webview-layout.Acknowledgement");
++
++pub struct WebviewLayoutBridgePlugin;
++
++impl BridgePlugin for WebviewLayoutBridgePlugin {
++    type Mode = AsyncBridge;
++
++    const ID: &'static str = "rscode.webview-layout";
++    const REQUIRED_CONTEXTS: &'static [BridgeContextRequirement] = &[BridgeContextRequirement::UiContext];
++}
++
 +pub struct PlatformStateBridgePlugin;
 +
 +impl BridgePlugin for PlatformStateBridgePlugin {
@@ -104,6 +142,42 @@ index 0000000..677d436
 +    if let Err(error) = app.register_plugin(PlatformStateBridgePlugin) {
 +        log::warn!("Failed to register OHOS platform-state plugin: {error}");
 +    }
++    if let Err(error) = app.register_plugin(WebviewLayoutBridgePlugin) {
++        log::warn!("Failed to register OHOS webview-layout plugin: {error}");
++    }
++    if let Err(error) = app.register_plugin(WebviewBridgePlugin::new()) {
++        log::warn!("Failed to register OHOS webview plugin: {error}");
++    }
++}
++
++pub(crate) async fn set_webview_bounds(app: &OpenHarmonyApp, handle: u32, x: f64, y: f64, width: f64, height: f64, visible: bool, interactive: bool) -> Result<()> {
++    let bridge = app.bridge()?;
++    let response = bridge
++        .call_async::<WebviewLayoutBridgePlugin, WebviewBoundsRequest, WebviewLayoutAcknowledgement>(
++            "set-bounds",
++            WebviewBoundsRequest { handle, x, y, width, height, visible, interactive },
++            BridgeCallOptions::default(),
++        )
++        .await?;
++    if !response.accepted {
++        return Err(Error::from_reason("OHOS webview-layout rejected set-bounds"));
++    }
++    Ok(())
++}
++
++pub(crate) async fn clear_webview_focus(app: &OpenHarmonyApp) -> Result<()> {
++    let bridge = app.bridge()?;
++    let response = bridge
++        .call_async::<WebviewLayoutBridgePlugin, WebviewEmptyRequest, WebviewLayoutAcknowledgement>(
++            "clear-focus",
++            WebviewEmptyRequest {},
++            BridgeCallOptions::default(),
++        )
++        .await?;
++    if !response.accepted {
++        return Err(Error::from_reason("OHOS webview-layout rejected clear-focus"));
++    }
++    Ok(())
 +}
 +
 +fn thermal_name(level: i32) -> &'static str {

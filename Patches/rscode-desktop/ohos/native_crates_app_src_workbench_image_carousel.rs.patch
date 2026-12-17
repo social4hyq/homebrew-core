@@ -1,0 +1,22 @@
+diff --git a/native/crates/app/src/workbench/image_carousel.rs b/native/crates/app/src/workbench/image_carousel.rs
+index ad20692..94aa4dc 100644
+--- a/native/crates/app/src/workbench/image_carousel.rs
++++ b/native/crates/app/src/workbench/image_carousel.rs
+@@ -167,7 +167,7 @@ fn carousel_page(app_root: &Path, images: &[PathBuf], start_index: usize) -> Str
+         .iter()
+         .map(|path| {
+             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+-            json!({ "name": name, "src": format!("https://file+.vscode-resource.vscode-cdn.net{}", super::media_preview::encode_path(path)), "video": is_video(path) })
++            json!({ "name": name, "src": format!("https://file+.{}{}", crate::webview::RESOURCE_AUTHORITY, super::media_preview::encode_path(path)), "video": is_video(path) })
+         })
+         .collect();
+     let mut icons = serde_json::Map::new();
+@@ -176,7 +176,7 @@ fn carousel_page(app_root: &Path, images: &[PathBuf], start_index: usize) -> Str
+     }
+     // `<` escaped so a file named `</script>` stays inside the script's strings.
+     let script_json = |value: Value| value.to_string().replace('<', "\\u003c");
+-    PAGE.replace("{{csp_source}}", "'self' https://*.vscode-cdn.net")
++    PAGE.replace("{{csp_source}}", crate::webview::CSP_SOURCE)
+         .replace("{{nonce}}", &format!("{:032x}", rand_suffix()))
+         .replace("{{images}}", &script_json(Value::Array(entries)))
+         .replace("{{icons}}", &script_json(Value::Object(icons)))
