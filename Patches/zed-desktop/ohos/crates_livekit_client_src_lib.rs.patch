@@ -1,7 +1,8 @@
 diff --git a/crates/livekit_client/src/lib.rs b/crates/livekit_client/src/lib.rs
+index 709db81..83c0bcf 100644
 --- a/crates/livekit_client/src/lib.rs
 +++ b/crates/livekit_client/src/lib.rs
-@@ -1,35 +1,55 @@
+@@ -1,5 +1,7 @@
 +#[cfg(not(target_env = "ohos"))]
  use anyhow::Context as _;
  use collections::HashMap;
@@ -9,11 +10,13 @@ diff --git a/crates/livekit_client/src/lib.rs b/crates/livekit_client/src/lib.rs
  use cpal::DeviceId;
  
  mod remote_video_track_view;
+@@ -6,4 +8,5 @@
  pub use remote_video_track_view::{RemoteVideoTrackView, RemoteVideoTrackViewEvent};
 +#[cfg(not(target_env = "ohos"))]
  use rodio::DeviceTrait as _;
  use serde::{Deserialize, Serialize};
  
+@@ -10,24 +13,30 @@
  mod record;
  pub use record::CaptureInput;
  
@@ -59,20 +62,23 @@ diff --git a/crates/livekit_client/src/lib.rs b/crates/livekit_client/src/lib.rs
 +    )
  ))]
  pub use livekit_client::*;
-+
-+#[cfg(all(
+ 
+@@ -34,4 +43,15 @@
+ #[cfg(all(
 +    target_env = "ohos",
 +    not(any(test, feature = "test-support"))
 +))]
-+mod ohos;
++pub mod ohos;
 +#[cfg(all(
 +    target_env = "ohos",
 +    not(any(test, feature = "test-support"))
 +))]
 +pub use ohos::*;
- 
- #[cfg(all(
++
++#[cfg(all(
      not(rust_analyzer),
+     any(
+         test,
 @@ -212,6 +232,7 @@
      Reconnected,
  }
