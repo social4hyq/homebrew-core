@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7307 @@
+@@ -0,0 +1,7321 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -204,8 +204,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static long long window_slot_reserved_ms[MAX_EXTRA_WINDOWS + 1] = {0};
 +static char last_error[512] = "";
 +static float display_density = 1.0f;
-+static float base_font_px = 26.0f;
-+static float config_font_points = 16.0f;
++
++static float surface_content_scale(void) {
++    return display_density > 0.1f ? display_density : 1.0f;
++}
++static float base_font_px = 13.0f;
++static float config_font_points = 13.0f;
 +static uint8_t theme_bg[3] = { 0x28, 0x2c, 0x34 };
 +static uint8_t theme_fg[3] = { 0xee, 0xee, 0xee };
 +static uint8_t theme_divider[3] = { 0, 0, 0 };
@@ -333,9 +337,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        const char *feature = "cursor";
 +        size_t n = strlen(feature);
 +        memcpy(buf + pos, feature, n); pos += n;
-+        const char *variant = ":steady";
-+        n = strlen(variant);
-+        memcpy(buf + pos, variant, n); pos += n;
 +    }
 +    if (bits & 4u) {
 +        if (pos > 0) buf[pos++] = ',';
@@ -1102,7 +1103,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    "keybind = super+backspace=text:\\x15\n"
 +    "keybind = alt+left=esc:b\n"
 +    "keybind = alt+right=esc:f\n"
-+    "font-size = 16\n"
++    "font-size = 13\n"
 +    "shell-integration-features = cursor,title,no-path\n";
 +
 +static void write_fontconfig(void) {
@@ -1580,7 +1581,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    parse_behavior_config(cfg);
 +    if (cfg && ghostty_config_get(cfg, &font, "font-size", strlen("font-size")) && font > 0.0f) {
 +        config_font_points = font;
-+        base_font_px = font * 1.625f;
++        base_font_px = font;
 +    }
 +    update_theme_hex();
 +}
@@ -1951,7 +1952,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    cfg.platform_tag = GHOSTTY_PLATFORM_OHOS;
 +    cfg.platform = (ghostty_platform_u){ .macos = { NULL } };
 +    cfg.userdata = pane;
-+    cfg.scale_factor = 1.0;
++    cfg.scale_factor = (double)surface_content_scale();
 +    cfg.working_directory = wd;
 +    const char *selected_command = shell_command;
 +    if (!initial_command_used && configured_initial_command[0]) {
@@ -1976,7 +1977,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        free(pane);
 +        return NULL;
 +    }
-+    ghostty_surface_set_focus(pane->surface, false);
++    pane->focus_state = true;
 +    ghostty_surface_set_color_scheme(
 +        pane->surface,
 +        rgb_luma(theme_bg[0], theme_bg[1], theme_bg[2]) < 40000u
@@ -2080,7 +2081,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        quick_pane->last_w = (uint32_t)n->rw;
 +        quick_pane->last_h = (uint32_t)n->rh;
 +        ghostty_surface_set_size(quick_pane->surface, (uint32_t)n->rw, (uint32_t)n->rh);
-+        ghostty_surface_set_content_scale(quick_pane->surface, 1.0, 1.0);
++        ghostty_surface_set_content_scale(quick_pane->surface, (double)surface_content_scale(), (double)surface_content_scale());
 +        ghostty_surface_refresh(quick_pane->surface);
 +    }
 +}
@@ -3087,7 +3088,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +               produces a matching frame; this avoids blanking the whole
 +               window during split-divider drags. */
 +            ghostty_surface_set_size(p->surface, (uint32_t)n->rw, (uint32_t)n->rh);
-+            ghostty_surface_set_content_scale(p->surface, 1.0, 1.0);
++            ghostty_surface_set_content_scale(p->surface, (double)surface_content_scale(), (double)surface_content_scale());
 +            ghostty_surface_refresh(p->surface);
 +        }
 +    }
@@ -4752,7 +4753,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                event_end();
 +                if (a->config_font_points > 0.0f) {
 +                    config_font_points = a->config_font_points;
-+                    base_font_px = config_font_points * 1.625f;
++                    base_font_px = config_font_points;
 +                }
 +                update_theme_hex();
 +            }
@@ -5508,14 +5509,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        if (pts < 8.0) pts = 8.0;
 +        if (pts > 80.0) pts = 80.0;
 +        config_font_points = (float)pts;
-+        base_font_px = config_font_points * 1.625f;
++        base_font_px = config_font_points;
 +    }
 +    load_palette_commands(config);
 +
 +    ghostty_runtime_config_s runtime;
 +    memset(&runtime, 0, sizeof(runtime));
 +    runtime.userdata = NULL;
-+    runtime.supports_selection_clipboard = false;
++    runtime.supports_selection_clipboard = true;
 +    runtime.wakeup_cb = wakeup_cb;
 +    runtime.action_cb = action_cb;
 +    runtime.read_clipboard_cb = read_clipboard_cb;
@@ -5612,7 +5613,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    apply_focus_states();
 +    ghostty_surface_set_focus(pane->surface, true);
 +    pane->focus_state = true;
-+    ghostty_surface_set_content_scale(pane->surface, 1.0, 1.0);
++    ghostty_surface_set_content_scale(pane->surface, (double)surface_content_scale(), (double)surface_content_scale());
 +
 +    uint64_t w = 0, h = 0;
 +    if (renderer_surface_size(&w, &h) && w > 0 && h > 0) {
@@ -5869,6 +5870,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +        return text(env, "Expected a positive display density");
 +    }
 +    display_density = (float)value;
++    for (int t = 0; t < tab_count; t++) {
++        Pane *leaves[MAX_LEAVES];
++        int count = collect_leaves(tabs[t].root, leaves, MAX_LEAVES);
++        for (int i = 0; i < count; i++) {
++            Pane *p = leaves[i];
++            if (p && p->surface) {
++                ghostty_surface_set_content_scale(p->surface, value, value);
++            }
++        }
++    }
++    if (quick_pane && quick_pane->surface) {
++        ghostty_surface_set_content_scale(quick_pane->surface, value, value);
++    }
 +    return text(env, "");
 +}
 +
@@ -6637,9 +6651,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (points < 8.0) points = 8.0;
 +    if (points > 80.0) points = 80.0;
 +    config_font_points = (float)points;
-+    base_font_px = config_font_points * 1.625f;
++    base_font_px = config_font_points;
 +    char action[64];
-+    snprintf(action, sizeof(action), "set_font_size:%.2f", base_font_px);
++    snprintf(action, sizeof(action), "set_font_size:%.2f", config_font_points);
 +    for (int t = 0; t < tab_count; t++) {
 +        Pane *leaves[MAX_LEAVES];
 +        int count = collect_leaves(tabs[t].root, leaves, MAX_LEAVES);

@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,5447 @@
+@@ -0,0 +1,5449 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -3958,7 +3958,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        this.menuSubmenu = submenuId;
 +      }
 +    })
-+    .onClick(() => this.toggleMenuSubmenu(submenuId))
++    .onClick(() => {
++      this.menuSubmenu = submenuId;
++    })
 +  }
 +
 +  @Builder
