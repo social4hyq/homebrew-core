@@ -32,6 +32,8 @@
               {
                 "scheme": "warposs"
               },
+              { "scheme": "file", "type": "general.text", "linkFeature": "FileOpen" },
+              { "scheme": "file", "type": "inode/directory", "linkFeature": "FileOpen" },
               { "scheme": "file", "type": "text/plain", "linkFeature": "FileOpen" },
               { "scheme": "file", "type": "text/markdown", "linkFeature": "FileOpen" },
               { "scheme": "file", "type": "text/css", "linkFeature": "FileOpen" },
