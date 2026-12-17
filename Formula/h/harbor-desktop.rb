@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 21
+  revision 22
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7271e0aa83115656d337862b2e41dc44a218f4261212262cd1ad862767a2d234"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "558857a820d1236c2752de2d410954b833c517de05b7fb2019e7dcc397510daf"
   end
 
   depends_on "node" => :build
@@ -304,6 +304,8 @@ class HarborDesktop < Formula
     assert_match "查看异常", index_source
     assert_match "historyOpen", index_source
     assert_match "recordHistory", index_source
+    assert_match "dependencyGraphText", index_source
+    assert_match "dependencyGraphPane", index_source
     assert_match "envEditorName", index_source
     assert_match "saveEnvFile", index_source
     assert_match "unitEditorContent", index_source

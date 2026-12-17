@@ -61,6 +61,7 @@ struct Index {
   @State envViewerOpen: boolean = false;
   @State newUnitOpen: boolean = false;
   @State historyOpen: boolean = false;
+  @State depGraphOpen: boolean = false;
   @State historyText: string = '暂无操作历史';
   @State newUnitName: string = '';
   @State newUnitContent: string = '';
@@ -172,7 +173,54 @@ struct Index {
     this.unitViewerOpen = false;
     this.envViewerOpen = false;
     this.newUnitOpen = false;
+    this.depGraphOpen = false;
     this.historyOpen = true;
+  }
+
+  private openDependencyGraph(): void {
+    this.logExpanded = false;
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.newUnitOpen = false;
+    this.historyOpen = false;
+    this.depGraphOpen = true;
+  }
+
+  private reverseDependencyNames(names: string[] | undefined, field: string): string[] {
+    const result: string[] = [];
+    const needle = this.selectedName;
+    for (let i = 0; i < this.units.length; i++) {
+      const unit = this.units[i];
+      const deps: string[] | undefined = field === 'requires' ? unit.requires : unit.after;
+      if (deps === undefined) {
+        continue;
+      }
+      for (let j = 0; j < deps.length; j++) {
+        if (deps[j] === needle) {
+          result.push(unit.name);
+          break;
+        }
+      }
+    }
+    if (names === undefined) {
+      return result;
+    }
+    return result;
+  }
+
+  private dependencyGraphText(): string {
+    const unit = this.selectedUnit();
+    const requiredBy = this.reverseDependencyNames(unit.requires, 'requires');
+    const followedBy = this.reverseDependencyNames(unit.after, 'after');
+    const lines: string[] = [];
+    lines.push('服务：' + unit.name);
+    lines.push('');
+    lines.push('Requires 依赖（硬依赖）：' + this.dependencyText(unit.requires));
+    lines.push('被 Requires（依赖此服务）：' + (requiredBy.length > 0 ? requiredBy.join('、') : '—'));
+    lines.push('');
+    lines.push('After 启动顺序：' + this.dependencyText(unit.after));
+    lines.push('后续启动（After 此服务）：' + (followedBy.length > 0 ? followedBy.join('、') : '—'));
+    return lines.join('\n');
   }
 
   private actionLabel(action: string): string {
@@ -499,6 +547,7 @@ struct Index {
     this.unitEditorContent = text;
     this.unitEditable = this.daemon.isUnitEditable(unit);
     this.unitDeleteConfirm = false;
+    this.depGraphOpen = false;
     this.envViewerOpen = false;
     this.logExpanded = false;
     this.unitViewerOpen = true;
@@ -1250,6 +1299,16 @@ struct Index {
           .onClick(() => {
             this.openEnvViewer();
           })
+        Button('依赖图')
+          .fontSize(11)
+          .height(30)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .margin({ right: 8, bottom: 4 })
+          .onClick(() => {
+            this.openDependencyGraph();
+          })
         Button('复制 Unit 路径')
           .fontSize(11)
           .height(30)
@@ -1875,6 +1934,62 @@ struct Index {
   }
 
   @Builder
+  dependencyGraphPane() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Text('依赖图 · ' + this.selectedName)
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#F2FBF9')
+        Text('Requires / After 关系')
+          .fontSize(11)
+          .fontColor('#8BA7AE')
+        Blank()
+        Button('复制全部')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.copyText(this.dependencyGraphText(), '依赖图');
+          })
+        Button('关闭')
+          .fontSize(12)
+          .height(32)
+          .fontColor(COLOR_INK)
+          .backgroundColor('#E7F0EF')
+          .borderRadius(8)
+          .onClick(() => {
+            this.depGraphOpen = false;
+          })
+      }
+      .width('100%')
+      Scroll() {
+        Text(this.dependencyGraphText())
+          .fontSize(13)
+          .fontColor('#D7E8E6')
+          .fontFamily('monospace')
+          .wordBreak(WordBreak.BREAK_ALL)
+          .width('100%')
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor('#0E1D2A')
+      .borderRadius(10)
+      .padding(14)
+      .scrollBar(BarState.Auto)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .backgroundColor('#0E1D2A')
+  }
+
+  @Builder
   historyPane() {
     Column({ space: 12 }) {
       Row({ space: 10 }) {
@@ -1991,46 +2106,7 @@ struct Index {
               .fontWeight(FontWeight.Medium)
           }
           .width('100%')
-          if (this.countFailed() > 0) {
-          Row({ space: 12 }) {
-            Text('!')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
-              .width(32)
-              .height(32)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(COLOR_DANGER)
-              .borderRadius(16)
-            Column({ space: 3 }) {
-              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#8B1E14')
-              Text('点击查看异常服务并打开日志排查')
-                .fontSize(12)
-                .fontColor('#A84235')
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button('查看异常')
-              .fontSize(12)
-              .fontColor('#FFFFFF')
-              .backgroundColor(COLOR_DANGER)
-              .height(32)
-              .borderRadius(8)
-              .onClick(() => {
-                this.filter = 'failed';
-              })
-          }
-          .width('100%')
-          .padding(14)
-          .backgroundColor('#FDECEA')
-          .borderRadius(12)
-          .border({ width: 1, color: '#F5B7B1' })
-        }
-
-        if (this.autoStartupState === 'disabled') {
+          if (this.autoStartupState === 'disabled') {
             Text('点击去系统设置开启')
               .fontSize(10)
               .fontColor('#F5C77E')
@@ -2128,6 +2204,45 @@ struct Index {
             })
         }
         .width('100%')
+
+        if (this.countFailed() > 0) {
+          Row({ space: 12 }) {
+            Text('!')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .width(32)
+              .height(32)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(COLOR_DANGER)
+              .borderRadius(16)
+            Column({ space: 3 }) {
+              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#8B1E14')
+              Text('点击查看异常服务并打开日志排查')
+                .fontSize(12)
+                .fontColor('#A84235')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            Button('查看异常')
+              .fontSize(12)
+              .fontColor('#FFFFFF')
+              .backgroundColor(COLOR_DANGER)
+              .height(32)
+              .borderRadius(8)
+              .onClick(() => {
+                this.filter = 'failed';
+              })
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor('#FDECEA')
+          .borderRadius(12)
+          .border({ width: 1, color: '#F5B7B1' })
+        }
 
         if (this.autoStartupState === 'disabled') {
           Row({ space: 12 }) {
@@ -2302,6 +2417,9 @@ struct Index {
       }
       if (this.historyOpen) {
         this.historyPane()
+      }
+      if (this.depGraphOpen) {
+        this.dependencyGraphPane()
       }
     }
     .width('100%')
