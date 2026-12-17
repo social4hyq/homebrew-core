@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 19
+  revision 20
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9133081f306dd7420037f8d77b3f5bec70ae143f93a288035b4f25ccb618e8f1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "81e3b35f2f7350d6e82950fdf054af0b58941e1c475ef6553dbbdd7a4fe2d782"
   end
 
   depends_on "cmake" => :build
@@ -338,6 +338,7 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "DefaultXComponent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "dispatchAxisScroll"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "show-window"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"

@@ -5279,7 +5279,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,589 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5424,6 +5424,24 @@
 +            Ok(true) => log::info!("OHOS root window hidden to tray"),
 +            Ok(false) => log::warn!("OHOS hide-to-tray was not accepted"),
 +            Err(error) => log::warn!("OHOS hide-to-tray failed: {error}"),
++        }
++    })
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn show_window_from_tray() -> bool {
++    spawn_plugin_task("Show window", |app| {
++        let client = match super::ohos_system::WarpSystemClient::new(&app) {
++            Ok(client) => client,
++            Err(error) => {
++                log::warn!("OHOS show-window client unavailable: {error}");
++                return;
++            }
++        };
++        match futures::executor::block_on(client.show_window()) {
++            Ok(true) => {}
++            Ok(false) => log::warn!("OHOS show-window was not accepted"),
++            Err(error) => log::warn!("OHOS show-window failed: {error}"),
 +        }
 +    })
 +}
@@ -6355,7 +6373,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,248 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -6428,6 +6446,7 @@
 +                winit_ohos::events::PlatformEvent::Want { uri, .. } if !uri.is_empty() => {
 +                    if let Some(data) = Self::notification_response_data(&uri) {
 +                        log::info!("OHOS notification response received");
++                        super::ohos::show_window_from_tray();
 +                        self.inner.handle_ohos_notification_click(data);
 +                    } else {
 +                        log::info!("OHOS received platform want URI");
@@ -6605,7 +6624,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_system.rs
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,313 @@
 +//! OpenHarmony bridge for tray/autostart actions and global keyboard shortcuts.
 +
 +use napi_derive_ohos::napi;
@@ -6870,6 +6889,18 @@
 +            .bridge
 +            .call_async::<WarpSystemBridgePlugin, WarpSystemEmptyRequest, WarpSystemAcknowledgement>(
 +                "hide-to-tray",
++                WarpSystemEmptyRequest::default(),
++                BridgeCallOptions::default(),
++            )
++            .await?;
++        Ok(response.accepted)
++    }
++
++    pub async fn show_window(&self) -> Result<bool> {
++        let response = self
++            .bridge
++            .call_async::<WarpSystemBridgePlugin, WarpSystemEmptyRequest, WarpSystemAcknowledgement>(
++                "show-window",
 +                WarpSystemEmptyRequest::default(),
 +                BridgeCallOptions::default(),
 +            )
@@ -10193,3 +10224,35 @@
 +        OH_AudioStreamBuilder_Destroy(builder);
 +    }
 +}
+--- a/app/src/settings/select.rs
++++ b/app/src/settings/select.rs
+@@ -142,9 +142,16 @@
+     /// lack this separate clipboard, and so we map middle-click to the normal clipboard on those
+     /// platforms.
+     pub fn read_for_middle_click_paste(&self, ctx: &mut AppContext) -> Option<ClipboardContent> {
+-        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
++        if cfg!(all(
++            any(target_os = "linux", target_os = "freebsd"),
++            not(target_env = "ohos")
++        )) {
+             return self.maybe_read_from_linux_selection_clipboard(ctx);
+         }
++        if cfg!(target_env = "ohos") {
++            let content = ctx.clipboard().read();
++            return (!content.is_empty()).then_some(content);
++        }
+         (self
+             .middle_click_paste_enabled
+             .is_supported_on_current_platform()
+--- a/crates/settings/src/lib.rs
++++ b/crates/settings/src/lib.rs
+@@ -276,7 +276,8 @@
+             SupportedPlatforms::LINUX => {
+                 cfg!(all(
+                     not(target_family = "wasm"),
+-                    any(target_os = "linux", target_os = "freebsd")
++                    any(target_os = "linux", target_os = "freebsd"),
++                    not(target_env = "ohos")
+                 ))
+             }
+             SupportedPlatforms::WINDOWS => {
