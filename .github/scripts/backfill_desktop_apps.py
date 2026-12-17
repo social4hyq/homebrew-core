@@ -510,12 +510,30 @@ def main():
         atomgit_release_data = atomgit_release(atomgit_tag, atomgit_token)
         if atomgit_release_data is None:
             raise SystemExit(f"AtomGit release {atomgit_tag} does not exist")
-        upload_atomgit(root, atomgit_tag, archive, archive.name, atomgit_token)
-        print(f"uploaded to AtomGit release {atomgit_tag}: {archive.name}")
+        desired_digest = f"sha256:{metadata['sha256']}"
+        assets_before = atomgit_release_data.get("assets") or []
+        current_assets = [
+            asset for asset in assets_before
+            if asset.get("name") == archive.name and asset.get("id")
+        ]
+        if any(asset.get("digest") == desired_digest for asset in current_assets):
+            print(f"AtomGit release {atomgit_tag} already has the matching {archive.name}; skipping upload")
+        else:
+            # A same-named AtomGit attachment is not overwritten by a new
+            # presigned PUT (the existing object can answer 203 and stay
+            # unchanged), so remove the stale attachment before uploading.
+            for asset in current_assets:
+                atomgit_delete_asset(atomgit_tag, asset["id"], atomgit_token)
+                print(f"removed stale AtomGit asset {atomgit_tag}/{asset['name']}")
+            upload_atomgit(root, atomgit_tag, archive, archive.name, atomgit_token)
+            print(f"uploaded to AtomGit release {atomgit_tag}: {archive.name}")
         atomgit_release_data = atomgit_release(atomgit_tag, atomgit_token) or {}
         assets_after = atomgit_release_data.get("assets") or []
-        if not any(asset.get("name") == archive.name for asset in assets_after):
-            raise SystemExit(f"AtomGit upload verification failed for {atomgit_tag}/{archive.name}")
+        uploaded = next((asset for asset in assets_after if asset.get("name") == archive.name), None)
+        if uploaded is None or uploaded.get("digest") != desired_digest:
+            raise SystemExit(
+                f"AtomGit upload verification failed for {atomgit_tag}/{archive.name}: "
+                f"got {uploaded and uploaded.get('digest')}, expected {desired_digest}")
         for asset in assets_after:
             asset_name = asset.get("name", "")
             if asset_name == archive.name:
