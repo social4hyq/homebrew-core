@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4583 @@
+@@ -0,0 +1,4671 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -38,6 +38,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  total: number;
 +  offset: number;
 +  len: number;
++}
++
++interface GlobalHotkeyConfig {
++  options: inputConsumer.HotkeyOptions;
++  action: string;
++}
++
++interface RegisteredGlobalHotkey {
++  options: inputConsumer.HotkeyOptions;
++  action: string;
++  callback: (options: inputConsumer.HotkeyOptions) => void;
 +}
 +
 +interface ResizeOverlayPane {
@@ -134,6 +145,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  macosWindowButtons?: string;
 +  macosTitlebarStyle?: string;
 +  macosSecureInputIndication?: boolean;
++  initialWindow?: boolean;
++  quitAfterLastWindowClosed?: boolean;
++  quitAfterLastWindowClosedDelayMs?: number;
++  quickTerminalScreen?: string;
 +  focusFollowsMouse?: boolean;
 +  windowTitleFontFamily?: string;
 +  notifyOnCommandFinish?: string;
@@ -375,25 +390,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } catch (error) {
 +    }
 +  };
-+  private globalHotkeyOptions: inputConsumer.HotkeyOptions = {
-+    preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
-+    finalKey: KeyCode.KEYCODE_GRAVE,
-+    isRepeat: false
-+  };
-+  private globalHotkeyListener = (_options: inputConsumer.HotkeyOptions): void => {
-+    this.runNative(terminal.toggleQuickTerminal());
-+    this.focusTerminal();
-+    try {
-+      const ctx = getContext(this) as common.UIAbilityContext;
-+      ctx.startAbility({
-+        bundleName: 'com.social4hyq.ghosttyprototype',
-+        moduleName: 'entry',
-+        abilityName: 'EntryAbility',
-+        uri: 'ghostty://focus'
-+      }).catch(() => {});
-+    } catch (error) {
-+    }
-+  };
++  private globalHotkeyBindings: RegisteredGlobalHotkey[] = [];
++  private globalHotkeyBindingCount: number = 0;
 +  private lastMouseHidden: boolean = false;
 +  private systemColorListener = (dark: boolean): void => {
 +    this.systemDark = dark;
@@ -2164,6 +2162,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Secure input: ${this.secureInputEnabled ? 'on' : 'off'}`,
 +        `Title font: ${st.windowTitleFontFamily || 'system'} · Focus follows mouse: ${st.focusFollowsMouse === true ? 'on' : 'off'}`,
 +        `Command finish: ${st.notifyOnCommandFinish || 'never'} · bell ${st.notifyOnCommandFinishBell === true ? 'on' : 'off'} · notify ${st.notifyOnCommandFinishNotify === true ? 'on' : 'off'} · after ${st.notifyOnCommandFinishAfterMs ?? 5000}ms`,
++        `Initial window: ${st.initialWindow === false ? 'off' : 'on'} · Quit after last closed: ${st.quitAfterLastWindowClosed === true ? 'on' : 'off'}`,
++        `Quick screen: ${st.quickTerminalScreen || 'main'} · Global hotkeys: ${this.globalHotkeyBindingCount}`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
 +        `Config: ${st.configPath || this.configPath}`
@@ -2399,21 +2399,65 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +  }
 +
-+  private parseGlobalQuickHotkey(): inputConsumer.HotkeyOptions {
-+    const fallback: inputConsumer.HotkeyOptions = {
-+      preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
-+      finalKey: KeyCode.KEYCODE_GRAVE,
-+      isRepeat: false
-+    };
++  private focusGhosttyMainWindow(): void {
++    try {
++      const ctx = getContext(this) as common.UIAbilityContext;
++      ctx.startAbility({
++        bundleName: 'com.social4hyq.ghosttyprototype',
++        moduleName: 'entry',
++        abilityName: 'EntryAbility',
++        uri: 'ghostty://focus'
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private handleGlobalHotkeyAction(action: string): void {
++    const normalized = action.trim();
++    const baseAction = normalized.split(':')[0];
++    if (baseAction === 'toggle_quick_terminal') {
++      this.runNative(terminal.toggleQuickTerminal());
++      this.focusTerminal();
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'new_window') {
++      this.openNewWindow(false);
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'new_tab') {
++      this.runNative(terminal.newTab());
++      this.focusTerminal();
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'toggle_fullscreen') {
++      this.toggleFullscreen();
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'toggle_maximize') {
++      this.toggleMaximize();
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'toggle_window_decorations') {
++      this.toggleWindowDecorations();
++      this.focusGhosttyMainWindow();
++    } else if (baseAction === 'reload_config') {
++      this.runNative(terminal.reloadConfig());
++      this.focusGhosttyMainWindow();
++    } else {
++      this.runNative(terminal.bindingAction(normalized));
++      this.focusGhosttyMainWindow();
++    }
++  }
++
++  private parseGlobalHotkeys(): GlobalHotkeyConfig[] {
++    const result: GlobalHotkeyConfig[] = [];
++    const seen: string[] = [];
++    let hasQuick = false;
++    let raw = '';
 +    try {
 +      const path = terminal.configPath();
-+      if (!path || path.length === 0) {
-+        return fallback;
++      if (path && path.length > 0) {
++        raw = fs.readTextSync(path);
 +      }
-+      const raw = fs.readTextSync(path);
-+      if (!raw || raw.length === 0) {
-+        return fallback;
-+      }
++    } catch (error) {
++      raw = '';
++    }
++    if (raw && raw.length > 0) {
 +      const lines = raw.split('\n');
 +      for (let i = 0; i < lines.length; i++) {
 +        const line = lines[i].trim();
@@ -2434,15 +2478,31 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          continue;
 +        }
 +        const action = value.substring(valueEq + 1).trim();
-+        if (action !== 'toggle_quick_terminal') {
++        if (action.length === 0) {
 +          continue;
 +        }
 +        let trigger = value.substring(0, valueEq).trim();
-+        if (!trigger.toLowerCase().startsWith('global:')) {
-+          continue;
++        let sawGlobal = false;
++        let prefixGuard = 0;
++        while (prefixGuard < 8) {
++          prefixGuard++;
++          const colon = trigger.indexOf(':');
++          if (colon <= 0) {
++            break;
++          }
++          const prefix = trigger.substring(0, colon).trim().toLowerCase();
++          if (prefix === 'global') {
++            sawGlobal = true;
++            trigger = trigger.substring(colon + 1).trim();
++            continue;
++          }
++          if (prefix === 'all' || prefix === 'unconsumed' || prefix === 'performable') {
++            trigger = trigger.substring(colon + 1).trim();
++            continue;
++          }
++          break;
 +        }
-+        trigger = trigger.substring(7).trim();
-+        if (trigger.length === 0) {
++        if (!sawGlobal || trigger.length === 0 || trigger.includes('>')) {
 +          continue;
 +        }
 +        const parts = trigger.split('+');
@@ -2465,43 +2525,71 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +            preKeys.push(code);
 +          }
 +        }
-+        if (preKeys.length === 0) {
++        if (preKeys.length === 0 || preKeys.length > 4) {
 +          continue;
 +        }
-+        return { preKeys: preKeys, finalKey: keyCode, isRepeat: false };
++        const signature = keyCode + ':' + preKeys.slice().sort((a: number, b: number) => a - b).join(',');
++        if (seen.includes(signature)) {
++          continue;
++        }
++        seen.push(signature);
++        const options: inputConsumer.HotkeyOptions = {
++          preKeys: preKeys,
++          finalKey: keyCode,
++          isRepeat: false
++        };
++        result.push({ options: options, action: action });
++        if (action === 'toggle_quick_terminal') {
++          hasQuick = true;
++        }
 +      }
-+    } catch (error) {
 +    }
-+    return fallback;
++    if (!hasQuick) {
++      const fallback: GlobalHotkeyConfig = {
++        options: {
++          preKeys: [KeyCode.KEYCODE_CTRL_LEFT, KeyCode.KEYCODE_ALT_LEFT],
++          finalKey: KeyCode.KEYCODE_GRAVE,
++          isRepeat: false
++        },
++        action: 'toggle_quick_terminal'
++      };
++      result.push(fallback);
++    }
++    return result;
 +  }
 +
 +  private reloadQuickTerminalHotkey(): void {
 +    this.unregisterQuickTerminalHotkey();
-+    this.globalHotkeyOptions = this.parseGlobalQuickHotkey();
-+    this.registerQuickTerminalHotkey();
-+  }
-+
-+  private registerQuickTerminalHotkey(): void {
-+    if (this.globalHotkeyRegistered) {
-+      return;
++    const configs = this.parseGlobalHotkeys();
++    for (let i = 0; i < configs.length; i++) {
++      const config = configs[i];
++      const action = config.action;
++      const callback = (_options: inputConsumer.HotkeyOptions): void => {
++        this.handleGlobalHotkeyAction(action);
++      };
++      this.globalHotkeyBindings.push({
++        options: config.options,
++        action: action,
++        callback: callback
++      });
++      try {
++        inputConsumer.on('hotkeyChange', config.options, callback);
++      } catch (error) {
++      }
 +    }
-+    try {
-+      inputConsumer.on('hotkeyChange', this.globalHotkeyOptions, this.globalHotkeyListener);
-+      this.globalHotkeyRegistered = true;
-+    } catch (error) {
-+      this.globalHotkeyRegistered = false;
-+    }
++    this.globalHotkeyBindingCount = this.globalHotkeyBindings.length;
 +  }
 +
 +  private unregisterQuickTerminalHotkey(): void {
-+    if (!this.globalHotkeyRegistered) {
-+      return;
++    for (let i = 0; i < this.globalHotkeyBindings.length; i++) {
++      const binding = this.globalHotkeyBindings[i];
++      try {
++        inputConsumer.off('hotkeyChange', binding.options, binding.callback);
++      } catch (error) {
++      }
 +    }
-+    try {
-+      inputConsumer.off('hotkeyChange', this.globalHotkeyOptions, this.globalHotkeyListener);
-+    } catch (error) {
-+    }
-+    this.globalHotkeyRegistered = false;
++    this.globalHotkeyBindings = [];
++    this.globalHotkeyBindingCount = 0;
 +  }
 +
 +  private launchWindowAbility(abilityName: string, openConfig: boolean = false): void {

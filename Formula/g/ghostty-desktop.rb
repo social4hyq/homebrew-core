@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 63
+  revision 64
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r42"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "642224829038217344b76e35bccfa21b7e2917ac517e01b7eb8e1ca77718e0a3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r43"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0501ee898dca6f85eb588d579d94ddf56186516f7c253ce4f3ba4afa52ec2c64"
   end
 
   depends_on "node" => :build
@@ -531,10 +531,10 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Toggle Quick Terminal"
     assert_includes bytecode, "pressedKeys"
     assert_includes bytecode, "openNewWindow"
-    assert_includes bytecode, "globalHotkeyOptions"
+    assert_includes bytecode, "globalHotkeyBindingCount"
     assert_includes bytecode, "displayChangeListener"
     assert_includes bytecode, "toggleWindowDecorations"
-    assert_includes bytecode, "registerQuickTerminalHotkey"
+    assert_includes bytecode, "focusGhosttyMainWindow"
     assert_includes bytecode, "nextWindowSlot"
     assert_includes bytecode, "setWindowSlot"
     assert_includes bytecode, "Expected a tab index between 1 and"
@@ -587,7 +587,7 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "refreshInspectorText"
     assert_includes bytecode, "Terminal Inspector"
     assert_includes bytecode, "Secure input"
-    assert_includes bytecode, "parseGlobalQuickHotkey"
+    assert_includes bytecode, "quickTerminalScreen"
     assert_includes bytecode, "reloadQuickTerminalHotkey"
     assert_includes bytecode, "keyCodeForName"
     assert_includes bytecode, "presentWindow"
@@ -611,6 +611,12 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "notifyOnCommandFinish"
     assert_includes bytecode, "focusFollowsMouse"
     assert_includes bytecode, "Command finish:"
+    assert_includes bytecode, "parseGlobalHotkeys"
+    assert_includes bytecode, "handleGlobalHotkeyAction"
+    assert_includes bytecode, "globalHotkeyBindings"
+    assert_includes bytecode, "Initial window:"
+    assert_includes bytecode, "Quick screen:"
+    assert_includes bytecode, "Global hotkeys:"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -737,6 +743,14 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "notifyOnCommandFinish"
     assert_includes native_library, "focusFollowsMouse"
     assert_includes native_library, "windowTitleFontFamily"
+    assert_includes native_library, "initial-window"
+    assert_includes native_library, "quit-after-last-window-closed"
+    assert_includes native_library, "quit-after-last-window-closed-delay"
+    assert_includes native_library, "quick-terminal-screen"
+    assert_includes native_library, "initialWindow"
+    assert_includes native_library, "quitAfterLastWindowClosed"
+    assert_includes native_library, "quickTerminalScreen"
+    assert_includes native_library, "quick="
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
