@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 8
+  revision 10
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "db67d664c1526f1fe71b9c62a65ff65107230ef6f0430ef1bbbe916d6090bcff"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "007577577ea7a19fb33d22bc71f5beaae3d64a9653bbed0a6b60000361b54c74"
   end
 
   depends_on "rust" => :build
@@ -125,6 +125,56 @@ class OhosSystemd < Formula
       assert_match "hello-ohos-systemd", shell_output("#{bin}/journalctl --user -u hello -n 10")
       system bin/"systemctl", "--user", "stop", "hello"
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active hello", 3).strip
+
+      (testpath/".config/systemd/user/echo-worker@.service").write <<~INI
+        [Unit]
+        Description=Worker %i
+
+        [Service]
+        ExecStart=/bin/sh -c "echo worker-%i; sleep 30"
+        Restart=no
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      assert_match "Template=yes", shell_output("#{bin}/systemctl --user show echo-worker@.service -p Template")
+      system bin/"systemctl", "--user", "start", "echo-worker@one"
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-worker@one").strip
+      assert_match "Worker one", shell_output("#{bin}/systemctl --user show echo-worker@one -p Description")
+      assert_match "Template=no", shell_output("#{bin}/systemctl --user show echo-worker@one -p Template")
+      sleep 0.3
+      assert_match "worker-one", shell_output("#{bin}/journalctl --user -u echo-worker@one -n 10")
+      system bin/"systemctl", "--user", "enable", "echo-worker@one"
+      assert_equal "enabled", shell_output("#{bin}/systemctl --user is-enabled echo-worker@one").strip
+      system bin/"systemctl", "--user", "stop", "echo-worker@one"
+      assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-worker@one", 3).strip
+
+      (testpath/".config/systemd/user/echo-timer.service").write <<~INI
+        [Service]
+        ExecStart=/bin/sh -c "echo timer-target-running; sleep 30"
+        Restart=no
+      INI
+      (testpath/".config/systemd/user/echo-timer.timer").write <<~INI
+        [Unit]
+        Description=Test Timer
+
+        [Timer]
+        OnActiveSec=0.2
+        OnUnitActiveSec=0.3
+        Unit=echo-timer.service
+
+        [Install]
+        WantedBy=timers.target
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      assert_match "Kind=timer", shell_output("#{bin}/systemctl --user show echo-timer.timer -p Kind")
+      system bin/"systemctl", "--user", "start", "echo-timer.timer"
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-timer.timer").strip
+      sleep 0.5
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-timer").strip
+      assert_match "timer-target-running", shell_output("#{bin}/journalctl --user -u echo-timer -n 10")
+      assert_match "TimerUnit=echo-timer.service", shell_output("#{bin}/systemctl --user show echo-timer.timer -p TimerUnit")
+      system bin/"systemctl", "--user", "stop", "echo-timer.timer"
+      assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-timer.timer", 3).strip
+      system bin/"systemctl", "--user", "stop", "echo-timer"
     ensure
       pid_file = testpath/".run/ohos-systemd/systemd-userd.pid"
       system bin/"systemctl", "--user", "shutdown" if pid_file.exist?

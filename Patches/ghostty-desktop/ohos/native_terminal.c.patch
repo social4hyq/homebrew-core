@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6744 @@
+@@ -0,0 +1,6770 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -278,6 +278,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_show_tab_bar_mode[16] = "always";
 +static char window_colorspace_mode[16] = "srgb";
 +static bool window_step_resize = false;
++static char macos_window_buttons[16] = "visible";
++static char macos_titlebar_style[16] = "transparent";
++static bool macos_secure_input_indication = true;
 +static bool secure_input_enabled = false;
 +static double background_opacity_config = 1.0;
 +static Pane *drag_pane = NULL;
@@ -1170,6 +1173,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    set_string(right_click_action, sizeof(right_click_action), "context-menu");
 +    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
 +    window_decorations_config = true;
++    set_string(macos_window_buttons, sizeof(macos_window_buttons), "visible");
++    set_string(macos_titlebar_style, sizeof(macos_titlebar_style), "transparent");
++    macos_secure_input_indication = true;
 +    set_string(window_theme_mode, sizeof(window_theme_mode), "auto");
 +    window_titlebar_bg[0] = '\0';
 +    window_titlebar_fg[0] = '\0';
@@ -1181,6 +1187,23 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &wtheme, "window-theme", strlen("window-theme")) &&
 +        wtheme && wtheme[0]) {
 +        set_string(window_theme_mode, sizeof(window_theme_mode), wtheme);
++    }
++    const char *window_buttons = NULL;
++    if (ghostty_config_get(cfg, &window_buttons, "macos-window-buttons",
++                           strlen("macos-window-buttons")) &&
++        window_buttons && window_buttons[0]) {
++        set_string(macos_window_buttons, sizeof(macos_window_buttons), window_buttons);
++    }
++    const char *titlebar_style = NULL;
++    if (ghostty_config_get(cfg, &titlebar_style, "macos-titlebar-style",
++                           strlen("macos-titlebar-style")) &&
++        titlebar_style && titlebar_style[0]) {
++        set_string(macos_titlebar_style, sizeof(macos_titlebar_style), titlebar_style);
++    }
++    bool secure_indication = true;
++    if (ghostty_config_get(cfg, &secure_indication, "macos-secure-input-indication",
++                           strlen("macos-secure-input-indication"))) {
++        macos_secure_input_indication = secure_indication;
 +    }
 +    const char *colorspace = NULL;
 +    if (ghostty_config_get(cfg, &colorspace, "window-colorspace",
@@ -5819,6 +5842,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
 +    buf_kv_bool(&b, "windowStepResize", window_step_resize);
++    buf_kv_str(&b, "macosWindowButtons", macos_window_buttons);
++    buf_kv_str(&b, "macosTitlebarStyle", macos_titlebar_style);
++    buf_kv_bool(&b, "macosSecureInputIndication", macos_secure_input_indication);
 +    buf_kv_bool(&b, "secureInput", secure_input_enabled);
 +    buf_kv_double(&b, "backgroundOpacity", background_opacity_config);
 +    buf_puts(&b, ",\"resizeOverlay\":[");

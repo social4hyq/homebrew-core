@@ -669,6 +669,28 @@ pub fn main(argv: &[String]) -> i32 {
                             .unwrap_or_default(),
                     ),
                     (
+                        "Kind",
+                        unit.get("kind")
+                            .and_then(|item| item.as_str())
+                            .unwrap_or("service")
+                            .to_string(),
+                    ),
+                    (
+                        "TimerUnit",
+                        unit.get("timer_unit")
+                            .and_then(|item| item.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    (
+                        "Template",
+                        if unit.get("template").and_then(|item| item.as_bool()).unwrap_or(false) {
+                            "yes".to_string()
+                        } else {
+                            "no".to_string()
+                        },
+                    ),
+                    (
                         "Requires",
                         unit.get("requires")
                             .and_then(|item| item.as_array())

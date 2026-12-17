@@ -1,6 +1,6 @@
 use crate::common::{
     discover_units_with_paths, get_paths, load_environment_d, normalize_unit_name,
-    resolve_log_path, Paths, UnitSpec,
+    parse_service_file_with_instance, resolve_log_path, template_instance_parts, Paths, UnitSpec,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -107,6 +107,7 @@ struct UnitState {
     restarts: u64,
     manual_stop: bool,
     restart_at: Option<Instant>,
+    timer_next: Option<Instant>,
 }
 
 impl UnitState {
@@ -122,6 +123,7 @@ impl UnitState {
             restarts: 0,
             manual_stop: false,
             restart_at: None,
+            timer_next: None,
         }
     }
 
@@ -133,6 +135,18 @@ impl UnitState {
         };
         let memory_bytes = if self.pid > 0 {
             read_rss_bytes(self.pid)
+        } else {
+            None
+        };
+        let timer_next_seconds = if self.spec.kind == "timer" {
+            self.timer_next.map(|at| {
+                let now = Instant::now();
+                if at > now {
+                    (at - now).as_secs_f64()
+                } else {
+                    0.0
+                }
+            })
         } else {
             None
         };
@@ -152,6 +166,10 @@ impl UnitState {
             "memory_bytes": memory_bytes,
             "after": self.spec.after,
             "requires": self.spec.requires,
+            "template": self.spec.template,
+            "kind": self.spec.kind,
+            "timer_unit": self.spec.timer_unit,
+            "timer_next_seconds": timer_next_seconds,
         })
     }
 }
@@ -163,6 +181,7 @@ pub struct Supervisor {
     units: BTreeMap<String, UnitSpec>,
     states: BTreeMap<String, UnitState>,
     stopping: bool,
+    boot_time: Instant,
 }
 
 impl Supervisor {
@@ -176,6 +195,7 @@ impl Supervisor {
             units: BTreeMap::new(),
             states: BTreeMap::new(),
             stopping: false,
+            boot_time: Instant::now(),
         };
         supervisor.reload_environment();
         supervisor.reload_units();
@@ -188,7 +208,36 @@ impl Supervisor {
     }
 
     fn reload_units(&mut self) {
+        let previous_instance_names: Vec<String> = self
+            .states
+            .keys()
+            .filter(|name| template_instance_parts(name).is_some())
+            .cloned()
+            .collect();
         self.units = discover_units_with_paths(&self.paths);
+        for instance_name in previous_instance_names {
+            if self.units.contains_key(&instance_name) {
+                continue;
+            }
+            let Some((template_name, instance)) = template_instance_parts(&instance_name) else {
+                continue;
+            };
+            let Some(template) = self.units.get(&template_name) else {
+                continue;
+            };
+            if !template.template {
+                continue;
+            }
+            let source = std::path::PathBuf::from(&template.source);
+            let spec = parse_service_file_with_instance(
+                &source,
+                Some(instance_name.clone()),
+                Some(&instance),
+            );
+            if !spec.exec_start.is_empty() {
+                self.units.insert(instance_name, spec);
+            }
+        }
         let names: Vec<String> = self.units.keys().cloned().collect();
         for name in &names {
             let spec = self.units.get(name).cloned().unwrap();
@@ -230,10 +279,47 @@ impl Supervisor {
             .map(|state| state.to_dict(self.enabled_text(name), &self.paths))
     }
 
+    fn ensure_unit(&mut self, name: &str) -> bool {
+        if self.states.contains_key(name) {
+            return true;
+        }
+        self.reload_units();
+        if self.states.contains_key(name) {
+            return true;
+        }
+        let Some((template_name, instance)) = template_instance_parts(name) else {
+            return false;
+        };
+        let Some(template) = self.units.get(&template_name) else {
+            return false;
+        };
+        if !template.template {
+            return false;
+        }
+        let source = std::path::PathBuf::from(&template.source);
+        let spec = parse_service_file_with_instance(
+            &source,
+            Some(name.to_string()),
+            Some(&instance),
+        );
+        if spec.exec_start.is_empty() {
+            return false;
+        }
+        self.units.insert(name.to_string(), spec.clone());
+        self.states
+            .insert(name.to_string(), UnitState::new(spec));
+        true
+    }
+
     fn spawn_unit(&mut self, name: &str) -> Result<(), String> {
         let Some(spec) = self.states.get(name).map(|state| state.spec.clone()) else {
             return Err(format!("Unit {name} not found."));
         };
+        if spec.template {
+            return Err(format!(
+                "{name}: template unit cannot be started directly; use an instance"
+            ));
+        }
         if spec.exec_start.is_empty() {
             return Err(format!("{name}: missing ExecStart"));
         }
@@ -295,18 +381,62 @@ impl Supervisor {
         Ok(())
     }
 
+    fn start_timer(&mut self, name: &str) -> Value {
+        let Some(spec) = self.states.get(name).map(|state| state.spec.clone()) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        let now = Instant::now();
+        let mut candidates: Vec<Instant> = Vec::new();
+        if let Some(seconds) = spec.on_active_sec {
+            candidates.push(now + Duration::from_secs_f64(seconds.max(0.0)));
+        }
+        if let Some(seconds) = spec.on_boot_sec {
+            let elapsed = self.boot_time.elapsed().as_secs_f64();
+            candidates.push(now + Duration::from_secs_f64((seconds - elapsed).max(0.0)));
+        }
+        if let Some(seconds) = spec.on_unit_active_sec {
+            let mut delay = seconds;
+            if let Some(target) = spec.timer_unit.as_ref().and_then(|unit| self.states.get(unit)) {
+                if let Some(started) = target.started_at {
+                    delay = (seconds - started.elapsed().as_secs_f64()).max(0.0);
+                }
+            }
+            candidates.push(now + Duration::from_secs_f64(delay));
+        }
+        let next = candidates.into_iter().min();
+        if let Some(state) = self.states.get_mut(name) {
+            state.active_state = "active".to_string();
+            state.sub_state = "waiting".to_string();
+            state.pid = 0;
+            state.exit_code = None;
+            state.manual_stop = false;
+            state.restart_at = None;
+            state.timer_next = next;
+        }
+        json!({"ok": true, "unit": self.unit_view(name).unwrap()})
+    }
+
     fn error_response(&self, message: &str, code: i64) -> Value {
         json!({"ok": false, "error": message, "code": code})
     }
 
     fn start_unit(&mut self, raw_name: &str) -> Value {
         let name = normalize_unit_name(raw_name);
-        if !self.states.contains_key(&name) {
-            self.reload_units();
+        if !self.ensure_unit(&name) {
+            return self.error_response(&format!("Unit {name} not found."), 4);
         }
         let Some(state) = self.states.get(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.template {
+            return self.error_response(
+                &format!("{name}: template unit cannot be started directly; use an instance"),
+                1,
+            );
+        }
+        if state.spec.kind == "timer" {
+            return self.start_timer(&name);
+        }
         let already_running = state.child.is_some();
         let requires = state.spec.requires.clone();
         if already_running {
@@ -337,6 +467,15 @@ impl Supervisor {
         let Some(state) = self.states.get_mut(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.kind == "timer" {
+            state.manual_stop = true;
+            state.restart_at = None;
+            state.timer_next = None;
+            state.active_state = "inactive".to_string();
+            state.sub_state = "dead".to_string();
+            state.pid = 0;
+            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        }
         state.manual_stop = true;
         state.restart_at = None;
         if state.child.is_none() {
@@ -408,12 +547,18 @@ impl Supervisor {
 
     fn enable_unit(&mut self, raw_name: &str) -> Value {
         let name = normalize_unit_name(raw_name);
-        if !self.states.contains_key(&name) {
-            self.reload_units();
+        if !self.ensure_unit(&name) {
+            return self.error_response(&format!("Unit {name} not found."), 4);
         }
         let Some(state) = self.states.get(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
+        if state.spec.template {
+            return self.error_response(
+                &format!("{name}: template unit cannot be enabled directly; use an instance"),
+                1,
+            );
+        }
         let source = state.spec.source.clone();
         if let Err(err) = fs::create_dir_all(&self.paths.wants_dir) {
             return self.error_response(&format!("create wants dir: {err}"), 1);
@@ -479,7 +624,39 @@ impl Supervisor {
     fn poll_children(&mut self) {
         let names: Vec<String> = self.states.keys().cloned().collect();
         let mut restart_due = Vec::new();
+        let mut timer_fired: Vec<String> = Vec::new();
         for name in names {
+            if self
+                .states
+                .get(&name)
+                .map(|state| state.spec.kind == "timer")
+                .unwrap_or(false)
+            {
+                let mut fire = false;
+                if let Some(state) = self.states.get_mut(&name) {
+                    if state.active_state == "active" && !state.manual_stop {
+                        if let Some(next) = state.timer_next {
+                            if Instant::now() >= next {
+                                fire = true;
+                                if let Some(repeat) = state.spec.on_unit_active_sec {
+                                    state.timer_next = Some(
+                                        Instant::now()
+                                            + Duration::from_secs_f64(repeat.max(0.1)),
+                                    );
+                                } else {
+                                    state.timer_next = None;
+                                    state.active_state = "inactive".to_string();
+                                    state.sub_state = "dead".to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+                if fire {
+                    timer_fired.push(name);
+                }
+                continue;
+            }
             let mut needs_restart = false;
             if let Some(state) = self.states.get_mut(&name) {
                 let mut exited: Option<ExitStatus> = None;
@@ -558,6 +735,28 @@ impl Supervisor {
                 }
             }
         }
+        for timer_name in timer_fired {
+            let target = self
+                .states
+                .get(&timer_name)
+                .and_then(|state| state.spec.timer_unit.clone());
+            if let Some(target) = target {
+                let result = self.start_unit(&target);
+                if !result
+                    .get("ok")
+                    .and_then(|item| item.as_bool())
+                    .unwrap_or(false)
+                {
+                    eprintln!(
+                        "timer {timer_name}: failed to start {target}: {}",
+                        result
+                            .get("error")
+                            .and_then(|item| item.as_str())
+                            .unwrap_or("unknown error")
+                    );
+                }
+            }
+        }
     }
 
     fn handle_request(&mut self, req: &Value) -> (Value, bool) {
@@ -595,9 +794,7 @@ impl Supervisor {
             "start-enabled" => (self.start_enabled(), false),
             "is-enabled" => {
                 let name = normalize_unit_name(unit_arg);
-                if !self.states.contains_key(&name) {
-                    self.reload_units();
-                }
+                self.ensure_unit(&name);
                 if !self.states.contains_key(&name) {
                     return (
                         json!({"ok": false, "enabled": "not-found", "code": 4}),
@@ -634,9 +831,7 @@ impl Supervisor {
             }
             "status" | "show" => {
                 let name = normalize_unit_name(unit_arg);
-                if !self.states.contains_key(&name) {
-                    self.reload_units();
-                }
+                self.ensure_unit(&name);
                 if !self.states.contains_key(&name) {
                     return (
                         self.error_response(&format!("Unit {name} could not be found."), 4),

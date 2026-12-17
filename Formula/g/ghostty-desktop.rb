@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 61
+  revision 62
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r40"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c2fe943032cb49efbdeaa8deca0f1ccb5f87f85c0eb68a88e6276d11278006e4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r41"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e47ee820a3848335912b078e84511a761c15c51f3a2d3b20b57172492010b59d"
   end
 
   depends_on "node" => :build
@@ -602,6 +602,10 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "applyWindowStepResize"
     assert_includes bytecode, "windowSizeListener"
     assert_includes bytecode, "windowStepResize"
+    assert_includes bytecode, "chromeForeground"
+    assert_includes bytecode, "applyWindowButtonsVisible"
+    assert_includes bytecode, "secureInputIndication"
+    assert_includes bytecode, "macosTitlebarStyle"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -715,6 +719,11 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "backgroundOpacity"
     assert_includes native_library, "toggle-background-opacity"
     assert_includes native_library, "window-step-resize"
+    assert_includes native_library, "macos-window-buttons"
+    assert_includes native_library, "macos-titlebar-style"
+    assert_includes native_library, "macos-secure-input-indication"
+    assert_includes native_library, "macosWindowButtons"
+    assert_includes native_library, "macosSecureInputIndication"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"
