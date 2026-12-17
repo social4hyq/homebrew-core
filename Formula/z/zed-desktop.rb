@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 17
+  revision 18
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -100,9 +100,24 @@ class ZedDesktop < Formula
     end
   end
 
+  # The bundled LiveKit client HAR is built from @hxa-atpc/client_sdk 1.0.0
+  # with per-track OHOS screen-audio support; libohos_webrtc.so is rebuilt
+  # from CPF-ApplicationTPC/ohos_webrtc v1.0.5 source with the matching
+  # track routing and playback-queue statistics patches.
+  LIVEKIT_ARTIFACTS = {
+    "client_sdk.har"    => "43802b39b136723762c45fcd0abdf8c4a941e05a4c8d03547191c01c1b475a9b",
+    "client-sdk.patch"  => "8bc8ed748be2784722d3c9b883b142b0807150a070ce5c4d4c13e472b39d1590",
+    "libohos_webrtc.so" => "a475e6ce8957e4ffcc79b0f949ba4433117865f00cd4f03f9837a0b3628aed26",
+    "ohos-webrtc.patch" => "862db63c1654ae38005eafd71f4e453eb522e9bc1283b6147ff3461ae37a92d8",
+  }.freeze
+
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/zed-desktop/assets/zed_icon.png
+    Resources/zed-desktop/livekit/client-sdk.patch
+    Resources/zed-desktop/livekit/client_sdk.har
+    Resources/zed-desktop/livekit/libohos_webrtc.so
+    Resources/zed-desktop/livekit/ohos-webrtc.patch
   ].freeze
 
   # ohpm fetches packages over the network; retry on transient 5xx.
@@ -173,6 +188,13 @@ class ZedDesktop < Formula
     end
 
     hap = buildpath/"zed-ohos/ohos"
+    LIVEKIT_ARTIFACTS.each do |name, sha256|
+      source = res/"livekit"/name
+      odie "LiveKit artifact checksum mismatch: #{name}" if Digest::SHA256.file(source).hexdigest != sha256
+    end
+    (hap/"hars").mkpath
+    cp res/"livekit/client_sdk.har", hap/"hars/client_sdk.har"
+
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
                           major: major, minor: minor, patch: patch).to_i / 100
@@ -206,6 +228,10 @@ class ZedDesktop < Formula
 
     cd hap do
       retrying { system "node", clt/"ohpm/bin/pm-cli.js", "install", "--all" }
+      webrtc_dir = hap/"oh_modules/.ohpm/@ohos+webrtc@*/oh_modules/@ohos/webrtc"
+      webrtc_libs = Dir[(webrtc_dir/"libs/arm64-v8a/libohos_webrtc.so").to_s]
+      odie "missing @ohos/webrtc native library" if webrtc_libs.empty?
+      webrtc_libs.each { |path| cp res/"livekit/libohos_webrtc.so", path }
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
@@ -364,6 +390,8 @@ class ZedDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libzed.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    assert_match "libs/arm64-v8a/libohos_webrtc.so", listing
+    assert_match "libs/arm64-v8a/liblivekit_frame_observer.so", listing
     assert_match %r{hnp/arm64-v8a/zed-node\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/zed-shell\.hnp}, listing
     assert_equal 2, manifest.dig("module", "hnpPackages").length
