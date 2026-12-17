@@ -93,10 +93,10 @@ bottle 在 PR 合入时由 CI 构建并发布到公开 atomgit release，formula
 
 ## 直接下载 `.app`（侧载安装）
 
-不依赖 `brew` 的用户可以从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载各应用最新发布的 `.app`：
+不依赖 `brew` 的用户可以从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载各应用最新发布的安装包：
 
-1. 下载 `<formula>-<version>.app`；
-2. 直接双击 `.app`，按系统提示完成侧载安装（若提示来源限制，先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）；
+1. 优先点击 **AtomGit 下载**，得到 `<formula>-<version>.app`；直接双击 `.app`，按系统提示完成侧载安装（若提示来源限制，先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）；
+2. **GitHub 镜像** 提供 `<formula>-<version>-app.tar.xz`（GitHub Release 不允许直接上传 `.app` 扩展名），解压后双击其中的 `.app`；
 3. 可对照页面或 release 中的 SHA-256 校验下载文件。
 
-`.app` 采用 DevEco Studio installerMode 的安装器兼容布局（`manifest.json` + `Contents/<bundle_下划线>/<module>-default.hap`）并带外层签名。发布流水线会把 `.app` 同时上传到 AtomGit 主 release 与 GitHub 版本镜像 release，并在 GitHub release 附带 `<formula>-<version>.app.json` 元数据；下载页（workflow `desktop-downloads`）定时读取这些元数据生成静态页面、`index.json` 与 `SHA256SUMS`。使用 `ohos-app` 或 `brew install` 的部署流程不受影响。
+`.app` 采用 DevEco Studio installerMode 的安装器兼容布局（`manifest.json` + `Contents/<bundle_下划线>/<module>-default.hap`）并带外层签名。发布流水线把直接 `.app` 上传到 AtomGit 主 release，把 `.tar.xz` 镜像与 `<formula>-<version>.app.json` 元数据上传到 GitHub 版本镜像 release；下载页（workflow `desktop-downloads`）定时读取元数据生成静态页面、`index.json` 与 `SHA256SUMS`。使用 `ohos-app` 或 `brew install` 的部署流程不受影响。
