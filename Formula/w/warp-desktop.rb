@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 21
+  revision 22
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fd2217f0ae8fbd545b2ff657d64f05d16911715f11f8b80b5b566fffc5ac4406"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c6e50198c9b3c559365719a5b963a1c3742203c70520cf23731703f7e94c3fa2"
   end
 
   depends_on "cmake" => :build
@@ -354,6 +354,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS displays"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS microphone permission granted"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS accessibility provider"
+    assert_includes library.force_encoding(Encoding::BINARY), "root_view:minimize_window"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS axis scroll"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS audible bell renderer started"

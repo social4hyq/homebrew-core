@@ -4295,7 +4295,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,6 +992,217 @@
+@@ -960,6 +992,242 @@
          }
      }
  
@@ -4326,6 +4326,31 @@
 +    pub(crate) fn handle_ohos_notification_click(&mut self, data: String) {
 +        let response = crate::notification::NotificationResponse::now(Some(data));
 +        self.callbacks.notification_clicked(response);
++    }
++
++    #[cfg(target_env = "ohos")]
++    pub(crate) fn handle_ohos_root_action(&mut self, action: &str) {
++        let target = self.ui_app.read(|ctx| {
++            ctx.windows()
++                .active_window()
++                .or_else(|| ctx.window_ids().next())
++                .and_then(|window_id| {
++                    ctx.root_view_id(window_id)
++                        .map(|root_view_id| (window_id, root_view_id))
++                })
++        });
++        let Some((window_id, root_view_id)) = target else {
++            return;
++        };
++        self.ui_app.update(|ctx| {
++            ctx.dispatch_action(
++                window_id,
++                &[root_view_id],
++                action,
++                &(),
++                log::Level::Info,
++            );
++        });
 +    }
 +
 +    #[cfg(target_env = "ohos")]
@@ -4513,13 +4538,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
-@@ -966,4 +1209,4 @@
+@@ -966,4 +1234,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1227,7 @@
+@@ -984,7 +1252,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -4528,7 +4553,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1285,115 @@
+@@ -1042,8 +1310,115 @@
          }
      }
  
@@ -4645,7 +4670,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1106,7 +1456,18 @@
+@@ -1106,7 +1481,18 @@
                          .expect("window should exist")
                          .backing_scale_factor()
                  });
@@ -4665,13 +4690,13 @@
                  let size = window.size();
                  self.callbacks
                      .for_window(window)
-@@ -1113,4 +1474,4 @@
+@@ -1113,4 +1499,4 @@
 -                    .window_moved(RectF::new(vec2f(position.x, position.y), size));
 +                    .window_moved(RectF::new(position, size));
                  self.callbacks.window_moved();
              }
              ConvertedEvent::MoveWindowBy {
-@@ -1164,8 +1525,13 @@
+@@ -1164,8 +1550,13 @@
                      },
                  ))
              }
@@ -4686,7 +4711,7 @@
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
                          crate::event::Event::LeftMouseDragged {
-@@ -1175,7 +1541,7 @@
+@@ -1175,7 +1566,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -4695,7 +4720,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
-@@ -1182,17 +1548,38 @@
+@@ -1182,17 +1573,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -4744,7 +4769,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
-@@ -1199,8 +1586,21 @@
+@@ -1199,8 +1611,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -4769,7 +4794,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
-@@ -1207,50 +1607,8 @@
+@@ -1207,50 +1632,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -4822,7 +4847,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1617,7 @@
+@@ -1259,6 +1642,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -4830,7 +4855,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1679,7 @@
+@@ -1320,7 +1704,7 @@
                      None => None,
                  }
              }
@@ -4839,7 +4864,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1712,6 @@
+@@ -1353,33 +1737,6 @@
                  }
                  None
              }
@@ -4873,7 +4898,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1756,9 @@
+@@ -1424,9 +1781,9 @@
                      )
                      .await;
  
@@ -4885,7 +4910,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,8 +1799,16 @@
+@@ -1467,8 +1824,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -4903,7 +4928,7 @@
          if matches!(
              termination_mode,
              TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
-@@ -1485,8 +1825,10 @@
+@@ -1485,8 +1850,10 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -4915,7 +4940,7 @@
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +1838,30 @@
+@@ -1496,11 +1863,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -4949,7 +4974,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +1887,11 @@
+@@ -1526,6 +1912,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -4961,7 +4986,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +1905,14 @@
+@@ -1539,6 +1930,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -4976,7 +5001,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +1941,8 @@
+@@ -1567,6 +1966,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -4985,7 +5010,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +1961,11 @@
+@@ -1585,8 +1986,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -4997,7 +5022,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,7 +2204,7 @@
+@@ -1825,7 +2229,7 @@
              );
  
              let is_wayland = {
@@ -5006,7 +5031,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
-@@ -1832,7 +2211,7 @@
+@@ -1832,7 +2236,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -5015,7 +5040,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2262,8 @@
+@@ -1883,8 +2287,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -5026,7 +5051,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2280,7 @@
+@@ -1901,7 +2305,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -5279,7 +5304,7 @@
  use crate::notification::NotificationSendError;
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos.rs
-@@ -0,0 +1,589 @@
+@@ -0,0 +1,590 @@
 +//! OpenHarmony platform glue for the winit backend.
 +
 +use parking_lot::Mutex;
@@ -5359,6 +5384,7 @@
 +    Quit,
 +    Shortcut(String),
 +    OpenUri(String),
++    RootAction(String),
 +    Scroll {
 +        raw_window_id: i64,
 +        x: f32,
@@ -6373,7 +6399,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_host.rs
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,251 @@
 +//! Bridges winit's `ApplicationHandler` API to warpui's existing winit event loop.
 +
 +#![cfg(target_env = "ohos")]
@@ -6471,6 +6497,9 @@
 +                }
 +                super::ohos::OhosSystemAction::OpenUri(uri) => {
 +                    self.inner.handle_open_urls(vec![uri]);
++                }
++                super::ohos::OhosSystemAction::RootAction(action) => {
++                    self.inner.handle_ohos_root_action(&action);
 +                }
 +                super::ohos::OhosSystemAction::Scroll {
 +                    raw_window_id,
@@ -9039,7 +9068,7 @@
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_accessibility.rs
-@@ -0,0 +1,765 @@
+@@ -0,0 +1,786 @@
 +//! ArkUI accessibility provider for Warp's self-drawn XComponent surfaces.
 +//!
 +//! WarpUI renders through a single wgpu canvas, so ArkUI cannot infer controls
@@ -9076,14 +9105,20 @@
 +    NewWindow,
 +    NewTab,
 +    OpenSettings,
++    MinimizeWindow,
++    ToggleFullscreen,
++    CloseWindow,
 +    Quit,
 +}
 +
-+const QUICK_ACTIONS: [(i32, QuickAction, &str); 4] = [
++const QUICK_ACTIONS: [(i32, QuickAction, &str); 7] = [
 +    (ACTION_BASE_ID, QuickAction::NewWindow, "New window"),
 +    (ACTION_BASE_ID + 1, QuickAction::NewTab, "New tab"),
 +    (ACTION_BASE_ID + 2, QuickAction::OpenSettings, "Open settings"),
-+    (ACTION_BASE_ID + 3, QuickAction::Quit, "Quit Warp"),
++    (ACTION_BASE_ID + 3, QuickAction::MinimizeWindow, "Minimize window"),
++    (ACTION_BASE_ID + 4, QuickAction::ToggleFullscreen, "Toggle fullscreen"),
++    (ACTION_BASE_ID + 5, QuickAction::CloseWindow, "Close window"),
++    (ACTION_BASE_ID + 6, QuickAction::Quit, "Quit Warp"),
 +];
 +
 +#[derive(Clone, Debug)]
@@ -9773,6 +9808,21 @@
 +                        QuickAction::OpenSettings => {
 +                            push_system_action(OhosSystemAction::OpenUri(
 +                                "warposs://settings".to_owned(),
++                            ));
++                        }
++                        QuickAction::MinimizeWindow => {
++                            push_system_action(OhosSystemAction::RootAction(
++                                "root_view:minimize_window".to_owned(),
++                            ));
++                        }
++                        QuickAction::ToggleFullscreen => {
++                            push_system_action(OhosSystemAction::RootAction(
++                                "root_view:toggle_fullscreen".to_owned(),
++                            ));
++                        }
++                        QuickAction::CloseWindow => {
++                            push_system_action(OhosSystemAction::RootAction(
++                                "root_view:close_window".to_owned(),
 +                            ));
 +                        }
 +                        QuickAction::Quit => {
