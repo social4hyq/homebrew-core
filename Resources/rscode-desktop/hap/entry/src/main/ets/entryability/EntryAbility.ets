@@ -3,6 +3,7 @@ import { hilog } from "@kit.PerformanceAnalysisKit";
 import window from "@ohos.window";
 import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
+import { AudioPlugin } from "@ohos-rs/ability-plugin-audio";
 import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
 import { FilesPlugin } from "@ohos-rs/ability-plugin-files";
 import { GlobalShortcutPlugin } from "@ohos-rs/ability-plugin-global-shortcut";
@@ -22,6 +23,7 @@ export default class EntryAbility extends NativeAbility {
   public defaultPage: boolean = true;
   public bridgePlugins = [
     new LazyPlugin(() => new AppControlPlugin()),
+    new LazyPlugin(() => new AudioPlugin()),
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
     new LazyPlugin(() => new GlobalShortcutPlugin()),
