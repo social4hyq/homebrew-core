@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 31
+  revision 32
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r31"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a0fbee79c456b9ef057eb685ed8466350c2204e9b6c2bb757a9b78d564ccf9a5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r32"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4276ad7e7ccdd05ada78a57fa5376f89739cc95740815ea5cb8f69ad16e2c8c3"
   end
 
   depends_on "node" => :build
@@ -282,7 +282,7 @@ class HarborDesktop < Formula
     assert_match "errno != ESRCH", bridge_source
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_match "启动已启用服务", index_source
-    assert_match "最近日志", index_source
+    assert_match "实时日志", index_source
     assert_match "搜索服务名称", index_source
     assert_match "harborAutoStartupState", index_source
     assert_match "开机自启未开启", index_source
@@ -323,8 +323,8 @@ class HarborDesktop < Formula
     assert_match "setThemeMode", index_source
     assert_match "darkColor", index_source
     assert_match "harbor_theme", index_source
-    assert_match "logCollapsed ? 0 : 3", index_source
-    assert_match "advancedOpen", index_source
+    assert_match "detailTab", index_source
+    assert_match "配置与依赖", index_source
     assert_match "logToolbarCompact", index_source
     assert_match "themeModeLabel", index_source
     assert_match "envEditorName", index_source
