@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4891 @@
+@@ -0,0 +1,4920 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -146,6 +146,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  macosWindowButtons?: string;
 +  macosTitlebarStyle?: string;
 +  macosTitlebarProxyIcon?: string;
++  macosWindowShadow?: boolean;
++  macosNonNativeFullscreen?: string;
++  windowVsync?: boolean;
++  macosOptionAsAlt?: string;
++  quickTerminalSpaceBehavior?: string;
 +  macosSecureInputIndication?: boolean;
 +  macosAutoSecureInput?: boolean;
 +  initialWindow?: boolean;
@@ -392,6 +397,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State tabColorMenuX: number = 8;
 +  @State tabColorMenuY: number = 44;
 +  private macosTitlebarProxyIcon: string = 'visible';
++  private macosWindowShadow: boolean = true;
++  private appliedWindowShadow: boolean = true;
 +  private macosAutoSecureInput: boolean = true;
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
@@ -1169,6 +1176,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (st.macosAutoSecureInput !== undefined) {
 +      this.macosAutoSecureInput = st.macosAutoSecureInput !== false;
++    }
++    if (st.macosWindowShadow !== undefined) {
++      const shadow = st.macosWindowShadow !== false;
++      if (shadow !== this.macosWindowShadow || shadow !== this.appliedWindowShadow) {
++        this.macosWindowShadow = shadow;
++        this.applyWindowShadow(shadow);
++      }
 +    }
 +    if (typeof st.windowShowTabBar === 'string' &&
 +      st.windowShowTabBar !== this.tabBarMode) {
@@ -2131,6 +2145,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +  }
 +
++  private applyWindowShadow(enabled: boolean): void {
++    this.appliedWindowShadow = enabled;
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        try {
++          win.setWindowShadowEnabled(enabled).catch(() => {});
++        } catch (error) {
++        }
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
 +  private applyWindowTransparency(transparent: boolean): void {
 +    try {
 +      window.getLastWindow(getContext(this)).then((win: window.Window) => {
@@ -2193,6 +2220,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Initial window: ${st.initialWindow === false ? 'off' : 'on'} · Quit after last closed: ${st.quitAfterLastWindowClosed === true ? 'on' : 'off'}`,
 +        `Quick screen: ${st.quickTerminalScreen || 'main'} · Global hotkeys: ${this.globalHotkeyBindingCount}`,
 +        `Proxy icon: ${st.macosTitlebarProxyIcon || 'visible'} · Auto secure input: ${st.macosAutoSecureInput === false ? 'off' : 'on'}`,
++        `Window shadow: ${this.macosWindowShadow ? 'on' : 'off'} · Vsync: ${st.windowVsync === false ? 'off' : 'on'} · Non-native fullscreen: ${st.macosNonNativeFullscreen || 'false'}`,
++        `Option as alt: ${st.macosOptionAsAlt || 'auto'} · Quick space: ${st.quickTerminalSpaceBehavior || 'move'}`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
 +        `Config: ${st.configPath || this.configPath}`
