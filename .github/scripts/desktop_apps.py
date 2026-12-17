@@ -253,9 +253,10 @@ def fetch_metadata_docs(repo, token):
                     continue
                 # Prefer URLs from the actual release the sidecar was found on;
                 # older sidecars may lack them or point at a rewritten tag.
-                file_name = doc.get("file")
+                file_name = doc.get("github_file") or doc.get("file")
                 if file_name and release.get("tag_name"):
                     doc["github_release_tag"] = release["tag_name"]
+                    doc["github_file"] = file_name
                     doc["github_url"] = release_url(GITHUB_RELEASE_BASE, release["tag_name"], file_name)
                 docs.append(doc)
         if len(releases) < 100:
