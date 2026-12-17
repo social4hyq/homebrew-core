@@ -77,6 +77,7 @@ struct Index {
   @State envEditorName: string = '';
   @State envEditorContent: string = '';
   @State statusMessage: string = '就绪';
+  @State startingEnabled: boolean = false;
   @State daemonPid: number = 0;
   @State daemonOwner: string = '';
   @State lastRefresh: string = '';
@@ -986,15 +987,31 @@ struct Index {
   }
 
   private startAllEnabled(): void {
-    const result = this.daemon.startEnabled();
-    if (result.code === 0) {
-      this.statusMessage = '已启动全部已启用服务';
-      this.recordHistory('启动全部已启用服务', 'all', '成功');
-    } else {
-      this.statusMessage = '启动失败：' + result.output;
-      this.recordHistory('启动全部已启用服务', 'all', '失败：' + result.output);
+    const pendingBefore = this.pendingEnabledCount();
+    if (pendingBefore === 0) {
+      this.statusMessage = '已启用服务均处于运行状态';
+      this.refresh(false);
+      return;
     }
+    this.startingEnabled = true;
+    const result = this.daemon.startEnabled();
+    this.startingEnabled = false;
     this.refresh(false);
+    const pendingAfter = this.pendingEnabledCount();
+    if (result.code === 0) {
+      const started = pendingBefore - pendingAfter;
+      if (pendingAfter === 0) {
+        this.statusMessage = '已启动 ' + started + ' 个已启用服务';
+        this.recordHistory('启动全部已启用服务', 'all', '成功（' + started + ' 个）');
+      } else {
+        this.statusMessage = '已启动 ' + started + ' 个，仍有 ' + pendingAfter + ' 个未运行';
+        this.recordHistory('启动全部已启用服务', 'all', '部分成功');
+      }
+    } else {
+      const failure = result.output.length > 0 ? result.output : '未知错误';
+      this.statusMessage = '启动失败：' + failure;
+      this.recordHistory('启动全部已启用服务', 'all', '失败：' + failure);
+    }
   }
 
   private unitSourceLabel(unit: ServiceUnit): string {
@@ -1088,6 +1105,27 @@ struct Index {
       }
     }
     return count;
+  }
+
+  private pendingEnabledCount(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (unit.enabled === 'enabled' && unit.active_state !== 'active' && unit.active_state !== 'activating') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private startEnabledButtonLabel(): string {
+    if (this.startingEnabled) {
+      return '启动中…';
+    }
+    const pending = this.pendingEnabledCount();
+    if (pending === 0) {
+      return '已启用服务均运行';
+    }
+    return '启动已启用服务 (' + pending + ')';
   }
 
   private filterTitle(): string {
@@ -2975,12 +3013,13 @@ struct Index {
             .onClick(() => {
               this.refresh(true);
             })
-          Button('启动已启用服务')
+          Button(this.startEnabledButtonLabel())
             .fontSize(13)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color(COLOR_ACCENT))
+            .fontColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? '#FFFFFF' : this.color(COLOR_MUTED))
+            .backgroundColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
             .height(36)
             .borderRadius(10)
+            .enabled(!this.startingEnabled && this.pendingEnabledCount() > 0)
             .onClick(() => {
               this.startAllEnabled();
             })
