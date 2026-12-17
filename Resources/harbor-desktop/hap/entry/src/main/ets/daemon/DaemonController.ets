@@ -30,6 +30,9 @@ export interface ServiceUnit {
   after?: string[];
   requires?: string[];
   template?: boolean;
+  kind?: string;
+  timer_unit?: string | null;
+  timer_next_seconds?: number | null;
 }
 
 export interface CommandResult {

@@ -558,6 +558,28 @@ struct Index {
     return unit.template === true || unit.name.indexOf('@.') >= 0;
   }
 
+  private isTimerUnit(unit: ServiceUnit): boolean {
+    return unit.kind === 'timer' || unit.name.endsWith('.timer');
+  }
+
+  private timerNextText(unit: ServiceUnit): string {
+    const next = unit.timer_next_seconds;
+    if (next === undefined || next === null) {
+      return '未安排';
+    }
+    if (next <= 0.05) {
+      return '即将触发';
+    }
+    const total = Math.ceil(next);
+    if (total >= 3600) {
+      return Math.floor(total / 3600) + 'h ' + Math.floor((total % 3600) / 60) + 'm';
+    }
+    if (total >= 60) {
+      return Math.floor(total / 60) + 'm ' + (total % 60) + 's';
+    }
+    return total + 's';
+  }
+
   private runTemplateInstance(unit: ServiceUnit, enable: boolean): void {
     const instance = this.templateInstanceName.trim();
     if (instance.length === 0) {
@@ -1082,6 +1104,14 @@ struct Index {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
+          if (this.isTimerUnit(unit)) {
+            Text('定时器')
+              .fontSize(10)
+              .fontColor('#1E3A8A')
+              .backgroundColor('#DBEAFE')
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+          }
           if (this.isTemplateUnit(unit)) {
             Text('模板')
               .fontSize(10)
@@ -1252,6 +1282,31 @@ struct Index {
         .backgroundColor('#FFF6E5')
         .borderRadius(10)
         .border({ width: 1, color: '#F0D39A' })
+      }
+
+      if (this.isTimerUnit(unit)) {
+        Column({ space: 6 }) {
+          Text('定时器配置')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#1E3A8A')
+            .width('100%')
+          Text('触发目标：' + (unit.timer_unit !== undefined && unit.timer_unit !== null && unit.timer_unit.length > 0 ? unit.timer_unit : '—'))
+            .fontSize(12)
+            .fontColor('#223B6B')
+            .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+          Text('下次触发：' + this.timerNextText(unit))
+            .fontSize(12)
+            .fontColor('#223B6B')
+            .width('100%')
+        }
+        .width('100%')
+        .padding(12)
+        .backgroundColor('#EFF6FF')
+        .borderRadius(10)
+        .border({ width: 1, color: '#BFDBFE' })
       }
 
       Row({ space: 10 }) {
