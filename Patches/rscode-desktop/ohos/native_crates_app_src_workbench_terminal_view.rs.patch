@@ -1,7 +1,16 @@
 diff --git a/native/crates/app/src/workbench/terminal_view.rs b/native/crates/app/src/workbench/terminal_view.rs
-index ad4089b..2fa3e72 100644
+index ad4089b..d705595 100644
 --- a/native/crates/app/src/workbench/terminal_view.rs
 +++ b/native/crates/app/src/workbench/terminal_view.rs
+@@ -496,7 +496,7 @@ impl Workbench {
+             None => Outcome::done(),
+         });
+         // terminal.clipboard.contribution.ts `pasteSelection`: Linux pastes the selection clipboard (Shift+Insert).
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         self.commands.register("workbench.action.terminal.pasteSelection", |workbench, _, window, cx| {
+             // An empty selection clipboard is the empty string, which `_paste` still pastes and focuses for.
+             let Some(id) = workbench.terminal_view.active_instance_id() else { return Outcome::done() };
 @@ -867,7 +867,7 @@ impl Workbench {
      /// `getCwd`: `terminal.integrated.cwd` with its variables resolved, against the workspace folder, else the
      /// folder, else the home directory; one that fails to resolve is dropped (`_resolveCwd`).
@@ -32,3 +41,15 @@ index ad4089b..2fa3e72 100644
          let input = crate::terminal::label::LabelInput {
              process: &instance.process_title,
              sequence: instance.sequence_title.as_deref(),
+@@ -2271,9 +2274,9 @@ impl Workbench {
+ 
+ /// The Linux selection clipboard's text, `None` when empty; other platforms have no selection clipboard.
+ fn selection_clipboard_text(cx: &gpui::App) -> Option<String> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     return cx.read_from_primary().and_then(|item| item.text()).filter(|text| !text.is_empty());
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         let _ = cx;
+         None

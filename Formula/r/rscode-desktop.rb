@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 7
+  revision 8
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "450495f70c307f9b108ecd5335a6fae1ce618283b4fd6f5ffd6dec7e96fd4f0a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "027b6e63797eeba9e0009c60542bf2e2e656895c3c69dc4c3eb9d9c8333f3a50"
   end
 
   depends_on "bash" => :build
