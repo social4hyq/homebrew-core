@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,6770 @@
+@@ -0,0 +1,6860 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -278,6 +278,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_show_tab_bar_mode[16] = "always";
 +static char window_colorspace_mode[16] = "srgb";
 +static bool window_step_resize = false;
++static bool focus_follows_mouse = false;
++static char window_title_font_family[256] = "";
++static int notify_command_finish_mode = 0;
++static bool notify_command_finish_bell = true;
++static bool notify_command_finish_notify = false;
++static long long notify_command_finish_after_ms = 5000;
 +static char macos_window_buttons[16] = "visible";
 +static char macos_titlebar_style[16] = "transparent";
 +static bool macos_secure_input_indication = true;
@@ -1170,6 +1176,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static void parse_behavior_config(ghostty_config_t cfg) {
 +    mouse_hide_while_typing = false;
 +    window_step_resize = false;
++    focus_follows_mouse = false;
++    window_title_font_family[0] = '\0';
++    notify_command_finish_mode = 0;
++    notify_command_finish_bell = true;
++    notify_command_finish_notify = false;
++    notify_command_finish_after_ms = 5000;
 +    set_string(right_click_action, sizeof(right_click_action), "context-menu");
 +    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
 +    window_decorations_config = true;
@@ -1232,6 +1244,36 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    if (ghostty_config_get(cfg, &step_resize, "window-step-resize",
 +                           strlen("window-step-resize"))) {
 +        window_step_resize = step_resize;
++    }
++    bool focus_mouse = false;
++    if (ghostty_config_get(cfg, &focus_mouse, "focus-follows-mouse",
++                           strlen("focus-follows-mouse"))) {
++        focus_follows_mouse = focus_mouse;
++    }
++    const char *title_font = NULL;
++    if (ghostty_config_get(cfg, &title_font, "window-title-font-family",
++                           strlen("window-title-font-family")) &&
++        title_font && title_font[0]) {
++        set_string(window_title_font_family, sizeof(window_title_font_family), title_font);
++    }
++    const char *notify_mode = NULL;
++    if (ghostty_config_get(cfg, &notify_mode, "notify-on-command-finish",
++                           strlen("notify-on-command-finish")) && notify_mode) {
++        if (strcmp(notify_mode, "always") == 0) notify_command_finish_mode = 2;
++        else if (strcmp(notify_mode, "unfocused") == 0) notify_command_finish_mode = 1;
++        else notify_command_finish_mode = 0;
++    }
++    uint32_t notify_actions = 1u;
++    if (ghostty_config_get(cfg, &notify_actions, "notify-on-command-finish-action",
++                           strlen("notify-on-command-finish-action"))) {
++        notify_command_finish_bell = (notify_actions & 1u) != 0;
++        notify_command_finish_notify = (notify_actions & 2u) != 0;
++    }
++    size_t notify_after_ns = 5000000000ull;
++    if (ghostty_config_get(cfg, &notify_after_ns, "notify-on-command-finish-after",
++                           strlen("notify-on-command-finish-after"))) {
++        notify_command_finish_after_ms = (long long)(notify_after_ns / 1000000ull);
++        if (notify_command_finish_after_ms < 0) notify_command_finish_after_ms = 0;
 +    }
 +    const char *right_click = NULL;
 +    if (ghostty_config_get(cfg, &right_click, "right-click-action",
@@ -4470,11 +4512,46 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +
 +        case GHOSTTY_ACTION_COMMAND_FINISHED: {
 +            int exit_code = a->command_finished.exit_code;
-+            long long ms = (long long)(a->command_finished.duration / 1000000ull);
-+            event_start("command-finished");
-+            event_int("exitCode", exit_code);
-+            event_int("durationMs", ms);
-+            event_end();
++            uint64_t duration_ns = a->command_finished.duration;
++            if (notify_command_finish_mode == 0) break;
++            if (notify_command_finish_mode == 1 && pane && pane->focus_state) break;
++            if (duration_ns < (uint64_t)notify_command_finish_after_ms * 1000000ull) break;
++            if (notify_command_finish_bell) {
++                if (tab && bell_title) tab->bell = true;
++                event_start("bell");
++                event_str("title", tab && tab->active ? tab->active->title : "Ghostty");
++                event_bool("system", bell_system);
++                event_bool("attention", bell_attention);
++                event_bool("border", bell_border);
++                event_bool("audio", bell_audio);
++                event_end();
++            }
++            if (notify_command_finish_notify) {
++                const char *title = "Command Finished";
++                if (exit_code == 0) title = "Command Succeeded";
++                else if (exit_code > 0) title = "Command Failed";
++                long long ms = (long long)(duration_ns / 1000000ull);
++                char duration_text[64];
++                long long hours = ms / 3600000ll;
++                long long minutes = (ms % 3600000ll) / 60000ll;
++                long long seconds = (ms % 60000ll) / 1000ll;
++                long long millis = ms % 1000ll;
++                if (hours > 0) snprintf(duration_text, sizeof(duration_text), "%lldh %lldm", hours, minutes);
++                else if (minutes > 0) snprintf(duration_text, sizeof(duration_text), "%lldm %llds", minutes, seconds);
++                else if (seconds > 0) snprintf(duration_text, sizeof(duration_text), "%llds", seconds);
++                else snprintf(duration_text, sizeof(duration_text), "%lldms", millis);
++                char body[256];
++                if (exit_code < 0) {
++                    snprintf(body, sizeof(body), "Command took %s.", duration_text);
++                } else {
++                    snprintf(body, sizeof(body), "Command took %s and exited with code %d.",
++                             duration_text, exit_code);
++                }
++                event_start("notification");
++                event_str("title", title);
++                event_str("body", body);
++                event_end();
++            }
 +            break;
 +        }
 +
@@ -5842,6 +5919,14 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
 +    buf_kv_bool(&b, "windowStepResize", window_step_resize);
++    buf_kv_bool(&b, "focusFollowsMouse", focus_follows_mouse);
++    buf_kv_str(&b, "windowTitleFontFamily", window_title_font_family);
++    const char *notify_mode_name = notify_command_finish_mode == 2 ? "always" :
++                                   notify_command_finish_mode == 1 ? "unfocused" : "never";
++    buf_kv_str(&b, "notifyOnCommandFinish", notify_mode_name);
++    buf_kv_bool(&b, "notifyOnCommandFinishBell", notify_command_finish_bell);
++    buf_kv_bool(&b, "notifyOnCommandFinishNotify", notify_command_finish_notify);
++    buf_kv_int(&b, "notifyOnCommandFinishAfterMs", notify_command_finish_after_ms);
 +    buf_kv_str(&b, "macosWindowButtons", macos_window_buttons);
 +    buf_kv_str(&b, "macosTitlebarStyle", macos_titlebar_style);
 +    buf_kv_bool(&b, "macosSecureInputIndication", macos_secure_input_indication);
@@ -6044,6 +6129,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    divider_hover = 0;
 +    Pane *pane = pane_at_pixel(px, py);
 +    if (!pane && tab->active) pane = tab->active;
++    if (focus_follows_mouse && pane && pane != tab->active && !drag_handle_hover) {
++        tab->active = pane;
++        tab->bell = false;
++        apply_focus_states();
++    }
 +    if (pane && pane->surface && pane->node) {
 +        double lx = (double)(px > pane->node->rx ? px - pane->node->rx : 0);
 +        double ly = (double)(py > pane->node->ry ? py - pane->node->ry : 0);

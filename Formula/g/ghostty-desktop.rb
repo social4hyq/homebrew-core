@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 62
+  revision 63
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r41"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e47ee820a3848335912b078e84511a761c15c51f3a2d3b20b57172492010b59d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r42"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "642224829038217344b76e35bccfa21b7e2917ac517e01b7eb8e1ca77718e0a3"
   end
 
   depends_on "node" => :build
@@ -606,6 +606,11 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "applyWindowButtonsVisible"
     assert_includes bytecode, "secureInputIndication"
     assert_includes bytecode, "macosTitlebarStyle"
+    assert_includes bytecode, "windowTitleFontFamily"
+    assert_includes bytecode, "titlebarFontFamily"
+    assert_includes bytecode, "notifyOnCommandFinish"
+    assert_includes bytecode, "focusFollowsMouse"
+    assert_includes bytecode, "Command finish:"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
@@ -724,6 +729,14 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "macos-secure-input-indication"
     assert_includes native_library, "macosWindowButtons"
     assert_includes native_library, "macosSecureInputIndication"
+    assert_includes native_library, "focus-follows-mouse"
+    assert_includes native_library, "window-title-font-family"
+    assert_includes native_library, "notify-on-command-finish"
+    assert_includes native_library, "notify-on-command-finish-action"
+    assert_includes native_library, "notify-on-command-finish-after"
+    assert_includes native_library, "notifyOnCommandFinish"
+    assert_includes native_library, "focusFollowsMouse"
+    assert_includes native_library, "windowTitleFontFamily"
     assert_includes native_library, "windowStepResize"
     assert_includes native_library, "GHOSTTY_RESOURCES_DIR"
     assert_includes native_library, "ssh-env"

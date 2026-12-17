@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,4569 @@
+@@ -0,0 +1,4583 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -134,6 +134,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  macosWindowButtons?: string;
 +  macosTitlebarStyle?: string;
 +  macosSecureInputIndication?: boolean;
++  focusFollowsMouse?: boolean;
++  windowTitleFontFamily?: string;
++  notifyOnCommandFinish?: string;
++  notifyOnCommandFinishBell?: boolean;
++  notifyOnCommandFinishNotify?: boolean;
++  notifyOnCommandFinishAfterMs?: number;
 +}
 +
 +interface UiEvent {
@@ -361,6 +367,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private backgroundOpacityForcedOpaque: boolean = false;
 +  @State transparentBackground: boolean = false;
 +  @State chromeForeground: string = '#eeeeee';
++  @State titlebarFontFamily: string = '';
 +  private openConfigAfterLoad: boolean = false;
 +  private displayChangeListener = (_displayId: number): void => {
 +    try {
@@ -1144,6 +1151,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    if (st.macosSecureInputIndication !== undefined) {
 +      this.secureInputIndication = st.macosSecureInputIndication !== false;
++    }
++    if (typeof st.windowTitleFontFamily === 'string' &&
++      st.windowTitleFontFamily !== this.titlebarFontFamily) {
++      this.titlebarFontFamily = st.windowTitleFontFamily;
 +    }
 +    if (typeof st.windowShowTabBar === 'string' &&
 +      st.windowShowTabBar !== this.tabBarMode) {
@@ -2151,6 +2162,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        `Window slot: ${this.windowSlot.length > 0 ? this.windowSlot : 'main'}`,
 +        `Tab bar: ${this.tabBarMode} · Quick Terminal autohide: ${this.quickTerminalAutohide ? 'on' : 'off'}`,
 +        `Secure input: ${this.secureInputEnabled ? 'on' : 'off'}`,
++        `Title font: ${st.windowTitleFontFamily || 'system'} · Focus follows mouse: ${st.focusFollowsMouse === true ? 'on' : 'off'}`,
++        `Command finish: ${st.notifyOnCommandFinish || 'never'} · bell ${st.notifyOnCommandFinishBell === true ? 'on' : 'off'} · notify ${st.notifyOnCommandFinishNotify === true ? 'on' : 'off'} · after ${st.notifyOnCommandFinishAfterMs ?? 5000}ms`,
 +        `Undo: ${st.undoAvailable === true ? 'available' : 'none'} · Redo: ${st.redoAvailable === true ? 'available' : 'none'}`,
 +        `Renderer: single-pane EGL direct when available; multi-pane CPU compositor fallback`,
 +        `Config: ${st.configPath || this.configPath}`
@@ -3369,6 +3382,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      Text(tab.title.length > 0 ? tab.title : 'Shell')
 +        .fontSize(12)
 +        .fontColor(this.chromeForeground)
++        .fontFamily(this.titlebarFontFamily.length > 0 ? this.titlebarFontFamily : 'HarmonyOS Sans')
 +        .maxLines(1)
 +        .textOverflow({ overflow: TextOverflow.Ellipsis })
 +        .constraintSize({ maxWidth: 150 })
