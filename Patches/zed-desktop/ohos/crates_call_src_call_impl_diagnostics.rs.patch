@@ -1,0 +1,45 @@
+diff --git a/crates/call/src/call_impl/diagnostics.rs b/crates/call/src/call_impl/diagnostics.rs
+index 9410151..550abc8 100644
+--- a/crates/call/src/call_impl/diagnostics.rs
++++ b/crates/call/src/call_impl/diagnostics.rs
+@@ -157,7 +157,7 @@
+                     participant_name: participant.user.username.to_string(),
+                     track_id,
+                     rtc_track_id: track.rtc_track_id(),
+-                    playback: stream.remote_playback_stats().unwrap_or_default(),
++                    playback: stream.remote_playback_stats(),
+                 });
+             }
+         }
+@@ -241,7 +241,7 @@
+     participant_name: String,
+     track_id: String,
+     rtc_track_id: String,
+-    playback: RemoteAudioPlaybackStats,
++    playback: Option<RemoteAudioPlaybackStats>,
+ }
+ 
+ struct PollResult {
+@@ -360,6 +360,13 @@
+             continue;
+         };
+ 
++        let playback = track.playback.unwrap_or(RemoteAudioPlaybackStats {
++            frames_received: inbound.inbound.playback_frames_received,
++            frames_dropped: inbound.inbound.playback_frames_dropped,
++            queue_underflows: inbound.inbound.playback_queue_underflows,
++            current_queue_depth: inbound.inbound.playback_current_queue_depth,
++            maximum_queue_depth: inbound.inbound.playback_maximum_queue_depth,
++        });
+         let current = InboundCounters {
+             packets_received: inbound.received.packets_received,
+             packets_lost: inbound.received.packets_lost,
+@@ -369,7 +376,7 @@
+             concealment_events: inbound.inbound.concealment_events,
+             inserted_samples_for_deceleration: inbound.inbound.inserted_samples_for_deceleration,
+             removed_samples_for_acceleration: inbound.inbound.removed_samples_for_acceleration,
+-            playback: track.playback,
++            playback,
+         };
+         let previous = previous_inbound
+             .get(&inbound.rtc.id)

@@ -1,14 +1,15 @@
 diff --git a/zed-ohos/ohos/entry/oh-package.json5 b/zed-ohos/ohos/entry/oh-package.json5
 new file mode 100644
-index 0000000..c1d9d21
+index 0000000..f732a89
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/oh-package.json5
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,20 @@
 +{
 +  "name": "entry",
 +  "version": "0.1.0",
 +  "dependencies": {
-+    "@hxa-atpc/client_sdk": "1.0.0",
++    "@hxa-atpc/client_sdk": "file:../hars/client_sdk.har",
++    "@ohos/webrtc": "1.0.5",
 +    "@ohos-rs/ability": "1.0.0-beta.5",
 +    "@ohos-rs/ability-plugin-app-control": "1.0.0-beta.5",
 +    "@ohos-rs/ability-plugin-clipboard": "1.0.0-beta.5",
