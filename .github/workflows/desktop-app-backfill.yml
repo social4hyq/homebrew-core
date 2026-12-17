@@ -1,0 +1,52 @@
+name: desktop-app-backfill
+
+# One-off/manual repair for desktop `.app` release assets. Each matrix job
+# backfills one formula from its existing GitHub release asset or its newest
+# app-<formula>-run* Actions artifact, uploads the archive to the current
+# AtomGit bottle release when missing, uploads the <formula>-<version>.app.json
+# sidecar to the GitHub version release, and refreshes its release notes.
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        formula:
+          - antigravity-desktop
+          - brewui-desktop
+          - bruno-desktop
+          - claude-code-desktop
+          - codex-desktop
+          - deepseek-harness-desktop
+          - genoffice-desktop
+          - herdr-app-desktop
+          - magpie-desktop
+          - multica-desktop
+          - obsidian-desktop
+          - opencode-desktop
+          - orca-desktop
+          - snow-shot-desktop
+          - t3-code-desktop
+          - zcode-desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Backfill desktop app release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+        run: |
+          python3 -I .github/scripts/backfill_desktop_apps.py \
+            --formula "${{ matrix.formula }}" --repo "${{ github.repository }}" --root .
