@@ -1,7 +1,7 @@
-OHOS: wire the menu actions, fullscreen, platform links and quit confirmation
+OHOS: wire the menu actions, fullscreen, platform links, quit confirmation and package updates
 
 diff --git a/src/window.rs b/src/window.rs
-index 6a83add..bde82df 100644
+index 6a83add..7a1f59c 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -708,6 +708,13 @@ impl AppWindow {
@@ -81,7 +81,7 @@ index 6a83add..bde82df 100644
              "app.settings" => {
                  // Once: a second press doesn't stack another; asking for a section opens it there.
                  let section = Self::owned(a, "section");
-@@ -4039,7 +4072,13 @@ impl AppWindow {
+@@ -4039,8 +4072,26 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -94,9 +94,22 @@ index 6a83add..bde82df 100644
 +                cx.quit()
 +            }
              "app.update" | "app.restart" => {
++                #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                {
++                    if name == "app.update" {
++                        return self.fail("Herdr updates through Harmonybrew or ohos-app; update the package and reopen the app.");
++                    }
++                    self.drain_documents(window, cx);
++                    let deadline = std::time::Instant::now() + Duration::from_millis(250);
++                    self.close_mods_now(deadline, window, cx);
++                    crate::place::save(window, cx);
++                    cx.restart();
++                    return;
++                }
                  let updating = name == "app.update";
                  if updating {
-@@ -4061,9 +4100,23 @@ impl AppWindow {
+                     if crate::update::disabled_by_env() {
+@@ -4061,9 +4112,23 @@ impl AppWindow {
                  }
                  cx.quit();
              }
@@ -123,7 +136,7 @@ index 6a83add..bde82df 100644
              other => {
                  tracing::warn!("command {other:?} is listed but not handled");
                  return;
-@@ -4210,6 +4263,24 @@ impl AppWindow {
+@@ -4210,6 +4275,24 @@ impl AppWindow {
  
      // ---- overlays ----------------------------------------------------------
  
@@ -148,7 +161,7 @@ index 6a83add..bde82df 100644
      fn confirm(&mut self, title: &str, detail: &str, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
          let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 380,
              "props": { "title": title, "detail": detail, "command": { "name": command, "args": args } } });
-@@ -4630,6 +4701,10 @@ impl AppWindow {
+@@ -4630,6 +4713,10 @@ impl AppWindow {
          if changed.iter().any(|p| p.parent() == Some(std::path::Path::new("layouts"))) {
              crate::macos::refresh_menus(cx);
          }
@@ -159,7 +172,7 @@ index 6a83add..bde82df 100644
          let changed_mods: BTreeSet<String> = changed.iter().filter_map(|p| crate::files::mod_of(p)).collect();
          let edited: BTreeSet<String> = changed_mods.into_iter().filter(|name| {
              let Some(folder) = self.folders.get(name) else { return true };
-@@ -5783,6 +5858,11 @@ fn busy(rec: &Value) -> bool {
+@@ -5783,6 +5870,11 @@ fn busy(rec: &Value) -> bool {
      rec["status"] == "working" || !(program("shell") || program("agent"))
  }
  
@@ -171,7 +184,27 @@ index 6a83add..bde82df 100644
  /// Whether to ask a terminal's folder for its repo and branch again: only when
  /// the answer could have changed. It moved, a command or an agent's turn just
  /// ended there (a checkout, a commit), or a repo's fallback is due.
-@@ -6234,6 +6314,11 @@ impl Render for AppWindow {
+@@ -5806,7 +5898,18 @@ fn folder_info(cwd: &str, home: &str, on: Option<&str>) -> (model::FolderInfo, b
+     let ran = match on {
+         Some(m) => mods::run_remote(m, "git", &args, None).ok().map(|(code, out, err)| (code == 0, out, err)),
+         None if crate::wsl::active().is_some() => crate::wsl::command("git", None).args(&args).output().ok().map(|o| (o.status.success(), o.stdout, o.stderr)),
+-        None => crate::spawn::command("git").args(&args).output().ok().map(|o| (o.status.success(), o.stdout, o.stderr)),
++        None => {
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            {
++                mods::run_blocking("git", &args, Some("/".into()), Duration::from_secs(10))
++                    .ok()
++                    .map(|(code, out, err)| (code == 0, out.into_bytes(), err.into_bytes()))
++            }
++            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++            {
++                crate::spawn::command("git").args(&args).output().ok().map(|o| (o.status.success(), o.stdout, o.stderr))
++            }
++        }
+     };
+     let Some((true, out, _)) = ran else {
+         // Only git's own "no" means no repo; a failed run, a repo without commits
+@@ -6234,6 +6337,11 @@ impl Render for AppWindow {
                      && crate::macos::dispatch_edit(a, this.terms.values().any(|t| t.view.read(cx).owns_keyboard_focus(w, cx)), w, cx) {
                      return;
                  }
@@ -183,7 +216,7 @@ index 6a83add..bde82df 100644
                  // Nothing selected: the copy chord goes to the program (#216).
                  if a.id() == "terminal.copy" {
                      if !this.copy_key(w, cx) {
-@@ -9960,6 +10045,20 @@ export default class Probe extends View { render() { return div().child("probe")
+@@ -9960,6 +10068,20 @@ export default class Probe extends View { render() { return div().child("probe")
          assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
      }
  

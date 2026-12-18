@@ -1,0 +1,65 @@
+OHOS: use the Ability font scale for first-run zoom
+
+diff --git a/src/settings.rs b/src/settings.rs
+index 499147e..6262874 100644
+--- a/src/settings.rs
++++ b/src/settings.rs
+@@ -947,6 +947,18 @@ pub fn set(s: Settings) -> bool {
+ /// The zoom a first start picks: the system's text size (GNOME's large text,
+ /// Windows' "make text bigger"), a little more on a big screen at 100%
+ /// (logical px: a scaled screen already draws bigger), in tenths.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++static SYSTEM_TEXT_SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
++
++/// OHOS reports the system font scale in Ability configuration; remember it
++/// for the first window's zoom choice.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub fn note_system_text_scale(scale: f32) {
++    if scale.is_finite() && scale > 0.0 {
++        let _ = SYSTEM_TEXT_SCALE.set(scale);
++    }
++}
++
+ pub fn first_zoom(display_width: Option<f32>) -> f32 {
+     let text = system_text_scale().clamp(1.0, 2.0);
+     let screen = if display_width.is_some_and(|w| w >= 2400.0) { 1.15 } else { 1.0 };
+@@ -954,20 +966,27 @@ pub fn first_zoom(display_width: Option<f32>) -> f32 {
+ }
+ 
+ fn system_text_scale() -> f32 {
+-    let run = |cmd: &str, args: &[&str]| -> Option<String> {
+-        let out = crate::spawn::command(cmd).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+-    };
+-    if cfg!(windows) {
+-        // Percent, 100..225, as REG_DWORD hex.
+-        return run("reg", &["query", r"HKCU\Software\Microsoft\Accessibility", "/v", "TextScaleFactor"])
+-            .and_then(|o| o.split_whitespace().last().and_then(|h| u32::from_str_radix(h.trim_start_matches("0x"), 16).ok()))
+-            .map_or(1.0, |p| p as f32 / 100.0);
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        return SYSTEM_TEXT_SCALE.get().copied().unwrap_or(1.0);
+     }
+-    if cfg!(target_os = "linux") {
+-        return run("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"]).and_then(|o| o.trim().parse().ok()).unwrap_or(1.0);
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    {
++        let run = |cmd: &str, args: &[&str]| -> Option<String> {
++            let out = crate::spawn::command(cmd).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
++            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
++        };
++        if cfg!(windows) {
++            // Percent, 100..225, as REG_DWORD hex.
++            return run("reg", &["query", r"HKCU\Software\Microsoft\Accessibility", "/v", "TextScaleFactor"])
++                .and_then(|o| o.split_whitespace().last().and_then(|h| u32::from_str_radix(h.trim_start_matches("0x"), 16).ok()))
++                .map_or(1.0, |p| p as f32 / 100.0);
++        }
++        if cfg!(target_os = "linux") {
++            return run("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"]).and_then(|o| o.trim().parse().ok()).unwrap_or(1.0);
++        }
++        1.0
+     }
+-    1.0
+ }
+ 
+ /// The next zoom level in `steps` tenths (0 resets).
