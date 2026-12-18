@@ -1,8 +1,6 @@
-diff --git a/package.json b/package.json
-index 18e5a8b4..29c4c403 100644
---- a/package.json
-+++ b/package.json
-@@ -120,24 +120,5 @@
+--- a/package.json	2026-12-18 22:47:35.359776250 +0800
++++ b/package.json	2026-12-18 22:47:35.363775157 +0800
+@@ -135,25 +135,5 @@
      "node": ">=24.0.0"
    },
    "packageManager": "pnpm@10.33.2",
@@ -22,7 +20,8 @@ index 18e5a8b4..29c4c403 100644
 -      "@ai-sdk/anthropic@3.0.81": "patches/@ai-sdk__anthropic@3.0.81.patch",
 -      "@aiden0z/pptx-renderer@1.2.4": "patches/@aiden0z__pptx-renderer@1.2.4.patch",
 -      "@extend-ai/react-xlsx@0.16.0": "patches/@extend-ai__react-xlsx@0.16.0.patch",
--      "@radix-ui/react-menu@2.1.16": "patches/@radix-ui__react-menu@2.1.16.patch"
+-      "@radix-ui/react-menu@2.1.16": "patches/@radix-ui__react-menu@2.1.16.patch",
+-      "chokidar@4.0.3": "patches/chokidar@4.0.3.patch"
 -    }
 -  },
    "license": "Apache-2.0"
