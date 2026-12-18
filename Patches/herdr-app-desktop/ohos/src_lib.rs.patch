@@ -1,9 +1,9 @@
 diff --git a/src/lib.rs b/src/lib.rs
 new file mode 100644
-index 0000000..3c7ba8b
+index 0000000..8b5401c
 --- /dev/null
 +++ b/src/lib.rs
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,324 @@
 +// Windows: a window app, but tests inherit Cargo's console for their child processes.
 +#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 +
@@ -310,8 +310,12 @@ index 0000000..3c7ba8b
 +                app_id: Some(std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "herdr-app".into())),
 +                ..Default::default()
 +            };
-+            cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
-+                .expect("cannot open the Herdr window");
++            cx.open_window(options, |window, cx| {
++                #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                place::restore_ohos(window, cx);
++                cx.new(|cx| window::AppWindow::new(core, requests, window, cx))
++            })
++            .expect("cannot open the Herdr window");
 +            cx.activate(true);
 +}
 +
