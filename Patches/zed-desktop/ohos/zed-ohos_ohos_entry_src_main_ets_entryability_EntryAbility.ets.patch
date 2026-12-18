@@ -1,14 +1,13 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
 new file mode 100644
-index 0000000..771a5e7
+index 0000000..5d67d0a
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,46 @@
 +import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 +import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 +import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
 +import { FilesPlugin } from "@ohos-rs/ability-plugin-files";
-+import { MenuPlugin } from "@ohos-rs/ability-plugin-menu";
 +import { NotificationPlugin } from "@ohos-rs/ability-plugin-notification";
 +import { PermissionPlugin } from "@ohos-rs/ability-plugin-permission";
 +import { SystemStatePlugin } from "@ohos-rs/ability-plugin-system-state";
@@ -41,8 +40,6 @@ index 0000000..771a5e7
 +    new LazyPlugin(() => new AppControlPlugin()),
 +    new LazyPlugin(() => new ClipboardPlugin()),
 +    new LazyPlugin(() => new FilesPlugin()),
-+    // Zed resolves shortcuts against the focused editor, terminal and custom keymap.
-+    new LazyPlugin(() => new MenuPlugin({ handleKeyboardShortcuts: false, showMenuBar: false })),
 +    new LazyPlugin(() => new NotificationPlugin({ scheme: "gpui-notification" })),
 +    new LazyPlugin(() => new OhosLiveKitPlugin()),
 +    new LazyPlugin(() => new PermissionPlugin()),
