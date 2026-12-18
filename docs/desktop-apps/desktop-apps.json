@@ -3,261 +3,301 @@
   "apps": [
     {
       "formula": "antigravity-desktop",
-      "title": "Antigravity",
-      "compat": "Hybrora AGY 兼容层",
-      "description": "Google 推出的 AI Agent 平台，使用 Gemini 模型构建、验证并运行智能体；免费提供桌面应用、IDE、CLI 与 Python SDK。",
+      "title": "Hybrora AGY",
+      "category": "compat",
+      "compat": "非官方兼容层 · 兼容 Antigravity",
+      "description": "面向 HarmonyOS PC 的本地运行兼容外壳，用于适配用户自行导入的 Google Antigravity 安装包；本安装包不包含 Antigravity 本体。",
       "homepage": "https://antigravity.google/",
       "homepage_label": "官方网站",
       "features": [
-        "使用 Gemini 模型构建、验证并运行 AI Agent",
-        "提供桌面应用、IDE、CLI 与 Python SDK",
-        "通过 Hybrora AGY 兼容层在鸿蒙 PC 运行"
+        "仅提供兼容运行层，不内置 Google Antigravity 安装包",
+        "首次启动需由用户从官方渠道获取并导入合法安装包",
+        "使用须遵守 Google 的服务条款与许可要求"
       ],
-      "install_note": "本安装包为 Hybrora AGY 兼容外壳，首次启动需按应用内指引导入官方 Antigravity 安装包。"
+      "install_note": "本安装包为独立第三方非官方兼容层，与 Google 无隶属、合作或授权关系；不包含 Antigravity 官方程序，请自行从官方渠道获取并导入。",
+      "license": "仅兼容层；原厂软件为闭源商业软件（Google 服务条款）"
     },
     {
       "formula": "brewui-desktop",
       "title": "BrewUI",
-      "description": "HarmonyOS PC 上的 Homebrew 图形界面，使用纯 ArkTS 构建，可浏览、搜索、安装、升级和管理 Homebrew 软件包与服务。",
+      "category": "self",
+      "description": "HarmonyOS PC 上的 Homebrew 图形界面，使用纯 ArkTS 构建，用于浏览、搜索、安装、升级和管理 Homebrew 软件包与服务。",
       "homepage": "https://github.com/social4hyq/homebrew-core",
       "homepage_label": "项目仓库",
       "features": [
-        "已安装、升级、发现与桌面应用一体化视图",
+        "已安装、升级、发现与桌面应用视图",
         "软件包详情、依赖关系、服务与 Doctor 诊断",
         "纯 ArkTS 构建的原生鸿蒙 HAP"
-      ]
+      ],
+      "license": "MIT"
     },
     {
       "formula": "bruno-desktop",
       "title": "Bruno",
-      "description": "Git 原生的 API 客户端，支持 REST、GraphQL、gRPC 和 WebSocket；是 Postman 的本地开源替代方案，快速、开发者优先且无需云端同步。",
+      "category": "oss",
+      "description": "基于 Bruno 项目构建的 HarmonyOS PC 社区移植版，非 Bruno 官方发布；用于本地调试 REST、GraphQL、gRPC 与 WebSocket 等 API。",
       "homepage": "https://www.usebruno.com/",
       "homepage_label": "官方网站",
       "features": [
-        "支持 REST、GraphQL、gRPC 与 WebSocket",
-        "Git 原生、本地优先，无云端同步",
-        "开源、快速、开发者优先的 Postman 本地替代方案"
-      ]
+        "基于上游 Bruno 项目适配的社区构建",
+        "支持 REST、GraphQL、gRPC 与 WebSocket 等 API 调试流程",
+        "本地优先使用，源码与构建补丁见本仓库"
+      ],
+      "license": "详见上游仓库 LICENSE"
     },
     {
       "formula": "claude-code-desktop",
-      "title": "Claude Code",
-      "compat": "Hybrora CC 兼容层",
-      "description": "Claude Code 是一款智能体编程工具，可以读取代码库、编辑文件、运行命令并集成到你的开发工具中，支持终端、IDE、桌面应用和浏览器。",
+      "title": "Hybrora CC",
+      "category": "compat",
+      "compat": "非官方兼容层 · 兼容 Claude Code / Claude Desktop",
+      "description": "面向 HarmonyOS PC 的兼容外壳，用于适配用户自行导入的 Claude 桌面组件与 Linux ARM64 CLI；本安装包不包含 Anthropic 专有组件。",
       "homepage": "https://code.claude.com/",
       "homepage_label": "官方网站",
       "features": [
-        "读取代码库、编辑文件并运行命令",
-        "集成终端、IDE、桌面应用与浏览器",
-        "通过 Hybrora CC 兼容层在鸿蒙 PC 运行"
+        "仅提供兼容运行层，不包含 Claude Code / Claude Desktop 官方组件",
+        "首次启动需由用户从官方渠道获取并导入合法组件",
+        "使用须遵守 Anthropic 的服务条款与许可要求"
       ],
-      "install_note": "本安装包为 Hybrora CC 兼容外壳，首次启动需按应用内指引导入官方桌面组件与 Linux ARM64 CLI。"
+      "install_note": "本安装包为独立第三方非官方兼容层，与 Anthropic 无隶属、合作或授权关系；不包含 Claude 官方组件，请自行从官方渠道获取并导入。",
+      "license": "仅兼容层；原厂软件为闭源商业软件（Anthropic 法律协议）"
     },
     {
       "formula": "codex-desktop",
-      "title": "ChatGPT",
-      "compat": "Hybrora GPT 兼容层",
-      "description": "ChatGPT 可以帮助你学习、创作并完成任务。借助 AI 提问、探索想法、撰写内容、分析信息等等。",
+      "title": "Hybrora GPT",
+      "category": "compat",
+      "compat": "非官方兼容层 · 兼容 ChatGPT",
+      "description": "面向 HarmonyOS PC 的兼容外壳，用于适配用户自行导入的 ChatGPT 桌面组件；本安装包不包含 OpenAI 官方程序。",
       "homepage": "https://chatgpt.com/",
       "homepage_label": "官方网站",
       "features": [
-        "提问、探索想法、撰写内容与分析信息",
-        "处理代码任务、语音、图像并连接文件与应用",
-        "通过 Hybrora GPT 兼容层在鸿蒙 PC 运行"
+        "仅提供兼容运行层，不内置 OpenAI ChatGPT 客户端",
+        "首次启动需由用户从官方渠道获取并导入合法组件",
+        "使用须遵守 OpenAI 的服务条款与许可要求"
       ],
-      "install_note": "本安装包为 Hybrora GPT 兼容外壳，首次启动需按应用内指引导入官方 ChatGPT 桌面组件。"
+      "install_note": "本安装包为独立第三方非官方兼容层，与 OpenAI 无隶属、合作或授权关系；不包含 ChatGPT 官方程序，请自行从官方渠道获取并导入。",
+      "license": "仅兼容层；原厂软件为闭源商业软件（OpenAI 服务与软件条款）"
     },
     {
       "formula": "deepseek-harness-desktop",
       "title": "DeepSeek Harness",
-      "description": "DeepSeek Harness（dsh）是由 DeepSeek AI 开发的开源 agent harness（智能体框架），构建于“一切皆插件”的架构之上，由 Cordis 驱动。",
+      "category": "oss",
+      "description": "基于 DeepSeek Harness（dsh）开源项目的 HarmonyOS PC 社区桌面封装，提供本地 Web UI 窗口与智能体框架运行入口，非 DeepSeek 官方发布。",
       "homepage": "https://github.com/deepseek-ai/deepseek-harness",
       "homepage_label": "官方仓库",
       "features": [
-        "DeepSeek AI 开源智能体框架（开发者预览）",
-        "一切皆插件架构，由 Cordis 驱动",
-        "内置 Web UI 与桌面窗口，本地运行 dsh 服务"
-      ]
+        "来自 DeepSeek Harness 开源项目，社区非官方构建",
+        "采用插件化架构，本地运行 dsh 服务",
+        "源码、构建配方与补丁见本仓库"
+      ],
+      "license": "详见上游仓库 LICENSE"
     },
     {
       "formula": "genoffice-desktop",
       "title": "GenOffice",
-      "description": "全球首款功能完整的开源 AI 办公套件。Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并以原生格式保存。",
+      "category": "oss",
+      "description": "基于 GenOffice 开源项目的 HarmonyOS PC 社区移植版，提供 Docs、Sheets、Slides、PDF、Markdown、HTML 与内置 AI 面板，非 GenOffice 官方发布。",
       "homepage": "https://genoffice.ai/",
       "homepage_label": "官方网站",
       "features": [
-        "AI Docs、Sheets、Slides、PDF、Markdown 与 HTML",
-        "你与 AI 共同编辑，并保存为真实原生格式",
-        "开源、免费、无广告、无水印"
-      ]
+        "基于上游 GenOffice 开源项目适配的社区构建",
+        "覆盖文档、表格、演示、PDF、Markdown 与 HTML 编辑",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "上游仓库声明 Apache-2.0；另见仓库 LICENSE 与 NOTICE"
     },
     {
       "formula": "herdr-app-desktop",
       "title": "Herdr",
-      "description": "Herdr 是一款用于运行编程 Agent 的原生应用。Agent 可以改变它的任意部分，从侧边栏到全新面板；关闭应用后，你的 Agent 仍会继续工作。",
+      "category": "oss",
+      "description": "基于 Herdr 开源项目构建的 HarmonyOS PC 社区移植版，用于运行和管理编程 Agent，非 Herdr 官方发布。",
       "homepage": "https://herdr.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "原生应用运行编程 Agent",
-        "可通过 Agent 自定义侧边栏与面板",
-        "关闭应用后 Agent 仍继续工作"
-      ]
+        "基于上游 Herdr 开源项目的社区构建",
+        "支持在本地终端环境中运行和管理编程 Agent",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "Apache-2.0（详见上游仓库 LICENSE）"
     },
     {
       "formula": "magpie-desktop",
       "title": "Magpie",
-      "description": "所有套餐，一池通用。Claude Code 用你的 ChatGPT Pro，Codex 用你的 Claude Max，Claude Desktop 用你的 GLM Coding Plan；买过的套餐加进 magpie 一次，所有 Agent 都能用。",
+      "category": "oss",
+      "description": "开源模型网关项目的 HarmonyOS PC 社区桌面封装，支持统一接入多个 AI 模型与 Agent 服务；使用时请自行遵守各模型服务商的条款与计费规则。",
       "homepage": "https://usemagpie.ai/zh/",
       "homepage_label": "官方网站",
       "features": [
-        "所有套餐，一池通用",
-        "Claude Code、Codex、Claude Desktop 等 Agent 共享订阅",
-        "一个套餐用完，下一个自动接上"
-      ]
+        "开源模型网关的桌面封装",
+        "用于管理模型提供商与 Agent 接入配置",
+        "不改变各模型服务商的账号、订阅与服务条款"
+      ],
+      "license": "MIT（详见上游仓库 LICENSE）"
     },
     {
       "formula": "multica-desktop",
       "title": "Multica",
-      "description": "面向编程 Agent 的团队工作空间。将 Antigravity、Claude Code、Codex 等接入同一块共享看板，运行周期性工程任务并审阅每一次结果。",
+      "category": "oss",
+      "description": "基于 Multica 项目构建的 HarmonyOS PC 社区桌面封装，用于将多个编程 Agent 接入共享看板，非 Multica 官方发布。",
       "homepage": "https://multica.ai/",
       "homepage_label": "官方网站",
       "features": [
-        "面向编程 Agent 的团队共享看板",
-        "支持 Antigravity、Claude Code、Codex 等",
-        "运行周期性任务并审阅每次结果"
-      ]
+        "基于上游 Multica 项目的社区构建",
+        "用于团队协作、任务看板与编程 Agent 工作流",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "Multica License（Apache-2.0 附加条件，详见上游仓库）"
     },
     {
       "formula": "obsidian-desktop",
-      "title": "Obsidian",
-      "compat": "Hybrora OBN 兼容层",
-      "description": "Obsidian 是一款免费且灵活的私人笔记应用，帮助你磨砺思维。",
+      "title": "Hybrora OBN",
+      "category": "compat",
+      "compat": "非官方兼容层 · 兼容 Obsidian",
+      "description": "面向 HarmonyOS PC 的本地笔记兼容外壳，用于适配用户自行导入的 Obsidian Linux 安装包；本安装包不包含 Obsidian 本体。",
       "homepage": "https://obsidian.md/",
       "homepage_label": "官方网站",
       "features": [
-        "基于本地 Markdown 文件的私人知识库",
-        "支持笔记、双向链接、图谱与插件生态",
-        "通过 Hybrora OBN 兼容层在鸿蒙 PC 运行"
+        "仅提供兼容运行层，不内置 Obsidian 安装包",
+        "首次启动需由用户从官方渠道获取并导入合法安装包",
+        "使用须遵守 Obsidian 的许可条款"
       ],
-      "install_note": "本安装包为 Hybrora OBN 兼容外壳，首次启动需按应用内指引导入官方 Obsidian 安装包。"
+      "install_note": "本安装包为独立第三方非官方兼容层，与 Obsidian 无隶属、合作或授权关系；不包含 Obsidian 官方程序，请自行从官方渠道获取并导入。",
+      "license": "仅兼容层；原厂软件为闭源商业软件（Obsidian 许可条款）"
     },
     {
       "formula": "opencode-desktop",
       "title": "OpenCode",
-      "description": "OpenCode 是开源的编程 Agent，适配你的工作环境。可连接 Claude、GPT、Gemini 等 200 多家提供商的 AI 模型，也可免费开始使用。",
+      "category": "oss",
+      "description": "基于 OpenCode 开源项目的 HarmonyOS PC 社区桌面封装，用于运行本地 OpenCode 编程 Agent，非 OpenCode 官方发布。",
       "homepage": "https://opencode.ai/",
       "homepage_label": "官方网站",
       "features": [
-        "开源 AI 编程 Agent",
-        "连接 Claude、GPT、Gemini 等 200+ 模型提供商",
-        "在终端、桌面与本地服务中使用"
-      ]
+        "基于上游 OpenCode 开源项目的社区构建",
+        "通过本地服务提供 OpenCode 编程 Agent 界面",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "详见上游仓库 LICENSE"
     },
     {
       "formula": "orca-desktop",
       "title": "Orca",
-      "description": "面向 100x 构建者的 AI 编排器。并排运行 Codex、Claude Code、OpenCode 或 Pi——每个都在自己的 worktree 中运行，并在一个地方统一跟踪。",
+      "category": "oss",
+      "description": "基于 Orca 开源项目的 HarmonyOS PC 社区桌面封装，用于并行运行和管理多个编程 Agent，非 Orca 官方发布。",
       "homepage": "https://orca.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "面向 100x 构建者的 AI 编排器",
-        "并行运行 Codex、Claude Code、OpenCode 与 Pi",
-        "每个 Agent 在独立 worktree 中运行并统一跟踪"
-      ]
+        "基于上游 Orca 开源项目的社区构建",
+        "支持并行运行多个编程 Agent 工作区",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "MIT（详见上游仓库 LICENSE）"
     },
     {
       "formula": "snow-shot-desktop",
       "title": "Snow Shot",
-      "description": "免费开源的截图与录屏工具，集成截图标注、滚动长截图、文本识别与固定任意内容到屏幕等功能。",
+      "category": "oss",
+      "description": "基于 Snow Shot 开源项目构建的 HarmonyOS PC 社区移植版，提供截图、标注、OCR 与录屏等工具能力，非 Snow Shot 官方发布。",
       "homepage": "https://snowshot.top/",
       "homepage_label": "官方网站",
       "features": [
-        "截图、滚动长截图与屏幕录制",
-        "截图标注、OCR 文本识别与二维码识别",
-        "固定任意内容到屏幕、图片拼接与分割"
-      ]
+        "基于上游 Snow Shot 开源项目的社区构建",
+        "提供截图、标注、滚动截图、OCR 与录屏能力",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）"
     },
     {
       "formula": "t3-code-desktop",
       "title": "T3 Code",
-      "description": "面向编程 Agent 的开源控制平面。T3 Code 在本机运行 Claude Code、Codex、OpenCode、Grok Build、Antigravity 等 Agent，并通过桌面、Web 与移动端提供统一的高速界面。",
+      "category": "oss",
+      "description": "基于 T3 Code 开源项目的 HarmonyOS PC 社区桌面封装，用于在本地运行与连接 T3 Code 服务，非 T3 Code 官方发布。",
       "homepage": "https://t3.codes/",
       "homepage_label": "官方网站",
       "features": [
-        "面向编程 Agent 的开源控制平面",
-        "统一管理 Claude Code、Codex、OpenCode 与 Antigravity 等",
-        "桌面、Web 与移动端共享同一组线程"
-      ]
+        "基于上游 T3 Code 开源项目的社区构建",
+        "在本地启动 T3 Code 服务并加载其 Web 界面",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "详见上游仓库 LICENSE"
     },
     {
       "formula": "zcode-desktop",
       "title": "ZCode",
-      "description": "ZCode 将 GLM-5.4 与领先的 AI 编程 Agent 和你的现有工具链结合，帮助你顺畅完成规划、编码、评审与上线。",
+      "category": "oss",
+      "description": "基于 ZCode 项目的 HarmonyOS PC 社区桌面封装，提供本地 zcode --web 桌面窗口，非 ZCode 官方发布。",
       "homepage": "https://zcode.z.ai/",
       "homepage_label": "官方网站",
       "features": [
-        "将 GLM-5.4 与领先 AI 编程 Agent 结合",
-        "覆盖规划、编码、评审与上线流程",
-        "提供桌面应用、浏览器界面与终端 Agent"
-      ]
+        "基于上游 ZCode 项目的社区构建",
+        "在本机启动 zcode --web 并加载桌面窗口",
+        "源码与构建补丁见本仓库"
+      ],
+      "license": "详见上游仓库 LICENSE"
     },
     {
       "formula": "ghostty-desktop",
       "title": "Ghostty",
-      "description": "Ghostty 是一款快速、功能丰富、跨平台的终端模拟器，采用平台原生界面与 GPU 加速。",
+      "category": "pending",
+      "description": "Ghostty 是一个快速、功能丰富的跨平台终端模拟器项目；当前页面仅作资料收录，暂未提供 HarmonyOS PC 安装包。",
       "homepage": "https://ghostty.org/",
       "homepage_label": "官方网站",
       "features": [
-        "快速、功能丰富、跨平台终端模拟器",
-        "平台原生界面与 GPU 加速"
-      ]
+        "仅作项目资料收录与官方链接",
+        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+      ],
+      "license": "MIT（详见上游仓库 LICENSE）"
     },
     {
       "formula": "harbor-desktop",
       "title": "Harbor",
-      "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主，用于在 HarmonyOS PC 上管理服务与定时器。",
+      "category": "pending",
+      "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主项目，用于在 HarmonyOS PC 上管理服务与定时器；当前暂未提供可侧载安装包。",
       "homepage": "https://github.com/social4hyq/homebrew-core",
       "homepage_label": "项目仓库",
       "features": [
-        "基于 ohos-systemd 的服务与定时器管理",
-        "常驻系统托盘，提供守护进程状态与错误提示"
-      ]
+        "基于 ohos-systemd 的服务与定时器管理项目",
+        "常驻系统托盘，提供守护进程状态与错误提示",
+        "当前暂未提供可侧载的 .app 安装包"
+      ],
+      "license": "MIT（本项目）"
     },
     {
       "formula": "rscode-desktop",
       "title": "RSCode",
-      "description": "RSCode 是使用 Rust 重写的 Visual Studio Code，保留 VS Code 的设置、快捷键和扩展体验。",
+      "category": "pending",
+      "description": "RSCode 是使用 Rust 与 GPUI 重写的代码编辑器项目，定位为兼容 VS Code 设置、快捷键与扩展体验；当前仅作资料收录，暂未提供 HarmonyOS PC 安装包。",
       "homepage": "https://github.com/rokartur/rscode",
       "homepage_label": "官方仓库",
       "features": [
-        "使用 Rust 与 GPUI 重建的 VS Code",
-        "兼容 VS Code 设置、快捷键与扩展",
-        "目标覆盖 macOS、Linux 与 Windows（鸿蒙 PC 适配中）"
-      ]
+        "仅作项目资料收录与官方链接",
+        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+      ],
+      "license": "Apache-2.0（详见上游仓库 LICENSE）"
     },
     {
       "formula": "warp-desktop",
       "title": "Warp",
-      "description": "在 Warp 上构建你的软件工厂：以代码定义工厂，接入任意模型或 Agent，并内置评估、基准测试与自我改进能力。",
+      "category": "pending",
+      "description": "Warp 是面向开发者的桌面开发环境项目；当前页面仅作资料收录与官方链接，暂未提供 HarmonyOS PC 安装包，也不包含任何官方客户端。",
       "homepage": "https://www.warp.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "面向软件工厂的基础设施平台",
-        "支持任意模型或 Agent",
-        "内置评估、基准测试与自我改进"
-      ]
+        "仅作项目资料收录与官方链接",
+        "本页不提供 Warp 安装包或官方程序"
+      ],
+      "license": "AGPL-3.0-only（详见上游仓库 LICENSE）"
     },
     {
       "formula": "zed-desktop",
       "title": "Zed",
-      "description": "Zed 是由 Atom 和 Tree-sitter 创作者打造的高性能、多人协作代码编辑器。",
+      "category": "pending",
+      "description": "Zed 是面向开发者的高性能多人协作代码编辑器项目；当前页面仅作资料收录与官方链接，暂未提供 HarmonyOS PC 安装包。",
       "homepage": "https://zed.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "高性能原生代码编辑器",
-        "多人实时协作编辑",
-        "由 Atom 与 Tree-sitter 创作者打造"
-      ]
+        "仅作项目资料收录与官方链接",
+        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+      ],
+      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）"
     }
   ]
 }
