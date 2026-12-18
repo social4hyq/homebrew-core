@@ -69,17 +69,23 @@ def test_bundle_writes_archive_and_metadata():
 def test_build_catalog_and_html():
     formulas = {
         "alpha-desktop": {
-            "formula": "alpha-desktop", "name": "Alpha", "compat": "Hybrora AL 兼容层",
-            "description": "官方介绍 Alpha <demo>", "homepage": "https://alpha.example/",
-            "homepage_label": "官方网站", "features": ["特性一", "特性二"],
-            "install_note": "首次启动需导入官方组件。",
+            "formula": "alpha-desktop", "name": "Alpha", "category": "compat",
+            "compat": "非官方兼容层 · 兼容 Alpha", "description": "应用说明 Alpha <demo>",
+            "homepage": "https://alpha.example/", "homepage_label": "官方网站",
+            "features": ["特性一", "特性二"], "install_note": "首次启动需导入官方组件。",
+            "license": "仅兼容层；原厂软件为闭源商业软件",
+            "formula_url": "https://github.example/Formula/a/alpha-desktop.rb",
+            "patches_url": "https://github.example/Patches/alpha-desktop",
             "icon": "assets/desktop-apps/alpha-desktop/icon.png",
             "bundle_id": "com.example.alpha", "has_spec": True,
         },
         "beta-desktop": {
-            "formula": "beta-desktop", "name": "Beta <untouched>",
-            "description": "官方介绍 Beta", "homepage": "https://beta.example/",
+            "formula": "beta-desktop", "name": "Beta <untouched>", "category": "pending",
+            "description": "应用说明 Beta", "homepage": "https://beta.example/",
             "homepage_label": "官方仓库", "features": ["Beta 特性"],
+            "license": "MIT（详见上游仓库 LICENSE）",
+            "formula_url": "https://github.example/Formula/b/beta-desktop.rb",
+            "patches_url": "",
             "icon": "assets/desktop-apps/beta-desktop/icon.png",
             "has_spec": False,
         },
@@ -113,25 +119,34 @@ def test_build_catalog_and_html():
     assert "assets/desktop-apps/alpha-desktop/icon.png" in page
     assert "Beta &lt;untouched&gt;" in page
     assert "https://alpha.example/" in page and "https://beta.example/" in page
-    assert "AtomGit 下载 .app" in page and "暂不可下载" in page
-    assert "Hybrora AL 兼容层" in page
+    assert "AtomGit 下载 .app" in page and "暂未提供安装包" in page
+    assert "非官方兼容层 · 兼容 Alpha" in page and "适配上游版本" in page
+    assert "非官方社区项目说明" in page
+    assert "非官方兼容层（不含原厂安装包）" in page
+    assert "暂未提供安装包" in page
     assert "本地安装与运行指南" in page and "允许非应用市场的应用" in page
     assert "apps/alpha-desktop.html" in page and "apps/beta-desktop.html" in page
 
     alpha_page = desktop_apps.render_detail(alpha, catalog)
-    assert "官方介绍 Alpha &lt;demo&gt;" in alpha_page
+    assert "应用说明 Alpha &lt;demo&gt;" in alpha_page
     assert "../assets/desktop-apps/alpha-desktop/icon.png" in alpha_page
     assert "https://alpha.example/" in alpha_page
     assert "AtomGit 下载 .app" in alpha_page
     assert "alpha-desktop-1.0.1-app.tar.xz" in alpha_page
     assert "首次启动需导入官方组件" in alpha_page
     assert "特性一" in alpha_page
+    assert "许可证与源码" in alpha_page
+    assert "https://github.example/Formula/a/alpha-desktop.rb" in alpha_page
+    assert "https://github.example/Patches/alpha-desktop" in alpha_page
+    assert "THIRD_PARTY_NOTICES.md" in alpha_page
+    assert "签名提示" in alpha_page
     assert "../index.html#install-guide" in alpha_page
 
     beta_page = desktop_apps.render_detail(beta, catalog)
-    assert "暂不可下载" in beta_page
+    assert "暂未提供安装包" in beta_page
     assert "https://beta.example/" in beta_page
-    assert "官方介绍 Beta" in beta_page
+    assert "应用说明 Beta" in beta_page
+    assert "MIT" in beta_page
     assert "AtomGit 下载 .app" not in beta_page
 
 
@@ -145,12 +160,19 @@ def test_repo_content_catalog():
         assert info["homepage"], f"{formula} missing homepage"
         assert info["icon"], f"{formula} missing icon"
         assert (root / desktop_apps.CONTENT_DIR / "assets" / formula / "icon.png").is_file(), formula
-    assert formulas["codex-desktop"]["name"] == "ChatGPT"
-    assert formulas["codex-desktop"]["compat"] == "Hybrora GPT 兼容层"
-    assert formulas["claude-code-desktop"]["name"] == "Claude Code"
-    assert formulas["antigravity-desktop"]["name"] == "Antigravity"
-    assert formulas["obsidian-desktop"]["name"] == "Obsidian"
+    assert formulas["codex-desktop"]["name"] == "Hybrora GPT"
+    assert "ChatGPT" in formulas["codex-desktop"]["compat"]
+    assert formulas["claude-code-desktop"]["name"] == "Hybrora CC"
+    assert formulas["antigravity-desktop"]["name"] == "Hybrora AGY"
+    assert formulas["obsidian-desktop"]["name"] == "Hybrora OBN"
+    assert formulas["codex-desktop"]["category"] == "compat"
+    assert formulas["brewui-desktop"]["category"] == "self"
+    assert formulas["bruno-desktop"]["category"] == "oss"
+    assert formulas["ghostty-desktop"]["category"] == "pending"
     assert formulas["ghostty-desktop"]["homepage"].startswith("https://")
+    assert all(info["license"] for info in formulas.values())
+    assert all(info["formula_url"] for info in formulas.values())
+    assert (root / "docs" / "desktop-apps" / "THIRD_PARTY_NOTICES.md").is_file()
 
 
 def main():

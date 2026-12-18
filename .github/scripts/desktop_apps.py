@@ -31,6 +31,12 @@ REPO = "social4hyq/homebrew-core"
 ATOMGIT_RELEASE_BASE = "https://atomgit.com/social4hyq/homebrew-core/releases/download"
 GITHUB_RELEASE_BASE = f"https://github.com/{REPO}/releases/download"
 CONTENT_DIR = "docs/desktop-apps"
+CATEGORY_ORDER = [
+    ("self", "自有应用", "Harmonybrew 维护的应用。"),
+    ("oss", "开源项目社区移植（非官方构建）", "基于对应上游项目由社区适配和构建，非上游官方发布；请遵守对应许可证与品牌政策。"),
+    ("compat", "非官方兼容层（不含原厂安装包）", "仅提供运行兼容外壳，不包含原厂专有安装包；用户需自行从官方渠道获取并导入合法组件。"),
+    ("pending", "暂未提供安装包", "仅作资料收录与官方链接，当前不提供可侧载 .app 安装包。"),
+]
 
 
 def sha256_file(path):
@@ -178,9 +184,12 @@ def discover_formulas(root):
         spec = read_spec(spec_path)
         item = content.get(name, {})
         icon_path = root / CONTENT_DIR / "assets" / name / "icon.png"
+        repo_blob = f"https://github.com/{REPO}/blob/main"
+        patches_dir = root / "Patches" / name
         formulas[name] = {
             "formula": name,
             "name": item.get("title") or spec.get("id") or name,
+            "category": item.get("category") or ("pending" if not spec else "oss"),
             "compat": item.get("compat") or "",
             "bundle_id": spec.get("bundle_id"),
             "description": item.get("description") or desc,
@@ -188,6 +197,9 @@ def discover_formulas(root):
             "homepage_label": item.get("homepage_label") or "官方链接",
             "features": item.get("features") or [],
             "install_note": item.get("install_note") or "",
+            "license": item.get("license") or "详见上游仓库许可条款",
+            "formula_url": f"{repo_blob}/Formula/{name[:1]}/{name}.rb",
+            "patches_url": f"{repo_blob}/Patches/{name}" if patches_dir.is_dir() else "",
             "icon": f"assets/desktop-apps/{name}/icon.png" if icon_path.is_file() else "",
             "has_spec": bool(spec),
             "has_content": name in content,
@@ -214,12 +226,16 @@ def build_catalog(metadata_docs, formulas):
             "available": bool(doc),
             "formula": formula,
             "name": info.get("name") or formula,
+            "category": info.get("category") or "oss",
             "compat": info.get("compat") or "",
             "description": info.get("description") or "",
             "homepage": info.get("homepage") or "",
             "homepage_label": info.get("homepage_label") or "官方链接",
             "features": info.get("features") or [],
             "install_note": info.get("install_note") or "",
+            "license": info.get("license") or "",
+            "formula_url": info.get("formula_url") or "",
+            "patches_url": info.get("patches_url") or "",
             "icon": info.get("icon") or "",
             "bundle_id": info.get("bundle_id"),
             "has_spec": info.get("has_spec", False),
@@ -347,6 +363,11 @@ BASE_CSS = """
       font-size: 14px;
     }
     .notice strong { color: var(--text); }
+    .notice.strong { border-color: var(--primary); background: var(--soft); color: var(--text); }
+    .notice.strong p { margin: 6px 0 0; color: var(--muted); }
+    .app-group { margin-top: 30px; }
+    .group-head h2 { margin: 0 0 4px; font-size: 22px; }
+    .group-head p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
     .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0 8px; }
     .toolbar input {
       flex: 1; min-width: 220px; padding: 10px 13px; border-radius: 10px;
@@ -437,6 +458,7 @@ COPY_JS = """
 INDEX_JS = """
   const input = document.getElementById('app-search');
   const cards = Array.from(document.querySelectorAll('.card'));
+  const groups = Array.from(document.querySelectorAll('.app-group'));
   const counter = document.getElementById('app-count');
   if (input) {
     input.addEventListener('input', () => {
@@ -447,10 +469,28 @@ INDEX_JS = """
         card.classList.toggle('hidden', !hit);
         if (hit) shown++;
       });
+      groups.forEach(group => {
+        const visible = group.querySelectorAll('.card:not(.hidden)').length;
+        group.classList.toggle('hidden', visible === 0);
+      });
       if (counter) counter.textContent = String(shown);
     });
   }
 """
+
+
+
+def _category_label(category):
+    for key, title, _ in CATEGORY_ORDER:
+        if key == category:
+            return title
+    return category or ""
+
+
+def _version_badge(app):
+    if app.get("category") == "compat":
+        return f"适配上游版本 v{app.get('version')}"
+    return f"v{app.get('version')}"
 
 
 def _icon_html(app, css_class="app-icon", detail=False):
@@ -494,84 +534,93 @@ def _official_link(app):
 
 def render_index(catalog):
     esc = html.escape
-    available = [app for app in catalog["apps"] if app["available"]]
-    unavailable = [app for app in catalog["apps"] if not app["available"]]
-    cards = []
-    for app in catalog["apps"]:
-        is_available = app["available"]
-        badges = []
-        if app.get("compat"):
-            badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
-        if is_available:
-            badges.append(f'<span class="badge">v{esc(str(app.get("version")))}</span>')
-        else:
-            badges.append('<span class="badge pending">暂不可下载</span>')
-        if app.get("has_spec") and not is_available:
-            badges.append('<span class="badge">等待签名与发布</span>')
-        card_actions = []
-        if is_available and app.get("atomgit_url"):
+    groups = []
+    for key, title, subtitle in CATEGORY_ORDER:
+        members = [app for app in catalog["apps"] if app.get("category") == key]
+        if not members:
+            continue
+        cards = []
+        for app in members:
+            is_available = app["available"]
+            badges = []
+            if app.get("compat"):
+                badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
+            if is_available:
+                badges.append(f'<span class="badge">{esc(_version_badge(app))}</span>')
+            else:
+                badges.append('<span class="badge pending">暂未提供安装包</span>')
+            card_actions = []
+            if is_available and app.get("atomgit_url"):
+                card_actions.append(
+                    f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+                )
+            else:
+                card_actions.append('<span class="btn disabled" aria-disabled="true">暂未提供安装包</span>')
             card_actions.append(
-                f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+                f'<a class="btn" href="{esc(app["detail_url"], quote=True)}">查看详情</a>'
             )
-        else:
-            card_actions.append('<span class="btn disabled" aria-disabled="true">暂不可下载</span>')
-        card_actions.append(
-            f'<a class="btn" href="{esc(app["detail_url"], quote=True)}">查看详情</a>'
-        )
-        official = _official_link(app)
-        search_text = " ".join([
-            app.get("name") or "", app.get("formula") or "",
-            app.get("compat") or "", app.get("description") or "",
-        ]).lower()
-        cards.append(f"""
-      <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
-        <div class="card-top">
-          {_icon_html(app)}
-          <div class="card-title">
-            <h3>{esc(app["name"])}</h3>
-            <div class="badges">{''.join(badges)}</div>
+            official = _official_link(app)
+            search_text = " ".join([
+                app.get("name") or "", app.get("formula") or "",
+                app.get("compat") or "", app.get("description") or "",
+                key,
+            ]).lower()
+            cards.append(f"""
+        <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
+          <div class="card-top">
+            {_icon_html(app)}
+            <div class="card-title">
+              <h3>{esc(app["name"])}</h3>
+              <div class="badges">{''.join(badges)}</div>
+            </div>
           </div>
+          <p class="desc">{esc(app.get("description") or "")}</p>
+          <div class="card-links">
+            <a href="{esc(app["detail_url"], quote=True)}">查看详情 →</a>
+            {official}
+          </div>
+          <div class="actions">{''.join(card_actions)}</div>
+        </article>""")
+        groups.append(f"""
+      <section class="app-group" data-group="{esc(key, quote=True)}">
+        <div class="group-head">
+          <h2>{esc(title)} <span class="muted">({len(members)})</span></h2>
+          <p>{esc(subtitle)}</p>
         </div>
-        <p class="desc">{esc(app.get("description") or "")}</p>
-        <div class="card-links">
-          <a href="{esc(app["detail_url"], quote=True)}">查看详情 →</a>
-          {official}
-        </div>
-        <div class="actions">{''.join(card_actions)}</div>
-      </article>""")
+        <div class="grid">{''.join(cards)}</div>
+      </section>""")
 
-    unavailable_note = ""
-    if unavailable:
-        unavailable_note = (
-            '<p class="muted">标注「暂不可下载」的应用已整理官方图标、介绍与链接，'
-            '待提供可侧载的 <code>.app</code> 安装包后开放下载。</p>'
-        )
-
+    available_count = sum(1 for app in catalog["apps"] if app["available"])
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>鸿蒙 PC 桌面应用下载 · Harmonybrew</title>
+  <title>鸿蒙 PC 桌面应用索引 · Harmonybrew</title>
   <style>{BASE_CSS}</style>
 </head>
 <body>
 <main>
   <header class="hero">
-    <h1>鸿蒙 PC 桌面应用下载</h1>
-    <p>Harmonybrew 收录的 HarmonyOS PC 桌面应用与已签名安装包索引。</p>
+    <h1>鸿蒙 PC 桌面应用索引</h1>
+    <p>Harmonybrew 收录的 HarmonyOS PC 桌面应用、兼容层与已签名安装包。</p>
   </header>
+  <div class="notice strong">
+    <strong>非官方社区项目说明</strong>
+    <p>Harmonybrew 为个人/社区维护的第三方索引站，与华为（Huawei）、Homebrew 及本页提及的任何软件原厂均无隶属、合作或官方授权关系。
+    标注「兼容层」的应用仅为运行环境外壳，不包含原厂专有安装包；用户须自行从官方渠道获取合法组件并遵守对应许可与服务条款。
+    标注「非官方移植」的应用由社区基于对应项目自行编译打包，源码与修改说明见各详情页。</p>
+  </div>
   <div class="notice">
     <strong>本地安装（侧载）：</strong>鸿蒙 PC 已开放本地安装能力，也叫侧载，能让用户从应用市场以外的渠道获取应用并安装在鸿蒙 PC 上运行。
-    本页提供 Harmonybrew 桌面应用的已签名 <code>.app</code> 安装包，下载免登录；安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
+    本页提供 Harmonybrew 索引应用的 <code>.app</code> 安装包，下载免登录；安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
     AtomGit 提供可直接双击的 <code>.app</code>，GitHub 镜像因扩展名限制提供 <code>.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。
   </div>
   <div class="toolbar">
     <input id="app-search" type="search" placeholder="搜索应用、包名或介绍…" aria-label="搜索应用">
-    <span class="muted">共 <strong id="app-count">{len(catalog["apps"])}</strong> 款应用 · {len(available)} 款可下载</span>
+    <span class="muted">共 <strong id="app-count">{len(catalog["apps"])}</strong> 项 · {available_count} 项可下载</span>
   </div>
-  {unavailable_note}
-  <section class="grid" id="apps">{''.join(cards)}</section>
+  {''.join(groups)}
 
   <section class="guide" id="install-guide">
     <h2>本地安装与运行指南</h2>
@@ -637,30 +686,38 @@ def render_index(catalog):
     <div class="faq">
       <h2>常见问题</h2>
       <details>
-        <summary>为什么有些应用显示「暂不可下载」？</summary>
-        <p>这些应用已整理官方图标、介绍与官方链接，但当前尚未提供可侧载的 <code>.app</code> 安装包；待打包与签名完成后会开放下载。</p>
+        <summary>为什么有些应用显示「暂未提供安装包」？</summary>
+        <p>这些应用当前仅作项目资料收录与官方链接展示，尚未提供可侧载的 HarmonyOS PC 安装包；本页不作上线时间承诺。</p>
       </details>
       <details>
         <summary>AtomGit 下载和 GitHub 镜像有什么区别？</summary>
         <p>两者内容一致。AtomGit 直接提供可双击安装的 <code>.app</code>；GitHub Release 不允许直接上传 <code>.app</code> 扩展名，因此镜像提供 <code>-app.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。</p>
       </details>
       <details>
-        <summary>这些应用是华为官方应用吗？</summary>
-        <p>不是。本页是 Harmonybrew 第三方桌面应用索引，部分应用是面向鸿蒙 PC 的兼容外壳，例如 Hybrora AGY、Hybrora CC、Hybrora GPT、Hybrora OBN，首次启动需按应用内指引导入对应官方组件。</p>
+        <summary>这些应用是华为或各原厂官方应用吗？</summary>
+        <p>不是。Harmonybrew 为个人/社区维护的第三方索引站，与华为、Homebrew 及各应用原厂均无隶属、合作或官方授权关系。标注「兼容层」的应用不包含原厂安装包，需用户自行从官方渠道获取；开源项目移植为社区非官方构建。</p>
       </details>
       <details>
         <summary>安装时出现安全风险提示或无法安装怎么办？</summary>
-        <p>请确认已开启「允许非应用市场的应用」并升级系统与应用市场；安装器会显示开发者与应用信息，确认无误后按提示继续。以上流程以设备实际界面或官方说明为准。</p>
+        <p>请先确认已开启「允许非应用市场的应用」并升级系统与应用市场。安装前核对页面 SHA-256、安装器显示的开发者信息与官方链接；确认来源可信后自行决定是否继续，并自行承担侧载风险。</p>
       </details>
-      <p class="muted">以上流程以设备实际界面或官方说明为准。本页不提供安装工具、签名服务或破解能力；HarmonyOS、OpenHarmony 等名称与商标归其权利人所有。</p>
+      <details>
+        <summary>如何反馈问题或申请下架？</summary>
+        <p>请通过 <a href="https://github.com/social4hyq/homebrew-core/issues">GitHub Issues</a> 联系我们；如您是版权或商标权利人并认为收录内容、名称、图标或下载包存在不当之处，请附上具体页面与权利证明，核实后我们会尽快调整或下架。</p>
+      </details>
+      <p class="muted">以上流程以设备实际界面或官方说明为准。本页不提供破解工具、签名代办或商业闭源安装包托管；HarmonyOS、OpenHarmony、Homebrew、Google、Gemini、OpenAI、ChatGPT、Anthropic、Claude、Obsidian、Microsoft、Visual Studio Code 及其他第三方产品名称与商标均归各自权利人所有。</p>
     </div>
   </section>
 
   <footer>
-    生成时间：{esc(catalog["generated_at"])} ·
+    <p>本页不提供破解工具、签名代办或商业闭源安装包托管。页面提及的 HarmonyOS、OpenHarmony、Homebrew、Google、Gemini、OpenAI、ChatGPT、Anthropic、Claude、Obsidian、Microsoft、Visual Studio Code 及其他第三方产品名称与商标均归各自权利人所有，此处仅作兼容性与事实性说明用途。</p>
+    <p><strong>异议与下架联系：</strong>如您是相关软件的版权或商标权利人，认为本页收录内容、图标、名称或下载包存在不当之处，请通过 <a href="https://github.com/social4hyq/homebrew-core/issues">GitHub Issues</a> 告知，核实后我们将尽快调整或下架。</p>
+    <p><strong>签名与校验：</strong>本站 <code>.app</code> 包由独立开发者个人证书签名，未经应用市场审核上架。安装前建议核对页尾 <a href="SHA256SUMS">SHA256SUMS</a> 与安装器显示的开发者信息；如系统提示安全风险，请仅在充分确认来源可信且自担风险的前提下操作。</p>
+    <p>生成时间：{esc(catalog["generated_at"])} ·
     <a href="index.json">index.json</a> ·
     <a href="SHA256SUMS">SHA256SUMS</a> ·
-    仓库：<a href="https://github.com/{REPO}">GitHub</a> / <a href="https://atomgit.com/{REPO}">AtomGit</a>
+    <a href="https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/THIRD_PARTY_NOTICES.md">第三方声明</a> ·
+    仓库：<a href="https://github.com/social4hyq/homebrew-core">GitHub</a> / <a href="https://atomgit.com/social4hyq/homebrew-core">AtomGit</a></p>
   </footer>
 </main>
 <script>{INDEX_JS}{COPY_JS}</script>
@@ -668,22 +725,47 @@ def render_index(catalog):
 </html>
 """
 
-
 def render_detail(app, catalog):
     esc = html.escape
     name = app["name"]
-    badges = []
+    badges = [f'<span class="badge">{esc(_category_label(app.get("category") or ""))}</span>']
     if app.get("compat"):
         badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
     if app["available"]:
-        badges.append(f'<span class="badge">v{esc(str(app.get("version")))}</span>')
+        badges.append(f'<span class="badge">{esc(_version_badge(app))}</span>')
     else:
-        badges.append('<span class="badge pending">暂不可下载</span>')
+        badges.append('<span class="badge pending">暂未提供安装包</span>')
 
     feature_items = "".join(f"<li>{esc(item)}</li>" for item in app.get("features") or [])
     features_html = ""
     if feature_items:
-        features_html = f'<section class="section"><h2>功能亮点</h2><ul class="features">{feature_items}</ul></section>'
+        features_html = f'<section class="section"><h2>功能与说明</h2><ul class="features">{feature_items}</ul></section>'
+
+    notices_url = f"https://github.com/{REPO}/blob/main/{CONTENT_DIR}/THIRD_PARTY_NOTICES.md"
+    source_rows = [
+        f'<dt>许可证 / 说明</dt><dd>{esc(app.get("license") or "")}</dd>',
+    ]
+    if app.get("homepage"):
+        source_rows.append(
+            f'<dt>官方链接</dt><dd><a href="{esc(app["homepage"], quote=True)}" target="_blank" rel="noopener noreferrer">{esc(app["homepage"])}</a></dd>'
+        )
+    if app.get("formula_url"):
+        source_rows.append(
+            f'<dt>构建配方</dt><dd><a href="{esc(app["formula_url"], quote=True)}" target="_blank" rel="noopener noreferrer">Formula 文件</a></dd>'
+        )
+    if app.get("patches_url"):
+        source_rows.append(
+            f'<dt>移植补丁</dt><dd><a href="{esc(app["patches_url"], quote=True)}" target="_blank" rel="noopener noreferrer">Patches 目录</a></dd>'
+        )
+    source_rows.append(
+        f'<dt>第三方声明</dt><dd><a href="{esc(notices_url, quote=True)}" target="_blank" rel="noopener noreferrer">THIRD_PARTY_NOTICES.md</a></dd>'
+    )
+    source_html = f"""
+    <section class="section panel" id="source">
+      <h2>许可证与源码</h2>
+      <dl class="meta-grid">{''.join(source_rows)}</dl>
+      <p class="muted">开源项目由社区非官方构建；如应用包内含其他组件，以对应许可证原文为准。构建与适配改动见本仓库对应 Formula / Patches。</p>
+    </section>"""
 
     if app["available"]:
         note_html = ""
@@ -700,7 +782,7 @@ def render_detail(app, catalog):
       {note_html}
       <div class="actions" style="margin-top: 12px">{_download_buttons(app, detail=True)}</div>
       <dl class="meta-grid">
-        <dt>版本</dt><dd>{esc(str(app.get("version")))}</dd>
+        <dt>版本</dt><dd>{esc(_version_badge(app))}</dd>
         <dt>安装包</dt><dd class="mono">{esc(app.get("file") or "")}</dd>
         {github_row}
         <dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd>
@@ -714,27 +796,27 @@ def render_detail(app, catalog):
       <p class="muted">安装步骤：下载 <code>.app</code> 后直接双击，在应用市场安装器中确认应用信息并继续安装。
       完整流程（开启「允许非应用市场的应用」、系统版本要求、卸载方式等）见
       <a href="../index.html#install-guide">本地安装与运行指南</a>。</p>
+      <p class="muted">签名提示：本站 <code>.app</code> 由独立开发者个人证书签名，未经应用市场审核上架；安装前请核对 SHA-256 与安装器显示的开发者信息，并自行评估侧载风险。</p>
     </section>"""
     else:
         download_html = """
     <section class="section panel" id="download">
       <h2>下载与安装</h2>
-      <div class="note">该应用当前暂未提供可侧载的 <code>.app</code> 安装包，页面仅展示官方介绍与官方链接；待打包与签名完成后会开放下载。</div>
+      <div class="note">该应用当前暂未提供可侧载的 HarmonyOS PC 安装包，页面仅作资料收录与官方链接展示；本页不作上线时间承诺。</div>
     </section>"""
 
-    official = _official_link(app)
-    official_html = official if official else ""
+    official_html = _official_link(app)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{esc(name)} · 鸿蒙 PC 桌面应用下载</title>
+  <title>{esc(name)} · 鸿蒙 PC 桌面应用索引</title>
   <style>{BASE_CSS}</style>
 </head>
 <body>
 <main>
-  <a class="back" href="../index.html">← 返回全部桌面应用</a>
+  <a class="back" href="../index.html">← 返回全部应用</a>
   <header class="detail-head">
     {_icon_html(app, detail=True)}
     <div class="detail-title">
@@ -745,9 +827,10 @@ def render_detail(app, catalog):
     </div>
   </header>
   {features_html}
+  {source_html}
   {download_html}
   <footer>
-    <a href="../index.html">桌面应用下载</a> ·
+    <a href="../index.html">桌面应用索引</a> ·
     Formula：<span class="mono">{esc(app["formula"])}</span> ·
     生成时间：{esc(catalog["generated_at"])}
   </footer>
@@ -756,7 +839,6 @@ def render_detail(app, catalog):
 </body>
 </html>
 """
-
 
 def cmd_index(args):
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
