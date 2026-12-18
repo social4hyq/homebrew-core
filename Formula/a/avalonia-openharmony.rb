@@ -1,8 +1,8 @@
 class AvaloniaOpenharmony < Formula
   desc "Avalonia UI backend for OpenHarmony with the Counter sample HAP"
   homepage "https://github.com/AvaloniaUI/Avalonia"
-  url "https://github.com/AvaloniaUI/Avalonia/archive/refs/tags/12.2.1.tar.gz"
-  sha256 "cba0de524a57057d179fbafaa07f917cb4ebf00495ae38cd4bb3e4d6d77699b4"
+  url "https://github.com/AvaloniaUI/Avalonia/archive/refs/tags/12.2.2.tar.gz"
+  sha256 "462bbc286e32067f3c2635abc54ee9c66af6b375f3b5c5fd41c020ba9edad6ea"
   license "MIT"
 
   livecheck do
