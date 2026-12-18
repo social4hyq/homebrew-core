@@ -4,8 +4,8 @@ class Zcode < Formula
   # Pin the v4.0.0 release tag and its commit; the version also appears in
   # package.json.
   url "https://github.com/zai-org/ZCode.git",
-      tag:      "v4.0.0",
-      revision: "a4b4445141eb7d3b3e99eada9292775383bfc44e"
+      revision: "82a618d43999f50b22115cfba5d602ec2c6b9e8b"
+  version "4.2.0"
   license "Apache-2.0"
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
