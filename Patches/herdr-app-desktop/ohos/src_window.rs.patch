@@ -1,7 +1,7 @@
-OHOS: confirm closing, clipboard permission toast with Settings action
+OHOS: wire the menu actions, fullscreen, platform links and quit confirmation
 
 diff --git a/src/window.rs b/src/window.rs
-index 6ee39e0..05608e7 100644
+index 6a83add..bde82df 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -708,6 +708,13 @@ impl AppWindow {
@@ -18,7 +18,25 @@ index 6ee39e0..05608e7 100644
              let _ = closing.update(cx, |this, cx| {
                  this.drain_documents(window, cx);
                  this.close_mods_now(std::time::Instant::now() + Duration::from_millis(250), window, cx);
-@@ -1794,7 +1801,14 @@ impl AppWindow {
+@@ -721,6 +728,8 @@ impl AppWindow {
+         let missing = w.load_initial_layout(window, cx);
+         #[cfg(target_os = "macos")]
+         crate::macos::refresh_menus(cx);
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        crate::ohos_menus::refresh_menus(cx);
+         w.publish(cx);
+         w.publish_layout_options();
+         w.show_layout_notes(window, cx);
+@@ -1284,6 +1293,8 @@ impl AppWindow {
+         self.load_layout(&next);
+         #[cfg(target_os = "macos")]
+         crate::macos::refresh_menus(cx);
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        crate::ohos_menus::refresh_menus(cx);
+         self.apply_look(window, cx);
+         // Whatever the new layout shows takes the keyboard.
+         self.focused_pane = None;
+@@ -1803,7 +1814,14 @@ impl AppWindow {
                  TerminalEvent::ContextMenu(at) => {
                      this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
                  }
@@ -34,7 +52,17 @@ index 6ee39e0..05608e7 100644
              });
              let focus = view.read(cx).focus_handle().clone();
              if let Some(previous) = self.terms.insert(id, Term { view, address, focus, _sub: sub }) {
-@@ -3965,6 +3979,18 @@ impl AppWindow {
+@@ -2488,6 +2506,9 @@ impl AppWindow {
+                 match result {
+                     Ok(false) => {
+                         if let Some(target) = native {
++                            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                            crate::links::open_with_app(&target, &mut **cx);
++                            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
+                             crate::links::open(&target);
+                         }
+                     }
+@@ -3974,6 +3995,18 @@ impl AppWindow {
                  self.open_overlay(mods::new_overlay_id(), spec, window, cx);
                  return;
              }
@@ -53,7 +81,7 @@ index 6ee39e0..05608e7 100644
              "app.settings" => {
                  // Once: a second press doesn't stack another; asking for a section opens it there.
                  let section = Self::owned(a, "section");
-@@ -4019,7 +4045,13 @@ impl AppWindow {
+@@ -4039,7 +4072,13 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -68,11 +96,13 @@ index 6ee39e0..05608e7 100644
              "app.update" | "app.restart" => {
                  let updating = name == "app.update";
                  if updating {
-@@ -4038,7 +4070,13 @@ impl AppWindow {
+@@ -4061,9 +4100,23 @@ impl AppWindow {
                  }
                  cx.quit();
              }
 -            "window.close" | "window.minimize" | "window.maximize" => return self.window_command(name, window, cx),
+-            // Hiding apps is macOS's (bound natively there).
+-            "app.hide" | "app.hide_others" | "app.show_all" => return,
 +            "window.close" | "window.minimize" | "window.maximize" => {
 +                #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +                if name == "window.close" && !self.quit_allowed("window.close", a.get("confirmed").and_then(Value::as_bool) == Some(true), window, cx) {
@@ -80,10 +110,20 @@ index 6ee39e0..05608e7 100644
 +                }
 +                return self.window_command(name, window, cx);
 +            }
-             // Hiding apps is macOS's (bound natively there).
-             "app.hide" | "app.hide_others" | "app.show_all" => return,
++            "window.fullscreen" => {
++                window.toggle_fullscreen();
++                return;
++            }
++            "app.hide" => {
++                #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                cx.hide();
++                return;
++            }
++            "app.hide_others" | "app.show_all" => return,
              other => {
-@@ -4187,6 +4225,24 @@ impl AppWindow {
+                 tracing::warn!("command {other:?} is listed but not handled");
+                 return;
+@@ -4210,6 +4263,24 @@ impl AppWindow {
  
      // ---- overlays ----------------------------------------------------------
  
@@ -108,7 +148,18 @@ index 6ee39e0..05608e7 100644
      fn confirm(&mut self, title: &str, detail: &str, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
          let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 380,
              "props": { "title": title, "detail": detail, "command": { "name": command, "args": args } } });
-@@ -5756,6 +5812,11 @@ fn busy(rec: &Value) -> bool {
+@@ -4630,6 +4701,10 @@ impl AppWindow {
+         if changed.iter().any(|p| p.parent() == Some(std::path::Path::new("layouts"))) {
+             crate::macos::refresh_menus(cx);
+         }
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if changed.iter().any(|p| p.parent() == Some(std::path::Path::new("layouts"))) {
++            crate::ohos_menus::refresh_menus(cx);
++        }
+         let changed_mods: BTreeSet<String> = changed.iter().filter_map(|p| crate::files::mod_of(p)).collect();
+         let edited: BTreeSet<String> = changed_mods.into_iter().filter(|name| {
+             let Some(folder) = self.folders.get(name) else { return true };
+@@ -5783,6 +5858,11 @@ fn busy(rec: &Value) -> bool {
      rec["status"] == "working" || !(program("shell") || program("agent"))
  }
  
@@ -120,7 +171,19 @@ index 6ee39e0..05608e7 100644
  /// Whether to ask a terminal's folder for its repo and branch again: only when
  /// the answer could have changed. It moved, a command or an agent's turn just
  /// ended there (a checkout, a commit), or a repo's fallback is due.
-@@ -9933,6 +9994,20 @@ export default class Probe extends View { render() { return div().child("probe")
+@@ -6234,6 +6314,11 @@ impl Render for AppWindow {
+                     && crate::macos::dispatch_edit(a, this.terms.values().any(|t| t.view.read(cx).owns_keyboard_focus(w, cx)), w, cx) {
+                     return;
+                 }
++                #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                if matches!(a.id(), "terminal.copy" | "terminal.paste")
++                    && crate::ohos_menus::dispatch_edit(a, this.terms.values().any(|t| t.view.read(cx).owns_keyboard_focus(w, cx)), w, cx) {
++                    return;
++                }
+                 // Nothing selected: the copy chord goes to the program (#216).
+                 if a.id() == "terminal.copy" {
+                     if !this.copy_key(w, cx) {
+@@ -9960,6 +10045,20 @@ export default class Probe extends View { render() { return div().child("probe")
          assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
      }
  

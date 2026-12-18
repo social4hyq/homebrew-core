@@ -1,0 +1,44 @@
+OHOS: expose app permissions in Settings
+
+diff --git a/defaults/frame/settings/main.js b/defaults/frame/settings/main.js
+index ebc9718..8fe8dc3 100644
+--- a/defaults/frame/settings/main.js
++++ b/defaults/frame/settings/main.js
+@@ -1096,6 +1096,14 @@ export default class Settings extends View {
+   }
+ 
+   privacy(t) {
++    const permissions = window()?.platform === "ohos" ? this.group(t, "Permissions", [
++      this.row(
++          t,
++          "Clipboard and files",
++          "HarmonyOS may ask for clipboard or file access. Allow them in system settings if Paste or file links stop working.",
++          this.button(t, "st-open-permissions", "Open settings", () => run("app.open_permissions")),
++      ),
++    ]) : null;
+     const s = telemetry();
+     const on = s ? s.setting : this.person.telemetry !== false;
+     const at = (secs) => new Date(secs * 1000).toLocaleString();
+@@ -1122,12 +1130,16 @@ export default class Settings extends View {
+           }),
+       ),
+     ];
+-    if (!this.showData) return this.group(t, "Usage data", rows);
+-    if (!s?.enabled) return this.group(t, "Usage data", rows, "Nothing is collected or sent while it's off.");
+-    rows.push(...s.queued.map((r, i) => this.report(t, `st-tq-${i}`, `Waiting to send: ${r.day}`, "Sent as is, soon.", r)));
+-    if (s.draft) rows.push(this.report(t, "st-td", "Today so far", "A draft: it changes until the day ends (UTC), then goes out once.", s.draft));
+-    if (s.last_sent) rows.push(this.report(t, "st-tl", `Last sent: ${s.last_sent.report.day}`, `Sent ${at(s.last_sent.at)}.`, s.last_sent.report));
+-    return this.group(t, "Usage data", rows);
++    let usage;
++    if (!this.showData) usage = this.group(t, "Usage data", rows);
++    else if (!s?.enabled) usage = this.group(t, "Usage data", rows, "Nothing is collected or sent while it's off.");
++    else {
++      rows.push(...s.queued.map((r, i) => this.report(t, `st-tq-${i}`, `Waiting to send: ${r.day}`, "Sent as is, soon.", r)));
++      if (s.draft) rows.push(this.report(t, "st-td", "Today so far", "A draft: it changes until the day ends (UTC), then goes out once.", s.draft));
++      if (s.last_sent) rows.push(this.report(t, "st-tl", `Last sent: ${s.last_sent.report.day}`, `Sent ${at(s.last_sent.at)}.`, s.last_sent.report));
++      usage = this.group(t, "Usage data", rows);
++    }
++    return permissions ? v_flex().w_full().gap(26).child(permissions).child(usage) : usage;
+   }
+ 
+   // ----------------------------------------------------------------------
