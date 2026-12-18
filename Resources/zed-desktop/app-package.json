@@ -4,13 +4,13 @@
   "bundle_id": "com.social4hyq.zed",
   "base_hap": "libexec/zed-desktop-unsigned.hap",
   "sideload_permissions": [
+    "ohos.permission.MICROPHONE",
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE",
     "ohos.permission.KEEP_BACKGROUND_RUNNING",
+    "ohos.permission.PREPARE_APP_TERMINATE",
     "ohos.permission.FILE_ACCESS_PERSIST",
-    "ohos.permission.READ_PASTEBOARD",
-    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"
+    "ohos.permission.CAMERA"
   ],
   "module_overlay": {
     "formula": "zed-desktop",
