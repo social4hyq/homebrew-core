@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 21
+  revision 22
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r25"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8541a3057d54c206a4d744d2199f4d47bd8a3d8619c7796ebdcf8b163d4ecaf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r26"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b3a4cde14da594124984e2a469c5543d228dc70a50cfbd9a9a9c27babbeaf542"
   end
 
   depends_on "node" => [:build, :test]
@@ -393,6 +393,11 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/ohos/src_place.rs.patch").read
     assert_match "pub fn restore_ohos", place_patch
     assert_match "restore_native_window_state(&bytes)", place_patch
+    # Setup's Update on OHOS refreshes a remembered custom core choice to the
+    # bundled herdr-core it installs, so the next start does not reopen Setup.
+    core_bin_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                      "Patches/herdr-app-desktop/ohos/src_core_bin.rs.patch").read
+    assert_match "remember_core(bin.to_string_lossy().as_ref())", core_bin_patch
     # OHOS app-icon badges use a bridge plugin in the HAP; keyboard defaults add
     # desktop window shortcuts; remote hc put goes through the host channel.
     assert_match "new LazyPlugin(() => new BadgePlugin())", ability_source
