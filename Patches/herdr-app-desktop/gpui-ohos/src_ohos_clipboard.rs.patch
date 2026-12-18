@@ -1,0 +1,17 @@
+diff --git a/src/ohos/clipboard.rs b/src/ohos/clipboard.rs
+index 3ff9dd0..4461acc 100644
+--- a/src/ohos/clipboard.rs
++++ b/src/ohos/clipboard.rs
+@@ -344,6 +344,12 @@ fn read_error(error: ClipboardError) -> ClipboardReadError {
+     log::warn!("Failed to read OHOS clipboard: {error}");
+     match error {
+         ClipboardError::AuthorizationRequired => ClipboardReadError::Denied(error.to_string()),
++        // OH_Pasteboard_GetData reports a native failure when READ_PASTEBOARD is
++        // denied instead of returning an empty dataset; surface it as denied so
++        // the app can point the person to system settings.
++        ClipboardError::Native(message) if message.contains("native clipboard read failed") => {
++            ClipboardReadError::Denied(message)
++        }
+         ClipboardError::InvalidContent(_)
+         | ClipboardError::InvalidText { .. }
+         | ClipboardError::EmptyBinaryUnsupported { .. } => ClipboardReadError::UnsupportedContent,

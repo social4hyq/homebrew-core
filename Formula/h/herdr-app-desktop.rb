@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 18
+  revision 19
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -416,6 +416,12 @@ class HerdrAppDesktop < Formula
     commands_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_commands.rs.patch").read
     assert_match "OHOS hides Herdr to the background", commands_patch
+    # A permission-gated clipboard read reports a native OH_Pasteboard failure;
+    # treat it as denied so the Clipboard access needed toast can open Settings.
+    clipboard_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Patches/herdr-app-desktop/gpui-ohos/src_ohos_clipboard.rs.patch").read
+    assert_match "native clipboard read failed", clipboard_patch
+    assert_match "ClipboardReadError::Denied(message)", clipboard_patch
     # OHOS samples color atlas images as Rgba8Unorm (Bgra8Unorm samples return
     # zero on OHOS GPUs), so the polychrome atlas swaps BGRA pixels on upload.
     atlas_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
