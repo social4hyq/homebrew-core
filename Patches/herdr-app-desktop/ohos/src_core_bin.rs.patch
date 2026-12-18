@@ -1,5 +1,5 @@
 diff --git a/src/core_bin.rs b/src/core_bin.rs
-index a0ce378..b825ef8 100644
+index a0ce378..e7a58bd 100644
 --- a/src/core_bin.rs
 +++ b/src/core_bin.rs
 @@ -138,8 +138,23 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
@@ -87,7 +87,7 @@ index a0ce378..b825ef8 100644
      let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
      if crate::wsl::active().is_some() {
          return crate::wsl::install_core(&releases);
-@@ -269,7 +327,16 @@ pub fn install() -> Result<PathBuf, String> {
+@@ -269,7 +327,18 @@ pub fn install() -> Result<PathBuf, String> {
  /// terminals kept). Ok: the version it runs now. Err: what it said, e.g.
  /// "belongs to Homebrew: brew upgrade herdr-core".
  pub fn update() -> Result<String, String> {
@@ -96,6 +96,8 @@ index a0ce378..b825ef8 100644
 +    {
 +        let bin = install()?;
 +        use_core(bin.clone());
++        // The old custom core choice must not send the next start back to Setup.
++        let _ = crate::settings::remember_core(bin.to_string_lossy().as_ref());
 +        version(&bin).ok_or_else(|| "installed, but hc doesn't run".into())
 +    }
 +    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
