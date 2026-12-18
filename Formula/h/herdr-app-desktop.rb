@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 20
+  revision 21
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r24"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a1a01b941fa61d318a863076dcf2bf31509f07f56eb89e9e1403889ef7ebb75f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r25"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8541a3057d54c206a4d744d2199f4d47bd8a3d8619c7796ebdcf8b163d4ecaf"
   end
 
   depends_on "node" => [:build, :test]
@@ -361,6 +361,14 @@ class HerdrAppDesktop < Formula
                  "Patches/herdr-app-desktop/openharmony-ability/src_input_ime.rs.patch").read
     assert_match "self.queue.ime_enter(&self.owner)", ime_patch
     assert_match "self.queue.ime_commit(&self.owner)", ime_patch
+    # OHOS window controls are flat HarmonyOS-style icons with wider hit targets.
+    titlebar_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                      "Patches/herdr-app-desktop/ohos/defaults_mods_sheet-tabs_main.js.patch").read
+    assert_match 'const ohos = w?.platform === "ohos"', titlebar_patch
+    assert_match "captionGap", titlebar_patch
+    tabs_test_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Patches/herdr-app-desktop/ohos/scripts_tabs.test.ts.patch").read
+    assert_match "OHOS window buttons use flat", tabs_test_patch
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",
