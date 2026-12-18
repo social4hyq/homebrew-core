@@ -1,0 +1,32 @@
+OHOS: don't select a tab on the sheet close button's mouse-up
+
+herdr-app 0.1.21 renders the desktop tab bar from defaults/mods/sheet-tabs.
+Its close button only stops the press, so a release can still reach the tab
+item after tab.close removed it, selecting a deleted tab and producing the
+bottom-right "tab.select failed / no such tab" toast. Guard the select and
+stop the close button's mouse-up as well.
+
+--- a/defaults/mods/sheet-tabs/main.js
++++ b/defaults/mods/sheet-tabs/main.js
+@@ -285,7 +285,11 @@ export default class Tabs extends View {
+         .on_mouse_up("left", () => {
+           const from = this.pressed; this.pressed = null;
+           if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
+-          else run("tab.select", { id: c.id });
++          // A press that didn't start on this tab (the × close button stops the
++          // press, and a touch tap can still deliver its release here) must not
++          // select it: the close may already have removed it, and selecting a
++          // deleted tab only produces a "no such tab" toast.
++          else if (from === c.id) run("tab.select", { id: c.id });
+         })
+         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
+@@ -296,7 +300,7 @@ export default class Tabs extends View {
+         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
+         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
+           .accessibility_label("Close tab").tooltip("Close tab")
+-          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
++          .on_mouse_down("left", stop).on_mouse_up("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
+       return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
+         .when(c.active && !compact, el => el.px(9))
+         // A rename or status dot on this or an earlier tab can push the active one out.
