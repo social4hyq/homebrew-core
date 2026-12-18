@@ -1,14 +1,14 @@
 class VitePlus < Formula
   desc "Unified toolchain and entry point for web development"
   homepage "https://viteplus.dev"
-  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.10.0.tar.gz"
-  sha256 "39ff25aff396993cc6976dc77b31ee7d9a32bf686f3275d5219314be5f644ccd"
+  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.11.1.tar.gz"
+  sha256 "45492facc6b43d99adf6ad549eb6bd2b49345ee3b72bce61a4612608fadddbc8"
   license "MIT"
   head "https://github.com/voidzero-dev/vite-plus.git", branch: "main"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.10.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f68658ed32bd5213f9c174bdaa1a7c9e388d4a8d8709f3e0eb646c4f1524ebfc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.11.1-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "cb941bf8a76580b2b37f2a330a9661c01204730d6c228e997d7d07476c7671d7"
   end
 
   depends_on "cmake" => :build
@@ -21,8 +21,8 @@ class VitePlus < Formula
 
   resource "rolldown" do
     url "https://github.com/rolldown/rolldown.git",
-        revision: "ba05c3458789d3912127f8e8cf183130a67ced7f"
-    version "ba05c3458789d3912127f8e8cf183130a67ced7f"
+        revision: "c2591e1ce0bcc1ec828fbdbbba338429e0c7b2c7"
+    version "c2591e1ce0bcc1ec828fbdbbba338429e0c7b2c7"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -34,8 +34,8 @@ class VitePlus < Formula
 
   resource "vite" do
     url "https://github.com/vitejs/vite.git",
-        revision: "e6dcf986d63006cf31fdaa3dc31fdfa4237f11b6"
-    version "e6dcf986d63006cf31fdaa3dc31fdfa4237f11b6"
+        revision: "c88b7c42d606c79af71a43bb9275f72fdd1145ab"
+    version "c88b7c42d606c79af71a43bb9275f72fdd1145ab"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -47,8 +47,8 @@ class VitePlus < Formula
 
   resource "oxc-node" do
     url "https://github.com/oxc-project/oxc-node.git",
-        revision: "9030d2929c957690172bb32372163eace02faa78"
-    version "9030d2929c957690172bb32372163eace02faa78"
+        revision: "41c81c3d543446724507d60415b98d5bc137e8db"
+    version "41c81c3d543446724507d60415b98d5bc137e8db"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -66,8 +66,8 @@ class VitePlus < Formula
 
     resource "vite-task-src" do
       url "https://github.com/voidzero-dev/vite-task.git",
-          revision: "ddfa02ff8ea7eaf535b215db7f3e1b622201943f"
-      version "ddfa02ff8ea7eaf535b215db7f3e1b622201943f"
+          revision: "dc93ae146496d765d71b0be343b3286bc0a61ab4"
+      version "dc93ae146496d765d71b0be343b3286bc0a61ab4"
 
       Dir[(patch_root/"Patches/vite-plus/vite-task/*.patch").to_s].each do |path|
         patch :p1 do
@@ -115,8 +115,12 @@ class VitePlus < Formula
       # @napi-rs/cli builds the ohos linker/cc/ar paths from this.
       ENV["OHOS_SDK_NATIVE"] = formula_opt_prefix("ohos-sdk-native").to_s
 
-      # The Cargo.toml patch points fspy at this checkout, at ../vite-task.
+      # Cargo.toml points vt at ../vite-task/crates/vt; build vt_client_napi for OHOS.
       resource("vite-task-src").stage buildpath.parent/"vite-task"
+      cd buildpath.parent/"vite-task" do
+        system formula_opt_bin("rust")/"cargo", "build", "--release", "-p", "vt_client_napi"
+      end
+      ENV["VT_CLIENT_NAPI_PREBUILT"] = (buildpath.parent/"vite-task/target/release/libvt_client_napi.so").to_s
     end
 
     system "just", "build"

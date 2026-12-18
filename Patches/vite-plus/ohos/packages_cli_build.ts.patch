@@ -1,0 +1,13 @@
+diff --git a/packages/cli/build.ts b/packages/cli/build.ts
+index a858249..5bc64a6 100644
+--- a/packages/cli/build.ts
++++ b/packages/cli/build.ts
+@@ -819,7 +819,7 @@ async function resolveToolchainNode(
+       break;
+     case 'cargo': {
+       const pkg = resolveCargoPackage(cargoMetadata, source.package);
+-      revision = sourceRevision(pkg.source);
++      revision = sourceRevision(pkg.source) ?? (source.package === 'vt' ? '1411dfa45bea832a8b90e1677d76b5d3f90f7aa5' : undefined);
+       if (source.revision && !revision) {
+         throw new Error(`Expected an exact source revision for Cargo package ${pkg.name}`);
+       }

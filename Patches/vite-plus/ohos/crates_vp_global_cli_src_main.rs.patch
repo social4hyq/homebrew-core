@@ -1,11 +1,11 @@
 OHOS: default TMPDIR/TMP when unset, since /tmp is read-only.
 
 diff --git a/crates/vp_global_cli/src/main.rs b/crates/vp_global_cli/src/main.rs
-index 3ab6c16..ef8860f 100644
+index 23716bc..d2f8862 100644
 --- a/crates/vp_global_cli/src/main.rs
 +++ b/crates/vp_global_cli/src/main.rs
-@@ -329,7 +329,37 @@ fn is_homebrew_recovery_command(args: &[String]) -> bool {
-         )
+@@ -374,7 +374,36 @@ async fn is_homebrew_recovery_command(args: &[String]) -> bool {
+     }
  }
  
 +/// OHOS has a read-only `/tmp`, so a process without `TMPDIR` cannot create
@@ -38,7 +38,6 @@ index 3ab6c16..ef8860f 100644
  fn main() -> ExitCode {
 +    #[cfg(target_env = "ohos")]
 +    ensure_tmpdir();
-+
      let args: Vec<String> = std::env::args().collect();
  
      // Inspect shim mode without clearing its environment markers: Homebrew

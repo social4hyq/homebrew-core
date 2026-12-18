@@ -1,14 +1,22 @@
-OHOS: point fspy and fspy_preload_unix at ../vite-task; vt stays a git source for build.ts.
+OHOS: point vt* crates at ../vite-task/crates/* so VT_CLIENT_NAPI_PREBUILT is used without duplicate crate versions.
 
 diff --git a/Cargo.toml b/Cargo.toml
-index 1cd3659..9ce2d1d 100644
+index 89d73b2..939ee64 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -462,3 +462,7 @@ inherits = "release"
+@@ -495,3 +495,15 @@ inherits = "release"
  opt-level = 2
  lto = "thin"
  codegen-units = 256
 +
 +[patch."https://github.com/voidzero-dev/vite-task.git"]
-+fspy = { path = "../vite-task/crates/fspy" }
-+fspy_preload_unix = { path = "../vite-task/crates/fspy_preload_unix" }
++vt = { path = "../vite-task/crates/vt" }
++vt_casefold = { path = "../vite-task/crates/vt_casefold" }
++vt_path = { path = "../vite-task/crates/vt_path" }
++vt_powershell = { path = "../vite-task/crates/vt_powershell" }
++vt_pty_terminal_test = { path = "../vite-task/crates/vt_pty_terminal_test" }
++vt_pty_terminal_test_client = { path = "../vite-task/crates/vt_pty_terminal_test_client" }
++vt_select = { path = "../vite-task/crates/vt_select" }
++vt_snapshot_test = { path = "../vite-task/crates/vt_snapshot_test" }
++vt_str = { path = "../vite-task/crates/vt_str" }
++vt_workspace = { path = "../vite-task/crates/vt_workspace" }
