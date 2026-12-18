@@ -1,10 +1,38 @@
-OHOS: refresh the menu bar when key bindings load
-
 diff --git a/src/keys.rs b/src/keys.rs
-index b2802fe..6188ec7 100644
+index b2802fe..801d1f2 100644
 --- a/src/keys.rs
 +++ b/src/keys.rs
-@@ -312,6 +312,8 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
+@@ -25,20 +25,25 @@ use std::collections::BTreeMap;
+ pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
+ 
+ /// The shipped keys: prefix-free; plain ctrl+letter always stays with the
+-/// program. Herdr uses ctrl+shift (defaults/keys.json), or cmd on macOS
+-/// (defaults/keys.macos.json, with Mac terminal editing keys).
+-#[cfg(not(target_os = "macos"))]
+-pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
++/// program. Herdr uses ctrl+shift (defaults/keys.json), cmd on macOS
++/// (defaults/keys.macos.json, with Mac terminal editing keys), or the Linux
++/// set plus desktop window shortcuts on OHOS (defaults/keys.ohos.json).
+ #[cfg(target_os = "macos")]
+ pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub const DEFAULTS: &str = include_str!("../defaults/keys.ohos.json");
++#[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "ohos"))))]
++pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
+ 
+ // Exact originals from release tags, deduplicated across v0.1.4–v0.1.15.
+ // Keep these when defaults change: only untouched shipped files may migrate.
++// The current keys.json was the shipped default on OHOS before keys.ohos.json.
+ #[cfg(any(not(target_os = "macos"), test))]
+ const SHIPPED_KEYS: &[&str] = &[
+     include_str!("keys/shipped/v0.1.4-keys.json"),
+     include_str!("keys/shipped/v0.1.5-keys.json"),
+     include_str!("keys/shipped/v0.1.12-keys.json"),
++    include_str!("../defaults/keys.json"),
+ ];
+ #[cfg(any(target_os = "macos", test))]
+ const SHIPPED_MACOS_KEYS: &[&str] = &[
+@@ -312,6 +317,8 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
      // The menu bar shows the keys it finds when it's built.
      #[cfg(target_os = "macos")]
      crate::macos::refresh_menus(cx);
@@ -13,3 +41,60 @@ index b2802fe..6188ec7 100644
  }
  
  #[cfg(test)]
+@@ -495,11 +502,55 @@ mod tests {
+ 
+     #[gpui::test]
+     fn shipped_keys_load(cx: &mut gpui::TestAppContext) {
+-        for keys in [include_str!("../defaults/keys.json"), include_str!("../defaults/keys.macos.json")] {
++        for keys in [
++            include_str!("../defaults/keys.json"),
++            include_str!("../defaults/keys.macos.json"),
++            include_str!("../defaults/keys.ohos.json"),
++        ] {
+             assert_eq!(cx.read(|cx| super::parse(keys, cx)).err(), None);
+         }
+     }
+ 
++    #[test]
++    fn ohos_defaults_keep_the_linux_bindings_and_add_desktop_window_keys() {
++        let base: serde_json::Value = serde_json::from_str(include_str!("../defaults/keys.json")).unwrap();
++        let ohos: serde_json::Value = serde_json::from_str(include_str!("../defaults/keys.ohos.json")).unwrap();
++        for (section, bindings) in base.as_object().unwrap() {
++            for (keys, action) in bindings.as_object().unwrap() {
++                assert_eq!(ohos[section][keys], *action, "{section}.{keys}");
++            }
++        }
++        for (keys, action) in [
++            ("ctrl-q", "app.quit"),
++            ("ctrl-shift-h", "app.hide"),
++            ("ctrl-shift-m", "window.minimize"),
++            ("alt-f9", "window.minimize"),
++            ("alt-f10", "window.maximize"),
++            ("f11", "window.fullscreen"),
++        ] {
++            assert_eq!(ohos["global"][keys], action, "{keys}");
++        }
++    }
++
++    #[test]
++    fn untouched_ohos_linux_defaults_upgrade_to_ohos_keys() {
++        let dir = std::env::temp_dir().join(format!("herdr-ohos-keys-migration-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let path = dir.join("keys.json");
++        let old = include_str!("../defaults/keys.json");
++        let new = include_str!("../defaults/keys.ohos.json");
++        std::fs::write(&path, old).unwrap();
++        let originals = [old];
++        assert_eq!(super::load_text(&path, new, &originals).unwrap(), new);
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
++        // A personal edit is kept, not replaced.
++        let edited = old.replace("tab.new", "pane.zoom");
++        std::fs::write(&path, &edited).unwrap();
++        assert_eq!(super::load_text(&path, new, &originals).unwrap(), edited);
++        std::fs::remove_file(&path).unwrap();
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++
+     #[gpui::test]
+     fn keys_parse_uses_dummy_mapper_even_when_platform_mapper_rewrites_shifted_keys(
+         cx: &mut gpui::TestAppContext,

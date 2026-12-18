@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 14
+  revision 15
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -98,6 +98,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/herdr-app-desktop/hap/entry/src/main/ets/pages/Index.ets
     Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/AudioPlugin.ets
+    Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/BadgePlugin.ets
     Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/Index.d.ts
     Resources/herdr-app-desktop/hap/entry/src/main/ets/types/herdr_app/oh-package.json5
     Resources/herdr-app-desktop/hap/entry/src/main/module.json5
@@ -383,6 +384,20 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/ohos/src_place.rs.patch").read
     assert_match "pub fn restore_ohos", place_patch
     assert_match "restore_native_window_state(&bytes)", place_patch
+    # OHOS app-icon badges use a bridge plugin in the HAP; keyboard defaults add
+    # desktop window shortcuts; remote hc put goes through the host channel.
+    assert_match "new LazyPlugin(() => new BadgePlugin())", ability_source
+    assert_path_exists Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/BadgePlugin.ets"
+    badge_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                   "Patches/herdr-app-desktop/ohos/src_badge_ohos.rs.patch").read
+    assert_match "ohos.badge", badge_patch
+    keys_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                  "Patches/herdr-app-desktop/ohos/src_keys.rs.patch").read
+    assert_match "keys.ohos.json", keys_patch
+    terminal_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                      "Patches/herdr-app-desktop/ohos/src_terminal.rs.patch").read
+    assert_match "fn hc_put", terminal_patch
     assert_includes library, "herdr-core keeps them running".b
   end
 end

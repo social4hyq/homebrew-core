@@ -1,9 +1,9 @@
 diff --git a/src/ohos_entry.rs b/src/ohos_entry.rs
 new file mode 100644
-index 0000000..ddd1bfd
+index 0000000..4e8d025
 --- /dev/null
 +++ b/src/ohos_entry.rs
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,184 @@
 +//! HarmonyOS HAP entry point: the napi module ArkTS loads as `libherdr_app.so`.
 +//!
 +//! The ArkTS `EntryAbility` calls `init(ability)`, which forwards the ability to
@@ -122,6 +122,7 @@ index 0000000..ddd1bfd
 +    }
 +
 +    crate::sound_ohos::init(&app);
++    crate::badge_ohos::init(&app);
 +    crate::settings::note_system_text_scale(app.config().font_size_scale as f32);
 +
 +    let fresh = !crate::settings::path().exists();

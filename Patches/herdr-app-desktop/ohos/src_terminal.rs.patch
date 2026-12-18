@@ -1,7 +1,5 @@
-OHOS: IME cursor, clipboard read with permission guidance, Ctrl+V system paste
-
 diff --git a/src/terminal.rs b/src/terminal.rs
-index 68ff93d..c1d9e9b 100644
+index 68ff93d..74dcda5 100644
 --- a/src/terminal.rs
 +++ b/src/terminal.rs
 @@ -111,8 +111,9 @@ pub enum TerminalEvent {
@@ -35,6 +33,20 @@ index 68ff93d..c1d9e9b 100644
                  thumb: None,
                  track: None,
                  painted: Vec::new(),
+@@ -957,11 +963,11 @@ impl TerminalView {
+                                 continue;
+                             }
+                         };
+-                        let out = crate::core_bin::command().args(["put", "--json", &addr]).arg(path).output();
++                        let out = hc_put(&addr, std::path::Path::new(&path));
+                         if copies {
+                             let _ = std::fs::remove_file(p);
+                         }
+-                        match out.map_err(|e| e.to_string()).and_then(|o| put_answer(&o.stdout, &o.stderr)) {
++                        match out.and_then(|(stdout, stderr)| put_answer(&stdout, &stderr)) {
+                             Ok(path) => there.push(path),
+                             Err(why) => refused.push((name(), why)),
+                         }
 @@ -978,7 +984,7 @@ impl TerminalView {
                      this.paste_paths(there);
                  }
@@ -120,7 +132,37 @@ index 68ff93d..c1d9e9b 100644
                      links::open(&target);
                  }
              }
-@@ -3168,6 +3224,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
+@@ -1784,6 +1840,29 @@ fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
+     })
+ }
+ 
++/// Sends one local file to the terminal's machine with `hc put --json`.
++/// OHOS runs `hc` through the core's host channel: the HAP's own exec
++/// environment has no core socket for the CLI to reach (or a bridge token).
++fn hc_put(addr: &str, path: &std::path::Path) -> Result<(Vec<u8>, Vec<u8>), String> {
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        let args = vec![
++            "put".to_owned(),
++            "--json".to_owned(),
++            addr.to_owned(),
++            path.to_string_lossy().into_owned(),
++        ];
++        crate::mods::run_blocking("hc", &args, None, Duration::from_secs(300))
++            .map(|(_, stdout, stderr)| (stdout.into_bytes(), stderr.into_bytes()))
++    }
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    {
++        let _ = (addr, path);
++        let out = crate::core_bin::command().args(["put", "--json", addr]).arg(path).output().map_err(|e| e.to_string())?;
++        Ok((out.stdout, out.stderr))
++    }
++}
++
+ /// The clipboard's image saved to a file of its own, for its path to be pasted.
+ /// `hc put --json`'s answer: the path there, or why it refused (on stderr).
+ fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
+@@ -3168,6 +3247,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
      {
          let mut g = grid.borrow_mut();
          g.cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(visual_column(x, y), y as usize), cell));
