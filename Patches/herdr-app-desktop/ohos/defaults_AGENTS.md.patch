@@ -1,0 +1,14 @@
+diff --git a/defaults/AGENTS.md b/defaults/AGENTS.md
+index 272d5f9..7b6bc15 100644
+--- a/defaults/AGENTS.md
++++ b/defaults/AGENTS.md
+@@ -951,6 +951,9 @@ What's about the user, never a look:
+   goes there when clicked. `done` / `blocked` replace the bundled MP3s
+   (path absolute or relative to `~/.config/herdr-app`). Changes apply live,
+   including the Play buttons in Settings > Alerts.
++- `notifications` (default true): while Herdr is hidden or in the background,
++  post a system notification when an agent needs the person or finishes;
++  clicking it brings Herdr forward on that agent. Turn off in Settings > Alerts.
+ - `core`: the herdr-core binary to use, when it isn't where Herdr looks
+   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
+   cargo). Read at start.

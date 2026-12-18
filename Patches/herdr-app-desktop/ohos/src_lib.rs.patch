@@ -1,9 +1,9 @@
 diff --git a/src/lib.rs b/src/lib.rs
 new file mode 100644
-index 0000000..37743a5
+index 0000000..a93930c
 --- /dev/null
 +++ b/src/lib.rs
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,344 @@
 +// Windows: a window app, but tests inherit Cargo's console for their child processes.
 +#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 +
@@ -268,6 +268,24 @@ index 0000000..37743a5
 +        async {}
 +    })
 +    .detach();
++    cx.on_system_notification_response(|response, cx| {
++        if let Some(addr) = response.tag.strip_prefix("herdr-alert:").map(str::to_owned) {
++            if response.action_id.as_deref().is_some_and(|id| id != "focus") {
++                return;
++            }
++            for handle in cx.windows() {
++                if let Some(handle) = handle.downcast::<window::AppWindow>() {
++                    let terminal = addr.clone();
++                    let _ = handle.update(cx, move |this, window, cx| {
++                        cx.activate(true);
++                        window.activate_window();
++                        this.run("agent.focus", serde_json::json!({ "terminal": terminal }), window, cx);
++                    });
++                    break;
++                }
++            }
++        }
++    });
 +    #[cfg(target_os = "macos")]
 +    macos::init(cx);
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
