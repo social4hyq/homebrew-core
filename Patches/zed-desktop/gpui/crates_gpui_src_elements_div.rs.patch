@@ -1,5 +1,5 @@
 diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
-index 754a975..4f2f3a0 100644
+index 217e337..2cbfbb9 100644
 --- a/crates/gpui/src/elements/div.rs
 +++ b/crates/gpui/src/elements/div.rs
 @@ -16,8 +16,8 @@
@@ -13,7 +13,7 @@ index 754a975..4f2f3a0 100644
      ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
      HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
      KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
-@@ -2525,6 +2525,34 @@ impl Interactivity {
+@@ -2537,6 +2537,34 @@ impl Interactivity {
              || window.is_inspector_picking(cx)
      }
  
@@ -48,7 +48,7 @@ index 754a975..4f2f3a0 100644
      fn clamp_scroll_position(
          &self,
          bounds: Bounds<Pixels>,
-@@ -2532,11 +2560,6 @@ impl Interactivity {
+@@ -2544,11 +2572,6 @@ impl Interactivity {
          window: &mut Window,
          _cx: &mut App,
      ) -> Point<Pixels> {
@@ -60,7 +60,7 @@ index 754a975..4f2f3a0 100644
          if let Some(scroll_offset) = self.scroll_offset.as_ref() {
              let mut scroll_to_bottom = false;
              if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
-@@ -2556,26 +2579,7 @@ impl Interactivity {
+@@ -2568,26 +2591,7 @@ impl Interactivity {
                  .as_ref()
                  .map(|handle| handle.0.borrow_mut());
  
@@ -88,7 +88,7 @@ index 754a975..4f2f3a0 100644
              // Clamp scroll offset in case scroll max is smaller now (e.g., if children
              // were removed or the bounds became larger).
              let mut scroll_offset = scroll_offset.borrow_mut();
-@@ -2661,6 +2665,7 @@ impl Interactivity {
+@@ -2673,6 +2677,7 @@ impl Interactivity {
                                          if let Some(focus_handle) = &self.tracked_focus_handle {
                                              window.next_frame.tab_stops.insert(focus_handle);
                                          }
@@ -96,7 +96,7 @@ index 754a975..4f2f3a0 100644
                                          if let Some(hitbox) = hitbox {
                                              #[cfg(debug_assertions)]
                                              self.paint_debug_info(
-@@ -2694,7 +2699,8 @@ impl Interactivity {
+@@ -2706,7 +2711,8 @@ impl Interactivity {
                                                  window,
                                                  cx,
                                              );
@@ -106,7 +106,7 @@ index 754a975..4f2f3a0 100644
                                          }
  
                                          self.paint_keyboard_listeners(window, cx);
-@@ -2714,7 +2720,14 @@ impl Interactivity {
+@@ -2726,7 +2732,14 @@ impl Interactivity {
                                              }
                                          }
  
@@ -122,7 +122,7 @@ index 754a975..4f2f3a0 100644
  
                                          if let Some(_hitbox) = hitbox {
                                              #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -3436,63 +3449,96 @@ impl Interactivity {
+@@ -3451,63 +3464,96 @@ impl Interactivity {
          style: &Style,
          window: &mut Window,
          _cx: &mut App,
@@ -270,7 +270,7 @@ index 754a975..4f2f3a0 100644
      }
  
      /// Compute the visual style for this element, based on the current bounds and the element's state.
-@@ -3831,6 +3877,16 @@ pub(crate) fn register_tooltip_mouse_handlers(
+@@ -3849,6 +3895,16 @@ pub(crate) fn register_tooltip_mouse_handlers(
      let current_view = window.current_view();
      let show_delay = show_delay.unwrap_or(DEFAULT_TOOLTIP_SHOW_DELAY);
  
@@ -287,18 +287,16 @@ index 754a975..4f2f3a0 100644
      window.on_mouse_event({
          let active_tooltip = active_tooltip.clone();
          let build_tooltip = build_tooltip.clone();
-@@ -4541,8 +4597,8 @@ mod tests {
+@@ -4571,7 +4627,7 @@ mod tests {
      use super::*;
      use crate::{
          AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
--        Keystroke, MouseMoveEvent, TestAppContext, TouchEvent, TouchId, canvas,
--        util::FluentBuilder as _,
-+        Keystroke, MouseMoveEvent, ScrollDelta, TestAppContext, TouchEvent, TouchId,
-+        VisualTestContext, canvas, util::FluentBuilder as _,
+-        Keystroke, MouseMoveEvent, ScrollDelta, TestAppContext, TouchEvent, TouchId, canvas,
++        Keystroke, MouseMoveEvent, ScrollDelta, TestAppContext, ScrollDelta, TouchEvent, TouchId, VisualTestContext, canvas,
+         util::FluentBuilder as _,
      };
      use std::{cell::Cell, rc::Weak};
- 
-@@ -5009,6 +5065,303 @@ mod tests {
+@@ -5055,6 +5111,303 @@ mod tests {
          assert_eq!(handle.offset().y, px(-25.));
      }
  
@@ -602,7 +600,7 @@ index 754a975..4f2f3a0 100644
      #[test]
      fn long_press_shows_tooltip_until_touch_ends() {
          let (mut test_app, any_window, captured_active_tooltip) = create_tooltip_owner_test(None);
-@@ -5260,6 +5613,51 @@ mod tests {
+@@ -5414,6 +5767,51 @@ mod tests {
          assert!(active_tooltip.borrow().is_none());
      }
  

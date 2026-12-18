@@ -1,8 +1,8 @@
 diff --git a/crates/workspace/src/workspace.rs b/crates/workspace/src/workspace.rs
-index 8342c4c..4bc33c6 100644
+index 6159572..39eaee1 100644
 --- a/crates/workspace/src/workspace.rs
 +++ b/crates/workspace/src/workspace.rs
-@@ -3910,18 +3910,22 @@ impl Workspace {
+@@ -3971,18 +3971,22 @@ impl Workspace {
              // if the workspace will be reachable again, either via session
              // restore or by reopening its folder paths. Otherwise prompt, so
              // we don't orphan the buffers.
@@ -37,7 +37,7 @@ index 8342c4c..4bc33c6 100644
              let save_result = this
                  .update_in(cx, |this, window, cx| {
                      this.save_all_internal(
-@@ -10795,13 +10799,18 @@ pub async fn restore_multiworkspace(
+@@ -10949,13 +10953,18 @@ pub async fn restore_multiworkspace(
          state,
      } = multi_workspace;
  
@@ -57,7 +57,7 @@ index 8342c4c..4bc33c6 100644
              handle
                  .update(cx, |_, window, _cx| {
                      window.activate_window();
-@@ -10965,20 +10974,25 @@ pub async fn apply_restored_multiworkspace_state(
+@@ -11119,20 +11128,25 @@ pub async fn apply_restored_multiworkspace_state(
      }
  }
  
@@ -90,7 +90,7 @@ index 8342c4c..4bc33c6 100644
          return;
      };
      let display_connected = cx.update(|cx| {
-@@ -12392,33 +12406,42 @@ pub fn join_in_room_project(
+@@ -12536,33 +12550,42 @@ pub fn join_in_room_project(
  }
  
  pub fn reload(cx: &mut App) {
@@ -156,7 +156,7 @@ index 8342c4c..4bc33c6 100644
          if let Some(prompt) = prompt {
              let answer = prompt.await?;
              if answer != 0 {
-@@ -12616,7 +12639,13 @@ pub(crate) fn client_side_decorations_with_rounded_corners(
+@@ -12760,7 +12783,13 @@ pub(crate) fn client_side_decorations_with_rounded_corners(
      window: &mut Window,
      cx: &mut App,
  ) -> Stateful<Div> {
@@ -171,9 +171,9 @@ index 8342c4c..4bc33c6 100644
      let is_resizable = window.is_resizable();
      let tiling = match decorations {
          Decorations::Server => Tiling::default(),
-@@ -13165,6 +13194,60 @@ mod tests {
-     use util::path;
-     use util::rel_path::rel_path;
+@@ -13837,6 +13866,60 @@ mod tests {
+         );
+     }
  
 +    #[gpui::test]
 +    async fn test_reload_action_waits_for_confirmation(cx: &mut TestAppContext) {
@@ -232,7 +232,7 @@ index 8342c4c..4bc33c6 100644
      #[test]
      fn test_resize_edge_corners_and_tiling() {
          let shadow_size = theme::CLIENT_SIDE_DECORATION_SHADOW;
-@@ -14164,7 +14247,7 @@ mod tests {
+@@ -14836,7 +14919,7 @@ mod tests {
      }
  
      #[gpui::test]
@@ -241,7 +241,7 @@ index 8342c4c..4bc33c6 100644
          init_test(cx);
  
          // Register TestItem as a serializable item
-@@ -14179,7 +14262,6 @@ mod tests {
+@@ -14851,7 +14934,6 @@ mod tests {
          let (workspace, cx) =
              cx.add_window_view(|window, cx| Workspace::test_new(project.clone(), window, cx));
  
@@ -249,7 +249,7 @@ index 8342c4c..4bc33c6 100644
          let item1 = cx.new(|cx| {
              TestItem::new(cx)
                  .with_dirty(true)
-@@ -14198,7 +14280,13 @@ mod tests {
+@@ -14870,7 +14952,13 @@ mod tests {
          let task = workspace.update_in(cx, |w, window, cx| {
              w.prepare_to_close(CloseIntent::CloseWindow, window, cx)
          });
@@ -264,7 +264,7 @@ index 8342c4c..4bc33c6 100644
      }
  
      // See https://github.com/zed-industries/zed/issues/55726.
-@@ -14245,26 +14333,17 @@ mod tests {
+@@ -14917,26 +15005,17 @@ mod tests {
          assert!(task.await.unwrap());
      }
  
@@ -292,7 +292,7 @@ index 8342c4c..4bc33c6 100644
          workspace.update_in(cx, |w, window, cx| {
              w.add_item_to_active_pane(Box::new(item.clone()), None, true, window, cx);
          });
-@@ -14275,12 +14354,35 @@ mod tests {
+@@ -14947,12 +15026,35 @@ mod tests {
          cx.executor().run_until_parked();
  
          assert!(cx.has_pending_prompt());
@@ -328,7 +328,7 @@ index 8342c4c..4bc33c6 100644
      }
  
      #[gpui::test]
-@@ -14315,6 +14417,13 @@ mod tests {
+@@ -14987,6 +15089,13 @@ mod tests {
          assert!(!workspace.read_with(cx, |workspace, _| workspace.removing));
          let remaining_windows = cx.update(|_window, cx| cx.windows().len());
          assert_eq!(remaining_windows, 1);

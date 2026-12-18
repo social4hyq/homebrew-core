@@ -1,42 +1,26 @@
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index 0ff98bb..36ca06e 100644
+index f9906ce..1ba438e 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
-@@ -8,8 +8,8 @@ use crate::subscription::SingleSubscriberSet;
+@@ -8,7 +8,7 @@ use crate::subscription::SingleSubscriberSet;
  use crate::taffy::TaffyLayoutEngine;
  use crate::{
      Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
--    AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
--    Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
-+    AsyncWindowContext, AtlasTile, AvailableSpace, Axis, Background, BorderStyle, Bounds,
-+    BoxShadow, Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
-     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
-     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
-     Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
-@@ -18,14 +18,14 @@ use crate::{
-     PathHash, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
-     PlatformWindow, Point, PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render,
-     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
--    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
--    SharedString, Size, SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style,
--    SubpixelSprite, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, Task,
--    TextInputConfiguration, TextInputStateChange, TextRenderingMode, TextStyle,
--    TextStyleRefinement, ThermalState, TransformationMatrix, Underline, UnderlineStyle,
--    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations,
--    WindowInsets, WindowOptions, WindowParams, WindowTextSystem, WindowVisibility, point,
--    prelude::*, px, rems, size, transparent_black,
-+    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene,
-+    ScrollEvent, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId,
-+    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
-+    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
-+    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
-+    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-+    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
-+    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
- };
- 
- use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
-@@ -1275,6 +1275,15 @@ pub struct Window {
+-    AsyncWindowContext, AtlasKey, AtlasTextureId, AtlasTile, AvailableSpace, Background,
++    AsyncWindowContext, AtlasKey, AtlasTextureId, AtlasTile, AvailableSpace, Axis, Background,
+     BorderStyle, Bounds, BoxShadow, Capslock, Context, Corners, CursorHideMode, CursorStyle,
+     Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId,
+     Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId,
+@@ -19,7 +19,7 @@ use crate::{
+     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
+     PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
+     RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
+-    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation,
++    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, ScrollEvent, Shadow, SharedString, Size, SpriteAnimation,
+     SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
+     TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
+@@ -1561,6 +1561,15 @@ pub struct Window {
      pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
      focus_lost_path: SmallVec<[FocusId; 8]>,
      default_prevented: bool,
@@ -52,7 +36,7 @@ index 0ff98bb..36ca06e 100644
      mouse_position: Point<Pixels>,
      mouse_hit_test: HitTest,
      modifiers: Modifiers,
-@@ -1325,6 +1334,41 @@ pub struct Window {
+@@ -1611,6 +1620,41 @@ pub struct Window {
      pub(crate) a11y: A11y,
  }
  
@@ -94,7 +78,7 @@ index 0ff98bb..36ca06e 100644
  #[derive(Clone, Debug, Default)]
  struct ModifierState {
      modifiers: Modifiers,
-@@ -2474,6 +2518,8 @@ impl Window {
+@@ -2765,6 +2809,8 @@ impl Window {
              focus_lost_listeners: SingleSubscriberSet::new(),
              focus_lost_path: SmallVec::new(),
              default_prevented: true,
@@ -103,7 +87,7 @@ index 0ff98bb..36ca06e 100644
              mouse_position,
              mouse_hit_test: HitTest::default(),
              modifiers,
-@@ -3403,6 +3449,12 @@ impl Window {
+@@ -3689,6 +3735,12 @@ impl Window {
          self.platform_window.show_window_menu(position)
      }
  
@@ -116,7 +100,7 @@ index 0ff98bb..36ca06e 100644
      /// Handle window movement for Linux and macOS.
      /// Tells the compositor to take control of window movement (Wayland and X11)
      ///
-@@ -6228,6 +6280,13 @@ impl Window {
+@@ -6613,6 +6665,13 @@ impl Window {
          self.last_input_modality = match &event {
              PlatformInput::KeyDown(_) => InputModality::Keyboard,
              PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
@@ -130,7 +114,7 @@ index 0ff98bb..36ca06e 100644
              PlatformInput::Touch(_) => InputModality::Touch,
              _ => self.last_input_modality,
          };
-@@ -6565,6 +6624,10 @@ impl Window {
+@@ -6950,6 +7009,10 @@ impl Window {
      }
  
      fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
@@ -141,7 +125,7 @@ index 0ff98bb..36ca06e 100644
          self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
  
          #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -6623,6 +6686,58 @@ impl Window {
+@@ -7008,6 +7071,58 @@ impl Window {
          self.reset_cursor_style(cx);
      }
  
@@ -200,7 +184,7 @@ index 0ff98bb..36ca06e 100644
      // If modifiers are not excessive (e.g. AltGr), and the input handler is accepting text input,
      // we prefer the text input over bindings.
      fn input_preference(&mut self, event: &dyn Any, cx: &mut App) -> InputPreference {
-@@ -6968,7 +7083,8 @@ impl Window {
+@@ -7353,7 +7468,8 @@ impl Window {
          self.pending_input.is_none()
      }
  
@@ -210,8 +194,8 @@ index 0ff98bb..36ca06e 100644
          if self.pending_input.take().is_some() {
              self.defer_pending_input_changed(cx);
          }
-@@ -8540,6 +8656,65 @@ mod tests {
-         size,
+@@ -8932,6 +9048,65 @@ mod tests {
+         prelude::FluentBuilder as _, px, size,
      };
  
 +    #[gpui::test]

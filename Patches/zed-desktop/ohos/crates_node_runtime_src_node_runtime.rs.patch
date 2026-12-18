@@ -1,8 +1,10 @@
 diff --git a/crates/node_runtime/src/node_runtime.rs b/crates/node_runtime/src/node_runtime.rs
-index d9de016..08b731e 100644
+index f018a7e..f1f8bc5 100644
 --- a/crates/node_runtime/src/node_runtime.rs
 +++ b/crates/node_runtime/src/node_runtime.rs
-@@ -1,5 +1,7 @@
+@@ -2,7 +2,9 @@
+ mod system_node_tests;
+ 
  use anyhow::{Context as _, Result, anyhow, bail};
 +#[cfg(not(target_env = "ohos"))]
  use async_compression::futures::bufread::GzipDecoder;
@@ -10,10 +12,10 @@ index d9de016..08b731e 100644
  use async_tar::Archive;
  use chrono::{DateTime, Utc};
  use futures::{AsyncReadExt, FutureExt as _, channel::oneshot, future::Shared};
-@@ -7,12 +9,13 @@ use http_client::{Host, HttpClient, Url};
- use log::Level;
+@@ -18,12 +20,13 @@ pub use managed_resources::{
  use semver::{Version, VersionReq};
  use serde::Deserialize;
+ pub use settings::NpmCommandKind;
 +#[cfg(not(target_env = "ohos"))]
  use smol::io::BufReader;
  use smol::{fs, lock::Mutex};
@@ -25,7 +27,7 @@ index d9de016..08b731e 100644
      ffi::{OsStr, OsString},
      io,
      net::{IpAddr, Ipv4Addr},
-@@ -21,7 +24,8 @@ use std::{
+@@ -32,7 +35,8 @@ use std::{
      sync::Arc,
  };
  use util::ResultExt;
@@ -35,18 +37,37 @@ index d9de016..08b731e 100644
  
  const NODE_CA_CERTS_ENV_VAR: &str = "NODE_EXTRA_CA_CERTS";
  
-@@ -176,8 +180,8 @@ impl NodeRuntime {
-                     // and/or have shared tracking of when internet is available.
-                     Box::new(UnavailableNodeRuntime {
-                         error_message: format!(
--                            "failure while downloading and/or installing Zed managed Node.js, \
--                            restart Zed to retry: {}",
-+                            "failure while initializing Zed managed Node.js, \
-+                            restart Zed to retry: {:#}",
-                             err
-                         )
-                         .into(),
-@@ -415,6 +419,7 @@ fn should_install_npm_package_version(
+@@ -130,14 +134,23 @@ impl ManagedResource for Npm {
+             {
+                 Some(Box::new(instance))
+             } else if context.options.allow_binary_download {
+-                let instance = ManagedNodeRuntime {
+-                    installation_path: ManagedNodeRuntime::installation_path()?,
+-                };
+-                if instance.is_valid(&authorize_command).await? {
+-                    Some(Box::new(instance))
+-                } else {
++                #[cfg(target_env = "ohos")]
++                {
+                     None
+                 }
++                #[cfg(not(target_env = "ohos"))]
++                {
++                    let installation_path = ManagedNodeRuntime::installation_path()?;
++                    let instance = ManagedNodeRuntime {
++                        configuration_path: installation_path.clone(),
++                        installation_path,
++                    };
++                    if instance.is_valid(&authorize_command).await? {
++                        Some(Box::new(instance))
++                    } else {
++                        None
++                    }
++                }
+             } else {
+                 bail!("no usable Node.js installation and binary downloads are disabled");
+             };
+@@ -527,6 +540,7 @@ impl NodeRuntime {
      }
  }
  
@@ -54,7 +75,7 @@ index d9de016..08b731e 100644
  enum ArchiveType {
      TarGz,
      Zip,
-@@ -603,9 +608,11 @@ trait NodeRuntimeTrait: Send + Sync {
+@@ -715,9 +729,11 @@ trait NodeRuntimeTrait: Send + Sync {
  #[derive(Clone)]
  struct ManagedNodeRuntime {
      installation_path: PathBuf,
@@ -66,7 +87,7 @@ index d9de016..08b731e 100644
      const VERSION: &str = "v24.22.1";
  
      #[cfg(not(windows))]
-@@ -613,11 +620,43 @@ impl ManagedNodeRuntime {
+@@ -725,11 +741,14 @@ impl ManagedNodeRuntime {
      #[cfg(windows)]
      const NODE_PATH: &str = "node.exe";
  
@@ -78,8 +99,27 @@ index d9de016..08b731e 100644
      #[cfg(windows)]
      const NPM_PATH: &str = "node_modules/npm/bin/npm-cli.js";
  
++    #[cfg(not(target_env = "ohos"))]
+     fn installation_path() -> Result<PathBuf> {
+         let os = match consts::OS {
+             "macos" => "darwin",
+@@ -756,6 +775,7 @@ impl ManagedNodeRuntime {
+         })
+     }
+ 
++    #[cfg(not(target_env = "ohos"))]
+     async fn is_valid(&self, authorize_command: &AuthorizeResourceCommand) -> Result<bool> {
+         let node_dir = &self.installation_path;
+         let node_binary = node_dir.join(Self::NODE_PATH);
+@@ -801,14 +821,65 @@ impl ManagedNodeRuntime {
+         }
+     }
+ 
 +    #[cfg(target_env = "ohos")]
-+    async fn install_if_needed(_http: &Arc<dyn HttpClient>) -> Result<Self> {
++    async fn install_if_needed(
++        _http: &Arc<dyn HttpClient>,
++        authorize_command: &AuthorizeResourceCommand,
++    ) -> Result<Self> {
 +        // OHOS signs executable code at package installation. Downloading an ELF into app data
 +        // cannot replace the HNP shipped by the application, even if its target is OHOS.
 +        let node_binary = fs::canonicalize("/data/service/hnp/bin/zed-node")
@@ -100,26 +140,45 @@ index d9de016..08b731e 100644
 +            installation_path,
 +            configuration_path,
 +        };
-+        runtime
-+            .run_npm_subcommand(None, None, "--version", &[])
++        let npm_command = runtime
++            .npm_command(None, None, "--version", &[])
++            .await
++            .context("The packaged OHOS Node.js runtime failed to build its npm startup check")?;
++        authorize_command(runtime.version_command()).await?;
++        let mut command = util::command::new_command(&npm_command.path);
++        command
++            .kill_on_drop(true)
++            .current_dir(&npm_command.current_dir)
++            .envs(&npm_command.env)
++            .args(&npm_command.args);
++        let output = command
++            .output()
 +            .await
 +            .context("The packaged OHOS Node.js runtime failed its npm startup check")?;
++        anyhow::ensure!(
++            output.status.success(),
++            "The packaged OHOS Node.js runtime failed its npm startup check: {}",
++            String::from_utf8_lossy(&output.stderr)
++        );
 +        Ok(runtime)
 +    }
 +
 +    #[cfg(not(target_env = "ohos"))]
-     async fn install_if_needed(http: &Arc<dyn HttpClient>) -> Result<Self> {
+     async fn install_if_needed(
+         http: &Arc<dyn HttpClient>,
+         authorize_command: &AuthorizeResourceCommand,
+     ) -> Result<Self> {
          log::info!("Node runtime install_if_needed");
  
-@@ -728,6 +767,7 @@ impl ManagedNodeRuntime {
-         _ = fs::write(node_dir.join("blank_global_npmrc"), []).await;
- 
-         anyhow::Ok(ManagedNodeRuntime {
++        let node_dir = Self::installation_path()?;
+         let runtime = Self {
+-            installation_path: Self::installation_path()?,
 +            configuration_path: node_dir.clone(),
-             installation_path: node_dir,
-         })
-     }
-@@ -825,9 +865,9 @@ impl NodeRuntimeTrait for ManagedNodeRuntime {
++            installation_path: node_dir,
+         };
+         let node_dir = &runtime.installation_path;
+         let node_containing_dir = paths::data_dir().join("node");
+@@ -961,9 +1032,9 @@ impl NodeRuntimeTrait for ManagedNodeRuntime {
          let command_args = build_npm_command_args(
              Some(&npm_file),
              Some(&directory),
@@ -132,7 +191,7 @@ index d9de016..08b731e 100644
              proxy,
              subcommand,
              args,
-@@ -1348,6 +1388,53 @@ pub fn npm_command_env(node_binary: &Path) -> HashMap<String, String> {
+@@ -1489,6 +1560,53 @@ pub fn npm_command_env(node_binary: &Path) -> HashMap<String, String> {
          }
      }
  
