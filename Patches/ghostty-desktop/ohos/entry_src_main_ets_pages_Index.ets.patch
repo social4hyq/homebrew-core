@@ -2032,7 +2032,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    try {
 +      wantAgent.getWantAgent({
 +        wants: [{
-+          bundleName: 'com.social4hyq.ghosttyprototype',
++          bundleName: 'com.social4hyq.ghostty',
 +          abilityName: 'EntryAbility',
 +          uri: 'ghostty://focus'
 +        }],
@@ -2703,7 +2703,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    try {
 +      const ctx = getContext(this) as common.UIAbilityContext;
 +      ctx.startAbility({
-+        bundleName: 'com.social4hyq.ghosttyprototype',
++        bundleName: 'com.social4hyq.ghostty',
 +        moduleName: 'entry',
 +        abilityName: 'EntryAbility',
 +        uri: 'ghostty://focus'
@@ -2935,7 +2935,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.writeTextResource(this.inheritedWindowStatePath(), JSON.stringify(inherited));
 +      const ctx = getContext(this) as common.UIAbilityContext;
 +      ctx.startAbility({
-+        bundleName: 'com.social4hyq.ghosttyprototype',
++        bundleName: 'com.social4hyq.ghostty',
 +        moduleName: 'entry',
 +        abilityName: abilityName
 +      }).catch(() => {
@@ -2967,7 +2967,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      }
 +      const ctx = getContext(this) as common.UIAbilityContext;
 +      ctx.startAbility({
-+        bundleName: 'com.social4hyq.ghosttyprototype',
++        bundleName: 'com.social4hyq.ghostty',
 +        moduleName: 'entry',
 +        abilityName: abilityName
 +      }).catch(() => {

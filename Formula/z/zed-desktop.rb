@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 19
+  revision 20
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,8 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r20"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11abf11acced782608323aa6b83a3328676b85b34aa6d3da3d8a1c1bd0d45a22"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r21"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "21814d6adffba66031149ff21c72010e6bd6df9803f6ddd4afd593b22b8223d9"
   end
 
   depends_on "cmake" => :build
@@ -114,6 +114,7 @@ class ZedDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/zed-desktop/app-package.json
     Resources/zed-desktop/assets/zed_icon.png
     Resources/zed-desktop/livekit/client-sdk.patch
     Resources/zed-desktop/livekit/client_sdk.har
@@ -233,9 +234,10 @@ class ZedDesktop < Formula
       webrtc_dir = hap/"oh_modules/.ohpm/@ohos+webrtc@*/oh_modules/@ohos/webrtc"
       webrtc_libs = Dir[(webrtc_dir/"libs/arm64-v8a/libohos_webrtc.so").to_s]
       odie "missing @ohos/webrtc native library" if webrtc_libs.empty?
+      webrtc_parts = %w[libohos_webrtc.so.part1 libohos_webrtc.so.part2]
       webrtc_libs.each do |path|
         File.open(path, "wb") do |out|
-          %w[libohos_webrtc.so.part1 libohos_webrtc.so.part2].each do |part|
+          webrtc_parts.each do |part|
             out.write((res/"livekit"/part).binread)
           end
         end

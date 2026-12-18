@@ -4,7 +4,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/AppScope/app.json5
 @@ -0,0 +1,10 @@
 +{
 +  "app": {
-+    "bundleName": "com.social4hyq.ghosttyprototype",
++    "bundleName": "com.social4hyq.ghostty",
 +    "vendor": "social4hyq",
 +    "versionCode": 10000,
 +    "versionName": "0.1.0",

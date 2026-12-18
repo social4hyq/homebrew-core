@@ -28,11 +28,11 @@
 | `snow-shot-desktop` | Snow Shot | oss | https://snowshot.top/ | GPL-3.0-or-later（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/s/snow-shot-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/snow-shot-desktop |
 | `t3-code-desktop` | T3 Code | oss | https://t3.codes/ | 详见上游仓库 LICENSE | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/t/t3-code-desktop.rb) / Patches: 无 |
 | `zcode-desktop` | ZCode | oss | https://zcode.z.ai/ | 详见上游仓库 LICENSE | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/z/zcode-desktop.rb) / Patches: 无 |
-| `ghostty-desktop` | Ghostty | pending | https://ghostty.org/ | MIT（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/g/ghostty-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/ghostty-desktop |
-| `harbor-desktop` | Harbor | pending | https://github.com/social4hyq/homebrew-core | MIT（本项目） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/h/harbor-desktop.rb) / Patches: 无 |
-| `rscode-desktop` | RSCode | pending | https://github.com/rokartur/rscode | Apache-2.0（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/r/rscode-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/rscode-desktop |
-| `warp-desktop` | Warp | pending | https://www.warp.dev/ | AGPL-3.0-only（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/w/warp-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/warp-desktop |
-| `zed-desktop` | Zed | pending | https://zed.dev/ | GPL-3.0-or-later（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/z/zed-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/zed-desktop |
+| `ghostty-desktop` | Ghostty | oss | https://ghostty.org/ | MIT（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/g/ghostty-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/ghostty-desktop |
+| `harbor-desktop` | Harbor | self | https://github.com/social4hyq/homebrew-core | MIT（本项目） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/h/harbor-desktop.rb) / Patches: 无 |
+| `rscode-desktop` | RSCode | oss | https://github.com/rokartur/rscode | Apache-2.0（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/r/rscode-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/rscode-desktop |
+| `warp-desktop` | Warp | oss | https://www.warp.dev/ | AGPL-3.0-only（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/w/warp-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/warp-desktop |
+| `zed-desktop` | Zed | oss | https://zed.dev/ | GPL-3.0-or-later（详见上游仓库 LICENSE） | [Formula](https://github.com/social4hyq/homebrew-core/blob/main/Formula/z/zed-desktop.rb) / Patches: https://github.com/social4hyq/homebrew-core/tree/main/Patches/zed-desktop |
 
 ## 兼容层说明
 

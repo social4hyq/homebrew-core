@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 32
+  revision 33
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r34"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ea4a5bfaed9ed5ba5bfc19e41205304173b16706d47d7265355cd1727078f4e0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r35"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "358d9f9f5e8ef44f0e074c78c5da1ee7d52ebad84c2139cad27902983f1e8d1c"
   end
 
   depends_on "cmake" => :build
@@ -50,6 +50,7 @@ class WarpDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/warp-desktop/app-package.json
     Resources/warp-desktop/hap/AppScope/app.json5
     Resources/warp-desktop/hap/AppScope/resources/base/element/string.json
     Resources/warp-desktop/hap/AppScope/resources/base/media/app_icon.svg

@@ -168,7 +168,7 @@ def test_repo_content_catalog():
     assert formulas["codex-desktop"]["category"] == "compat"
     assert formulas["brewui-desktop"]["category"] == "self"
     assert formulas["bruno-desktop"]["category"] == "oss"
-    assert formulas["ghostty-desktop"]["category"] == "pending"
+    assert formulas["ghostty-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["homepage"].startswith("https://")
     assert all(info["license"] for info in formulas.values())
     assert all(info["formula_url"] for info in formulas.values())

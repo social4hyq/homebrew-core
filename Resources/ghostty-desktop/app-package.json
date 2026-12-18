@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "Ghostty",
+  "bundle_id": "com.social4hyq.ghostty",
+  "base_hap": "libexec/ghostty-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.SET_WINDOW_TRANSPARENT",
+    "ohos.permission.WINDOW_TOPMOST"
+  ],
+  "module_overlay": {
+    "formula": "ghostty-desktop",
+    "path": "share/ghostty-desktop/module-acl.json"
+  }
+}

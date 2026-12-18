@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
   sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
   license "Apache-2.0"
-  revision 11
+  revision 12
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d4b8735117a384e5c232e0eb7e8af7f6469d5420c0e762c8df62c6932fa2e3f6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d3805328154c9f448ca36703f587a5fcc0ec9d7835c5caaa52d6060f3fa610f2"
   end
 
   depends_on "bash" => :build
@@ -110,6 +110,7 @@ class RscodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/rscode-desktop/app-package.json
     Resources/rscode-desktop/hap/AppScope/app.json5
     Resources/rscode-desktop/hap/AppScope/resources/base/element/string.json
     Resources/rscode-desktop/hap/AppScope/resources/base/media/rscode_icon.png

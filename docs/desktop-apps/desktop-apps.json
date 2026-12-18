@@ -236,66 +236,70 @@
     {
       "formula": "ghostty-desktop",
       "title": "Ghostty",
-      "category": "pending",
-      "description": "Ghostty 是一个快速、功能丰富的跨平台终端模拟器项目；当前页面仅作资料收录，暂未提供 HarmonyOS PC 安装包。",
+      "category": "oss",
+      "description": "基于 Ghostty 开源项目构建的 HarmonyOS PC 社区移植版，提供终端模拟器界面与多标签、分屏等窗口操作，非 Ghostty 官方发布。",
       "homepage": "https://ghostty.org/",
       "homepage_label": "官方网站",
       "features": [
-        "仅作项目资料收录与官方链接",
-        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+        "基于上游 Ghostty 开源项目的社区构建",
+        "提供本地终端模拟与多标签、分屏等窗口操作",
+        "源码与构建补丁见本仓库"
       ],
       "license": "MIT（详见上游仓库 LICENSE）"
     },
     {
       "formula": "harbor-desktop",
       "title": "Harbor",
-      "category": "pending",
-      "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主项目，用于在 HarmonyOS PC 上管理服务与定时器；当前暂未提供可侧载安装包。",
+      "category": "self",
+      "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主，用于在 HarmonyOS PC 上管理服务与定时器，属于本项目维护的配套应用。",
       "homepage": "https://github.com/social4hyq/homebrew-core",
       "homepage_label": "项目仓库",
       "features": [
-        "基于 ohos-systemd 的服务与定时器管理项目",
-        "常驻系统托盘，提供守护进程状态与错误提示",
-        "当前暂未提供可侧载的 .app 安装包"
+        "基于 ohos-systemd 的服务与定时器管理",
+        "常驻系统托盘，展示守护进程状态与错误提示",
+        "源码与构建说明见本仓库"
       ],
       "license": "MIT（本项目）"
     },
     {
       "formula": "rscode-desktop",
       "title": "RSCode",
-      "category": "pending",
-      "description": "RSCode 是使用 Rust 与 GPUI 重写的代码编辑器项目，定位为兼容 VS Code 设置、快捷键与扩展体验；当前仅作资料收录，暂未提供 HarmonyOS PC 安装包。",
+      "category": "oss",
+      "description": "基于 RSCode 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑器界面与 VS Code 兼容配置，非 RSCode 官方发布。",
       "homepage": "https://github.com/rokartur/rscode",
       "homepage_label": "官方仓库",
       "features": [
-        "仅作项目资料收录与官方链接",
-        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+        "基于上游 RSCode 开源项目的社区构建",
+        "提供代码编辑、终端与 VS Code 兼容配置体验",
+        "源码与构建补丁见本仓库"
       ],
       "license": "Apache-2.0（详见上游仓库 LICENSE）"
     },
     {
       "formula": "warp-desktop",
       "title": "Warp",
-      "category": "pending",
-      "description": "Warp 是面向开发者的桌面开发环境项目；当前页面仅作资料收录与官方链接，暂未提供 HarmonyOS PC 安装包，也不包含任何官方客户端。",
+      "category": "oss",
+      "description": "基于 Warp 开源仓库构建的 HarmonyOS PC 社区移植版，提供桌面终端与开发环境界面，非 Warp 官方发布。",
       "homepage": "https://www.warp.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "仅作项目资料收录与官方链接",
-        "本页不提供 Warp 安装包或官方程序"
+        "基于上游 Warp 开源仓库的社区构建",
+        "提供本地终端与开发环境图形界面",
+        "源码与构建补丁见本仓库"
       ],
       "license": "AGPL-3.0-only（详见上游仓库 LICENSE）"
     },
     {
       "formula": "zed-desktop",
       "title": "Zed",
-      "category": "pending",
-      "description": "Zed 是面向开发者的高性能多人协作代码编辑器项目；当前页面仅作资料收录与官方链接，暂未提供 HarmonyOS PC 安装包。",
+      "category": "oss",
+      "description": "基于 Zed 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑与协作界面，非 Zed 官方发布。",
       "homepage": "https://zed.dev/",
       "homepage_label": "官方网站",
       "features": [
-        "仅作项目资料收录与官方链接",
-        "当前暂未提供可侧载的 HarmonyOS PC 安装包"
+        "基于上游 Zed 开源项目的社区构建",
+        "提供本地代码编辑界面与协作功能",
+        "源码与构建补丁见本仓库"
       ],
       "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）"
     }

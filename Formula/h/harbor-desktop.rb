@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 34
+  revision 35
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r34"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9880916a58c724f48821675625b2697f2ef28ecfdda9eaeb668a4ad72d8f924f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r35"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aa5dacd053f0f8c1ab1c7ad501698a6c56886b6a71f4289602bbbee85d59fb79"
   end
 
   depends_on "node" => :build
@@ -24,6 +24,7 @@ class HarborDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/harbor-desktop/app-package.json
     Resources/harbor-desktop/hap/AppScope/app.json5
     Resources/harbor-desktop/hap/AppScope/resources/base/element/string.json
     Resources/harbor-desktop/hap/AppScope/resources/base/media/background.png
