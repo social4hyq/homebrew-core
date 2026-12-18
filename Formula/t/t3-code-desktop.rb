@@ -1,11 +1,10 @@
 class T3CodeDesktop < Formula
   desc "OpenHarmony web client for a local T3 Code server"
   homepage "https://github.com/pingdotgg/t3code"
-  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.14.tar.gz"
-  sha256 "3b78f8ec837a03802d86c1c38987a1b0d5e5f9c8c6ca88b6c159123b2cd82f6a"
+  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.16.tar.gz"
+  sha256 "420cd72c3da43248364146d874b0e537da1f7a6cb2173c6d98a9dad488e0cf1d"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 2
 
   livecheck do
     url :stable
