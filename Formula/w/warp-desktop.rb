@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 30
+  revision 31
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r32"
@@ -254,7 +254,8 @@ class WarpDesktop < Formula
       build, mirroring the macOS Warp/File/Edit/View/Tab/Blocks/AI/Drive/Window/Help
       menus (same items, order, nested submenus, shortcuts and dynamic checkmarks;
       Hide Others is disabled because OpenHarmony exposes no public API to hide other
-      applications), and
+      applications), deferred system-font enumeration/settings import scanning and
+      startup timing diagnostics to keep the first frame fast, and
       user-configured custom inference endpoints (configured in Warp settings with your own
       API key) are enabled; cloud voice transcription still requires Warp's online voice
       service; paid cloud/AI features are not verified yet.
@@ -372,6 +373,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu bar synced for window"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu clicked id="
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS in-app application menu opened"
+    assert_includes library.force_encoding(Encoding::BINARY), "startup timing:"
     system "unzip", "-tq", hap
   end
 end
