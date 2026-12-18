@@ -1,10 +1,9 @@
 class AntigravityCli < Formula
   desc "Google Antigravity CLI"
   homepage "https://antigravity.google/product/antigravity-cli"
-  url "https://storage.googleapis.com/antigravity-public/antigravity-cli/" \
-      "1.5.25-4542227695927296/linux-arm/cli_linux_arm64.tar.gz"
-  version "1.5.25"
-  sha256 "b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115"
+  url "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-6289397793030144/linux-arm/cli_linux_arm64.tar.gz"
+  version "1.6.0"
+  sha256 "b638ca47e4d6accf481455061cd8108daea8b89ac92f76594aa06ded6a3b4ae8"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
 
   livecheck do
