@@ -2710,7 +2710,16 @@
  mod app_menus;
  mod app_services;
  mod app_state;
-@@ -768,6 +768,12 @@
+@@ -47,6 +47,8 @@
+ mod login_item;
+ mod menu;
+ mod modal;
++#[cfg(target_env = "ohos")]
++mod ohos_app_menu;
+ mod network;
+ mod notebooks;
+ mod notification;
+@@ -768,6 +770,12 @@
      }
  }
  
@@ -2723,7 +2732,7 @@
  /// Runs the shared Warp executable as the app or as one of its command-line modes.
  ///
  /// The bundled Warp Control wrapper injects `--warpctrl`, which is dispatched
-@@ -1184,7 +1190,10 @@
+@@ -1184,7 +1192,10 @@
      #[cfg_attr(
          not(all(
              feature = "release_bundle",
@@ -2735,7 +2744,7 @@
          )),
          expect(unused_mut)
      )]
-@@ -1192,7 +1201,8 @@
+@@ -1192,7 +1203,8 @@
  
      #[cfg(all(
          feature = "release_bundle",
@@ -2745,20 +2754,7 @@
      ))]
      if let LaunchMode::App { .. } = launch_mode {
          match app_services::linux::pass_startup_args_to_existing_instance(
-@@ -1360,6 +1370,12 @@
-         app_builder.set_dock_menu_builder(|_| app_menus::dock_menu());
-     }
- 
-+    #[cfg(target_env = "ohos")]
-+    if launch_mode.is_gui() {
-+        use warpui::platform::ohos::AppExt;
-+        app_builder.set_menu_bar_builder(app_menus::menu_bar);
-+    }
-+
-     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-     {
-         use warpui::platform::linux::{self, AppBuilderExt};
-@@ -1589,8 +1605,10 @@
+@@ -1589,8 +1601,10 @@
          cfg_if::cfg_if! {
              if #[cfg(feature = "integration_tests")] {
                  warpui_extras::secure_storage::register_noop(&secure_storage_service_name, ctx);
@@ -2770,6 +2766,87 @@
              } else if #[cfg(target_os = "windows")] {
                  warpui_extras::secure_storage::register_with_dir(&secure_storage_service_name, warp_core::paths::state_dir(), ctx)
              } else {
+@@ -2070,17 +2084,23 @@
+     });
+ 
+     let user_is_logged_in = auth_state.is_logged_in();
++    let is_screen_reader_enabled = ctx.is_screen_reader_enabled();
++    let from_relaunch = launch_mode.args().finish_update;
+ 
+-    if user_is_logged_in {
+-        // Set the first frame callback to record the app's startup time.
+-        // This is only sent for logged-in users so that new users don't skew performance metrics.
+-        let is_screen_reader_enabled = ctx.is_screen_reader_enabled();
+-        let from_relaunch = launch_mode.args().finish_update;
+-        ctx.on_first_frame_drawn(move |ctx| {
+-            let timing_data = IntervalTimer::handle(ctx).update(ctx, |timer, _| {
+-                timer.mark_interval_end("FIRST_FRAME_DRAWN");
+-                timer.compute_stats()
+-            });
++    // Record startup timing for every launch (including logged-out first launches).
++    // The telemetry event below is only sent for logged-in users so new users do
++    // not skew performance metrics, but the log line is always useful for diagnosis.
++    ctx.on_first_frame_drawn(move |ctx| {
++        let timing_data = IntervalTimer::handle(ctx).update(ctx, |timer, _| {
++            timer.mark_interval_end("FIRST_FRAME_DRAWN");
++            timer.compute_stats()
++        });
++        match serde_json::to_string(&timing_data) {
++            Ok(json) => log::info!("startup timing: {json}"),
++            Err(error) => log::warn!("failed to serialize startup timing: {error}"),
++        }
++
++        if user_is_logged_in {
+             let event = TelemetryEvent::AppStartup(AppStartupInfo {
+                 is_session_restoration_on: user_defaults_on_startup.should_restore_session,
+                 is_screen_reader_enabled,
+@@ -2103,9 +2123,11 @@
+             }
+ 
+             send_telemetry_from_app_ctx!(event, ctx);
+-        });
++        }
++    });
+ 
+-        #[cfg(enable_crash_recovery)]
++    #[cfg(enable_crash_recovery)]
++    if user_is_logged_in {
+         ctx.on_frame_drawn(|ctx, window_id| {
+             crash_recovery::CrashRecovery::handle(ctx).update(ctx, |crash_recovery, ctx| {
+                 crash_recovery.on_frame_drawn(window_id, ctx);
+@@ -2112,6 +2134,8 @@
+             });
+         })
+-    } else {
++    }
++
++    if !user_is_logged_in {
+         // If the app was opened while logged out, record an event for measuring new users.
+         // This is sent immediately in case they quit the app on the signup screen.
+         send_telemetry_sync_from_app_ctx!(TelemetryEvent::LoggedOutStartup, ctx);
+@@ -2148,7 +2172,13 @@
+     {
+         let imported_config_model = ctx.add_singleton_model(ImportedConfigModel::new);
+ 
++        #[cfg(target_env = "ohos")]
++        let _ = &imported_config_model;
++
+         if ChannelState::channel() != warp_core::channel::Channel::Integration {
++            // OHOS defers the settings import scan until the user actually
++            // opens the import UI, avoiding startup system-font enumeration.
++            #[cfg(not(target_env = "ohos"))]
+             imported_config_model.update(ctx, |model, ctx| {
+                 model.search_for_settings_to_import(ctx);
+             });
+@@ -2282,6 +2312,8 @@
+     ctx.add_singleton_model(UndoCloseStack::new);
+     ctx.add_singleton_model(|_| ToastStack);
+     ctx.add_singleton_model(|_| GlobalCodeReviewModel);
++    #[cfg(target_env = "ohos")]
++    ctx.add_singleton_model(|_| crate::ohos_app_menu::OhosAppMenuModel::new());
+     ctx.add_singleton_model(workspace::OneTimeModalModel::new);
+     ctx.add_singleton_model(
+         workspace::bonus_grant_notification_model::BonusGrantNotificationModel::new,
 --- a/app/src/uri/mod.rs
 +++ b/app/src/uri/mod.rs
 @@ -1272,7 +1272,10 @@
@@ -2836,7 +2913,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,254 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use std::io::Write;
@@ -3047,10 +3124,28 @@
 +    ChannelState::set(state);
 +
 +    if let Ok(resources) = std::env::var("WARP_RESOURCES_DIR") {
-+        let schema_path = std::path::PathBuf::from(resources).join("settings_schema.json");
-+        match warp::write_settings_schema(&schema_path) {
-+            Ok(()) => diag_info(format!("wrote settings schema to {}", schema_path.display())),
-+            Err(err) => diag_error(format!("failed to write settings schema: {err:#}")),
++        let resources = std::path::PathBuf::from(resources);
++        let schema_path = resources.join("settings_schema.json");
++        let version_marker = resources.join(".settings-schema-version");
++        let bundled_version =
++            std::fs::read_to_string(resources.join(".bundled-version")).unwrap_or_default();
++        let schema_is_current = schema_path
++            .metadata()
++            .map(|metadata| metadata.len() > 0)
++            .unwrap_or(false)
++            && !bundled_version.is_empty()
++            && std::fs::read_to_string(&version_marker).ok().as_deref()
++                == Some(bundled_version.as_str());
++        if schema_is_current {
++            diag_info("settings schema is current; skipping regeneration");
++        } else {
++            match warp::write_settings_schema(&schema_path) {
++                Ok(()) => {
++                    let _ = std::fs::write(&version_marker, bundled_version);
++                    diag_info(format!("wrote settings schema to {}", schema_path.display()));
++                }
++                Err(err) => diag_error(format!("failed to write settings schema: {err:#}")),
++            }
 +        }
 +    }
 +
@@ -5314,7 +5409,7 @@
              for window_id in ctx.window_ids() {
 --- a/crates/warpui/src/windowing/winit/fonts.rs
 +++ b/crates/warpui/src/windowing/winit/fonts.rs
-@@ -4,8 +4,10 @@ mod str_index_map;
+@@ -4,8 +4,10 @@
  mod swash_rasterizer;
  mod text_layout;
  
@@ -5326,7 +5421,7 @@
  
  #[cfg(target_os = "windows")]
  mod windows;
-@@ -246,7 +248,7 @@ struct FontFamily {
+@@ -246,7 +248,7 @@
      fonts: Vec<FontHandle>,
  }
  
@@ -5335,21 +5430,22 @@
  mod loader {
      use anyhow::Result;
      use warp_errors::report_error;
-@@ -303,7 +305,12 @@ mod loader {
+@@ -303,8 +305,13 @@
      }
  }
  
 -#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
 +#[cfg(target_env = "ohos")]
-+mod loader {
+ mod loader {
 +    pub use super::ohos::{fallback_fonts, load_all_system_fonts, load_system_font};
 +}
 +
 +#[cfg(not(any(linux_desktop, target_env = "ohos", target_os = "windows")))]
- mod loader {
++mod loader {
      use super::*;
      #[cfg(not(target_family = "wasm"))]
-@@ -347,7 +354,7 @@ fn load_font_family_from_bytes(name: &str, font_bytes: Vec<Vec<u8>>) -> Result<F
+     use crate::fonts::FontInfo;
+@@ -347,7 +354,7 @@
  }
  
  /// Enum indicating whether font validation should enforce that the font supports the english language.
@@ -5358,6 +5454,45 @@
  #[derive(Copy, Clone)]
  enum ValidateFontSupportsEn {
      Yes,
+@@ -1172,14 +1179,30 @@
+             .downcast()
+             .expect("should not fail to downcast to concrete type");
+ 
+-        loaded_system_fonts
+-            .0
+-            .into_iter()
+-            .map(|(font_info, family)| {
+-                let family_id = self.insert_font_family(family).ok();
+-                (family_id, font_info)
+-            })
+-            .collect_vec()
++        #[cfg(target_env = "ohos")]
++        {
++            // OHOS enumerates system fonts lazily: only return family metadata
++            // here. Each family is validated and inserted into the text layout
++            // system on demand when it is selected.
++            let _ = self;
++            return loaded_system_fonts
++                .0
++                .into_iter()
++                .map(|(font_info, _family)| (None, font_info))
++                .collect_vec();
++        }
++
++        #[cfg(not(target_env = "ohos"))]
++        {
++            loaded_system_fonts
++                .0
++                .into_iter()
++                .map(|(font_info, family)| {
++                    let family_id = self.insert_font_family(family).ok();
++                    (family_id, font_info)
++                })
++                .collect_vec()
++        }
+     }
+ 
+     fn family_id_for_name(&self, name: &str) -> Option<FamilyId> {
 --- a/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 +++ b/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 @@ -2,7 +2,7 @@
@@ -8384,7 +8519,7 @@
      fn max_texture_dimension_2d(&self) -> Option<u32> {
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/fonts/ohos.rs
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,311 @@
 +//! Loads system fonts on OpenHarmony without relying on fontconfig.
 +//!
 +//! OHOS does not ship a fontconfig configuration/library usable by Warp, so we
@@ -8392,11 +8527,15 @@
 +//! build a small, curated fallback chain for common scripts, CJK and emoji.
 +
 +use std::collections::BTreeMap;
++use std::collections::hash_map::DefaultHasher;
++use std::hash::{Hash, Hasher};
 +use std::path::{Path, PathBuf};
 +use std::sync::LazyLock;
++use std::time::{SystemTime, UNIX_EPOCH};
 +
 +use anyhow::{Result, bail};
 +use fontdb::Source;
++use serde::{Deserialize, Serialize};
 +
 +use super::font_handle::FontHandle;
 +use super::{FontFamily, LoadedSystemFonts};
@@ -8445,7 +8584,7 @@
 +    "NotoSansMath-Regular.ttf",
 +];
 +
-+#[derive(Clone)]
++#[derive(Clone, Serialize, Deserialize)]
 +struct SystemFace {
 +    path: PathBuf,
 +    index: u32,
@@ -8453,14 +8592,97 @@
 +    monospaced: bool,
 +}
 +
++#[derive(Clone, Serialize, Deserialize)]
 +struct SystemFontIndex {
 +    families: BTreeMap<String, Vec<SystemFace>>,
 +    fallback: Vec<SystemFace>,
 +}
 +
++const FONT_INDEX_CACHE_VERSION: u32 = 1;
++
++#[derive(Serialize, Deserialize)]
++struct CachedFontIndex {
++    version: u32,
++    signature: String,
++    index: SystemFontIndex,
++}
++
 +static SYSTEM_FONTS: LazyLock<SystemFontIndex> = LazyLock::new(load_index);
 +
++fn font_index_cache_path() -> Option<PathBuf> {
++    let base = std::env::var_os("XDG_CACHE_HOME")
++        .map(PathBuf::from)
++        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
++    Some(base.join("warp-oss").join("ohos-font-index-v1.json"))
++}
++
++fn font_dir_signature() -> String {
++    let mut entries = Vec::new();
++    for dir in SYSTEM_FONT_DIRS {
++        let Ok(read_dir) = std::fs::read_dir(dir) else {
++            continue;
++        };
++        for entry in read_dir.flatten() {
++            let Ok(metadata) = entry.metadata() else {
++                continue;
++            };
++            let name = entry.file_name().to_string_lossy().into_owned();
++            let modified_secs = metadata
++                .modified()
++                .ok()
++                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
++                .map(|duration| duration.as_secs())
++                .unwrap_or(0);
++            entries.push(format!("{name}:{}:{modified_secs}", metadata.len()));
++        }
++    }
++    entries.sort();
++    let mut hasher = DefaultHasher::new();
++    entries.hash(&mut hasher);
++    format!("{:016x}", hasher.finish())
++}
++
++fn load_cached_index(signature: &str) -> Option<SystemFontIndex> {
++    let path = font_index_cache_path()?;
++    let data = std::fs::read(path).ok()?;
++    let cached: CachedFontIndex = serde_json::from_slice(&data).ok()?;
++    if cached.version == FONT_INDEX_CACHE_VERSION && cached.signature == signature {
++        Some(cached.index)
++    } else {
++        None
++    }
++}
++
++fn save_cached_index(signature: &str, index: &SystemFontIndex) {
++    let Some(path) = font_index_cache_path() else {
++        return;
++    };
++    if let Some(parent) = path.parent() {
++        let _ = std::fs::create_dir_all(parent);
++    }
++    let cached = CachedFontIndex {
++        version: FONT_INDEX_CACHE_VERSION,
++        signature: signature.to_owned(),
++        index: index.clone(),
++    };
++    if let Ok(data) = serde_json::to_vec(&cached) {
++        let _ = std::fs::write(path, data);
++    }
++}
++
 +fn load_index() -> SystemFontIndex {
++    let start = std::time::Instant::now();
++    let signature = font_dir_signature();
++    if let Some(index) = load_cached_index(&signature) {
++        log::info!(
++            "OHOS system font index loaded from cache in {:?}: {} families, {} fallback faces",
++            start.elapsed(),
++            index.families.len(),
++            index.fallback.len()
++        );
++        return index;
++    }
++
 +    let mut db = fontdb::Database::new();
 +    for dir in SYSTEM_FONT_DIRS {
 +        let dir = Path::new(dir);
@@ -8526,13 +8748,15 @@
 +        })
 +        .collect();
 +
++    let index = SystemFontIndex { families, fallback };
++    save_cached_index(&signature, &index);
 +    log::info!(
-+        "OHOS system font index: {} families, {} fallback faces",
-+        families.len(),
-+        fallback.len()
++        "OHOS system font index: {} families, {} fallback faces in {:?}",
++        index.families.len(),
++        index.fallback.len(),
++        start.elapsed()
 +    );
-+
-+    SystemFontIndex { families, fallback }
++    index
 +}
 +
 +fn family_from_faces(name: &str, faces: &[SystemFace]) -> Result<FontFamily> {
@@ -8564,27 +8788,21 @@
 +    let index = &*SYSTEM_FONTS;
 +    let mut families = Vec::new();
 +    for (name, faces) in &index.families {
-+        let mut fonts = Vec::new();
-+        let mut is_monospace = false;
-+        for face in faces {
-+            let handle = FontHandle::new(face.path.clone(), face.index, face.monospaced);
-+            if handle.validate_font_data().is_ok() {
-+                is_monospace |= face.monospaced;
-+                fonts.push(handle);
-+            }
-+        }
-+        if !fonts.is_empty() {
-+            families.push((
-+                FontInfo {
-+                    family_name: name.clone(),
-+                    is_monospace,
-+                },
-+                FontFamily {
-+                    name: name.clone(),
-+                    fonts,
-+                },
-+            ));
-+        }
++        // Only enumerate metadata here. Each system font family is validated
++        // and inserted into the text layout system lazily when it is actually
++        // selected (via `load_system_font`), which keeps opening the font
++        // picker cheap and avoids scanning every system font on startup.
++        let is_monospace = faces.iter().any(|face| face.monospaced);
++        families.push((
++            FontInfo {
++                family_name: name.clone(),
++                is_monospace,
++            },
++            FontFamily {
++                name: name.clone(),
++                fonts: Vec::new(),
++            },
++        ));
 +    }
 +    log::info!("Loaded {} font families", families.len());
 +    LoadedSystemFonts(families)
@@ -10536,7 +10754,18 @@
      DismissWaylandCrashRecoveryBannerAndOpenLink,
      /// Open a new pane with its input in AI mode
      /// with query "Fix this" with error name and details from AI summary.
-@@ -1251,7 +1251,7 @@
+@@ -882,6 +882,10 @@
+     BrowseTeams,
+     /// Shows (toggles) the team-switcher dropdown menu in the title bar.
+     ShowTeamSwitcherMenu,
++    #[cfg(target_env = "ohos")]
++    ShowOhosAppMenu,
++    #[cfg(target_env = "ohos")]
++    OhosAppMenuAction(crate::ohos_app_menu::OhosAppMenuAction),
+ }
+ 
+ impl From<&WorkspaceAction> for LoginGatedFeature {
+@@ -1251,7 +1255,7 @@
              #[cfg(feature = "local_fs")]
              FileDeleted { .. } => false, // File deletion doesn't change workspace state
              OpenEnvironmentManagementPane => false,
@@ -10545,9 +10774,33 @@
              DismissWaylandCrashRecoveryBannerAndOpenLink => false,
              #[cfg(target_family = "wasm")]
              OpenLinkOnDesktop(_) => false,
+@@ -1258,3 +1262,5 @@
++            #[cfg(target_env = "ohos")]
++            ShowOhosAppMenu | OhosAppMenuAction(_) => false,
+             // actions that are related to updating user settings or
+             // managing some ui elements (like closing/opening modals)
+             // that don't reflect on actual workspace and don't need to
 --- a/app/src/workspace/view.rs
 +++ b/app/src/workspace/view.rs
-@@ -767,7 +767,7 @@
+@@ -296,6 +296,8 @@
+ use crate::experiments::{BlockOnboarding, Experiment};
+ use crate::launch_configs::launch_config::WindowTemplate;
+ use crate::launch_configs::save_modal::{LaunchConfigModalEvent, LaunchConfigSaveModal};
++#[cfg(target_env = "ohos")]
++use crate::ohos_app_menu::OhosAppMenuModel;
+ use crate::menu::{
+     Event as MenuEvent, MENU_VERTICAL_PADDING, Menu, MenuItem, MenuItemFields, MenuSelectionSource,
+     MenuVariant,
+@@ -600,6 +602,8 @@
+ /// Save position for the tab bar.
+ pub(crate) const TAB_BAR_POSITION_ID: &str = "workspace_view:tab_bar";
+ const TEAM_SWITCHER_PILL_POSITION_ID: &str = "workspace_view:team_switcher_pill";
++#[cfg(target_env = "ohos")]
++const OHOS_APP_MENU_BUTTON_POSITION_ID: &str = "workspace_view:ohos_app_menu_button";
+ const TEAM_SWITCHER_DOT_ALPHA: u8 = 204;
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum TeamNavigationMode {
+@@ -767,7 +771,7 @@
      AnonymousUserAuth,
      /// to display when recovering from a crash that may have been due to use
      /// of Wayland
@@ -10556,7 +10809,7 @@
      WaylandCrashRecovery,
      /// to display when settings.toml has errors (parse failure or invalid values)
      InvalidSettings,
-@@ -784,7 +784,7 @@
+@@ -784,7 +788,7 @@
              Self::VersionDeprecated => false,
              Self::AnonymousUserAuth => false,
              Self::Reauth => true,
@@ -10565,7 +10818,64 @@
              Self::WaylandCrashRecovery => true,
              Self::InvalidSettings => true,
          }
-@@ -21258,6 +21258,9 @@
+@@ -1136,6 +1140,10 @@
+     /// Dropdown menu for the title-bar team-switcher pill.
+     team_switcher_menu: ViewHandle<Menu<WorkspaceAction>>,
+     show_team_switcher_menu: bool,
++    #[cfg(target_env = "ohos")]
++    ohos_app_menu: ViewHandle<Menu<WorkspaceAction>>,
++    #[cfg(target_env = "ohos")]
++    show_ohos_app_menu: bool,
+     theme_creator_modal: ViewHandle<ThemeCreatorModal>,
+     theme_deletion_modal: ViewHandle<ThemeDeletionModal>,
+     suggested_agent_mode_workflow_modal: ViewHandle<SuggestedAgentModeWorkflowModal>,
+@@ -3530,6 +3538,10 @@
+             show_header_toolbar_context_menu: None,
+             team_switcher_menu: Self::build_team_switcher_menu(ctx),
+             show_team_switcher_menu: false,
++            #[cfg(target_env = "ohos")]
++            ohos_app_menu: Self::build_ohos_app_menu(ctx),
++            #[cfg(target_env = "ohos")]
++            show_ohos_app_menu: false,
+             is_user_menu_open: false,
+             tab_bar_pinned_by_popup: false,
+             user_menu,
+@@ -6313,6 +6325,34 @@
+         menu
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    fn build_ohos_app_menu(ctx: &mut ViewContext<Self>) -> ViewHandle<Menu<WorkspaceAction>> {
++        let menu = ctx.add_typed_action_view(|_| {
++            Menu::new()
++                .with_drop_shadow()
++                .prevent_interaction_with_other_elements()
++        });
++        ctx.subscribe_to_view(&menu, |me, _, event, ctx| {
++            if let MenuEvent::Close { .. } = event {
++                me.show_ohos_app_menu = false;
++                ctx.notify();
++            }
++        });
++        menu
++    }
++
++    #[cfg(target_env = "ohos")]
++    fn show_ohos_app_menu(&mut self, ctx: &mut ViewContext<Self>) {
++        log::info!("OHOS in-app application menu opened");
++        let items = OhosAppMenuModel::handle(ctx)
++            .update(ctx, |model, ctx| model.refresh_and_build_items(ctx));
++        self.ohos_app_menu
++            .update(ctx, |menu, ctx| menu.set_items(items, ctx));
++        self.show_ohos_app_menu = true;
++        ctx.focus(&self.ohos_app_menu);
++        ctx.notify();
++    }
++
+     fn show_team_switcher_dropdown(&mut self, ctx: &mut ViewContext<Self>) {
+         let window_id = self.window_id;
+         let user_workspaces = UserWorkspaces::as_ref(ctx);
+@@ -21258,6 +21298,9 @@
                  .finish();
          }
  
@@ -10575,7 +10885,7 @@
          // Check if vertical tabs mode is active
          let vertical_tabs_active =
              FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
-@@ -22086,6 +22089,41 @@
+@@ -22086,6 +22129,47 @@
          Align::new(button).finish()
      }
  
@@ -10606,18 +10916,24 @@
 +            None,
 +        ))
 +        .build()
-+        .on_click(|ctx, _, position| {
-+            ctx.dispatch_action("ohos:show_app_menu", (position.x(), position.y()));
++        .on_click(|ctx, _, _| {
++            ctx.dispatch_typed_action(WorkspaceAction::ShowOhosAppMenu);
 +        });
-+        Container::new(Align::new(button.finish()).finish())
-+            .with_margin_right(4.)
-+            .finish()
++        Container::new(
++            SavePosition::new(
++                Align::new(button.finish()).finish(),
++                OHOS_APP_MENU_BUTTON_POSITION_ID,
++            )
++            .finish(),
++        )
++        .with_margin_right(4.)
++        .finish()
 +    }
 +
      fn render_settings_button(&self, appearance: &Appearance) -> Box<dyn Element> {
          Align::new(
              self.render_tab_bar_icon_button(
-@@ -23578,7 +23616,7 @@
+@@ -23578,7 +23662,7 @@
                  .insert(flags::SHOW_AUTOSUGGESTION_IGNORE_BUTTON_FLAG);
          }
  
@@ -10626,6 +10942,48 @@
          {
              let force_x11 = *crate::settings::LinuxAppConfiguration::as_ref(app)
                  .force_x11
+@@ -26684,6 +26768,20 @@
+             ShowTeamSwitcherMenu => {
+                 self.show_team_switcher_dropdown(ctx);
+             }
++            #[cfg(target_env = "ohos")]
++            ShowOhosAppMenu => {
++                self.show_ohos_app_menu(ctx);
++            }
++            #[cfg(target_env = "ohos")]
++            OhosAppMenuAction(action) => {
++                let action = action.clone();
++                self.show_ohos_app_menu = false;
++                let window_id = ctx.window_id();
++                OhosAppMenuModel::handle(ctx).update(ctx, |model, ctx| {
++                    model.trigger(action, window_id, ctx);
++                });
++                ctx.notify();
++            }
+         };
+         if action.should_save_app_state_on_action() {
+             ctx.dispatch_global_action("workspace:save_app", ());
+@@ -27154,6 +27252,20 @@
+             );
+         }
+ 
++        #[cfg(target_env = "ohos")]
++        if self.show_ohos_app_menu {
++            stack.add_positioned_overlay_child(
++                ChildView::new(&self.ohos_app_menu).finish(),
++                OffsetPositioning::offset_from_save_position_element(
++                    OHOS_APP_MENU_BUTTON_POSITION_ID,
++                    vec2f(0., 4.),
++                    PositionedElementOffsetBounds::WindowByPosition,
++                    PositionedElementAnchor::BottomLeft,
++                    ChildAnchor::TopLeft,
++                ),
++            );
++        }
++
+         match tab_bar_mode {
+             ShowTabBar::Stacked => (), // The tab bar was rendered in the content column.
+             ShowTabBar::Hidden => {
 --- a/crates/warp_cli/build.rs
 +++ b/crates/warp_cli/build.rs
 @@ -4,6 +4,6 @@
@@ -11236,7 +11594,7 @@
                  Either::Right(bindings)
 --- /dev/null
 +++ b/crates/warpui/src/platform/ohos.rs
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,38 @@
 +#![cfg(target_env = "ohos")]
 +
 +use warpui_core::platform::menu::MenuBar;
@@ -11264,6 +11622,16 @@
 +/// logical coordinates.
 +pub fn show_app_menu(window_id: warpui_core::WindowId, x: f64, y: f64) -> bool {
 +    crate::windowing::winit::ohos::popup_app_menu(window_id, x, y)
++}
++
++/// Hides the root window to the OHOS status bar tray.
++pub fn hide_app_to_tray() -> bool {
++    crate::windowing::winit::ohos::hide_root_window_to_tray()
++}
++
++/// Restores the root window from the OHOS status bar tray.
++pub fn show_app_from_tray() -> bool {
++    crate::windowing::winit::ohos::show_window_from_tray()
 +}
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/ohos_menu.rs
@@ -11682,3 +12050,583 @@
      pub(super) dismiss_banner_button: MouseStateHandle,
      pub(super) offline_icon: MouseStateHandle,
      pub(super) avatar_icon: MouseStateHandle,
+--- a/app/src/menu.rs
++++ b/app/src/menu.rs
+@@ -1363,18 +1363,32 @@
+             if !self.no_interaction_on_hover {
+                 ret = ret.with_cursor(Cursor::PointingHand);
+             }
+-            ret = ret.on_click(move |ctx, _, _| {
+-                if let Some(action) = &on_select_action {
+-                    ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
+-                        row: row_index,
+-                        item: item_index,
+-                    }));
+-                    if dispatch_item_actions {
+-                        action.dispatch(ctx);
++            if self.has_submenu {
++                // Open the submenu on click/tap as well as hover so the menu is
++                // usable on touch screens (OpenHarmony 2-in-1 / tablet).
++                ret = ret.on_click(move |ctx, _, _| {
++                    ctx.dispatch_typed_action(MenuAction::HoverSubmenuWithChildren(
++                        depth,
++                        SelectAction::Index {
++                            row: row_index,
++                            item: item_index,
++                        },
++                    ));
++                });
++            } else {
++                ret = ret.on_click(move |ctx, _, _| {
++                    if let Some(action) = &on_select_action {
++                        ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
++                            row: row_index,
++                            item: item_index,
++                        }));
++                        if dispatch_item_actions {
++                            action.dispatch(ctx);
++                        }
++                        ctx.dispatch_typed_action(MenuAction::Close(true));
+                     }
+-                    ctx.dispatch_typed_action(MenuAction::Close(true));
+-                }
+-            });
++                });
++            }
+         }
+ 
+         let mut element = ret.finish();
+@@ -2335,6 +2349,11 @@
+         ctx: &mut ViewContext<Self>,
+     ) {
+         self.any.menu.items = items.into_iter().map(MenuItem::into_any).collect();
++        // Items built for a fresh `Menu` tree start at depth 0, so stamp the
++        // actual nesting depths once they are attached to this menu. Nested
++        // submenus rely on these depths for selection routing and for their
++        // `submenu_{depth}` anchor positions.
++        AnySubMenu::increment_depth(&mut self.any.menu.items);
+         // No need to ctx.notify, since reset_selection will.
+         self.any.reset_selection(ctx);
+     }
+--- a/crates/warpui_core/src/core/app.rs
++++ b/crates/warpui_core/src/core/app.rs
+@@ -2120,6 +2120,19 @@
+         }
+     }
+ 
++    /// Dispatches a standard action to the responder chain of `window_id`.
++    pub fn dispatch_standard_action_for_window(
++        &mut self,
++        window_id: WindowId,
++        action: StandardAction,
++    ) {
++        let responder_chain = self.get_responder_chain(window_id);
++        let res = self.dispatch_standard_action(action, window_id, &responder_chain);
++        if let Err(error) = res {
++            report_error!(error.context("error dispatching standard action"));
++        }
++    }
++
+     /// Figures out what keystroke (if any) is bound to a custom action and dispatches it as a key event.
+     /// This is used when the user is in the course of editing their keybindings and we need
+     /// to get the raw keystroke for something that is currently bound to a custom action.
+--- a/crates/warpui_core/src/fonts.rs
++++ b/crates/warpui_core/src/fonts.rs
+@@ -217,6 +217,8 @@
+     raster_bounds: DashMap<RasterBoundsKey, Result<RectI, Error>>,
+     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+     available_system_fonts: Option<Vec<(Option<FamilyId>, FontInfo)>>,
++    /// Callers waiting for the single in-flight system font enumeration to finish.
++    system_fonts_waiters: Vec<futures::channel::oneshot::Sender<Vec<(Option<FamilyId>, FontInfo)>>>,
+     font_fallback_cache: FontFallbackCache,
+ }
+ 
+@@ -251,6 +253,7 @@
+             glyph_typographic_bounds: Default::default(),
+             raster_bounds: Default::default(),
+             available_system_fonts: Default::default(),
++            system_fonts_waiters: Vec::new(),
+             font_fallback_cache: Default::default(),
+         }
+     }
+@@ -278,7 +281,7 @@
+     /// [`Self::set_system_fonts`].
+     #[cfg(not(target_family = "wasm"))]
+     pub fn all_system_fonts(
+-        &self,
++        &mut self,
+         ctx: &mut crate::ModelContext<Self>,
+     ) -> BoxFuture<'static, Vec<(Option<FamilyId>, FontInfo)>> {
+         if let Some(fonts) = self.available_system_fonts.as_ref() {
+@@ -285,7 +288,10 @@
+-            futures::future::ready(fonts.clone()).boxed()
+-        } else {
++            return futures::future::ready(fonts.clone()).boxed();
++        }
++
++        let (tx, rx) = futures::channel::oneshot::channel();
++        self.system_fonts_waiters.push(tx);
++        if self.system_fonts_waiters.len() == 1 {
+             log::info!("Computing available system fonts");
+-            let (tx, rx) = futures::channel::oneshot::channel();
+             ctx.spawn(
+                 self.platform.load_all_system_fonts(),
+                 |me, loaded_system_fonts, _ctx| {
+@@ -292,10 +298,12 @@
+                     let system_fonts = me.platform.process_loaded_system_fonts(loaded_system_fonts);
+                     me.available_system_fonts = Some(system_fonts.clone());
+-                    let _ = tx.send(system_fonts);
++                    for waiter in std::mem::take(&mut me.system_fonts_waiters) {
++                        let _ = waiter.send(system_fonts.clone());
++                    }
+                 },
+             );
+-            rx.map(Result::unwrap_or_default).boxed()
+         }
++        rx.map(Result::unwrap_or_default).boxed()
+     }
+ 
+     pub fn load_family_name_from_id(&self, id: FamilyId) -> Option<String> {
+--- /dev/null
++++ b/app/src/ohos_app_menu.rs
+@@ -0,0 +1,317 @@
++//! In-app OpenHarmony application menu.
++//!
++//! The native ArkUI popup menu cannot match Warp's theme, so the compact
++//! title-bar menu button renders Warp's own [`Menu`] overlay instead. This
++//! module owns the cross-platform `app_menus::menu_bar` model, refreshes its
++//! dynamic items, and maps them into WarpUI menu items.
++
++use warp_core::ui::icons;
++use warpui::actions::StandardAction;
++use warpui::platform::TerminationMode;
++use warpui::platform::menu::{
++    CustomMenuItem, MenuBar, MenuItem as PlatformMenuItem, MenuItemProperties,
++    MenuItemPropertyChanges,
++};
++use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
++
++use crate::menu::{MenuItem as UiMenuItem, MenuItemFields, SubMenu};
++use crate::workspace::WorkspaceAction;
++
++#[derive(Clone, Debug)]
++pub enum OhosAppMenuAction {
++    Custom {
++        menu_index: usize,
++        path: Vec<usize>,
++    },
++    Standard(StandardAction),
++}
++
++pub struct OhosAppMenuModel {
++    menu_bar: Option<MenuBar>,
++}
++
++impl OhosAppMenuModel {
++    pub fn new() -> Self {
++        Self { menu_bar: None }
++    }
++
++    fn ensure_menu(&mut self, ctx: &mut AppContext) {
++        if self.menu_bar.is_none() {
++            self.menu_bar = Some(crate::app_menus::menu_bar(ctx));
++        }
++    }
++
++    fn refresh(&mut self, ctx: &mut AppContext) {
++        self.ensure_menu(ctx);
++        let Some(bar) = self.menu_bar.as_mut() else {
++            return;
++        };
++        for menu in &mut bar.menus {
++            refresh_items(&mut menu.menu_items, ctx);
++        }
++    }
++
++    /// Re-runs every item updater and returns the WarpUI menu items for the
++    /// root popup (the top-level menu titles as submenus).
++    pub fn refresh_and_build_items(
++        &mut self,
++        ctx: &mut AppContext,
++    ) -> Vec<UiMenuItem<WorkspaceAction>> {
++        self.refresh(ctx);
++        let Some(bar) = self.menu_bar.as_ref() else {
++            return Vec::new();
++        };
++        bar.menus
++            .iter()
++            .enumerate()
++            .map(|(menu_index, menu)| {
++                let mut path = Vec::new();
++                let children = convert_items(&menu.menu_items, menu_index, &mut path);
++                UiMenuItem::Submenu {
++                    fields: MenuItemFields::new_submenu(menu.title.clone()),
++                    menu: SubMenu::new(children),
++                }
++            })
++            .collect()
++    }
++
++    /// Schedules an item action to run after the current view update so menu
++    /// callbacks can dispatch custom actions to the focused view.
++    pub fn trigger(
++        &mut self,
++        action: OhosAppMenuAction,
++        window_id: WindowId,
++        ctx: &mut ModelContext<Self>,
++    ) {
++        let _ = ctx.spawn(async {}, move |model, _, ctx| {
++            model.invoke_now(&action, window_id, ctx);
++        });
++    }
++
++    fn invoke_now(
++        &mut self,
++        action: &OhosAppMenuAction,
++        window_id: WindowId,
++        ctx: &mut ModelContext<Self>,
++    ) {
++        match action {
++            OhosAppMenuAction::Custom { menu_index, path } => {
++                let Some(bar) = self.menu_bar.as_ref() else {
++                    return;
++                };
++                let Some(menu) = bar.menus.get(*menu_index) else {
++                    return;
++                };
++                let Some(PlatformMenuItem::Custom(CustomMenuItem { callback, .. })) =
++                    find_item(&menu.menu_items, path)
++                else {
++                    return;
++                };
++                let app: &mut AppContext = ctx;
++                callback(app);
++            }
++            OhosAppMenuAction::Standard(action) => {
++                handle_standard_action(*action, window_id, ctx);
++            }
++        }
++    }
++}
++
++impl Entity for OhosAppMenuModel {
++    type Event = ();
++}
++
++impl SingletonEntity for OhosAppMenuModel {}
++
++fn refresh_items(items: &mut [PlatformMenuItem], ctx: &mut AppContext) {
++    for item in items {
++        let PlatformMenuItem::Custom(custom) = item else {
++            continue;
++        };
++        let current_props: MenuItemProperties = custom.properties.clone();
++        let changes = (custom.updater)(&current_props, ctx);
++        let MenuItemPropertyChanges {
++            name,
++            keystroke,
++            disabled,
++            checked,
++            submenu,
++        } = changes;
++        if let Some(name) = name {
++            custom.properties.name = name;
++        }
++        if let Some(keystroke) = keystroke {
++            custom.properties.keystroke = keystroke;
++        }
++        if let Some(disabled) = disabled {
++            custom.properties.disabled = disabled;
++        }
++        if let Some(checked) = checked {
++            custom.properties.checked = checked;
++        }
++        if let Some(new_submenu) = submenu {
++            custom.submenu = new_submenu;
++        }
++        if let Some(children) = custom.submenu.as_mut() {
++            refresh_items(children, ctx);
++        }
++    }
++}
++
++fn find_item<'a>(items: &'a [PlatformMenuItem], path: &[usize]) -> Option<&'a PlatformMenuItem> {
++    let (&index, rest) = path.split_first()?;
++    let item = items.get(index)?;
++    if rest.is_empty() {
++        return Some(item);
++    }
++    match item {
++        PlatformMenuItem::Custom(custom) => custom
++            .submenu
++            .as_deref()
++            .and_then(|children| find_item(children, rest)),
++        _ => None,
++    }
++}
++
++fn convert_items(
++    items: &[PlatformMenuItem],
++    menu_index: usize,
++    path: &mut Vec<usize>,
++) -> Vec<UiMenuItem<WorkspaceAction>> {
++    // Warp's checkable menus put a check icon on the selected item and indent
++    // the rest so labels stay aligned. Menus without any checked item keep the
++    // stock Warp/Linux left padding.
++    let has_checked = items.iter().any(|item| {
++        matches!(
++            item,
++            PlatformMenuItem::Custom(custom)
++                if custom.submenu.is_none() && custom.properties.checked
++        )
++    });
++    items
++        .iter()
++        .enumerate()
++        .map(|(index, item)| {
++            path.push(index);
++            let converted = convert_item(item, menu_index, path, has_checked);
++            path.pop();
++            converted
++        })
++        .collect()
++}
++
++fn convert_item(
++    item: &PlatformMenuItem,
++    menu_index: usize,
++    path: &[usize],
++    indent_unchecked: bool,
++) -> UiMenuItem<WorkspaceAction> {
++    match item {
++        PlatformMenuItem::Separator => UiMenuItem::Separator,
++        PlatformMenuItem::Standard(action) => {
++            let (text, enabled) = standard_label(*action);
++            let mut fields = MenuItemFields::new(text)
++                .with_disabled(!enabled)
++                .with_on_select_action(WorkspaceAction::OhosAppMenuAction(
++                    OhosAppMenuAction::Standard(*action),
++                ));
++            if indent_unchecked {
++                fields = fields.with_indent();
++            }
++            UiMenuItem::Item(fields)
++        }
++        PlatformMenuItem::Custom(custom) => {
++            let props = &custom.properties;
++            if let Some(children) = custom.submenu.as_ref() {
++                let children = convert_items(children, menu_index, &mut path.to_vec());
++                let mut fields = MenuItemFields::new_submenu(props.name.clone())
++                    .with_disabled(props.disabled);
++                if indent_unchecked {
++                    fields = fields.with_indent();
++                }
++                UiMenuItem::Submenu {
++                    fields,
++                    menu: SubMenu::new(children),
++                }
++            } else {
++                let mut fields = MenuItemFields::new(props.name.clone())
++                    .with_disabled(props.disabled)
++                    .with_key_shortcut_label(
++                        props
++                            .keystroke
++                            .as_ref()
++                            .map(|keystroke| keystroke.displayed_expanded()),
++                    );
++                if props.checked {
++                    fields = fields.with_icon(icons::Icon::Check);
++                } else if indent_unchecked {
++                    fields = fields.with_indent();
++                }
++                fields = fields.with_on_select_action(WorkspaceAction::OhosAppMenuAction(
++                    OhosAppMenuAction::Custom {
++                        menu_index,
++                        path: path.to_vec(),
++                    },
++                ));
++                UiMenuItem::Item(fields)
++            }
++        }
++        #[cfg(target_os = "macos")]
++        PlatformMenuItem::Services => UiMenuItem::Separator,
++    }
++}
++
++fn standard_label(action: StandardAction) -> (&'static str, bool) {
++    match action {
++        StandardAction::Close => ("Close Window", true),
++        StandardAction::Hide => ("Hide Warp", true),
++        // OpenHarmony has no public API for hiding other applications.
++        StandardAction::HideOtherApps => ("Hide Others", false),
++        StandardAction::ShowAllApps => ("Show All", true),
++        StandardAction::Quit => ("Quit Warp", true),
++        StandardAction::Zoom => ("Zoom", true),
++        StandardAction::Minimize => ("Minimize", true),
++        StandardAction::BringAllToFront => ("Bring All to Front", true),
++        StandardAction::ToggleFullScreen => ("Toggle FullScreen", true),
++        StandardAction::Paste => ("Paste", true),
++    }
++}
++
++fn handle_standard_action(
++    action: StandardAction,
++    window_id: WindowId,
++    ctx: &mut ModelContext<OhosAppMenuModel>,
++) {
++    let app: &mut AppContext = ctx;
++    match action {
++        StandardAction::Close => dispatch_root_action(app, window_id, "root_view:close_window"),
++        StandardAction::Minimize => {
++            dispatch_root_action(app, window_id, "root_view:minimize_window")
++        }
++        StandardAction::Zoom => {
++            dispatch_root_action(app, window_id, "root_view:toggle_maximize_window")
++        }
++        StandardAction::ToggleFullScreen => {
++            dispatch_root_action(app, window_id, "root_view:toggle_fullscreen")
++        }
++        StandardAction::Quit => app.terminate_app(TerminationMode::Cancellable, None),
++        StandardAction::Hide => {
++            warpui::platform::ohos::hide_app_to_tray();
++        }
++        StandardAction::HideOtherApps => {}
++        StandardAction::ShowAllApps | StandardAction::BringAllToFront => {
++            warpui::platform::ohos::show_app_from_tray();
++            let _ = app.windows().activate_app();
++        }
++        StandardAction::Paste => {
++            app.dispatch_standard_action_for_window(window_id, StandardAction::Paste);
++        }
++    }
++}
++
++fn dispatch_root_action(app: &mut AppContext, window_id: WindowId, action: &str) {
++    let Some(root_view_id) = app.root_view_id(window_id) else {
++        return;
++    };
++    app.dispatch_action(window_id, &[root_view_id], action, &(), log::Level::Info);
++}
+--- a/app/src/settings_view/appearance_page.rs
++++ b/app/src/settings_view/appearance_page.rs
+@@ -548,6 +548,10 @@
+     zoom_level_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
+     zoom_reset_button_mouse_state: MouseStateHandle,
+     available_families: HashMap<String, (Option<FamilyId>, FontType)>,
++    /// Whether the system font list has been requested. Loading is deferred
++    /// until the Appearance page is actually opened, since enumerating and
++    /// validating all system fonts is expensive on startup.
++    system_fonts_requested: bool,
+     view_font_type: FontType,
+     alt_screen_padding_editor: ViewHandle<EditorView>,
+     color_picker_dot_states: Vec<Vec<MouseStateHandle>>,
+@@ -1084,19 +1088,6 @@
+             ctx,
+         );
+ 
+-        // Don't load all available system fonts in integration tests; we don't
+-        // have any integration tests which interact with the font dropdown, and
+-        // loading them in the background slows down test execution.
+-        if ChannelState::channel() != Channel::Integration {
+-            // There's no such thing as a "system font" on the web, so the
+-            // `all_system_fonts` API doesn't exist.
+-            #[cfg(not(target_family = "wasm"))]
+-            {
+-                let all_system_fonts = warpui::fonts::Cache::handle(ctx)
+-                    .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
+-                ctx.spawn(all_system_fonts, Self::set_system_fonts);
+-            }
+-        }
+         let font_family_dropdown = ctx.add_typed_action_view(|ctx| {
+             let mut dropdown = FilterableDropdown::new(ctx);
+             dropdown.set_top_bar_max_width(FONT_FAMILY_DROPDOWN_WIDTH);
+@@ -1336,6 +1327,7 @@
+             zoom_level_dropdown: Self::build_zoom_level_dropdown(ctx),
+             zoom_reset_button_mouse_state: MouseStateHandle::default(),
+             available_families: Default::default(),
++            system_fonts_requested: false,
+             view_font_type: Default::default(),
+             color_picker_dot_states: (0..directory_tab_colors(ctx).len())
+                 .map(|_| {
+@@ -2159,6 +2151,32 @@
+         ctx.notify();
+     }
+ 
++    /// Starts loading the system font list the first time the Appearance page
++    /// is opened. The font list is only needed for the font picker, so keeping
++    /// this off the startup path avoids scanning and validating every system
++    /// font when the app launches.
++    pub fn load_system_fonts(&mut self, ctx: &mut ViewContext<Self>) {
++        if self.system_fonts_requested {
++            return;
++        }
++        self.system_fonts_requested = true;
++
++        // Don't load all available system fonts in integration tests; we don't
++        // have any integration tests which interact with the font dropdown, and
++        // loading them in the background slows down test execution.
++        if ChannelState::channel() == Channel::Integration {
++            return;
++        }
++        // There's no such thing as a "system font" on the web, so the
++        // `all_system_fonts` API doesn't exist.
++        #[cfg(not(target_family = "wasm"))]
++        {
++            let all_system_fonts = warpui::fonts::Cache::handle(ctx)
++                .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
++            ctx.spawn(all_system_fonts, Self::set_system_fonts);
++        }
++    }
++
+     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+     pub fn set_system_fonts(
+         &mut self,
+@@ -5579,6 +5597,7 @@
+     }
+ 
+     fn on_page_selected(&mut self, _: bool, ctx: &mut ViewContext<Self>) {
++        self.load_system_fonts(ctx);
+         ctx.notify();
+     }
+ 
+--- a/app/src/terminal/view.rs
++++ b/app/src/terminal/view.rs
+@@ -4068,7 +4068,9 @@
+             .with_icon(icons::Icon::HelpCircle)
+         });
+ 
+-        if OperatingSystem::get().is_linux() {
++        if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++            && OperatingSystem::get().is_linux()
++        {
+             ctx.subscribe_to_view(&emacs_bindings_banner, |me, _, event, ctx| {
+                 me.handle_emacs_bindings_banner_clicked(event, ctx);
+             });
+@@ -22897,7 +22899,9 @@
+                 self.handle_ctrl_c_input_event(*cleared_buffer_len, ctx);
+             }
+             InputEvent::EmacsBindingUsed => {
+-                if OperatingSystem::get().is_linux() && self.should_show_emacs_bindings_banner(ctx)
++                if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++                    && OperatingSystem::get().is_linux()
++                    && self.should_show_emacs_bindings_banner(ctx)
+                 {
+                     self.show_emacs_bindings_banner(ctx);
+                 }
+@@ -28234,6 +28238,16 @@
+             ImportSettings => {
+                 #[cfg(feature = "local_fs")]
+                 {
++                    #[cfg(target_env = "ohos")]
++                    {
++                        let model_handle = ImportedConfigModel::handle(ctx);
++                        let started = model_handle.as_ref(ctx).is_started();
++                        if !started {
++                            model_handle.update(ctx, |model, ctx| {
++                                model.search_for_settings_to_import(ctx);
++                            });
++                        }
++                    }
+                     self.add_settings_import_block(ctx);
+                     send_telemetry_from_ctx!(TelemetryEvent::SettingsImportInitiated, ctx);
+                 }
