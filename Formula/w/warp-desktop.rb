@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 31
+  revision 32
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r33"
@@ -37,6 +37,11 @@ class WarpDesktop < Formula
   resource "candle-core" do
     url "https://static.crates.io/crates/candle-core/candle-core-0.11.1.crate"
     sha256 "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
+  end
+
+  resource "winit-ohos" do
+    url "https://static.crates.io/crates/winit-ohos/winit-ohos-0.31.0-beta.5.crate"
+    sha256 "3ffe86822b3d7e7dcd6255a2a5de99dcdff3064690964cde3b78c87141438f9b"
   end
 
   patch do
@@ -99,6 +104,10 @@ class WarpDesktop < Formula
     resource("candle-core").stage do
       system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0002-candle-core-ohos-affinity.patch"
       cp_r ".", buildpath/"vendor/candle-core"
+    end
+    resource("winit-ohos").stage do
+      system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0004-winit-ohos-window-drag.patch"
+      cp_r ".", buildpath/"vendor/winit-ohos"
     end
     resource("bert-tiny-v3").stage do
       cp "bert_tiny_v3.onnx", buildpath/"crates/input_classifier/models/onnx/bert_tiny_v3.onnx"

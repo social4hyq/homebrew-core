@@ -1,0 +1,185 @@
+--- a/src/event_loop.rs
++++ b/src/event_loop.rs
+@@ -161,6 +161,9 @@
+     redraw_pending: bool,
+     resize_settle: crate::resize_settle::ResizeSettle,
+     pointer_position: PhysicalPosition<f64>,
++    /// Last pointer position in screen coordinates. Used for window drags so
++    /// the target never depends on the asynchronously updated window position.
++    pointer_screen_position: Option<PhysicalPosition<f64>>,
+     dragging: Option<WindowDrag>,
+     resize_increments: Option<PhysicalSize<u32>>,
+     ime_edits: Vec<crate::ImeEdit>,
+@@ -228,6 +231,7 @@
+                 redraw_pending: false,
+                 resize_settle: Default::default(),
+                 pointer_position: PhysicalPosition::default(),
++                pointer_screen_position: None,
+                 dragging: None,
+                 resize_increments: None,
+                 ime_edits: Vec::new(),
+@@ -697,6 +701,8 @@
+                     finger_id,
+                     event.pointer.x,
+                     event.pointer.y,
++                    event.pointer.display_x,
++                    event.pointer.display_y,
+                     0.0,
+                     0,
+                     app,
+@@ -706,6 +712,8 @@
+                     finger_id,
+                     event.pointer.x,
+                     event.pointer.y,
++                    event.pointer.display_x,
++                    event.pointer.display_y,
+                     0.0,
+                     0,
+                     app,
+@@ -731,6 +739,7 @@
+     fn handle_pen_event(
+         &mut self,
+         position: PhysicalPosition<f64>,
++        screen: PhysicalPosition<f64>,
+         action: UIInputAction,
+         kind: event::TabletToolKind,
+         data: event::TabletToolData,
+@@ -739,6 +748,7 @@
+         use event::TabletToolButton;
+         self.update_window_drag(
+             position,
++            screen,
+             matches!(action, UIInputAction::Up | UIInputAction::Cancel),
+         );
+         if action == UIInputAction::Cancel {
+@@ -831,6 +841,8 @@
+                         motion_event.id,
+                         motion_event.x,
+                         motion_event.y,
++                        motion_event.screen_x,
++                        motion_event.screen_y,
+                         motion_event.force,
+                         motion_event.device_id,
+                         app,
+@@ -848,6 +860,8 @@
+                         motion_event.id,
+                         motion_event.x,
+                         motion_event.y,
++                        motion_event.screen_x,
++                        motion_event.screen_y,
+                         motion_event.force,
+                         motion_event.device_id,
+                         app,
+@@ -871,6 +885,8 @@
+                         motion_event.id,
+                         motion_event.x,
+                         motion_event.y,
++                        motion_event.screen_x,
++                        motion_event.screen_y,
+                         motion_event.force,
+                         motion_event.device_id,
+                         app,
+@@ -913,6 +929,7 @@
+             };
+             self.handle_pen_event(
+                 PhysicalPosition::new(f64::from(point.x), f64::from(point.y)),
++                PhysicalPosition::new(f64::from(point.screen_x), f64::from(point.screen_y)),
+                 action,
+                 kind,
+                 data,
+@@ -925,6 +942,8 @@
+             point.id,
+             point.x,
+             point.y,
++            point.screen_x,
++            point.screen_y,
+             point.force,
+             event.device_id,
+             app,
+@@ -938,6 +957,8 @@
+         raw_finger_id: i32,
+         x: f32,
+         y: f32,
++        screen_x: f32,
++        screen_y: f32,
+         raw_force: f32,
+         raw_device_id: i64,
+         app: &mut dyn ApplicationHandler,
+@@ -951,6 +972,7 @@
+             };
+             self.handle_pen_event(
+                 PhysicalPosition::new(f64::from(x), f64::from(y)),
++                PhysicalPosition::new(f64::from(screen_x), f64::from(screen_y)),
+                 action,
+                 event::TabletToolKind::Pen,
+                 crate::stylus::tablet_data(pen),
+@@ -961,6 +983,7 @@
+         let finger_id = FingerId::from_raw(usize::try_from(raw_finger_id).unwrap_or(0));
+         self.update_window_drag(
+             PhysicalPosition::new(x as f64, y as f64),
++            PhysicalPosition::new(screen_x as f64, screen_y as f64),
+             matches!(action, TouchEvent::Up | TouchEvent::Cancel),
+         );
+         let device_id = Some(DeviceId::from_raw(raw_device_id));
+@@ -1048,9 +1071,15 @@
+         }
+     }
+ 
+-    fn update_window_drag(&self, position: PhysicalPosition<f64>, released: bool) {
++    fn update_window_drag(
++        &self,
++        position: PhysicalPosition<f64>,
++        screen: PhysicalPosition<f64>,
++        released: bool,
++    ) {
+         let mut state = self.window_target.shared.lock();
+         state.pointer_position = position;
++        state.pointer_screen_position = Some(screen);
+         if released {
+             state.dragging = None;
+             self.window_target.shared.geometry.cancel();
+@@ -1059,10 +1088,6 @@
+         let Some(drag) = state.dragging else {
+             return;
+         };
+-        let screen = PhysicalPosition::new(
+-            position.x + f64::from(state.position.x),
+-            position.y + f64::from(state.position.y),
+-        );
+         let dx = (screen.x - drag.pointer.x) as i32;
+         let dy = (screen.y - drag.pointer.y) as i32;
+         let mut origin = drag.position;
+@@ -1133,8 +1158,13 @@
+     ) {
+         let device_id = Some(DeviceId::from_raw(0));
+         let position = PhysicalPosition::new(mouse_event.x as f64, mouse_event.y as f64);
++        let screen_position = PhysicalPosition::new(
++            mouse_event.screen_x as f64,
++            mouse_event.screen_y as f64,
++        );
+         self.update_window_drag(
+             position,
++            screen_position,
+             matches!(
+                 mouse_event.action,
+                 OhosMouseAction::Release | OhosMouseAction::Cancel
+@@ -3484,12 +3514,15 @@
+ 
+     fn drag_window(&self) -> Result<(), RequestError> {
+         let mut state = self.shared.lock();
+-        state.dragging = Some(WindowDrag {
+-            direction: None,
+-            pointer: PhysicalPosition::new(
++        let pointer = state.pointer_screen_position.unwrap_or_else(|| {
++            PhysicalPosition::new(
+                 state.pointer_position.x + f64::from(state.position.x),
+                 state.pointer_position.y + f64::from(state.position.y),
+-            ),
++            )
++        });
++        state.dragging = Some(WindowDrag {
++            direction: None,
++            pointer,
+             position: state.position,
+             size: state.surface_size,
+         });
