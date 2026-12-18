@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 23
+  revision 24
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r27"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "264ce3f79835135892bb051a8a0301a00fe8e893dd0dcd41bd451e42ffaa536d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r28"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e4cd608e91e09c1251c697b25db16f38ff936d7614c7101c12faae5b817e5060"
   end
 
   depends_on "node" => [:build, :test]
@@ -90,6 +90,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/AppScope/app.json5
     Resources/herdr-app-desktop/hap/AppScope/resources/base/element/string.json
     Resources/herdr-app-desktop/hap/AppScope/resources/base/media/example_icon.png
+    Resources/herdr-app-desktop/hap/AppScope/resources/base/profile/configuration.json
     Resources/herdr-app-desktop/hap/build-profile.json5
     Resources/herdr-app-desktop/hap/entry/build-profile.json5
     Resources/herdr-app-desktop/hap/entry/hvigorfile.ts
@@ -346,6 +347,15 @@ class HerdrAppDesktop < Formula
     assert_match '"host-home"', ability_source
     assert_match "publishResourceDir", ability_source
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
+    # OHOS apps only report the system font scale in Ability configuration when
+    # they opt in to followSystem; first_zoom depends on that value.
+    app_config = Pathname(__FILE__).expand_path.dirname.parent.parent/
+                 "Resources/herdr-app-desktop/hap/AppScope/app.json5"
+    assert_match '"configuration": "$profile:configuration"', app_config.read
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/base/profile/configuration.json"
+    font_config = Pathname(__FILE__).expand_path.dirname.parent.parent/
+                  "Resources/herdr-app-desktop/hap/AppScope/resources/base/profile/configuration.json"
+    assert_match '"fontSizeScale": "followSystem"', font_config.read
     # The core may reset TMPDIR for terminals, so the hc wrapper must not derive
     # a different client socket from the one selected through XDG_RUNTIME_DIR.
     entry_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
