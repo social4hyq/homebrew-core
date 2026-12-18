@@ -8,8 +8,9 @@ records the bundle metadata needed by the download index. The `.app` is the
 installer-ready archive itself, so users download and double-click it directly
 without an extra archive extraction step.
 
-The `index` command reads those sidecars from GitHub Releases and renders the
-static desktop download page (plus index.json and SHA256SUMS).
+The `index` command reads those sidecars from GitHub Releases plus the curated
+metadata in docs/desktop-apps/desktop-apps.json and renders the static desktop
+download page (index + per-app detail pages + index.json + SHA256SUMS).
 """
 import argparse
 import datetime
@@ -19,9 +20,7 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,6 +30,7 @@ SCHEMA_VERSION = 1
 REPO = "social4hyq/homebrew-core"
 ATOMGIT_RELEASE_BASE = "https://atomgit.com/social4hyq/homebrew-core/releases/download"
 GITHUB_RELEASE_BASE = f"https://github.com/{REPO}/releases/download"
+CONTENT_DIR = "docs/desktop-apps"
 
 
 def sha256_file(path):
@@ -145,22 +145,52 @@ def cmd_bundle(args):
     }, ensure_ascii=False))
 
 
+def load_content(root):
+    path = Path(root) / CONTENT_DIR / "desktop-apps.json"
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text())
+    if data.get("schema_version") != 1:
+        raise SystemExit(f"unsupported content schema in {path}")
+    apps = {}
+    for item in data.get("apps") or []:
+        formula = item.get("formula")
+        if not formula:
+            continue
+        if formula in apps:
+            raise SystemExit(f"duplicate content entry for {formula}")
+        apps[formula] = item
+    return apps
+
+
 def discover_formulas(root):
     root = Path(root)
+    content = load_content(root)
     formulas = {}
     for path in sorted(root.glob("Formula/*/*-desktop.rb")):
         name = path.stem
         text = path.read_text(errors="replace")
-        match = re.search(r'^\s*desc\s+"((?:[^"\\]|\\.)*)"', text, re.MULTILINE)
-        desc = match.group(1).replace('\\"', '"') if match else ""
+        desc_match = re.search(r'^\s*desc\s+"((?:[^"\\]|\\.)*)"', text, re.MULTILINE)
+        homepage_match = re.search(r'^\s*homepage\s+"([^"]+)"', text, re.MULTILINE)
+        desc = desc_match.group(1).replace('\\"', '"') if desc_match else ""
+        homepage = homepage_match.group(1) if homepage_match else ""
         spec_path = root / "Resources" / name / "app-package.json"
         spec = read_spec(spec_path)
+        item = content.get(name, {})
+        icon_path = root / CONTENT_DIR / "assets" / name / "icon.png"
         formulas[name] = {
             "formula": name,
-            "name": spec.get("id") or name,
+            "name": item.get("title") or spec.get("id") or name,
+            "compat": item.get("compat") or "",
             "bundle_id": spec.get("bundle_id"),
-            "description": desc,
+            "description": item.get("description") or desc,
+            "homepage": item.get("homepage") or homepage,
+            "homepage_label": item.get("homepage_label") or "官方链接",
+            "features": item.get("features") or [],
+            "install_note": item.get("install_note") or "",
+            "icon": f"assets/desktop-apps/{name}/icon.png" if icon_path.is_file() else "",
             "has_spec": bool(spec),
+            "has_content": name in content,
         }
     return formulas
 
@@ -178,14 +208,25 @@ def build_catalog(metadata_docs, formulas):
         if prev is None or key >= prev_key:
             latest[formula] = doc
     apps = []
-    for formula, info in sorted(formulas.items(), key=lambda item: (item[1]["name"] or "").lower()):
+    for formula, info in formulas.items():
         doc = latest.get(formula)
+        entry = {
+            "available": bool(doc),
+            "formula": formula,
+            "name": info.get("name") or formula,
+            "compat": info.get("compat") or "",
+            "description": info.get("description") or "",
+            "homepage": info.get("homepage") or "",
+            "homepage_label": info.get("homepage_label") or "官方链接",
+            "features": info.get("features") or [],
+            "install_note": info.get("install_note") or "",
+            "icon": info.get("icon") or "",
+            "bundle_id": info.get("bundle_id"),
+            "has_spec": info.get("has_spec", False),
+            "detail_url": f"apps/{formula}.html",
+        }
         if doc:
-            apps.append({
-                "available": True,
-                "formula": formula,
-                "name": info.get("name") or doc.get("name") or formula,
-                "description": info.get("description") or "",
+            entry.update({
                 "version": doc.get("version"),
                 "version_code": doc.get("version_code"),
                 "bundle_id": doc.get("bundle_id") or info.get("bundle_id"),
@@ -201,14 +242,7 @@ def build_catalog(metadata_docs, formulas):
                 "atomgit_release_tag": doc.get("atomgit_release_tag"),
                 "github_release_tag": doc.get("github_release_tag"),
             })
-        else:
-            apps.append({
-                "available": False,
-                "formula": formula,
-                "name": info.get("name") or formula,
-                "description": info.get("description") or "",
-                "has_spec": info.get("has_spec", False),
-            })
+        apps.append(entry)
     apps.sort(key=lambda app: (not app["available"], (app.get("name") or "").lower(), app["formula"]))
     return {
         "schema_version": SCHEMA_VERSION,
@@ -253,6 +287,8 @@ def fetch_metadata_docs(repo, token):
                     continue
                 # Prefer URLs from the actual release the sidecar was found on;
                 # older sidecars may lack them or point at a rewritten tag.
+                # github_file may be a .tar.xz mirror while file is the direct
+                # AtomGit .app (GitHub rejects the .app extension).
                 file_name = doc.get("github_file") or doc.get("file")
                 if file_name and release.get("tag_name"):
                     doc["github_release_tag"] = release["tag_name"]
@@ -278,149 +314,348 @@ def format_size(size):
     return f"{size} B"
 
 
-def render_html(catalog):
+BASE_CSS = """
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fb; --card: #ffffff; --text: #172033; --muted: #667085;
+      --line: #e3e7ef; --primary: #0a59f7; --primary-ink: #ffffff;
+      --code: #f1f4f9; --soft: #eef4ff; --warn-bg: #fff7e8; --warn: #9a5b13;
+      --badge: #e9edf5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1117; --card: #171b24; --text: #e8ebf2; --muted: #98a2b3;
+        --line: #29303d; --primary: #4c8dff; --primary-ink: #0b1020;
+        --code: #11151d; --soft: #14213a; --warn-bg: #2b2113; --warn: #f2c98a;
+        --badge: #252c39;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "Noto Sans SC", "Segoe UI", sans-serif;
+      line-height: 1.6;
+    }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    main { max-width: 1180px; margin: 0 auto; padding: 30px 20px 56px; }
+    .hero h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--muted); }
+    .notice, .panel {
+      margin: 20px 0; padding: 14px 16px; background: var(--card);
+      border: 1px solid var(--line); border-radius: 12px; color: var(--muted);
+      font-size: 14px;
+    }
+    .notice strong { color: var(--text); }
+    .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0 8px; }
+    .toolbar input {
+      flex: 1; min-width: 220px; padding: 10px 13px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 14px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card.is-unavailable { opacity: 0.88; }
+    .card-top { display: flex; gap: 12px; align-items: flex-start; }
+    .app-icon {
+      width: 56px; height: 56px; border-radius: 13px; object-fit: cover;
+      background: var(--code); flex: 0 0 auto; border: 1px solid var(--line);
+    }
+    .app-icon.fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+    .card-title { min-width: 0; flex: 1; }
+    .card-title h3 { margin: 0; font-size: 19px; line-height: 1.25; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      background: var(--badge); color: var(--muted); font-size: 12px; white-space: nowrap;
+    }
+    .badge.compat { background: var(--soft); color: var(--primary); }
+    .badge.pending { background: var(--warn-bg); color: var(--warn); }
+    .desc { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
+    .card-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 8px 13px; border-radius: 9px; font-size: 14px; border: 1px solid var(--line);
+      color: var(--text); background: var(--card); cursor: pointer;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--primary); }
+    .btn.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+    .btn.disabled { opacity: 0.55; cursor: not-allowed; }
+    .guide { margin-top: 42px; }
+    .guide h2 { font-size: 23px; margin: 0 0 6px; }
+    .guide-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 16px; }
+    .guide-item { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .guide-item .step { color: var(--primary); font-weight: 700; font-size: 13px; }
+    .guide-item h3 { margin: 2px 0 8px; font-size: 17px; }
+    .guide-item ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+    .guide-item li { margin: 5px 0; }
+    .faq { margin-top: 22px; }
+    .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+    .faq summary { cursor: pointer; font-weight: 600; }
+    .faq p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+    footer { margin-top: 36px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 18px; }
+    .back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 18px; font-size: 14px; }
+    .detail-head { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+    .detail-head .app-icon { width: 88px; height: 88px; border-radius: 20px; }
+    .detail-title { flex: 1; min-width: 240px; }
+    .detail-title h1 { margin: 0 0 6px; font-size: 30px; }
+    .detail-title p { margin: 8px 0 0; font-size: 16px; color: var(--muted); }
+    .detail-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .section { margin-top: 26px; }
+    .section h2 { font-size: 20px; margin: 0 0 10px; }
+    .features { margin: 0; padding-left: 22px; }
+    .features li { margin: 7px 0; }
+    .meta-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 12px 0 0; font-size: 13px; }
+    .meta-grid dt { color: var(--muted); }
+    .meta-grid dd { margin: 0; word-break: break-all; }
+    .hash-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    .hash { flex: 1; overflow-wrap: anywhere; background: var(--code); padding: 7px 9px; border-radius: 7px; font-size: 12px; }
+    .copy { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+    .note { padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
+    .hidden { display: none !important; }
+"""
+
+COPY_JS = """
+  document.querySelectorAll('.copy').forEach(button => {
+    button.addEventListener('click', async () => {
+      const value = button.dataset.hash || '';
+      try {
+        await navigator.clipboard.writeText(value);
+        const old = button.textContent;
+        button.textContent = '已复制';
+        setTimeout(() => { button.textContent = old; }, 1200);
+      } catch (_) {}
+    });
+  });
+"""
+
+INDEX_JS = """
+  const input = document.getElementById('app-search');
+  const cards = Array.from(document.querySelectorAll('.card'));
+  const counter = document.getElementById('app-count');
+  if (input) {
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      let shown = 0;
+      cards.forEach(card => {
+        const hit = !q || (card.dataset.search || '').includes(q);
+        card.classList.toggle('hidden', !hit);
+        if (hit) shown++;
+      });
+      if (counter) counter.textContent = String(shown);
+    });
+  }
+"""
+
+
+def _icon_html(app, css_class="app-icon", detail=False):
+    esc = html.escape
+    icon = app.get("icon") or ""
+    src = f"../{icon}" if detail and icon else icon
+    if src:
+        return (f'<img class="{css_class}" src="{esc(src, quote=True)}" '
+                f'alt="{esc(app["name"], quote=True)} 图标" loading="lazy">')
+    letter = esc((app.get("name") or app["formula"])[:1].upper())
+    return f'<span class="{css_class} fallback" aria-hidden="true">{letter}</span>'
+
+
+def _download_buttons(app, detail=False):
+    esc = html.escape
+    buttons = []
+    if app.get("atomgit_url"):
+        buttons.append(
+            f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+        )
+    if app.get("github_url"):
+        label = ("GitHub 镜像（.tar.xz）"
+                 if app.get("github_file") and app.get("github_file") != app.get("file")
+                 else "GitHub 镜像")
+        buttons.append(
+            f'<a class="btn" href="{esc(app["github_url"], quote=True)}">{label}</a>'
+        )
+    if buttons:
+        return "".join(buttons)
+    return '<span class="btn disabled" aria-disabled="true">暂不可下载</span>'
+
+
+def _official_link(app):
+    esc = html.escape
+    if not app.get("homepage"):
+        return ""
+    return (f'<a class="btn" href="{esc(app["homepage"], quote=True)}" '
+            f'target="_blank" rel="noopener noreferrer">'
+            f'{esc(app.get("homepage_label") or "官方链接")} ↗</a>')
+
+
+def render_index(catalog):
     esc = html.escape
     available = [app for app in catalog["apps"] if app["available"]]
     unavailable = [app for app in catalog["apps"] if not app["available"]]
     cards = []
-    for app in available:
-        buttons = []
-        if app.get("atomgit_url"):
-            buttons.append(
-                f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载</a>'
+    for app in catalog["apps"]:
+        is_available = app["available"]
+        badges = []
+        if app.get("compat"):
+            badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
+        if is_available:
+            badges.append(f'<span class="badge">v{esc(str(app.get("version")))}</span>')
+        else:
+            badges.append('<span class="badge pending">暂不可下载</span>')
+        if app.get("has_spec") and not is_available:
+            badges.append('<span class="badge">等待签名与发布</span>')
+        card_actions = []
+        if is_available and app.get("atomgit_url"):
+            card_actions.append(
+                f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
             )
-        if app.get("github_url"):
-            github_label = "GitHub 镜像（压缩包）" if app.get("github_file") and app.get("github_file") != app.get("file") else "GitHub 镜像"
-            buttons.append(
-                f'<a class="btn" href="{esc(app["github_url"], quote=True)}">{github_label}</a>'
-            )
-        buttons_html = "".join(buttons) or '<span class="muted">暂无下载链接</span>'
-        github_file_row = ""
-        if app.get("github_file") and app.get("github_file") != app.get("file"):
-            github_file_row = (
-                f'<div><dt>GitHub</dt><dd class="mono">{esc(app["github_file"])}</dd></div>'
-            )
+        else:
+            card_actions.append('<span class="btn disabled" aria-disabled="true">暂不可下载</span>')
+        card_actions.append(
+            f'<a class="btn" href="{esc(app["detail_url"], quote=True)}">查看详情</a>'
+        )
+        official = _official_link(app)
+        search_text = " ".join([
+            app.get("name") or "", app.get("formula") or "",
+            app.get("compat") or "", app.get("description") or "",
+        ]).lower()
         cards.append(f"""
-      <article class="card">
-        <div class="card-head">
-          <h3>{esc(app["name"])}</h3>
-          <span class="version">v{esc(str(app["version"]))}</span>
-        </div>
-        <p class="formula">{esc(app["formula"])}</p>
-        <p class="desc">{esc(app.get("description") or "")}</p>
-        <dl class="meta">
-          <div><dt>文件</dt><dd class="mono">{esc(app.get("file") or "")}</dd></div>
-          {github_file_row}
-          <div><dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd></div>
-          <div><dt>发布</dt><dd>{esc((app.get("published_at") or "")[:10])}</dd></div>
-        </dl>
-        <details>
-          <summary>SHA-256 与校验</summary>
-          <div class="hash-row">
-            <code class="hash">{esc(app.get("sha256") or "")}</code>
-            <button class="copy" data-hash="{esc(app.get("sha256") or "")}">复制</button>
+      <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
+        <div class="card-top">
+          {_icon_html(app)}
+          <div class="card-title">
+            <h3>{esc(app["name"])}</h3>
+            <div class="badges">{''.join(badges)}</div>
           </div>
-        </details>
-        <div class="actions">{buttons_html}</div>
+        </div>
+        <p class="desc">{esc(app.get("description") or "")}</p>
+        <div class="card-links">
+          <a href="{esc(app["detail_url"], quote=True)}">查看详情 →</a>
+          {official}
+        </div>
+        <div class="actions">{''.join(card_actions)}</div>
       </article>""")
-    unavailable_rows = "".join(
-        f'<tr><td>{esc(app["name"])}</td><td class="mono">{esc(app["formula"])}</td>'
-        f'<td>{"暂未发布（构建配置待补齐）" if app.get("has_spec") else "暂未发布（尚未接入打包）"}</td></tr>'
-        for app in unavailable
-    )
-    unavailable_html = ""
-    if unavailable_rows:
-        unavailable_html = f"""
-    <section class="unavailable">
-      <h2>暂不可下载</h2>
-      <table>
-        <thead><tr><th>应用</th><th>Formula</th><th>状态</th></tr></thead>
-        <tbody>{unavailable_rows}</tbody>
-      </table>
-    </section>"""
+
+    unavailable_note = ""
+    if unavailable:
+        unavailable_note = (
+            '<p class="muted">标注「暂不可下载」的应用已整理官方图标、介绍与链接，'
+            '待提供可侧载的 <code>.app</code> 安装包后开放下载。</p>'
+        )
+
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Harmonybrew 桌面应用下载</title>
-  <style>
-    :root {{
-      color-scheme: light dark;
-      --bg: #f6f7fb; --card: #ffffff; --text: #1b1f27; --muted: #667085;
-      --line: #e4e7ec; --primary: #0a59f7; --primary-ink: #ffffff; --code: #f2f4f7;
-    }}
-    @media (prefers-color-scheme: dark) {{
-      :root {{
-        --bg: #0f1115; --card: #181b22; --text: #e8eaf0; --muted: #98a2b3;
-        --line: #2a2f3a; --primary: #4c8dff; --primary-ink: #0b1020; --code: #11151d;
-      }}
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0; background: var(--bg); color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "Noto Sans SC", "Segoe UI", sans-serif;
-      line-height: 1.55;
-    }}
-    main {{ max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }}
-    header h1 {{ margin: 0 0 8px; font-size: 30px; }}
-    header p {{ margin: 0; color: var(--muted); }}
-    .notice {{
-      margin: 20px 0 26px; padding: 14px 16px; background: var(--card);
-      border: 1px solid var(--line); border-radius: 12px; color: var(--muted);
-      font-size: 14px;
-    }}
-    .notice strong {{ color: var(--text); }}
-    .grid {{ display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }}
-    .card {{
-      background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-      padding: 18px; display: flex; flex-direction: column; gap: 10px;
-    }}
-    .card-head {{ display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }}
-    .card h3 {{ margin: 0; font-size: 19px; }}
-    .version {{ color: var(--muted); font-size: 13px; white-space: nowrap; }}
-    .formula, .desc, .muted {{ margin: 0; color: var(--muted); font-size: 13px; }}
-    .formula, .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
-    .meta {{ margin: 4px 0 0; display: grid; gap: 4px; font-size: 13px; }}
-    .meta div {{ display: flex; gap: 8px; }}
-    .meta dt {{ color: var(--muted); min-width: 36px; }}
-    .meta dd {{ margin: 0; word-break: break-all; }}
-    details {{ font-size: 13px; }}
-    summary {{ cursor: pointer; color: var(--primary); }}
-    .hash-row {{ display: flex; gap: 8px; align-items: center; margin-top: 8px; }}
-    .hash {{ flex: 1; overflow-wrap: anywhere; background: var(--code); padding: 6px 8px; border-radius: 6px; font-size: 12px; }}
-    .copy {{
-      border: 1px solid var(--line); background: var(--card); color: var(--text);
-      border-radius: 6px; padding: 5px 9px; cursor: pointer;
-    }}
-    .actions {{ display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }}
-    .btn {{
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 8px 13px; border-radius: 9px; text-decoration: none; font-size: 14px;
-      border: 1px solid var(--line); color: var(--text); background: var(--card);
-    }}
-    .btn.primary {{ background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }}
-    .unavailable {{ margin-top: 36px; }}
-    .unavailable h2 {{ font-size: 20px; }}
-    table {{ width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }}
-    th, td {{ text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }}
-    tr:last-child td {{ border-bottom: 0; }}
-    footer {{ margin-top: 32px; color: var(--muted); font-size: 13px; }}
-    footer a {{ color: var(--primary); }}
-  </style>
+  <title>鸿蒙 PC 桌面应用下载 · Harmonybrew</title>
+  <style>{BASE_CSS}</style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>Harmonybrew 桌面应用下载</h1>
-    <p>由 GitHub Releases 自动生成的桌面应用 <code>.app</code> 侧载安装包列表。</p>
+  <header class="hero">
+    <h1>鸿蒙 PC 桌面应用下载</h1>
+    <p>Harmonybrew 收录的 HarmonyOS PC 桌面应用与已签名安装包索引。</p>
   </header>
   <div class="notice">
-    <strong>安装步骤：</strong>优先点击 AtomGit 下载 <code>.app</code> 文件 → 直接双击 → 按系统提示完成侧载安装（若提示来源限制，请先在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」）。
-    GitHub 镜像为 <code>.tar.xz</code> 压缩包（GitHub release 不允许直接上传 <code>.app</code> 扩展名），解压后双击其中的 <code>.app</code> 即可。下载后可用页面中的 SHA-256 校验文件完整性。
+    <strong>本地安装（侧载）：</strong>鸿蒙 PC 已开放本地安装能力，也叫侧载，能让用户从应用市场以外的渠道获取应用并安装在鸿蒙 PC 上运行。
+    本页提供 Harmonybrew 桌面应用的已签名 <code>.app</code> 安装包，下载免登录；安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
+    AtomGit 提供可直接双击的 <code>.app</code>，GitHub 镜像因扩展名限制提供 <code>.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。
   </div>
-  <section class="grid">{''.join(cards)}</section>
-  {unavailable_html}
+  <div class="toolbar">
+    <input id="app-search" type="search" placeholder="搜索应用、包名或介绍…" aria-label="搜索应用">
+    <span class="muted">共 <strong id="app-count">{len(catalog["apps"])}</strong> 款应用 · {len(available)} 款可下载</span>
+  </div>
+  {unavailable_note}
+  <section class="grid" id="apps">{''.join(cards)}</section>
+
+  <section class="guide" id="install-guide">
+    <h2>本地安装与运行指南</h2>
+    <p class="muted">从确认设备与版本要求，到安装、启动验证、更新与卸载的完整流程。</p>
+    <div class="guide-grid">
+      <div class="guide-item">
+        <div class="step">01</div>
+        <h3>确认设备与版本要求</h3>
+        <ul>
+          <li>机型要求：本地安装功能支持鸿蒙 PC 机型，包括 HUAWEI MateBook Pro、MateBook Pro S、MateBook Fold 非凡大师、MateBook 14 鸿蒙版及华为擎云系列鸿蒙电脑等，具体以华为官网在售机型为准。</li>
+          <li>将系统升级至 <strong>7.0.0.130SP7</strong> 及以上版本：设置 &gt; 搜索“软件更新” &gt; 检查更新 &gt; 下载并安装。</li>
+          <li>将应用市场升级到 <strong>7.10.1.300</strong> 及以上版本：应用市场 &gt; 搜索“应用市场” &gt; 打开详情页 &gt; 更新。</li>
+          <li>据目前公开信息及实际测试，平板（MatePad 系列）与手机暂不支持本地安装。</li>
+        </ul>
+      </div>
+      <div class="guide-item">
+        <div class="step">02</div>
+        <h3>开启本地安装开关</h3>
+        <ul>
+          <li>进入「设置 → 隐私和安全 → 高级」。</li>
+          <li>打开「允许非应用市场的应用」开关。</li>
+          <li>修改开关需要管理员身份认证，请按提示完成验证。</li>
+        </ul>
+      </div>
+      <div class="guide-item">
+        <div class="step">03</div>
+        <h3>获取本地安装包</h3>
+        <ul>
+          <li>本地安装包为 <code>.app</code> 后缀（ZIP 格式，内含已签名的 HAP 与安装清单 manifest）。</li>
+          <li>建议直接在本页下载安装包，优先使用 AtomGit 直链；请勿安装来源不明的安装包。</li>
+          <li>目前本地安装仅支持 <code>.app</code> 安装包，<code>.exe</code>、<code>.apk</code>、<code>.ipa</code> 等格式暂不支持。</li>
+        </ul>
+      </div>
+      <div class="guide-item">
+        <div class="step">04</div>
+        <h3>使用应用市场安装</h3>
+        <ul>
+          <li>双击 <code>.app</code> 安装包即可拉起应用市场安装器，按提示完成安装。</li>
+          <li>安装器会校验安装包的整包签名与开发者证书（DeveloperID），确认提示的应用信息与包名无误后再继续。</li>
+          <li>安装前系统会进行安全识别，查验开发者、应用合法性、病毒等；若检测为恶意应用，为保障设备安全将阻止安装。</li>
+          <li>若提示「外部来源程序安装」未开启，回到第 02 步打开本地安装开关后重试。</li>
+          <li>目前本地安装应用与上架应用不允许相互覆盖安装：如遇冲突，先卸载已安装的应用再重新安装。</li>
+        </ul>
+      </div>
+      <div class="guide-item">
+        <div class="step">05</div>
+        <h3>验证与更新</h3>
+        <ul>
+          <li>安装完成后，在桌面或应用列表中找到应用图标，启动并确认功能正常。</li>
+          <li>出现无法识别、安装失败或提示安装错误时：先确认本地安装开关已开启；若仍失败，可向应用开发者反馈问题和诉求。</li>
+        </ul>
+      </div>
+      <div class="guide-item">
+        <div class="step">06</div>
+        <h3>卸载应用</h3>
+        <ul>
+          <li>本地安装应用的卸载方式与应用市场安装的应用一致，无需额外操作。</li>
+          <li>在桌面或应用列表中找到应用图标，右键选择「卸载」，或在「设置 → 应用」中找到对应应用进行卸载。</li>
+          <li>卸载会移除应用本体；如应用产生了用户数据，请按提示确认是否一并删除。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="faq">
+      <h2>常见问题</h2>
+      <details>
+        <summary>为什么有些应用显示「暂不可下载」？</summary>
+        <p>这些应用已整理官方图标、介绍与官方链接，但当前尚未提供可侧载的 <code>.app</code> 安装包；待打包与签名完成后会开放下载。</p>
+      </details>
+      <details>
+        <summary>AtomGit 下载和 GitHub 镜像有什么区别？</summary>
+        <p>两者内容一致。AtomGit 直接提供可双击安装的 <code>.app</code>；GitHub Release 不允许直接上传 <code>.app</code> 扩展名，因此镜像提供 <code>-app.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。</p>
+      </details>
+      <details>
+        <summary>这些应用是华为官方应用吗？</summary>
+        <p>不是。本页是 Harmonybrew 第三方桌面应用索引，部分应用是面向鸿蒙 PC 的兼容外壳，例如 Hybrora AGY、Hybrora CC、Hybrora GPT、Hybrora OBN，首次启动需按应用内指引导入对应官方组件。</p>
+      </details>
+      <details>
+        <summary>安装时出现安全风险提示或无法安装怎么办？</summary>
+        <p>请确认已开启「允许非应用市场的应用」并升级系统与应用市场；安装器会显示开发者与应用信息，确认无误后按提示继续。以上流程以设备实际界面或官方说明为准。</p>
+      </details>
+      <p class="muted">以上流程以设备实际界面或官方说明为准。本页不提供安装工具、签名服务或破解能力；HarmonyOS、OpenHarmony 等名称与商标归其权利人所有。</p>
+    </div>
+  </section>
+
   <footer>
     生成时间：{esc(catalog["generated_at"])} ·
     <a href="index.json">index.json</a> ·
@@ -428,19 +663,96 @@ def render_html(catalog):
     仓库：<a href="https://github.com/{REPO}">GitHub</a> / <a href="https://atomgit.com/{REPO}">AtomGit</a>
   </footer>
 </main>
-<script>
-  document.querySelectorAll('.copy').forEach(button => {{
-    button.addEventListener('click', async () => {{
-      const value = button.dataset.hash || '';
-      try {{
-        await navigator.clipboard.writeText(value);
-        const old = button.textContent;
-        button.textContent = '已复制';
-        setTimeout(() => {{ button.textContent = old; }}, 1200);
-      }} catch (_) {{}}
-    }});
-  }});
-</script>
+<script>{INDEX_JS}{COPY_JS}</script>
+</body>
+</html>
+"""
+
+
+def render_detail(app, catalog):
+    esc = html.escape
+    name = app["name"]
+    badges = []
+    if app.get("compat"):
+        badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
+    if app["available"]:
+        badges.append(f'<span class="badge">v{esc(str(app.get("version")))}</span>')
+    else:
+        badges.append('<span class="badge pending">暂不可下载</span>')
+
+    feature_items = "".join(f"<li>{esc(item)}</li>" for item in app.get("features") or [])
+    features_html = ""
+    if feature_items:
+        features_html = f'<section class="section"><h2>功能亮点</h2><ul class="features">{feature_items}</ul></section>'
+
+    if app["available"]:
+        note_html = ""
+        if app.get("install_note"):
+            note_html = f'<div class="note">{esc(app["install_note"])}</div>'
+        github_row = ""
+        if app.get("github_file") and app.get("github_file") != app.get("file"):
+            github_row = (
+                f'<dt>GitHub 镜像文件</dt><dd class="mono">{esc(app["github_file"])}</dd>'
+            )
+        download_html = f"""
+    <section class="section panel" id="download">
+      <h2>下载与安装</h2>
+      {note_html}
+      <div class="actions" style="margin-top: 12px">{_download_buttons(app, detail=True)}</div>
+      <dl class="meta-grid">
+        <dt>版本</dt><dd>{esc(str(app.get("version")))}</dd>
+        <dt>安装包</dt><dd class="mono">{esc(app.get("file") or "")}</dd>
+        {github_row}
+        <dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd>
+        <dt>发布时间</dt><dd>{esc((app.get("published_at") or "")[:10])}</dd>
+        <dt>Bundle ID</dt><dd class="mono">{esc(app.get("bundle_id") or "")}</dd>
+      </dl>
+      <div class="hash-row">
+        <code class="hash">{esc(app.get("sha256") or "")}</code>
+        <button class="copy" data-hash="{esc(app.get("sha256") or "", quote=True)}">复制 SHA-256</button>
+      </div>
+      <p class="muted">安装步骤：下载 <code>.app</code> 后直接双击，在应用市场安装器中确认应用信息并继续安装。
+      完整流程（开启「允许非应用市场的应用」、系统版本要求、卸载方式等）见
+      <a href="../index.html#install-guide">本地安装与运行指南</a>。</p>
+    </section>"""
+    else:
+        download_html = """
+    <section class="section panel" id="download">
+      <h2>下载与安装</h2>
+      <div class="note">该应用当前暂未提供可侧载的 <code>.app</code> 安装包，页面仅展示官方介绍与官方链接；待打包与签名完成后会开放下载。</div>
+    </section>"""
+
+    official = _official_link(app)
+    official_html = official if official else ""
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{esc(name)} · 鸿蒙 PC 桌面应用下载</title>
+  <style>{BASE_CSS}</style>
+</head>
+<body>
+<main>
+  <a class="back" href="../index.html">← 返回全部桌面应用</a>
+  <header class="detail-head">
+    {_icon_html(app, detail=True)}
+    <div class="detail-title">
+      <h1>{esc(name)}</h1>
+      <div class="badges">{''.join(badges)}</div>
+      <p>{esc(app.get("description") or "")}</p>
+      <div class="detail-actions">{official_html}</div>
+    </div>
+  </header>
+  {features_html}
+  {download_html}
+  <footer>
+    <a href="../index.html">桌面应用下载</a> ·
+    Formula：<span class="mono">{esc(app["formula"])}</span> ·
+    生成时间：{esc(catalog["generated_at"])}
+  </footer>
+</main>
+<script>{COPY_JS}</script>
 </body>
 </html>
 """
@@ -448,13 +760,21 @@ def render_html(catalog):
 
 def cmd_index(args):
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
-    formulas = discover_formulas(args.root)
+    root = Path(args.root).resolve()
+    formulas = discover_formulas(root)
     docs = fetch_metadata_docs(args.repo, token)
     catalog = build_catalog(docs, formulas)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "index.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
-    (out_dir / "index.html").write_text(render_html(catalog), encoding="utf-8")
+    (out_dir / "index.html").write_text(render_index(catalog), encoding="utf-8")
+    apps_dir = out_dir / "apps"
+    apps_dir.mkdir(exist_ok=True)
+    for app in catalog["apps"]:
+        (apps_dir / f"{app['formula']}.html").write_text(render_detail(app, catalog), encoding="utf-8")
+    assets_src = root / CONTENT_DIR / "assets"
+    if assets_src.is_dir():
+        shutil.copytree(assets_src, out_dir / "assets" / "desktop-apps", dirs_exist_ok=True)
     checksums = [
         f"{app['sha256']}  {app['file']}"
         for app in catalog["apps"]
