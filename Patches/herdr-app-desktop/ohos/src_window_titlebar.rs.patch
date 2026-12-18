@@ -1,0 +1,15 @@
+OHOS: report an ohos platform to mods
+
+diff --git a/src/window/titlebar.rs b/src/window/titlebar.rs
+index d45981e..a4dbda0 100644
+--- a/src/window/titlebar.rs
++++ b/src/window/titlebar.rs
+@@ -78,6 +78,8 @@ impl AppWindow {
+             "macos"
+         } else if cfg!(windows) {
+             "windows"
++        } else if cfg!(all(target_os = "linux", target_env = "ohos")) {
++            "ohos"
+         } else {
+             "linux"
+         };
