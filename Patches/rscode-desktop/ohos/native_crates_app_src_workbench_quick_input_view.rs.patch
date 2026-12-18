@@ -1,0 +1,15 @@
+diff --git a/native/crates/app/src/workbench/quick_input_view.rs b/native/crates/app/src/workbench/quick_input_view.rs
+index 6dc6e7d..c245680 100644
+--- a/native/crates/app/src/workbench/quick_input_view.rs
++++ b/native/crates/app/src/workbench/quick_input_view.rs
+@@ -473,7 +473,9 @@ impl Workbench {
+     /// (`workbench.reduceTransparency` on, or the macOS setting frostedGlass.css's `prefers-reduced-transparency`
+     /// reads whatever the setting says) and no high contrast theme.
+     pub(super) fn frosted_glass_enabled(&self) -> bool {
+-        self.setting("workbench.modernUIFrostedGlass") != false
++        // GPUI has no backdrop blur on OHOS, so translucent frosted surfaces only reveal sharp content underneath.
++        !cfg!(all(target_os = "linux", target_env = "ohos"))
++            && self.setting("workbench.modernUIFrostedGlass") != false
+             && self.setting("workbench.reduceTransparency") != "on"
+             && !system_reduces_transparency()
+             && !self.theme.kind.is_high_contrast()
