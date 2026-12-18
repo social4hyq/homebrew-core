@@ -1,6 +1,8 @@
---- a/src/core_bin.rs	2026-12-12 20:52:29.843864999 +0800
-+++ b/src/core_bin.rs	2026-12-12 20:52:29.927865156 +0800
-@@ -138,8 +138,23 @@
+diff --git a/src/core_bin.rs b/src/core_bin.rs
+index a0ce378..b825ef8 100644
+--- a/src/core_bin.rs
++++ b/src/core_bin.rs
+@@ -138,8 +138,23 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
      Ok(find_host(configured))
  }
  
@@ -25,7 +27,7 @@
      let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| version(c).is_some());
      if let Some(found) = pick(configured.map(|c| vec![expand(c, &home)]).unwrap_or_default()) {
          return Some(found);
-@@ -148,6 +163,12 @@
+@@ -148,6 +163,12 @@ fn find_host(configured: Option<&str>) -> Option<PathBuf> {
      if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
          return pick(std::env::split_paths(&dirs).flat_map(|d| names(&d)).collect());
      }
@@ -38,7 +40,7 @@
      // The quick places first; the login shell (slow) only if they have none.
      let path = std::env::var_os("PATH").unwrap_or_default();
      let quick: Vec<PathBuf> = dirs_on(&path).chain(usual_dirs(&home)).flat_map(|d| names(&d)).collect();
-@@ -232,6 +253,39 @@
+@@ -232,9 +253,46 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
      (!path.is_empty() && path != "$PATH").then(|| path.into())
  }
  
@@ -78,7 +80,6 @@
  /// Installs the core's latest release with its own installer (into
  /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
  pub fn install() -> Result<PathBuf, String> {
-@@ -238,3 +292,7 @@
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +    {
 +        return install_ohos();
@@ -86,3 +87,21 @@
      let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
      if crate::wsl::active().is_some() {
          return crate::wsl::install_core(&releases);
+@@ -269,7 +327,16 @@ pub fn install() -> Result<PathBuf, String> {
+ /// terminals kept). Ok: the version it runs now. Err: what it said, e.g.
+ /// "belongs to Homebrew: brew upgrade herdr-core".
+ pub fn update() -> Result<String, String> {
+-    update_to(None)
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        let bin = install()?;
++        use_core(bin.clone());
++        version(&bin).ok_or_else(|| "installed, but hc doesn't run".into())
++    }
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    {
++        update_to(None)
++    }
+ }
+ 
+ /// `hc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
