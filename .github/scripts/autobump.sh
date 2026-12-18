@@ -158,12 +158,24 @@ for line in "${CANDIDATES[@]}"; do
     UPSTREAM_JSON=$(curl -fsSL "$RAW/packages/tools/.upstream-versions.json" 2>/dev/null || true)
     NEW_ROLLDOWN=$(jq -r '.rolldown.hash // empty' <<< "$UPSTREAM_JSON" 2>/dev/null || true)
     NEW_VITE=$(jq -r '.vite.hash // empty' <<< "$UPSTREAM_JSON" 2>/dev/null || true)
-    NEW_TASK=$(curl -fsSL "$RAW/Cargo.toml" 2>/dev/null \
-      | grep -oE '^fspy = \{ git = "https://github.com/voidzero-dev/vite-task.git", rev = "[0-9a-f]{40}"' \
-      | grep -oE '[0-9a-f]{40}' | head -1 || true)
-    for v in "$NEW_SHA256" "$NEW_ROLLDOWN" "$NEW_VITE" "$NEW_TASK"; do
+    NEW_OXC_NODE=$(jq -r '."oxc-node".hash // empty' <<< "$UPSTREAM_JSON" 2>/dev/null || true)
+    FSPY_LINE=$(curl -fsSL "$RAW/Cargo.toml" 2>/dev/null \
+      | grep -E '^fspy = \{ git = "https://github.com/voidzero-dev/vite-task\.git"' | head -1 || true)
+    NEW_TASK=$(grep -oE 'rev = "[0-9a-f]{40}"' <<< "$FSPY_LINE" | grep -oE '[0-9a-f]{40}' | head -1 || true)
+    if [ -z "$NEW_TASK" ]; then
+      TASK_TAG=$(sed -nE 's/.*tag = "([^"]+)".*/\1/p' <<< "$FSPY_LINE" | head -1 || true)
+      if [ -n "$TASK_TAG" ]; then
+        TASK_REFS=$(git ls-remote "https://github.com/voidzero-dev/vite-task.git" \
+          "refs/tags/$TASK_TAG^{}" "refs/tags/$TASK_TAG" 2>/dev/null || true)
+        NEW_TASK=$(awk '$2 ~ /\^\{\}$/ {print $1; exit}' <<< "$TASK_REFS")
+        if [ -z "$NEW_TASK" ]; then
+          NEW_TASK=$(awk -v ref="refs/tags/$TASK_TAG" '$2 == ref {print $1; exit}' <<< "$TASK_REFS")
+        fi
+      fi
+    fi
+    for v in "$NEW_SHA256" "$NEW_ROLLDOWN" "$NEW_VITE" "$NEW_OXC_NODE" "$NEW_TASK"; do
       if ! [[ "$v" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
-        echo "::error::$FORMULA: could not resolve every pin for v$LATEST (sha256='$NEW_SHA256' rolldown='$NEW_ROLLDOWN' vite='$NEW_VITE' vite-task='$NEW_TASK')"
+        echo "::error::$FORMULA: could not resolve every pin for v$LATEST (sha256='$NEW_SHA256' rolldown='$NEW_ROLLDOWN' vite='$NEW_VITE' oxc-node='$NEW_OXC_NODE' vite-task='$NEW_TASK')"
         echo "- ❌ $FORMULA $LATEST: pin resolution failed" >> "$GITHUB_STEP_SUMMARY"
         continue 2
       fi
@@ -174,19 +186,21 @@ for line in "${CANDIDATES[@]}"; do
     OLD_SHA256=$(docker exec "$CONTAINER" grep -m1 -oE '^  sha256 "[0-9a-f]{64}"' "$FORMULA_PATH" | grep -oE '[0-9a-f]{64}')
     OLD_ROLLDOWN=$(old_pin rolldown)
     OLD_VITE=$(old_pin vite)
+    OLD_OXC_NODE=$(old_pin oxc-node)
     OLD_TASK=$(old_pin vite-task-src)
     BRANCH="bump-${FORMULA}-${LATEST}"
-    echo "$FORMULA $OLD_VERSION -> $LATEST; rolldown $OLD_ROLLDOWN -> $NEW_ROLLDOWN; vite $OLD_VITE -> $NEW_VITE; vite-task $OLD_TASK -> $NEW_TASK"
+    echo "$FORMULA $OLD_VERSION -> $LATEST; rolldown $OLD_ROLLDOWN -> $NEW_ROLLDOWN; vite $OLD_VITE -> $NEW_VITE; oxc-node $OLD_OXC_NODE -> $NEW_OXC_NODE; vite-task $OLD_TASK -> $NEW_TASK"
     if ! docker exec "$CONTAINER" bash -lc "
       set -euo pipefail
       sed -i 's|refs/tags/v$OLD_VERSION.tar.gz|refs/tags/v$LATEST.tar.gz|' \"$FORMULA_PATH\"
       sed -i 's/$OLD_SHA256/$NEW_SHA256/' \"$FORMULA_PATH\"
-      sed -i 's/$OLD_ROLLDOWN/$NEW_ROLLDOWN/g; s/$OLD_VITE/$NEW_VITE/g; s/$OLD_TASK/$NEW_TASK/g' \"$FORMULA_PATH\"
+      sed -i 's/$OLD_ROLLDOWN/$NEW_ROLLDOWN/g; s/$OLD_VITE/$NEW_VITE/g; s/$OLD_OXC_NODE/$NEW_OXC_NODE/g; s/$OLD_TASK/$NEW_TASK/g' \"$FORMULA_PATH\"
       sed -i '/^  revision [0-9][0-9]*\$/d' \"$FORMULA_PATH\"
       grep -q 'refs/tags/v$LATEST.tar.gz' \"$FORMULA_PATH\"
       grep -q '^  sha256 \"$NEW_SHA256\"' \"$FORMULA_PATH\"
       grep -q '$NEW_ROLLDOWN' \"$FORMULA_PATH\"
       grep -q '$NEW_VITE' \"$FORMULA_PATH\"
+      grep -q '$NEW_OXC_NODE' \"$FORMULA_PATH\"
       grep -q '$NEW_TASK' \"$FORMULA_PATH\"
     "; then
       echo "::error::$FORMULA: formula edit/verify failed"
@@ -204,7 +218,7 @@ for line in "${CANDIDATES[@]}"; do
     PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
       --head "$BRANCH" --base main \
       --title "$FORMULA $LATEST" \
-      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. Patch preflight is advisory; pr-validate is the build gate.") \
+      --body "Automated version bump ($FORMULA $LATEST). Custom autobump path: tag tarball url/sha256 plus the rolldown, vite, oxc-node and vite-task pins resolved from the tag's .upstream-versions.json and Cargo.toml; brew revision dropped. Patch preflight is advisory; pr-validate is the build gate.") \
       || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
     PR_NUM="${PR_URL##*/}"
     gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
@@ -278,7 +292,15 @@ for line in "${CANDIDATES[@]}"; do
       continue
     fi
 
-    FORMULA_VERSION=$(docker exec "$CONTAINER" grep -oE '^  version "[^"]+"' "$FORMULA_PATH" | head -1 | cut -d'"' -f2)
+    FORMULA_VERSION=$(docker exec "$CONTAINER" grep -oE '^  version "[^"]+"' "$FORMULA_PATH" | head -1 | cut -d'"' -f2 || true)
+    if [ -z "$FORMULA_VERSION" ]; then
+      FORMULA_VERSION=$(docker exec "$CONTAINER" grep -oE '^[[:space:]]+tag:[[:space:]]+"v?[^"]+"' "$FORMULA_PATH" | head -1 | sed -E 's/.*"v?([^"]+)"/\1/' || true)
+    fi
+    if [ -z "$FORMULA_VERSION" ]; then
+      echo "::error::$FORMULA: git-revision formula but no version or tag found"
+      echo "- ⚠️ $FORMULA: no version or tag found" >> "$GITHUB_STEP_SUMMARY"
+      continue
+    fi
 
     # Release-version scheme (opencode): resolve the git sha for LATEST.
     # These lookups run on the runner host (not the OHOS container).
@@ -362,10 +384,16 @@ for line in "${CANDIDATES[@]}"; do
       EDIT_AND_VERIFY="
         set -euo pipefail
         sed -i 's/revision: \"$CURRENT_REV\"/revision: \"$TARGET_SHA\"/' \"$FORMULA_PATH\"
-        sed -i 's/^  version \"[^\"]*\"/  version \"$NEW_VERSION\"/' \"$FORMULA_PATH\"
+        sed -i '/^[[:space:]]*tag:[[:space:]]*\"[^\"]*\",\\?[[:space:]]*$/d' \"$FORMULA_PATH\"
+        if grep -qE '^  version \"' \"$FORMULA_PATH\"; then
+          sed -i 's/^  version \"[^\"]*\"/  version \"$NEW_VERSION\"/' \"$FORMULA_PATH\"
+        else
+          sed -i '/revision: \"$TARGET_SHA\"/a\\  version \"$NEW_VERSION\"' \"$FORMULA_PATH\"
+        fi
         sed -i '/^  revision [0-9][0-9]*$/d' \"$FORMULA_PATH\"
         grep -q 'revision: \"$TARGET_SHA\"' \"$FORMULA_PATH\"
-        grep -q '^  version \"[^\"]*\"' \"$FORMULA_PATH\"
+        grep -q '^  version \"$NEW_VERSION\"' \"$FORMULA_PATH\"
+        ! grep -qE '^[[:space:]]+tag:' \"$FORMULA_PATH\"
         ! grep -qE '^  revision [0-9]' \"$FORMULA_PATH\"
       "
     else
