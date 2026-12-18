@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,5449 @@
+@@ -0,0 +1,5446 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -139,6 +139,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  windowTitlebarBackground?: string;
 +  windowTitlebarForeground?: string;
 +  windowShowTabBar?: string;
++  gtkTitlebarStyle?: string;
 +  windowColorspace?: string;
 +  secureInput?: boolean;
 +  undoAvailable?: boolean;
@@ -261,7 +262,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State menuVisible: boolean = false;
 +  @State menuCategory: string = 'all';
 +  @State menuSubmenu: string = '';
-+  @State menuAnchorX: number = 6;
 +  @State paletteVisible: boolean = false;
 +  @State paletteQuery: string = '';
 +  @State paletteIndex: number = 0;
@@ -300,7 +300,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State keySequenceActive: boolean = false;
 +  @State keyTableName: string = '';
 +  @State tabOverviewVisible: boolean = false;
-+  @State tabBarMode: string = 'always';
++  @State tabBarMode: string = 'auto';
++  @State gtkTitlebarStyle: string = 'native';
++  @State windowChromeVisible: boolean = true;
 +  @State inspectorVisible: boolean = false;
 +  @State inspectorText: string = '';
 +  @State secureInputEnabled: boolean = false;
@@ -366,6 +368,9 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private titlebarBackground: string = '';
 +  private titlebarForeground: string = '';
 +  private lastWindowButtonsVisible: boolean = true;
++  private lastTitlebarClickMs: number = 0;
++  private lastTitlebarClickX: number = 0;
++  private lastTitlebarClickY: number = 0;
 +  private secureInputIndication: boolean = true;
 +  private windowColorspace: string = 'srgb';
 +  private appliedWindowColorspace: string = '';
@@ -456,6 +461,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    } catch (error) {
 +      terminal.density(1.0);
 +    }
++    this.hideSystemWindowDecorations();
++    setTimeout(() => this.hideSystemWindowDecorations(), 120);
 +    let abilityName = '';
 +    try {
 +      abilityName = (getContext(this) as common.UIAbilityContext).abilityInfo.name;
@@ -1211,6 +1218,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      st.windowShowTabBar !== this.tabBarMode) {
 +      this.tabBarMode = st.windowShowTabBar;
 +    }
++    if (typeof st.gtkTitlebarStyle === 'string' && st.gtkTitlebarStyle.length > 0 &&
++      st.gtkTitlebarStyle !== this.gtkTitlebarStyle) {
++      this.gtkTitlebarStyle = st.gtkTitlebarStyle;
++    }
 +    if (themeChanged) {
 +      this.recomputeTheme();
 +    }
@@ -1259,8 +1270,10 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    const decorVisible = st.windowDecorationsVisible !== false &&
 +      st.macosTitlebarStyle !== 'hidden';
-+    if (decorVisible !== this.lastWindowDecorationsConfig) {
++    if (decorVisible !== this.lastWindowDecorationsConfig ||
++      decorVisible !== this.windowChromeVisible) {
 +      this.lastWindowDecorationsConfig = decorVisible;
++      this.windowChromeVisible = decorVisible;
 +      setTimeout(() => this.applyWindowDecorations(decorVisible), 80);
 +    }
 +    this.applyWindowLimits(st);
@@ -1914,7 +1927,20 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      ? this.titlebarForeground : this.foreground;
 +  }
 +
++  private headerBarVisible(): boolean {
++    if (!this.windowChromeVisible || this.isFullscreen) {
++      return false;
++    }
++    return this.gtkTitlebarStyle !== 'tabs';
++  }
++
 +  private tabBarVisible(): boolean {
++    if (!this.windowChromeVisible || this.isFullscreen) {
++      return false;
++    }
++    if (this.gtkTitlebarStyle === 'tabs') {
++      return true;
++    }
 +    if (this.tabBarMode === 'never') {
 +      return false;
 +    }
@@ -2095,12 +2121,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      win.setWindowLayoutFullScreen(this.isFullscreen).catch(() => {
 +        this.showToast('Unable to toggle fullscreen');
 +      });
-+      if (this.macosNonNativeFullscreen !== 'false') {
-+        try {
-+          win.setWindowDecorVisible(this.isFullscreen ? false : this.lastWindowDecorationsConfig);
-+        } catch (error) {
-+        }
++      try {
++        win.setWindowDecorVisible(false);
++      } catch (error) {
 +      }
++      this.hideSystemWindowDecorations();
 +    }).catch(() => {
 +      this.showToast('Unable to access the window');
 +    });
@@ -2119,15 +2144,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  private applyWindowDecorations(visible: boolean): void {
-+    try {
-+      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-+        try {
-+          win.setWindowDecorVisible(visible);
-+        } catch (error) {
-+        }
-+      }).catch(() => {});
-+    } catch (error) {
-+    }
++    this.windowChromeVisible = visible;
++    this.hideSystemWindowDecorations();
 +  }
 +
 +  private minimizeWindow(): void {
@@ -2350,16 +2368,66 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  private toggleWindowDecorations(): void {
++    this.windowChromeVisible = !this.windowChromeVisible;
++    this.lastWindowDecorationsConfig = this.windowChromeVisible;
++    this.hideSystemWindowDecorations();
++  }
++
++  private hideSystemWindowDecorations(): void {
 +    try {
 +      window.getLastWindow(getContext(this)).then((win: window.Window) => {
 +        try {
-+          const visible = win.getWindowDecorVisible();
-+          win.setWindowDecorVisible(!visible);
++          win.setWindowDecorVisible(false);
++        } catch (error) {
++        }
++        try {
++          win.setWindowTitleButtonVisible(false, false, false);
++        } catch (error) {
++        }
++        try {
++          win.setResizeByDragEnabled(true).catch(() => {});
 +        } catch (error) {
 +        }
 +      }).catch(() => {});
 +    } catch (error) {
 +    }
++  }
++
++  private startWindowMove(): void {
++    try {
++      window.getLastWindow(getContext(this)).then((win: window.Window) => {
++        win.startMoving().catch(() => {});
++      }).catch(() => {});
++    } catch (error) {
++    }
++  }
++
++  private handleTitlebarMouse(event: MouseEvent): void {
++    if (event.button !== MouseButton.Left || event.action !== MouseAction.Press) {
++      return;
++    }
++    const now = Date.now();
++    if (now - this.lastTitlebarClickMs < 320 &&
++      Math.abs(event.windowX - this.lastTitlebarClickX) < 8 &&
++      Math.abs(event.windowY - this.lastTitlebarClickY) < 8) {
++      this.lastTitlebarClickMs = 0;
++      this.toggleMaximize();
++      return;
++    }
++    this.lastTitlebarClickMs = now;
++    this.lastTitlebarClickX = event.windowX;
++    this.lastTitlebarClickY = event.windowY;
++    this.startWindowMove();
++  }
++
++  private handleTitlebarTouch(event: TouchEvent): void {
++    if (event.type === TouchType.Down) {
++      this.startWindowMove();
++    }
++  }
++
++  private closeWindowFromChrome(): void {
++    this.executeCommand('close-window');
 +  }
 +
 +  private toggleMaximize(): void {
@@ -2982,27 +3050,13 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.focusTerminal();
 +  }
 +
-+  private toggleAppMenu(category: string, anchorX: number): void {
-+    if (this.menuVisible && this.menuCategory === category) {
-+      this.menuVisible = false;
-+      this.menuSubmenu = '';
-+      return;
-+    }
-+    this.menuVisible = true;
++  private openLinuxMenu(category: string): void {
++    const same = this.menuVisible && this.menuCategory === category;
++    this.menuVisible = !same;
 +    this.menuCategory = category;
 +    this.menuSubmenu = '';
-+    this.menuAnchorX = anchorX;
 +    this.paletteVisible = false;
 +    this.contextMenuVisible = false;
-+  }
-+
-+  private hoverAppMenu(category: string, anchorX: number): void {
-+    if (!this.menuVisible || this.menuCategory === category) {
-+      return;
-+    }
-+    this.menuCategory = category;
-+    this.menuSubmenu = '';
-+    this.menuAnchorX = anchorX;
 +  }
 +
 +  private toggleMenuSubmenu(submenuId: string): void {
@@ -3010,25 +3064,22 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  private menuDropdownWidth(): number {
-+    switch (this.menuCategory) {
-+      case 'all': return 310;
-+      case 'app': return 258;
-+      case 'window': return 290;
-+      case 'view': return 288;
-+      default: return 250;
-+    }
++    return this.menuCategory === 'split' ? 210 : 300;
 +  }
 +
 +  private menuDropdownX(): number {
 +    const width = this.menuDropdownWidth();
-+    if (this.menuCategory === 'all') {
-+      return Math.max(8, this.termWidth - width - 8);
++    if (this.menuCategory === 'split') {
++      return 8;
 +    }
-+    return Math.max(8, Math.min(this.menuAnchorX, this.termWidth - width - 8));
++    return Math.max(8, this.termWidth - width - 8);
 +  }
 +
 +  private chromeTopOffset(): number {
-+    return 30 + (this.tabBarVisible() ? 38 : 0);
++    let height = 0;
++    if (this.headerBarVisible()) height += 38;
++    if (this.tabBarVisible()) height += 38;
++    return height;
 +  }
 +
 +  private initCommands(): void {
@@ -3436,6 +3487,12 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      this.runNative(terminal.bindingAction('copy_title_to_clipboard'));
 +    } else if (id === 'open-config') {
 +      this.openConfigEditor();
++      return;
++    } else if (id === 'open-config-os') {
++      this.openConfigExternally();
++      return;
++    } else if (id === 'open-config-new-window') {
++      this.openConfigInNewWindow();
 +      return;
 +    } else if (id === 'reload-config') {
 +      this.runNative(terminal.reloadConfig());
@@ -4004,23 +4061,167 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  }
 +
 +  @Builder
-+  MenuBarButton(label: string, category: string, anchorX: number, width: number) {
-+    Text(label)
-+      .id('menuBarButton-' + category)
-+      .fontSize(13)
-+      .fontColor(this.foreground)
-+      .fontWeight(this.menuVisible && this.menuCategory === category ? FontWeight.Medium : FontWeight.Normal)
-+      .width(width)
-+      .height(28)
-+      .textAlign(TextAlign.Center)
-+      .borderRadius(6)
-+      .backgroundColor(this.menuVisible && this.menuCategory === category ? this.chromeActive : Color.Transparent)
-+      .onHover((isHover: boolean) => {
-+        if (isHover) {
-+          this.hoverAppMenu(category, anchorX);
++  NewTabControls() {
++    Row() {
++      Text('+')
++        .id('newTabButton')
++        .fontSize(20)
++        .fontColor(this.chromeForeground)
++        .width(30)
++        .height(30)
++        .textAlign(TextAlign.Center)
++        .borderRadius(6)
++        .onClick(() => {
++          this.runNative(terminal.newTab());
++          this.focusTerminal();
++        })
++      Text('▾')
++        .id('splitMenuButton')
++        .fontSize(11)
++        .fontColor(this.mutedColor)
++        .width(18)
++        .height(30)
++        .textAlign(TextAlign.Center)
++        .onClick(() => this.openLinuxMenu('split'))
++    }
++    .width(50)
++    .height('100%')
++    .alignItems(VerticalAlign.Center)
++  }
++
++  @Builder
++  RightChromeControls(includeWindowControls: boolean) {
++    Row() {
++      Text('▦')
++        .id('tabOverviewButton')
++        .fontSize(15)
++        .fontColor(this.chromeForeground)
++        .width(30)
++        .height(30)
++        .textAlign(TextAlign.Center)
++        .borderRadius(6)
++        .backgroundColor(this.tabOverviewVisible ? this.chromeActive : Color.Transparent)
++        .onClick(() => this.toggleTabOverview())
++      Text('☰')
++        .id('menuButton')
++        .fontSize(19)
++        .fontColor(this.chromeForeground)
++        .width(32)
++        .height(30)
++        .textAlign(TextAlign.Center)
++        .borderRadius(6)
++        .backgroundColor(this.menuVisible && this.menuCategory === 'all' ? this.chromeActive : Color.Transparent)
++        .onClick(() => this.openLinuxMenu('all'))
++      if (includeWindowControls) {
++        Text('─')
++          .id('minimizeButton')
++          .fontSize(14)
++          .fontColor(this.chromeForeground)
++          .width(30)
++          .height(30)
++          .textAlign(TextAlign.Center)
++          .borderRadius(6)
++          .onClick(() => this.minimizeWindow())
++        Text(this.isMaximized ? '❐' : '□')
++          .id('maximizeButton')
++          .fontSize(16)
++          .fontColor(this.chromeForeground)
++          .width(30)
++          .height(30)
++          .textAlign(TextAlign.Center)
++          .borderRadius(6)
++          .onClick(() => this.toggleMaximize())
++        Text('×')
++          .id('closeWindowButton')
++          .fontSize(18)
++          .fontColor(this.chromeForeground)
++          .width(30)
++          .height(30)
++          .textAlign(TextAlign.Center)
++          .borderRadius(6)
++          .onClick(() => this.closeWindowFromChrome())
++      }
++    }
++    .width(includeWindowControls ? 156 : 64)
++    .height('100%')
++    .alignItems(VerticalAlign.Center)
++    .justifyContent(FlexAlign.End)
++  }
++
++  @Builder
++  LinuxHeaderBar() {
++    Row() {
++      this.NewTabControls()
++      Row() {
++        Column() {
++          Text(this.windowTitle.length > 0 ? this.windowTitle : 'Ghostty')
++            .fontSize(12)
++            .fontWeight(FontWeight.Medium)
++            .fontColor(this.chromeForeground)
++            .maxLines(1)
++            .textOverflow({ overflow: TextOverflow.Ellipsis })
++            .constraintSize({ maxWidth: 360 })
++          if (this.pwd.length > 0) {
++            Text(this.pwd)
++              .id('titlebarProxyIcon')
++              .fontSize(9)
++              .fontColor(this.mutedColor)
++              .maxLines(1)
++              .textOverflow({ overflow: TextOverflow.Ellipsis })
++              .constraintSize({ maxWidth: 420 })
++          }
 +        }
-+      })
-+      .onClick(() => this.toggleAppMenu(category, anchorX))
++        .alignItems(HorizontalAlign.Center)
++        .hitTestBehavior(HitTestMode.None)
++      }
++      .layoutWeight(1)
++      .height('100%')
++      .justifyContent(FlexAlign.Center)
++      .alignItems(VerticalAlign.Center)
++      .onMouse((event: MouseEvent) => this.handleTitlebarMouse(event))
++      .onTouch((event: TouchEvent) => this.handleTitlebarTouch(event))
++      this.RightChromeControls(true)
++    }
++    .width('100%')
++    .height(38)
++    .alignItems(VerticalAlign.Center)
++    .padding({ left: 6, right: 6 })
++    .backgroundColor(this.chromeBg)
++    .border({ width: { bottom: 1 }, color: this.edgeColor })
++    .id('headerBar')
++  }
++
++  @Builder
++  LinuxTabBar(showWindowControls: boolean) {
++    Row() {
++      if (showWindowControls) {
++        this.NewTabControls()
++      }
++      Scroll() {
++        Row() {
++          ForEach(this.tabs, (tab: TabInfo, index: number) => {
++            this.TabChip(tab, index)
++          }, (tab: TabInfo, index: number) => `${index}-${tab.title}-${tab.color || 'none'}-${tab.bell ? 1 : 0}-${tab.progressState}-${tab.zoomed ? 1 : 0}`)
++        }
++        .width('100%')
++        .justifyContent(FlexAlign.Start)
++        .alignItems(VerticalAlign.Center)
++      }
++      .scrollable(ScrollDirection.Horizontal)
++      .scrollBar(BarState.Off)
++      .layoutWeight(1)
++      .height('100%')
++      if (showWindowControls) {
++        this.RightChromeControls(true)
++      }
++    }
++    .width('100%')
++    .height(38)
++    .alignItems(VerticalAlign.Center)
++    .padding({ left: showWindowControls ? 6 : 4, right: showWindowControls ? 6 : 8 })
++    .backgroundColor(this.chromeBg)
++    .border({ width: { bottom: 1 }, color: this.edgeColor })
++    .id('tabBarRow')
 +  }
 +
 +  @Builder
@@ -4039,106 +4240,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  build() {
 +    Stack({ alignContent: Alignment.TopStart }) {
 +      Column() {
-+        Row() {
-+          this.MenuBarButton('Ghostty', 'app', 6, 68)
-+          this.MenuBarButton('File', 'file', 74, 44)
-+          this.MenuBarButton('Edit', 'edit', 118, 44)
-+          this.MenuBarButton('View', 'view', 162, 50)
-+          this.MenuBarButton('Window', 'window', 212, 66)
-+          this.MenuBarButton('Help', 'help', 278, 46)
-+          Blank()
-+          if (this.windowTitle.length > 0) {
-+            Text(this.windowTitle)
-+              .fontSize(10)
-+              .fontColor(this.mutedColor)
-+              .maxLines(1)
-+              .textOverflow({ overflow: TextOverflow.Ellipsis })
-+              .constraintSize({ maxWidth: 180 })
-+              .margin({ right: 4 })
-+          }
++        if (this.headerBarVisible()) {
++          this.LinuxHeaderBar()
 +        }
-+        .width('100%')
-+        .height(30)
-+        .alignItems(VerticalAlign.Center)
-+        .backgroundColor(this.chromeBg)
-+        .border({ width: { bottom: 1 }, color: this.edgeColor })
-+        .id('menuBar')
-+
 +        if (this.tabBarVisible()) {
-+        Stack({ alignContent: Alignment.End }) {
-+          Row() {
-+            Scroll() {
-+              Row() {
-+                ForEach(this.tabs, (tab: TabInfo, index: number) => {
-+                  this.TabChip(tab, index)
-+                }, (tab: TabInfo, index: number) => `${index}-${tab.title}-${tab.color || 'none'}-${tab.bell ? 1 : 0}-${tab.progressState}-${tab.zoomed ? 1 : 0}`)
-+              }
-+              .width('100%')
-+              .justifyContent(FlexAlign.Start)
-+              .alignItems(VerticalAlign.Center)
-+            }
-+            .scrollable(ScrollDirection.Horizontal)
-+            .scrollBar(BarState.Off)
-+            .width('100%')
-+            .height('100%')
-+          }
-+          .width('100%')
-+          .height('100%')
-+          .padding({ right: this.macosTitlebarProxyIcon !== 'hidden' ? 108 : 78 })
-+
-+          Row() {
-+            if (this.macosTitlebarProxyIcon !== 'hidden' && this.pwd.length > 0) {
-+              Text('📁')
-+                .id('titlebarProxyIcon')
-+                .fontSize(15)
-+                .fontColor(this.foreground)
-+                .width(30)
-+                .height(30)
-+                .textAlign(TextAlign.Center)
-+                .margin({ left: 2, right: 2 })
-+                .onClick(() => this.copyTextToClipboard(this.pwd, 'Working directory copied'))
-+            }
-+
-+            Text('+')
-+              .id('newTabButton')
-+              .fontSize(20)
-+              .fontColor(this.foreground)
-+              .width(32)
-+              .height(30)
-+              .textAlign(TextAlign.Center)
-+              .margin({ left: 2, right: 2 })
-+              .onClick(() => {
-+                this.runNative(terminal.newTab());
-+                this.focusTerminal();
-+              })
-+
-+            Text('⋯')
-+              .id('menuButton')
-+              .fontSize(20)
-+              .fontColor(this.foreground)
-+              .width(36)
-+              .height(30)
-+              .textAlign(TextAlign.Center)
-+              .margin({ right: 4 })
-+              .onClick(() => {
-+                this.menuVisible = !this.menuVisible;
-+                this.menuCategory = 'all';
-+                this.menuSubmenu = '';
-+                if (this.menuVisible) {
-+                  this.menuAnchorX = Math.max(8, this.termWidth - 318);
-+                }
-+                this.paletteVisible = false;
-+                this.contextMenuVisible = false;
-+              })
-+          }
-+          .height('100%')
-+          .alignItems(VerticalAlign.Center)
-+          .padding({ right: 4 })
-+        }
-+        .width('100%')
-+        .height(38)
-+        .backgroundColor(this.chromeBg)
-+        .border({ width: { bottom: 1 }, color: this.edgeColor })
++          this.LinuxTabBar(this.gtkTitlebarStyle === 'tabs')
 +        }
 +
 +        Stack() {
@@ -4528,156 +4634,47 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          Column() {
 +            Scroll() {
 +              Column() {
-+                if (this.menuCategory === 'all') {
-+                  Row() {
-+                    Text('Ghostty')
-+                      .fontSize(13)
-+                      .fontWeight(FontWeight.Medium)
-+                      .fontColor(this.foreground)
-+                    Blank()
-+                    Text(this.windowTitle)
-+                      .fontSize(10)
-+                      .fontColor(this.mutedColor)
-+                      .maxLines(1)
-+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-+                      .constraintSize({ maxWidth: 160 })
-+                  }
-+                  .width('100%')
-+                  .height(30)
-+                  .padding({ left: 12, right: 12 })
-+                  this.MenuSeparator()
-+                  this.MenuRow('New Tab', this.menuKey('new_tab', '⌘T'), 'new-tab')
-+                  this.MenuRow('New Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
-+                  this.MenuRow('New Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Command Palette…', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
-+                  this.MenuRow('Terminal Inspector', this.menuKey('inspector', ''), 'inspector')
-+                  this.MenuRow(this.secureInputEnabled ? 'Secure Keyboard Entry ✓' : 'Secure Keyboard Entry', this.menuKey('toggle_secure_input', ''), 'toggle-secure-input')
-+                  this.MenuRow('Find…', this.menuKey('start_search', '⌘F'), 'find')
-+                  this.MenuRow('Toggle Split Zoom', this.menuKey('toggle_split_zoom', '⌘⏎'), 'toggle-split-zoom')
-+                  this.MenuRow('Equalize Splits', this.menuKey('equalize_splits', '⌘⌃='), 'equalize-splits')
-+                  this.MenuSeparator()
++                if (this.menuCategory === 'split') {
++                  this.MenuRow('Split Up', this.menuKey('new_split:up', ''), 'new-split-up')
++                  this.MenuRow('Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
++                  this.MenuRow('Split Left', this.menuKey('new_split:left', ''), 'new-split-left')
++                  this.MenuRow('Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
++                } else {
 +                  this.MenuRow('Copy', this.menuKey('copy_to_clipboard:mixed', '⌘C'), 'copy')
 +                  this.MenuRow('Paste', this.menuKey('paste_from_clipboard', '⌘V'), 'paste')
-+                  this.MenuRow('Select All', this.menuKey('select_all', '⌘A'), 'select-all')
 +                  this.MenuSeparator()
-+                  this.MenuRow('Increase Font Size', this.menuKey('increase_font_size:1', '⌘='), 'increase-font')
-+                  this.MenuRow('Decrease Font Size', this.menuKey('decrease_font_size:1', '⌘-'), 'decrease-font')
-+                  this.MenuRow('Reset Font Size', this.menuKey('reset_font_size', '⌘0'), 'reset-font')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Settings…', this.menuKey('open_config', '⌘,'), 'open-config')
-+                  this.MenuRow(this.configErrorCount > 0 ? `Configuration Errors… (${this.configErrorCount})` : 'Configuration Errors…', '', 'config-errors')
-+                  this.MenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
-+                  this.MenuRow('Toggle Input Method', '', 'toggle-ime')
-+                  this.MenuRow('Toggle Fullscreen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
-+                  this.MenuRow('Toggle Quick Terminal', this.menuKey('toggle_quick_terminal', ''), 'toggle-quick-terminal')
-+                  this.MenuRow('Toggle Window Decorations', this.menuKey('toggle_window_decorations', ''), 'toggle-window-decorations')
-+                  this.MenuRow(this.floatOnTop ? 'Float on Top ✓' : 'Float on Top', this.menuKey('toggle_window_float_on_top', ''), 'toggle-float-on-top')
-+                  this.MenuRow('Toggle Tab Overview', this.menuKey('toggle_tab_overview', ''), 'toggle-tab-overview')
-+                  this.MenuRow('Reset Window Size', this.menuKey('reset_window_size', ''), 'reset-window-size')
-+                  this.MenuRow('Toggle Background Opacity', this.menuKey('toggle_background_opacity', ''), 'toggle-background-opacity')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Close Split', this.menuKey('close_surface', '⌘W'), 'close-pane')
-+                  this.MenuRow('Close Tab', this.menuKey('close_tab:this', '⌘⌥W'), 'close-tab')
-+                  this.MenuRow('About Ghostty', '', 'about')
-+                } else if (this.menuCategory === 'app') {
-+                  this.MenuRow('About Ghostty', '', 'about')
-+                  this.MenuRow('Check for Updates...', '', 'check-updates')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Settings…', this.menuKey('open_config', '⌘,'), 'open-config')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
-+                  this.MenuRow(this.secureInputEnabled ? 'Secure Keyboard Entry ✓' : 'Secure Keyboard Entry', this.menuKey('toggle_secure_input', ''), 'toggle-secure-input')
-+                  this.MenuRow('Make Ghostty the Default Terminal', '', 'default-terminal')
-+                  this.MenuSeparator()
-+                  this.MenuRowDisabled('Services')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Hide Ghostty', this.menuKey('toggle_visibility', '⌘H'), 'hide-ghostty')
-+                  this.MenuRowDisabled('Hide Others')
-+                  this.MenuRowDisabled('Show All')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Quit Ghostty', this.menuKey('quit', '⌘Q'), 'quit')
-+                } else if (this.menuCategory === 'file') {
++                  this.MenuRow('Change Window Title…', this.menuKey('prompt_window_title', ''), 'prompt-window-title')
 +                  this.MenuRow('New Window', this.menuKey('new_window', '⌘N'), 'new-window')
++                  this.MenuRow('Close Window', this.menuKey('close_window', ''), 'close-window')
++                  this.MenuSeparator()
++                  this.MenuRow('Change Tab Title…', this.menuKey('prompt_tab_title', ''), 'prompt-tab-title')
 +                  this.MenuRow('New Tab', this.menuKey('new_tab', '⌘T'), 'new-tab')
++                  this.MenuRow('Close Tab', this.menuKey('close_tab:this', ''), 'close-tab')
 +                  this.MenuSeparator()
-+                  this.MenuRow('Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
-+                  this.MenuRow('Split Left', this.menuKey('new_split:left', ''), 'new-split-left')
-+                  this.MenuRow('Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
-+                  this.MenuRow('Split Up', this.menuKey('new_split:up', ''), 'new-split-up')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Close', this.menuKey('close_surface', '⌘W'), 'close-pane')
-+                  this.MenuRow('Close Tab', this.menuKey('close_tab:this', '⌘⌥W'), 'close-tab')
-+                  this.MenuRow('Close Window', this.menuKey('close_window', '⌘⇧W'), 'close-window')
-+                  this.MenuRow('Close All Windows', this.menuKey('close_all_windows', ''), 'close-all-windows')
-+                } else if (this.menuCategory === 'edit') {
-+                  this.MenuRow('Undo', this.menuKey('undo', '⌘Z'), 'undo')
-+                  this.MenuRow('Redo', this.menuKey('redo', '⇧⌘Z'), 'redo')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Copy', this.menuKey('copy_to_clipboard', '⌘C'), 'copy')
-+                  this.MenuRow('Paste', this.menuKey('paste_from_clipboard', '⌘V'), 'paste')
-+                  this.MenuRow('Paste Selection', this.menuKey('paste_from_selection', ''), 'paste-selection')
-+                  this.MenuRow('Select All', this.menuKey('select_all', '⌘A'), 'select-all')
-+                  this.MenuSeparator()
-+                  this.MenuSubmenuRow('Find', 'find')
-+                  if (this.menuSubmenu === 'find') {
-+                    this.SubMenuRow('Find...', this.menuKey('start_search', '⌘F'), 'find')
-+                    this.SubMenuRow('Find Next', this.menuKey('navigate_search:next', '⌘G'), 'find-next')
-+                    this.SubMenuRow('Find Previous', this.menuKey('navigate_search:previous', '⇧⌘G'), 'find-previous')
-+                    this.MenuSeparator()
-+                    this.SubMenuRow('Hide Find Bar', this.menuKey('end_search', ''), 'find-close')
-+                    this.MenuSeparator()
-+                    this.SubMenuRow('Use Selection for Find', this.menuKey('search_selection', '⌘E'), 'find-selection')
-+                    this.SubMenuRow('Jump to Selection', this.menuKey('scroll_to_selection', ''), 'scroll-to-selection')
++                  this.MenuSubmenuRow('Split', 'split')
++                  if (this.menuSubmenu === 'split') {
++                    this.SubMenuRow('Change Title…', this.menuKey('prompt_surface_title', ''), 'prompt-surface-title')
++                    this.SubMenuRow('Split Up', this.menuKey('new_split:up', ''), 'new-split-up')
++                    this.SubMenuRow('Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
++                    this.SubMenuRow('Split Left', this.menuKey('new_split:left', ''), 'new-split-left')
++                    this.SubMenuRow('Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
 +                  }
-+                } else if (this.menuCategory === 'view') {
-+                  this.MenuRow('Reset Font Size', this.menuKey('reset_font_size', '⌘0'), 'reset-font')
-+                  this.MenuRow('Increase Font Size', this.menuKey('increase_font_size:1', '⌘='), 'increase-font')
-+                  this.MenuRow('Decrease Font Size', this.menuKey('decrease_font_size:1', '⌘-'), 'decrease-font')
++                  this.MenuSeparator()
++                  this.MenuRow('Clear', this.menuKey('clear_screen', ''), 'clear-screen')
++                  this.MenuRow('Reset', this.menuKey('reset', ''), 'reset-terminal')
 +                  this.MenuSeparator()
 +                  this.MenuRow('Command Palette', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
-+                  this.MenuRow('Change Tab Title...', this.menuKey('prompt_tab_title', ''), 'prompt-tab-title')
-+                  this.MenuRow('Change Terminal Title...', this.menuKey('prompt_surface_title', ''), 'prompt-surface-title')
-+                  this.MenuRow(this.readonlyMode ? 'Terminal Read-only ✓' : 'Terminal Read-only', this.menuKey('toggle_readonly', ''), 'toggle-readonly')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Quick Terminal', this.menuKey('toggle_quick_terminal', ''), 'toggle-quick-terminal')
-+                  this.MenuSeparator()
 +                  this.MenuRow('Terminal Inspector', this.menuKey('inspector', ''), 'inspector')
-+                } else if (this.menuCategory === 'window') {
-+                  this.MenuRow('Minimize', this.menuKey('minimize_window', '⌘M'), 'minimize-window')
-+                  this.MenuRow('Zoom', '', 'toggle-maximize')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Toggle Full Screen', this.menuKey('toggle_fullscreen', '⌘⇧⏎'), 'toggle-fullscreen')
-+                  this.MenuRow('Show/Hide All Terminals', this.menuKey('toggle_visibility', ''), 'show-hide-terminals')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Zoom Split', this.menuKey('toggle_split_zoom', '⌘⏎'), 'toggle-split-zoom')
-+                  this.MenuRow('Select Previous Split', this.menuKey('goto_split:previous', ''), 'goto-split-previous')
-+                  this.MenuRow('Select Next Split', this.menuKey('goto_split:next', ''), 'goto-split-next')
-+                  this.MenuSubmenuRow('Select Split', 'select-split')
-+                  if (this.menuSubmenu === 'select-split') {
-+                    this.SubMenuRow('Select Split Above', this.menuKey('goto_split:up', ''), 'goto-split-up')
-+                    this.SubMenuRow('Select Split Below', this.menuKey('goto_split:down', ''), 'goto-split-down')
-+                    this.SubMenuRow('Select Split Left', this.menuKey('goto_split:left', ''), 'goto-split-left')
-+                    this.SubMenuRow('Select Split Right', this.menuKey('goto_split:right', ''), 'goto-split-right')
-+                  }
-+                  this.MenuSubmenuRow('Resize Split', 'resize-split')
-+                  if (this.menuSubmenu === 'resize-split') {
-+                    this.SubMenuRow('Equalize Splits', this.menuKey('equalize_splits', '⌘⌃='), 'equalize-splits')
-+                    this.MenuSeparator()
-+                    this.SubMenuRow('Move Divider Up', this.menuKey('resize_split:up,10', ''), 'resize-split-up')
-+                    this.SubMenuRow('Move Divider Down', this.menuKey('resize_split:down,10', ''), 'resize-split-down')
-+                    this.SubMenuRow('Move Divider Left', this.menuKey('resize_split:left,10', ''), 'resize-split-left')
-+                    this.SubMenuRow('Move Divider Right', this.menuKey('resize_split:right,10', ''), 'resize-split-right')
++                  this.MenuSubmenuRow('Config', 'config')
++                  if (this.menuSubmenu === 'config') {
++                    this.SubMenuRow('Open Configuration in OS Editor', this.menuKey('open_config', '⌘,'), 'open-config-os')
++                    this.SubMenuRow('Open Configuration in New Window', '', 'open-config-new-window')
++                    this.SubMenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
 +                  }
 +                  this.MenuSeparator()
-+                  this.MenuRow('Return To Default Size', this.menuKey('reset_window_size', ''), 'reset-window-size')
-+                  this.MenuSeparator()
-+                  this.MenuRow(this.floatOnTop ? 'Float on Top ✓' : 'Float on Top', this.menuKey('toggle_window_float_on_top', ''), 'toggle-float-on-top')
-+                  this.MenuRow('Use as Default', '', 'use-as-default-terminal')
-+                  this.MenuSeparator()
-+                  this.MenuRow('Bring All to Front', '', 'bring-all-to-front')
-+                } else if (this.menuCategory === 'help') {
-+                  this.MenuRow('Ghostty Help', '?', 'open-help')                }
++                  this.MenuRow('About Ghostty', '', 'about')
++                  this.MenuRow('Quit', this.menuKey('quit', ''), 'quit')
++                }
 +              }
 +              .width('100%')
 +            }
@@ -4694,7 +4691,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        }
 +        .width('100%')
 +        .height('100%')
-+        .position({ x: 0, y: 30 })
++        .position({ x: 0, y: (this.headerBarVisible() || this.tabBarVisible()) ? 38 : 0 })
 +      }
 +
 +      if (this.tabColorMenuVisible) {
@@ -4814,7 +4811,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          .borderRadius(12)
 +          .border({ width: 1, color: this.edgeColor })
 +          .shadow({ radius: 28, color: '#77000000', offsetY: 10 })
-+          .margin({ top: 88 })
++          .margin({ top: this.chromeTopOffset() + 20 })
 +        }
 +        .width('100%')
 +        .height('100%')
