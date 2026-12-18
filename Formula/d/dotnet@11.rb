@@ -1,18 +1,17 @@
 class DotnetAT11 < Formula
-  OHOS_SOURCE_REVISION = "297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f".freeze
+  OHOS_SOURCE_REVISION = "d203efbcc95e6e682202de9bfe890a1bfd20a3f9".freeze
 
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
-  revision 16
   version_scheme 1
   compatibility_version 9
 
   stable do
     if OS.ohos?
-      url "https://github.com/dotnet/dotnet/archive/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f.tar.gz"
-      sha256 "21e082ec84a5d16c78bf926cb43a7ecd8e010cd52ac38790d300db5bfb1af814"
-      version "11.0.100"
+      url "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz"
+      sha256 "d639e309529b1f635d173bf4083143ebe0a3bafda8c24b0e148229aab74a0ebc"
+      version "11.0.101"
       patch do
         url "https://github.com/dotnet/runtime/commit/d89205572858c883d9ab16a3089a13782e7f4d7e.patch?full_index=1"
         sha256 "9228a8475b8e6e2b21b007ef86fc059d0885f52cef456781a2b223e6767e6b36"
@@ -125,8 +124,8 @@ class DotnetAT11 < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.100-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "97329e2138effb3979d1c15605f7e31cce160672844ebf4fc9a6defdfda92687"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.101-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "44879ac761c4481699c8cc09c56d628f39023bdec9f6ea6cdd26cbea34c46ce7"
   end
 
   if OS.ohos?
@@ -186,16 +185,16 @@ class DotnetAT11 < Formula
     # shim. Rebuilding source-build externals with this SDK keeps them on
     # System.Runtime 11 (a newer SDK produces 12 references and CS1705).
     resource "bootstrap-sdk" do
-      url "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100-rc.2.26504.105/" \
-          "dotnet-sdk-11.0.100-rc.2.26504.105-linux-musl-arm64.tar.gz"
-      sha256 "10660cc5963005905d82b2cc7bb94d75b234a14aaa4feb90875cd5661ba5b231"
+      url "https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.100/" \
+          "dotnet-sdk-11.0.100-linux-musl-arm64.tar.gz"
+      sha256 "693ecb58eecdfb2ebc31dd5310e2b897ff51e76c9ac2ac4ddf43f4ddcce1f9db"
     end
 
     # v11 source-build assets from the official .NET feed.
     resource "bootstrap-artifacts" do
       url "https://builds.dotnet.microsoft.com/dotnet/source-build/" \
-          "Private.SourceBuilt.Artifacts.11.0.100-rc.2.26504.105.centos.10-x64.tar.gz"
-      sha256 "5bd1bbf2bf9ef75d24a816f976ebefcbf7a46c1dade359c3b0186f2d3993e527"
+          "Private.SourceBuilt.Artifacts.11.0.100-rtm.26529.118.centos.10-x64.tar.gz"
+      sha256 "61aa98655e3c023899b08099c453072470b2f9692824296e898886fe06294da0"
     end
 
     # The official linux-musl SDK is built for Alpine. OpenHarmony's musl is not
