@@ -1,0 +1,34 @@
+OHOS: skip tsrs bundling and patch on openharmony-arm64 (use bundled tsserver).
+
+diff --git a/port/tools/package/app-files.ts b/port/tools/package/app-files.ts
+index 1e884a1..3d2c402 100644
+--- a/port/tools/package/app-files.ts
++++ b/port/tools/package/app-files.ts
+@@ -128,12 +128,16 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
+ 		cpSync(extension, join(app, 'extensions', basename(extension)), { recursive: true, filter: source => shipsFetchedFile(source, `${platform}-${arch}`) });
+ 	}
+ 	for (const patch of new Bun.Glob('port/patches/extensions-*.patch').scanSync(root)) {
++		if (platform === 'openharmony' && patch.endsWith('extensions-typescript-language-features.patch')) continue;
+ 		await Bun.$`patch -s -p1 -d ${app} -i ${join(root, patch)}`;
+ 	}
+ 	// Share the JSON extension's LSP client. The original TS SDK stays available for tsserver plugins.
+ 	const tsExtension = join(app, 'extensions/typescript-language-features');
+-	install(join(extensionsDir, 'json-language-features'), ['vscode-languageclient'], tsExtension);
+-	const tsrs = await copyTsrs(tsExtension, platform, arch);
++	let tsrs: string | undefined;
++	if (platform !== 'openharmony') {
++		install(join(extensionsDir, 'json-language-features'), ['vscode-languageclient'], tsExtension);
++		tsrs = await copyTsrs(tsExtension, platform, arch);
++	}
+ 	writeDistEntry(tsExtension);
+ 	install(extensionsDir, ['typescript'], join(app, 'extensions'));
+ 	// The extension host bundle keeps its packages external; codicons and ripgrep are read by the workbench and search,
+@@ -144,7 +148,7 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
+ 	// node_modules; upstream's notices come from its build, so their licenses are appended to the shipped copy.
+ 	const guessPackages = ['jschardet', '@vscode/iconv-lite-umd'];
+ 	let notices = readFileSync(join(vscodeSrc, 'ThirdPartyNotices.txt'), 'utf8');
+-	notices += packageNotice('tsrs', tsrs);
++	if (tsrs) notices += packageNotice('tsrs', tsrs);
+ 	for (const [name, path] of install(vscodeSrc, guessPackages, app)) {
+ 		notices += packageNotice(name, path);
+ 	}

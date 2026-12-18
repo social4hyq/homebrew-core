@@ -1,0 +1,25 @@
+diff --git a/native/crates/app/src/app_icon.rs b/native/crates/app/src/app_icon.rs
+index c3de1d9..fbbf296 100644
+--- a/native/crates/app/src/app_icon.rs
++++ b/native/crates/app/src/app_icon.rs
+@@ -71,7 +71,7 @@ pub fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+ }
+ 
+ /// Where WSL mounts WSLg's files (its compositor's sockets, `weston.log`) in every distro.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ const WSLG_DIR: &str = "/mnt/wslg";
+ 
+ /// The windows' app id (gpui `WindowOptions::app_id`: the X11 WM_CLASS, the Wayland `xdg_toplevel` app id): the
+@@ -81,9 +81,9 @@ const WSLG_DIR: &str = "/mnt/wslg";
+ /// rdprail-shell `app_list_key_from_file`), compared with the whole app id. So there the app id is that last component.
+ /// macOS and Windows ignore the app id.
+ pub fn window_app_id() -> Option<String> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let wslg_wayland = crate::guess_compositor() == "Wayland" && std::path::Path::new(WSLG_DIR).is_dir();
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(any(not(target_os = "linux"), target_env = "ohos"))]
+     let wslg_wayland = false;
+     app_id(crate::product::linux_desktop_name(), wslg_wayland)
+ }

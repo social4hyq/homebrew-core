@@ -3,8 +3,8 @@
 // checkout after port/tools/build-exthost and the VS Code compile.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyAppFiles, displayVersion } from './port/tools/app-files.ts';
-import { vscodeSrc } from './port/tools/vscode-src.ts';
+import { copyAppFiles, displayVersion } from './port/tools/package/app-files.ts';
+import { vscodeSrc } from './port/tools/lib/vscode-src.ts';
 
 const root = process.cwd();
 const out = process.env.OUT ?? join(root, 'app');

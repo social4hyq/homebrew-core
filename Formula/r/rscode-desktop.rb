@@ -1,10 +1,9 @@
 class RscodeDesktop < Formula
   desc "GPUI-based code editor, unsigned OHOS HAP"
   homepage "https://github.com/rokartur/rscode"
-  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.1.tar.gz"
-  sha256 "f7c1a34d0e02d03ef98a74bedee062ed7650c301663f3e1eb8a490d385365ac0"
+  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.4.tar.gz"
+  sha256 "4f573da408a94d65547fe249ee10cb2fc1fa8936a77eae67634d81528b196adb"
   license "Apache-2.0"
-  revision 12
 
   livecheck do
     url :stable
@@ -13,8 +12,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.1-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d3805328154c9f448ca36703f587a5fcc0ec9d7835c5caaa52d6060f3fa610f2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.4-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "608916140a194f384dbb24f0fccb1e993b5b7262165294424af5888ac3d34851"
   end
 
   depends_on "bash" => :build
@@ -218,7 +217,7 @@ class RscodeDesktop < Formula
       system "pnpm", "run", "compile"
     end
 
-    system "bun", "port/tools/build-exthost"
+    system "bun", "port/tools/build/build-exthost"
     cp res/"scripts/build-app.ts", "build-app.ts"
     ENV["OUT"] = (buildpath/"app").to_s
     system "bun", "build-app.ts"
@@ -241,7 +240,7 @@ class RscodeDesktop < Formula
     ENV["CARGO_TARGET_DIR"] = (buildpath/"target").to_s
     ENV["CARGO_PROFILE_RELEASE_DEBUG"] = "0"
 
-    system "bash", "port/tools/fetch-ghostty-zig-packages"
+    system "bash", "port/tools/build/fetch-ghostty-zig-packages"
     system formula_opt_bin("python@3.15")/"python3",
            (res/"scripts/build-shell.py").to_s,
            "--source", (buildpath/"vendor/mksh").to_s,

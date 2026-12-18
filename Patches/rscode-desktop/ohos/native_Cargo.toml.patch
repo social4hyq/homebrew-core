@@ -1,10 +1,10 @@
 diff --git a/native/Cargo.toml b/native/Cargo.toml
-index 106bcd4..22876ca 100644
+index c3a69b6..326e9fb 100644
 --- a/native/Cargo.toml
 +++ b/native/Cargo.toml
-@@ -50,6 +50,7 @@ gpui_platform_windows = { path = "vendor/gpui-fast/crates/gpui_platform_windows"
- # onig 6.5.3 with a search or match error read as no match, where the crate panics (vendor/README.md).
+@@ -52,6 +52,7 @@ gpui_platform_windows = { path = "vendor/gpui-fast/crates/gpui_platform_windows"
  [patch.crates-io]
+ notify = { path = "vendor/notify" }
  onig = { path = "vendor/onig" }
 +openharmony-ability = { path = "vendor/openharmony-ability" }
  
