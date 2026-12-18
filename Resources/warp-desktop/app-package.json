@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "Warp",
+  "bundle_id": "com.social4hyq.warp",
+  "base_hap": "libexec/warp-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.KEEP_BACKGROUND_RUNNING",
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.READ_PASTEBOARD"
+  ],
+  "module_overlay": {
+    "formula": "warp-desktop",
+    "path": "share/warp-desktop/module-acl.json"
+  }
+}
