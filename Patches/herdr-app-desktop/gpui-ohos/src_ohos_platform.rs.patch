@@ -1,5 +1,5 @@
 diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
-index 7ad844f..7a8dd9b 100644
+index 7ad844f..a886cb1 100644
 --- a/src/ohos/platform.rs
 +++ b/src/ohos/platform.rs
 @@ -12,8 +12,8 @@ use std::{
@@ -58,6 +58,15 @@ index 7ad844f..7a8dd9b 100644
  };
  
  use super::{
+@@ -1800,7 +1799,7 @@ impl PlatformGestures for OhosGestures {
+             tap: true,
+             long_press: true,
+             pan: true,
+-            pinch: false,
++            pinch: true,
+         }
+     }
+ 
 @@ -1875,6 +1874,15 @@ impl Clone for OhosPlatform {
  }
  

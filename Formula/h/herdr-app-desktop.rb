@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 19
+  revision 20
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "19259916b7a1cd7f26fe21c94a32173e4bcb86000be824c537413906cb23412c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a1a01b941fa61d318a863076dcf2bf31509f07f56eb89e9e1403889ef7ebb75f"
   end
 
   depends_on "node" => [:build, :test]
@@ -422,6 +422,17 @@ class HerdrAppDesktop < Formula
                        "Patches/herdr-app-desktop/gpui-ohos/src_ohos_clipboard.rs.patch").read
     assert_match "native clipboard read failed", clipboard_patch
     assert_match "ClipboardReadError::Denied(message)", clipboard_patch
+    # ArkUI's pinch recognizer feeds GPUI PinchEvents through openharmony-ability.
+    pinch_input_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                         "Patches/herdr-app-desktop/openharmony-ability/src_input_mod.rs.patch").read
+    assert_match "PinchGestureEvent", pinch_input_patch
+    pinch_render_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                          "Patches/herdr-app-desktop/openharmony-ability/src_render_xcomponent.rs.patch").read
+    assert_match "create_pinch_gesture", pinch_render_patch
+    ohos_platform_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                           "Patches/herdr-app-desktop/gpui-ohos/src_ohos_platform.rs.patch").read
+    assert_match "pinch: true", ohos_platform_patch
+    assert_match "GestureEvent::Pinch", ohos_window_patch
     # OHOS samples color atlas images as Rgba8Unorm (Bgra8Unorm samples return
     # zero on OHOS GPUs), so the polychrome atlas swaps BGRA pixels on upload.
     atlas_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
