@@ -1,5 +1,5 @@
 diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
-index 7ad844f..7d411ad 100644
+index 7ad844f..7a8dd9b 100644
 --- a/src/ohos/platform.rs
 +++ b/src/ohos/platform.rs
 @@ -12,8 +12,8 @@ use std::{
@@ -110,7 +110,15 @@ index 7ad844f..7d411ad 100644
      fn active_window(&self) -> Option<AnyWindowHandle> {
          self.windows
              .borrow()
-@@ -2399,9 +2400,9 @@ impl Platform for OhosPlatform {
+@@ -2236,6 +2237,7 @@ impl Platform for OhosPlatform {
+                 cursor_visibility: self.cursor_visibility.clone(),
+                 cursor_style: self.cursor_style.clone(),
+                 appearance_override: self.appearance_override.clone(),
++                hidden_window_ids: self.hidden_window_ids.clone(),
+                 window_id,
+                 fallback_atlas,
+             })?;
+@@ -2399,9 +2401,9 @@ impl Platform for OhosPlatform {
              .detach();
      }
  
@@ -122,7 +130,7 @@ index 7ad844f..7d411ad 100644
          };
          let tag = tag.to_owned();
          self.background_executor
-@@ -2413,6 +2414,7 @@ impl Platform for OhosPlatform {
+@@ -2413,6 +2415,7 @@ impl Platform for OhosPlatform {
                  }
              })
              .detach();

@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 17
+  revision 18
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -319,6 +319,7 @@ class HerdrAppDesktop < Formula
     assert_equal "entry", manifest.dig("module", "name")
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     assert_includes permissions, "ohos.permission.INTERNET"
+    assert_includes permissions, "ohos.permission.PREPARE_APP_TERMINATE"
     assert_includes permissions, "ohos.permission.READ_PASTEBOARD"
     assert_equal "com.social4hyq.herdrapp", manifest.dig("app", "bundleName")
     assert_equal version.to_s, manifest.dig("app", "versionName")
@@ -405,6 +406,16 @@ class HerdrAppDesktop < Formula
     settings_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_settings.rs.patch").read
     assert_match "pub notifications: bool", settings_patch
+    # OHOS closes to the background like macOS; Quit exits after confirming busy
+    # agents, and held close requests hide instead of raising the window again.
+    assert_match "Quitting will not stop them", window_patch
+    assert_match "cx.hide();", window_patch
+    ohos_window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                         "Patches/herdr-app-desktop/gpui-ohos/src_ohos_window.rs.patch").read
+    assert_match "hidden_window_ids", ohos_window_patch
+    commands_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                      "Patches/herdr-app-desktop/ohos/src_commands.rs.patch").read
+    assert_match "OHOS hides Herdr to the background", commands_patch
     # OHOS samples color atlas images as Rgba8Unorm (Bgra8Unorm samples return
     # zero on OHOS GPUs), so the polychrome atlas swaps BGRA pixels on upload.
     atlas_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/

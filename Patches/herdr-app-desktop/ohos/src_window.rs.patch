@@ -1,22 +1,29 @@
 diff --git a/src/window.rs b/src/window.rs
-index 6a83add..dae8c07 100644
+index 6a83add..2ca3dae 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -708,6 +708,13 @@ impl AppWindow {
+@@ -702,12 +702,18 @@ impl AppWindow {
+         }));
+         let closing = cx.weak_entity();
+         window.on_window_should_close(cx, move |window, cx| {
+-            // macOS: the red button hides the app instead, so alerts keep ringing;
+-            // the Dock icon or a new launch brings it back, Cmd+Q quits.
++            // macOS/OHOS: closing the window hides it to the background, so
++            // agents keep running and alerts keep ringing; the dock/taskbar
++            // icon or a new launch brings it back, Quit exits for real.
+             if cfg!(target_os = "macos") {
                  cx.hide();
                  return false;
              }
 +            #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +            {
-+                let allowed = closing.update(cx, |this, cx| this.quit_allowed("window.close", false, window, cx)).unwrap_or(false);
-+                if !allowed {
-+                    return false;
-+                }
++                cx.hide();
++                return false;
 +            }
              let _ = closing.update(cx, |this, cx| {
                  this.drain_documents(window, cx);
                  this.close_mods_now(std::time::Instant::now() + Duration::from_millis(250), window, cx);
-@@ -721,6 +728,8 @@ impl AppWindow {
+@@ -721,6 +727,8 @@ impl AppWindow {
          let missing = w.load_initial_layout(window, cx);
          #[cfg(target_os = "macos")]
          crate::macos::refresh_menus(cx);
@@ -25,7 +32,7 @@ index 6a83add..dae8c07 100644
          w.publish(cx);
          w.publish_layout_options();
          w.show_layout_notes(window, cx);
-@@ -1284,6 +1293,8 @@ impl AppWindow {
+@@ -1284,6 +1292,8 @@ impl AppWindow {
          self.load_layout(&next);
          #[cfg(target_os = "macos")]
          crate::macos::refresh_menus(cx);
@@ -34,7 +41,7 @@ index 6a83add..dae8c07 100644
          self.apply_look(window, cx);
          // Whatever the new layout shows takes the keyboard.
          self.focused_pane = None;
-@@ -1803,7 +1814,14 @@ impl AppWindow {
+@@ -1803,7 +1813,14 @@ impl AppWindow {
                  TerminalEvent::ContextMenu(at) => {
                      this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
                  }
@@ -50,7 +57,7 @@ index 6a83add..dae8c07 100644
              });
              let focus = view.read(cx).focus_handle().clone();
              if let Some(previous) = self.terms.insert(id, Term { view, address, focus, _sub: sub }) {
-@@ -2488,6 +2506,9 @@ impl AppWindow {
+@@ -2488,6 +2505,9 @@ impl AppWindow {
                  match result {
                      Ok(false) => {
                          if let Some(target) = native {
@@ -60,7 +67,7 @@ index 6a83add..dae8c07 100644
                              crate::links::open(&target);
                          }
                      }
-@@ -2623,6 +2644,16 @@ impl AppWindow {
+@@ -2623,6 +2643,16 @@ impl AppWindow {
              model::Alert::Blocked => (format!("{name} needs you"), "error"),
              model::Alert::Done => (format!("{name} finished"), "info"),
          };
@@ -77,7 +84,7 @@ index 6a83add..dae8c07 100644
          let notification = json!({
              "title": title, "body": place, "level": level,
              "action": { "name": "agent.focus", "args": { "terminal": addr } },
-@@ -3267,7 +3298,7 @@ impl AppWindow {
+@@ -3267,7 +3297,7 @@ impl AppWindow {
  
      /// Runs a command for the person (keys, clicks, menus, mods): a missing
      /// name is asked for.
@@ -86,7 +93,7 @@ index 6a83add..dae8c07 100644
          // A click or key has nobody to read the reply: show why it failed.
          if let Some(error) = self.run_as(name, args, true, window, cx).get("error").and_then(Value::as_str) {
              self.command_error(name, error, window, cx);
-@@ -3974,6 +4005,18 @@ impl AppWindow {
+@@ -3974,6 +4004,18 @@ impl AppWindow {
                  self.open_overlay(mods::new_overlay_id(), spec, window, cx);
                  return;
              }
@@ -105,7 +112,7 @@ index 6a83add..dae8c07 100644
              "app.settings" => {
                  // Once: a second press doesn't stack another; asking for a section opens it there.
                  let section = Self::owned(a, "section");
-@@ -4039,8 +4082,26 @@ impl AppWindow {
+@@ -4039,8 +4081,26 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -133,7 +140,7 @@ index 6a83add..dae8c07 100644
                  let updating = name == "app.update";
                  if updating {
                      if crate::update::disabled_by_env() {
-@@ -4061,9 +4122,23 @@ impl AppWindow {
+@@ -4061,9 +4121,24 @@ impl AppWindow {
                  }
                  cx.quit();
              }
@@ -142,7 +149,8 @@ index 6a83add..dae8c07 100644
 -            "app.hide" | "app.hide_others" | "app.show_all" => return,
 +            "window.close" | "window.minimize" | "window.maximize" => {
 +                #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+                if name == "window.close" && !self.quit_allowed("window.close", a.get("confirmed").and_then(Value::as_bool) == Some(true), window, cx) {
++                if name == "window.close" {
++                    cx.hide();
 +                    return;
 +                }
 +                return self.window_command(name, window, cx);
@@ -176,7 +184,7 @@ index 6a83add..dae8c07 100644
 +        }
 +        let title = if active == 1 { "1 agent or program is still running".into() } else { format!("{active} agents or programs are still running") };
 +        let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 420, "height": 170,
-+            "props": { "title": title, "detail": "Closing the window will not stop them; herdr-core keeps them running.",
++            "props": { "title": title, "detail": "Quitting will not stop them; herdr-core keeps them running.",
 +                "command": { "name": command, "args": { "confirmed": true } } } });
 +        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
 +        false

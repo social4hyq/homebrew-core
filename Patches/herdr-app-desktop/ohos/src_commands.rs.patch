@@ -1,5 +1,5 @@
 diff --git a/src/commands.rs b/src/commands.rs
-index 3a753ec..e3d11e7 100644
+index 3a753ec..e4047e5 100644
 --- a/src/commands.rs
 +++ b/src/commands.rs
 @@ -96,7 +96,8 @@ pub const COMMANDS: &[Command] = &[
@@ -18,12 +18,12 @@ index 3a753ec..e3d11e7 100644
      cmd("app.restart", &[], "Restart Herdr without requiring a downloaded update (your terminals keep running)."),
 -    cmd("app.quit", &[], "Quit (macOS)."),
 -    cmd("app.hide", &[], "Hide the app (macOS)."),
-+    cmd("app.quit", &[opt("confirmed")], "Quit (macOS); OHOS asks while agents or foreground programs are busy unless confirmed."),
++    cmd("app.quit", &[opt("confirmed")], "Quit Herdr (OHOS asks while agents or foreground programs are busy unless confirmed)."),
 +    cmd("app.hide", &[], "Hide the app (macOS, OHOS)."),
      cmd("app.hide_others", &[], "Hide other apps (macOS)."),
      cmd("app.show_all", &[], "Show all apps (macOS)."),
 -    cmd("window.close", &[], "Close the window (on Linux, quits)."),
-+    cmd("window.close", &[opt("confirmed")], "Close the window (on Linux, quits); OHOS asks while agents or foreground programs are busy unless confirmed."),
++    cmd("window.close", &[opt("confirmed")], "Close the window (on Linux, quits); OHOS hides Herdr to the background."),
      cmd("window.minimize", &[], "Minimize the window."),
      cmd("window.maximize", &[], "Maximize the window, or back."),
 +    cmd("window.fullscreen", &[], "Toggle full screen for the window."),
