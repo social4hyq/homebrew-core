@@ -1,0 +1,54 @@
+OHOS: run local git queries through the host core
+
+diff --git a/src/files.rs b/src/files.rs
+index be3653d..69eb623 100644
+--- a/src/files.rs
++++ b/src/files.rs
+@@ -253,15 +253,27 @@ fn reclaim_idle(all: &mut std::collections::HashMap<PathBuf, Folder>) {
+ mod linux {
+     use super::*;
+ 
++    fn run_git(args: &[String]) -> Option<(bool, Vec<u8>, Vec<u8>)> {
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        {
++            crate::mods::run_blocking("git", args, Some("/".into()), std::time::Duration::from_secs(10))
++                .ok()
++                .map(|(code, out, err)| (code == 0, out.into_bytes(), err.into_bytes()))
++        }
++        #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++        {
++            std::process::Command::new("git").args(args).output().ok().map(|o| (o.status.success(), o.stdout, o.stderr))
++        }
++    }
++
+     /// Git supplies its own ignore semantics, including global and nested rules.
+     fn ignored_directories(root: &Path) -> HashSet<PathBuf> {
+-        let Ok(output) = std::process::Command::new("git").arg("-C").arg(root).args(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]).output() else {
++        let root_arg = root.to_string_lossy().into_owned();
++        let args = ["-C", root_arg.as_str(), "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"].map(str::to_owned);
++        let Some((true, stdout, _)) = run_git(&args) else {
+             return HashSet::new();
+         };
+-        if !output.status.success() {
+-            return HashSet::new();
+-        }
+-        output.stdout.split(|b| *b == 0).filter(|p| p.ends_with(b"/")).map(|p| root.join(path_from_bytes(p))).collect()
++        stdout.split(|b| *b == 0).filter(|p| p.ends_with(b"/")).map(|p| root.join(path_from_bytes(p))).collect()
+     }
+ 
+     fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+@@ -273,10 +285,10 @@ mod linux {
+         let ignored = ignored_directories(root);
+         let mut paths = HashSet::from([root.to_path_buf()]);
+         let mut git_roots = HashSet::new();
+-        if let Ok(output) = std::process::Command::new("git").arg("-C").arg(root).args(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).output()
+-            && output.status.success()
+-        {
+-            for line in output.stdout.split(|b| *b == b'\n').filter(|p| !p.is_empty()) {
++        let root_arg = root.to_string_lossy().into_owned();
++        let args = ["-C", root_arg.as_str(), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"].map(str::to_owned);
++        if let Some((true, stdout, _)) = run_git(&args) {
++            for line in stdout.split(|b| *b == b'\n').filter(|p| !p.is_empty()) {
+                 git_roots.insert(path_from_bytes(line));
+             }
+         }

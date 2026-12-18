@@ -1,10 +1,36 @@
-OHOS: expose app permissions in Settings
+OHOS: expose app permissions and package updates in Settings
 
 diff --git a/defaults/frame/settings/main.js b/defaults/frame/settings/main.js
-index ebc9718..8fe8dc3 100644
+index ebc9718..d47b682 100644
 --- a/defaults/frame/settings/main.js
 +++ b/defaults/frame/settings/main.js
-@@ -1096,6 +1096,14 @@ export default class Settings extends View {
+@@ -986,6 +986,7 @@ export default class Settings extends View {
+     const u = updates();
+     const a = u.app;
+     const c = u.core;
++    const onOs = window()?.platform === "ohos";
+     const checks = !u.off_because && u.checks !== false;
+     const at = (secs) => {
+       const d = new Date(secs * 1000);
+@@ -1016,7 +1017,7 @@ export default class Settings extends View {
+     if (u.off_because) {
+       app = [disabled, null];
+     } else if (!a.updates) {
+-      app = ["This build updates with git.", null];
++      app = [onOs ? "Updates come from Harmonybrew or ohos-app." : "This build updates with git.", null];
+     } else if (a.downloading) {
+       app = [a.available ? `Downloading ${a.available}…` : "Downloading…", null];
+     } else if (a.available || a.error) {
+@@ -1039,7 +1040,7 @@ export default class Settings extends View {
+               ? [`${c.ready} is available. Your terminals keep running through the update.`, primary("st-core-update", "Update herdr-core", () => run("app.update_core"))]
+               : checks
+                 ? [null, null]
+-                : ["This build does not check for new core releases.", null];
++                : [onOs ? "Update herdr-core through Harmonybrew or ohos-app." : "This build does not check for new core releases.", null];
+ 
+     const descriptions = {
+       auto: "Checks hourly and installs downloaded updates when you quit or restart.",
+@@ -1096,6 +1097,14 @@ export default class Settings extends View {
    }
  
    privacy(t) {
@@ -19,7 +45,7 @@ index ebc9718..8fe8dc3 100644
      const s = telemetry();
      const on = s ? s.setting : this.person.telemetry !== false;
      const at = (secs) => new Date(secs * 1000).toLocaleString();
-@@ -1122,12 +1130,16 @@ export default class Settings extends View {
+@@ -1122,12 +1131,16 @@ export default class Settings extends View {
            }),
        ),
      ];
