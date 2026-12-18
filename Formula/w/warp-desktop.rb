@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 28
+  revision 29
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r30"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a3bb83c4be962733fe064d79f3a0b9192d3cf5ee233d647f576fdf8ed2797e63"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r31"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a3bbf6de2d70f0a9c0346fd8520b7dc505b7b5ff3a90dd29aa24ff8fef0260ef"
   end
 
   depends_on "cmake" => :build
@@ -249,10 +249,11 @@ class WarpDesktop < Formula
       plus New window/New tab/Open settings/Quit actions (full per-control canvas navigation
       and editing is not supported), microphone permission and local OHAudio voice capture,
       native OHAudio audible terminal bell, Ctrl+V paste, mouse-wheel/touchpad scrolling
-      via ArkUI AxisEvent forwarding, an in-window application menu bar mirroring the macOS
-      Warp/File/Edit/View/Tab/Blocks/AI/Drive/Window/Help menus (same items, order, submenus,
-      shortcuts and dynamic checkmarks; Hide Others is disabled because OpenHarmony exposes
-      no public API to hide other applications), and
+      via ArkUI AxisEvent forwarding, a compact title-bar menu button opening the native
+      application menu popup mirroring the macOS Warp/File/Edit/View/Tab/Blocks/AI/Drive/
+      Window/Help menus (same items, order, submenus, shortcuts and dynamic checkmarks;
+      Hide Others is disabled because OpenHarmony exposes no public API to hide other
+      applications), and
       user-configured custom inference endpoints (configured in Warp settings with your own
       API key) are enabled; cloud voice transcription still requires Warp's online voice
       service; paid cloud/AI features are not verified yet.
@@ -369,6 +370,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu bar synced for window"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu clicked id="
+    assert_includes library.force_encoding(Encoding::BINARY), "OHOS app menu popup requested"
     system "unzip", "-tq", hap
   end
 end
