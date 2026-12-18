@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 16
+  revision 17
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -405,6 +405,12 @@ class HerdrAppDesktop < Formula
     settings_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_settings.rs.patch").read
     assert_match "pub notifications: bool", settings_patch
+    # OHOS samples color atlas images as Rgba8Unorm (Bgra8Unorm samples return
+    # zero on OHOS GPUs), so the polychrome atlas swaps BGRA pixels on upload.
+    atlas_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                   "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_atlas.rs.patch").read
+    assert_match "AtlasTextureKind::Polychrome => wgpu::TextureFormat::Rgba8Unorm", atlas_patch
+    assert_match "pixel.swap(0, 2)", atlas_patch
     assert_includes library, "herdr-core keeps them running".b
   end
 end

@@ -1,5 +1,5 @@
 diff --git a/src/ohos/wgpu_atlas.rs b/src/ohos/wgpu_atlas.rs
-index 13f2a39..84729e0 100644
+index 13f2a39..2f72a27 100644
 --- a/src/ohos/wgpu_atlas.rs
 +++ b/src/ohos/wgpu_atlas.rs
 @@ -1,5 +1,5 @@
@@ -12,7 +12,7 @@ index 13f2a39..84729e0 100644
 @@ -120,6 +120,27 @@ impl PlatformAtlas for WgpuAtlas {
          }
      }
-
+ 
 +    fn remove_svg(&self, path: &str) {
 +        let keys: Vec<AtlasKey> = {
 +            let lock = self.0.lock();
@@ -36,4 +36,32 @@ index 13f2a39..84729e0 100644
 +
      fn remove(&self, key: &AtlasKey) {
          let mut lock = self.0.lock();
-
+ 
+@@ -180,7 +201,7 @@ impl WgpuAtlasState {
+         let format = match kind {
+             AtlasTextureKind::Monochrome => wgpu::TextureFormat::R8Unorm,
+             AtlasTextureKind::Subpixel => wgpu::TextureFormat::Bgra8Unorm,
+-            AtlasTextureKind::Polychrome => wgpu::TextureFormat::Bgra8Unorm,
++            AtlasTextureKind::Polychrome => wgpu::TextureFormat::Rgba8Unorm,
+         };
+ 
+         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+@@ -255,9 +276,17 @@ impl WgpuAtlasState {
+     }
+ 
+     fn flush_uploads(&mut self) {
+-        for upload in self.pending_uploads.drain(..) {
++        for mut upload in self.pending_uploads.drain(..) {
+             let texture = &self.storage[upload.id];
+             let bytes_per_pixel = texture.bytes_per_pixel();
++            // GPUI's RenderImage bytes are straight-alpha BGRA. Sampling a
++            // Bgra8Unorm atlas texture returns zeros on OHOS GPUs, so color
++            // tiles use Rgba8Unorm and swap channels before upload.
++            if upload.id.kind == AtlasTextureKind::Polychrome {
++                for pixel in upload.data.chunks_exact_mut(4) {
++                    pixel.swap(0, 2);
++                }
++            }
+ 
+             self.queue.write_texture(
+                 wgpu::TexelCopyTextureInfo {
