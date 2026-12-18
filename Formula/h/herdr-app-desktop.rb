@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 13
+  revision 14
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -377,6 +377,12 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/ohos/src_links.rs.patch").read
     assert_match "app.open_url(url)", links_patch
     assert_match "app.open_with_system(path)", links_patch
+    # OHOS window placement is persisted with the native geometry snapshot so
+    # content bounds survive the system title-bar offset across restarts.
+    place_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                   "Patches/herdr-app-desktop/ohos/src_place.rs.patch").read
+    assert_match "pub fn restore_ohos", place_patch
+    assert_match "restore_native_window_state(&bytes)", place_patch
     assert_includes library, "herdr-core keeps them running".b
   end
 end

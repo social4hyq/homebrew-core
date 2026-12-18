@@ -1,19 +1,166 @@
 diff --git a/src/place.rs b/src/place.rs
-index 32bfbfa..939de45 100644
+index 32bfbfa..046a918 100644
 --- a/src/place.rs
 +++ b/src/place.rs
-@@ -59,7 +59,13 @@ pub fn initial(cx: &App) -> (WindowBounds, Option<DisplayId>) {
+@@ -4,9 +4,10 @@
+ 
+ use std::cell::RefCell;
+ use std::path::PathBuf;
++use std::rc::Rc;
+ use std::time::Duration;
+ 
+-use gpui::{App, Bounds, DisplayId, Pixels, Task, Window, WindowBounds, point, px, size};
++use gpui::{App, Bounds, DisplayId, Pixels, PlatformDisplay, Task, Window, WindowBounds, point, px, size};
+ use serde::{Deserialize, Serialize};
+ 
+ /// The first start's size.
+@@ -30,6 +31,11 @@ pub struct Place {
+     bounds: [f32; 4],
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     display: Option<String>,
++    /// OHOS native window geometry snapshot (opaque, includes the system
++    /// decoration offsets and maximized/fullscreen flags). Position bounds above
++    /// are the content area; restoring needs the outer native rect.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    native: Option<String>,
+ }
+ 
+ thread_local! {
+@@ -49,28 +55,104 @@ fn uuid(d: &dyn gpui::PlatformDisplay) -> Option<String> {
+     d.uuid().ok().map(|u| u.to_string())
+ }
+ 
+-/// How to open the window: last time's place if its display is still there and
+-/// the window's corner is on it, else last time's size centered; maximized or
+-/// full screen as it was. Linux: always centered (Wayland doesn't let a window
+-/// place itself, and X11 window managers shift it by their frame each time).
+-pub fn initial(cx: &App) -> (WindowBounds, Option<DisplayId>) {
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++const NATIVE_PREFIX: &[u8] = b"GPOHWIN1";
++
++struct Resolved {
++    state: State,
++    bounds: Bounds<Pixels>,
++    display: Option<Rc<dyn PlatformDisplay>>,
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    native: Option<Vec<u8>>,
++}
++
++impl Resolved {
++    fn for_state(&self, state: State) -> WindowBounds {
++        match state {
++            State::Windowed => WindowBounds::Windowed(self.bounds),
++            State::Maximized => WindowBounds::Maximized(self.bounds),
++            State::Fullscreen => WindowBounds::Fullscreen(self.bounds),
++        }
++    }
++}
++
++/// Last time's place, checked against the displays that exist now.
++/// OHOS: the main Ability window is bound to the default display, so a place
++/// saved on another (or removed) display falls back to that display instead of
++/// making `open_window` fail with "already bound to the default display".
++fn resolve(cx: &App) -> Resolved {
++    let primary = cx.primary_display();
+     let Some(p) = NOW.with(|n| n.borrow().clone()) else {
+-        return (WindowBounds::Windowed(Bounds::centered(None, size(px(FIRST.0), px(FIRST.1)), cx)), None);
++        return Resolved {
++            state: State::Windowed,
++            bounds: Bounds::centered(None, size(px(FIRST.0), px(FIRST.1)), cx),
++            display: None,
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            native: None,
++        };
      };
      let [x, y, w, h] = p.bounds;
      let (w, h) = (w.max(480.0), h.max(320.0));
 -    let display = p.display.as_deref().and_then(|want| cx.displays().into_iter().find(|d| uuid(d.as_ref()).as_deref() == Some(want)));
-+    // OHOS has one main window, bound to the default display: naming a display makes `open_window`
-+    // fail ("already bound to the default display") and the app aborts at start.
++    let saved = p.display.as_deref().and_then(|want| cx.displays().into_iter().find(|d| uuid(d.as_ref()).as_deref() == Some(want)));
 +    let display = if cfg!(all(target_os = "linux", target_env = "ohos")) {
-+        None
++        match saved.as_ref() {
++            Some(saved) if primary.as_ref().is_some_and(|p| p.id() == saved.id()) => Some(saved.clone()),
++            _ => primary.clone(),
++        }
 +    } else {
-+        p.display.as_deref().and_then(|want| cx.displays().into_iter().find(|d| uuid(d.as_ref()).as_deref() == Some(want)))
++        saved.clone()
 +    };
      let at = point(px(x), px(y));
-     let bounds = match &display {
-         Some(d) if !cfg!(target_os = "linux") && d.bounds().contains(&at) => Bounds::new(at, size(px(w), px(h))),
+-    let bounds = match &display {
+-        Some(d) if !cfg!(target_os = "linux") && d.bounds().contains(&at) => Bounds::new(at, size(px(w), px(h))),
+-        _ => Bounds::centered(display.as_ref().map(|d| d.id()), size(px(w), px(h)), cx),
++    let on_same_display = saved.as_ref().is_some_and(|saved| display.as_ref().is_some_and(|d| saved.id() == d.id()));
++    let saved_ok = on_same_display && display.as_ref().is_some_and(|d| d.bounds().contains(&at));
++    // Linux: always centered (Wayland doesn't let a window place itself, and X11
++    // window managers shift it by their frame each time); OHOS restores the place.
++    let allow_position = !cfg!(target_os = "linux") || cfg!(all(target_os = "linux", target_env = "ohos"));
++    let bounds = if allow_position && saved_ok {
++        Bounds::new(at, size(px(w), px(h)))
++    } else {
++        Bounds::centered(display.as_ref().map(|d| d.id()), size(px(w), px(h)), cx)
+     };
+-    let wb = match p.state {
+-        State::Windowed => WindowBounds::Windowed(bounds),
+-        State::Maximized => WindowBounds::Maximized(bounds),
+-        State::Fullscreen => WindowBounds::Fullscreen(bounds),
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    let native = if saved_ok {
++        use base64::Engine as _;
++        p.native
++            .as_deref()
++            .and_then(|encoded| base64::engine::general_purpose::STANDARD.decode(encoded).ok())
++            .filter(|bytes| bytes.len() == 41 && bytes.starts_with(NATIVE_PREFIX))
++    } else {
++        None
+     };
+-    (wb, display.map(|d| d.id()))
++    Resolved {
++        state: p.state,
++        bounds,
++        display,
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        native,
++    }
++}
++
++/// How to open the window: last time's place if its display is still there and
++/// the window's corner is on it, else last time's size centered; maximized or
++/// full screen as it was.
++pub fn initial(cx: &App) -> (WindowBounds, Option<DisplayId>) {
++    let r = resolve(cx);
++    // OHOS applies the saved mode through the native snapshot in `restore_ohos`,
++    // so GPUI must not also toggle it during window construction.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    let state = if r.native.is_some() { State::Windowed } else { r.state };
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    let state = r.state;
++    (r.for_state(state), r.display.map(|d| d.id()))
++}
++
++/// OHOS: hand the saved native geometry snapshot to gpui-ohos, which waits for
++/// the native window and then restores position, size and mode together.
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub fn restore_ohos(window: &Window, cx: &App) {
++    if let Some(bytes) = resolve(cx).native {
++        window.restore_native_window_state(&bytes);
++    }
+ }
+ 
+ /// Notes where the window is now; the place to write if it changed.
+@@ -88,7 +170,16 @@ fn note(window: &Window, cx: &App) -> Option<Place> {
+             (State::Windowed, _) | (_, None) => [f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)],
+             (_, Some(prev)) => prev.bounds,
+         };
+-        let place = Place { state, bounds, display };
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        let native = {
++            use base64::Engine as _;
++            window
++                .native_window_state()
++                .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes))
++        };
++        #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++        let native = None;
++        let place = Place { state, bounds, display, native };
+         if n.as_ref() == Some(&place) || b.size.width <= px(0.0) {
+             return None;
+         }
