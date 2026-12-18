@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.32.0"
   sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
   license "GPL-3.0-or-later"
-  revision 19
+  revision 20
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -114,6 +114,7 @@ class ZedDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/zed-desktop/app-package.json
     Resources/zed-desktop/assets/zed_icon.png
     Resources/zed-desktop/livekit/client-sdk.patch
     Resources/zed-desktop/livekit/client_sdk.har
