@@ -5,26 +5,26 @@ class BrewuiDesktop < Formula
   # from the checked-out tap without depending on any external GitHub repository.
   url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
   version "0.4.0"
-  revision 1
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
+  revision 2
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "65f232aac3e84702316aa74fe0c44fb7103bbddcfcb0eb0783efd4aa55e2282d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aa169a6deba04d77bde556a4c1e9d96057b2fc78eddec0f93149e2a24239108a"
   end
 
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk" => :build
+  depends_on "rust" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "brew-services"
   depends_on "ohos-app"
-  depends_on "ohos-sdk-toolchains"
-  depends_on "rust" => :build
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -55,6 +55,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/entry/src/main/cpp/CMakeLists.txt
     Resources/brewui-desktop/app/entry/src/main/cpp/brewui_bridge.c
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/index.d.ts
+    Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/oh-package.json5
     Resources/brewui-desktop/app/entry/src/main/ets/components/DesktopAppsPage.ets
     Resources/brewui-desktop/app/entry/src/main/ets/components/OtherPages.ets
     Resources/brewui-desktop/app/entry/src/main/ets/components/PackagePages.ets
@@ -87,7 +88,6 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/hvigorfile.ts
     Resources/brewui-desktop/app/oh-package-lock.json5
     Resources/brewui-desktop/app/oh-package.json5
-    Resources/brewui-desktop/app/scripts/brewui-host-up
     Resources/brewui-desktop/host/Cargo.lock
     Resources/brewui-desktop/host/Cargo.toml
     Resources/brewui-desktop/host/src/main.rs
@@ -132,16 +132,8 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    system "node", clt/"ohpm/bin/pm-cli.js", "install"
-    system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
-           "--mode", "module", "-p", "product=default", "--no-daemon"
-
-    hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
-
-    libexec.install hap => "brewui-desktop-unsigned.hap"
-
-    # Build the allowlisted execution host as a native Rust binary. The HAP
-    # only needs this binary at runtime; Python is not a runtime dependency.
+    # Build the allowlisted execution host as a native Rust binary and embed it
+    # in the HAP rawfile; the weak-sandbox HAP starts it at runtime.
     host_src = buildpath/"brewui-host-src"
     %w[
       Resources/brewui-desktop/host/Cargo.lock
@@ -153,9 +145,36 @@ class BrewuiDesktop < Formula
       cp tap_root/file, dst
     end
     ENV.delete("RUSTC_WRAPPER")
+    host_root = buildpath/"brewui-host-root"
     cd host_src do
-      system "cargo", "install", *std_cargo_args
+      system "cargo", "install", *std_cargo_args(root: host_root)
     end
+    rawfile = buildpath/"entry/src/main/resources/rawfile"
+    rawfile.mkpath
+    cp host_root/"bin/brewui-host", rawfile/"brewui-host"
+    chmod 0755, rawfile/"brewui-host"
+
+    # Build the tiny NAPI bridge used by EntryAbility to extract and spawn the
+    # embedded host inside the weak sandbox.
+    ndk = formula_opt_prefix("ohos-sdk")/"native"
+    llvm = ndk/"llvm/bin"
+    sysroot = ndk/"sysroot"
+    libs = buildpath/"entry/libs/arm64-v8a"
+    libs.mkpath
+    system llvm/"clang", "--target=aarch64-unknown-linux-ohos", "--sysroot=#{sysroot}",
+           "-fPIC", "-shared", "-O2",
+           "-I#{sysroot}/usr/include/napi", "-I#{sysroot}/usr/include",
+           buildpath/"entry/src/main/cpp/brewui_bridge.c",
+           "-L#{sysroot}/usr/lib/aarch64-linux-ohos", "-lace_napi.z", "-Wl,-z,global",
+           "-o", libs/"libbrewui_bridge.so"
+
+    system "node", clt/"ohpm/bin/pm-cli.js", "install"
+    system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
+           "--mode", "module", "-p", "product=default", "--no-daemon"
+
+    hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
+
+    libexec.install hap => "brewui-desktop-unsigned.hap"
 
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"brewui-desktop-unsigned.hap", "module.json"),
@@ -171,6 +190,15 @@ class BrewuiDesktop < Formula
     if app_manifest.fetch("versionName") != version.to_s
       odie "brewui-desktop: HAP versionName does not match formula"
     end
+    # The embedded host needs weak-sandbox user-file access. Keep the base
+    # variant for inspection, but make the ACL variant the default.
+    module_data = module_json.fetch("module")
+    requested = module_data.fetch("requestPermissions")
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
+      requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
+    end
+    (pkgshare/"module-acl.json").write JSON.generate(module_json)
+
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/brewui-desktop",
@@ -187,8 +215,14 @@ class BrewuiDesktop < Formula
       "launch"          => { "module" => "entry", "ability" => "EntryAbility" },
       "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "variants"        => {
-        "default"     => "basic",
-        "definitions" => { "basic" => {} },
+        "default"     => "acl",
+        "definitions" => {
+          "basic" => {},
+          "acl"   => {
+            "module_overlay" => "module-acl.json",
+            "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+          },
+        },
       },
     }
     (pkgshare/"ohos/personalize").mkpath
@@ -196,39 +230,41 @@ class BrewuiDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
-  service do
-    run [opt_bin/"brewui-host"]
-    environment_variables TMPDIR: "/data/storage/el2/base/cache"
-    log_path var/"log/brewui-host.log"
-    error_log_path var/"log/brewui-host.log"
-  end
-
   def caveats
     <<~EOS
-      Install the HAP on a connected device:
+      Install the weak-sandbox HAP on a connected device:
         ohos-app install brewui-desktop --ensure-acl
+
+      If upgrading from a version that used a brew-services host unit, stop the
+      old unit once before launching the new HAP:
+        brew-services stop brewui-desktop
     EOS
   end
 
   test do
-    # Only the HAP, descriptor, and native Rust host bridge are delivered.
-    host_help = shell_output("#{bin}/brewui-host --help")
-    assert_match "--pair", host_help
-    assert_match "--register-harbor", host_help
-    refute_path_exists libexec/"brewui-host.py"
-    assert_predicate bin/"brewui-host", :executable?
+    hap = libexec/"brewui-desktop-unsigned.hap"
+    assert_path_exists hap
+    listing = Utils.safe_popen_read("unzip", "-l", hap)
+    assert_match "resources/rawfile/brewui-host", listing
+    assert_match "libs/arm64-v8a/libbrewui_bridge.so", listing
 
-    # Descriptor schema, id and digest must match the HAP.
+    system "unzip", "-q", "-o", hap, "resources/rawfile/brewui-host", "-d", testpath
+    host = testpath/"resources/rawfile/brewui-host"
+    chmod 0755, host
+    host_help = shell_output("#{host} --help")
+    assert_match "BREWUI_HOST_TOKEN", host_help
+    assert_match "Allowlisted Homebrew", host_help
+
+    # Descriptor schema, id, digest and ACL variant must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/brewui-desktop", descriptor["id"]
-    hap = libexec/"brewui-desktop-unsigned.hap"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.brewui", descriptor.dig("artifact", "bundle_id")
-    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal "acl", descriptor.dig("variants", "default")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    assert_path_exists pkgshare/"module-acl.json"
 
-    assert_path_exists hap
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal ["ohos.permission.INTERNET"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
@@ -237,5 +273,12 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+
+    overlay = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
+                 descriptor.dig("variants", "definitions", "acl", "sha256")
   end
 end

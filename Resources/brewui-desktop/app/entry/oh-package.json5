@@ -5,6 +5,8 @@
   "main": "",
   "author": "",
   "license": "",
-  "dependencies": {}
+  "dependencies": {
+    "libbrewui_bridge.so": "file:./src/main/cpp/types/libbrewui_bridge"
+  }
 }
 

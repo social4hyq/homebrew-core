@@ -65,10 +65,11 @@ struct Index {
   private readJobs: Set<string> = new Set<string>();
   private historySeq: number = 1;
 
-  private runJob(args: string[], id: string, done: (out: string, succeeded: boolean) => void): void {
+  private runJob(args: string[], id: string, done: (out: string, succeeded: boolean) => void,
+    timeoutMs: number = 0): void {
     if (this.readJobs.has(id)) return;
     this.readJobs.add(id);
-    startJob(args).then((job: string) => waitForJob(job, () => {})).then((result: BrewJobStatus) => {
+    startJob(args).then((job: string) => waitForJob(job, () => {}, timeoutMs)).then((result: BrewJobStatus) => {
       this.readJobs.delete(id);
       done(result.output, result.exitCode === 0 && !result.cancelled);
     }).catch((error: Error) => {
@@ -236,7 +237,8 @@ struct Index {
         this.desktopError = '';
       } else {
         this.desktopError = succeeded ? T('桌面应用状态格式无效，详情见控制台。') :
-          (out.length > 0 ? out : T('读取桌面应用状态失败，请刷新重试。'));
+          (T('无法访问设备工具链（debug 证书/UDID 需要 hdc）。请在终端执行 ohos-app install <name>-desktop。') +
+            (out.trim().length > 0 ? '\n' + out : ''));
       }
       this.desktopLoaded = true;
       this.desktopLoading = false;
@@ -245,7 +247,7 @@ struct Index {
           T('✓ 已读取 ') + parsed.apps.length + T(' 个桌面应用，') + parsed.pending + T(' 个待部署') :
           T('✕ 无法读取桌面应用状态\n') + out);
       }
-    });
+    }, 8000);
   }
 
   private async runWrite(label: string, args: string[], refreshInventory: boolean = true,
