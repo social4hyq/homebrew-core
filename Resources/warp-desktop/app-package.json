@@ -6,8 +6,7 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.KEEP_BACKGROUND_RUNNING",
-    "ohos.permission.MICROPHONE",
-    "ohos.permission.READ_PASTEBOARD"
+    "ohos.permission.MICROPHONE"
   ],
   "module_overlay": {
     "formula": "warp-desktop",
