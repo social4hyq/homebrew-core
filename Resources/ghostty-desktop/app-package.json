@@ -5,7 +5,8 @@
   "base_hap": "libexec/ghostty-unsigned.hap",
   "sideload_permissions": [
     "ohos.permission.INTERNET",
-    "ohos.permission.READ_PASTEBOARD"
+    "ohos.permission.SET_WINDOW_TRANSPARENT",
+    "ohos.permission.WINDOW_TOPMOST"
   ],
   "module_overlay": {
     "formula": "ghostty-desktop",
