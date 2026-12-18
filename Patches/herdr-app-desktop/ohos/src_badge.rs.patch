@@ -1,0 +1,31 @@
+diff --git a/src/badge.rs b/src/badge.rs
+index 81b73f9..55c6845 100644
+--- a/src/badge.rs
++++ b/src/badge.rs
+@@ -1,6 +1,7 @@
+-//! The badge on the app's icon (the Dock on macOS), which mods set with
+-//! `setBadge`: only the app's own process can draw it. Other platforms keep
+-//! no badge for now; the call is accepted and does nothing there.
++//! The badge on the app's icon (the Dock on macOS, the app icon badge on
++//! OHOS), which mods set with `setBadge`: only the app's own process can draw
++//! it. Other platforms keep no badge for now; the call is accepted and does
++//! nothing there.
+ 
+ use std::cell::RefCell;
+ 
+@@ -39,7 +40,14 @@ mod platform {
+     }
+ }
+ 
+-#[cfg(not(target_os = "macos"))]
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod platform {
++    pub fn set(text: Option<&str>) {
++        crate::badge_ohos::set(text);
++    }
++}
++
++#[cfg(all(not(target_os = "macos"), not(all(target_os = "linux", target_env = "ohos"))))]
+ mod platform {
+     pub fn set(_text: Option<&str>) {}
+ }

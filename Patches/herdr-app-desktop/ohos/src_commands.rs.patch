@@ -1,13 +1,13 @@
-OHOS: add fullscreen and confirmed quit commands, plus an OS permissions shortcut
-
 diff --git a/src/commands.rs b/src/commands.rs
-index 3a753ec..3c90e39 100644
+index 3a753ec..e3d11e7 100644
 --- a/src/commands.rs
 +++ b/src/commands.rs
-@@ -97,6 +97,7 @@ pub const COMMANDS: &[Command] = &[
+@@ -96,7 +96,8 @@ pub const COMMANDS: &[Command] = &[
+     cmd("app.whats_new", &[], "Show what this release brought (it opens once by itself after an update)."),
      cmd("app.feedback", &[opt("message"), opt("from")], "Draft feedback for the person to review and send (from: person or agent)."),
      cmd("app.palette", &[], "Toggle the command palette: every command by name, with its key; calling again closes it."),
-     cmd("app.settings", &[opt("section")], "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only)."),
+-    cmd("app.settings", &[opt("section")], "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only)."),
++    cmd("app.settings", &[opt("section")], "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS and OHOS)."),
 +    cmd("app.open_permissions", &[], "Open the OS app-info settings for Herdr (OHOS)."),
      cmd("app.check_updates", &[], "Look for a newer Herdr and herdr-core now, even when automatic checks are off."),
      cmd("app.download_update", &[], "Download an available Herdr update and stage it for restart."),

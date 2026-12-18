@@ -1,13 +1,15 @@
 diff --git a/src/lib.rs b/src/lib.rs
 new file mode 100644
-index 0000000..8b5401c
+index 0000000..37743a5
 --- /dev/null
 +++ b/src/lib.rs
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,326 @@
 +// Windows: a window app, but tests inherit Cargo's console for their child processes.
 +#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 +
 +pub mod badge;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub mod badge_ohos;
 +pub mod bridge_auth;
 +pub mod bench;
 +pub mod commands;

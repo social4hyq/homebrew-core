@@ -1,10 +1,8 @@
-OHOS: cover the Settings app-permissions shortcut
-
 diff --git a/scripts/settings.test.ts b/scripts/settings.test.ts
-index e85c203..c794edc 100644
+index e85c203..339ddf6 100644
 --- a/scripts/settings.test.ts
 +++ b/scripts/settings.test.ts
-@@ -388,3 +388,20 @@ test("Settings saves Windows as no distro", async () => {
+@@ -388,3 +388,36 @@ test("Settings saves Windows as no distro", async () => {
    expect(view.person).toEqual({ font: "Geist" });
    expect(JSON.parse(disk.raw!)).toEqual({ font: "Geist" });
  });
@@ -20,6 +18,22 @@ index e85c203..c794edc 100644
 +    expect(button?.click).toBeFunction();
 +    button!.click!(null, {});
 +    expect(commands).toEqual(["app.open_permissions"]);
++  } finally {
++    record = false;
++    platform = "linux";
++  }
++});
++
++test("Settings Keyboard on HarmonyOS opens the shortcuts overlay", () => {
++  const view = new Settings();
++  record = true;
++  platform = "ohos";
++  commands.length = 0;
++  try {
++    const button = control(view.keyboard({}), "st-open-shortcuts");
++    expect(button?.click).toBeFunction();
++    button!.click!(null, {});
++    expect(commands).toEqual(["app.help"]);
 +  } finally {
 +    record = false;
 +    platform = "linux";
