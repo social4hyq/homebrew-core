@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 25
+  revision 26
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r29"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "718ff85c8f12e9536e21cdba75d31fbb38653b6d3eba8c125235adc474b5490c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r30"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "589214aea11acadc5dae664c01b2c2889153e42f424828fcc06a7bc8ef6f76d3"
   end
 
   depends_on "node" => [:build, :test]
@@ -384,14 +384,16 @@ class HerdrAppDesktop < Formula
                        "Patches/herdr-app-desktop/ohos/scripts_tabs.test.ts.patch").read
     assert_match "OHOS window buttons use flat", tabs_test_patch
     assert_match "OHOS tab bar hosts an application menu button", tabs_test_patch
+    assert_match "app menu switches sections on hover", tabs_test_patch
     # The OHOS app menu is hosted by the GPUI tab bar: the native menu row is
     # hidden and the menu button opens the Herdr-themed popup mod.
     assert_match "new MenuPlugin({ showMenuBar: false })", ability_source
-    assert_match 'openOverlay({ mod: "app-menu", kind: "popup", width: 260 })', titlebar_patch
+    assert_match 'openOverlay({ mod: "app-menu", kind: "popup", width: 440 })', titlebar_patch
     app_menu_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/defaults_mods_app-menu_main.js.patch").read
     assert_match "export default class AppMenu", app_menu_patch
     assert_match "run(it.cmd, it.args)", app_menu_patch
+    assert_match "cx.timer.after(90", app_menu_patch
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",
