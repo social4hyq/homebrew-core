@@ -1,8 +1,10 @@
-OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
+OHOS: use flat HarmonyOS-style window controls and host the app menu in the sheet tab bar
 
+diff --git a/defaults/mods/sheet-tabs/main.js b/defaults/mods/sheet-tabs/main.js
+index e4d7152..6ec6744 100644
 --- a/defaults/mods/sheet-tabs/main.js
 +++ b/defaults/mods/sheet-tabs/main.js
-@@ -242,8 +242,11 @@
+@@ -242,14 +242,19 @@ export default class Tabs extends View {
      }
      const enabled = shared("workspace.panels") ?? ["files", "changes"];
      const windows = w?.platform === "windows";
@@ -13,16 +15,20 @@ OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
 +    const captionMargin = ohos ? 20 : 16;
 +    const captions = w?.buttons ? 3 * (ohos ? 30 : windows ? 28 : 22) + 2 * captionGap + captionMargin : 0;
      const restore = sidebar?.hidden ? 28 : 0;
-     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
+-    const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
++    const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 - (ohos ? 34 : 0) < 90;
      const left = Math.max(compact ? 4 : 11, lightsPadding);
-@@ -250,5 +253,5 @@
      const right = compact ? 4 : 12;
 -    const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
+-    const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
++    const menuSize = compact ? 22 : 30;
++    const menuWidth = ohos ? menuSize + (compact ? 2 : 4) : 0;
 +    const captionWidth = w?.buttons && compact ? 3 * (ohos ? 22 : 20) + 2 * 4 : captions;
-     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
++    const tabRoom = rowWidth - left - right - restore - captionWidth - 28 - menuWidth;
      // Keep room for the active tab before giving any of it to the panels.
      const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
-@@ -260,7 +263,12 @@
+     const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
+@@ -260,7 +265,12 @@ export default class Tabs extends View {
  
      const stop = (_e, cx) => cx.stop_propagation();
      const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
@@ -36,7 +42,7 @@ OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
        .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
      // A full-screen program that paints its own background (black, say) fills the sheet under the
      // active tab: the tab takes that color too, so it still reads as part of the sheet.
-@@ -285,7 +293,11 @@
+@@ -285,7 +295,11 @@ export default class Tabs extends View {
          .on_mouse_up("left", () => {
            const from = this.pressed; this.pressed = null;
            if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
@@ -49,7 +55,7 @@ OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
          })
          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
          .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
-@@ -296,7 +308,7 @@
+@@ -296,7 +310,7 @@ export default class Tabs extends View {
          .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
          .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
            .accessibility_label("Close tab").tooltip("Close tab")
@@ -58,7 +64,7 @@ OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
        return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
          .when(c.active && !compact, el => el.px(9))
          // A rename or status dot on this or an earlier tab can push the active one out.
-@@ -341,8 +353,8 @@
+@@ -341,8 +355,14 @@ export default class Tabs extends View {
          .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
          .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));
      };
@@ -66,10 +72,24 @@ OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
 -    const captionSize = compact ? 20 : windows ? 28 : 22;
 +    const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(ohos ? (compact ? 14 : 16) : windows && !compact ? 16 : 14);
 +    const captionSize = compact ? (ohos ? 22 : 20) : ohos ? 30 : windows ? 28 : 22;
++    const appMenu = ohos ? h_flex().id("app-menu").size(menuSize).flex_none().flex().items_center().justify_center()
++      .rounded(menuSize / 2).text_color(t.foreground).hover(s => s.bg(t.hover))
++      .accessibility_label("Application menu").tooltip("Application menu")
++      .on_mouse_down("left", stop)
++      .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "app-menu", kind: "popup", width: 260 }); })
++      .child(div().flex().flex_col().gap(3).children([0, 1, 2].map(() => div().w(compact ? 12 : 14).h(1.5).rounded(0.75).bg(t.foreground)))) : null;
      return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
        .on_size_change(({ width }, cx) => {
          if (width === this.rowWidth) return;
-@@ -371,7 +383,7 @@
+@@ -352,6 +372,7 @@ export default class Tabs extends View {
+       .on_window_mouse_move(e => { if (e.pressed_button !== "left") this.pressed = null; })
+       .on_mouse_up("left", () => { this.pressed = null; })
+       .on_scroll_wheel((e, cx) => { this.wheel(e); this.measure(cx); })
++      .when(ohos, el => el.child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().mr(compact ? 2 : 4).child(appMenu)))
+       .when(Boolean(sidebar?.hidden), el => el.child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+         .child(Button.new("restore-sidebar").size(28).flex_none().flex().items_center().justify_center().rounded(6)
+           .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.selected))
+@@ -371,7 +392,7 @@ export default class Tabs extends View {
        .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
          .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
          .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
