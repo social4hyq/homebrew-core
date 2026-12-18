@@ -23,7 +23,9 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new PermissionPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
-    new LazyPlugin(() => new MenuPlugin()),
+    // The GPUI tab bar hosts the application-menu button on OHOS; hide the
+    // 40vp native menu row while keeping the native popup/accelerator bridge.
+    new LazyPlugin(() => new MenuPlugin({ showMenuBar: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: "gpui-notification" })),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new UrlPlugin()),

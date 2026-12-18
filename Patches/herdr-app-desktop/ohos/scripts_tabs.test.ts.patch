@@ -1,8 +1,10 @@
-OHOS: cover the close-button mouse-up regression in both tab bars and the flat OHOS window controls
+OHOS: cover the close-button mouse-up regression, flat window controls and hosted app menu
 
+diff --git a/scripts/tabs.test.ts b/scripts/tabs.test.ts
+index 94a50a2..e97e65f 100644
 --- a/scripts/tabs.test.ts
 +++ b/scripts/tabs.test.ts
-@@ -108,6 +108,38 @@
+@@ -108,6 +108,38 @@ test("each wheel notch switches one tab", () => {
    expect(commands).toEqual(["tab.next", "tab.next", "tab.prev"]);
  });
  
@@ -41,7 +43,7 @@ OHOS: cover the close-button mouse-up regression in both tab bars and the flat O
  const label = new Function("View", `${source.replace(/^import .*;\n/gm, "").replace("export default class Tabs", "class Tabs")}; return label;`)(class {});
  
  const claude = { program: { name: "Claude Code", key: "claude", agent: true }, title: "my-task" };
-@@ -178,7 +210,7 @@
+@@ -178,12 +210,15 @@ test("a shell's title never replaces its tab's name", () => {
  
  const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
  
@@ -50,13 +52,15 @@ OHOS: cover the close-button mouse-up regression in both tab bars and the flat O
    let ids = tabIds;
    const viewport = { width: 0, x: 0 };
    const scrolledTo: number[] = [];
-@@ -185,4 +217,5 @@
    const picked: string[] = [];
 +  const commands: { command: string; id: string }[] = [];
++  const runs: { command: string; args: Record<string, unknown> }[] = [];
    const overlays: string[][] = [];
++  const opened: Record<string, unknown>[] = [];
    const scroll = {
      scroll_to_item: (index: number) => scrolledTo.push(index),
-@@ -192,9 +225,9 @@
+     offset: () => ({ x: viewport.x }),
+@@ -192,13 +227,23 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
    const path = { move_to: () => path, line_to: () => path, close: () => path, build() {} };
    const globals = {
      ...values, v_flex: element,
@@ -64,26 +68,34 @@ OHOS: cover the close-button mouse-up regression in both tab bars and the flat O
 +    spaces: () => ids.length ? [{ active: true, tabs: ids.map(id => ({ id, named: true, name: id, active: id === active })) }] : [],
      props: () => ({ hidden }), closeOverlay() {},
 -    run: (_command: string, { id }: { id: string }) => picked.push(id),
-+    run: (command: string, { id }: { id: string }) => { picked.push(id); commands.push({ command, id }); },
-     openOverlay: ({ props }: { props: { hidden: string[] } }) => overlays.push(props.hidden),
+-    openOverlay: ({ props }: { props: { hidden: string[] } }) => overlays.push(props.hidden),
++    run: (command: string, args: { id?: string } = {}) => {
++      const id = args.id as string;
++      picked.push(id);
++      commands.push({ command, id });
++      runs.push({ command, args });
++    },
++    openOverlay: (spec: Record<string, unknown>) => {
++      opened.push(spec);
++      const hidden = (spec.props as { hidden?: string[] } | undefined)?.hidden;
++      if (hidden) overlays.push(hidden);
++    },
      ScrollHandle: { new: () => scroll },
      PathBuilder: { fill: () => path }, Background: { linear_gradient() {} },
-@@ -201,4 +234,5 @@
      globalThis: { window: { paint_path: element } },
 +    window: () => win,
      SIDEBAR: { id: "sidebar" }, findNode: () => null, rememberWidth() {}, sidebarMode: () => "rail",
    };
    const SheetTabs = new Function(...Object.keys(globals), sheetSource.replace(/^import .*;\n/gm, "").replace("export default class Tabs", "return class Tabs"))(...Object.values(globals));
-@@ -217,7 +251,7 @@
+@@ -217,10 +262,65 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
    return {
      render: (tabs = ids): Element => { ids = tabs; return view.render(cx); },
      measureOnce: () => { for (const fire of [...pending]) fire(); },
 -    pending, cx, viewport, scroll, scrolledTo, picked, overlays,
-+    pending, cx, viewport, scroll, scrolledTo, picked, commands, overlays,
++    pending, cx, viewport, scroll, scrolledTo, picked, commands, runs, overlays, opened,
    };
  }
  
-@@ -224,3 +258,41 @@
 +// A press on the close button must never turn into a tab.select for the tab
 +// that is being closed. GPUI's on_mouse_down stop keeps `pressed` null, but a
 +// mouse-up can still reach the tab item (notably from a touch tap): the item's
@@ -122,6 +134,62 @@ OHOS: cover the close-button mouse-up regression in both tab bars and the flat O
 +  }
 +});
 +
++test("OHOS tab bar hosts an application menu button", () => {
++  const sheet = sheetTabs(["a"], undefined, "a", { platform: "ohos", buttons: true, titlebar: "none", maximized: false, fullscreen: false });
++  const menu = sheet.render().findById("app-menu")!;
++  expect(menu).toBeDefined();
++  expect(menu.calls.accessibility_label).toEqual(["Application menu"]);
++  expect(menu.calls.size[0]).toBe(30);
++  expect(menu.calls.rounded[0]).toBe(15);
++  const stopped: number[] = [];
++  const cx = { stop_propagation: () => stopped.push(1) };
++  (menu.calls.on_mouse_down[1] as Handler)({ position: { x: 42, y: 18 } }, cx);
++  (menu.calls.on_click[0] as Handler)({ click_count: 1 }, cx);
++  expect(sheet.opened).toEqual([{ mod: "app-menu", kind: "popup", width: 260 }]);
++  expect(stopped).toEqual([1, 1]);
++  const mac = sheetTabs(["a"], undefined, "a", { platform: "macos", buttons: true, titlebar: "none", maximized: false, fullscreen: false });
++  expect(mac.render().findById("app-menu")).toBeUndefined();
++});
++
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
+@@ -293,3 +393,38 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+   expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
+   expect(sheet.picked).toEqual(["tab-11"]);
+ });
++
++const appMenuSource = await readFile(new URL("../defaults/mods/app-menu/main.js", import.meta.url), "utf8");
++function appMenu() {
++  const runs: { command: string; args?: Record<string, unknown> }[] = [];
++  const tokens = Object.fromEntries(["popover", "border", "foreground", "selected", "hover", "muted", "dim", "accent"].map(k => [k, k]));
++  const globals = {
++    View: class {}, div: element, svg: element, h_flex: element, v_flex: element,
++    theme: () => tokens, keys: () => [], window: () => ({ platform: "ohos" }),
++    shared: () => "main", layouts: () => ["main", "terminals"], props: () => ({ overlay: "app-menu" }),
++    closeOverlay() {}, run: (command: string, args?: Record<string, unknown>) => runs.push({ command, args }),
++  };
++  const AppMenu = new Function(...Object.keys(globals), appMenuSource.replace(/^import .*;\n/gm, "").replace("export default class AppMenu", "return class AppMenu"))(...Object.values(globals));
++  const view = new AppMenu();
++  const cx = { focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {} };
++  view.init(undefined, cx);
++  return { view, cx, runs, render: () => view.render(cx) as Element };
++}
++
++test("app menu restores the parent selection when Left returns from a section", () => {
++  const menu = appMenu();
++  let current = menu.render();
++  const press = (key: string) => (current.calls.on_key_down[0] as Handler)({ key }, menu.cx);
++  press("down");
++  press("down"); // Herdr -> File -> Edit
++  current = menu.render();
++  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
++  press("right");
++  current = menu.render();
++  expect(current.findById("app-menu-back")).toBeDefined();
++  expect(current.findById("app-menu-0")!.calls.bg).toBeDefined();
++  press("left");
++  current = menu.render();
++  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
++  expect(current.findById("app-menu-0")!.calls.bg).toBeUndefined();
++});

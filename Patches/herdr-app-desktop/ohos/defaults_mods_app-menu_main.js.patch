@@ -1,0 +1,248 @@
+OHOS: themed application menu popup for the tab-bar menu button
+
+diff --git a/defaults/mods/app-menu/main.js b/defaults/mods/app-menu/main.js
+new file mode 100644
+index 0000000..28d3d1f
+--- /dev/null
++++ b/defaults/mods/app-menu/main.js
+@@ -0,0 +1,240 @@
++// OHOS application menu: the tab-bar menu button opens this themed popup.
++// Sections match the native OHOS menubar, rendered with Herdr's own menu style.
++
++import { View, div, svg } from "gpui-kit";
++import { v_flex, h_flex } from "gpui-base";
++import { run, props, closeOverlay, theme, keys, window, shared, layouts } from "herdr";
++
++function formatShortcut(keys, mac) {
++  const labels = mac
++    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
++    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
++  const modifier = new Map([
++    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
++    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
++    ["secondary", mac ? "platform" : "control"],
++  ]);
++  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
++  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
++
++  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
++    const parts = stroke.split("-");
++    const held = new Set();
++    let key;
++    for (let i = 0; i < parts.length; i++) {
++      const part = parts[i];
++      const lower = lowerAscii(part);
++      const mod = modifier.get(lower);
++      if (mod) {
++        held.add(mod);
++      } else if (i === parts.length - 1) {
++        if (/^[A-Z]$/.test(part)) held.add("shift");
++        key = lower;
++      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
++        key = "-";
++        break;
++      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
++        key = part;
++        i++;
++      } else {
++        return stroke;
++      }
++    }
++    if (key === undefined) {
++      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
++      if (key === undefined) return stroke;
++      held.delete(key);
++    }
++    const first = [...key][0] ?? "";
++    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
++    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
++  }).join(", ");
++}
++
++function shortcut(item) {
++  const value = item.args && typeof item.args === "object" ? Object.values(item.args)[0] : undefined;
++  const action = value === undefined ? item.cmd : `${item.cmd}:${value}`;
++  const k = keys().find(b => b.section === "global" && b.action === action);
++  return formatShortcut(k?.keys, window()?.platform === "macos");
++}
++
++const ICON = "mods/workspace-chrome/";
++const item = (label, cmd, args, icon, extra = {}) => ({ label, cmd, args, icon: icon ? `${ICON}${icon}.svg` : null, ...extra });
++const sep = { separator: true };
++
++function layoutItems() {
++  const active = shared("layout") ?? "main";
++  return [
++    ...layouts().map(name => ({
++      label: name,
++      cmd: "layout.switch",
++      args: { name },
++      icon: name === active ? `${ICON}check.svg` : null,
++      checked: name === active,
++    })),
++    sep,
++    item("Next Layout", "layout.switch", null, "layers"),
++  ];
++}
++
++function sections() {
++  return [
++    { id: "herdr", label: "Herdr", items: [
++      item("What's New", "app.whats_new", null, "clock"),
++      item("Check for Updates…", "app.settings", { section: "updates" }, "settings"),
++      sep,
++      item("Settings…", "app.settings", null, "settings"),
++      item("App Permissions…", "app.open_permissions", null, "server"),
++      sep,
++      item("Hide Herdr", "app.hide", null, "minus"),
++      sep,
++      item("Quit Herdr", "app.quit", null, "x"),
++    ]},
++    { id: "file", label: "File", items: [
++      item("New Tab", "tab.new", null, "plus"),
++      item("New Space", "space.new", null, "folder-plus"),
++      sep,
++      item("Split Right", "pane.split", { direction: "right" }, "panel-right"),
++      item("Split Down", "pane.split", { direction: "down" }, "panel-bottom"),
++      sep,
++      item("Rename Tab…", "tab.rename", null, "square-pen"),
++      item("Rename Space…", "space.rename", null, "square-pen"),
++      sep,
++      item("Close Pane", "pane.close", null, "x"),
++      item("Close Tab", "tab.close", null, "x"),
++      item("Close Space", "space.close", null, "x"),
++    ]},
++    { id: "edit", label: "Edit", items: [
++      item("Copy", "terminal.copy", null, "files"),
++      item("Paste", "terminal.paste", null, "file-text"),
++      sep,
++      item("Find…", "terminal.search", null, "search"),
++    ]},
++    { id: "view", label: "View", items: [
++      { label: "Layout", open: "layout", icon: `${ICON}layers.svg` },
++      item("Toggle Sidebar", "layout.toggle", { id: "sidebar" }, "sidebar"),
++      item("Zoom Pane", "pane.zoom", null, "square"),
++      sep,
++      item("Actual Size", "app.zoom_reset", null, "square"),
++      item("Zoom In", "app.zoom_in", null, "plus"),
++      item("Zoom Out", "app.zoom_out", null, "minus"),
++      sep,
++      item("Toggle Full Screen", "window.fullscreen", null, "monitor"),
++      item("Command Palette…", "app.palette", null, "search"),
++    ]},
++    { id: "window", label: "Window", items: [
++      item("Minimize", "window.minimize", null, "minus"),
++      item(window()?.maximized ? "Restore" : "Maximize", "window.maximize", null, "monitor"),
++      sep,
++      item("Go to Tab…", "mod.open", { name: "picker" }, "layers"),
++      item("Next Tab", "tab.next", null, "chevron-right"),
++      item("Previous Tab", "tab.prev", null, "chevron-left"),
++      item("Next Space", "space.next", null, "chevron-right"),
++      item("Previous Space", "space.prev", null, "chevron-left"),
++      item("Next Agent", "agent.next", null, "terminal"),
++      item("Previous Agent", "agent.prev", null, "terminal"),
++    ]},
++    { id: "help", label: "Help", items: [
++      item("Keyboard Shortcuts", "app.help", null, "terminal"),
++      item("Welcome to Herdr", "app.welcome", null, "layers"),
++      sep,
++      item("Send Feedback…", "app.feedback", null, "square-pen"),
++    ]},
++  ];
++}
++
++export default class AppMenu extends View {
++  init(_props, cx) {
++    this.path = [];
++    this.parents = [];
++    this.at = 0;
++    this.handle = cx.focus_handle();
++    this.handle.focus();
++  }
++
++  open(id, cx) {
++    this.parents.push(this.at);
++    this.path = [...this.path, id];
++    this.at = 0;
++    cx.notify();
++  }
++
++  back(cx) {
++    this.path = this.path.slice(0, -1);
++    this.at = this.parents.pop() ?? 0;
++    cx.notify();
++  }
++
++  choose(it, cx) {
++    if (!it || it.separator) return;
++    if (it.open) return this.open(it.open, cx);
++    closeOverlay(props().overlay);
++    if (it.args) run(it.cmd, it.args);
++    else run(it.cmd);
++  }
++
++  render(cx) {
++    const t = theme();
++    const path = this.path;
++    let title = "";
++    let list;
++    let root = false;
++    if (!path.length) {
++      root = true;
++      list = sections().map(s => ({ label: s.label, open: s.id }));
++    } else if (path[0] === "view" && path[1] === "layout") {
++      title = "Layout";
++      list = layoutItems();
++    } else {
++      const section = sections().find(s => s.id === path[0]);
++      title = section?.label ?? "";
++      list = section?.items ?? [];
++    }
++    if (this.at >= list.length) this.at = Math.max(0, list.length - 1);
++    if (list[this.at]?.separator) {
++      const next = list.findIndex((it, i) => i > this.at && !it.separator);
++      this.at = next >= 0 ? next : Math.max(0, list.findIndex(it => !it.separator));
++    }
++    const move = (delta) => {
++      for (let n = 0; n < list.length; n++) {
++        this.at = (this.at + delta + list.length) % list.length;
++        if (!list[this.at]?.separator) return;
++      }
++    };
++
++    const row = (it, i) => {
++      if (it.separator) return div().mx(7).my(4).h(1).bg(t.border);
++      const hint = it.open ? "" : it.checked ? "In use" : shortcut(it);
++      return h_flex().id(`app-menu-${i}`).h(31).px(8).gap(9).rounded(7).flex_none().items_center().justify_between()
++        .text_color(t.foreground)
++        .when(i === this.at, el => el.bg(t.selected))
++        .hover(s => s.bg(t.hover))
++        .on_click((_e, cx) => { this.at = i; this.choose(it, cx); })
++        .child(it.icon ? svg(it.icon).size(14).flex_none().text_color(it.checked ? t.accent : t.muted) : div().size(14).flex_none())
++        .child(div().flex_1().min_w(0).truncate().child(it.label))
++        .when(it.open, el => el.child(svg(`${ICON}chevron-right.svg`).size(12).flex_none().text_color(t.dim)))
++        .when(Boolean(hint), el => el.child(div().text_size(11).text_color(t.dim).flex_none().child(hint)));
++    };
++
++    return v_flex().id("app-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
++      .on_key_down((e, cx) => {
++        if (e.key === "escape") closeOverlay(props().overlay);
++        else if (e.key === "down") move(1);
++        else if (e.key === "up") move(-1);
++        else if (e.key === "left" && path.length) this.back(cx);
++        else if (e.key === "enter") this.choose(list[this.at], cx);
++        else if (e.key === "right" && list[this.at]?.open) this.open(list[this.at].open, cx);
++        else return;
++        cx.stop_propagation();
++        cx.notify();
++      })
++      .when(path.length > 0, el => el.child(
++        h_flex().id("app-menu-back").h(31).px(8).gap(9).rounded(7).flex_none().items_center()
++          .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
++          .on_click((_e, cx) => { cx.stop_propagation(); this.back(cx); })
++          .child(svg(`${ICON}chevron-left.svg`).size(12).flex_none())
++          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(root ? "" : title))
++          .child(div().text_size(11).text_color(t.dim).child("Back"))))
++      .children(list.map(row));
++  }
++}
