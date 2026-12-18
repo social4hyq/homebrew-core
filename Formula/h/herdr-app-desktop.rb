@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 22
+  revision 23
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -320,6 +320,10 @@ class HerdrAppDesktop < Formula
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.PREPARE_APP_TERMINATE"
+    # Backdrop blur layouts need the main window container to accept the
+    # transparent background color; without this grant setWindowContainerColor
+    # fails and window_blur never takes effect.
+    assert_includes permissions, "ohos.permission.SET_WINDOW_TRANSPARENT"
     assert_includes permissions, "ohos.permission.READ_PASTEBOARD"
     assert_equal "com.social4hyq.herdrapp", manifest.dig("app", "bundleName")
     assert_equal version.to_s, manifest.dig("app", "versionName")
