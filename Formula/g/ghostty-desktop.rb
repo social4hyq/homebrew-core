@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 74
+  revision 75
 
   livecheck do
     url :stable
@@ -696,6 +696,8 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "openLinuxMenu"
     assert_includes bytecode, "appMenuDropdown"
     assert_includes bytecode, "menuSubmenu"
+    assert_includes bytecode, "hoveredMenuItem"
+    assert_includes bytecode, "submenuX"
     assert_includes bytecode, "Change Window Title"
     assert_includes bytecode, "Open Configuration in OS Editor"
     assert_includes bytecode, "requestClipboardPermission"

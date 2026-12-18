@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.ets
 --- /dev/null
 +++ b/ohos/entry/src/main/ets/pages/Index.ets
-@@ -0,0 +1,5446 @@
+@@ -0,0 +1,5504 @@
 +import terminal from 'libghostty_prototype.so';
 +import { KeyCode } from '@ohos.multimodalInput.keyCode';
 +import inputConsumer from '@ohos.multimodalInput.inputConsumer';
@@ -262,6 +262,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  @State menuVisible: boolean = false;
 +  @State menuCategory: string = 'all';
 +  @State menuSubmenu: string = '';
++  @State hoveredMenuItem: string = '';
 +  @State paletteVisible: boolean = false;
 +  @State paletteQuery: string = '';
 +  @State paletteIndex: number = 0;
@@ -3047,6 +3048,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private closeMenu(): void {
 +    this.menuVisible = false;
 +    this.menuSubmenu = '';
++    this.hoveredMenuItem = '';
 +    this.focusTerminal();
 +  }
 +
@@ -3055,6 +3057,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    this.menuVisible = !same;
 +    this.menuCategory = category;
 +    this.menuSubmenu = '';
++    this.hoveredMenuItem = '';
 +    this.paletteVisible = false;
 +    this.contextMenuVisible = false;
 +  }
@@ -3073,6 +3076,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      return 8;
 +    }
 +    return Math.max(8, this.termWidth - width - 8);
++  }
++
++  private submenuX(width: number): number {
++    const mainX = this.menuDropdownX();
++    return Math.max(8, mainX - width + 4);
 +  }
 +
 +  private chromeTopOffset(): number {
@@ -3304,6 +3312,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +  private executeCommand(id: string): void {
 +    this.menuVisible = false;
 +    this.menuSubmenu = '';
++    this.hoveredMenuItem = '';
 +    this.contextMenuVisible = false;
 +    this.paletteVisible = false;
 +    this.paletteQuery = '';
@@ -3987,10 +3996,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    .width('100%')
 +    .height(30)
-+    .padding({ left: 12, right: 12 })
++    .padding({ left: 10, right: 10 })
++    .borderRadius(6)
++    .backgroundColor(this.hoveredMenuItem === commandId ? this.hoverBg : Color.Transparent)
 +    .onHover((isHover: boolean) => {
-+      if (isHover && this.menuSubmenu.length > 0) {
-+        this.menuSubmenu = '';
++      if (isHover) {
++        this.hoveredMenuItem = commandId;
++        if (this.menuSubmenu.length > 0) {
++          this.menuSubmenu = '';
++        }
++      } else if (this.hoveredMenuItem === commandId) {
++        this.hoveredMenuItem = '';
 +      }
 +    })
 +    .onClick(() => this.executeCommand(commandId))
@@ -4003,16 +4019,24 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +        .fontSize(13)
 +        .fontColor(this.foreground)
 +        .layoutWeight(1)
-+      Text(this.menuSubmenu === submenuId ? '▾' : '▸')
++      Text('▸')
 +        .fontSize(11)
 +        .fontColor(this.mutedColor)
 +    }
 +    .width('100%')
 +    .height(30)
-+    .padding({ left: 12, right: 12 })
++    .padding({ left: 10, right: 10 })
++    .borderRadius(6)
++    .backgroundColor(this.menuSubmenu === submenuId ? this.hoverBg : Color.Transparent)
 +    .onHover((isHover: boolean) => {
-+      if (isHover && this.menuSubmenu !== submenuId) {
-+        this.menuSubmenu = submenuId;
++      if (isHover) {
++        this.hoveredMenuItem = 'submenu:' + submenuId;
++        if (this.menuSubmenu !== submenuId) {
++          this.menuSubmenu = submenuId;
++        }
++      } else if (this.hoveredMenuItem === 'submenu:' + submenuId &&
++        this.menuSubmenu !== submenuId) {
++        this.hoveredMenuItem = '';
 +      }
 +    })
 +    .onClick(() => {
@@ -4035,8 +4059,17 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +      }
 +    }
 +    .width('100%')
-+    .height(28)
-+    .padding({ left: 26, right: 12 })
++    .height(30)
++    .padding({ left: 10, right: 10 })
++    .borderRadius(6)
++    .backgroundColor(this.hoveredMenuItem === 'sub:' + commandId ? this.hoverBg : Color.Transparent)
++    .onHover((isHover: boolean) => {
++      if (isHover) {
++        this.hoveredMenuItem = 'sub:' + commandId;
++      } else if (this.hoveredMenuItem === 'sub:' + commandId) {
++        this.hoveredMenuItem = '';
++      }
++    })
 +    .onClick(() => this.executeCommand(commandId))
 +  }
 +
@@ -4049,15 +4082,19 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +    }
 +    .width('100%')
 +    .height(30)
-+    .padding({ left: 12, right: 12 })
++    .padding({ left: 10, right: 10 })
 +  }
 +
 +  @Builder
 +  MenuSeparator() {
-+    Divider()
-+      .color(this.edgeColor)
-+      .strokeWidth(1)
-+      .margin({ top: 4, bottom: 4 })
++    Row() {
++      Divider()
++        .color(this.edgeColor)
++        .strokeWidth(1)
++    }
++    .width('100%')
++    .height(9)
++    .alignItems(VerticalAlign.Center)
 +  }
 +
 +  @Builder
@@ -4629,7 +4666,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +          Column()
 +            .width('100%')
 +            .height('100%')
-+            .backgroundColor('#22000000')
++            .backgroundColor(Color.Transparent)
 +            .onClick(() => this.closeMenu())
 +          Column() {
 +            Scroll() {
@@ -4652,13 +4689,6 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                  this.MenuRow('Close Tab', this.menuKey('close_tab:this', ''), 'close-tab')
 +                  this.MenuSeparator()
 +                  this.MenuSubmenuRow('Split', 'split')
-+                  if (this.menuSubmenu === 'split') {
-+                    this.SubMenuRow('Change Title…', this.menuKey('prompt_surface_title', ''), 'prompt-surface-title')
-+                    this.SubMenuRow('Split Up', this.menuKey('new_split:up', ''), 'new-split-up')
-+                    this.SubMenuRow('Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
-+                    this.SubMenuRow('Split Left', this.menuKey('new_split:left', ''), 'new-split-left')
-+                    this.SubMenuRow('Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
-+                  }
 +                  this.MenuSeparator()
 +                  this.MenuRow('Clear', this.menuKey('clear_screen', ''), 'clear-screen')
 +                  this.MenuRow('Reset', this.menuKey('reset', ''), 'reset-terminal')
@@ -4666,28 +4696,56 @@ OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/ets/pages/Index.e
 +                  this.MenuRow('Command Palette', this.menuKey('toggle_command_palette', '⌘⇧P'), 'command-palette')
 +                  this.MenuRow('Terminal Inspector', this.menuKey('inspector', ''), 'inspector')
 +                  this.MenuSubmenuRow('Config', 'config')
-+                  if (this.menuSubmenu === 'config') {
-+                    this.SubMenuRow('Open Configuration in OS Editor', this.menuKey('open_config', '⌘,'), 'open-config-os')
-+                    this.SubMenuRow('Open Configuration in New Window', '', 'open-config-new-window')
-+                    this.SubMenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
-+                  }
 +                  this.MenuSeparator()
 +                  this.MenuRow('About Ghostty', '', 'about')
 +                  this.MenuRow('Quit', this.menuKey('quit', ''), 'quit')
 +                }
 +              }
 +              .width('100%')
++              .padding({ top: 4, bottom: 4 })
 +            }
 +            .scrollBar(BarState.Off)
 +            .constraintSize({ maxHeight: Math.max(240, this.termHeight - 96) })
 +          }
 +          .width(this.menuDropdownWidth())
 +          .backgroundColor(this.overlayBg)
-+          .borderRadius(9)
++          .borderRadius(10)
 +          .border({ width: 1, color: this.edgeColor })
-+          .shadow({ radius: 22, color: '#66000000', offsetY: 8 })
++          .shadow({ radius: 24, color: '#66000000', offsetY: 8 })
 +          .position({ x: this.menuDropdownX(), y: 2 })
 +          .id('appMenuDropdown')
++
++          if (this.menuCategory !== 'split' && this.menuSubmenu === 'split') {
++            Column() {
++              this.SubMenuRow('Change Title…', this.menuKey('prompt_surface_title', ''), 'prompt-surface-title')
++              this.SubMenuRow('Split Up', this.menuKey('new_split:up', ''), 'new-split-up')
++              this.SubMenuRow('Split Down', this.menuKey('new_split:down', '⌘⇧D'), 'new-split-down')
++              this.SubMenuRow('Split Left', this.menuKey('new_split:left', ''), 'new-split-left')
++              this.SubMenuRow('Split Right', this.menuKey('new_split:right', '⌘D'), 'new-split-right')
++            }
++            .width(170)
++            .padding({ top: 4, bottom: 4 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(10)
++            .border({ width: 1, color: this.edgeColor })
++            .shadow({ radius: 24, color: '#66000000', offsetY: 8 })
++            .position({ x: this.submenuX(170), y: 273 })
++          }
++
++          if (this.menuCategory !== 'split' && this.menuSubmenu === 'config') {
++            Column() {
++              this.SubMenuRow('Open Configuration in OS Editor', this.menuKey('open_config', '⌘,'), 'open-config-os')
++              this.SubMenuRow('Open Configuration in New Window', '', 'open-config-new-window')
++              this.SubMenuRow('Reload Configuration', this.menuKey('reload_config', '⌘⇧,'), 'reload-config')
++            }
++            .width(300)
++            .padding({ top: 4, bottom: 4 })
++            .backgroundColor(this.overlayBg)
++            .borderRadius(10)
++            .border({ width: 1, color: this.edgeColor })
++            .shadow({ radius: 24, color: '#66000000', offsetY: 8 })
++            .position({ x: this.submenuX(300), y: 441 })
++          }
 +        }
 +        .width('100%')
 +        .height('100%')
