@@ -1,8 +1,8 @@
 class AvaloniaOpenharmony < Formula
   desc "Avalonia UI backend for OpenHarmony with the Counter sample HAP"
   homepage "https://github.com/AvaloniaUI/Avalonia"
-  url "https://github.com/AvaloniaUI/Avalonia/archive/refs/tags/12.2.1.tar.gz"
-  sha256 "cba0de524a57057d179fbafaa07f917cb4ebf00495ae38cd4bb3e4d6d77699b4"
+  url "https://github.com/AvaloniaUI/Avalonia/archive/refs/tags/12.2.2.tar.gz"
+  sha256 "462bbc286e32067f3c2635abc54ee9c66af6b375f3b5c5fd41c020ba9edad6ea"
   license "MIT"
 
   livecheck do
@@ -11,9 +11,8 @@ class AvaloniaOpenharmony < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.1-r4"
-    rebuild 3
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3a09df895095a1b6ee95f1eb1d249ce6b5cecf10ed90ebf102893e656cabc42c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.2-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b216a07fb1d3be7ee5876ceb803d02686e9482471cfbb6bfdfb47216dd9d5c4"
   end
 
   # The build loads openssl@4 and zlib-ng-compat for dotnet's native host;
