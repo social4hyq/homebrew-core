@@ -11,8 +11,8 @@ class T3CodeCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.14-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11e615c600fde94eb03616d7e6f1a6604f0616642d1a9a0d4b2730c8875ba67a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.16-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ed5b7286aa76df5bb16ec1c587b7fd21776082e2ae00b6760d76af90cc83844c"
   end
 
   depends_on "pnpm@10" => :build
