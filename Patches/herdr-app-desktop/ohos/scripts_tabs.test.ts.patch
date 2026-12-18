@@ -1,7 +1,7 @@
 OHOS: cover the close-button mouse-up regression, flat window controls and hosted app menu
 
 diff --git a/scripts/tabs.test.ts b/scripts/tabs.test.ts
-index 94a50a2..e97e65f 100644
+index 94a50a2..8d4c214 100644
 --- a/scripts/tabs.test.ts
 +++ b/scripts/tabs.test.ts
 @@ -108,6 +108,38 @@ test("each wheel notch switches one tab", () => {
@@ -145,7 +145,7 @@ index 94a50a2..e97e65f 100644
 +  const cx = { stop_propagation: () => stopped.push(1) };
 +  (menu.calls.on_mouse_down[1] as Handler)({ position: { x: 42, y: 18 } }, cx);
 +  (menu.calls.on_click[0] as Handler)({ click_count: 1 }, cx);
-+  expect(sheet.opened).toEqual([{ mod: "app-menu", kind: "popup", width: 260 }]);
++  expect(sheet.opened).toEqual([{ mod: "app-menu", kind: "popup", width: 440 }]);
 +  expect(stopped).toEqual([1, 1]);
 +  const mac = sheetTabs(["a"], undefined, "a", { platform: "macos", buttons: true, titlebar: "none", maximized: false, fullscreen: false });
 +  expect(mac.render().findById("app-menu")).toBeUndefined();
@@ -154,7 +154,7 @@ index 94a50a2..e97e65f 100644
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
-@@ -293,3 +393,38 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+@@ -293,3 +393,59 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
    expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
    expect(sheet.picked).toEqual(["tab-11"]);
  });
@@ -171,9 +171,17 @@ index 94a50a2..e97e65f 100644
 +  };
 +  const AppMenu = new Function(...Object.keys(globals), appMenuSource.replace(/^import .*;\n/gm, "").replace("export default class AppMenu", "return class AppMenu"))(...Object.values(globals));
 +  const view = new AppMenu();
-+  const cx = { focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {} };
++  const timers: { run: () => void }[] = [];
++  const cx: Record<string, unknown> = {
++    focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {},
++    timer: { after(_ms: number, callback: (cx: unknown) => void) {
++      const timer = { run: () => callback(cx), cancel() {} };
++      timers.push(timer);
++      return timer;
++    } },
++  };
 +  view.init(undefined, cx);
-+  return { view, cx, runs, render: () => view.render(cx) as Element };
++  return { view, cx, timers, runs, render: () => view.render(cx) as Element };
 +}
 +
 +test("app menu restores the parent selection when Left returns from a section", () => {
@@ -186,10 +194,23 @@ index 94a50a2..e97e65f 100644
 +  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
 +  press("right");
 +  current = menu.render();
-+  expect(current.findById("app-menu-back")).toBeDefined();
-+  expect(current.findById("app-menu-0")!.calls.bg).toBeDefined();
++  expect(current.findById("app-menu-item-0")!.calls.bg).toBeDefined();
 +  press("left");
 +  current = menu.render();
 +  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
-+  expect(current.findById("app-menu-0")!.calls.bg).toBeUndefined();
++  expect(current.findById("app-menu-item-0")!.calls.bg).toBeUndefined();
++});
++
++test("app menu switches sections on hover", () => {
++  const menu = appMenu();
++  const current = menu.render();
++  const hover = (id: string, on: boolean) => (current.findById(id)!.calls.on_hover[0] as Handler)(on, menu.cx);
++  hover("app-menu-2", true);
++  expect(menu.view.rootAt).toBe(0);
++  menu.timers.at(-1)!.run();
++  expect(menu.view.rootAt).toBe(2);
++  const edit = menu.render();
++  expect(edit.findById("app-menu-item-0")).toBeDefined();
++  expect(edit.findById("app-menu-item-2")).toBeUndefined(); // divider between Paste and Find
++  expect(edit.findById("app-menu-item-3")).toBeDefined();
 +});
