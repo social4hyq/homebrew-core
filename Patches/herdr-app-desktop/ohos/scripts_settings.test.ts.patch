@@ -1,8 +1,8 @@
 diff --git a/scripts/settings.test.ts b/scripts/settings.test.ts
-index e85c203..339ddf6 100644
+index e85c203..73a39a3 100644
 --- a/scripts/settings.test.ts
 +++ b/scripts/settings.test.ts
-@@ -388,3 +388,36 @@ test("Settings saves Windows as no distro", async () => {
+@@ -388,3 +388,48 @@ test("Settings saves Windows as no distro", async () => {
    expect(view.person).toEqual({ font: "Geist" });
    expect(JSON.parse(disk.raw!)).toEqual({ font: "Geist" });
  });
@@ -37,5 +37,17 @@ index e85c203..339ddf6 100644
 +  } finally {
 +    record = false;
 +    platform = "linux";
++  }
++});
++
++test("Settings Alerts exposes a system notifications switch", () => {
++  const view = new Settings();
++  view.person = {};
++  record = true;
++  try {
++    const toggle = control(view.alerts({}), "st-notifications");
++    expect(toggle?.click).toBeFunction();
++  } finally {
++    record = false;
 +  }
 +});

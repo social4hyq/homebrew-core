@@ -1,5 +1,5 @@
 diff --git a/defaults/frame/settings/main.js b/defaults/frame/settings/main.js
-index ebc9718..4943a12 100644
+index ebc9718..09422c7 100644
 --- a/defaults/frame/settings/main.js
 +++ b/defaults/frame/settings/main.js
 @@ -8,7 +8,7 @@ const I = (name) => `frame/settings/${name}.svg`;
@@ -28,7 +28,45 @@ index ebc9718..4943a12 100644
      const choices = [
        ["auto", "Automatic (Alt on US keyboards)"],
        ["on", "Alt"],
-@@ -986,6 +996,7 @@ export default class Settings extends View {
+@@ -967,17 +977,27 @@ export default class Settings extends View {
+   alerts(t) {
+     const sounds = this.person.sounds ?? {};
+     const on = sounds.enabled !== false;
++    const notifications = this.person.notifications !== false;
+     const file = (f) => (f ? f.split(/[\\/]/).pop() : "Herdr's sound");
+-    return this.group(t, "Sounds", [
+-      this.row(
+-          t,
+-          "Play sounds",
+-          "When an agent needs you, and when one finishes while you're not looking. A note shows in the corner either way.",
+-          this.toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
+-      ),
+-      this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))),
+-      this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))),
+-    ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3.");
++    return v_flex().w_full().gap(26)
++      .child(this.group(t, "Sounds", [
++        this.row(
++            t,
++            "Play sounds",
++            "When an agent needs you, and when one finishes while you're not looking. A note shows in the corner either way.",
++            this.toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
++        ),
++        this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))),
++        this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))),
++      ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3."))
++      .child(this.group(t, "Notifications", [
++        this.row(
++            t,
++            "System notifications",
++            "While Herdr is hidden or in the background, notify you when an agent needs you or finishes. Click the notification to go there.",
++            this.toggle(t, "st-notifications", notifications, (_e, cx) => this.change((p) => (p.notifications = !notifications), cx)),
++        ),
++      ], "System notifications ask for permission the first time they are shown."));
+   }
+ 
+   // Updates --------------------------------------------------------------
+@@ -986,6 +1006,7 @@ export default class Settings extends View {
      const u = updates();
      const a = u.app;
      const c = u.core;
@@ -36,7 +74,7 @@ index ebc9718..4943a12 100644
      const checks = !u.off_because && u.checks !== false;
      const at = (secs) => {
        const d = new Date(secs * 1000);
-@@ -1016,7 +1027,7 @@ export default class Settings extends View {
+@@ -1016,7 +1037,7 @@ export default class Settings extends View {
      if (u.off_because) {
        app = [disabled, null];
      } else if (!a.updates) {
@@ -45,7 +83,7 @@ index ebc9718..4943a12 100644
      } else if (a.downloading) {
        app = [a.available ? `Downloading ${a.available}…` : "Downloading…", null];
      } else if (a.available || a.error) {
-@@ -1039,7 +1050,7 @@ export default class Settings extends View {
+@@ -1039,7 +1060,7 @@ export default class Settings extends View {
                ? [`${c.ready} is available. Your terminals keep running through the update.`, primary("st-core-update", "Update herdr-core", () => run("app.update_core"))]
                : checks
                  ? [null, null]
@@ -54,7 +92,7 @@ index ebc9718..4943a12 100644
  
      const descriptions = {
        auto: "Checks hourly and installs downloaded updates when you quit or restart.",
-@@ -1096,6 +1107,14 @@ export default class Settings extends View {
+@@ -1096,6 +1117,14 @@ export default class Settings extends View {
    }
  
    privacy(t) {
@@ -69,7 +107,7 @@ index ebc9718..4943a12 100644
      const s = telemetry();
      const on = s ? s.setting : this.person.telemetry !== false;
      const at = (secs) => new Date(secs * 1000).toLocaleString();
-@@ -1122,12 +1141,16 @@ export default class Settings extends View {
+@@ -1122,12 +1151,16 @@ export default class Settings extends View {
            }),
        ),
      ];

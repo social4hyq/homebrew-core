@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 15
+  revision 16
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r19"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "51034e454b407516e81fcae86c595a04e2f440cf840e39ba2f6da0c75c782b91"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r20"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c6347062d918afc0f57cda34ea2c8a9326fce62a3dfee83d3bde720f8ad4bd21"
   end
 
   depends_on "node" => [:build, :test]
@@ -398,6 +398,13 @@ class HerdrAppDesktop < Formula
     terminal_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_terminal.rs.patch").read
     assert_match "fn hc_put", terminal_patch
+    # Background agent alerts post system notifications when enabled in Settings > Alerts.
+    window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                    "Patches/herdr-app-desktop/ohos/src_window.rs.patch").read
+    assert_match "show_system_notification", window_patch
+    settings_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                      "Patches/herdr-app-desktop/ohos/src_settings.rs.patch").read
+    assert_match "pub notifications: bool", settings_patch
     assert_includes library, "herdr-core keeps them running".b
   end
 end

@@ -1,7 +1,5 @@
-OHOS: wire the menu actions, fullscreen, platform links, quit confirmation and package updates
-
 diff --git a/src/window.rs b/src/window.rs
-index 6a83add..7a1f59c 100644
+index 6a83add..dae8c07 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -708,6 +708,13 @@ impl AppWindow {
@@ -62,7 +60,33 @@ index 6a83add..7a1f59c 100644
                              crate::links::open(&target);
                          }
                      }
-@@ -3974,6 +3995,18 @@ impl AppWindow {
+@@ -2623,6 +2644,16 @@ impl AppWindow {
+             model::Alert::Blocked => (format!("{name} needs you"), "error"),
+             model::Alert::Done => (format!("{name} finished"), "info"),
+         };
++        // A toast inside a hidden or background window goes unseen: also post
++        // an OS notification (Settings > Alerts can turn these off).
++        if settings::get().notifications && (!self.window_active || !window.is_visible()) {
++            cx.show_system_notification(gpui::SystemNotification {
++                tag: format!("herdr-alert:{addr}").into(),
++                title: title.clone().into(),
++                body: place.clone().unwrap_or_else(|| "Herdr".into()).into(),
++                actions: vec![gpui::SystemNotificationAction { id: "focus".into(), label: "Go to Agent".into() }],
++            });
++        }
+         let notification = json!({
+             "title": title, "body": place, "level": level,
+             "action": { "name": "agent.focus", "args": { "terminal": addr } },
+@@ -3267,7 +3298,7 @@ impl AppWindow {
+ 
+     /// Runs a command for the person (keys, clicks, menus, mods): a missing
+     /// name is asked for.
+-    fn run(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
++    pub(crate) fn run(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
+         // A click or key has nobody to read the reply: show why it failed.
+         if let Some(error) = self.run_as(name, args, true, window, cx).get("error").and_then(Value::as_str) {
+             self.command_error(name, error, window, cx);
+@@ -3974,6 +4005,18 @@ impl AppWindow {
                  self.open_overlay(mods::new_overlay_id(), spec, window, cx);
                  return;
              }
@@ -81,7 +105,7 @@ index 6a83add..7a1f59c 100644
              "app.settings" => {
                  // Once: a second press doesn't stack another; asking for a section opens it there.
                  let section = Self::owned(a, "section");
-@@ -4039,8 +4072,26 @@ impl AppWindow {
+@@ -4039,8 +4082,26 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -109,7 +133,7 @@ index 6a83add..7a1f59c 100644
                  let updating = name == "app.update";
                  if updating {
                      if crate::update::disabled_by_env() {
-@@ -4061,9 +4112,23 @@ impl AppWindow {
+@@ -4061,9 +4122,23 @@ impl AppWindow {
                  }
                  cx.quit();
              }
@@ -136,7 +160,7 @@ index 6a83add..7a1f59c 100644
              other => {
                  tracing::warn!("command {other:?} is listed but not handled");
                  return;
-@@ -4210,6 +4275,24 @@ impl AppWindow {
+@@ -4210,6 +4285,24 @@ impl AppWindow {
  
      // ---- overlays ----------------------------------------------------------
  
@@ -161,7 +185,7 @@ index 6a83add..7a1f59c 100644
      fn confirm(&mut self, title: &str, detail: &str, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
          let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 380,
              "props": { "title": title, "detail": detail, "command": { "name": command, "args": args } } });
-@@ -4630,6 +4713,10 @@ impl AppWindow {
+@@ -4630,6 +4723,10 @@ impl AppWindow {
          if changed.iter().any(|p| p.parent() == Some(std::path::Path::new("layouts"))) {
              crate::macos::refresh_menus(cx);
          }
@@ -172,7 +196,7 @@ index 6a83add..7a1f59c 100644
          let changed_mods: BTreeSet<String> = changed.iter().filter_map(|p| crate::files::mod_of(p)).collect();
          let edited: BTreeSet<String> = changed_mods.into_iter().filter(|name| {
              let Some(folder) = self.folders.get(name) else { return true };
-@@ -5783,6 +5870,11 @@ fn busy(rec: &Value) -> bool {
+@@ -5783,6 +5880,11 @@ fn busy(rec: &Value) -> bool {
      rec["status"] == "working" || !(program("shell") || program("agent"))
  }
  
@@ -184,7 +208,7 @@ index 6a83add..7a1f59c 100644
  /// Whether to ask a terminal's folder for its repo and branch again: only when
  /// the answer could have changed. It moved, a command or an agent's turn just
  /// ended there (a checkout, a commit), or a repo's fallback is due.
-@@ -5806,7 +5898,18 @@ fn folder_info(cwd: &str, home: &str, on: Option<&str>) -> (model::FolderInfo, b
+@@ -5806,7 +5908,18 @@ fn folder_info(cwd: &str, home: &str, on: Option<&str>) -> (model::FolderInfo, b
      let ran = match on {
          Some(m) => mods::run_remote(m, "git", &args, None).ok().map(|(code, out, err)| (code == 0, out, err)),
          None if crate::wsl::active().is_some() => crate::wsl::command("git", None).args(&args).output().ok().map(|o| (o.status.success(), o.stdout, o.stderr)),
@@ -204,7 +228,7 @@ index 6a83add..7a1f59c 100644
      };
      let Some((true, out, _)) = ran else {
          // Only git's own "no" means no repo; a failed run, a repo without commits
-@@ -6234,6 +6337,11 @@ impl Render for AppWindow {
+@@ -6234,6 +6347,11 @@ impl Render for AppWindow {
                      && crate::macos::dispatch_edit(a, this.terms.values().any(|t| t.view.read(cx).owns_keyboard_focus(w, cx)), w, cx) {
                      return;
                  }
@@ -216,7 +240,7 @@ index 6a83add..7a1f59c 100644
                  // Nothing selected: the copy chord goes to the program (#216).
                  if a.id() == "terminal.copy" {
                      if !this.copy_key(w, cx) {
-@@ -9960,6 +10068,20 @@ export default class Probe extends View { render() { return div().child("probe")
+@@ -9960,6 +10078,20 @@ export default class Probe extends View { render() { return div().child("probe")
          assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
      }
  
