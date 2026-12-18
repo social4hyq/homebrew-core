@@ -39,6 +39,7 @@ export default class EntryAbility extends NativeAbility {
   private startHidden: boolean = false;
 
   private copyBundledResources(): void {
+    const copyStart = Date.now();
     const bundleInfo = bundleManager.getBundleInfoForSelfSync(
       bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT,
     );
@@ -47,6 +48,7 @@ export default class EntryAbility extends NativeAbility {
     const marker = `${destination}/.bundled-version`;
     try {
       if (fileIo.readTextSync(marker) === version) {
+        console.info(`WarpOHOS bundled resources already current (${Date.now() - copyStart}ms)`);
         return;
       }
     } catch (_) {
@@ -101,8 +103,11 @@ export default class EntryAbility extends NativeAbility {
       } finally {
         fileIo.closeSync(markerFile);
       }
+      console.info(`WarpOHOS bundled resources copied in ${Date.now() - copyStart}ms`);
     } catch (error) {
-      console.warn(`WarpOHOS bundled resources copy failed: ${String(error)}`);
+      console.warn(
+        `WarpOHOS bundled resources copy failed after ${Date.now() - copyStart}ms: ${String(error)}`,
+      );
     }
   }
 
@@ -112,8 +117,10 @@ export default class EntryAbility extends NativeAbility {
     const bootLaunch = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
     this.startHidden = bootLaunch || hideRequested;
+    const onCreateStart = Date.now();
     this.copyBundledResources();
     super.onCreate(want, launchParam);
+    console.info(`WarpOHOS EntryAbility.onCreate completed in ${Date.now() - onCreateStart}ms`);
     const permissions: Array<Permissions> = [
       'ohos.permission.READ_PASTEBOARD',
       'ohos.permission.MICROPHONE',
