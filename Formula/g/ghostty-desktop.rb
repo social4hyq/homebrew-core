@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 73
+  revision 74
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r53"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "96bf0a6562ab6ba66ec614f7260a256db537b92dacab146a622bff79bcb2352a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r54"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "98c800438a7efd54f3b5d7e1fff42f5c51ab76d6172ac0c9b95a602c130ee331"
   end
 
   depends_on "node" => :build
@@ -687,16 +687,17 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "config-errors"
     assert_includes bytecode, "openConfigErrors"
     assert_includes bytecode, "closeConfigErrors"
-    assert_includes bytecode, "menuBar"
+    assert_includes bytecode, "headerBar"
+    assert_includes bytecode, "tabBarRow"
+    assert_includes bytecode, "gtkTitlebarStyle"
+    assert_includes bytecode, "windowChromeVisible"
+    assert_includes bytecode, "startWindowMove"
+    assert_includes bytecode, "setWindowTitleButtonVisible"
+    assert_includes bytecode, "openLinuxMenu"
     assert_includes bytecode, "appMenuDropdown"
     assert_includes bytecode, "menuSubmenu"
-    assert_includes bytecode, "Settings"
-    assert_includes bytecode, "Check for Updates..."
-    assert_includes bytecode, "Make Ghostty the Default Terminal"
-    assert_includes bytecode, "Ghostty Help"
-    assert_includes bytecode, "Select Split"
-    assert_includes bytecode, "Resize Split"
-    assert_includes bytecode, "hoverAppMenu"
+    assert_includes bytecode, "Change Window Title"
+    assert_includes bytecode, "Open Configuration in OS Editor"
     assert_includes bytecode, "requestClipboardPermission"
     assert_includes bytecode, "READ_PASTEBOARD"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
@@ -733,6 +734,7 @@ class GhosttyDesktop < Formula
     assert_includes native_library, "bindingLabel"
     assert_includes native_library, "imePoint"
     assert_includes native_library, "font-size = 13"
+    assert_includes native_library, "gtk-titlebar-style"
     assert_includes native_library, "no-cursor,no-title"
     assert_includes native_library, "GSESS1"
     assert_includes native_library, "media_play_pause"
