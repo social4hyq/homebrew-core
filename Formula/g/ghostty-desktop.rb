@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 75
+  revision 76
 
   livecheck do
     url :stable
@@ -23,6 +23,11 @@ class GhosttyDesktop < Formula
   depends_on "unzip" => [:build, :test]
   depends_on "zig" => :build
   depends_on "social4hyq/core/ohos-app"
+
+  # The unused-resource audit requires literal tap paths.
+  RESOURCE_FILES = %w[
+    Resources/ghostty-desktop/app-package.json
+  ].freeze
 
   # Publicly mirrored official CLT; ohos-hap-clt verifies and stages it.
   resource "command-line-tools" do
@@ -247,6 +252,9 @@ class GhosttyDesktop < Formula
   end
 
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
     archive = resource("command-line-tools")
@@ -355,7 +363,7 @@ class GhosttyDesktop < Formula
       if [ ! -x "$AA" ]; then
         AA=aa
       fi
-      BUNDLE="com.social4hyq.ghosttyprototype"
+      BUNDLE="com.social4hyq.ghostty"
       ABILITY="EntryAbility"
 
       launch() {
@@ -463,7 +471,7 @@ class GhosttyDesktop < Formula
     cli = bin/"ghostty-desktop"
     assert_predicate cli, :executable?
     cli_content = cli.read
-    assert_includes cli_content, "com.social4hyq.ghosttyprototype"
+    assert_includes cli_content, "com.social4hyq.ghostty"
     assert_includes cli_content, "+toggle-quick-terminal"
     assert_includes cli_content, "ghostty://goto-tab/$1"
     assert_includes cli_content, "ghostty://resize-split/$1"
@@ -486,7 +494,7 @@ class GhosttyDesktop < Formula
     assert_equal 26, descriptor.dig("artifact", "api")
     assert_equal ["arm64-v8a"], descriptor.dig("artifact", "abis")
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
-    assert_equal "com.social4hyq.ghosttyprototype", descriptor.dig("artifact", "bundle_id")
+    assert_equal "com.social4hyq.ghostty", descriptor.dig("artifact", "bundle_id")
     assert_equal module_json.dig("app", "bundleName"), descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
