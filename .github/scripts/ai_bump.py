@@ -14,9 +14,10 @@
     的 github-actions[bot]
 
 流程（host 模式，workflow 默认入口）：
-  1. gh 解析 PR，要求恰好改一个 formula（官方同款约束），且触发标签仍在
-     （防并发重复触发：标签开跑即被摘掉，第二次 labeled 事件进来时已无）
-  2. 标签交接：摘 request-ai-bump / 上次 ai-* 结果，打 ai-running；
+  1. workflow 起容器前先确认 request-ai-bump 仍在（重复排队/手动重跑直接
+     跳过），并清掉上一轮的 ai-failed / ai-running / ai-success 结果标签
+  2. host 侧 gh 解析 PR，要求恰好改一个 formula（官方同款约束），且触发
+     标签仍在（防并发重复触发），然后摘 request-ai-bump、打 ai-running；
      评论里留 run 链接（官方留 buildbot 流水线编号）
   3. docker exec 进 OHOS 容器跑 --agent 阶段：brew update、把 PR 分支
      rebase 到 origin/main、装 deepseek-harness、跑一次性 dsh 任务、校验
@@ -39,6 +40,7 @@ fork PR 的改动经 fork-pr-gate 开的同仓替换 PR 进来，不受影响）
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -87,7 +89,8 @@ def run(cmd, **kwargs):
 
 
 def sanitize(text):
-    """打码命令行中出现的密钥，避免泄进 workflow 日志"""
+    """打码命令行/异常里出现的密钥，避免泄进 workflow 日志或 PR 评论"""
+    text = str(text)
     for name in ("BOT_PUSH_TOKEN", "DEEPSEEK_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
         value = os.getenv(name)
         if value:
@@ -342,59 +345,74 @@ def push_fix(report_host, formula, subdir, head_branch):
     """把报告里的修复搬进 PR 源分支，返回是否发生了推送"""
     require_env("BOT_PUSH_TOKEN")
     repo_dir = tempfile.mkdtemp(prefix="ai-bump-repo-")
-    url = f"https://x-access-token:{os.environ['BOT_PUSH_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git"
-    git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        # 不要把 token 放进 clone URL（会出现在命令行/异常消息从而泄进
+        # 日志或 PR 评论）；改用 GIT_CONFIG_* 环境变量注入 basic auth，
+        # 仅对本次 git 子进程生效。
+        basic = base64.b64encode(
+            f"x-access-token:{os.environ['BOT_PUSH_TOKEN']}".encode()
+        ).decode()
+        url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
+        git_env = {
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+        }
 
-    # depth 必须为 2：depth 1 时顶端提交处于浅克隆边界（被视为无父提交），
-    # git commit --amend 会产生一个丢失父指针的孤立根提交（官方同款注释）
-    run(
-        ["git", "clone", "--depth", "2", "--branch", head_branch, url, repo_dir],
-        env=git_env,
-    )
-    run(["git", "config", "user.name", "github-actions[bot]"], cwd=repo_dir)
-    run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=repo_dir)
+        # depth 必须为 2：depth 1 时顶端提交处于浅克隆边界（被视为无父提交），
+        # git commit --amend 会产生一个丢失父指针的孤立根提交（官方同款注释）
+        run(
+            ["git", "clone", "--depth", "2", "--branch", head_branch, url, repo_dir],
+            env=git_env,
+        )
+        run(["git", "config", "user.name", "github-actions[bot]"], cwd=repo_dir)
+        run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=repo_dir)
 
-    # formula 文件完全覆盖（兼容 AI 产出目录/带 .rb 文件/不带 .rb 文件三种形态）
-    dst_subdir = os.path.join(repo_dir, "Formula", subdir)
-    os.makedirs(dst_subdir, exist_ok=True)
-    src_entry = os.path.join(report_host, "Formula", subdir, formula)
-    src_rb = src_entry + ".rb"
-    if os.path.isdir(src_entry):
-        copy_tree_contents(src_entry, dst_subdir)
-    elif os.path.isfile(src_rb):
-        shutil.copy2(src_rb, dst_subdir)
-    elif os.path.isfile(src_entry):
-        shutil.copy2(src_entry, os.path.join(dst_subdir, formula + ".rb"))
-    else:
-        raise RuntimeError("报告中未找到 formula 文件")
+        # formula 文件完全覆盖（兼容 AI 产出目录/带 .rb 文件/不带 .rb 文件三种形态）
+        dst_subdir = os.path.join(repo_dir, "Formula", subdir)
+        os.makedirs(dst_subdir, exist_ok=True)
+        src_entry = os.path.join(report_host, "Formula", subdir, formula)
+        src_rb = src_entry + ".rb"
+        if os.path.isdir(src_entry):
+            copy_tree_contents(src_entry, dst_subdir)
+        elif os.path.isfile(src_rb):
+            shutil.copy2(src_rb, dst_subdir)
+        elif os.path.isfile(src_entry):
+            shutil.copy2(src_entry, os.path.join(dst_subdir, formula + ".rb"))
+        else:
+            raise RuntimeError("报告中未找到 formula 文件")
 
-    # 补丁目录先删除再复制，完全覆盖；AI 没产出 Patches/ 就不动现有补丁
-    src_patches = os.path.join(report_host, "Patches", formula)
-    if os.path.isdir(src_patches):
-        shutil.rmtree(os.path.join(repo_dir, "Patches", formula), ignore_errors=True)
-        os.makedirs(os.path.join(repo_dir, "Patches"), exist_ok=True)
-        shutil.copytree(src_patches, os.path.join(repo_dir, "Patches", formula))
+        # 补丁目录先删除再复制，完全覆盖；AI 没产出 Patches/ 就不动现有补丁
+        src_patches = os.path.join(report_host, "Patches", formula)
+        if os.path.isdir(src_patches):
+            shutil.rmtree(os.path.join(repo_dir, "Patches", formula), ignore_errors=True)
+            os.makedirs(os.path.join(repo_dir, "Patches"), exist_ok=True)
+            shutil.copytree(src_patches, os.path.join(repo_dir, "Patches", formula))
 
-    # Resources/ 同理：AI 产出了才覆盖
-    src_resources = os.path.join(report_host, "Resources", formula)
-    if os.path.isdir(src_resources):
-        shutil.rmtree(os.path.join(repo_dir, "Resources", formula), ignore_errors=True)
-        os.makedirs(os.path.join(repo_dir, "Resources"), exist_ok=True)
-        shutil.copytree(src_resources, os.path.join(repo_dir, "Resources", formula))
+        # Resources/ 同理：AI 产出了才覆盖
+        src_resources = os.path.join(report_host, "Resources", formula)
+        if os.path.isdir(src_resources):
+            shutil.rmtree(os.path.join(repo_dir, "Resources", formula), ignore_errors=True)
+            os.makedirs(os.path.join(repo_dir, "Resources"), exist_ok=True)
+            shutil.copytree(src_resources, os.path.join(repo_dir, "Resources", formula))
 
-    run(["git", "add", "-A"], cwd=repo_dir)
-    res = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo_dir)
-    pushed = False
-    if res.returncode == 0:
-        print("[WARN] 报告内容与源分支当前代码一致，无需推送", flush=True)
-    else:
-        # 把 AI 修复 amend 进源分支顶端提交：commit message 与原作者保持不变
-        # （bump 格式仍过 lint-commit-messages），bump PR 的单提交形状也不破坏。
-        # 多提交 PR 时 amend 的是顶端提交，修复同样落在 diff 里，可接受
-        run(["git", "commit", "--amend", "--no-edit"], cwd=repo_dir)
-        run(["git", "push", "-f", "origin", f"HEAD:{head_branch}"], cwd=repo_dir, env=git_env)
-        pushed = True
-    return pushed
+        run(["git", "add", "-A"], cwd=repo_dir)
+        res = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo_dir)
+        pushed = False
+        if res.returncode == 0:
+            print("[WARN] 报告内容与源分支当前代码一致，无需推送", flush=True)
+        else:
+            # 把 AI 修复 amend 进源分支顶端提交：commit message 与原作者保持不变
+            # （bump 格式仍过 lint-commit-messages），bump PR 的单提交形状也不破坏。
+            # 多提交 PR 时 amend 的是顶端提交，修复同样落在 diff 里，可接受
+            run(["git", "commit", "--amend", "--no-edit"], cwd=repo_dir)
+            run(["git", "push", "-f", "origin", f"HEAD:{head_branch}"], cwd=repo_dir, env=git_env)
+            pushed = True
+        return pushed
+    finally:
+        shutil.rmtree(repo_dir, ignore_errors=True)
 
 
 def host_main():
@@ -409,6 +427,8 @@ def host_main():
     report_host = None
 
     def fail(message):
+        # 异常可能带出命令行/凭据，进日志和公开 PR 评论前统一打码
+        message = sanitize(message)
         print(f"[FATAL] {message}", file=sys.stderr, flush=True)
         step_summary(f"**ai-bump 失败**（PR #{pr_number}）：{message}")
         update_pr_labels(pr_number, remove=STALE_LABELS, add=[AI_FAILED_LABEL])
@@ -420,19 +440,20 @@ def host_main():
 
     try:
         try:
-            formula, subdir, head_branch, title = resolve_formula(pr_number)
-            # 幂等守卫：触发标签开跑即被摘掉，若已不在（重复 labeled 事件排队
-            # 进来的第二次运行 / 手动 rerun）直接跳过，不打结果标签
+            # 幂等守卫必须先做：触发标签开跑即被摘掉，若已不在（重复 labeled
+            # 事件排队进来的第二次运行 / 手动 rerun）直接跳过，不打结果标签；
+            # 也不能先 resolve_formula，否则多 formula 等解析失败会误标 ai-failed
             labels = [l["name"] for l in gh_json("pr", "view", str(pr_number), "--json", "labels")["labels"]]
             if REQUEST_LABEL not in labels:
                 print(f"[SKIP] request-ai-bump 标签已不在 PR#{pr_number} 上（已消费或已重跑），退出", flush=True)
                 return
+            formula, subdir, head_branch, title = resolve_formula(pr_number)
         except Exception as e:
             fail(str(e))
         print(f"formula: {formula} (Formula/{subdir}/)，源分支: {head_branch}", flush=True)
         step_summary(f"**ai-bump**（PR #{pr_number}）：formula `{formula}`，源分支 `{head_branch}`")
 
-        # 标签交接：摘触发标签/旧状态/ci-failed，打 ai-running（官方同款）
+        # 标签交接：摘触发标签/旧状态，打 ai-running（旧结果标签已在 workflow 入口清过，这里再兜底一次）
         update_pr_labels(pr_number, remove=STALE_LABELS, add=[AI_RUNNING_LABEL])
         try:
             post_comment(pr_number, f"开始使用 AI 修复本 PR 的构建/测试失败。日志：{os.environ['RUN_URL']}")
@@ -486,7 +507,8 @@ def host_main():
         except Exception as e:
             fail(f"修复结果已推送，但报告评论发送失败：{e}")
 
-        update_pr_labels(pr_number, remove=[REQUEST_LABEL, AI_RUNNING_LABEL], add=[AI_SUCCESS_LABEL])
+        # 成功路径同样摘掉全部旧状态（含可能残留的 ai-failed），避免同框打架
+        update_pr_labels(pr_number, remove=STALE_LABELS, add=[AI_SUCCESS_LABEL])
         step_summary(f"**ai-bump 成功**（PR #{pr_number}）：修复{'已' if pushed else '无需'}推送，报告已发 PR 评论")
         print("[DONE] ai-bump 完成", flush=True)
     finally:

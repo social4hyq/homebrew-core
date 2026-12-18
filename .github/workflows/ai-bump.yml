@@ -34,6 +34,15 @@ name: ai-bump
 # the trigger is the label alone, so token burn is per explicit maintainer
 # action. request-ai-bump is consumed on start (removed), which also makes
 # re-running a matter of re-adding the label.
+#
+# TRIGGER GATE: GitHub Actions has no way to filter `labeled` by label name
+# at the `on:` level, so every label event on a main-targeted PR creates a
+# workflow run record. The job-level `if` below is the gate that ensures ONLY
+# `request-ai-bump` allocates a runner; other labels are skipped. This public
+# repo blocks `pull_request_target` by default (startup_failure before the
+# job `if` is evaluated), so repository Actions policy 35714 explicitly
+# allows that event for this workflow file only. Do not broaden that policy
+# to other workflows without re-auditing their checkout/execute boundary.
 
 on:
   pull_request_target:
@@ -73,6 +82,11 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The host step never pushes via the checkout's git credentials
+          # (push_fix uses a fresh temp clone with BOT_PUSH_TOKEN), so don't
+          # leave GITHUB_TOKEN embedded in the bind-mounted tap checkout.
+          persist-credentials: false
         # pull_request_target: this checks out the BASE commit. The PR branch
         # is only ever fetched inside the container for building — nothing
         # from it is executed on the host (ai_bump.py itself ships in .github/
@@ -84,9 +98,37 @@ jobs:
           for spec in "request-ai-bump:7057ff" "ai-running:fbca04" "ai-success:0e8a16" "ai-failed:d93f0b"; do
             gh label create "${spec%%:*}" --color "${spec##*:}" --force
           done
+      - name: Claim request and clear previous ai-bump result labels
+        id: claim
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Re-check live state before paying for container setup: a queued
+          # duplicate labeled event (or a manual rerun) arrives here after the
+          # first run already consumed request-ai-bump, and must not start a
+          # second AI session or stamp a stale ai-failed label.
+          labels="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels --jq '.labels[].name')"
+          if ! grep -qx 'request-ai-bump' <<< "$labels"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "request-ai-bump 已不在 PR #$PR_NUMBER 上（已消费或重跑），跳过"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          # Clear the previous round's result labels FIRST (especially
+          # ai-failed) so an old verdict never shares the PR with this run.
+          for stale in ai-failed ai-running ai-success; do
+            if grep -qx "$stale" <<< "$labels"; then
+              echo "清除旧标签: $stale"
+              gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$stale"
+            fi
+          done
       - name: Start OHOS container
+        if: steps.claim.outputs.skip != 'true'
         run: .github/scripts/setup-container.sh
       - name: Run AI fix and push result
+        if: steps.claim.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # PR labels/comments (bot identity)
           BOT_PUSH_TOKEN: ${{ secrets.BOT_PUSH_TOKEN }} # force-push to the PR branch so pr-validate re-runs
