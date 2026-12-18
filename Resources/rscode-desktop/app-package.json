@@ -6,9 +6,8 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.READ_PASTEBOARD",
-    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
-    "ohos.permission.FILE_ACCESS_PERSIST"
+    "ohos.permission.FILE_ACCESS_PERSIST",
+    "ohos.permission.WINDOW_TOPMOST"
   ],
   "module_overlay": {
     "formula": "rscode-desktop",
