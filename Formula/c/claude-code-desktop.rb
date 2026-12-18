@@ -1,11 +1,10 @@
 class ClaudeCodeDesktop < Formula
   desc "Hybrora CC compatibility shell for user-imported Claude Desktop"
   homepage "https://code.claude.com/docs/en/desktop-linux"
-  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_19.9903.1_arm64.deb"
-  version "19.9903.1"
-  sha256 "7bf6ae490c122f41d1ee5a7af7d4c035e87c44eebe346baab8e19bc2153194c0"
+  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_19.39161.1_arm64.deb"
+  version "19.39161.1"
+  sha256 "44502ea206a4413e3e0c6d0ebeb39ef965d5c13b424e39b287615bded08ef956"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
