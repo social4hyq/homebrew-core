@@ -1,8 +1,8 @@
 class T3CodeCli < Formula
   desc "CLI and local server for the T3 Code coding agent"
   homepage "https://github.com/pingdotgg/t3code"
-  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.14.tar.gz"
-  sha256 "3b78f8ec837a03802d86c1c38987a1b0d5e5f9c8c6ca88b6c159123b2cd82f6a"
+  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.16.tar.gz"
+  sha256 "420cd72c3da43248364146d874b0e537da1f7a6cb2173c6d98a9dad488e0cf1d"
   license "MIT"
 
   livecheck do
@@ -11,8 +11,8 @@ class T3CodeCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.14-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11e615c600fde94eb03616d7e6f1a6604f0616642d1a9a0d4b2730c8875ba67a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-cli-v0.1.16-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ed5b7286aa76df5bb16ec1c587b7fd21776082e2ae00b6760d76af90cc83844c"
   end
 
   depends_on "pnpm@10" => :build
@@ -53,6 +53,9 @@ class T3CodeCli < Formula
       vite_plus = Pathname(Utils.safe_popen_read("node", "-p", "require.resolve('vite-plus/package.json')")).dirname
       resource("vite-plus-ohos").stage do
         cp "binding/vite-plus.openharmony-arm64.node", vite_plus/"binding/vite-plus.openharmony-arm64.node"
+        Pathname.glob(buildpath/"node_modules/.pnpm/vite-plus@*/node_modules/vite-plus/binding").each do |binding_dir|
+          cp "binding/vite-plus.openharmony-arm64.node", binding_dir/"vite-plus.openharmony-arm64.node"
+        end
       end
 
       # The bundled rolldown loader tries this path before resolving the
