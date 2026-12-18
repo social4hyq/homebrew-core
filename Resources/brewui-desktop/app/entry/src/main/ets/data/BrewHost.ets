@@ -10,6 +10,10 @@ export function configureBrewHost(filesDir: string, resourceDir: string): void {
   tokenPaths = [`${resourceDir}/resources/app/brewui-host-token`, `${filesDir}/brewui-host-token`];
 }
 
+export function currentHostToken(): string {
+  return readToken();
+}
+
 function readToken(): string {
   for (const file of tokenPaths) {
     try {
@@ -117,11 +121,13 @@ export async function cancelJob(id: string): Promise<BrewJobStatus> {
   return JSON.parse(await request('/jobs/' + id, http.RequestMethod.DELETE)) as BrewJobStatus;
 }
 
-export async function waitForJob(id: string, onStatus: (status: BrewJobStatus) => void): Promise<BrewJobStatus> {
+export async function waitForJob(id: string, onStatus: (status: BrewJobStatus) => void,
+  timeoutMs: number = 0): Promise<BrewJobStatus> {
   let offset = 0;
   let full = '';
   let exitCode: number | null = null;
   let cancelled = false;
+  const startedAt = Date.now();
   for (;;) {
     const streamed = JSON.parse(
       await request('/jobs/' + id + '?offset=' + offset, http.RequestMethod.GET)) as BrewStreamStatus;
@@ -139,6 +145,12 @@ export async function waitForJob(id: string, onStatus: (status: BrewJobStatus) =
     cancelled = streamed.cancelled;
     onStatus({ exitCode: exitCode, output: full, cancelled: cancelled });
     if (exitCode !== null) return { exitCode: exitCode, output: full, cancelled: cancelled };
+    if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+      try {
+        await cancelJob(id);
+      } catch (error) { /* ignore cancel failure during timeout */ }
+      return { exitCode: null, output: full, cancelled: true };
+    }
     await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 150); });
   }
 }

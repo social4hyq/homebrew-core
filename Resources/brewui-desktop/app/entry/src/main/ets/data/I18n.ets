@@ -384,7 +384,8 @@ const EN = new Map<string, string>([
   ["（有 ", "("],
   ["，显示前 ", ", showing first "],
   ["，状态：", ", status: "],
-  ["设备 ", "device "]
+  ["设备 ", "device "],
+  ["无法访问设备工具链（debug 证书/UDID 需要 hdc）。请在终端执行 ohos-app install <name>-desktop。", "Device toolchain unavailable (debug certificate/UDID requires hdc). Run ohos-app install <name>-desktop in Terminal."],
 ]);
 
 export function T(zh: string): string {

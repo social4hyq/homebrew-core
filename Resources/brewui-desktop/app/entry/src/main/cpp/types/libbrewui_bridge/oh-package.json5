@@ -1,0 +1,6 @@
+{
+  "name": "libbrewui_bridge.so",
+  "types": "./index.d.ts",
+  "version": "0.1.0",
+  "description": "Native bridge for hosting the BrewUI Rust host inside the HAP"
+}
