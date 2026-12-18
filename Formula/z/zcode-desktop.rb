@@ -4,12 +4,11 @@ class ZcodeDesktop < Formula
   # Same upstream pin as `zcode`: the shell only provides the window, the
   # workbench comes from the installed CLI.
   url "https://github.com/zai-org/ZCode.git",
-      tag:      "v4.0.0",
-      revision: "a4b4445141eb7d3b3e99eada9292775383bfc44e"
+      revision: "82a618d43999f50b22115cfba5d602ec2c6b9e8b"
+  version "4.2.0"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 9
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
