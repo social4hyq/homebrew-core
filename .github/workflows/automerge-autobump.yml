@@ -125,6 +125,34 @@ jobs:
             fi
           done < <(grep -rl 'ohos-app install' Formula/*/*.rb || true)
 
+          trigger_dependents() {
+            local ref="$1" pr="$2" rest="${1#bump-}" formula="" candidate deps=() dep state
+            for candidate in $ALLOWLIST; do
+              if [[ "$rest" == "$candidate-"* ]] && [ ${#candidate} -gt ${#formula} ]; then
+                formula="$candidate"
+              fi
+            done
+            [ -n "$formula" ] || return 0
+            mapfile -t deps < <(grep -El "^[[:space:]]*depends_on[[:space:]]+\"(social4hyq/core/)?${formula}\"" Formula/*/*.rb 2>/dev/null || true)
+            [ "${#deps[@]}" -gt 0 ] || return 0
+            for _ in 1 2 3 4 5 6; do
+              state=$(gh pr view "$pr" --repo "$REPO" --json state --jq .state 2>/dev/null || true)
+              [ "$state" = "MERGED" ] && break
+              sleep 5
+            done
+            if [ "${state:-}" != "MERGED" ]; then
+              echo "PR #$pr ($formula) not yet MERGED (state=${state:-unknown}), skipping downstream relay"
+              return 0
+            fi
+            for dep in "${deps[@]}"; do
+              dep=${dep##*/}
+              dep=${dep%.rb}
+              echo "relaying downstream autobump for $dep (after $formula merged)"
+              gh workflow run autobump.yml --repo "$REPO" -f formula="$dep" ||
+                echo "::warning::failed to relay autobump for $dep"
+            done
+          }
+
           merge_pr() {
             local ref="$1" PR LABELS
             if grep -qE "$BUMP_MANUAL_RE" <<< "$ref"; then
@@ -159,8 +187,11 @@ jobs:
             # before it reaches the other candidates. A transient BLOCKED
             # state right after the approvals below self-heals: this sweep
             # warns, the next hourly sweep enqueues cleanly.
-            gh pr merge "$PR" --merge --auto --repo "$REPO" ||
+            if gh pr merge "$PR" --merge --auto --repo "$REPO"; then
+              trigger_dependents "$ref" "$PR"
+            else
               echo "::warning::merge enqueue failed for PR #$PR (mergeStateStatus=$(gh pr view "$PR" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus)); next sweep retries"
+            fi
           }
 
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then

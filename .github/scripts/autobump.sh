@@ -124,10 +124,39 @@ publish_checked_branch() {
   return 1
 }
 
+close_superseded_prs() {
+  local formula="$1" new_pr="$2" prs_json old_pr
+  prs_json=$(gh pr list --repo social4hyq/homebrew-core --state open \
+    --label bump-formula-pr --limit 100 --json number,headRefName 2>/dev/null || echo "[]")
+  while IFS= read -r old_pr; do
+    [ -n "$old_pr" ] || continue
+    echo "::notice::closing superseded PR #$old_pr (replaced by #$new_pr for $formula)"
+    gh pr close "$old_pr" --repo social4hyq/homebrew-core \
+      --comment "Superseded by #$new_pr." --delete-branch \
+      || echo "::warning::failed to close superseded PR #$old_pr"
+  done < <(python3 "$(dirname "$0")/autobump_custom.py" superseded-prs "$formula" "$new_pr" --open-prs-json "$prs_json" || true)
+}
+
+CANDIDATE_FORMULAE=$(printf '%s\n' "${CANDIDATES[@]}" | cut -f1 | paste -sd' ' -)
+OPEN_BUMP_BRANCHES=$(gh pr list --repo social4hyq/homebrew-core --state open \
+  --label bump-formula-pr --limit 100 --json headRefName --jq '[.[].headRefName] | join(" ")' 2>/dev/null || true)
+
 for line in "${CANDIDATES[@]}"; do
   FORMULA=$(cut -f1 <<< "$line")
   LATEST=$(cut -f2 <<< "$line")
   echo "== $FORMULA -> $LATEST =="
+
+  BLOCKING_DEPS=""
+  DEP_RC=0
+  BLOCKING_DEPS=$(python3 "$(dirname "$0")/autobump_custom.py" check-deps "$FORMULA" \
+    --candidates "$CANDIDATE_FORMULAE" --open-branches "$OPEN_BUMP_BRANCHES") || DEP_RC=$?
+  if [ "$DEP_RC" -eq 2 ]; then
+    echo "::notice::$FORMULA $LATEST: waiting on dependency ($BLOCKING_DEPS)"
+    echo "- ⏳ $FORMULA $LATEST: waiting on dependency ($BLOCKING_DEPS)" >> "$GITHUB_STEP_SUMMARY"
+    continue
+  elif [ "$DEP_RC" -ne 0 ]; then
+    echo "::warning::$FORMULA $LATEST: dependency check failed (exit $DEP_RC), proceeding anyway"
+  fi
 
   # Every iteration must branch off main, not whatever branch the previous
   # formula left behind: bump-formula-pr (and the custom git-revision path
@@ -194,6 +223,7 @@ for line in "${CANDIDATES[@]}"; do
 
       PR_NUM="${PR_URL##*/}"
       gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
+      close_superseded_prs "$FORMULA" "$PR_NUM"
       echo "- ✅ $FORMULA $LATEST: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
       continue
       ;;
@@ -289,6 +319,7 @@ for line in "${CANDIDATES[@]}"; do
       || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
     PR_NUM="${PR_URL##*/}"
     gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
+    close_superseded_prs "$FORMULA" "$PR_NUM"
     echo "- ✅ $FORMULA $LATEST: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
     continue
   fi
@@ -515,6 +546,7 @@ for line in "${CANDIDATES[@]}"; do
 
     PR_NUM="${PR_URL##*/}"
     gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
+    close_superseded_prs "$FORMULA" "$PR_NUM"
     echo "- ✅ $FORMULA $LATEST: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
     continue
   fi
@@ -557,5 +589,6 @@ for line in "${CANDIDATES[@]}"; do
 
   PR_NUM="${PR_URL##*/}"
   gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
+  close_superseded_prs "$FORMULA" "$PR_NUM"
   echo "- ✅ $FORMULA $LATEST: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
 done
