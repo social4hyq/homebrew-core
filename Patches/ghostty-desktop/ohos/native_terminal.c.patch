@@ -1,7 +1,7 @@
 OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 --- /dev/null
 +++ b/ohos/native/terminal.c
-@@ -0,0 +1,7321 @@
+@@ -0,0 +1,7329 @@
 +#include <database/pasteboard/oh_pasteboard.h>
 +#include <database/udmf/uds.h>
 +#include <errno.h>
@@ -286,7 +286,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +static char window_theme_mode[16] = "auto";
 +static char window_titlebar_bg[8] = "";
 +static char window_titlebar_fg[8] = "";
-+static char window_show_tab_bar_mode[16] = "always";
++static char window_show_tab_bar_mode[16] = "auto";
++static char gtk_titlebar_style_mode[16] = "native";
 +static char window_colorspace_mode[16] = "srgb";
 +static bool window_step_resize = false;
 +static bool initial_window_enabled = true;
@@ -1672,7 +1673,8 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    configured_command[0] = '\0';
 +    configured_initial_command[0] = '\0';
 +    configured_working_directory[0] = '\0';
-+    set_string(window_show_tab_bar_mode, sizeof(window_show_tab_bar_mode), "always");
++    set_string(window_show_tab_bar_mode, sizeof(window_show_tab_bar_mode), "auto");
++    set_string(gtk_titlebar_style_mode, sizeof(gtk_titlebar_style_mode), "native");
 +    undo_timeout_ms = 5000;
 +    if (!config_file_path[0]) return;
 +    FILE *f = fopen(config_file_path, "rb");
@@ -1713,6 +1715,11 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +                   strncmp(p, "window-show-tab-bar", klen) == 0) {
 +            if (strcmp(v, "always") == 0 || strcmp(v, "auto") == 0 || strcmp(v, "never") == 0) {
 +                set_string(window_show_tab_bar_mode, sizeof(window_show_tab_bar_mode), v);
++            }
++        } else if (klen == strlen("gtk-titlebar-style") &&
++                   strncmp(p, "gtk-titlebar-style", klen) == 0) {
++            if (strcmp(v, "native") == 0 || strcmp(v, "tabs") == 0) {
++                set_string(gtk_titlebar_style_mode, sizeof(gtk_titlebar_style_mode), v);
 +            }
 +        } else if (klen == 12 && strncmp(p, "undo-timeout", 12) == 0) {
 +            long long parsed = 0;
@@ -6316,6 +6323,7 @@ OHOS: Add the OpenHarmony HAP project file ohos/native/terminal.c
 +    buf_kv_str(&b, "windowTitlebarBackground", window_titlebar_bg);
 +    buf_kv_str(&b, "windowTitlebarForeground", window_titlebar_fg);
 +    buf_kv_str(&b, "windowShowTabBar", window_show_tab_bar_mode);
++    buf_kv_str(&b, "gtkTitlebarStyle", gtk_titlebar_style_mode);
 +    buf_kv_str(&b, "windowColorspace", window_colorspace_mode);
 +    buf_kv_bool(&b, "windowStepResize", window_step_resize);
 +    buf_kv_bool(&b, "initialWindow", initial_window_enabled);
