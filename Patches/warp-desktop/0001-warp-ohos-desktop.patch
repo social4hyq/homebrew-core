@@ -2754,20 +2754,7 @@
      ))]
      if let LaunchMode::App { .. } = launch_mode {
          match app_services::linux::pass_startup_args_to_existing_instance(
-@@ -1360,6 +1372,12 @@
-         app_builder.set_dock_menu_builder(|_| app_menus::dock_menu());
-     }
- 
-+    #[cfg(target_env = "ohos")]
-+    if launch_mode.is_gui() {
-+        use warpui::platform::ohos::AppExt;
-+        app_builder.set_menu_bar_builder(app_menus::menu_bar);
-+    }
-+
-     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-     {
-         use warpui::platform::linux::{self, AppBuilderExt};
-@@ -1589,8 +1607,10 @@
+@@ -1589,8 +1601,10 @@
          cfg_if::cfg_if! {
              if #[cfg(feature = "integration_tests")] {
                  warpui_extras::secure_storage::register_noop(&secure_storage_service_name, ctx);
@@ -2779,7 +2766,79 @@
              } else if #[cfg(target_os = "windows")] {
                  warpui_extras::secure_storage::register_with_dir(&secure_storage_service_name, warp_core::paths::state_dir(), ctx)
              } else {
-@@ -2282,6 +2302,8 @@
+@@ -2070,17 +2084,23 @@
+     });
+ 
+     let user_is_logged_in = auth_state.is_logged_in();
++    let is_screen_reader_enabled = ctx.is_screen_reader_enabled();
++    let from_relaunch = launch_mode.args().finish_update;
+ 
+-    if user_is_logged_in {
+-        // Set the first frame callback to record the app's startup time.
+-        // This is only sent for logged-in users so that new users don't skew performance metrics.
+-        let is_screen_reader_enabled = ctx.is_screen_reader_enabled();
+-        let from_relaunch = launch_mode.args().finish_update;
+-        ctx.on_first_frame_drawn(move |ctx| {
+-            let timing_data = IntervalTimer::handle(ctx).update(ctx, |timer, _| {
+-                timer.mark_interval_end("FIRST_FRAME_DRAWN");
+-                timer.compute_stats()
+-            });
++    // Record startup timing for every launch (including logged-out first launches).
++    // The telemetry event below is only sent for logged-in users so new users do
++    // not skew performance metrics, but the log line is always useful for diagnosis.
++    ctx.on_first_frame_drawn(move |ctx| {
++        let timing_data = IntervalTimer::handle(ctx).update(ctx, |timer, _| {
++            timer.mark_interval_end("FIRST_FRAME_DRAWN");
++            timer.compute_stats()
++        });
++        match serde_json::to_string(&timing_data) {
++            Ok(json) => log::info!("startup timing: {json}"),
++            Err(error) => log::warn!("failed to serialize startup timing: {error}"),
++        }
++
++        if user_is_logged_in {
+             let event = TelemetryEvent::AppStartup(AppStartupInfo {
+                 is_session_restoration_on: user_defaults_on_startup.should_restore_session,
+                 is_screen_reader_enabled,
+@@ -2103,9 +2123,11 @@
+             }
+ 
+             send_telemetry_from_app_ctx!(event, ctx);
+-        });
++        }
++    });
+ 
+-        #[cfg(enable_crash_recovery)]
++    #[cfg(enable_crash_recovery)]
++    if user_is_logged_in {
+         ctx.on_frame_drawn(|ctx, window_id| {
+             crash_recovery::CrashRecovery::handle(ctx).update(ctx, |crash_recovery, ctx| {
+                 crash_recovery.on_frame_drawn(window_id, ctx);
+@@ -2112,6 +2134,8 @@
+             });
+         })
+-    } else {
++    }
++
++    if !user_is_logged_in {
+         // If the app was opened while logged out, record an event for measuring new users.
+         // This is sent immediately in case they quit the app on the signup screen.
+         send_telemetry_sync_from_app_ctx!(TelemetryEvent::LoggedOutStartup, ctx);
+@@ -2148,7 +2172,13 @@
+     {
+         let imported_config_model = ctx.add_singleton_model(ImportedConfigModel::new);
+ 
++        #[cfg(target_env = "ohos")]
++        let _ = &imported_config_model;
++
+         if ChannelState::channel() != warp_core::channel::Channel::Integration {
++            // OHOS defers the settings import scan until the user actually
++            // opens the import UI, avoiding startup system-font enumeration.
++            #[cfg(not(target_env = "ohos"))]
+             imported_config_model.update(ctx, |model, ctx| {
+                 model.search_for_settings_to_import(ctx);
+             });
+@@ -2282,6 +2312,8 @@
      ctx.add_singleton_model(UndoCloseStack::new);
      ctx.add_singleton_model(|_| ToastStack);
      ctx.add_singleton_model(|_| GlobalCodeReviewModel);
@@ -2854,7 +2913,7 @@
 +}
 --- /dev/null
 +++ b/crates/warp_ohos/src/lib.rs
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,254 @@
 +//! OpenHarmony Ability entry point for the Warp OSS desktop client.
 +
 +use std::io::Write;
@@ -3065,10 +3124,28 @@
 +    ChannelState::set(state);
 +
 +    if let Ok(resources) = std::env::var("WARP_RESOURCES_DIR") {
-+        let schema_path = std::path::PathBuf::from(resources).join("settings_schema.json");
-+        match warp::write_settings_schema(&schema_path) {
-+            Ok(()) => diag_info(format!("wrote settings schema to {}", schema_path.display())),
-+            Err(err) => diag_error(format!("failed to write settings schema: {err:#}")),
++        let resources = std::path::PathBuf::from(resources);
++        let schema_path = resources.join("settings_schema.json");
++        let version_marker = resources.join(".settings-schema-version");
++        let bundled_version =
++            std::fs::read_to_string(resources.join(".bundled-version")).unwrap_or_default();
++        let schema_is_current = schema_path
++            .metadata()
++            .map(|metadata| metadata.len() > 0)
++            .unwrap_or(false)
++            && !bundled_version.is_empty()
++            && std::fs::read_to_string(&version_marker).ok().as_deref()
++                == Some(bundled_version.as_str());
++        if schema_is_current {
++            diag_info("settings schema is current; skipping regeneration");
++        } else {
++            match warp::write_settings_schema(&schema_path) {
++                Ok(()) => {
++                    let _ = std::fs::write(&version_marker, bundled_version);
++                    diag_info(format!("wrote settings schema to {}", schema_path.display()));
++                }
++                Err(err) => diag_error(format!("failed to write settings schema: {err:#}")),
++            }
 +        }
 +    }
 +
@@ -5332,7 +5409,7 @@
              for window_id in ctx.window_ids() {
 --- a/crates/warpui/src/windowing/winit/fonts.rs
 +++ b/crates/warpui/src/windowing/winit/fonts.rs
-@@ -4,8 +4,10 @@ mod str_index_map;
+@@ -4,8 +4,10 @@
  mod swash_rasterizer;
  mod text_layout;
  
@@ -5344,7 +5421,7 @@
  
  #[cfg(target_os = "windows")]
  mod windows;
-@@ -246,7 +248,7 @@ struct FontFamily {
+@@ -246,7 +248,7 @@
      fonts: Vec<FontHandle>,
  }
  
@@ -5353,21 +5430,22 @@
  mod loader {
      use anyhow::Result;
      use warp_errors::report_error;
-@@ -303,7 +305,12 @@ mod loader {
+@@ -303,8 +305,13 @@
      }
  }
  
 -#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
 +#[cfg(target_env = "ohos")]
-+mod loader {
+ mod loader {
 +    pub use super::ohos::{fallback_fonts, load_all_system_fonts, load_system_font};
 +}
 +
 +#[cfg(not(any(linux_desktop, target_env = "ohos", target_os = "windows")))]
- mod loader {
++mod loader {
      use super::*;
      #[cfg(not(target_family = "wasm"))]
-@@ -347,7 +354,7 @@ fn load_font_family_from_bytes(name: &str, font_bytes: Vec<Vec<u8>>) -> Result<F
+     use crate::fonts::FontInfo;
+@@ -347,7 +354,7 @@
  }
  
  /// Enum indicating whether font validation should enforce that the font supports the english language.
@@ -5376,6 +5454,45 @@
  #[derive(Copy, Clone)]
  enum ValidateFontSupportsEn {
      Yes,
+@@ -1172,14 +1179,30 @@
+             .downcast()
+             .expect("should not fail to downcast to concrete type");
+ 
+-        loaded_system_fonts
+-            .0
+-            .into_iter()
+-            .map(|(font_info, family)| {
+-                let family_id = self.insert_font_family(family).ok();
+-                (family_id, font_info)
+-            })
+-            .collect_vec()
++        #[cfg(target_env = "ohos")]
++        {
++            // OHOS enumerates system fonts lazily: only return family metadata
++            // here. Each family is validated and inserted into the text layout
++            // system on demand when it is selected.
++            let _ = self;
++            return loaded_system_fonts
++                .0
++                .into_iter()
++                .map(|(font_info, _family)| (None, font_info))
++                .collect_vec();
++        }
++
++        #[cfg(not(target_env = "ohos"))]
++        {
++            loaded_system_fonts
++                .0
++                .into_iter()
++                .map(|(font_info, family)| {
++                    let family_id = self.insert_font_family(family).ok();
++                    (family_id, font_info)
++                })
++                .collect_vec()
++        }
+     }
+ 
+     fn family_id_for_name(&self, name: &str) -> Option<FamilyId> {
 --- a/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 +++ b/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 @@ -2,7 +2,7 @@
@@ -8402,7 +8519,7 @@
      fn max_texture_dimension_2d(&self) -> Option<u32> {
 --- /dev/null
 +++ b/crates/warpui/src/windowing/winit/fonts/ohos.rs
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,311 @@
 +//! Loads system fonts on OpenHarmony without relying on fontconfig.
 +//!
 +//! OHOS does not ship a fontconfig configuration/library usable by Warp, so we
@@ -8410,11 +8527,15 @@
 +//! build a small, curated fallback chain for common scripts, CJK and emoji.
 +
 +use std::collections::BTreeMap;
++use std::collections::hash_map::DefaultHasher;
++use std::hash::{Hash, Hasher};
 +use std::path::{Path, PathBuf};
 +use std::sync::LazyLock;
++use std::time::{SystemTime, UNIX_EPOCH};
 +
 +use anyhow::{Result, bail};
 +use fontdb::Source;
++use serde::{Deserialize, Serialize};
 +
 +use super::font_handle::FontHandle;
 +use super::{FontFamily, LoadedSystemFonts};
@@ -8463,7 +8584,7 @@
 +    "NotoSansMath-Regular.ttf",
 +];
 +
-+#[derive(Clone)]
++#[derive(Clone, Serialize, Deserialize)]
 +struct SystemFace {
 +    path: PathBuf,
 +    index: u32,
@@ -8471,14 +8592,97 @@
 +    monospaced: bool,
 +}
 +
++#[derive(Clone, Serialize, Deserialize)]
 +struct SystemFontIndex {
 +    families: BTreeMap<String, Vec<SystemFace>>,
 +    fallback: Vec<SystemFace>,
 +}
 +
++const FONT_INDEX_CACHE_VERSION: u32 = 1;
++
++#[derive(Serialize, Deserialize)]
++struct CachedFontIndex {
++    version: u32,
++    signature: String,
++    index: SystemFontIndex,
++}
++
 +static SYSTEM_FONTS: LazyLock<SystemFontIndex> = LazyLock::new(load_index);
 +
++fn font_index_cache_path() -> Option<PathBuf> {
++    let base = std::env::var_os("XDG_CACHE_HOME")
++        .map(PathBuf::from)
++        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
++    Some(base.join("warp-oss").join("ohos-font-index-v1.json"))
++}
++
++fn font_dir_signature() -> String {
++    let mut entries = Vec::new();
++    for dir in SYSTEM_FONT_DIRS {
++        let Ok(read_dir) = std::fs::read_dir(dir) else {
++            continue;
++        };
++        for entry in read_dir.flatten() {
++            let Ok(metadata) = entry.metadata() else {
++                continue;
++            };
++            let name = entry.file_name().to_string_lossy().into_owned();
++            let modified_secs = metadata
++                .modified()
++                .ok()
++                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
++                .map(|duration| duration.as_secs())
++                .unwrap_or(0);
++            entries.push(format!("{name}:{}:{modified_secs}", metadata.len()));
++        }
++    }
++    entries.sort();
++    let mut hasher = DefaultHasher::new();
++    entries.hash(&mut hasher);
++    format!("{:016x}", hasher.finish())
++}
++
++fn load_cached_index(signature: &str) -> Option<SystemFontIndex> {
++    let path = font_index_cache_path()?;
++    let data = std::fs::read(path).ok()?;
++    let cached: CachedFontIndex = serde_json::from_slice(&data).ok()?;
++    if cached.version == FONT_INDEX_CACHE_VERSION && cached.signature == signature {
++        Some(cached.index)
++    } else {
++        None
++    }
++}
++
++fn save_cached_index(signature: &str, index: &SystemFontIndex) {
++    let Some(path) = font_index_cache_path() else {
++        return;
++    };
++    if let Some(parent) = path.parent() {
++        let _ = std::fs::create_dir_all(parent);
++    }
++    let cached = CachedFontIndex {
++        version: FONT_INDEX_CACHE_VERSION,
++        signature: signature.to_owned(),
++        index: index.clone(),
++    };
++    if let Ok(data) = serde_json::to_vec(&cached) {
++        let _ = std::fs::write(path, data);
++    }
++}
++
 +fn load_index() -> SystemFontIndex {
++    let start = std::time::Instant::now();
++    let signature = font_dir_signature();
++    if let Some(index) = load_cached_index(&signature) {
++        log::info!(
++            "OHOS system font index loaded from cache in {:?}: {} families, {} fallback faces",
++            start.elapsed(),
++            index.families.len(),
++            index.fallback.len()
++        );
++        return index;
++    }
++
 +    let mut db = fontdb::Database::new();
 +    for dir in SYSTEM_FONT_DIRS {
 +        let dir = Path::new(dir);
@@ -8544,13 +8748,15 @@
 +        })
 +        .collect();
 +
++    let index = SystemFontIndex { families, fallback };
++    save_cached_index(&signature, &index);
 +    log::info!(
-+        "OHOS system font index: {} families, {} fallback faces",
-+        families.len(),
-+        fallback.len()
++        "OHOS system font index: {} families, {} fallback faces in {:?}",
++        index.families.len(),
++        index.fallback.len(),
++        start.elapsed()
 +    );
-+
-+    SystemFontIndex { families, fallback }
++    index
 +}
 +
 +fn family_from_faces(name: &str, faces: &[SystemFace]) -> Result<FontFamily> {
@@ -8582,27 +8788,21 @@
 +    let index = &*SYSTEM_FONTS;
 +    let mut families = Vec::new();
 +    for (name, faces) in &index.families {
-+        let mut fonts = Vec::new();
-+        let mut is_monospace = false;
-+        for face in faces {
-+            let handle = FontHandle::new(face.path.clone(), face.index, face.monospaced);
-+            if handle.validate_font_data().is_ok() {
-+                is_monospace |= face.monospaced;
-+                fonts.push(handle);
-+            }
-+        }
-+        if !fonts.is_empty() {
-+            families.push((
-+                FontInfo {
-+                    family_name: name.clone(),
-+                    is_monospace,
-+                },
-+                FontFamily {
-+                    name: name.clone(),
-+                    fonts,
-+                },
-+            ));
-+        }
++        // Only enumerate metadata here. Each system font family is validated
++        // and inserted into the text layout system lazily when it is actually
++        // selected (via `load_system_font`), which keeps opening the font
++        // picker cheap and avoids scanning every system font on startup.
++        let is_monospace = faces.iter().any(|face| face.monospaced);
++        families.push((
++            FontInfo {
++                family_name: name.clone(),
++                is_monospace,
++            },
++            FontFamily {
++                name: name.clone(),
++                fonts: Vec::new(),
++            },
++        ));
 +    }
 +    log::info!("Loaded {} font families", families.len());
 +    LoadedSystemFonts(families)
@@ -12307,3 +12507,126 @@
 +    };
 +    app.dispatch_action(window_id, &[root_view_id], action, &(), log::Level::Info);
 +}
+--- a/app/src/settings_view/appearance_page.rs
++++ b/app/src/settings_view/appearance_page.rs
+@@ -548,6 +548,10 @@
+     zoom_level_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
+     zoom_reset_button_mouse_state: MouseStateHandle,
+     available_families: HashMap<String, (Option<FamilyId>, FontType)>,
++    /// Whether the system font list has been requested. Loading is deferred
++    /// until the Appearance page is actually opened, since enumerating and
++    /// validating all system fonts is expensive on startup.
++    system_fonts_requested: bool,
+     view_font_type: FontType,
+     alt_screen_padding_editor: ViewHandle<EditorView>,
+     color_picker_dot_states: Vec<Vec<MouseStateHandle>>,
+@@ -1084,19 +1088,6 @@
+             ctx,
+         );
+ 
+-        // Don't load all available system fonts in integration tests; we don't
+-        // have any integration tests which interact with the font dropdown, and
+-        // loading them in the background slows down test execution.
+-        if ChannelState::channel() != Channel::Integration {
+-            // There's no such thing as a "system font" on the web, so the
+-            // `all_system_fonts` API doesn't exist.
+-            #[cfg(not(target_family = "wasm"))]
+-            {
+-                let all_system_fonts = warpui::fonts::Cache::handle(ctx)
+-                    .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
+-                ctx.spawn(all_system_fonts, Self::set_system_fonts);
+-            }
+-        }
+         let font_family_dropdown = ctx.add_typed_action_view(|ctx| {
+             let mut dropdown = FilterableDropdown::new(ctx);
+             dropdown.set_top_bar_max_width(FONT_FAMILY_DROPDOWN_WIDTH);
+@@ -1336,6 +1327,7 @@
+             zoom_level_dropdown: Self::build_zoom_level_dropdown(ctx),
+             zoom_reset_button_mouse_state: MouseStateHandle::default(),
+             available_families: Default::default(),
++            system_fonts_requested: false,
+             view_font_type: Default::default(),
+             color_picker_dot_states: (0..directory_tab_colors(ctx).len())
+                 .map(|_| {
+@@ -2159,6 +2151,32 @@
+         ctx.notify();
+     }
+ 
++    /// Starts loading the system font list the first time the Appearance page
++    /// is opened. The font list is only needed for the font picker, so keeping
++    /// this off the startup path avoids scanning and validating every system
++    /// font when the app launches.
++    pub fn load_system_fonts(&mut self, ctx: &mut ViewContext<Self>) {
++        if self.system_fonts_requested {
++            return;
++        }
++        self.system_fonts_requested = true;
++
++        // Don't load all available system fonts in integration tests; we don't
++        // have any integration tests which interact with the font dropdown, and
++        // loading them in the background slows down test execution.
++        if ChannelState::channel() == Channel::Integration {
++            return;
++        }
++        // There's no such thing as a "system font" on the web, so the
++        // `all_system_fonts` API doesn't exist.
++        #[cfg(not(target_family = "wasm"))]
++        {
++            let all_system_fonts = warpui::fonts::Cache::handle(ctx)
++                .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
++            ctx.spawn(all_system_fonts, Self::set_system_fonts);
++        }
++    }
++
+     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+     pub fn set_system_fonts(
+         &mut self,
+@@ -5579,6 +5597,7 @@
+     }
+ 
+     fn on_page_selected(&mut self, _: bool, ctx: &mut ViewContext<Self>) {
++        self.load_system_fonts(ctx);
+         ctx.notify();
+     }
+ 
+--- a/app/src/terminal/view.rs
++++ b/app/src/terminal/view.rs
+@@ -4068,7 +4068,9 @@
+             .with_icon(icons::Icon::HelpCircle)
+         });
+ 
+-        if OperatingSystem::get().is_linux() {
++        if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++            && OperatingSystem::get().is_linux()
++        {
+             ctx.subscribe_to_view(&emacs_bindings_banner, |me, _, event, ctx| {
+                 me.handle_emacs_bindings_banner_clicked(event, ctx);
+             });
+@@ -22897,7 +22899,9 @@
+                 self.handle_ctrl_c_input_event(*cleared_buffer_len, ctx);
+             }
+             InputEvent::EmacsBindingUsed => {
+-                if OperatingSystem::get().is_linux() && self.should_show_emacs_bindings_banner(ctx)
++                if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++                    && OperatingSystem::get().is_linux()
++                    && self.should_show_emacs_bindings_banner(ctx)
+                 {
+                     self.show_emacs_bindings_banner(ctx);
+                 }
+@@ -28234,6 +28238,16 @@
+             ImportSettings => {
+                 #[cfg(feature = "local_fs")]
+                 {
++                    #[cfg(target_env = "ohos")]
++                    {
++                        let model_handle = ImportedConfigModel::handle(ctx);
++                        let started = model_handle.as_ref(ctx).is_started();
++                        if !started {
++                            model_handle.update(ctx, |model, ctx| {
++                                model.search_for_settings_to_import(ctx);
++                            });
++                        }
++                    }
+                     self.add_settings_import_block(ctx);
+                     send_telemetry_from_ctx!(TelemetryEvent::SettingsImportInitiated, ctx);
+                 }
