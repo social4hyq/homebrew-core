@@ -1,0 +1,56 @@
+OHOS: explain the bundled herdr-core update path in Setup
+
+diff --git a/src/setup.rs b/src/setup.rs
+index 8219fbf..61f4d0e 100644
+--- a/src/setup.rs
++++ b/src/setup.rs
+@@ -178,6 +178,7 @@ impl Setup {
+     /// Title, what's going on, and the line under the buttons.
+     fn words(&self) -> (String, String, String) {
+         let wsl = crate::wsl::active();
++        let ohos = cfg!(all(target_os = "linux", target_env = "ohos"));
+         let (place, installer) = if wsl.is_some() { ("~/.local/bin", LINUX_CORE_INSTALL) } else { (CORE_PLACE, CORE_INSTALL) };
+         match &self.need {
+             Need::Install => (
+@@ -189,7 +190,11 @@ impl Setup {
+                     Some(d) => format!("herdr-core runs your terminals and agents, and keeps them alive when this window closes. Herdr couldn't find it in WSL ({d})."),
+                     None => "herdr-core runs your terminals and agents, and keeps them alive when this window closes. Herdr couldn't find it on this computer.".into(),
+                 },
+-                format!("Install it for me puts it in {place} (with hc), like its own installer: {installer}"),
++                if ohos {
++                    "Install it for me copies the herdr-core bundled with Herdr into ~/.local/bin.".into()
++                } else {
++                    format!("Install it for me puts it in {place} (with hc), like its own installer: {installer}")
++                },
+             ),
+             Need::Connect(error) => (
+                 wsl.map_or_else(|| "Herdr can't connect to herdr-core".into(), |d| format!("Herdr can't reach WSL ({d}) or its herdr-core")),
+@@ -199,17 +204,25 @@ impl Setup {
+             Need::Fix(Mismatch::TooOld { have, need }) => (
+                 "Herdr needs a newer herdr-core".into(),
+                 format!("Yours is {have}; this Herdr needs {need} or newer. Updating keeps your terminals running."),
+-                "Or update it yourself: hc update".into(),
++                if ohos {
++                    "Update uses the herdr-core bundled with Herdr, or update Herdr with Harmonybrew or ohos-app.".into()
++                } else {
++                    "Or update it yourself: hc update".into()
++                },
+             ),
+             Need::Fix(Mismatch::Missing(methods)) => (
+                 "Herdr needs a newer herdr-core".into(),
+                 format!("Your herdr-core can't do everything this Herdr needs ({}). Updating keeps your terminals running.", methods.join(", ")),
+-                "Or update it yourself: hc update".into(),
++                if ohos {
++                    "Update uses the herdr-core bundled with Herdr, or update Herdr with Harmonybrew or ohos-app.".into()
++                } else {
++                    "Or update it yourself: hc update".into()
++                },
+             ),
+             Need::Fix(Mismatch::Newer { generation }) => (
+                 "This Herdr is older than your herdr-core".into(),
+                 format!("Your herdr-core speaks a newer protocol (generation {generation}) than this Herdr understands. Update Herdr; your terminals keep running."),
+-                format!("Update Herdr: {APP_INSTALL}"),
++                if ohos { "Update herdr-app-desktop with Harmonybrew or ohos-app.".into() } else { format!("Update Herdr: {APP_INSTALL}") },
+             ),
+         }
+     }
