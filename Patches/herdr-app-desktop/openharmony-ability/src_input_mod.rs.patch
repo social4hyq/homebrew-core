@@ -1,0 +1,41 @@
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 91bda62..01dfc82 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -214,12 +214,14 @@ pub struct AxisEventData {
+ /// System-recognized gestures emitted according to [`TouchInputDelivery`].
+ ///
+ /// Consumers can use [`GestureEvent::Tap`] as a semantic click, [`GestureEvent::Pan`] as a
+-/// scroll-ready stream, and [`GestureEvent::Swipe`] to seed fling or momentum behavior. ArkUI,
+-/// rather than each rendering framework, owns gesture recognition and threshold handling.
++/// scroll-ready stream, [`GestureEvent::Pinch`] for cumulative zoom scale, and
++/// [`GestureEvent::Swipe`] to seed fling or momentum behavior. ArkUI, rather than each
++/// rendering framework, owns gesture recognition and threshold handling.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum GestureEvent {
+     Tap(TapGestureEvent),
+     Pan(PanGestureEvent),
++    Pinch(PinchGestureEvent),
+     Swipe(SwipeGestureEvent),
+ }
+ 
+@@ -256,6 +258,19 @@ pub struct PanGestureEvent {
+     pub velocity_y: f32,
+ }
+ 
++/// Zoom data supplied by ArkUI's pinch recognizer.
++///
++/// `scale` is cumulative from the start of the gesture (1.0 at start). `center_x` and
++/// `center_y` are the pinch center in physical pixels, like pan offsets.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct PinchGestureEvent {
++    pub pointer: PointerInputData,
++    pub phase: GesturePhase,
++    pub scale: f32,
++    pub center_x: f32,
++    pub center_y: f32,
++}
++
+ /// Fast-swipe data supplied by ArkUI for fling or momentum handling.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct SwipeGestureEvent {

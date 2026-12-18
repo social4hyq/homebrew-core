@@ -1,8 +1,95 @@
 diff --git a/src/render/xcomponent.rs b/src/render/xcomponent.rs
-index b639259..9bce9f5 100644
+index b639259..393a281 100644
 --- a/src/render/xcomponent.rs
 +++ b/src/render/xcomponent.rs
-@@ -541,7 +541,13 @@ pub fn render_for_window(
+@@ -21,11 +21,12 @@ use ohos_xcomponent_binding::{TouchPointTool, XComponentOffset, XComponentSize};
+ use crate::KeyboardEventData;
+ use crate::{
+     set_main_thread_env, ArkUiInputEvent, AxisEventData, Event, GestureEvent, GesturePhase,
+-    InputEvent, KeyboardInputDelivery, OpenHarmonyApp, PanGestureEvent, PointerInputData, Rect,
+-    Size, SwipeGestureEvent, TapGestureEvent, XComponentInputEvent,
++    InputEvent, KeyboardInputDelivery, OpenHarmonyApp, PanGestureEvent, PinchGestureEvent,
++    PointerInputData, Rect, Size, SwipeGestureEvent, TapGestureEvent, XComponentInputEvent,
+ };
+ 
+ const PAN_GESTURE_DISTANCE: f64 = 8.0;
++const PINCH_GESTURE_DISTANCE: f64 = 5.0;
+ const SWIPE_GESTURE_MIN_SPEED: f64 = 100.0;
+ 
+ #[cfg(feature = "keyboard")]
+@@ -166,7 +167,7 @@ fn register_gestures(
+     app: &OpenHarmonyApp,
+     pan_tracker: Rc<RefCell<PanTracker>>,
+ ) -> Result<Vec<Gesture>> {
+-    let mut gestures = Vec::with_capacity(3);
++    let mut gestures = Vec::with_capacity(4);
+ 
+     let tap_app = app.clone();
+     let tap_owner = render_owner.to_owned();
+@@ -297,6 +298,62 @@ fn register_gestures(
+     };
+     gestures.push(swipe);
+ 
++    let pinch_app = app.clone();
++    let pinch_owner = render_owner.to_owned();
++    let pinch = match Gesture::create_pinch_gesture(2, PINCH_GESTURE_DISTANCE) {
++        Ok(pinch) => pinch,
++        Err(error) => {
++            release_gestures(xcomponent, &mut gestures);
++            return Err(Error::from_reason(error.reason.to_string()));
++        }
++    };
++    if let Err(error) = pinch.on_gesture(
++        GestureEventAction::Accept
++            | GestureEventAction::Update
++            | GestureEventAction::End
++            | GestureEventAction::Cancel,
++        move |event| {
++            if !pinch_app.is_render_surface_active(&pinch_owner) {
++                return;
++            }
++            let Some(phase) = gesture_phase(&event.event_action_type) else {
++                return;
++            };
++            let Some(pointer) = event.input.map(PointerInputData::from) else {
++                return;
++            };
++            if is_mouse_pointer(&pointer) {
++                return;
++            }
++            let GestureData::Pinch(data) = event.event_action_data else {
++                return;
++            };
++            dispatch_input(
++                &pinch_app,
++                &pinch_owner,
++                InputEvent::ArkUi(ArkUiInputEvent::Gesture(GestureEvent::Pinch(
++                    PinchGestureEvent {
++                        pointer,
++                        phase,
++                        scale: data.scale,
++                        center_x: data.center_x,
++                        center_y: data.center_y,
++                    },
++                ))),
++            );
++        },
++    ) {
++        let _ = pinch.dispose();
++        release_gestures(xcomponent, &mut gestures);
++        return Err(Error::from_reason(error.reason.to_string()));
++    }
++    if let Err(error) = xcomponent.add_gesture_ref(&pinch, None, None) {
++        let _ = pinch.dispose();
++        release_gestures(xcomponent, &mut gestures);
++        return Err(Error::from_reason(error.reason.to_string()));
++    }
++    gestures.push(pinch);
++
+     Ok(gestures)
+ }
+ 
+@@ -541,7 +598,13 @@ pub fn render_for_window(
                  if let Some(data) = KeyboardEventData::from_node_callback(event) {
                      if let Some(callback) = pre_ime_app.input_callback(&pre_ime_owner) {
                          *pre_ime_response.borrow_mut() = Some(data.response.clone());
@@ -17,7 +104,7 @@ index b639259..9bce9f5 100644
                      }
                  }
                  None
-@@ -549,7 +555,13 @@ pub fn render_for_window(
+@@ -549,7 +612,13 @@ pub fn render_for_window(
              xcomponent_native.on_key_event(move |event| {
                  if let Some(input) = event.key_event() {
                      if let Some(callback) = on_key_event_app.input_callback(&on_key_event_owner) {
