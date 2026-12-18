@@ -5,6 +5,7 @@ class BrewuiDesktop < Formula
   # from the checked-out tap without depending on any external GitHub repository.
   url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
   version "0.4.0"
+  revision 1
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
 
@@ -13,8 +14,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cd5e27e3ef309fe91e9565f3814021b38cf4b22b50553d58b237a02364dc25be"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "65f232aac3e84702316aa74fe0c44fb7103bbddcfcb0eb0783efd4aa55e2282d"
   end
 
   depends_on "node" => :build
@@ -23,7 +24,7 @@ class BrewuiDesktop < Formula
   depends_on "brew-services"
   depends_on "ohos-app"
   depends_on "ohos-sdk-toolchains"
-  depends_on "python@3.15"
+  depends_on "rust" => :build
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
@@ -63,6 +64,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/entry/src/main/ets/data/BrewDownloads.ets
     Resources/brewui-desktop/app/entry/src/main/ets/data/BrewHost.ets
     Resources/brewui-desktop/app/entry/src/main/ets/data/BrewRunner.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/data/I18n.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entrybackupability/EntryBackupAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/pages/Index.ets
@@ -86,8 +88,9 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/oh-package-lock.json5
     Resources/brewui-desktop/app/oh-package.json5
     Resources/brewui-desktop/app/scripts/brewui-host-up
-    Resources/brewui-desktop/app/scripts/brewui-host.py
-    Resources/brewui-desktop/app/scripts/test-brewui-host.py
+    Resources/brewui-desktop/host/Cargo.lock
+    Resources/brewui-desktop/host/Cargo.toml
+    Resources/brewui-desktop/host/src/main.rs
   ].freeze
 
   def install
@@ -136,9 +139,23 @@ class BrewuiDesktop < Formula
     hap = Pathname("entry/build/default/outputs/default/entry-default-unsigned.hap").expand_path
 
     libexec.install hap => "brewui-desktop-unsigned.hap"
-    libexec.install "scripts/brewui-host.py" => "brewui-host.py"
-    (bin/"brewui-host").write_env_script formula_opt_bin("python@3.15")/"python3.15",
-                                         [opt_libexec/"brewui-host.py"], {}
+
+    # Build the allowlisted execution host as a native Rust binary. The HAP
+    # only needs this binary at runtime; Python is not a runtime dependency.
+    host_src = buildpath/"brewui-host-src"
+    %w[
+      Resources/brewui-desktop/host/Cargo.lock
+      Resources/brewui-desktop/host/Cargo.toml
+      Resources/brewui-desktop/host/src/main.rs
+    ].each do |file|
+      dst = host_src/Pathname(file).relative_path_from(Pathname("Resources/brewui-desktop/host"))
+      dst.dirname.mkpath
+      cp tap_root/file, dst
+    end
+    ENV.delete("RUSTC_WRAPPER")
+    cd host_src do
+      system "cargo", "install", *std_cargo_args
+    end
 
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"brewui-desktop-unsigned.hap", "module.json"),
@@ -194,8 +211,12 @@ class BrewuiDesktop < Formula
   end
 
   test do
-    # Only the HAP, descriptor, and host bridge are delivered.
-    assert_match "--pair", shell_output("#{bin}/brewui-host --help")
+    # Only the HAP, descriptor, and native Rust host bridge are delivered.
+    host_help = shell_output("#{bin}/brewui-host --help")
+    assert_match "--pair", host_help
+    assert_match "--register-harbor", host_help
+    refute_path_exists libexec/"brewui-host.py"
+    assert_predicate bin/"brewui-host", :executable?
 
     # Descriptor schema, id and digest must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)

@@ -1,8 +1,9 @@
 import http from '@ohos.net.http';
 import fileIo from '@ohos.file.fs';
+import { T } from './I18n';
 
 const BASE_URL = 'http://127.0.0.1:19877';
-const UNAVAILABLE = '无法连接 BrewUI 执行端。请在终端运行 brew-services start brewui-desktop，然后刷新。';
+const UNAVAILABLE = T('无法连接 BrewUI 执行端。请在终端运行 brew-services start brewui-desktop，然后刷新。');
 let tokenPaths: string[] = [];
 
 export function configureBrewHost(filesDir: string, resourceDir: string): void {
@@ -16,24 +17,28 @@ function readToken(): string {
       if (/^[0-9a-f]{64}$/.test(token)) return token;
     } catch (error) { /* Try the legacy pairing file. */ }
   }
-  throw new Error('BrewUI 尚未与本机宿主配对。');
+  throw new Error(T('BrewUI 尚未与本机宿主配对。'));
 }
 
 interface StartRequest { arguments: string[]; }
 interface BrewEnvSaveRequest { content: string; }
 interface HostReply { id?: string; error?: string; }
 export interface BrewJobStatus { exitCode: number | null; output: string; cancelled: boolean; }
+interface BrewStreamStatus extends BrewJobStatus { offset?: number; length?: number; }
 export interface BrewService { name: string; pid: number; status: string; }
 export interface BrewServiceInfo {
   name?: string;
   type?: string;
   enabled?: string;
+  status?: string;
   pidfile?: string;
   unit?: string;
   command?: string;
   log?: string;
   env?: string;
   pid?: string;
+  restarts?: string;
+  controllable?: string;
 }
 export interface BrewServiceLog { path: string; content: string; }
 export interface BrewEnvData { path: string; content: string; saved?: boolean; }
@@ -67,7 +72,7 @@ async function request(path: string, method: http.RequestMethod, bodyText?: stri
 export async function startJob(args: string[]): Promise<string> {
   const payload: StartRequest = { arguments: args };
   const reply = JSON.parse(await request('/jobs', http.RequestMethod.POST, JSON.stringify(payload))) as HostReply;
-  if (!reply.id || !/^[0-9a-f]{32}$/.test(reply.id)) throw new Error('宿主返回了无效的任务编号。');
+  if (!reply.id || !/^[0-9a-f]{32}$/.test(reply.id)) throw new Error(T('宿主返回了无效的任务编号。'));
   return reply.id;
 }
 
@@ -113,12 +118,27 @@ export async function cancelJob(id: string): Promise<BrewJobStatus> {
 }
 
 export async function waitForJob(id: string, onStatus: (status: BrewJobStatus) => void): Promise<BrewJobStatus> {
-  let status = await jobStatus(id);
-  onStatus(status);
-  while (status.exitCode === null) {
-    await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 500); });
-    status = await jobStatus(id);
-    onStatus(status);
+  let offset = 0;
+  let full = '';
+  let exitCode: number | null = null;
+  let cancelled = false;
+  for (;;) {
+    const streamed = JSON.parse(
+      await request('/jobs/' + id + '?offset=' + offset, http.RequestMethod.GET)) as BrewStreamStatus;
+    if (typeof streamed.offset === 'number' && streamed.offset >= 0) {
+      if (streamed.offset >= offset) {
+        full += streamed.output;
+      } else {
+        full = streamed.output;
+      }
+      offset = streamed.offset;
+    } else {
+      full = streamed.output;
+    }
+    exitCode = streamed.exitCode;
+    cancelled = streamed.cancelled;
+    onStatus({ exitCode: exitCode, output: full, cancelled: cancelled });
+    if (exitCode !== null) return { exitCode: exitCode, output: full, cancelled: cancelled };
+    await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 150); });
   }
-  return status;
 }

@@ -45,6 +45,10 @@ app-installer install --hap "$HAP" \
   --signed-hap "$HERE/dist/brewui-signed.hap" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
 
 if [[ "${BREWUI_REGISTER_HARBOR:-0}" == 1 ]]; then
+  HOST_BIN="${BREWUI_HOST_BIN:-$HERE/host/target/release/brewui-host}"
+  if [[ ! -x "$HOST_BIN" ]]; then
+    (cd "$HERE/host" && unset RUSTC_WRAPPER && cargo build --release)
+  fi
   SERVICE_DIR="$HOME/.config/brewui"
   mkdir -p "$SERVICE_DIR"
   UNIT="$SERVICE_DIR/sh.brew.brewui-app.service"
@@ -54,7 +58,7 @@ Description=BrewUI Homebrew command service
 
 [Service]
 Type=simple
-ExecStart="$HOME/.harmonybrew/opt/python@3.15/bin/python3.15" "$HERE/scripts/brewui-host.py" "--harbor"
+ExecStart="$HOST_BIN" "--harbor"
 Restart=on-failure
 Environment="HOME=$HOME"
 Environment="USER=${USER:-currentUser}"
@@ -62,7 +66,7 @@ Environment="TMPDIR=/data/storage/el2/base/cache"
 StandardOutput=append:$HOME/.harmonybrew/var/log/brewui-host.log
 StandardError=append:$HOME/.harmonybrew/var/log/brewui-host.log
 EOF
-  python3 "$HERE/scripts/brewui-host.py" --register-harbor --development-unit "$UNIT" --launch-app
+  "$HOST_BIN" --register-harbor --development-unit "$UNIT" --launch-app
 fi
 
 echo "DONE. HAP size: $(du -h "$HAP" | cut -f1)"
