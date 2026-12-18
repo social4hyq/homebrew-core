@@ -1,0 +1,60 @@
+diff --git a/native/crates/app/src/workbench/menubar.rs b/native/crates/app/src/workbench/menubar.rs
+index dcbdbed..f572027 100644
+--- a/native/crates/app/src/workbench/menubar.rs
++++ b/native/crates/app/src/workbench/menubar.rs
+@@ -324,15 +324,24 @@ impl Workbench {
+         if visibility == "compact" {
+             let bounds = Rc::new(Cell::new(Bounds::default()));
+             let menu = button("menubar-compact".into(), bounds.clone())
+-                .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
+-                    // A frameless Linux bar moves the window from a press under it (title_bar_style.rs `drag_region`).
+-                    cx.stop_propagation();
+-                    workbench.show_custom_menu(None, bounds.get(), window, cx)
+-                }))
+                 .w(px(35.))
+                 .justify_center()
+                 .hover(|menu| menu.bg(selection))
+                 .child(self.icon("menu", 16., 16., foreground));
++            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++            let menu = menu.on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
++                // A frameless Linux bar moves the window from a press under it (title_bar_style.rs `drag_region`).
++                cx.stop_propagation();
++                workbench.show_custom_menu(None, bounds.get(), window, cx)
++            }));
++            // Stop the title-bar drag from claiming the press; open on release so OHOS cannot dismiss the menu
++            // on the same click's mouse-up.
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            let menu = menu
++                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
++                .on_click(cx.listener(move |workbench, _, window, cx| {
++                    workbench.show_custom_menu(None, bounds.get(), window, cx)
++                }));
+             return Some(menubar.child(menu));
+         }
+         let focused_bar = self.menubar_focus.state == MenubarState::Focused;
+@@ -367,16 +376,21 @@ impl Workbench {
+                 .child(label);
+             let title_button = button(group.clone(), self.menubar_focus.title_bounds(index))
+                 .group(group)
+-                .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
+-                    cx.stop_propagation();
+-                    workbench.menubar_title_mouse_down(index, window, cx)
+-                }))
+                 .on_hover(cx.listener(move |workbench, hovered: &bool, window, cx| {
+                     if *hovered {
+                         workbench.menubar_title_hover(index, window, cx);
+                     }
+                 }))
+                 .child(label);
++            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++            let title_button = title_button.on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
++                cx.stop_propagation();
++                workbench.menubar_title_mouse_down(index, window, cx)
++            }));
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            let title_button = title_button
++                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
++                .on_click(cx.listener(move |workbench, _, window, cx| workbench.menubar_title_mouse_down(index, window, cx)));
+             titles.push(title_button);
+             index += 1;
+         }
