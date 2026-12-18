@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "RSCode",
+  "bundle_id": "com.social4hyq.rscode",
+  "base_hap": "libexec/rscode-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.READ_PASTEBOARD",
+    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+    "ohos.permission.FILE_ACCESS_PERSIST"
+  ],
+  "module_overlay": {
+    "formula": "rscode-desktop",
+    "path": "share/rscode-desktop/module-acl.json"
+  }
+}
