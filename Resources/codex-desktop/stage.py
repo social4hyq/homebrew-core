@@ -72,7 +72,7 @@ def stage(template, destination):
                  'runtime-paths.cjs', 'vendor.json', 'index.html', 'renderer.js',
                  'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
-    for name in ('window-tray.cjs', 'quit-confirmation.cjs'):
+    for name in ('window-tray.cjs', 'quit-confirmation.cjs', 'system-theme.cjs'):
         shared = SOURCE / name
         if not shared.is_file():
             shared = SOURCE.parent / '_shared/hap-app' / name

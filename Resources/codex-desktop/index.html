@@ -132,7 +132,34 @@
     .ready-banner p { margin: 0; color: #166534; font-size: 13.5px; }
     .card-muted { background: #f8fafc; border-color: #e2e8f0; box-shadow: none; }
     .card-muted p { margin-bottom: 0; font-size: 13.5px; color: #475569; }
-  </style>
+
+  @media (prefers-color-scheme: dark) {
+    body { color: #e2e8f0; background: #0f172a; }
+    h2 { color: #e2e8f0; }
+    .note { color: #94a3b8; }
+    .app-tag { background: #312e81; color: #c7d2fe; }
+    .card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .badge { background: #334155; color: #cbd5e1; }
+    .badge[data-state="running"] { background: #1e3a8a; color: #bfdbfe; }
+    .badge[data-state="done"] { background: #14532d; color: #bbf7d0; }
+    .badge[data-state="error"] { background: #7f1d1d; color: #fecaca; }
+    p { color: #cbd5e1; }
+    code { background: #334155; color: #e2e8f0; }
+    .btn-secondary { background: #334155; color: #e2e8f0; border-color: #475569; }
+    .btn-secondary:hover:not(:disabled) { background: #475569; }
+    .progress-meta { color: #94a3b8; }
+    .pct { color: #93c5fd; }
+    progress, progress::-webkit-progress-bar { background: #334155; }
+    .card-muted { background: #172033; border-color: #334155; }
+    .card-muted p { color: #94a3b8; }
+    .ready-banner { background: #052e16; border-color: #166534; }
+    .ready-banner h2 { color: #bbf7d0; }
+    .ready-banner p { color: #86efac; }
+    output { color: #94a3b8; }
+    output[data-tone="error"], output[data-error] { color: #fca5a5; }
+    output[data-tone="done"] { color: #86efac; }
+  }
+</style>
 </head>
 <body>
   <main>

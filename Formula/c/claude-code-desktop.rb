@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.1"
   sha256 "44502ea206a4413e3e0c6d0ebeb39ef965d5c13b424e39b287615bded08ef956"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -73,7 +74,10 @@ class ClaudeCodeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/claude-code-desktop/app-package.json
+    Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/system-theme/system-theme.cjs
+    Resources/_shared/system-theme/system-theme.test.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/personalize/prepare.cjs
@@ -116,6 +120,7 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
     shell = buildpath/"libelectron/ohos_hap"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
 
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.cc"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
@@ -252,6 +257,7 @@ class ClaudeCodeDesktop < Formula
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     # The Electron entry points at the shell via package.json.
     (app/"package.json").write JSON.generate("name" => "hybrora-cc-shell", "main" => "shell.cjs") + "\n"
 
@@ -386,6 +392,8 @@ class ClaudeCodeDesktop < Formula
       cp tap_root/file, test_sources/File.basename(file)
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", test_sources
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", test_sources
+    cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", test_sources
     # The close handler test executes the block the formula injects into
     # WebAbility.ets; the staged ArkTS only exists inside the HAP.
     (test_sources/"close-handler.ets").write CLOSE_HANDLER
@@ -394,6 +402,7 @@ class ClaudeCodeDesktop < Formula
     end
     system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
 
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/system-theme.cjs"
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.hybrora.cc", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")

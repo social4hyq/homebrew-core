@@ -5,6 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
+  revision 1
 
   livecheck do
     url :homepage
@@ -43,8 +44,11 @@ class AntigravityDesktop < Formula
 
   RESOURCE_FILES = %w[
     Resources/antigravity-desktop/app-package.json
+    Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/system-theme/system-theme.cjs
+    Resources/_shared/system-theme/system-theme.test.cjs
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/app/import-preload.cjs
@@ -67,6 +71,7 @@ class AntigravityDesktop < Formula
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
 
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.agy"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
@@ -144,6 +149,7 @@ class AntigravityDesktop < Formula
     cp tap_root/"Resources/antigravity-desktop/support/import-local.py", app/"import-local.py"
     cp tap_root/"Resources/antigravity-desktop/support/vendor.json", app/"engine-pin.json"
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
@@ -299,12 +305,15 @@ class AntigravityDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/antigravity-bootstrap.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-proxy.cjs"
-    app_files = %w[antigravity-bootstrap.cjs quit-confirmation.cjs system-proxy.cjs]
+    assert_includes listing, "resources/resfile/resources/app/system-theme.cjs"
+    app_files = %w[antigravity-bootstrap.cjs quit-confirmation.cjs system-proxy.cjs system-theme.cjs]
     system "unzip", "-q", hap, *app_files.map { |name| "resources/resfile/resources/app/#{name}" }
     app = testpath/"resources/resfile/resources/app"
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
+    cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
+    system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]
     assert_equal version.to_s, package["version"]

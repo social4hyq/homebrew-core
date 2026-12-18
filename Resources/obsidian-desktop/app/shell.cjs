@@ -1,6 +1,9 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+require('./system-theme.cjs').installSystemThemeBridge({
+  log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
+});
 const raw = require('original-fs');
 const fs = require('node:fs');
 const path = require('node:path');
