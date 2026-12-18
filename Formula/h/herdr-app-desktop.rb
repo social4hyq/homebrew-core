@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 9
+  revision 10
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r13"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11b7a2b7756e3fa55fae489f05e65314b9f1512cf3a3a7a2bd788723af12b101"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r14"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1fab50d18fd41f63c535e357598928ec86deff14beac5ef291b1a35cc2899e96"
   end
 
   depends_on "node" => [:build, :test]
