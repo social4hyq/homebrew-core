@@ -12,8 +12,8 @@ class AntigravityCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.5.25-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5fbe95fd3926eddc09e022c0c5209d75f262944e88bca994ae1a49d3382a9a78"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "37dde80cac96f7b123cdbc7ad4bbae901109d087153d4d0428ec1dd39aa6d14f"
   end
 
   depends_on "glibc"
