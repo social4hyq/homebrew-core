@@ -123,6 +123,50 @@ class TestAutobumpCustom(unittest.TestCase):
         self.assertIn('      version "11.0.101"\n', out11)
         self.assertIsNone(re.search(r"^  revision \d+$", out11, re.M))
 
+    def test_parse_branch_formula(self) -> None:
+        known = {
+            "magpie",
+            "magpie-desktop",
+            "claude-code",
+            "claude-code.latest",
+            "claude-code-desktop",
+            "dotnet",
+            "dotnet@11",
+            "t3-code-cli",
+            "t3-code-desktop",
+        }
+        self.assertEqual(ac.parse_branch_formula("bump-magpie-0.1.6658", known), "magpie")
+        self.assertEqual(ac.parse_branch_formula("bump-magpie-desktop-0.1.6658", known), "magpie-desktop")
+        self.assertEqual(ac.parse_branch_formula("bump-claude-code.latest-2.1.352", known), "claude-code.latest")
+        self.assertEqual(ac.parse_branch_formula("bump-dotnet@11-11.0.101", known), "dotnet@11")
+        self.assertEqual(ac.parse_branch_formula("bump-t3-code-desktop-0.1.16", known), "t3-code-desktop")
+        self.assertIsNone(ac.parse_branch_formula("feature-foo", known))
+
+    def test_find_blocking_deps(self) -> None:
+        import os
+
+        orig_cwd = os.getcwd()
+        os.chdir(REPO_ROOT)
+        self.addCleanup(os.chdir, orig_cwd)
+        known = ac.all_tap_formulae()
+        self.assertEqual(ac.find_blocking_deps("genoffice-desktop", {"genoffice"}, [], known), ["genoffice"])
+        self.assertEqual(
+            ac.find_blocking_deps("t3-code-desktop", set(), ["bump-t3-code-cli-0.1.16"], known),
+            ["t3-code-cli"],
+        )
+        self.assertEqual(
+            ac.find_blocking_deps("magpie-desktop", set(), ["bump-magpie-0.1.6658"], known),
+            ["magpie"],
+        )
+        self.assertEqual(
+            ac.find_blocking_deps("magpie", set(), ["bump-magpie-desktop-0.1.6658"], known),
+            [],
+        )
+        self.assertEqual(
+            ac.find_blocking_deps("avalonia-openharmony", set(), ["bump-dotnet@11-11.0.101"], known),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

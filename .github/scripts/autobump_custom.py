@@ -845,6 +845,66 @@ def cmd_update(formula: str, latest: str) -> int:
     return 0
 
 
+def all_tap_formulae() -> set[str]:
+    """Return all formula names under Formula/*/*.rb."""
+    return {p.stem for p in Path("Formula").glob("*/*.rb")}
+
+
+def parse_branch_formula(branch: str, known_formulae: set[str]) -> str | None:
+    """Resolve exact formula name from a `bump-<formula>-<version>` branch."""
+    if not branch.startswith("bump-"):
+        return None
+    rest = branch.removeprefix("bump-")
+    matches = [name for name in known_formulae if rest.startswith(f"{name}-")]
+    return max(matches, key=len) if matches else None
+
+
+def tap_dependencies(formula: str, known_formulae: set[str]) -> list[str]:
+    """Return sorted tap formula names that `formula` depends on."""
+    text = formula_path_for(formula).read_text(encoding="utf-8")
+    deps: set[str] = set()
+    for m in re.finditer(r'^\s*depends_on\s+"(?:social4hyq/core/)?([^"]+)"', text, re.M):
+        dep = m.group(1)
+        if dep != formula and dep in known_formulae:
+            deps.add(dep)
+    return sorted(deps)
+
+
+def find_blocking_deps(
+    formula: str,
+    candidates: set[str],
+    open_branches: list[str],
+    known_formulae: set[str],
+) -> list[str]:
+    """Return tap dependencies of `formula` that are pending in candidates or open PRs."""
+    open_formulae = {
+        f for branch in open_branches if (f := parse_branch_formula(branch, known_formulae)) is not None
+    }
+    pending = candidates | open_formulae
+    return [dep for dep in tap_dependencies(formula, known_formulae) if dep in pending]
+
+
+def cmd_check_deps(formula: str, candidates: list[str], open_branches: list[str]) -> int:
+    known = all_tap_formulae()
+    blocking = find_blocking_deps(formula, set(candidates), open_branches, known)
+    if blocking:
+        print(",".join(blocking))
+        return 2
+    return 0
+
+
+def cmd_superseded_prs(formula: str, new_pr_number: int, open_prs_json: str) -> int:
+    known = all_tap_formulae()
+    prs = json.loads(open_prs_json or "[]")
+    for pr in prs:
+        num = int(pr["number"])
+        if num == new_pr_number:
+            continue
+        if parse_branch_formula(pr.get("headRefName", ""), known) == formula:
+            print(num)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Custom autobump discovery and update helper.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -857,10 +917,24 @@ def main() -> int:
     p_upd.add_argument("formula")
     p_upd.add_argument("latest")
 
+    p_deps = sub.add_parser("check-deps")
+    p_deps.add_argument("formula")
+    p_deps.add_argument("--candidates", default="")
+    p_deps.add_argument("--open-branches", default="")
+
+    p_sup = sub.add_parser("superseded-prs")
+    p_sup.add_argument("formula")
+    p_sup.add_argument("new_pr_number", type=int)
+    p_sup.add_argument("--open-prs-json", required=True)
+
     args = parser.parse_args()
     try:
         if args.cmd == "discover":
             return cmd_discover(args.allowlist.split(), args.only)
+        if args.cmd == "check-deps":
+            return cmd_check_deps(args.formula, args.candidates.split(), args.open_branches.split())
+        if args.cmd == "superseded-prs":
+            return cmd_superseded_prs(args.formula, args.new_pr_number, args.open_prs_json)
         return cmd_update(args.formula, args.latest)
     except SkipBump as exc:
         print(str(exc), file=sys.stderr)
