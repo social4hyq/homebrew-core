@@ -45,7 +45,8 @@ dump_livecheck_errors() {
 
 JSON=""
 for attempt in 1 2 3; do
-  if JSON=$(cbrew "livecheck --tap $TAP --json --newer-only"); then
+  if JSON=$(docker exec -e HOMEBREW_GITHUB_API_TOKEN="${HOMEBREW_GITHUB_API_TOKEN:-$GITHUB_TOKEN}" "$CONTAINER" bash -lc \
+    "$BREW_ENV brew livecheck --tap $TAP --json --newer-only"); then
     break
   fi
   echo "::warning::brew livecheck failed (attempt $attempt/3):"
