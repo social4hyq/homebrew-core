@@ -9,7 +9,7 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 12
+  revision 13
 
   livecheck do
     skip "Version tracks the L0 contract, not the npm package"
@@ -155,6 +155,8 @@ class OhosHap < Formula
         ohos-hap sign --request request.json
 
       Signing profiles live in $XDG_CONFIG_HOME/ohos-hap/profiles.json.
+      Check the signing profile and login state:
+        ohos-hap doctor --profile <name> --check-auth
     EOS
   end
 

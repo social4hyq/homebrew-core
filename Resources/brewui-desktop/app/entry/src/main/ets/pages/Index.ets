@@ -8,7 +8,7 @@ import { Sidebar, ConsolePanel, ConsoleEntry, Page } from '../components/Shell';
 import { InstalledPage, UpgradesPage, DiscoverPage } from '../components/PackagePages';
 import { ServicesPage, DoctorPage, ConfigurationPage } from '../components/OtherPages';
 import { SelfUpgradeBanner } from '../components/PageChrome';
-import { DesktopApp, DesktopAppsPage, parseDesktopAppsState } from '../components/DesktopAppsPage';
+import { DesktopApp, DesktopAppsPage, parseDesktopAppsState, formatOhosDoctor } from '../components/DesktopAppsPage';
 import {
   parseInfoJson, parseDoctorJson, parseConfig, parseInstalledCasks, parseTaps,
   readInstalledCache, writeInstalledCache,
@@ -50,6 +50,8 @@ struct Index {
   @State desktopLoading: boolean = false;
   @State desktopError: string = '';
   @State desktopActionError: string = '';
+  @State desktopDiagnosis: string = '';
+  @State desktopDiagnosisTarget: string = '';
   // 写任务状态
   @State taskPhase: string = '';   // 'T(' 空闲 | ')running' | 'done' | 'failed' | 'cancelled'
   @State taskLabel: string = '';
@@ -228,7 +230,11 @@ struct Index {
 
   private loadDesktopApps(preserveConsole: boolean = false): void {
     this.desktopLoading = true;
-    if (!preserveConsole) this.desktopActionError = '';
+    if (!preserveConsole) {
+      this.desktopActionError = '';
+      this.desktopDiagnosis = '';
+      this.desktopDiagnosisTarget = '';
+    }
     this.runJob(['ohos-app', 'state'], 'desktop-apps', (out: string, succeeded: boolean) => {
       const parsed = succeeded ? parseDesktopAppsState(out) : undefined;
       if (parsed !== undefined) {
@@ -307,14 +313,29 @@ struct Index {
     return this.taskPhase;
   }
 
+  private diagnoseDesktopApp(app: DesktopApp): void {
+    if (this.taskPhase === 'running') return;
+    this.runJob(['ohos-app', 'doctor', app.id, '--json'], 'desktop-doctor', (out: string, succeeded: boolean) => {
+      const formatted = formatOhosDoctor(out);
+      this.desktopDiagnosis = succeeded ? formatted : (out.trim().length > 0 ? formatted : T('无法运行环境诊断：') + out);
+      this.desktopDiagnosisTarget = app.id;
+      this.consoleText = '$ ohos-app doctor ' + app.id + ' --json\n' + this.desktopDiagnosis;
+    });
+  }
+
   private async installDesktopApp(app: DesktopApp, basic: boolean, start: boolean): Promise<void> {
     if (this.taskPhase === 'running') return;
     const args = ['ohos-app', 'install', app.id];
     if (basic) args.push('--variant', 'basic');
     if (start) args.push('--start');
     this.desktopActionError = '';
+    this.desktopDiagnosis = '';
+    this.desktopDiagnosisTarget = '';
     await this.runWrite(T('部署 ') + (app.id.split('/').pop() ?? app.id), args, false, 'ohos-app');
-    if (this.taskPhase === 'failed') this.desktopActionError = T('部署失败，详情见控制台。');
+    if (this.taskPhase === 'failed') {
+      this.desktopActionError = T('部署失败，详情见控制台。');
+      this.diagnoseDesktopApp(app);
+    }
     if (this.taskPhase === 'cancelled') this.desktopActionError = T('部署已取消。');
     this.loadDesktopApps(true);
   }
@@ -520,10 +541,12 @@ struct Index {
             } else if (this.current === Page.DesktopApps) {
               DesktopAppsPage({ apps: this.desktopApps, pending: this.desktopPending, loaded: this.desktopLoaded,
                 loading: this.desktopLoading, errorHint: this.desktopError, actionError: this.desktopActionError,
-                taskPhase: this.taskPhase, onRefresh: () => { this.loadDesktopApps(); },
+                taskPhase: this.taskPhase, diagnosis: this.desktopDiagnosis,
+                diagnosisTarget: this.desktopDiagnosisTarget, onRefresh: () => { this.loadDesktopApps(); },
                 onInstall: (app: DesktopApp, basic: boolean, start: boolean) => {
                   void this.installDesktopApp(app, basic, start);
-                } })
+                },
+                onDiagnose: (app: DesktopApp) => { this.diagnoseDesktopApp(app); } })
             } else if (this.current === Page.Discover) {
               DiscoverPage({ installed: this.packages, installedCasks: this.casks, widthAvailable: this.workspaceWidth,
                 taskRunning: this.taskPhase === 'running',

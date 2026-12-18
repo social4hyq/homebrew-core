@@ -43,6 +43,80 @@ interface DesktopAppRaw {
 }
 interface DesktopAppsJson { pending?: number; apps?: DesktopAppRaw[]; }
 
+interface DoctorFixRaw {
+  kind?: string;
+  command?: string;
+  steps?: string[];
+}
+
+interface DoctorCheckRaw {
+  id?: string;
+  title?: string;
+  status?: string;
+  summary?: string;
+  detail?: string;
+  fix?: DoctorFixRaw | null;
+}
+
+interface DoctorErrorRaw {
+  code?: string;
+  detail?: string;
+  fix?: DoctorFixRaw | null;
+}
+
+interface DoctorOutputRaw {
+  ready?: boolean;
+  checks?: DoctorCheckRaw[];
+  error?: DoctorErrorRaw;
+}
+
+function appendDoctorFix(out: string[], fix: DoctorFixRaw | null | undefined): void {
+  if (!fix) return;
+  if (fix.command && fix.command.length > 0) out.push('    执行: ' + fix.command);
+  const steps: string[] = fix.steps ?? [];
+  for (let index = 0; index < steps.length; index++) {
+    out.push('    ' + (index + 1) + '. ' + steps[index]);
+  }
+}
+
+export function formatOhosDoctor(json: string): string {
+  const text = json.trim();
+  if (text.length === 0) return T('诊断没有返回内容。');
+  const lines: string[] = text.split('\n').map((line: string) => line.trim()).filter((line: string) => line.length > 0);
+  let raw: string | undefined = undefined;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    if (lines[index].startsWith('{')) {
+      raw = lines[index];
+      break;
+    }
+  }
+  const rawText: string = raw ?? '';
+  if (rawText.length === 0) return text;
+  try {
+    const data = JSON.parse(rawText) as DoctorOutputRaw;
+    if (data.error) {
+      const out: string[] = ['✗ ' + (data.error.detail ?? data.error.code ?? T('诊断失败'))];
+      appendDoctorFix(out, data.error.fix);
+      return out.join('\n');
+    }
+    if (!Array.isArray(data.checks)) return text;
+    const out: string[] = [];
+    for (const check of data.checks) {
+      const status = check.status ?? '';
+      const icon = status === 'ok' ? '✓' : status === 'warn' ? '!' : status === 'skipped' ? '-' : '✗';
+      out.push('[' + icon + '] ' + (check.title ?? check.id ?? '') + (check.summary ? '：' + check.summary : ''));
+      if (status !== 'ok') {
+        if (check.detail) out.push('    ' + check.detail);
+        appendDoctorFix(out, check.fix);
+      }
+    }
+    out.push(data.ready === true ? T('全部就绪') : T('存在需要处理的问题，请按提示操作后重试。'));
+    return out.join('\n');
+  } catch (error) {
+    return text;
+  }
+}
+
 function parseVersion(version: DesktopAppVersionRaw | null | undefined): DesktopAppVersion | null {
   if (!version) return null;
   return { versionName: version.version_name ?? '', versionCode: version.version_code ?? 0 };
@@ -98,11 +172,14 @@ export struct DesktopAppsPage {
   @Prop errorHint: string = '';
   @Prop actionError: string = '';
   @Prop taskPhase: string = '';
+  @Prop diagnosis: string = '';
+  @Prop diagnosisTarget: string = '';
   @State startAfterInstall: boolean = false;
   @State basicVariants: string[] = [];
   onRefresh: () => void = () => {};
   onInstall: (app: DesktopApp, basic: boolean, start: boolean) => void =
     (_app: DesktopApp, _basic: boolean, _start: boolean) => {};
+  onDiagnose: (app: DesktopApp) => void = (_app: DesktopApp) => {};
 
   aboutToAppear(): void { this.onRefresh(); }
 
@@ -193,6 +270,11 @@ export struct DesktopAppsPage {
             }
           }
         }
+        Button(T('环境诊断'), { type: ButtonType.Normal }).height(28).borderRadius(L.radiusSm)
+          .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
+          .padding({ left: L.md, right: L.md }).enabled(!this.busy())
+          .accessibilityText(T('环境诊断') + ' ' + shortName(app.id))
+          .onClick(() => { this.onDiagnose(app); })
       }.width('100%')
       .accessibilityText(shortName(app.id) + ' ' + this.stateLabel(app.state) + ' ' +
         T('交付 ') + formatVersion(app.delivered) + ' ' + T('设备 ') + this.deviceVersion(app))
@@ -236,6 +318,15 @@ export struct DesktopAppsPage {
           Text(this.errorHint).fontSize(F.callout).fontColor(C.statusWarning).width('100%')
             .padding(L.sm).backgroundColor(C.statusWarningSubtle).borderRadius(L.radiusSm)
             .copyOption(CopyOptions.LocalDevice)
+        }
+        if (this.diagnosis.length > 0) {
+          Column({ space: L.xs }) {
+            Text(T('环境诊断') + (this.diagnosisTarget.length > 0 ? ' · ' + shortName(this.diagnosisTarget) : ''))
+              .fontSize(F.callout).fontWeight(FontWeight.Bold).fontColor(C.textPrimary).width('100%')
+            Text(this.diagnosis).fontSize(F.caption).fontFamily('monospace').fontColor(C.textPrimary)
+              .width('100%').copyOption(CopyOptions.LocalDevice)
+          }.width('100%').padding(L.md).backgroundColor(C.surfaceRecessed)
+          .borderRadius(L.radiusSm).alignItems(HorizontalAlign.Start)
         }
         if (this.loading && !this.loaded) {
           Text(T('正在读取已交付的桌面应用…')).fontSize(F.body).fontColor(C.textSecondary).padding({ top: L.md })

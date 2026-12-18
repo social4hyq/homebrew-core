@@ -33,7 +33,8 @@ ohos-app info <id> [--json]
 ohos-app state [<id>] [--device SEL] [--json]
 ohos-app sync [<id>...] [--device SEL] [--dry-run] [--json]
 ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
-               [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json]
+               [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json] [--human] [--no-prompt]
+ohos-app doctor [<id>] [--device SEL] [--json] [--human]
 ohos-app uninstall <id> [--device SEL] [--purge]
 ohos-app start|stop|status <id> [--device SEL] [--json]
 ohos-app logs <id> [--device SEL]
@@ -44,6 +45,25 @@ descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中
 桌面 formula 经 `brew upgrade` 更新后，运行 `ohos-app sync` 即可部署需要更新的 HAP，可先用 `ohos-app sync --dry-run` 查看计划。设备版本与交付 HAP 的版本名或版本码不同时，更新原因为 `version_changed`。两项版本都相同、但交付 HAP 的 SHA-256 与上次部署记录不同时，更新原因为 `artifact_changed`，包括只递增 formula `revision` 就交付了新 HAP 的情况。
 
 部署账本位于 `$XDG_CONFIG_HOME/ohos-app/deployed.json`，未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/ohos-app/deployed.json`。JSON 以完整 formula ID 为键，安装成功后记录 descriptor 的 `artifact_sha256`、HAP 的 `bundle_id`、`version_name`、`version_code`、所选 `variant` 和 ISO 8601 时间戳 `installed_at`。卸载成功后删除对应条目。账本记录每个 formula 最近一次由 `ohos-app` 确认的部署，供同一配置目录下的命令使用。旧安装没有记录时只按版本比较，`state` 和 `sync --json` 的 `artifact_matched` 为 `null`。
+
+## 首次安装与自助诊断
+
+`ohos-app install <id>` 在签名、装配和部署之前会先做一次环境预检，并在失败时给出可执行的处理步骤：
+
+- **人类可读输出**：交互式终端默认打印检查清单与修复步骤；`--json`（或管道/非 TTY）保持结构化输出；`--human` 可强制开启清单输出。
+- **设备诊断**：`ohos-device diagnose --json` 区分 hdc 不存在、本机调试服务未监听、`hdc tconn` 连接失败、设备未授权、多设备、设备离线等情况。开发者模式/USB 调试/无线调试、设备授权弹窗、企业 MDM 调试权限等需要人工操作的步骤会给出明确指引，不会自动绕过。
+- **签名预检**：`ohos-hap doctor --profile <name> --check-auth` 检查 profile 是否存在且完整（external-material 材料/密码引用或 vendor-debug 生成材料）、华为开发者账号登录状态，以及默认 variant 的 ACL 覆盖情况。profile 缺失且已登录时，安装会自动生成；未登录时提示执行 `ohos-hap auth login`，交互式终端可确认后直接登录并重试。
+- **ACL 自动刷新**：带 `module_overlay` 的 variant 默认自动检查并刷新 ACL 签名 profile，不再依赖用户记住 `--ensure-acl`（该参数保留兼容）；external-material profile 缺少 ACL 时不会尝试替换材料，而是提示更新 p7b。
+- **安装失败映射**：`bm install` 的 ACL 授权失败（如 9568289）、签名不匹配、版本降级、存储空间不足、纯净模式/企业安装策略拦截等会映射为对应的错误码与修复建议。
+- **沙箱 XDG 路径**：HiShell 导出的沙箱内 `XDG_CONFIG_HOME`/`XDG_DATA_HOME` 等会被忽略，签名 profile、部署账本与个性化配置统一回退到 `$HOME/.config` 等宿主目录。
+
+`ohos-app doctor [<id>] --json` 返回 `ready`、`checks[]`（含 `status`/`code`/`fix`）、工具与配置路径、设备诊断结果和签名 profile/登录状态，供 brewui 或自动化消费。等待页也会提示运行 `ohos-app doctor <id>` 查看环境问题。
+
+### 企业/离线环境
+
+- **外置签名材料**：不依赖华为开发者账号登录时，用 `ohos-hap profile add <名称> --keystore <p12> --cert <cer> --p7b <p7b> --alias <alias> --store-password-ref env:<变量名>` 配置 external-material profile；密码只保存 `env:` 或 `file:` 引用。`ohos-hap doctor --profile <名称>` 会检查材料文件与密码引用是否完整。p7b 的 `acls.allowed-acls` 必须覆盖 HAP 所需 ACL（如 `ohos.permission.CUSTOM_SANDBOX`、`ohos.permission.READ_WRITE_USER_FILE`），`ohos-app install` 会明确报告缺失的 ACL 而不会覆盖外置材料。
+- **MDM / 企业设备**：设备未开启 USB 调试、未授权调试弹窗或被企业策略禁用调试时，`ohos-device diagnose --json` 会区分「未发现本机调试服务」「连接失败」「设备未授权」并提示需要管理员开通权限，不尝试绕过。安装阶段遇到纯净模式或企业安装策略拦截时返回 `ERR_INSTALL_POLICY` 并提示检查系统设置或联系 IT。
+- **报障信息**：`ohos-app doctor <id> --json` 只输出检查结果、绝对路径、profile 名称/类型与错误修复步骤，不输出密码、token 或 p7b 内容，可作为脱敏后的环境诊断信息交给管理员。
 
 ## 版本模型
 

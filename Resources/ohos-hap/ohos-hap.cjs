@@ -29,9 +29,9 @@ function usage() {
   ohos-hap sign --request FILE [--result FILE] [--signer PATH]
   ohos-hap inspect --hap FILE [--json]
   ohos-hap verify --hap FILE
-  ohos-hap doctor
+  ohos-hap doctor [--profile NAME] [--check-auth]
   ohos-hap profile list|show|add|remove|refresh
-  ohos-hap profile acl-covers <name> --hap FILE
+  ohos-hap profile acl-covers <name> (--hap FILE | --permissions LIST)
   ohos-hap auth login|logout|status
 \n`);
 }
@@ -41,6 +41,7 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const k = args[i];
     if (k === "--help" || k === "-h") { o.help = true; continue; }
+    if (k === "--check-auth") { o.check_auth = true; continue; }
     if (k.startsWith("--")) {
       const v = args[++i];
       if (!v) fail("ERR_INVALID_REQUEST", `missing value for ${k}`);
@@ -50,10 +51,27 @@ function parseArgs(args) {
   return o;
 }
 
+// HiShell exports XDG_CONFIG_HOME as its own app sandbox
+// (/data/storage/el2/base/haps/entry/files). Signing profiles are host state,
+// not per-shell sandbox state, so ignore sandbox/relative XDG values just like
+// ohos-app's host context does.
+const SANDBOX_REAL = /^\/data\/app\/el[0-9]+\/[0-9]+\/(?:base|bundle)\/[^/]+(?:\/|$)/;
+const SANDBOX_STORAGE = /^\/data\/storage\/el[0-9]+\/(?:base|bundle)\/(?:haps(?:\/|$)|files(?:\/|$)|bundle(?:\/|$))/;
+function cleanXdg(name) {
+  const value = process.env[name] || "";
+  if (!path.posix.isAbsolute(value)) return "";
+  const normalized = path.posix.normalize(value);
+  if (SANDBOX_REAL.test(normalized) || SANDBOX_STORAGE.test(normalized)) return "";
+  return value;
+}
+function xdgConfigHome() {
+  return cleanXdg("XDG_CONFIG_HOME") || path.join(process.env.HOME || "", ".config");
+}
+
 // Resolve a SigningProfile by logical name from XDG_CONFIG_HOME/ohos-hap/profiles.json.
 // Non-secret config only; secrets are referenced by env/keychain ref, never inlined.
 function loadProfile(name) {
-  const root = process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || "", ".config");
+  const root = xdgConfigHome();
   const file = path.join(root, "ohos-hap", "profiles.json");
   if (!fs.existsSync(file)) fail("ERR_INVALID_REQUEST", `no signing profiles at ${file}`);
   let doc;
@@ -222,20 +240,220 @@ function cmdVerify(o) {
   if (!v.ok) { process.stderr.write(`ERR_SIGN_VERIFY_FAILED: ${v.reason}\n`); process.exit(1); }
 }
 
-function cmdDoctor() {
-  const needs = { node: true, unzip: true };
-  for (const tool of Object.keys(needs)) {
-    const r = spawnSync("which", [tool], { encoding: "utf8" });
-    needs[tool] = r.status === 0;
+function executableOnPath(command) {
+  if (!command) return false;
+  if (command.includes("/") || path.isAbsolute(command)) {
+    try { fs.accessSync(command, fs.constants.X_OK); return fs.statSync(command).isFile(); }
+    catch { return false; }
   }
-  const signer = process.env.HAP_SIGN_TOOL || null;
-  out({ protocol_version: 1, tools: needs, signer: signer || null,
-    note: "argv password residual risk on current SDK; see docs/signing-argv-protection-findings.md" });
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, command);
+    try { fs.accessSync(candidate, fs.constants.X_OK); if (fs.statSync(candidate).isFile()) return true; }
+    catch { /* keep looking */ }
+  }
+  return false;
+}
+
+function fileExists(file) {
+  try { return !!file && fs.statSync(file).isFile(); }
+  catch { return false; }
+}
+
+function secretRefProblem(ref) {
+  if (!ref || typeof ref !== "string") return "未配置密码引用";
+  if (ref.startsWith("env:")) {
+    const name = ref.slice(4);
+    if (!process.env[name]) return `环境变量 ${name} 未设置`;
+    return null;
+  }
+  if (ref.startsWith("file:")) {
+    const file = ref.slice(5);
+    if (!fileExists(file)) return `密码文件不存在：${file}`;
+    return null;
+  }
+  return `不支持的密码引用：${ref}`;
+}
+
+function doctorProfile(name) {
+  const f = profilesFile();
+  let doc = { profiles: {} };
+  let parseError = null;
+  if (fs.existsSync(f)) {
+    try { doc = JSON.parse(fs.readFileSync(f, "utf8")); }
+    catch (e) { parseError = e.message; }
+  }
+  if (parseError) {
+    return { name, exists: false, ready: false, code: "HAP_PROFILE_INVALID", kind: null, signer_path: null,
+      problems: [{ code: "HAP_PROFILE_INVALID", detail: `无法解析 ${f}：${parseError}`,
+        fix: { kind: "manual", steps: [`检查并修复 ${f} 的 JSON 格式后重试`] } }] };
+  }
+  const profile = doc.profiles?.[name];
+  if (!profile) {
+    return { name, exists: false, ready: false, code: "HAP_PROFILE_MISSING", kind: null, signer_path: null,
+      problems: [{
+        code: "HAP_PROFILE_MISSING",
+        detail: `尚未配置签名 profile「${name}」（${f}）`,
+        fix: {
+          kind: "command", command: "ohos-hap auth login",
+          steps: [
+            "首次安装需要登录华为开发者账号并生成调试签名 profile",
+            "在终端运行 ohos-hap auth login，按提示在浏览器完成登录",
+            "登录后重新执行 ohos-app install <应用>，会自动刷新并生成签名 profile",
+          ],
+        },
+      }] };
+  }
+  const problems = [];
+  const problem = (code, detail, fix) => problems.push({ code, detail, fix });
+  if (profile.kind === "external-material") {
+    for (const [key, label] of [["keystore_path", "keystore"], ["certificate_path", "证书"], ["p7b_path", "Provisioning Profile (p7b)"]]) {
+      const value = profile[key];
+      if (!value || !fileExists(path.resolve(value))) {
+        problem("HAP_PROFILE_MATERIAL_MISSING", `external-material 签名材料缺少${label}：${value || "(未配置)"}`, {
+          kind: "manual",
+          steps: [
+            "确认密钥库、证书和 p7b 文件均存在于本机",
+            "如果已移动文件或更换电脑，重新执行 ohos-hap profile add <名称> --keystore <p12> --cert <cer> --p7b <p7b> --alias <alias> --store-password-ref env:<变量名>",
+            "完成后再重新运行 ohos-app install <应用>",
+          ],
+        });
+      }
+    }
+    for (const key of ["store_password_ref", "key_password_ref"]) {
+      if (!profile[key]) {
+        if (key === "store_password_ref") {
+          problem("HAP_PROFILE_SECRET_MISSING", "profile 缺少 store_password_ref", {
+            kind: "manual", steps: ["重新执行 ohos-hap profile add ... 补齐密码引用（只保存 env: 或 file: 引用，不要写入明文密码）"],
+          });
+        }
+        continue;
+      }
+      const reason = secretRefProblem(profile[key]);
+      if (reason) {
+        const envName = typeof profile[key] === "string" && profile[key].startsWith("env:") ? profile[key].slice(4) : null;
+        problem("HAP_PROFILE_SECRET_MISSING", `${key} 不可用：${reason}`, {
+          kind: "manual",
+          steps: [envName ? `导出密码环境变量：export ${envName}='<密码>'` : "恢复 profile 引用的密码文件后重试",
+            "完成后再重新运行 ohos-app install <应用>"],
+        });
+      }
+    }
+  } else if (profile.kind === "vendor-debug") {
+    const cli = process.env.DEVECO_CLI_JS || process.env.OHOS_HAP_VENDOR_CLI || profile.vendor_cli;
+    if (!cli || !executableOnPath(cli)) {
+      problem("HAP_VENDOR_CLI_MISSING", "vendor-debug profile 需要 DevEco CLI 运行时", {
+        kind: "command", command: "brew reinstall social4hyq/core/ohos-hap",
+        steps: ["重新安装 ohos-hap 以恢复内置的 DevEco CLI 运行时"],
+      });
+    }
+    if (!profile.build_profile || !fileExists(profile.build_profile)) {
+      problem("HAP_PROFILE_NOT_GENERATED", "vendor-debug 签名材料尚未生成", {
+        kind: "command", command: "ohos-hap auth login",
+        steps: [
+          "运行 ohos-hap auth login 登录华为开发者账号",
+          "登录后重新执行 ohos-app install <应用>，会自动刷新签名 profile",
+        ],
+      });
+    }
+    for (const key of ["store_password_ref", "key_password_ref"]) {
+      if (!profile[key]) continue;
+      const reason = secretRefProblem(profile[key]);
+      if (reason) {
+        problem("HAP_PROFILE_SECRET_MISSING", `${key} 不可用：${reason}`, {
+          kind: "command", command: "ohos-hap profile refresh " + name + " --hap <unsigned.hap> --bundle-id <bundle> --project <dir>",
+          steps: ["重新生成该 vendor-debug profile 的签名材料与密码文件"],
+        });
+      }
+    }
+  } else {
+    problem("HAP_PROFILE_KIND_UNSUPPORTED", `不支持的签名 profile 类型：${profile.kind}`, {
+      kind: "manual", steps: ["重新创建 external-material 或 vendor-debug 类型的 profile"],
+    });
+  }
+  return {
+    name, exists: true, ready: problems.length === 0, kind: profile.kind || null,
+    bundle_id: profile.bundle_id || null, signer_path: profile.signer_path || null, code: problems[0]?.code || null,
+    problems,
+  };
+}
+
+function doctorAuthStatus() {
+  const script = path.join(__dirname, "lib", "vendor-auth.sh");
+  const res = spawnSync("bash", [script, "status"], { encoding: "utf8", timeout: 20000, env: process.env });
+  const text = `${res.stdout || ""}${res.stderr || ""}`;
+  const line = (res.stdout || "").trim().split("\n").filter(Boolean).pop() || "";
+  if (res.status === 0 && line === "logged-in") return { state: "logged-in", ok: true };
+  if (res.status === 0 && line === "not-logged-in") {
+    return {
+      state: "not-logged-in", ok: false, code: "HAP_AUTH_REQUIRED",
+      detail: "尚未登录华为开发者账号",
+      fix: {
+        kind: "command", command: "ohos-hap auth login",
+        steps: [
+          "在终端运行 ohos-hap auth login",
+          "按终端提示在浏览器中完成华为开发者账号登录",
+          "登录完成后重新执行 ohos-app install <应用>",
+        ],
+      },
+    };
+  }
+  return {
+    state: "unavailable", ok: false, code: "HAP_AUTH_UNAVAILABLE",
+    detail: text.trim().split("\n").slice(-3).join(" | ") || "无法读取华为开发者账号登录状态",
+    fix: {
+      kind: "manual",
+      steps: [
+        "检查网络连接以及代理设置",
+        "重新执行 ohos-hap auth status 查看登录状态；必要时执行 ohos-hap auth login",
+      ],
+    },
+  };
+}
+
+function cmdDoctor(o) {
+  const needs = { node: true, unzip: true, bash: true };
+  for (const tool of Object.keys(needs)) needs[tool] = executableOnPath(tool);
+  const profileName = o.profile || null;
+  const profile = profileName ? doctorProfile(profileName) : null;
+  const bundledSigner = path.join(__dirname, "..", "hap-sign-tool-java");
+  const signer = process.env.HAP_SIGN_TOOL || profile?.signer_path ||
+    (fileExists(bundledSigner) ? bundledSigner : null);
+  let auth = { state: "not-checked", ok: null };
+  if (o.check_auth) {
+    if (profileName && profile && profile.exists && profile.kind !== "vendor-debug") {
+      auth = { state: "not-required", ok: true };
+    } else {
+      auth = doctorAuthStatus();
+    }
+  }
+  const f = profilesFile();
+  let profileNames = [];
+  let profilesError = null;
+  try {
+    if (fs.existsSync(f)) {
+      const doc = JSON.parse(fs.readFileSync(f, "utf8"));
+      profileNames = Object.keys(doc.profiles || {});
+    }
+  } catch (e) { profilesError = e.message; }
+  out({
+    protocol_version: 1,
+    tools: needs,
+    signer: signer || null,
+    signer_ready: !!(signer && executableOnPath(signer)),
+    config_root: xdgConfigHome(),
+    profiles_path: f,
+    profiles_exists: fs.existsSync(f),
+    profile_names: profileNames,
+    profiles_error: profilesError,
+    profile,
+    auth,
+    note: "argv password residual risk on current SDK; see docs/signing-argv-protection-findings.md",
+  });
 }
 
 function profilesFile() {
-  const root = process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || "", ".config");
-  return path.join(root, "ohos-hap", "profiles.json");
+  return path.join(xdgConfigHome(), "ohos-hap", "profiles.json");
 }
 
 function readProfiles() {
@@ -290,8 +508,8 @@ function aclPermissionLevels() {
 function cmdProfileAclCovers(o) {
   const name = o._[2];
   if (!name) fail("ERR_INVALID_REQUEST", "profile acl-covers needs <name>");
-  if (!o.hap) fail("ERR_INVALID_REQUEST", "profile acl-covers needs --hap FILE");
-  if (!fs.existsSync(o.hap)) fail("ERR_INVALID_REQUEST", `file not found: ${o.hap}`);
+  if (!o.hap && !o.permissions) fail("ERR_INVALID_REQUEST", "profile acl-covers needs --hap FILE or --permissions LIST");
+  if (o.hap && !fs.existsSync(o.hap)) fail("ERR_INVALID_REQUEST", `file not found: ${o.hap}`);
 
   const profile = loadProfile(name);
   const p7bPath = profileMaterialPath(profile);
@@ -304,20 +522,26 @@ function cmdProfileAclCovers(o) {
     profileBundleId = /"bundle-name"\s*:\s*"([^"]+)"/.exec(raw)?.[1] || null;
   } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read profile p7b: ${e.message}`); }
 
-  let moduleJson;
-  try {
-    const { execFileSync } = require("node:child_process");
-    moduleJson = JSON.parse(execFileSync("unzip", ["-p", o.hap, "module.json"], { encoding: "utf8" }));
-  } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read module.json from HAP: ${e.message}`); }
+  let requested;
+  if (o.permissions !== undefined) {
+    requested = String(o.permissions).split(",").map((p) => p.trim()).filter(Boolean);
+  } else {
+    let moduleJson;
+    try {
+      const { execFileSync } = require("node:child_process");
+      moduleJson = JSON.parse(execFileSync("unzip", ["-p", o.hap, "module.json"], { encoding: "utf8" }));
+    } catch (e) { fail("ERR_INVALID_REQUEST", `cannot read module.json from HAP: ${e.message}`); }
+    requested = (moduleJson.module?.requestPermissions || []).map((p) => p.name).filter(Boolean);
+  }
 
   const levels = aclPermissionLevels();
-  const requested = (moduleJson.module?.requestPermissions || []).map((p) => p.name).filter(Boolean);
-  const aclRequired = requested.filter((n) => (levels[n] || "normal") !== "normal");
+  const requestedNames = requested;
+  const aclRequired = requestedNames.filter((n) => (levels[n] || "normal") !== "normal");
   const allowedSet = new Set(allowed);
   const missing = aclRequired.filter((n) => !allowedSet.has(n));
-  const expectedBundleId = profile.bundle_id || null;
+  const expectedBundleId = o.permissions !== undefined ? null : (profile.bundle_id || null);
   const bundleMatches = !expectedBundleId || profileBundleId === expectedBundleId;
-  out({ protocol_version: 1, profile: name, requested_permissions: requested,
+  out({ protocol_version: 1, profile: name, requested_permissions: requestedNames,
     bundle_id: expectedBundleId, profile_bundle_id: profileBundleId,
     bundle_matches: bundleMatches, acl_required: aclRequired,
     allowed_acls: allowed, missing_acls: missing,
@@ -423,7 +647,7 @@ function cmdProfile(o) {
     const material = doc.app?.signingConfigs?.[0]?.material;
     if (!material) fail("ERR_VENDOR_AUTH_REQUIRED", "build-profile has no signing material");
 
-    const cfgDir = process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || "", ".config");
+    const cfgDir = xdgConfigHome();
     const vendorStateRoot = path.join(process.env.HOME || "", ".ohos/config");
     const decoded = devecoDecoder.decodePasswords(cli, vendorStateRoot, material.storePassword, material.keyPassword);
 
@@ -497,7 +721,7 @@ function main() {
     case "sign": return cmdSign(o);
     case "inspect": return cmdInspect(o);
     case "verify": return cmdVerify(o);
-    case "doctor": return cmdDoctor();
+    case "doctor": return cmdDoctor(o);
     case "profile": return cmdProfile(o);
     case "auth": return cmdAuth(o);
     default: fail("ERR_INVALID_REQUEST", `unknown command: ${cmd}`);

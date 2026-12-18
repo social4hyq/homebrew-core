@@ -7,7 +7,7 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 21
+  revision 22
 
   livecheck do
     skip "Source lives in this tap"
@@ -67,8 +67,11 @@ class OhosApp < Formula
 
   def caveats
     <<~EOS
-      Install a desktop app's HAP on a connected device:
-        ohos-app install <name>-desktop --ensure-acl
+      Check the device, signing profile and app prerequisites first:
+        ohos-app doctor <name>-desktop
+      Install a desktop app's HAP on a connected device (ACL signing
+      profiles are refreshed automatically when needed):
+        ohos-app install <name>-desktop
       Deploy every installed desktop app that is missing or outdated:
         ohos-app sync
     EOS

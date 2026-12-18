@@ -26,10 +26,20 @@ if [ "\${args[0]}" = "-t" ]; then args=("\${args[@]:2}"); fi
 set -- "\${args[@]}"
 case "$1 $2" in
   "list targets")
-    if [ -n "\${FAKE_HDC_RECONNECT+x}" ]; then echo "127.0.0.1:\${FAKE_HDC_PORT:-43673}"; else echo "tablet-1"; fi ;;
+    if [ "\${FAKE_HDC_EMPTY:-0}" = "1" ]; then
+      if [ -n "\${FAKE_HDC_RECONNECTED_FILE:-}" ] && [ -f "$FAKE_HDC_RECONNECTED_FILE" ]; then echo "tablet-1"; else echo "[Empty]"; fi
+    elif [ -n "\${FAKE_HDC_MULTI:-}" ]; then printf 'tablet-1\ntablet-2\n'
+    elif [ -n "\${FAKE_HDC_UNAUTHORIZED_LINE:-}" ]; then echo "tablet-1 unauthorized"
+    elif [ -n "\${FAKE_HDC_RECONNECT+x}" ]; then echo "127.0.0.1:\${FAKE_HDC_PORT:-43673}"
+    else echo "tablet-1"; fi ;;
   "tconn 127.0.0.1:"*)
+    if [ "\${FAKE_TCONN_UNAUTHORIZED:-0}" = "1" ]; then echo "error: device unauthorized" >&2; exit 1; fi
     if [ "\${FAKE_TCONN_FAIL:-0}" = "1" ]; then echo "CreateConnect failed" >&2; exit 1; fi
+    if [ -n "\${FAKE_HDC_RECONNECTED_FILE:-}" ]; then touch "$FAKE_HDC_RECONNECTED_FILE"; fi
     echo "Target is connected, repeat operation" ;;
+  "shell echo")
+    if [ "\${FAKE_SHELL_UNAUTHORIZED:-0}" = "1" ]; then echo "error: device unauthorized"; exit 1; fi
+    echo "$3"; exit 0 ;;
   "file send") exit 0 ;;
   "shell bm")
     case "$3" in
@@ -317,6 +327,112 @@ test("reconnect: fails closed when hdc tconn fails", () => {
   assert.notEqual(res.status, 0);
   const ev = events(res).pop();
   assert.equal(ev.error.code, "ERR_BACKEND_UNAVAILABLE");
+});
+
+// ---- diagnose: actionable hdc/device connection checks ----------------
+test("diagnose: reports a connected target with a read-only shell probe", () => {
+  fs.writeFileSync(path.join(tmp, "hdc.log"), "");
+  const res = run(["diagnose", "--json"], hdc);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = events(res)[0];
+  assert.equal(d.command, "diagnose");
+  assert.equal(d.ok, true);
+  assert.equal(d.device, "tablet-1");
+  assert.equal(d.target_kind, "remote");
+  const log = fs.readFileSync(path.join(tmp, "hdc.log"), "utf8");
+  assert.match(log, /shell echo ohos-device-probe/);
+  assert.doesNotMatch(log, /bm install|bm uninstall|file send/);
+});
+
+test("diagnose: local loopback target is classified as local", () => {
+  const res = run(["diagnose", "--json"], hdc, { OHOS_DEVICE_PARAM: param, FAKE_HDC_RECONNECT: "1" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = events(res)[0];
+  assert.equal(d.ok, true);
+  assert.equal(d.target_kind, "local");
+  assert.equal(d.device, "127.0.0.1:43673");
+});
+
+test("diagnose: missing hdc reports HDC_NOT_FOUND with a fix", () => {
+  const res = run(["diagnose", "--json"], path.join(tmp, "no-such-hdc"));
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.status, "failed");
+  assert.equal(d.code, "HDC_NOT_FOUND");
+  assert.ok(d.fix.steps.length > 0);
+});
+
+test("diagnose: empty targets + unavailable local port guides developer mode", () => {
+  const res = run(["diagnose", "--json"], hdc, {
+    OHOS_DEVICE_PARAM: param, FAKE_HDC_EMPTY: "1", FAKE_PARAM_FAIL: "1",
+  });
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.code, "HDC_LOCAL_SERVICE_UNAVAILABLE");
+  assert.ok(d.fix.steps.some((step) => /开发者模式/.test(step)));
+  assert.ok(d.fix.steps.some((step) => /USB 调试|无线调试/.test(step)));
+});
+
+test("diagnose: tconn failure reports local connect failure with raw detail", () => {
+  const res = run(["diagnose", "--json"], hdc, {
+    OHOS_DEVICE_PARAM: param, FAKE_HDC_EMPTY: "1", FAKE_TCONN_FAIL: "1",
+  });
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.code, "HDC_LOCAL_CONNECT_FAILED");
+  assert.match(d.detail, /CreateConnect failed/);
+  assert.ok(d.fix.steps.some((step) => /开发者模式/.test(step)));
+});
+
+test("diagnose: tconn unauthorized reports authorization steps", () => {
+  const res = run(["diagnose", "--json"], hdc, {
+    OHOS_DEVICE_PARAM: param, FAKE_HDC_EMPTY: "1", FAKE_TCONN_UNAUTHORIZED: "1",
+  });
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.code, "DEVICE_UNAUTHORIZED");
+  assert.ok(d.fix.steps.some((step) => /允许调试/.test(step)));
+});
+
+test("diagnose: successful tconn recovers an empty target list", () => {
+  const marker = path.join(tmp, "diagnose-reconnected");
+  const res = run(["diagnose", "--json"], hdc, {
+    OHOS_DEVICE_PARAM: param, FAKE_HDC_EMPTY: "1", FAKE_HDC_RECONNECTED_FILE: marker,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = events(res)[0];
+  assert.equal(d.ok, true);
+  assert.equal(d.device, "tablet-1");
+  assert.equal(d.reconnected, true);
+});
+
+test("diagnose: multiple targets require --device and pass with a specific target", () => {
+  const ambiguous = run(["diagnose", "--json"], hdc, { FAKE_HDC_MULTI: "1" });
+  assert.notEqual(ambiguous.status, 0);
+  const a = events(ambiguous)[0];
+  assert.equal(a.code, "DEVICE_AMBIGUOUS");
+  assert.match(a.fix.command, /--device/);
+
+  const chosen = run(["diagnose", "--json", "--device", "tablet-1"], hdc, { FAKE_HDC_MULTI: "1" });
+  assert.equal(chosen.status, 0, chosen.stderr + chosen.stdout);
+  assert.equal(events(chosen)[0].device, "tablet-1");
+});
+
+test("diagnose: unauthorized shell probe reports device authorization", () => {
+  const res = run(["diagnose", "--json"], hdc, { FAKE_SHELL_UNAUTHORIZED: "1" });
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.code, "DEVICE_UNAUTHORIZED");
+  assert.ok(d.fix.steps.some((step) => /允许调试/.test(step)));
+});
+
+test("diagnose: missing selected device reports DEVICE_NOT_FOUND", () => {
+  const res = run(["diagnose", "--json", "--device", "tablet-9"], hdc);
+  assert.notEqual(res.status, 0);
+  const d = events(res)[0];
+  assert.equal(d.code, "DEVICE_NOT_FOUND");
+  assert.ok(d.targets.includes("tablet-1"));
+  assert.equal(d.fix.kind, "command");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

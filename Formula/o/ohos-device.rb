@@ -7,7 +7,7 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "110172bfa6840fe87338df06bb8da474d0962025723dab791006d67675be2466"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     skip "Source lives in this tap"
@@ -48,6 +48,9 @@ class OhosDevice < Formula
   def caveats
     <<~EOS
       For a real device, point $HDC at the ohos-sdk-toolchains hdc.
+
+      Diagnose connection problems without touching the device:
+        ohos-device diagnose --json
 
       When the local emulator disappears from hdc's target list, ohos-device
       reads persist.hdc.port and reconnects it with hdc tconn before reporting
