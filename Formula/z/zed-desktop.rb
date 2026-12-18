@@ -234,9 +234,10 @@ class ZedDesktop < Formula
       webrtc_dir = hap/"oh_modules/.ohpm/@ohos+webrtc@*/oh_modules/@ohos/webrtc"
       webrtc_libs = Dir[(webrtc_dir/"libs/arm64-v8a/libohos_webrtc.so").to_s]
       odie "missing @ohos/webrtc native library" if webrtc_libs.empty?
+      webrtc_parts = %w[libohos_webrtc.so.part1 libohos_webrtc.so.part2]
       webrtc_libs.each do |path|
         File.open(path, "wb") do |out|
-          %w[libohos_webrtc.so.part1 libohos_webrtc.so.part2].each do |part|
+          webrtc_parts.each do |part|
             out.write((res/"livekit"/part).binread)
           end
         end
