@@ -1,0 +1,36 @@
+diff --git a/native/crates/app/src/workbench/context_menu.rs b/native/crates/app/src/workbench/context_menu.rs
+index 0feb38d..b00ac2d 100644
+--- a/native/crates/app/src/workbench/context_menu.rs
++++ b/native/crates/app/src/workbench/context_menu.rs
+@@ -142,9 +142,30 @@ impl Workbench {
+             });
+         });
+         // `menu.onDidBlur` and the window's blur hide the menu; the appearance panel's icon search is inside it.
+-        let blur = cx.on_focus_out(&focus, window, |workbench, _, window, cx| workbench.hide_context_menu(window, cx));
++        let blur = cx.on_focus_out(&focus, window, |workbench, _, window, cx| {
++            // OHOS pointer input can reclaim focus while a menu is opening; outside clicks and window
++            // deactivation still close the menu there.
++            #[cfg(all(target_os = "linux", target_env = "ohos"))]
++            let _ = (workbench, window, cx);
++            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++            workbench.hide_context_menu(window, cx);
++        });
+         let window_deactivated = cx.observe_window_activation(window, |workbench, window, cx| {
+             if !window.is_window_active() {
++                #[cfg(all(target_os = "linux", target_env = "ohos"))]
++                {
++                    let _ = workbench;
++                    cx.spawn_in(window, async move |workbench, cx| {
++                        cx.background_executor().timer(Duration::from_millis(150)).await;
++                        let _ = workbench.update_in(cx, |workbench, window, cx| {
++                            if !window.is_window_active() {
++                                workbench.hide_context_menu(window, cx);
++                            }
++                        });
++                    })
++                    .detach();
++                }
++                #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
+                 workbench.hide_context_menu(window, cx);
+             }
+         });
