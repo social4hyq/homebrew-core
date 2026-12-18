@@ -1,19 +1,66 @@
 import hilog from '@ohos.hilog';
+import fileIo from '@ohos.file.fs';
 
 const TAG = 'BrewUIBrew';
+let dataCacheDirectory: string = '';
+
+export function configureBrewDataCache(directory: string): void {
+  dataCacheDirectory = directory;
+}
+
+function inventoryCacheFile(): string {
+  return dataCacheDirectory + '/brewui-installed.json';
+}
+
+interface InstalledCache { fetchedAt: number; packages: LivePkg[]; casks: InstalledCask[]; }
+
+export interface InstalledCacheSnapshot { packages: LivePkg[]; casks: InstalledCask[]; }
+
+export function readInstalledCache(): InstalledCacheSnapshot | undefined {
+  if (dataCacheDirectory.length === 0) return undefined;
+  try {
+    const parsed = JSON.parse(fileIo.readTextSync(inventoryCacheFile())) as InstalledCache;
+    if (!parsed || typeof parsed.fetchedAt !== 'number' || !Array.isArray(parsed.packages)) return undefined;
+    const casks = Array.isArray(parsed.casks) ? parsed.casks : [];
+    return { packages: parsed.packages, casks: casks };
+  } catch (error) {
+    return undefined;
+  }
+}
+
+export function writeInstalledCache(packages: LivePkg[], casks: InstalledCask[]): void {
+  if (dataCacheDirectory.length === 0) return;
+  try {
+    const payload: InstalledCache = { fetchedAt: Date.now(), packages: packages, casks: casks };
+    const file = fileIo.openSync(inventoryCacheFile(),
+      fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    try {
+      fileIo.writeSync(file.fd, JSON.stringify(payload));
+    } finally {
+      fileIo.closeSync(file);
+    }
+  } catch (error) {
+    // The live brew inventory remains authoritative; caching is best-effort.
+  }
+}
+
+export function stripAnsi(text: string): string {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
+}
 
 // ---- brew info --json=v2 解析 ----
 interface InstRaw { version?: string; time?: number; poured_from_bottle?: boolean; installed_on_request?: boolean; }
 interface VersionsRaw { stable?: string; }
 interface FormulaRaw {
   name?: string; full_name?: string; tap?: string; desc?: string; license?: string; homepage?: string;
-  outdated?: boolean; keg_only?: boolean; pinned?: boolean; caveats?: string;
+  outdated?: boolean; deprecated?: boolean; keg_only?: boolean; pinned?: boolean; caveats?: string; linked_keg?: string;
   dependencies?: string[]; versions?: VersionsRaw; installed?: InstRaw[]; revision?: number;
 }
 interface CaskDepsRaw { formula?: string[]; cask?: string[]; }
 export interface InstalledCask {
   token?: string; full_token?: string; name?: string[]; tap?: string; desc?: string; homepage?: string;
-  installed?: string; version?: string; outdated?: boolean; caveats?: string; depends_on?: CaskDepsRaw;
+  installed?: string; version?: string; outdated?: boolean; deprecated?: boolean;
+  installed_on_request?: boolean; caveats?: string; depends_on?: CaskDepsRaw;
 }
 interface InfoJson { formulae?: FormulaRaw[]; casks?: InstalledCask[]; }
 
@@ -32,7 +79,8 @@ export interface LivePkg {
   kind: PkgKind;
   name: string; fullName: string; tap: string; desc: string; license: string; homepage: string;
   installedVersion: string; latestVersion: string; outdated: boolean; poured: boolean;
-  installTime: number; installedOnRequest: boolean; kegOnly: boolean; pinned: boolean;
+  installTime: number; installedOnRequest: boolean; kegOnly: boolean; pinned: boolean; deprecated: boolean;
+  installedVersions: string[]; linkedKeg: string;
   caveats: string; deps: string[];
 }
 
@@ -57,6 +105,10 @@ export function parseInfoJson(json: string): LivePkg[] | undefined {
         installedVersion: inst?.version ?? '',
         latestVersion: stable && revision > 0 ? stable + '_' + revision : stable,
         outdated: f.outdated === true,
+        deprecated: f.deprecated === true,
+        installedVersions: (f.installed ?? []).map((item: InstRaw) => item.version ?? '')
+          .filter((version: string) => version.length > 0),
+        linkedKeg: f.linked_keg ?? '',
         poured: inst?.poured_from_bottle === true,
         installTime: inst?.time ?? 0,
         installedOnRequest: inst?.installed_on_request === true,
@@ -82,9 +134,12 @@ export function parseInfoJson(json: string): LivePkg[] | undefined {
           installedVersion: c.installed ?? '',
           latestVersion: c.version ?? '',
           outdated: c.outdated === true,
+          deprecated: c.deprecated === true,
+          installedVersions: c.installed ? [c.installed] : [],
+          linkedKeg: '',
           poured: false,
           installTime: 0,
-          installedOnRequest: true,
+          installedOnRequest: c.installed_on_request !== false,
           kegOnly: false,
           pinned: false,
           caveats: c.caveats ?? '',
@@ -101,17 +156,37 @@ export function parseInfoJson(json: string): LivePkg[] | undefined {
 }
 
 // ---- brew doctor --json 解析 ----
+export interface DoctorRemediation {
+  text: string;
+  commands: string[];
+}
 export interface DoctorFinding {
   tier: number;
   text: string;
   affects: string[];
+  links: string[];
+  remediation: DoctorRemediation;
 }
 export interface DoctorResult {
   tier: number;
   findings: DoctorFinding[];
 }
-interface DoctorFindingRaw { tier?: number; text?: string; affects?: string[]; }
-interface DoctorJson { tier?: number; findings?: DoctorFindingRaw[]; }
+interface DoctorRemediationRaw { text?: string; commands?: string[]; }
+interface DoctorFindingRaw {
+  tier?: number | string; text?: string; affects?: string[]; links?: string[];
+  remediation?: DoctorRemediationRaw;
+}
+interface DoctorJson { tier?: number | string; findings?: DoctorFindingRaw[]; }
+
+function parseDoctorTier(value: number | string | undefined): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    if (value.toLowerCase() === 'unsupported') return 4;
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
 
 export function parseDoctorJson(json: string): DoctorResult | undefined {
   if (json.length === 0) return undefined;
@@ -120,13 +195,25 @@ export function parseDoctorJson(json: string): DoctorResult | undefined {
     if (!Array.isArray(d.findings)) return undefined;
     const findings: DoctorFinding[] = [];
     for (const f of (d.findings ?? [])) {
+      const rawCommands = f.remediation?.commands ?? [];
+      const commands: string[] = [];
+      for (const command of rawCommands) {
+        const cleaned = stripAnsi(command).trim();
+        if (cleaned.length > 0) commands.push(cleaned);
+      }
       findings.push({
-        tier: Number(f.tier ?? 0),
-        text: f.text ?? '',
+        tier: parseDoctorTier(f.tier),
+        text: stripAnsi(f.text ?? ''),
         affects: f.affects ?? [],
+        links: (f.links ?? []).map((link: string) => stripAnsi(link).trim())
+          .filter((link: string) => link.length > 0),
+        remediation: {
+          text: stripAnsi(f.remediation?.text ?? '').trim(),
+          commands: commands,
+        },
       });
     }
-    return { tier: Number(d.tier ?? 0), findings: findings };
+    return { tier: parseDoctorTier(d.tier), findings: findings };
   } catch (e) {
     hilog.error(0x0000, TAG, 'parseDoctorJson failed');
     return undefined;
@@ -149,4 +236,88 @@ export function parseConfig(text: string): ConfigItem[] {
 
 export function parseTaps(text: string): string[] {
   return text.split('\n').map((line: string) => line.trim()).filter((line: string) => line.includes('/'));
+}
+
+// ---- brew cleanup --dry-run 解析 ----
+export interface CleanupRemoval {
+  path: string;
+  kind: string;
+  size: string;
+}
+export interface CleanupReport {
+  pruneAll: boolean;
+  unneededFormulae: string[];
+  removals: CleanupRemoval[];
+  reclaimableSpace: string;
+  unreadLines: string[];
+}
+
+export function cleanupReportIsEmpty(report: CleanupReport): boolean {
+  return report.unneededFormulae.length === 0 && report.removals.length === 0 && report.unreadLines.length === 0;
+}
+
+function isFormulaName(line: string): boolean {
+  return line.length > 0 && /^[A-Za-z0-9@+._/-]+$/.test(line);
+}
+
+export function parseCleanupReport(output: string, pruneAll: boolean): CleanupReport {
+  const unneededFormulae: string[] = [];
+  const removals: CleanupRemoval[] = [];
+  const unreadLines: string[] = [];
+  let reclaimableSpace = '';
+  let readingFormulae = false;
+  for (const rawLine of stripAnsi(output).split('\n')) {
+    const line = rawLine.trim();
+    if (readingFormulae) {
+      if (isFormulaName(line)) {
+        unneededFormulae.push(line);
+        continue;
+      }
+      readingFormulae = false;
+    }
+    if (line.startsWith('==> Would autoremove ')) {
+      readingFormulae = true;
+      continue;
+    }
+    if (line.startsWith('Would remove: ')) {
+      const remainder = line.substring('Would remove: '.length);
+      const marker = remainder.lastIndexOf(' (');
+      if (remainder.endsWith(')') && marker >= 0) {
+        removals.push({
+          path: remainder.substring(0, marker),
+          kind: 'file',
+          size: remainder.substring(marker + 2, remainder.length - 1),
+        });
+      } else {
+        removals.push({ path: remainder, kind: 'file', size: '' });
+      }
+      continue;
+    }
+    if (line.startsWith('Would remove (broken link): ')) {
+      removals.push({ path: line.substring('Would remove (broken link): '.length), kind: 'brokenLink', size: '' });
+      continue;
+    }
+    if (line.startsWith('Would remove (empty directory): ')) {
+      removals.push({
+        path: line.substring('Would remove (empty directory): '.length),
+        kind: 'emptyDirectory',
+        size: '',
+      });
+      continue;
+    }
+    const totalPrefix = '==> This operation would free approximately ';
+    const totalSuffix = ' of disk space.';
+    if (line.startsWith(totalPrefix) && line.endsWith(totalSuffix)) {
+      reclaimableSpace = line.substring(totalPrefix.length, line.length - totalSuffix.length);
+      continue;
+    }
+    if (line.length > 0) unreadLines.push(line);
+  }
+  return {
+    pruneAll: pruneAll,
+    unneededFormulae: unneededFormulae,
+    removals: removals,
+    reclaimableSpace: reclaimableSpace,
+    unreadLines: unreadLines,
+  };
 }

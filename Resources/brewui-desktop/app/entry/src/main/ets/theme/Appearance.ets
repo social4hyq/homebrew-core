@@ -5,10 +5,34 @@ import preferences from '@ohos.data.preferences';
 export enum Appearance { System = 'system', Light = 'light', Dark = 'dark' }
 
 export const APPEARANCE_STORAGE = 'brewuiAppearance';
+export const CONSOLE_STORAGE = 'brewuiConsoleExpanded';
 const KEY = 'appearance';
+const CONSOLE_KEY = 'consoleExpanded';
+const DISMISSED_UPGRADE_KEY = 'dismissedSelfUpgrade';
 
 function settings(context: common.UIAbilityContext): preferences.Preferences {
   return preferences.getPreferencesSync(context, { name: 'brewui_settings' });
+}
+
+export function loadConsoleExpanded(context: common.UIAbilityContext): boolean {
+  return settings(context).getSync(CONSOLE_KEY, false) === true;
+}
+
+export async function saveConsoleExpanded(context: common.UIAbilityContext, expanded: boolean): Promise<void> {
+  const store = settings(context);
+  store.putSync(CONSOLE_KEY, expanded);
+  await store.flush();
+}
+
+export function loadDismissedSelfUpgrade(context: common.UIAbilityContext): string {
+  const value = settings(context).getSync(DISMISSED_UPGRADE_KEY, '');
+  return typeof value === 'string' ? value : '';
+}
+
+export async function saveDismissedSelfUpgrade(context: common.UIAbilityContext, version: string): Promise<void> {
+  const store = settings(context);
+  store.putSync(DISMISSED_UPGRADE_KEY, version);
+  await store.flush();
 }
 
 export function loadAppearance(context: common.UIAbilityContext): Appearance {

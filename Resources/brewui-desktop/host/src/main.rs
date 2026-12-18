@@ -1,0 +1,2584 @@
+//! BrewUI host bridge.
+//!
+//! Runs allowlisted Homebrew and ohos-app operations for the HarmonyOS HAP,
+//! exposing the same local HTTP API on 127.0.0.1:19877 that the ArkTS UI
+//! expects. Pure Rust std: no Python or third-party crates are needed at
+//! runtime.
+
+use std::collections::{BTreeMap, HashMap};
+use std::env;
+use std::ffi::CStr;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::fd::FromRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const PORT: u16 = 19877;
+const BUNDLE: &str = "com.social4hyq.brewui";
+const HARBOR_BUNDLE: &str = "com.social4hyq.harbor";
+const SERVICE: &str = "brewui-app";
+const HARBOR_TOKEN: &str = "/data/storage/el2/base/haps/entry/files/brewui-host-token";
+const HARBOR_CONFIG_HOME: &str = "/data/storage/el2/base/files/brewui-host";
+const MAX_JOBS: usize = 24;
+const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
+const WRITE_OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
+
+const READ_COMMANDS: &[&[&str]] = &[
+    &["info", "--installed", "--json=v2"],
+    &["doctor", "--json"],
+    &["config"],
+    &["tap"],
+    &["cleanup", "--dry-run"],
+    &["cleanup", "--dry-run", "--prune=all"],
+];
+
+static STOP: AtomicBool = AtomicBool::new(false);
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+    fn umask(mask: u32) -> u32;
+    fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    fn getuid() -> u32;
+    fn posix_openpt(flags: i32) -> i32;
+    fn grantpt(fd: i32) -> i32;
+    fn unlockpt(fd: i32) -> i32;
+    fn ptsname(fd: i32) -> *mut u8;
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+}
+
+const O_RDWR: i32 = 2;
+const O_NOCTTY: i32 = 0o400;
+const O_NONBLOCK: i32 = 0o4000;
+const F_GETFL: i32 = 3;
+const F_SETFL: i32 = 4;
+
+extern "C" fn handle_signal(_: i32) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JobKind {
+    Read,
+    Preview,
+    Write,
+}
+
+fn host_port() -> u16 {
+    env::var("BREWUI_HOST_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(PORT)
+}
+
+#[derive(Clone, Debug)]
+struct HostPaths {
+    home: PathBuf,
+    prefix: PathBuf,
+    brew: PathBuf,
+    ohos_app: PathBuf,
+    brew_services: PathBuf,
+}
+
+impl HostPaths {
+    fn from_env() -> Self {
+        let home = env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let prefix = env::var("HOMEBREW_PREFIX")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let system = PathBuf::from("/opt/harmonybrew");
+                let user = home.join(".harmonybrew");
+                if system.join("bin/brew").exists() {
+                    system
+                } else {
+                    user
+                }
+            });
+        let brew = prefix.join("bin/brew");
+        let ohos_app = prefix.join("bin/ohos-app");
+        let brew_services = prefix.join("bin/brew-services");
+        Self {
+            home,
+            prefix,
+            brew,
+            ohos_app,
+            brew_services,
+        }
+    }
+
+    #[cfg(test)]
+    fn for_tests() -> Self {
+        Self {
+            home: PathBuf::from("/home/test"),
+            prefix: PathBuf::from("/opt/harmonybrew"),
+            brew: PathBuf::from("/opt/harmonybrew/bin/brew"),
+            ohos_app: PathBuf::from("/opt/harmonybrew/bin/ohos-app"),
+            brew_services: PathBuf::from("/opt/harmonybrew/bin/brew-services"),
+        }
+    }
+}
+
+fn is_self_managed(name: &str) -> bool {
+    matches!(
+        name.split('/').next_back().unwrap_or(name),
+        "brewui-app" | "brewui-desktop" | "harbor-app" | "harbor-desktop"
+    )
+}
+
+fn valid_package(target: &str) -> bool {
+    let bytes = target.as_bytes();
+    if bytes.is_empty() || bytes.len() > 256 {
+        return false;
+    }
+    let lower = target.to_ascii_lowercase();
+    if lower.ends_with(".rb") || lower.ends_with(".json") {
+        return false;
+    }
+    let segments: Vec<&str> = target.split('/').collect();
+    if segments.len() > 3 {
+        return false;
+    }
+    for segment in &segments {
+        if segment.is_empty() || *segment == "." || *segment == ".." {
+            return false;
+        }
+        let mut chars = segment.bytes();
+        let first = match chars.next() {
+            Some(c) => c,
+            None => return false,
+        };
+        if !first.is_ascii_alphanumeric() {
+            return false;
+        }
+        if !chars
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'_' | b'.' | b'@' | b'-'))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn valid_trust_target(target: &str, segments: usize) -> bool {
+    valid_package(target) && target.split('/').count() == segments
+}
+
+fn valid_desktop_id(target: &str) -> bool {
+    valid_package(target)
+        && matches!(target.split('/').count(), 1 | 3)
+        && target
+            .split('/')
+            .next_back()
+            .unwrap_or("")
+            .ends_with("-desktop")
+}
+
+fn valid_service_name(target: &str) -> bool {
+    if target.is_empty() || target.len() > 128 {
+        return false;
+    }
+    let mut chars = target.bytes();
+    let first = match chars.next() {
+        Some(c) => c,
+        None => return false,
+    };
+    first.is_ascii_alphanumeric()
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'_' | b'.' | b'@' | b'-'))
+}
+
+fn valid_variant(target: &str) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    let mut chars = target.bytes();
+    let first = match chars.next() {
+        Some(c) => c,
+        None => return false,
+    };
+    first.is_ascii_alphanumeric()
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+fn valid_bundle_file(argument: &str) -> bool {
+    let value = match argument.strip_prefix("--file=") {
+        Some(v) => v,
+        None => return false,
+    };
+    if value.is_empty() || value.len() > 121 {
+        return false;
+    }
+    let mut chars = value.bytes();
+    let first = chars.next().unwrap();
+    first.is_ascii_alphanumeric()
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+}
+
+fn is_read_command(arguments: &[String]) -> bool {
+    READ_COMMANDS.iter().any(|command| {
+        command.len() == arguments.len()
+            && command
+                .iter()
+                .zip(arguments.iter())
+                .all(|(left, right)| *left == right.as_str())
+    })
+}
+
+fn classify_brew_command(arguments: &[String]) -> Result<JobKind, String> {
+    if arguments.is_empty() {
+        return Err("Unsupported Homebrew operation".into());
+    }
+    if is_read_command(arguments) {
+        return Ok(JobKind::Read);
+    }
+    let values: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match values.as_slice() {
+        ["update"]
+        | ["update", "--quiet"]
+        | ["update-if-needed"]
+        | ["cleanup"]
+        | ["cleanup", "--prune=all"] => return Ok(JobKind::Write),
+        _ => {}
+    }
+    if arguments.len() == 2 && matches!(values[0], "link" | "unlink" | "pin" | "unpin") {
+        let target = values[1];
+        if valid_package(target) {
+            return Ok(JobKind::Write);
+        }
+    }
+    if values.len() >= 2 && values[0] == "bundle" && values[1] == "dump" {
+        let rest = &values[2..];
+        let files: Vec<&&str> = rest
+            .iter()
+            .filter(|arg| arg.starts_with("--file="))
+            .collect();
+        if rest.len() == 2
+            && rest.contains(&"--force")
+            && files.len() == 1
+            && valid_bundle_file(files[0])
+        {
+            return Ok(JobKind::Write);
+        }
+    }
+    if arguments.len() == 2
+        && matches!(values[0], "tap" | "untap")
+        && valid_trust_target(values[1], 2)
+    {
+        return Ok(JobKind::Write);
+    }
+    if arguments.len() == 3
+        && matches!(values[0], "install" | "reinstall")
+        && matches!(values[1], "--formula" | "--cask")
+    {
+        let target = values[2];
+        if valid_package(target) && matches!(target.split('/').count(), 1 | 3) {
+            if values[0] == "reinstall" && is_self_managed(target) {
+                return Err(
+                    "Update or uninstall BrewUI and Harbor from the Harmonybrew terminal".into(),
+                );
+            }
+            return Ok(JobKind::Write);
+        }
+    }
+    if values[0] == "trust" || values[0] == "untrust" {
+        if arguments.len() == 2 && valid_trust_target(values[1], 2) {
+            return Ok(JobKind::Write);
+        }
+        if arguments.len() == 3 && values[1] == "--formula" && valid_trust_target(values[2], 3) {
+            return Ok(JobKind::Write);
+        }
+    }
+    let prefixes: &[(&[&str], JobKind)] = &[
+        (&["upgrade", "--dry-run", "--formula"], JobKind::Preview),
+        (&["upgrade", "--dry-run", "--cask"], JobKind::Preview),
+        (&["upgrade", "--formula"], JobKind::Write),
+        (&["upgrade", "--cask"], JobKind::Write),
+        (&["uninstall", "--formula"], JobKind::Write),
+        (&["uninstall", "--cask"], JobKind::Write),
+    ];
+    for (prefix, kind) in prefixes {
+        if values.len() >= prefix.len() && values[..prefix.len()] == **prefix {
+            let names = &values[prefix.len()..];
+            if names.is_empty() || !names.iter().all(|name| valid_package(name)) {
+                continue;
+            }
+            if prefix[0] == "uninstall" && names.len() != 1 {
+                continue;
+            }
+            let self_upgrade = prefix[0] == "upgrade"
+                && names.len() == 1
+                && matches!(
+                    names[0],
+                    "brewui-desktop" | "social4hyq/core/brewui-desktop"
+                );
+            if *kind == JobKind::Write
+                && names.iter().any(|name| is_self_managed(name))
+                && !self_upgrade
+            {
+                return Err(
+                    "Update or uninstall BrewUI and Harbor from the Harmonybrew terminal".into(),
+                );
+            }
+            return Ok(*kind);
+        }
+    }
+    Err("Unsupported Homebrew operation".into())
+}
+
+fn classify_ohos_app(arguments: &[String]) -> Result<JobKind, String> {
+    if arguments.len() < 2 || arguments[0] != "ohos-app" {
+        return Err("Unsupported ohos-app operation".into());
+    }
+    let command = arguments[1].as_str();
+    let rest = &arguments[2..];
+    if command == "state" {
+        if rest.is_empty() || rest == ["--json"] {
+            return Ok(JobKind::Read);
+        }
+        if valid_desktop_id(&rest[0])
+            && (rest.len() == 1 || (rest.len() == 2 && rest[1] == "--json"))
+        {
+            return Ok(JobKind::Read);
+        }
+        return Err("Unsupported ohos-app operation".into());
+    }
+    if command == "install" {
+        if rest.is_empty() || !valid_desktop_id(&rest[0]) {
+            return Err("Unsupported ohos-app operation".into());
+        }
+        let short = rest[0].split('/').next_back().unwrap_or("");
+        if short == "harbor-desktop" {
+            return Err("Deploy the Harbor HAP from the Harmonybrew terminal".into());
+        }
+        let mut index = 1;
+        while index < rest.len() {
+            match rest[index].as_str() {
+                "--start" | "--json" => index += 1,
+                "--variant" => {
+                    if index + 1 >= rest.len() || !valid_variant(&rest[index + 1]) {
+                        return Err("Unsupported ohos-app operation".into());
+                    }
+                    index += 2;
+                }
+                _ => return Err("Unsupported ohos-app operation".into()),
+            }
+        }
+        return Ok(JobKind::Write);
+    }
+    Err("Unsupported ohos-app operation".into())
+}
+
+fn classify_brew_services(arguments: &[String]) -> Result<JobKind, String> {
+    if arguments.len() < 2 || arguments[0] != "brew-services" {
+        return Err("Unsupported brew-services operation".into());
+    }
+    let command = arguments[1].as_str();
+    let rest = &arguments[2..];
+    if command == "cleanup" && (rest.is_empty() || rest == ["--prune"]) {
+        return Ok(JobKind::Write);
+    }
+    if matches!(command, "start" | "stop" | "restart") && rest.len() == 1 {
+        let target = &rest[0];
+        if target == "brewui-desktop" || target == "harbor-desktop" {
+            return Err(
+                "Manage the BrewUI and Harbor services from the Harmonybrew terminal".into(),
+            );
+        }
+        if valid_service_name(target) {
+            return Ok(JobKind::Write);
+        }
+    }
+    Err("Unsupported brew-services operation".into())
+}
+
+fn resolve_command(
+    paths: &HostPaths,
+    arguments: &[String],
+) -> Result<(PathBuf, Vec<String>, JobKind), String> {
+    if arguments.is_empty() {
+        return Err("Unsupported Homebrew operation".into());
+    }
+    if arguments[0] == "ohos-app" {
+        let kind = classify_ohos_app(arguments)?;
+        return Ok((paths.ohos_app.clone(), arguments[1..].to_vec(), kind));
+    }
+    if arguments[0] == "brew-services" {
+        let kind = classify_brew_services(arguments)?;
+        return Ok((paths.brew_services.clone(), arguments[1..].to_vec(), kind));
+    }
+    let kind = classify_brew_command(arguments)?;
+    Ok((paths.brew.clone(), arguments.to_vec(), kind))
+}
+
+fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String)> {
+    let mut envs: Vec<(String, String)> = Vec::new();
+    for key in [
+        "USER",
+        "LOGNAME",
+        "TMPDIR",
+        "HOMEBREW_TEMP",
+        "XDG_CONFIG_HOME",
+        "HOMEBREW_XDG_CONFIG_HOME",
+    ] {
+        if let Ok(value) = env::var(key) {
+            if !value.is_empty() {
+                envs.push((key.to_string(), value));
+            }
+        }
+    }
+    let bin_dir = paths
+        .brew
+        .parent()
+        .unwrap_or(Path::new(""))
+        .to_string_lossy()
+        .to_string();
+    let sbin_dir = paths.prefix.join("sbin").to_string_lossy().to_string();
+    envs.extend([
+        ("HOME".into(), paths.home.to_string_lossy().to_string()),
+        ("SHELL".into(), "/usr/bin/zsh".into()),
+        ("LANG".into(), "en_US.UTF-8".into()),
+        (
+            "TERM".into(),
+            if interactive {
+                "xterm-256color".into()
+            } else {
+                "dumb".into()
+            },
+        ),
+        (
+            "PATH".into(),
+            format!("{bin_dir}:{sbin_dir}:/usr/bin:/bin:/usr/sbin:/sbin"),
+        ),
+        (
+            "HOMEBREW_PREFIX".into(),
+            paths.prefix.to_string_lossy().to_string(),
+        ),
+        ("HOMEBREW_NO_AUTO_UPDATE".into(), "1".into()),
+        ("HOMEBREW_NO_ANALYTICS".into(), "1".into()),
+    ]);
+    if !interactive {
+        envs.push(("HOMEBREW_NO_COLOR".into(), "1".into()));
+    }
+    envs
+}
+
+fn apply_brew_env(command: &mut Command, paths: &HostPaths, interactive: bool) {
+    command.current_dir(&paths.home);
+    command.env_clear();
+    for (key, value) in brew_environment(paths, interactive) {
+        command.env(key, value);
+    }
+}
+
+fn random_hex(bytes: usize) -> String {
+    let mut buffer = vec![0u8; bytes];
+    if let Ok(mut file) = File::open("/dev/urandom") {
+        if file.read_exact(&mut buffer).is_ok() {
+            return buffer.iter().map(|byte| format!("{byte:02x}")).collect();
+        }
+    }
+    let mut state = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+        ^ (std::process::id() as u64);
+    for byte in buffer.iter_mut().take(bytes) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = (state & 0xff) as u8;
+    }
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn make_temp_dir(prefix: &str) -> io::Result<PathBuf> {
+    let base = env::temp_dir();
+    for _ in 0..128 {
+        let serial = TEMP_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base.join(format!(
+            "{prefix}{}-{}-{}",
+            std::process::id(),
+            nanos,
+            serial
+        ));
+        match fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate temporary directory",
+    ))
+}
+
+fn read_tail(path: &Path, limit: u64) -> String {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => return String::new(),
+    };
+    let length = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+    if length > limit {
+        let _ = file.seek(SeekFrom::Start(length - limit));
+    }
+    let mut buffer = Vec::new();
+    let _ = file.take(limit).read_to_end(&mut buffer);
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+fn open_pty() -> io::Result<(File, File)> {
+    let master_fd = unsafe { posix_openpt(O_RDWR | O_NOCTTY) };
+    if master_fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let master = unsafe { File::from_raw_fd(master_fd) };
+    if unsafe { grantpt(master_fd) } != 0 || unsafe { unlockpt(master_fd) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let name_ptr = unsafe { ptsname(master_fd) };
+    if name_ptr.is_null() {
+        return Err(io::Error::other("ptsname failed"));
+    }
+    let name = unsafe { CStr::from_ptr(name_ptr) }
+        .to_string_lossy()
+        .into_owned();
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(O_NOCTTY)
+        .open(name)?;
+    let flags = unsafe { fcntl(master_fd, F_GETFL) };
+    if flags >= 0 {
+        unsafe {
+            fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
+        }
+    }
+    Ok((master, slave))
+}
+
+fn configured_command(
+    paths: &HostPaths,
+    executable: &Path,
+    arguments: &[String],
+    interactive: bool,
+) -> Command {
+    let mut command = Command::new(executable);
+    command.args(arguments);
+    apply_brew_env(&mut command, paths, interactive);
+    command.process_group(0);
+    unsafe {
+        command.pre_exec(|| {
+            umask(0o022);
+            Ok(())
+        });
+    }
+    command
+}
+
+fn drain_pty(mut master: File, stdout_path: PathBuf, exited: Arc<AtomicBool>) {
+    let mut out = match OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&stdout_path)
+    {
+        Ok(file) => file,
+        Err(_) => return,
+    };
+    let mut buffer = [0u8; 8192];
+    let mut last_data = Instant::now();
+    loop {
+        match master.read(&mut buffer) {
+            Ok(0) => {
+                if exited.load(Ordering::SeqCst) && last_data.elapsed() >= Duration::from_millis(40)
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Ok(count) => {
+                if out.write_all(&buffer[..count]).is_err() {
+                    break;
+                }
+                let _ = out.flush();
+                last_data = Instant::now();
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                if exited.load(Ordering::SeqCst) && last_data.elapsed() >= Duration::from_millis(80)
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+struct JobInner {
+    child: Child,
+    exit_code: Option<i32>,
+    cancelled: bool,
+    exited: Arc<AtomicBool>,
+}
+
+struct Job {
+    kind: JobKind,
+    directory: PathBuf,
+    stdout_path: PathBuf,
+    stderr_path: PathBuf,
+    inner: Mutex<JobInner>,
+    pty_thread: Option<thread::JoinHandle<()>>,
+    exited: Arc<AtomicBool>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if self.exited.load(Ordering::SeqCst) {
+            if let Some(handle) = self.pty_thread.take() {
+                let _ = handle.join();
+            }
+        }
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn read_range_utf8(path: &Path, start: u64) -> (String, u64) {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(_) => return (String::new(), start),
+    };
+    let length = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+    if start >= length {
+        return (String::new(), start.min(length));
+    }
+    let _ = file.seek(SeekFrom::Start(start));
+    let mut buffer = Vec::new();
+    let _ = file.read_to_end(&mut buffer);
+    let mut valid = buffer.len();
+    while valid > 0 && std::str::from_utf8(&buffer[..valid]).is_err() {
+        valid -= 1;
+    }
+    let text = String::from_utf8_lossy(&buffer[..valid]).into_owned();
+    (text, start + valid as u64)
+}
+
+impl Job {
+    fn spawn(
+        paths: &HostPaths,
+        executable: &Path,
+        arguments: &[String],
+        kind: JobKind,
+    ) -> io::Result<Arc<Job>> {
+        let directory = make_temp_dir("brewui-job-")?;
+        let stdout_path = directory.join("stdout");
+        let stderr_path = directory.join("stderr");
+        File::create(&stdout_path)?;
+        let exited = Arc::new(AtomicBool::new(false));
+        let interactive = kind != JobKind::Read;
+        let mut pty_thread = None;
+
+        let child_result: io::Result<Child> = if interactive {
+            match open_pty() {
+                Ok((master, slave)) => {
+                    let mut command = configured_command(paths, executable, arguments, true);
+                    command.stdin(Stdio::null());
+                    command.stdout(Stdio::from(slave.try_clone()?));
+                    command.stderr(Stdio::from(slave));
+                    let child = command.spawn();
+                    if child.is_ok() {
+                        let exited_thread = Arc::clone(&exited);
+                        let output_path = stdout_path.clone();
+                        pty_thread = Some(thread::spawn(move || {
+                            drain_pty(master, output_path, exited_thread);
+                        }));
+                    }
+                    child
+                }
+                Err(_) => {
+                    let stdout = OpenOptions::new().write(true).open(&stdout_path)?;
+                    let stderr = stdout.try_clone()?;
+                    let mut command = configured_command(paths, executable, arguments, true);
+                    command.stdin(Stdio::null());
+                    command.stdout(Stdio::from(stdout));
+                    command.stderr(Stdio::from(stderr));
+                    command.spawn()
+                }
+            }
+        } else {
+            let stdout = OpenOptions::new().write(true).open(&stdout_path)?;
+            let stderr = File::create(&stderr_path)?;
+            let mut command = configured_command(paths, executable, arguments, false);
+            command.stdin(Stdio::null());
+            command.stdout(Stdio::from(stdout));
+            command.stderr(Stdio::from(stderr));
+            command.spawn()
+        };
+
+        match child_result {
+            Ok(child) => Ok(Arc::new(Job {
+                kind,
+                directory,
+                stdout_path,
+                stderr_path,
+                inner: Mutex::new(JobInner {
+                    child,
+                    exit_code: None,
+                    cancelled: false,
+                    exited: Arc::clone(&exited),
+                }),
+                pty_thread,
+                exited,
+            })),
+            Err(error) => {
+                if let Some(handle) = pty_thread.take() {
+                    let _ = handle.join();
+                }
+                let _ = fs::remove_dir_all(&directory);
+                Err(error)
+            }
+        }
+    }
+
+    fn poll_locked(&self, inner: &mut JobInner) -> Option<i32> {
+        if let Some(code) = inner.exit_code {
+            inner.exited.store(true, Ordering::SeqCst);
+            return Some(code);
+        }
+        match inner.child.try_wait() {
+            Ok(Some(status)) => {
+                let code = status.code().unwrap_or(-1);
+                inner.exit_code = Some(code);
+                inner.exited.store(true, Ordering::SeqCst);
+                Some(code)
+            }
+            _ => None,
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        self.poll_locked(&mut inner).is_none()
+    }
+
+    fn status_at(&self, offset: Option<u64>) -> String {
+        let mut inner = self.inner.lock().unwrap();
+        let code = self.poll_locked(&mut inner);
+        if self.kind == JobKind::Read && code.is_none() && offset.is_none() {
+            return "{\"exitCode\":null,\"output\":\"\",\"cancelled\":false}".to_string();
+        }
+        let limit = if self.kind == JobKind::Read {
+            MAX_OUTPUT
+        } else {
+            WRITE_OUTPUT_LIMIT
+        };
+        if self.kind == JobKind::Read {
+            let size = fs::metadata(&self.stdout_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            if size > limit {
+                return "{\"exitCode\":1,\"output\":\"Read output exceeds 16 MiB\",\"cancelled\":false}"
+                    .to_string();
+            }
+        }
+        let length = fs::metadata(&self.stdout_path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        let (mut output, next_offset) = match offset {
+            Some(start) => read_range_utf8(&self.stdout_path, start),
+            None => (read_tail(&self.stdout_path, limit), length),
+        };
+        if self.kind == JobKind::Read && output.is_empty() && code.is_some() {
+            let stderr_output = read_tail(&self.stderr_path, 64 * 1024);
+            if !stderr_output.is_empty() {
+                output = stderr_output;
+            }
+        }
+        let exit = match code {
+            Some(value) => value.to_string(),
+            None => "null".to_string(),
+        };
+        let extra = match offset {
+            Some(_) => format!(",\"offset\":{},\"length\":{}", next_offset, length),
+            None => String::new(),
+        };
+        format!(
+            "{{\"exitCode\":{},\"output\":\"{}\",\"cancelled\":{}{}}}",
+            exit,
+            json_escape(&output),
+            inner.cancelled,
+            extra
+        )
+    }
+
+    fn cancel(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if self.poll_locked(&mut inner).is_some() {
+            return;
+        }
+        let pid = inner.child.id() as i32;
+        unsafe {
+            kill(-pid, 15);
+        }
+        inner.cancelled = true;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            if self.poll_locked(&mut inner).is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        unsafe {
+            kill(-pid, 9);
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if self.poll_locked(&mut inner).is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn service_unit_controllable(unit: &str, home: &Path, uid: u32) -> bool {
+    if unit.is_empty() || !Path::new(unit).is_absolute() {
+        return false;
+    }
+    let home_text = home.to_string_lossy();
+    if unit != home_text && !unit.starts_with(&format!("{home_text}/")) {
+        return false;
+    }
+    match fs::metadata(unit) {
+        Ok(metadata) => metadata.uid() == uid,
+        Err(_) => false,
+    }
+}
+
+struct ServerState {
+    paths: HostPaths,
+    token: String,
+    harbor: bool,
+    jobs: Mutex<HashMap<String, Arc<Job>>>,
+}
+
+impl ServerState {
+    fn start_job(self: &Arc<Self>, arguments: &[String]) -> Result<String, ApiError> {
+        let (executable, argv, kind) =
+            resolve_command(&self.paths, arguments).map_err(ApiError::Bad)?;
+        if arguments.len() >= 3
+            && arguments[0] == "brew-services"
+            && matches!(arguments[1].as_str(), "start" | "stop" | "restart")
+        {
+            let name = &arguments[2];
+            let info_args = vec!["info".to_string(), name.clone()];
+            let (code, stdout, _) = run_sync(
+                &self.paths.brew_services,
+                &info_args,
+                &self.paths,
+                Duration::from_secs(4),
+            )
+            .map_err(|_| ApiError::Bad("Could not inspect service ownership".into()))?;
+            if code != 0 {
+                return Err(ApiError::Bad(format!("Service not found: {name}")));
+            }
+            let details = parse_service_info(&stdout);
+            let unit = details.get("unit").cloned().unwrap_or_default();
+            let uid = unsafe { getuid() };
+            if !service_unit_controllable(&unit, &self.paths.home, uid) {
+                return Err(ApiError::Bad(
+                    "Only services owned by the current user can be managed here".into(),
+                ));
+            }
+        }
+        let mut jobs = self.jobs.lock().unwrap();
+        if kind != JobKind::Read
+            && jobs
+                .values()
+                .any(|job| job.kind != JobKind::Read && job.is_running())
+        {
+            return Err(ApiError::Bad(
+                "Another Homebrew operation is already running".into(),
+            ));
+        }
+        if jobs.len() >= MAX_JOBS {
+            let finished = jobs
+                .iter()
+                .find(|(_, job)| !job.is_running())
+                .map(|(id, _)| id.clone());
+            if let Some(id) = finished {
+                jobs.remove(&id);
+            } else {
+                return Err(ApiError::Bad("Too many running Homebrew jobs".into()));
+            }
+        }
+        let id = random_hex(16);
+        let job = Job::spawn(&self.paths, &executable, &argv, kind).map_err(|_| {
+            ApiError::Internal("Could not run or stop Harmonybrew on the host".into())
+        })?;
+        jobs.insert(id.clone(), job);
+        Ok(id)
+    }
+}
+
+#[derive(Debug)]
+enum ApiError {
+    Bad(String),
+    NotFound(String),
+    MethodNotAllowed(String),
+    Internal(String),
+}
+
+fn json_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out
+}
+
+// ---- Minimal JSON parser/serializer ----
+
+#[derive(Clone, Debug, PartialEq)]
+enum Json {
+    Null,
+    Bool(bool),
+    Num(String),
+    Str(String),
+    Arr(Vec<Json>),
+    Obj(Vec<(String, Json)>),
+}
+
+impl Json {
+    fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Obj(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    fn get_mut(&mut self, key: &str) -> Option<&mut Json> {
+        match self {
+            Json::Obj(entries) => entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::Str(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    fn as_array(&self) -> Option<&Vec<Json>> {
+        match self {
+            Json::Arr(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    fn as_array_mut(&mut self) -> Option<&mut Vec<Json>> {
+        match self {
+            Json::Arr(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    fn as_bool(&self) -> Option<bool> {
+        match self {
+            Json::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    fn as_object_mut(&mut self) -> Option<&mut Vec<(String, Json)>> {
+        match self {
+            Json::Obj(entries) => Some(entries),
+            _ => None,
+        }
+    }
+
+    fn to_compact(&self) -> String {
+        let mut out = String::new();
+        self.write_json(&mut out, false, 0);
+        out
+    }
+
+    fn to_pretty(&self) -> String {
+        let mut out = String::new();
+        self.write_json(&mut out, true, 0);
+        out
+    }
+
+    fn write_json(&self, out: &mut String, pretty: bool, indent: usize) {
+        match self {
+            Json::Null => out.push_str("null"),
+            Json::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+            Json::Num(value) => out.push_str(value),
+            Json::Str(value) => {
+                out.push('"');
+                out.push_str(&json_escape(value));
+                out.push('"');
+            }
+            Json::Arr(values) => {
+                if values.is_empty() {
+                    out.push_str("[]");
+                    return;
+                }
+                out.push('[');
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    if pretty {
+                        out.push('\n');
+                        out.push_str(&" ".repeat(indent + 2));
+                    }
+                    value.write_json(out, pretty, indent + 2);
+                }
+                if pretty {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(indent));
+                }
+                out.push(']');
+            }
+            Json::Obj(entries) => {
+                if entries.is_empty() {
+                    out.push_str("{}");
+                    return;
+                }
+                out.push('{');
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    if pretty {
+                        out.push('\n');
+                        out.push_str(&" ".repeat(indent + 2));
+                    }
+                    out.push('"');
+                    out.push_str(&json_escape(key));
+                    out.push('"');
+                    out.push(':');
+                    if pretty {
+                        out.push(' ');
+                    }
+                    value.write_json(out, pretty, indent + 2);
+                }
+                if pretty {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(indent));
+                }
+                out.push('}');
+            }
+        }
+    }
+}
+
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    position: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn parse(text: &'a str) -> Result<Json, String> {
+        let mut parser = Self {
+            bytes: text.as_bytes(),
+            position: 0,
+        };
+        let value = parser.parse_value()?;
+        parser.skip_ws();
+        if parser.position != parser.bytes.len() {
+            return Err("trailing JSON content".into());
+        }
+        Ok(value)
+    }
+
+    fn skip_ws(&mut self) {
+        while self.position < self.bytes.len() {
+            match self.bytes[self.position] {
+                b' ' | b'\t' | b'\n' | b'\r' => self.position += 1,
+                _ => break,
+            }
+        }
+    }
+
+    fn parse_value(&mut self) -> Result<Json, String> {
+        self.skip_ws();
+        let byte = *self
+            .bytes
+            .get(self.position)
+            .ok_or_else(|| "unexpected end of JSON".to_string())?;
+        match byte {
+            b'n' => {
+                self.expect_literal("null")?;
+                Ok(Json::Null)
+            }
+            b't' => {
+                self.expect_literal("true")?;
+                Ok(Json::Bool(true))
+            }
+            b'f' => {
+                self.expect_literal("false")?;
+                Ok(Json::Bool(false))
+            }
+            b'"' => Ok(Json::Str(self.parse_string()?)),
+            b'[' => self.parse_array(),
+            b'{' => self.parse_object(),
+            b'-' | b'0'..=b'9' => self.parse_number(),
+            _ => Err("invalid JSON value".into()),
+        }
+    }
+
+    fn expect_literal(&mut self, literal: &str) -> Result<(), String> {
+        if self.bytes[self.position..].starts_with(literal.as_bytes()) {
+            self.position += literal.len();
+            Ok(())
+        } else {
+            Err("invalid JSON literal".into())
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<Json, String> {
+        let start = self.position;
+        while self.position < self.bytes.len() {
+            match self.bytes[self.position] {
+                b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9' => self.position += 1,
+                _ => break,
+            }
+        }
+        let text = std::str::from_utf8(&self.bytes[start..self.position])
+            .map_err(|_| "invalid number".to_string())?;
+        Ok(Json::Num(text.to_string()))
+    }
+
+    fn parse_string(&mut self) -> Result<String, String> {
+        if self.bytes.get(self.position) != Some(&b'"') {
+            return Err("expected string".into());
+        }
+        self.position += 1;
+        let mut out = String::new();
+        while self.position < self.bytes.len() {
+            let byte = self.bytes[self.position];
+            self.position += 1;
+            match byte {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let escape = *self
+                        .bytes
+                        .get(self.position)
+                        .ok_or_else(|| "invalid escape".to_string())?;
+                    self.position += 1;
+                    match escape {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{08}'),
+                        b'f' => out.push('\u{0c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let code = self.parse_hex4()?;
+                            if (0xD800..=0xDBFF).contains(&code) {
+                                if self.bytes.get(self.position) == Some(&b'\\')
+                                    && self.bytes.get(self.position + 1) == Some(&b'u')
+                                {
+                                    self.position += 2;
+                                    let low = self.parse_hex4()?;
+                                    if (0xDC00..=0xDFFF).contains(&low) {
+                                        let combined =
+                                            0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                        if let Some(ch) = char::from_u32(combined) {
+                                            out.push(ch);
+                                        }
+                                    }
+                                }
+                            } else if let Some(ch) = char::from_u32(code) {
+                                out.push(ch);
+                            }
+                        }
+                        _ => return Err("invalid escape".into()),
+                    }
+                }
+                _ => {
+                    let start = self.position - 1;
+                    while self.position < self.bytes.len()
+                        && self.bytes[self.position] != b'"'
+                        && self.bytes[self.position] != b'\\'
+                    {
+                        self.position += 1;
+                    }
+                    let text = std::str::from_utf8(&self.bytes[start..self.position])
+                        .map_err(|_| "invalid UTF-8 in string".to_string())?;
+                    out.push_str(text);
+                }
+            }
+        }
+        Err("unterminated string".into())
+    }
+
+    fn parse_hex4(&mut self) -> Result<u32, String> {
+        if self.position + 4 > self.bytes.len() {
+            return Err("short unicode escape".into());
+        }
+        let text = std::str::from_utf8(&self.bytes[self.position..self.position + 4])
+            .map_err(|_| "invalid unicode escape".to_string())?;
+        self.position += 4;
+        u32::from_str_radix(text, 16).map_err(|_| "invalid unicode escape".into())
+    }
+
+    fn parse_array(&mut self) -> Result<Json, String> {
+        self.position += 1;
+        let mut values = Vec::new();
+        self.skip_ws();
+        if self.bytes.get(self.position) == Some(&b']') {
+            self.position += 1;
+            return Ok(Json::Arr(values));
+        }
+        loop {
+            values.push(self.parse_value()?);
+            self.skip_ws();
+            match self.bytes.get(self.position) {
+                Some(b',') => self.position += 1,
+                Some(b']') => {
+                    self.position += 1;
+                    return Ok(Json::Arr(values));
+                }
+                _ => return Err("invalid JSON array".into()),
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<Json, String> {
+        self.position += 1;
+        let mut entries = Vec::new();
+        self.skip_ws();
+        if self.bytes.get(self.position) == Some(&b'}') {
+            self.position += 1;
+            return Ok(Json::Obj(entries));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.bytes.get(self.position) != Some(&b':') {
+                return Err("expected colon".into());
+            }
+            self.position += 1;
+            let value = self.parse_value()?;
+            if let Some(existing) = entries
+                .iter_mut()
+                .find(|(k, _): &&mut (String, Json)| k == &key)
+            {
+                existing.1 = value;
+            } else {
+                entries.push((key, value));
+            }
+            self.skip_ws();
+            match self.bytes.get(self.position) {
+                Some(b',') => self.position += 1,
+                Some(b'}') => {
+                    self.position += 1;
+                    return Ok(Json::Obj(entries));
+                }
+                _ => return Err("invalid JSON object".into()),
+            }
+        }
+    }
+}
+
+// ---- HTTP handling ----
+
+fn send_json(stream: &mut TcpStream, status: u16, body: &str) {
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        500 => "Internal Server Error",
+        _ => "Error",
+    };
+    let payload = body.as_bytes();
+    let header = format!(
+        "HTTP/1.0 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        status,
+        reason,
+        payload.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(payload);
+    let _ = stream.flush();
+}
+
+fn send_error(stream: &mut TcpStream, error: ApiError) {
+    match error {
+        ApiError::Bad(message) => send_json(
+            stream,
+            400,
+            &format!("{{\"error\":\"{}\"}}", json_escape(&message)),
+        ),
+        ApiError::NotFound(message) => send_json(
+            stream,
+            404,
+            &format!("{{\"error\":\"{}\"}}", json_escape(&message)),
+        ),
+        ApiError::MethodNotAllowed(message) => send_json(
+            stream,
+            405,
+            &format!("{{\"error\":\"{}\"}}", json_escape(&message)),
+        ),
+        ApiError::Internal(message) => send_json(
+            stream,
+            500,
+            &format!("{{\"error\":\"{}\"}}", json_escape(&message)),
+        ),
+    }
+}
+
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let mut diff = left.len() ^ right.len();
+    let max = left.len().max(right.len());
+    for index in 0..max {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        diff |= (a ^ b) as usize;
+    }
+    diff == 0
+}
+
+fn run_sync(
+    executable: &Path,
+    arguments: &[String],
+    paths: &HostPaths,
+    timeout: Duration,
+) -> io::Result<(i32, String, String)> {
+    let directory = make_temp_dir("brewui-sync-")?;
+    let stdout_path = directory.join("stdout");
+    let stderr_path = directory.join("stderr");
+    let stdout = File::create(&stdout_path)?;
+    let stderr = File::create(&stderr_path)?;
+    let mut command = Command::new(executable);
+    command.args(arguments);
+    apply_brew_env(&mut command, paths, false);
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::from(stdout));
+    command.stderr(Stdio::from(stderr));
+    let mut child = command.spawn()?;
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(-1),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = fs::remove_dir_all(&directory);
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "command timed out"));
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => {
+                let _ = fs::remove_dir_all(&directory);
+                return Err(error);
+            }
+        }
+    };
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = fs::remove_dir_all(&directory);
+    Ok((status, stdout, stderr))
+}
+
+fn parse_service_info(output: &str) -> BTreeMap<String, String> {
+    let mut details = BTreeMap::new();
+    for line in output.lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            details.insert(key.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    details
+}
+
+fn clean_brew_env(raw: &str) -> Result<String, String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let stripped = line.trim();
+        if stripped.is_empty() || stripped.starts_with('#') {
+            cleaned.push(stripped.to_string());
+            continue;
+        }
+        let valid = stripped
+            .split_once('=')
+            .map(|(key, _)| {
+                key.starts_with("HOMEBREW_")
+                    && key.len() > "HOMEBREW_".len()
+                    && key
+                        .bytes()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+            })
+            .unwrap_or(false);
+        if !valid {
+            return Err(format!(
+                "Only HOMEBREW_*=value entries are allowed: {stripped}"
+            ));
+        }
+        cleaned.push(stripped.to_string());
+    }
+    let mut content = cleaned.join("\n");
+    if !cleaned.is_empty() {
+        content.push('\n');
+    }
+    Ok(content)
+}
+
+fn handle_services(
+    state: &ServerState,
+    stream: &mut TcpStream,
+    method: &str,
+    path: &str,
+) -> Result<(), ApiError> {
+    if method != "GET" {
+        return Err(ApiError::MethodNotAllowed(
+            "Unsupported request method".into(),
+        ));
+    }
+    if path == "/services" {
+        let arguments = vec!["list".to_string(), "--json".to_string()];
+        let (code, stdout, stderr) = run_sync(
+            &state.paths.brew_services,
+            &arguments,
+            &state.paths,
+            Duration::from_secs(4),
+        )
+        .map_err(|_| ApiError::Internal("Could not run or stop Harmonybrew on the host".into()))?;
+        if code != 0 {
+            return Err(ApiError::Internal(
+                "Could not run or stop Harmonybrew on the host".into(),
+            ));
+        }
+        let parsed = JsonParser::parse(stdout.trim()).map_err(|_| {
+            ApiError::Internal("Could not run or stop Harmonybrew on the host".into())
+        })?;
+        let _ = stderr;
+        send_json(stream, 200, &parsed.to_compact());
+        return Ok(());
+    }
+    let rest = match path.strip_prefix("/services/") {
+        Some(rest) => rest,
+        None => return Err(ApiError::NotFound("Unknown Homebrew job".into())),
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() != 2 || !valid_service_name(parts[0]) || !matches!(parts[1], "info" | "log") {
+        return Err(ApiError::NotFound("Service not found".into()));
+    }
+    let name = parts[0];
+    let action = parts[1];
+    let arguments = vec!["info".to_string(), name.to_string()];
+    let (code, stdout, stderr) = run_sync(
+        &state.paths.brew_services,
+        &arguments,
+        &state.paths,
+        Duration::from_secs(4),
+    )
+    .map_err(|_| ApiError::Internal("Could not run or stop Harmonybrew on the host".into()))?;
+    if code != 0 {
+        let detail = stderr.trim();
+        let message = if detail.is_empty() {
+            format!("Service not found: {name}")
+        } else {
+            detail.to_string()
+        };
+        return Err(ApiError::NotFound(message));
+    }
+    let mut details = parse_service_info(&stdout);
+    let unit = details.get("unit").cloned().unwrap_or_default();
+    let uid = unsafe { getuid() };
+    let controllable = service_unit_controllable(&unit, &state.paths.home, uid);
+    details.insert("controllable".into(), controllable.to_string());
+    if action == "info" {
+        let object = Json::Obj(
+            details
+                .into_iter()
+                .map(|(k, v)| (k, Json::Str(v)))
+                .collect(),
+        );
+        send_json(stream, 200, &object.to_compact());
+        return Ok(());
+    }
+    let log_path = details.get("log").cloned().unwrap_or_default();
+    let content = if !log_path.is_empty() && Path::new(&log_path).is_file() {
+        read_tail(Path::new(&log_path), 64 * 1024)
+    } else {
+        String::new()
+    };
+    let reply = Json::Obj(vec![
+        ("path".into(), Json::Str(log_path)),
+        ("content".into(), Json::Str(content)),
+    ]);
+    send_json(stream, 200, &reply.to_compact());
+    Ok(())
+}
+
+fn handle_brew_env(
+    state: &ServerState,
+    stream: &mut TcpStream,
+    method: &str,
+    body: &[u8],
+) -> Result<(), ApiError> {
+    let env_path = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.paths.home.join(".config"))
+        .join("homebrew")
+        .join("brew.env");
+    if method == "GET" {
+        let content = fs::read_to_string(&env_path).unwrap_or_default();
+        let reply = Json::Obj(vec![
+            (
+                "path".into(),
+                Json::Str(env_path.to_string_lossy().to_string()),
+            ),
+            ("content".into(), Json::Str(content)),
+        ]);
+        send_json(stream, 200, &reply.to_compact());
+        return Ok(());
+    }
+    if body.is_empty() || body.len() > 64 * 1024 {
+        return Err(ApiError::Bad("Invalid request length".into()));
+    }
+    let text =
+        std::str::from_utf8(body).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let parsed =
+        JsonParser::parse(text).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let raw_content = parsed
+        .get("content")
+        .and_then(Json::as_str)
+        .ok_or_else(|| ApiError::Bad("Invalid brew.env content".into()))?;
+    let content = clean_brew_env(raw_content).map_err(ApiError::Bad)?;
+    if let Some(parent) = env_path.parent() {
+        fs::create_dir_all(parent).map_err(|_| {
+            ApiError::Internal("Could not run or stop Harmonybrew on the host".into())
+        })?;
+    }
+    fs::write(&env_path, content)
+        .map_err(|_| ApiError::Internal("Could not run or stop Harmonybrew on the host".into()))?;
+    let reply = Json::Obj(vec![
+        (
+            "path".into(),
+            Json::Str(env_path.to_string_lossy().to_string()),
+        ),
+        ("saved".into(), Json::Bool(true)),
+    ]);
+    send_json(stream, 200, &reply.to_compact());
+    Ok(())
+}
+
+fn handle_request(
+    state: &Arc<ServerState>,
+    stream: &mut TcpStream,
+    method: &str,
+    path: &str,
+    query: &str,
+    headers: &HashMap<String, String>,
+    body: &[u8],
+) -> Result<(), ApiError> {
+    let header = headers
+        .get("authorization")
+        .map(String::as_str)
+        .unwrap_or("");
+    let expected = format!("Bearer {}", state.token);
+    if !constant_time_eq(header, &expected) {
+        return Err(ApiError::Bad(
+            "BrewUI host pairing token did not match".into(),
+        ));
+    }
+    if method == "GET" && path == "/ready" {
+        let reply = format!("{{\"ready\":true,\"harbor\":{}}}", state.harbor);
+        send_json(stream, 200, &reply);
+        return Ok(());
+    }
+    if path == "/services" || path.starts_with("/services/") {
+        return handle_services(state, stream, method, path);
+    }
+    if (path == "/brew-env" || path.starts_with("/brew-env?")) && matches!(method, "GET" | "POST") {
+        return handle_brew_env(state, stream, method, body);
+    }
+    if method == "POST" && path == "/jobs" {
+        if body.is_empty() || body.len() > 64 * 1024 {
+            return Err(ApiError::Bad("Invalid request length".into()));
+        }
+        let text =
+            std::str::from_utf8(body).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+        let parsed =
+            JsonParser::parse(text).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+        if !matches!(parsed, Json::Obj(_)) {
+            return Err(ApiError::Bad("Invalid request body".into()));
+        }
+        let arguments = parsed
+            .get("arguments")
+            .and_then(Json::as_array)
+            .ok_or_else(|| ApiError::Bad("Invalid Homebrew arguments".into()))?;
+        let mut args: Vec<String> = Vec::new();
+        for value in arguments {
+            match value.as_str() {
+                Some(text) => args.push(text.to_string()),
+                None => return Err(ApiError::Bad("Invalid Homebrew arguments".into())),
+            }
+        }
+        let id = state.start_job(&args)?;
+        let reply = Json::Obj(vec![("id".into(), Json::Str(id))]);
+        send_json(stream, 201, &reply.to_compact());
+        return Ok(());
+    }
+    if let Some(id) = path.strip_prefix("/jobs/") {
+        let valid_id = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        let job = if valid_id {
+            state.jobs.lock().unwrap().get(id).cloned()
+        } else {
+            None
+        };
+        let job = match job {
+            Some(job) => job,
+            None => return Err(ApiError::NotFound("Unknown Homebrew job".into())),
+        };
+        if method == "DELETE" {
+            job.cancel();
+        } else if method != "GET" {
+            return Err(ApiError::MethodNotAllowed(
+                "Unsupported request method".into(),
+            ));
+        }
+        let offset = if method == "GET" {
+            query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("offset="))
+                .and_then(|value| value.parse::<u64>().ok())
+        } else {
+            None
+        };
+        send_json(stream, 200, &job.status_at(offset));
+        return Ok(());
+    }
+    Err(ApiError::NotFound("Unknown Homebrew job".into()))
+}
+
+fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let clone = match stream.try_clone() {
+        Ok(clone) => clone,
+        Err(_) => return,
+    };
+    let mut reader = BufReader::new(clone);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).ok().unwrap_or(0) == 0 {
+        return;
+    }
+    let parts: Vec<&str> = request_line.split_whitespace().collect();
+    if parts.len() < 2 {
+        return;
+    }
+    let method = parts[0].to_string();
+    let raw_target = parts[1].to_string();
+    let (path, query) = match raw_target.split_once('?') {
+        Some((path, query)) => (path.to_string(), query.to_string()),
+        None => (raw_target, String::new()),
+    };
+    let mut headers = HashMap::new();
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if line == "\r\n" || line == "\n" || line.trim().is_empty() {
+            break;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim().to_ascii_lowercase();
+            let value = value.trim().to_string();
+            if key == "content-length" {
+                content_length = value.parse().unwrap_or(0);
+            }
+            headers.insert(key, value);
+        }
+    }
+    let mut body = vec![0u8; content_length];
+    if content_length > 0 && reader.read_exact(&mut body).is_err() {
+        return;
+    }
+    match handle_request(&state, &mut stream, &method, &path, &query, &headers, &body) {
+        Ok(()) => {}
+        Err(error) => {
+            if matches!(error, ApiError::Bad(ref message) if message == "BrewUI host pairing token did not match")
+            {
+                send_json(
+                    &mut stream,
+                    401,
+                    "{\"error\":\"BrewUI host pairing token did not match\"}",
+                );
+            } else {
+                send_error(&mut stream, error);
+            }
+        }
+    }
+}
+
+// ---- Pairing and Harbor registration ----
+
+fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
+    let path = paths.home.join(".config").join("brewui-host").join("token");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+    }
+    if !path.exists() {
+        let token = random_hex(32);
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        if let Ok(mut file) = options.open(&path) {
+            let _ = writeln!(file, "{token}");
+        }
+    }
+    let token = fs::read_to_string(&path)
+        .map_err(|_| "Invalid local BrewUI pairing file".to_string())?
+        .trim()
+        .to_string();
+    if token.len() != 64
+        || !token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err("Invalid local BrewUI pairing file".into());
+    }
+    Ok((path, token))
+}
+
+fn run_command_checked(
+    executable: &str,
+    arguments: &[&str],
+    timeout: Option<Duration>,
+) -> Result<String, String> {
+    let mut command = Command::new(executable);
+    command.args(arguments);
+    if let Some(limit) = timeout {
+        let directory = make_temp_dir("brewui-proc-").map_err(|error| error.to_string())?;
+        let stdout_path = directory.join("stdout");
+        let stderr_path = directory.join("stderr");
+        let stdout = File::create(&stdout_path).map_err(|error| error.to_string())?;
+        let stderr = File::create(&stderr_path).map_err(|error| error.to_string())?;
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr));
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        let deadline = Instant::now() + limit;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code().unwrap_or(-1),
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = fs::remove_dir_all(&directory);
+                        return Err(format!("{executable} timed out"));
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&directory);
+                    return Err(error.to_string());
+                }
+            }
+        };
+        let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+        let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+        let _ = fs::remove_dir_all(&directory);
+        if status != 0 {
+            return Err(stderr.trim().to_string());
+        }
+        return Ok(stdout);
+    }
+    let output = command.output().map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn local_hdc_target() -> Result<String, String> {
+    let output = run_command_checked("hdc", &["list", "targets"], None)?;
+    let targets: Vec<String> = output
+        .lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| {
+            let mut parts = line.split(':');
+            matches!((parts.next(), parts.next(), parts.next()), (Some(host), Some(port), None)
+                if host == "127.0.0.1" && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    if targets.len() != 1 {
+        return Err("pairing requires one local HDC device".into());
+    }
+    Ok(targets[0].clone())
+}
+
+fn send_pairing(hdc: &str, bundle: &str, remote: &str, token_file: &Path) -> Result<(), String> {
+    let output = run_command_checked(
+        "hdc",
+        &[
+            "-t",
+            hdc,
+            "file",
+            "send",
+            "-b",
+            bundle,
+            &token_file.to_string_lossy(),
+            remote,
+        ],
+        None,
+    )?;
+    if !output.contains("FileTransfer finish") {
+        return Err(format!("Could not pair {bundle}"));
+    }
+    Ok(())
+}
+
+fn run_pair(paths: &HostPaths) -> Result<(), String> {
+    let (path, _) = pairing_file(paths)?;
+    let remote = "/data/storage/el2/base/haps/entry/files/brewui-host-token";
+    if let Ok(hap_files) = env::var("BREWUI_HAP_FILES_DIR") {
+        let target_dir = PathBuf::from(hap_files);
+        fs::create_dir_all(&target_dir).map_err(|error| error.to_string())?;
+        let target = target_dir.join("brewui-host-token");
+        fs::copy(&path, &target).map_err(|error| error.to_string())?;
+        let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o600));
+        if fs::read(&target).map_err(|error| error.to_string())?
+            != fs::read(&path).map_err(|error| error.to_string())?
+        {
+            return Err("BrewUI pairing could not be verified".into());
+        }
+        println!("BrewUI paired with the local host");
+        return Ok(());
+    }
+    let hdc = local_hdc_target()?;
+    let output = run_command_checked(
+        "hdc",
+        &[
+            "-t",
+            &hdc,
+            "file",
+            "send",
+            "-b",
+            BUNDLE,
+            &path.to_string_lossy(),
+            remote,
+        ],
+        None,
+    )
+    .map_err(|_| "could not pair the BrewUI HAP".to_string())?;
+    if !output.contains("FileTransfer finish") {
+        return Err("could not pair the BrewUI HAP".into());
+    }
+    let directory = make_temp_dir("brewui-pair-").map_err(|error| error.to_string())?;
+    let copy = directory.join("token");
+    let result = run_command_checked(
+        "hdc",
+        &[
+            "-t",
+            &hdc,
+            "file",
+            "recv",
+            "-b",
+            BUNDLE,
+            remote,
+            &copy.to_string_lossy(),
+        ],
+        None,
+    );
+    let verified = result.is_ok() && copy.is_file() && fs::read(&copy).ok() == fs::read(&path).ok();
+    let _ = fs::remove_dir_all(&directory);
+    if !verified {
+        return Err("BrewUI pairing could not be verified".into());
+    }
+    println!("BrewUI paired with the local host");
+    Ok(())
+}
+
+fn harbor_ready(port: u16, token: &str) -> bool {
+    let address: SocketAddr = ([127, 0, 0, 1], port).into();
+    let mut stream = match TcpStream::connect_timeout(&address, Duration::from_millis(1000)) {
+        Ok(stream) => stream,
+        Err(_) => return false,
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(1000)));
+    let request =
+        format!("GET /ready HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut response = String::new();
+    if stream.read_to_string(&mut response).is_err() {
+        return false;
+    }
+    let body = response.split("\r\n\r\n").nth(1).unwrap_or("");
+    match JsonParser::parse(body.trim()) {
+        Ok(json) => json.get("harbor").and_then(Json::as_bool) == Some(true),
+        Err(_) => false,
+    }
+}
+
+fn register_harbor_service(
+    paths: &HostPaths,
+    development_unit: Option<PathBuf>,
+    launch_app: bool,
+) -> Result<(), String> {
+    let hdc = local_hdc_target().map_err(|error| {
+        if error == "pairing requires one local HDC device" {
+            "registration requires one local HDC device".to_string()
+        } else {
+            error
+        }
+    })?;
+    let harbor = paths.home.join(".harmonybrew").join("bin").join("harbor");
+    if !harbor.is_file() {
+        return Err("Harbor must be installed before registering BrewUI".into());
+    }
+    let harbor_str = harbor.to_string_lossy().to_string();
+    let ping_ok = run_command_checked(&harbor_str, &["ping"], Some(Duration::from_secs(3))).is_ok();
+    if !ping_ok {
+        run_command_checked(
+            "hdc",
+            &[
+                "-t",
+                &hdc,
+                "shell",
+                "aa",
+                "start",
+                "-a",
+                "EntryAbility",
+                "-b",
+                HARBOR_BUNDLE,
+                "-m",
+                "entry",
+            ],
+            Some(Duration::from_secs(10)),
+        )?;
+        let mut started = false;
+        for _ in 0..12 {
+            thread::sleep(Duration::from_millis(400));
+            if run_command_checked(&harbor_str, &["ping"], Some(Duration::from_secs(3))).is_ok() {
+                started = true;
+                break;
+            }
+        }
+        if !started {
+            return Err("Harbor did not start".into());
+        }
+    }
+    let scratch = make_temp_dir("brewui-pair-").map_err(|error| error.to_string())?;
+    let token_file = scratch.join("token");
+    let mut new_token = random_hex(32);
+    fs::write(&token_file, format!("{new_token}\n")).map_err(|error| error.to_string())?;
+    let previous = scratch.join("previous");
+    let recv = run_command_checked(
+        "hdc",
+        &[
+            "-t",
+            &hdc,
+            "file",
+            "recv",
+            "-b",
+            HARBOR_BUNDLE,
+            HARBOR_TOKEN,
+            &previous.to_string_lossy(),
+        ],
+        Some(Duration::from_secs(15)),
+    );
+    let _ = recv;
+    if previous.is_file() {
+        if let Ok(text) = fs::read_to_string(&previous) {
+            let candidate = text.trim();
+            if candidate.len() == 64
+                && candidate
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                new_token = candidate.to_string();
+                fs::write(&token_file, format!("{new_token}\n"))
+                    .map_err(|error| error.to_string())?;
+            } else {
+                send_pairing(&hdc, HARBOR_BUNDLE, HARBOR_TOKEN, &token_file)?;
+            }
+        } else {
+            send_pairing(&hdc, HARBOR_BUNDLE, HARBOR_TOKEN, &token_file)?;
+        }
+    } else {
+        send_pairing(&hdc, HARBOR_BUNDLE, HARBOR_TOKEN, &token_file)?;
+    }
+    send_pairing(&hdc, BUNDLE, HARBOR_TOKEN, &token_file)?;
+    let _ = fs::remove_dir_all(&scratch);
+
+    let config_path = paths.home.join(".config").join("harbor").join("apps.json");
+    let raw = fs::read_to_string(&config_path).map_err(|error| error.to_string())?;
+    let mut config = JsonParser::parse(&raw)?;
+    let has_development_unit = development_unit.is_some();
+    let unit = development_unit.unwrap_or_else(|| {
+        paths
+            .home
+            .join(".harmonybrew/opt/brewui-app/sh.brew.brewui-app.service")
+    });
+    if !unit.is_file() {
+        return Err(format!(
+            "Homebrew service unit not found: {}",
+            unit.display()
+        ));
+    }
+    let apps = config
+        .get_mut("apps")
+        .and_then(Json::as_array_mut)
+        .ok_or_else(|| "Harbor apps.json has no apps array".to_string())?;
+    let registered_index = apps
+        .iter()
+        .position(|app| app.get("name").and_then(Json::as_str) == Some(SERVICE));
+    let needs_update = match registered_index {
+        Some(index) => {
+            apps[index].get("unit").and_then(Json::as_str) != Some(unit.to_string_lossy().as_ref())
+        }
+        None => true,
+    };
+    if registered_index.is_none() && !has_development_unit {
+        run_command_checked(
+            &harbor_str,
+            &["discover", "--add", SERVICE],
+            Some(Duration::from_secs(10)),
+        )?;
+    } else if needs_update {
+        let index = match registered_index {
+            Some(index) => {
+                let app = &apps[index];
+                let allowed_type = app.get("type").and_then(Json::as_str) == Some("unit");
+                let allowed_unit = app
+                    .get("unit")
+                    .and_then(Json::as_str)
+                    .map(|value| value.ends_with("sh.brew.brewui-app.service"))
+                    .unwrap_or(false);
+                if !allowed_type || !allowed_unit {
+                    return Err("Harbor already has a different service named brewui-app".into());
+                }
+                index
+            }
+            None => {
+                apps.push(Json::Obj(vec![
+                    ("name".into(), Json::Str(SERVICE.into())),
+                    (
+                        "pidfile".into(),
+                        Json::Str("/data/storage/el2/base/cache/harbor/brewui-app.pid".into()),
+                    ),
+                ]));
+                apps.len() - 1
+            }
+        };
+        let app = &mut apps[index];
+        if let Some(entries) = app.as_object_mut() {
+            if let Some(existing) = entries.iter_mut().find(|(key, _)| key == "type") {
+                existing.1 = Json::Str("unit".into());
+            } else {
+                entries.push(("type".into(), Json::Str("unit".into())));
+            }
+            if let Some(existing) = entries.iter_mut().find(|(key, _)| key == "unit") {
+                existing.1 = Json::Str(unit.to_string_lossy().to_string());
+            } else {
+                entries.push(("unit".into(), Json::Str(unit.to_string_lossy().to_string())));
+            }
+        }
+        if let Some(parent) = config_path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let mut pending = config_path.clone();
+        pending.set_file_name(format!(
+            ".apps-{}-{}.json",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::write(&pending, format!("{}\n", config.to_pretty()))
+            .map_err(|error| error.to_string())?;
+        if let Err(error) = fs::rename(&pending, &config_path) {
+            let _ = fs::remove_file(&pending);
+            return Err(error.to_string());
+        }
+    }
+    let registered = config
+        .get("apps")
+        .and_then(Json::as_array)
+        .and_then(|apps| {
+            apps.iter()
+                .find(|app| app.get("name").and_then(Json::as_str) == Some(SERVICE))
+        });
+    if let Some(app) = registered {
+        if app.get("enabled").and_then(Json::as_bool) == Some(false) {
+            return Err("Harbor service brewui-app is disabled".into());
+        }
+    }
+    run_command_checked(&harbor_str, &["reload"], Some(Duration::from_secs(10)))?;
+    run_command_checked(
+        &harbor_str,
+        &["start", SERVICE],
+        Some(Duration::from_secs(10)),
+    )?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
+        if harbor_ready(host_port(), &new_token) {
+            println!("BrewUI paired with the Harbor service");
+            if launch_app {
+                run_command_checked(
+                    "hdc",
+                    &[
+                        "-t",
+                        &hdc,
+                        "shell",
+                        "aa",
+                        "start",
+                        "-a",
+                        "EntryAbility",
+                        "-b",
+                        BUNDLE,
+                        "-m",
+                        "entry",
+                    ],
+                    Some(Duration::from_secs(10)),
+                )?;
+            }
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(400));
+    }
+    Err("The Harbor-managed BrewUI service did not become ready".into())
+}
+
+fn usage() -> String {
+    "Run BrewUI's fixed Homebrew and ohos-app operations in the terminal's configuration context.\n\n\
+Two allowlisted command families share one job model: Homebrew package\noperations, and the desktop HAP deployment subset of ohos-app (state / install).\n\n\
+Usage: brewui-host [OPTIONS]\n\nOptions:\n  --pair                  pair this host with the local debug HAP via HDC\n  --harbor                run under Harbor with its private configuration\n  --register-harbor       pair and register the Homebrew unit\n  --development-unit PATH register a local development unit instead\n  --launch-app            open BrewUI when Harbor is ready\n  -h, --help              show this help\n"
+        .to_string()
+}
+
+#[derive(Default)]
+struct Cli {
+    pair: bool,
+    harbor: bool,
+    register_harbor: bool,
+    development_unit: Option<PathBuf>,
+    launch_app: bool,
+    help: bool,
+}
+
+fn parse_cli(args: &[String]) -> Result<Cli, String> {
+    let mut cli = Cli::default();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--pair" => cli.pair = true,
+            "--harbor" => cli.harbor = true,
+            "--register-harbor" => cli.register_harbor = true,
+            "--launch-app" => cli.launch_app = true,
+            "--development-unit" => {
+                index += 1;
+                if index >= args.len() {
+                    return Err("argument --development-unit: expected one argument".into());
+                }
+                cli.development_unit = Some(PathBuf::from(&args[index]));
+            }
+            value if value.starts_with("--development-unit=") => {
+                cli.development_unit = Some(PathBuf::from(&value["--development-unit=".len()..]));
+            }
+            "-h" | "--help" => cli.help = true,
+            other => return Err(format!("unrecognized arguments: {other}")),
+        }
+        index += 1;
+    }
+    Ok(cli)
+}
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let cli = match parse_cli(&args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            eprintln!("brewui-host: {error}");
+            std::process::exit(2);
+        }
+    };
+    if cli.help {
+        print!("{}", usage());
+        return;
+    }
+    unsafe {
+        umask(0o077);
+    }
+    let paths = HostPaths::from_env();
+    if cli.register_harbor {
+        match register_harbor_service(&paths, cli.development_unit.clone(), cli.launch_app) {
+            Ok(()) => return,
+            Err(error) => {
+                eprintln!("brewui-host: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let token = if cli.harbor {
+        env::set_var("XDG_CONFIG_HOME", HARBOR_CONFIG_HOME);
+        match fs::read_to_string(HARBOR_TOKEN) {
+            Ok(raw) => {
+                let token = raw.trim().to_string();
+                if token.len() != 64
+                    || !token
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    eprintln!("brewui-host: invalid Harbor pairing token");
+                    std::process::exit(2);
+                }
+                token
+            }
+            Err(_) => {
+                eprintln!("brewui-host: invalid Harbor pairing token");
+                std::process::exit(2);
+            }
+        }
+    } else {
+        match pairing_file(&paths) {
+            Ok((_, token)) => token,
+            Err(error) => {
+                eprintln!("brewui-host: {error}");
+                std::process::exit(1);
+            }
+        }
+    };
+    if cli.pair {
+        if let Err(error) = run_pair(&paths) {
+            eprintln!("brewui-host: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    unsafe {
+        signal(15, handle_signal);
+        signal(2, handle_signal);
+    }
+    let port = host_port();
+    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("brewui-host: could not bind 127.0.0.1:{port}: {error}");
+            std::process::exit(1);
+        }
+    };
+    let _ = listener.set_nonblocking(true);
+    let state = Arc::new(ServerState {
+        paths,
+        token,
+        harbor: cli.harbor,
+        jobs: Mutex::new(HashMap::new()),
+    });
+    println!("BrewUI host listening on 127.0.0.1:{port}");
+    let _ = io::stdout().flush();
+    while !STOP.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let state = Arc::clone(&state);
+                thread::spawn(move || handle_connection(stream, state));
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    let jobs: Vec<Arc<Job>> = state.jobs.lock().unwrap().values().cloned().collect();
+    for job in jobs {
+        job.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn read_commands_are_read_jobs() {
+        for command in [
+            &["info", "--installed", "--json=v2"][..],
+            &["doctor", "--json"][..],
+            &["config"][..],
+            &["tap"][..],
+            &["cleanup", "--dry-run"][..],
+            &["cleanup", "--dry-run", "--prune=all"][..],
+        ] {
+            let paths = HostPaths::for_tests();
+            let (executable, argv, kind) = resolve_command(&paths, &args(command)).unwrap();
+            assert_eq!(executable, paths.brew);
+            assert_eq!(argv, args(command));
+            assert_eq!(kind, JobKind::Read);
+        }
+    }
+
+    #[test]
+    fn write_and_preview_commands_are_allowlisted() {
+        let paths = HostPaths::for_tests();
+        for command in [
+            &["install", "--formula", "wget"][..],
+            &["reinstall", "--formula", "wget"][..],
+            &["upgrade", "--formula", "wget"][..],
+            &["upgrade", "--cask", "demo"][..],
+            &["uninstall", "--formula", "wget"][..],
+            &["uninstall", "--cask", "demo"][..],
+            &["pin", "wget"][..],
+            &["unpin", "wget"][..],
+            &["tap", "user/repo"][..],
+            &["untap", "user/repo"][..],
+            &["update"][..],
+            &["update", "--quiet"][..],
+            &["update-if-needed"][..],
+            &["cleanup"][..],
+            &["cleanup", "--prune=all"][..],
+            &["link", "openssl@3"][..],
+            &["unlink", "openssl@3"][..],
+            &["bundle", "dump", "--file=Brewfile", "--force"][..],
+        ] {
+            let (_, _, kind) = resolve_command(&paths, &args(command)).unwrap();
+            assert_eq!(kind, JobKind::Write, "{command:?}");
+        }
+        for command in [
+            &["upgrade", "--dry-run", "--formula", "wget"][..],
+            &["upgrade", "--dry-run", "--cask", "demo"][..],
+        ] {
+            let (_, _, kind) = resolve_command(&paths, &args(command)).unwrap();
+            assert_eq!(kind, JobKind::Preview, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn self_management_stays_in_terminal_except_brewui_upgrade() {
+        let paths = HostPaths::for_tests();
+        for name in ["brewui-desktop", "harbor-app", "harbor-desktop"] {
+            assert!(resolve_command(&paths, &args(&["uninstall", "--formula", name])).is_err());
+            assert!(resolve_command(&paths, &args(&["reinstall", "--formula", name])).is_err());
+        }
+        for name in ["harbor-app", "harbor-desktop"] {
+            assert!(resolve_command(&paths, &args(&["upgrade", "--formula", name])).is_err());
+        }
+        let (_, _, kind) =
+            resolve_command(&paths, &args(&["upgrade", "--formula", "brewui-desktop"]))
+                .expect("explicit BrewUI self-upgrade is allowlisted");
+        assert_eq!(kind, JobKind::Write);
+        let (_, _, kind) =
+            resolve_command(&paths, &args(&["ohos-app", "install", "brewui-desktop"]))
+                .expect("explicit BrewUI self-deploy is allowlisted");
+        assert_eq!(kind, JobKind::Write);
+    }
+
+    #[test]
+    fn service_ownership_is_limited_to_user_home() {
+        let root = make_temp_dir("brewui-host-test-").unwrap();
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let unit = home.join("sh.brew.demo.service");
+        fs::write(&unit, "[Unit]\n").unwrap();
+        let uid = unsafe { getuid() };
+        assert!(service_unit_controllable(
+            &unit.to_string_lossy(),
+            &home,
+            uid
+        ));
+        assert!(!service_unit_controllable(
+            "/etc/systemd/system/demo.service",
+            &home,
+            uid
+        ));
+        assert!(!service_unit_controllable(
+            &home.join("missing.service").to_string_lossy(),
+            &home,
+            uid
+        ));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn service_and_ohos_operations_are_allowlisted() {
+        let paths = HostPaths::for_tests();
+        for action in ["start", "stop", "restart"] {
+            let (exe, argv, kind) =
+                resolve_command(&paths, &args(&["brew-services", action, "mihomo"])).unwrap();
+            assert_eq!(exe, paths.brew_services);
+            assert_eq!(argv, args(&[action, "mihomo"]));
+            assert_eq!(kind, JobKind::Write);
+        }
+        assert!(resolve_command(&paths, &args(&["brew-services", "cleanup"])).is_ok());
+        assert!(
+            resolve_command(&paths, &args(&["brew-services", "stop", "brewui-desktop"])).is_err()
+        );
+        assert!(resolve_command(&paths, &args(&["brew-services", "start", "--all"])).is_err());
+
+        for command in [
+            &["ohos-app", "state"][..],
+            &["ohos-app", "state", "--json"][..],
+        ] {
+            let (exe, argv, kind) = resolve_command(&paths, &args(command)).unwrap();
+            assert_eq!(exe, paths.ohos_app);
+            assert_eq!(argv, args(&command[1..]));
+            assert_eq!(kind, JobKind::Read);
+        }
+        for target in ["demo-desktop", "social4hyq/core/demo-desktop"] {
+            let (_, argv, kind) =
+                resolve_command(&paths, &args(&["ohos-app", "state", target])).unwrap();
+            assert_eq!(argv, args(&["state", target]));
+            assert_eq!(kind, JobKind::Read);
+        }
+        let (exe, argv, kind) = resolve_command(
+            &paths,
+            &args(&[
+                "ohos-app",
+                "install",
+                "social4hyq/core/demo-desktop",
+                "--variant",
+                "acl",
+                "--start",
+                "--json",
+            ]),
+        )
+        .unwrap();
+        assert_eq!(exe, paths.ohos_app);
+        assert_eq!(
+            argv,
+            args(&[
+                "install",
+                "social4hyq/core/demo-desktop",
+                "--variant",
+                "acl",
+                "--start",
+                "--json"
+            ])
+        );
+        assert_eq!(kind, JobKind::Write);
+    }
+
+    #[test]
+    fn unsafe_operations_are_rejected() {
+        let paths = HostPaths::for_tests();
+        for command in [
+            &["ohos-app-not-a-command"][..],
+            &["install", "wget"][..],
+            &["search", "wget"][..],
+            &["bundle", "dump", "--file=../Brewfile", "--force"][..],
+            &["bundle", "dump", "--file=/tmp/Brewfile", "--force"][..],
+            &["bundle", "dump", "--file=Brewfile"][..],
+            &["bundle", "dump", "--file=Brewfile", "--force", "--describe"][..],
+            &["link", "--overwrite", "openssl@3"][..],
+            &["unlink", "--force", "openssl@3"][..],
+            &["link", "a/b/c/d"][..],
+            &["ohos-app", "state", "demo-desktop", "--device", "tablet-1"][..],
+            &["ohos-app", "state", "wget"][..],
+            &[
+                "ohos-app",
+                "install",
+                "demo-desktop",
+                "--device",
+                "tablet-1",
+            ][..],
+            &["ohos-app", "install", "demo-desktop", "--variant", "../etc"][..],
+            &["ohos-app", "install", "harbor-desktop"][..],
+            &["ohos-app", "uninstall", "demo-desktop"][..],
+        ] {
+            assert!(
+                resolve_command(&paths, &args(command)).is_err(),
+                "{command:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn brew_env_validation_and_json_roundtrip() {
+        assert_eq!(
+            clean_brew_env("# note\nHOMEBREW_NO_AUTO_UPDATE=1").unwrap(),
+            "# note\nHOMEBREW_NO_AUTO_UPDATE=1\n"
+        );
+        assert!(clean_brew_env("PATH=/bin").is_err());
+        assert!(clean_brew_env("export HOMEBREW_X=1").is_err());
+        let parsed =
+            JsonParser::parse("{\"arguments\":[\"install\",\"--formula\",\"wget\"],\"count\":2}")
+                .unwrap();
+        assert_eq!(
+            parsed
+                .get("arguments")
+                .and_then(Json::as_array)
+                .unwrap()
+                .len(),
+            3
+        );
+        let pretty = Json::Obj(vec![(
+            "apps".into(),
+            Json::Arr(vec![Json::Str("a\"b\\n".into())]),
+        )]);
+        assert!(JsonParser::parse(&pretty.to_pretty()).is_ok());
+    }
+
+    #[test]
+    fn brew_environment_keeps_prefix_and_path() {
+        let paths = HostPaths::for_tests();
+        let env = brew_environment(&paths, false);
+        let lookup = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        assert_eq!(
+            lookup("HOMEBREW_PREFIX").as_deref(),
+            Some("/opt/harmonybrew")
+        );
+        assert!(lookup("PATH").unwrap().starts_with("/opt/harmonybrew/bin"));
+        assert_eq!(lookup("HOME").as_deref(), Some("/home/test"));
+    }
+}

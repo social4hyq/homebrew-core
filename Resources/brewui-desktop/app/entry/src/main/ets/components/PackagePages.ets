@@ -4,6 +4,7 @@ import { InstalledCask, LivePkg } from '../data/BrewRunner';
 import { CommandCard, DetailLine, DetailLink, Segments, StatusPill } from './PageChrome';
 import { CatalogueKind, CataloguePackage, loadCatalogue, searchCatalogue } from '../data/BrewCatalogue';
 import { DownloadStats, loadDownloads } from '../data/BrewDownloads';
+import { T } from '../data/I18n';
 
 function formatDate(ts: number): string {
   if (ts <= 0) return '—';
@@ -92,6 +93,8 @@ struct SearchBox {
       SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(15).fontColor([C.textTertiary])
       TextInput({ placeholder: this.hint, text: this.query }).height(34).layoutWeight(1)
         .id(this.focusKey)
+        .accessibilityText(this.hint)
+        .accessibilityDescription(T('搜索包名或描述'))
         .fontSize(F.body).fontColor(C.textPrimary).placeholderColor(C.textTertiary)
         .padding({ left: 2, right: 2 }).backgroundColor(Color.Transparent)
         .onFocus(() => { this.focused = true; }).onBlur(() => { this.focused = false; })
@@ -101,7 +104,7 @@ struct SearchBox {
           SymbolGlyph($r('sys.symbol.xmark')).fontSize(12).fontColor([C.textSecondary])
         }.width(26).height(26).padding(0).borderRadius(L.radiusPill)
           .backgroundColor(C.surfaceElevated)
-          .accessibilityText('清除搜索').onClick(() => { this.query = ''; })
+          .accessibilityText(T('清除搜索')).onClick(() => { this.query = ''; })
       }
     }.width('100%').padding({ left: L.sm, right: L.xs }).backgroundColor(C.surfaceRecessed)
     .border({ width: 1, color: this.focused ? C.ctaBlue : C.borderDefault, radius: L.radiusSm })
@@ -130,14 +133,19 @@ struct PackageTableRow {
             .backgroundColor(this.pkg.kind === 'cask' ? C.brandTint : C.statusWarningSubtle)
             .borderRadius(4)
           if (this.pkg.outdated) {
-            Text('可升级').fontSize(9).fontWeight(FontWeight.Bold)
+            Text(T('可升级')).fontSize(9).fontWeight(FontWeight.Bold)
               .fontColor(C.statusWarning).padding({ left: 5, right: 5, top: 1, bottom: 1 })
               .backgroundColor(C.statusWarningSubtle).borderRadius(4)
           }
           if (this.pkg.pinned) {
-            Text('已固定').fontSize(9).fontWeight(FontWeight.Bold)
+            Text(T('已固定')).fontSize(9).fontWeight(FontWeight.Bold)
               .fontColor(C.textLink).padding({ left: 5, right: 5, top: 1, bottom: 1 })
               .backgroundColor(C.brandTint).borderRadius(4)
+          }
+          if (this.pkg.deprecated) {
+            Text(T('已废弃')).fontSize(9).fontWeight(FontWeight.Bold)
+              .fontColor(C.statusError).padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .backgroundColor(C.statusErrorSubtle).borderRadius(4)
           }
         }.width('100%')
         Text(this.pkg.desc || this.pkg.tap).fontSize(F.caption).fontColor(C.textSecondary)
@@ -154,6 +162,10 @@ struct PackageTableRow {
     }.width('100%').padding({ left: L.sm, right: L.sm, top: L.sm, bottom: L.sm })
     .backgroundColor(this.selected ? C.selectionFill : Color.Transparent)
     .borderRadius(L.radiusMd)
+    .accessibilityText(this.pkg.name + ' ' + (this.pkg.kind === 'cask' ? 'Cask' : 'Formula') + ' ' +
+      this.pkg.installedVersion + (this.pkg.outdated ? ' ' + T('有可用更新') : '') +
+      (this.pkg.deprecated ? ' ' + T('已废弃') : ''))
+    .accessibilityDescription(this.pkg.desc || this.pkg.tap)
     .focusable(true).onClick(() => { this.onSelect(this.pkg); })
   }
 }
@@ -178,7 +190,7 @@ struct PackageInspector {
   @Prop @Watch('refreshDependents') packages: LivePkg[] = [];
   @Prop taskPhase: string = '';
   @Prop refreshing: boolean = false;
-  @State tab: string = '概览';
+  @State tab: string = T('概览');
   @State dependents: LivePkg[] = [];
   onSelect: (p: LivePkg) => void = () => {};
   onUninstall: (p: LivePkg) => void = () => {};
@@ -201,27 +213,27 @@ struct PackageInspector {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       await context.openLink(url, { appLinkingOnly: false });
     } catch (error) {
-      this.getUIContext().getPromptAction().showToast({ message: '无法打开链接，请复制网址后重试。' });
+      this.getUIContext().getPromptAction().showToast({ message: T('无法打开链接，请复制网址后重试。') });
     }
   }
 
   private confirmUninstall(): void {
     const pkg = this.pkg;
     this.getUIContext().showAlertDialog({
-      title: '卸载 ' + pkg.name + '？',
-      message: '将通过 Harmonybrew 从这台电脑移除此软件包。',
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: { value: '卸载', fontColor: C.statusError, action: () => { this.onUninstall(pkg); } }
+      title: T('卸载 ') + pkg.name + '？',
+      message: T('将通过 Harmonybrew 从这台电脑移除此软件包。'),
+      primaryButton: { value: T('取消'), action: () => {} },
+      secondaryButton: { value: T('卸载'), fontColor: C.statusError, action: () => { this.onUninstall(pkg); } }
     });
   }
 
   private confirmReinstall(): void {
     const pkg = this.pkg;
     this.getUIContext().showAlertDialog({
-      title: '重新安装 ' + pkg.name + '？',
-      message: '将执行 brew reinstall --' + pkg.kind + ' ' + packageArg(pkg) + '。',
-      primaryButton: { value: '取消', action: () => {} },
-      secondaryButton: { value: '重新安装', action: () => { this.onReinstall(pkg); } }
+      title: T('重新安装 ') + pkg.name + '？',
+      message: T('将执行 brew reinstall --') + pkg.kind + ' ' + packageArg(pkg) + '。',
+      primaryButton: { value: T('取消'), action: () => {} },
+      secondaryButton: { value: T('重新安装'), action: () => { this.onReinstall(pkg); } }
     });
   }
 
@@ -233,6 +245,7 @@ struct PackageInspector {
         .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
     }.width('100%').height(31).padding({ left: 6, right: 4 })
     .backgroundColor(C.surface).border({ width: 1, color: C.borderDefault, radius: 6 })
+    .accessibilityText((incoming ? T('依赖项') : T('被依赖 · ')) + ': ' + name)
     .focusable(true).onClick(() => { this.openDependency(name); })
   }
 
@@ -244,15 +257,15 @@ struct PackageInspector {
   Relationships() {
     Column({ space: L.sm }) {
       Row({ space: L.sm }) {
-        Text('依赖项 · ' + this.pkg.deps.length).fontSize(F.caption).fontWeight(FontWeight.Medium)
+        Text(T('依赖项 · ') + this.pkg.deps.length).fontSize(F.caption).fontWeight(FontWeight.Medium)
           .fontColor(C.textLink).layoutWeight(1)
-        Text('被依赖 · ' + this.dependents.length).fontSize(F.caption).fontWeight(FontWeight.Medium)
+        Text(T('被依赖 · ') + this.dependents.length).fontSize(F.caption).fontWeight(FontWeight.Medium)
           .fontColor(C.outdated)
       }.width('100%')
       Row() {
         Column({ space: 5 }) {
           if (this.pkg.deps.length === 0) {
-            Text('无依赖项').fontSize(F.caption).fontColor(C.textTertiary)
+            Text(T('无依赖项')).fontSize(F.caption).fontColor(C.textTertiary)
           }
           ForEach(this.pkg.deps.slice(0, 5), (name: string) => { this.Relation(name, true) }, (name: string) => name)
         }.layoutWeight(1)
@@ -266,16 +279,16 @@ struct PackageInspector {
         RelationshipLines({ count: Math.min(5, this.dependents.length), graphHeight: this.graphHeight(), incoming: false })
         Column({ space: 5 }) {
           if (this.dependents.length === 0) {
-            Text('无已知下游').fontSize(F.caption).fontColor(C.textTertiary)
+            Text(T('无已知下游')).fontSize(F.caption).fontColor(C.textTertiary)
           }
           ForEach(this.dependents.slice(0, 5), (item: LivePkg) => { this.Relation(packageArg(item), false) },
             (item: LivePkg) => packageKey(item))
         }.layoutWeight(1)
       }.width('100%')
       if (this.pkg.deps.length > 5 || this.dependents.length > 5) {
-        if (this.tab === '概览') {
-          Button('查看完整依赖关系', { type: ButtonType.Normal }).height(28).fontSize(F.caption)
-            .fontColor(C.textLink).backgroundColor(Color.Transparent).onClick(() => { this.tab = '依赖关系'; })
+        if (this.tab === T('概览')) {
+          Button(T('查看完整依赖关系'), { type: ButtonType.Normal }).height(28).fontSize(F.caption)
+            .fontColor(C.textLink).backgroundColor(Color.Transparent).onClick(() => { this.tab = T('依赖关系'); })
         } else {
           Column({ space: 5 }) {
             ForEach(this.pkg.deps.slice(5), (name: string) => { this.Relation(name, true) }, (name: string) => name)
@@ -285,7 +298,7 @@ struct PackageInspector {
         }
       }
       if (this.dependents.length > 0) {
-        Text('有 ' + this.dependents.length + ' 个已安装软件包声明依赖此包。卸载前请先处理这些依赖。')
+        Text(T('有 ') + this.dependents.length + T(' 个已安装软件包声明依赖此包。卸载前请先处理这些依赖。'))
           .fontSize(F.callout).fontColor(C.statusWarning).width('100%').padding(L.sm)
           .backgroundColor(C.statusWarningSubtle).borderRadius(6)
       }
@@ -308,60 +321,69 @@ struct PackageInspector {
                 bg: this.pkg.kind === 'cask' ? C.brandTint : C.statusWarningSubtle
               })
             }
-            Text(this.pkg.desc || '暂无描述').fontSize(F.callout).fontColor(C.textSecondary)
+            Text(this.pkg.desc || T('暂无描述')).fontSize(F.callout).fontColor(C.textSecondary)
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         }.width('100%')
 
         Flex({ wrap: FlexWrap.Wrap, space: { main: { value: 6, unit: 1 }, cross: { value: 6, unit: 1 } } }) {
           StatusPill({
-            label: this.pkg.outdated ? '有可用更新' : '已是最新',
+            label: this.pkg.outdated ? T('有可用更新') : T('已是最新'),
             fg: this.pkg.outdated ? C.statusWarning : C.statusSuccess,
             bg: this.pkg.outdated ? C.statusWarningSubtle : C.statusSuccessSubtle
           })
           if (this.pkg.pinned) {
-            StatusPill({ label: '已固定版本', fg: C.textLink, bg: C.brandTint })
+            StatusPill({ label: T('已固定版本'), fg: C.textLink, bg: C.brandTint })
           }
           if (this.pkg.poured) {
-            StatusPill({ label: 'Bottle 预编译', fg: C.textSecondary, bg: C.surfaceRecessed })
+            StatusPill({ label: T('Bottle 预编译'), fg: C.textSecondary, bg: C.surfaceRecessed })
           }
           if (this.pkg.kegOnly) {
             StatusPill({ label: 'Keg-only', fg: C.statusWarning, bg: C.statusWarningSubtle })
           }
+          if (this.pkg.deprecated) {
+            StatusPill({ label: T('已废弃'), fg: C.statusError, bg: C.statusErrorSubtle })
+          }
         }.width('100%')
 
-        Segments({ labels: ['概览', '依赖关系', '来源与命令'], selected: this.tab })
+        Segments({ labels: [T('概览'), T('依赖关系'), T('来源与命令')], selected: this.tab })
 
-        if (this.tab === '来源与命令') {
+        if (this.tab === T('来源与命令')) {
           Column({ space: L.xs }) {
-            DetailField({ label: '来源 Tap', value: this.pkg.tap || '—' })
-            DetailField({ label: '完整名称', value: packageArg(this.pkg) })
+            DetailField({ label: T('来源 Tap'), value: this.pkg.tap || '—' })
+            DetailField({ label: T('完整名称'), value: packageArg(this.pkg) })
             if (/^https?:\/\//i.test(this.pkg.homepage)) {
-              DetailLink({ label: '项目主页', value: this.pkg.homepage,
+              DetailLink({ label: T('项目主页'), value: this.pkg.homepage,
                 onOpen: () => { void this.openUrl(this.pkg.homepage); } })
             } else {
-              DetailField({ label: '项目主页', value: this.pkg.homepage || '—' })
+              DetailField({ label: T('项目主页'), value: this.pkg.homepage || '—' })
             }
-            DetailField({ label: '许可证', value: this.pkg.license || '—' })
+            DetailField({ label: T('许可证'), value: this.pkg.license || '—' })
           }.width('100%').padding(L.md).backgroundColor(C.surfaceElevated)
           .border({ width: 1, color: C.borderSeparator, radius: L.radiusMd })
 
           CommandCard({
-            caption: '查看详细信息',
+            caption: T('查看详细信息'),
             command: 'brew info --' + this.pkg.kind + ' ' + packageArg(this.pkg)
           })
         } else {
           this.Relationships()
-          if (this.tab === '概览') {
+          if (this.tab === T('概览')) {
             Column() {
-              DetailField({ label: '当前版本', value: this.pkg.installedVersion || '—' })
-              if (this.pkg.outdated) {
-                DetailField({ label: '最新版本', value: this.pkg.latestVersion || '—' })
+              DetailField({ label: T('当前版本'), value: this.pkg.installedVersion || '—' })
+              if (this.pkg.installedVersions.length > 1) {
+                DetailField({ label: T('已安装版本'), value: this.pkg.installedVersions.join('、') })
               }
-              DetailField({ label: '安装时间', value: formatDate(this.pkg.installTime) })
-              DetailField({ label: '安装来源', value: this.pkg.kind === 'cask' ? 'Cask 软件包' :
-                (this.pkg.poured ? 'Bottle 预编译包' : '源码构建') })
-              DetailField({ label: '安装原因', value: this.pkg.installedOnRequest ? '主动安装' : '作为依赖安装' })
+              if (this.pkg.linkedKeg.length > 0) {
+                DetailField({ label: T('已链接版本'), value: this.pkg.linkedKeg })
+              }
+              if (this.pkg.outdated) {
+                DetailField({ label: T('最新版本'), value: this.pkg.latestVersion || '—' })
+              }
+              DetailField({ label: T('安装时间'), value: formatDate(this.pkg.installTime) })
+              DetailField({ label: T('安装来源'), value: this.pkg.kind === 'cask' ? T('Cask 软件包') :
+                (this.pkg.poured ? T('Bottle 预编译包') : T('源码构建')) })
+              DetailField({ label: T('安装原因'), value: this.pkg.installedOnRequest ? T('主动安装') : T('作为依赖安装') })
             }.width('100%').padding(L.md).backgroundColor(C.surfaceElevated)
             .border({ width: 1, color: C.borderSeparator, radius: L.radiusMd })
 
@@ -369,7 +391,7 @@ struct PackageInspector {
               Column({ space: L.xs }) {
                 Row({ space: 6 }) {
                   SymbolGlyph($r('sys.symbol.exclamationmark_triangle')).fontSize(14).fontColor([C.statusWarning])
-                  Text('注意事项（Caveats）').fontSize(F.callout).fontWeight(FontWeight.Bold).fontColor(C.statusWarning)
+                  Text(T('注意事项（Caveats）')).fontSize(F.callout).fontWeight(FontWeight.Bold).fontColor(C.statusWarning)
                 }
                 Text(this.pkg.caveats.trim()).fontSize(F.codeSmall).fontFamily('monospace')
                   .fontColor(C.textPrimary).width('100%').copyOption(CopyOptions.LocalDevice)
@@ -380,30 +402,36 @@ struct PackageInspector {
 
           Flex({ wrap: FlexWrap.Wrap, space: { main: { value: 8, unit: 1 }, cross: { value: 8, unit: 1 } } }) {
             if (this.pkg.outdated && !isManagedByTerminal(this.pkg)) {
-              Button('更新软件包', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+              Button(T('更新软件包'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
                 .fontSize(F.callout).fontColor(Color.White).backgroundColor(C.ctaBlue)
                 .enabled(this.taskPhase !== 'running' && !this.refreshing && !this.pkg.pinned)
+                .accessibilityText(T('更新软件包') + ' ' + this.pkg.name)
                 .onClick(() => { this.onUpgrade(this.pkg); })
             }
             if (this.pkg.kind === 'formula' && !isManagedByTerminal(this.pkg)) {
-              Button(this.pkg.pinned ? '取消固定' : '固定版本', { type: ButtonType.Normal })
+              Button(this.pkg.pinned ? T('取消固定') : T('固定版本'), { type: ButtonType.Normal })
                 .height(32).borderRadius(L.radiusSm).fontSize(F.callout)
                 .fontColor(C.textLink).backgroundColor(C.brandTint)
                 .enabled(this.taskPhase !== 'running' && !this.refreshing)
+                .accessibilityText((this.pkg.pinned ? T('取消固定') : T('固定版本')) + ' ' + this.pkg.name)
                 .onClick(() => { this.onPin(this.pkg, !this.pkg.pinned); })
             }
             if (!isManagedByTerminal(this.pkg)) {
-              Button('重装', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+              Button(T('重装'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
                 .fontSize(F.callout).fontColor(C.textSecondary).backgroundColor(C.surfaceRecessed)
                 .enabled(this.taskPhase !== 'running' && !this.refreshing)
+                .accessibilityText(T('重装') + ' ' + this.pkg.name)
                 .onClick(() => { this.confirmReinstall(); })
             }
             if (isManagedByTerminal(this.pkg)) {
-              Text('请在终端中管理此软件包。').fontSize(F.callout).fontColor(C.textSecondary)
+              Text(T('请在终端中管理此软件包。')).fontSize(F.callout).fontColor(C.textSecondary)
             } else {
-              Button('卸载…', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+              Button(T('卸载…'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
                 .fontSize(F.callout).fontColor(C.statusError).backgroundColor(C.statusErrorSubtle)
                 .enabled(this.taskPhase !== 'running' && !this.refreshing && this.dependents.length === 0)
+                .accessibilityText(T('卸载') + ' ' + this.pkg.name)
+                .accessibilityDescription(this.dependents.length > 0 ?
+                  T('有 ') + this.dependents.length + T(' 个已安装软件包声明依赖此包。卸载前请先处理这些依赖。') : '')
                 .onClick(() => { this.confirmUninstall(); })
             }
           }.width('100%')
@@ -421,10 +449,11 @@ export struct InstalledPage {
   @Prop taskPhase: string = '';
   @Link selected: string;
   @State query: string = '';
-  @State filterMode: string = '全部';
-  @State sortBy: string = '名称';
+  @State filterMode: string = T('全部');
+  @State sortBy: string = T('名称');
   @State paneWidth: number = 900;
   @State showDetail: boolean = false;
+  private inventoryScroller: ListScroller = new ListScroller();
   onUninstall: (p: LivePkg) => void = () => {};
   onUpgrade: (p: LivePkg) => void = () => {};
   onPin: (p: LivePkg, pin: boolean) => void = () => {};
@@ -436,22 +465,34 @@ export struct InstalledPage {
   private filtered(): LivePkg[] {
     const query = this.query.trim().toLowerCase();
     const list = this.packages.filter((p: LivePkg) => {
-      if (this.filterMode === '主动安装' && !p.installedOnRequest) return false;
-      if (this.filterMode === '有更新' && !p.outdated) return false;
-      if (this.filterMode === '已固定' && !p.pinned) return false;
+      if (this.filterMode === T('主动安装') && !p.installedOnRequest) return false;
+      if (this.filterMode === T('有更新') && !p.outdated) return false;
+      if (this.filterMode === T('已固定') && !p.pinned) return false;
       if (this.filterMode === 'Cask' && p.kind !== 'cask') return false;
       return p.name.toLowerCase().includes(query) || p.desc.toLowerCase().includes(query);
     });
-    if (this.sortBy === '安装时间') {
+    if (this.sortBy === T('安装时间')) {
       return list.slice().sort((a: LivePkg, b: LivePkg) => b.installTime - a.installTime);
     }
-    if (this.sortBy === '有更新优先') {
+    if (this.sortBy === T('有更新优先')) {
       return list.slice().sort((a: LivePkg, b: LivePkg) => Number(b.outdated) - Number(a.outdated));
     }
     return list;
   }
 
   private select(p: LivePkg): void { this.selected = packageKey(p); this.showDetail = true; }
+
+  private navigate(step: number): void {
+    const rows = this.filtered();
+    if (rows.length === 0) return;
+    const active = this.selectedPackage();
+    const current = active ? rows.findIndex((p: LivePkg) => packageKey(p) === packageKey(active)) : -1;
+    let next = current < 0 ? (step > 0 ? 0 : rows.length - 1) : current + step;
+    if (next < 0) next = 0;
+    if (next >= rows.length) next = rows.length - 1;
+    this.select(rows[next]);
+    this.inventoryScroller.scrollToIndex(next, false, ScrollAlign.AUTO);
+  }
 
   private selectedPackage(): LivePkg | undefined {
     if (this.selected.length === 0) return this.filtered()[0];
@@ -465,26 +506,27 @@ export struct InstalledPage {
   @Builder
   Inventory() {
     Column({ space: L.sm }) {
-      SearchBox({ query: this.query, hint: '搜索包名或描述' })
+      SearchBox({ query: this.query, hint: T('搜索包名或描述'), focusKey: 'installed-search' })
       Scroll() {
         Row({ space: L.sm }) {
-          Segments({ labels: ['全部', '主动安装', '有更新', '已固定', 'Cask'], selected: this.filterMode })
-          Button('排序：' + this.sortBy, { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
+          Segments({ labels: [T('全部'), T('主动安装'), T('有更新'), T('已固定'), 'Cask'], selected: this.filterMode })
+          Button(T('排序：') + this.sortBy, { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
             .fontSize(F.caption).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
             .padding({ left: L.sm, right: L.sm })
+            .accessibilityText(T('排序：') + this.sortBy)
             .onClick(() => {
-              if (this.sortBy === '名称') this.sortBy = '安装时间';
-              else if (this.sortBy === '安装时间') this.sortBy = '有更新优先';
-              else this.sortBy = '名称';
+              if (this.sortBy === T('名称')) this.sortBy = T('安装时间');
+              else if (this.sortBy === T('安装时间')) this.sortBy = T('有更新优先');
+              else this.sortBy = T('名称');
             })
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
 
       Row({ space: L.sm }) {
-        Text('软件包').fontSize(F.caption).fontColor(C.textSecondary).layoutWeight(1)
-        Text('版本').fontSize(F.caption).fontColor(C.textSecondary).width(68).textAlign(TextAlign.End)
+        Text(T('软件包')).fontSize(F.caption).fontColor(C.textSecondary).layoutWeight(1)
+        Text(T('版本')).fontSize(F.caption).fontColor(C.textSecondary).width(68).textAlign(TextAlign.End)
         if (this.showsDate()) {
-          Text('安装时间').fontSize(F.caption).fontColor(C.textSecondary).width(72).textAlign(TextAlign.End)
+          Text(T('安装时间')).fontSize(F.caption).fontColor(C.textSecondary).width(72).textAlign(TextAlign.End)
         }
         Blank().width(13)
       }.width('100%').height(28).padding({ left: L.sm, right: L.sm })
@@ -493,7 +535,7 @@ export struct InstalledPage {
       if (this.loaded && this.filtered().length === 0) {
         Column({ space: L.sm }) {
           SymbolGlyph($r('sys.symbol.archivebox')).fontSize(30).fontColor([C.textTertiary])
-          Text('没有符合条件的软件包').fontSize(F.body).fontColor(C.textSecondary)
+          Text(T('没有符合条件的软件包')).fontSize(F.body).fontColor(C.textSecondary)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       }
       if (!this.loaded && !this.loadFailed) {
@@ -511,7 +553,7 @@ export struct InstalledPage {
         }.width('100%').alignItems(HorizontalAlign.Start).accessibilityLevel('no')
       }
       if (this.filtered().length > 0) {
-        List({ space: 4 }) {
+        List({ space: 4, scroller: this.inventoryScroller }) {
           ForEach(this.filtered(), (p: LivePkg) => {
             ListItem() {
               PackageTableRow({ pkg: p, selected: p === this.selectedPackage(),
@@ -520,6 +562,8 @@ export struct InstalledPage {
             }
           }, (p: LivePkg) => packageKey(p))
         }.width('100%').layoutWeight(1)
+          .keyboardShortcut(FunctionKey.DPAD_UP, [], () => { this.navigate(-1); })
+          .keyboardShortcut(FunctionKey.DPAD_DOWN, [], () => { this.navigate(1); })
       }
     }.height('100%').padding(L.md)
   }
@@ -528,7 +572,7 @@ export struct InstalledPage {
   Inspector() {
     Column() {
       if (this.paneWidth < 740) {
-        Button('‹ 返回软件包', { type: ButtonType.Normal }).height(32).fontSize(F.callout)
+        Button(T('‹ 返回软件包'), { type: ButtonType.Normal }).height(32).fontSize(F.callout)
           .fontColor(C.textLink).backgroundColor(Color.Transparent)
           .onClick(() => { this.showDetail = false; })
       }
@@ -542,8 +586,8 @@ export struct InstalledPage {
       } else {
         Column({ space: L.sm }) {
           SymbolGlyph($r('sys.symbol.archivebox')).fontSize(32).fontColor([C.textTertiary])
-          Text('软件包详情').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-          Text('选择一个软件包，查看版本、来源与依赖关系。').fontSize(F.callout).fontColor(C.textSecondary)
+          Text(T('软件包详情')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(T('选择一个软件包，查看版本、来源与依赖关系。')).fontSize(F.callout).fontColor(C.textSecondary)
             .textAlign(TextAlign.Center)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(L.lg)
       }
@@ -554,13 +598,13 @@ export struct InstalledPage {
     Column({ space: 0 }) {
       Row({ space: L.sm }) {
         Column({ space: 2 }) {
-          Text('已安装').fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-          Text(this.loadFailed ? '读取失败，请点击右侧刷新重试' :
-            this.loaded ? '共 ' + this.packages.length + ' 个已安装软件包（当前显示 ' + this.filtered().length + ' 个）' :
-              '正在读取本机软件包…')
+          Text(T('已安装')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(this.loadFailed ? T('读取失败，请点击右侧刷新重试') :
+            this.loaded ? T('共 ') + this.packages.length + T(' 个已安装软件包（当前显示 ') + this.filtered().length + T(' 个）') :
+              T('正在读取本机软件包…'))
             .fontSize(F.caption).fontColor(C.textSecondary)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button('刷新', { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
+        Button(T('刷新'), { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
           .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
           .padding({ left: L.md, right: L.md })
           .enabled(this.taskPhase !== 'running').onClick(() => { this.onRefresh(); })
@@ -579,6 +623,10 @@ export struct InstalledPage {
       }.width('100%').layoutWeight(1).onAreaChange((_, area) => { this.paneWidth = Number(area.width); })
     }.width('100%').height('100%').backgroundColor(C.surface)
     .border({ width: 1, color: C.borderDefault, radius: L.radiusLg }).clip(true)
+    .keyboardShortcut('r', [ModifierKey.CTRL], () => { this.onRefresh(); })
+    .keyboardShortcut('f', [ModifierKey.CTRL], () => {
+      this.getUIContext().getFocusController().requestFocus('installed-search');
+    })
   }
 }
 
@@ -628,12 +676,12 @@ export struct UpgradesPage {
   }
 
   private subtitle(): string {
-    if (!this.loaded && this.loading) return '正在加载软件包…';
-    if (this.loading) return '正在检查可用升级…';
-    if (this.loadFailed) return this.loaded ? '检查失败，显示上次结果' : '检查可用升级失败';
+    if (!this.loaded && this.loading) return T('正在加载软件包…');
+    if (this.loading) return T('正在检查可用升级…');
+    if (this.loadFailed) return this.loaded ? T('检查失败，显示上次结果') : T('检查可用升级失败');
     const count = this.outdated().length;
-    return this.query.trim() && count > 0 ? '显示 ' + this.visible().length + ' / ' + count + ' 个可用升级' :
-      count + ' 个软件包可升级';
+    return this.query.trim() && count > 0 ? T('显示 ') + this.visible().length + ' / ' + count + T(' 个可用升级') :
+      count + T(' 个软件包可升级');
   }
 
   private command(): string {
@@ -646,8 +694,8 @@ export struct UpgradesPage {
   }
 
   private bulkLabel(): string {
-    if (this.checked().length > 0) return '升级所选';
-    return this.query.trim() ? '升级搜索结果' : '全部升级';
+    if (this.checked().length > 0) return T('升级所选');
+    return this.query.trim() ? T('升级搜索结果') : T('全部升级');
   }
 
   private navigateUpgrades(step: number): void {
@@ -683,17 +731,19 @@ export struct UpgradesPage {
   UpgradeActions() {
     Row({ space: L.xs }) {
       Checkbox().select(this.checked().length === this.actionable().length).selectedColor(C.ctaBlue)
-        .width(20).height(20).enabled(!this.busy()).accessibilityText('勾选列表中可升级的软件包')
+        .width(20).height(20).enabled(!this.busy()).accessibilityText(T('勾选列表中可升级的软件包'))
         .onChange((value: boolean) => {
           this.checkedKeys = value ? this.actionable().map((p: LivePkg) => packageKey(p)) : [];
         })
-      Button('预览 (--dry-run)', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+      Button(T('预览 (--dry-run)'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
         .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.brandTint)
-        .enabled(!this.busy()).onClick(() => { this.onPreview(this.targets()); })
+        .enabled(!this.busy()).accessibilityText(T('预览 (--dry-run)'))
+        .onClick(() => { this.onPreview(this.targets()); })
       Button(this.bulkLabel() + '（' + this.targets().length + '）',
         { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
         .fontSize(F.callout).fontColor(Color.White).backgroundColor(C.ctaBlue)
-        .enabled(!this.busy()).onClick(() => { this.onUpgradeSelected(this.targets()); })
+        .enabled(!this.busy()).accessibilityText(this.bulkLabel() + ' ' + this.targets().length)
+        .onClick(() => { this.onUpgradeSelected(this.targets()); })
     }.width('100%')
   }
 
@@ -702,7 +752,7 @@ export struct UpgradesPage {
     Row({ space: L.sm }) {
       if (!isManagedByTerminal(p)) {
         Checkbox().select(this.checkedKeys.includes(packageKey(p))).selectedColor(C.ctaBlue).width(20).height(20)
-          .enabled(!this.busy()).accessibilityText('勾选 ' + p.name)
+          .enabled(!this.busy()).accessibilityText(T('勾选 ') + p.name)
           .onChange((value: boolean) => { this.toggle(p, value); })
       }
       Button({ type: ButtonType.Normal }) {
@@ -715,6 +765,9 @@ export struct UpgradesPage {
               fg: p.kind === 'cask' ? C.caskBlue : C.brandPrimary,
               bg: p.kind === 'cask' ? C.brandTint : C.statusWarningSubtle
             })
+            if (p.deprecated) {
+              StatusPill({ label: T('已废弃'), fg: C.statusError, bg: C.statusErrorSubtle })
+            }
           }
           Text(p.desc || p.tap).fontSize(F.callout).fontColor(C.textSecondary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -724,6 +777,8 @@ export struct UpgradesPage {
         }.width('100%').padding(L.sm).alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).padding(0).borderRadius(L.radiusSm).backgroundColor(Color.Transparent)
         .accessibilitySelected(this.selectedKey === packageKey(p)).id('upgrade-' + packageKey(p))
+        .accessibilityText(p.name + ' ' + p.installedVersion + ' -> ' + p.latestVersion)
+        .accessibilityDescription(p.desc || p.tap)
         .onClick(() => { this.selectedKey = packageKey(p); })
     }.width('100%').padding({ left: L.sm, right: L.sm }).borderRadius(L.radiusMd)
       .backgroundColor(this.selectedKey === packageKey(p) ? C.selectionFill : Color.Transparent)
@@ -734,11 +789,11 @@ export struct UpgradesPage {
     Column({ space: L.md }) {
       Row({ space: L.sm }) {
         Column({ space: 2 }) {
-          Text('可用升级').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(T('可用升级')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
           Text(this.subtitle()).fontSize(F.callout).fontColor(C.textSecondary)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.loaded || this.loadFailed) {
-          Button(this.loadFailed && !this.loading ? '重试' : '刷新', { type: ButtonType.Normal })
+          Button(this.loadFailed && !this.loading ? T('重试') : T('刷新'), { type: ButtonType.Normal })
             .height(30).borderRadius(L.radiusSm).fontSize(F.callout).fontColor(C.textLink)
             .backgroundColor(C.surfaceRecessed).enabled(!this.busy()).onClick(() => { this.onRefresh(); })
         }
@@ -760,14 +815,14 @@ export struct UpgradesPage {
       } else if (!this.loading && !this.loadFailed) {
         Column({ space: L.sm }) {
           if (this.outdated().length > 0) {
-            Text('没有匹配的升级').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-            Button('显示全部升级', { type: ButtonType.Normal }).height(32).fontSize(F.callout)
+            Text(T('没有匹配的升级')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Button(T('显示全部升级'), { type: ButtonType.Normal }).height(32).fontSize(F.callout)
               .fontColor(C.textLink).backgroundColor(C.brandTint).onClick(() => { this.query = ''; })
           } else {
             SymbolGlyph($r('sys.symbol.checkmark_circle')).fontSize(36).fontColor([C.statusSuccess])
-            Text('所有软件包均已是最新').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-            Text('可通过 brew update 拉取最新索引后再检查。').fontSize(F.callout).fontColor(C.textSecondary)
-            Button('更新索引 (brew update)', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+            Text(T('所有软件包均已是最新')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(T('可通过 brew update 拉取最新索引后再检查。')).fontSize(F.callout).fontColor(C.textSecondary)
+            Button(T('更新索引 (brew update)'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
               .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.brandTint)
               .enabled(!this.busy()).onClick(() => { this.onUpdateIndex(); })
           }
@@ -780,7 +835,7 @@ export struct UpgradesPage {
   UpgradeDetails() {
     Column() {
       if (this.widthAvailable < 710) {
-        Button('‹ 返回可用升级', { type: ButtonType.Normal }).height(32).fontSize(F.callout)
+        Button(T('‹ 返回可用升级'), { type: ButtonType.Normal }).height(32).fontSize(F.callout)
           .fontColor(C.textLink).backgroundColor(Color.Transparent).onClick(() => { this.selectedKey = ''; })
       }
       if (this.active() !== undefined) {
@@ -793,8 +848,8 @@ export struct UpgradesPage {
       } else {
         Column({ space: L.sm }) {
           SymbolGlyph($r('sys.symbol.arrow_up_circle')).fontSize(32).fontColor([C.textTertiary])
-          Text('尚未选择').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-          Text('从左侧列表中选择一个软件包以查看版本差异与依赖。').fontSize(F.callout).fontColor(C.textSecondary)
+          Text(T('尚未选择')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(T('从左侧列表中选择一个软件包以查看版本差异与依赖。')).fontSize(F.callout).fontColor(C.textSecondary)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(L.lg).id('upgrades-no-selection')
       }
     }.width('100%').height('100%').backgroundColor(C.surfaceElevated).alignItems(HorizontalAlign.Start)
@@ -804,14 +859,14 @@ export struct UpgradesPage {
     Column() {
       Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween }) {
         Column({ space: 2 }) {
-          Text('升级').fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-          Text('查看并升级有新版本的 Formula 与 Cask').fontSize(F.caption).fontColor(C.textSecondary)
+          Text(T('升级')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(T('查看并升级有新版本的 Formula 与 Cask')).fontSize(F.caption).fontColor(C.textSecondary)
         }.padding({ right: L.md, bottom: L.xs }).alignItems(HorizontalAlign.Start)
         Row({ space: L.sm }) {
           Column() {
-            SearchBox({ query: this.query, hint: '搜索可用升级', focusKey: 'upgrades-search' })
+            SearchBox({ query: this.query, hint: T('搜索可用升级'), focusKey: 'upgrades-search' })
           }.width(this.widthAvailable >= 600 ? 240 : '100%')
-          Button('更新索引', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+          Button(T('更新索引'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
             .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
             .padding({ left: L.md, right: L.md })
             .enabled(!this.busy()).onClick(() => { this.onUpdateIndex(); })
@@ -846,7 +901,7 @@ export struct DiscoverPage {
   onOpenInstalled: (p: LivePkg) => void = () => {};
   @State @Watch('scheduleSearch') query: string = '';
   @State selected: string = '';
-  @State @Watch('resetAndUpdate') scope: string = '全部';
+  @State @Watch('resetAndUpdate') scope: string = T('全部');
   @State showDetails: boolean = false;
   @State results: CataloguePackage[] = [];
   @State matchCount: number = 0;
@@ -892,14 +947,20 @@ export struct DiscoverPage {
     }).catch(() => { this.downloadStatus = 'error'; });
   }
 
+  private applyCatalogue(kind: CatalogueKind, packages: CataloguePackage[]): void {
+    if (kind === 'formula') this.formulae = packages;
+    else this.casks = packages;
+    this.setCatalogueStatus(kind, 'ready');
+    this.updateResults();
+  }
+
   private async refreshKind(kind: CatalogueKind, force: boolean): Promise<void> {
     this.setCatalogueStatus(kind, 'loading');
     try {
-      const packages = await loadCatalogue(kind, force);
-      if (kind === 'formula') this.formulae = packages;
-      else this.casks = packages;
-      this.setCatalogueStatus(kind, 'ready');
-      this.updateResults();
+      const packages = await loadCatalogue(kind, force, (updated: CataloguePackage[]) => {
+        this.applyCatalogue(kind, updated);
+      });
+      this.applyCatalogue(kind, packages);
     } catch (error) {
       this.setCatalogueStatus(kind, 'error');
     }
@@ -947,18 +1008,27 @@ export struct DiscoverPage {
   }
 
   private downloadCount(pkg: CataloguePackage): number {
-    return pkg.kind === 'formula' ? (this.downloads.counts.get(pkg.name) ?? 0) : 0;
+    return this.downloads.counts.get(pkg.name) ?? 0;
+  }
+
+  private hasCaskDownloadData(): boolean {
+    if (this.downloads.days === 0) return false;
+    return this.casks.some((pkg: CataloguePackage) => (this.downloads.counts.get(pkg.name) ?? 0) > 0);
+  }
+
+  private showsDownloadMetric(pkg: CataloguePackage): boolean {
+    return this.downloads.days > 0 && (pkg.kind === 'formula' || this.hasCaskDownloadData());
   }
 
   private subtitle(): string {
-    if (this.showCatalogueSkeleton()) return '正在加载在线目录…';
+    if (this.showCatalogueSkeleton()) return T('正在加载在线目录…');
     if (this.catalogueStatus('error') && this.results.length === 0) return '';
-    if (this.query.trim()) return this.matchCount + ' 个软件包匹配「' + this.query.trim() + '」' +
-      (this.matchCount > this.results.length ? '，显示前 ' + this.results.length + ' 条' : '');
-    if (this.scope === 'Cask') return '浏览 Harmonybrew 在线 Cask';
-    if (this.downloadStatus === 'loading') return '正在读取下载统计…';
-    if (this.downloadStatus === 'error') return '暂时无法更新下载统计';
-    return '按近 30 天下载量排序' + (this.downloads.days < 30 ? '（有 ' + this.downloads.days + ' 天数据）' : '');
+    if (this.query.trim()) return this.matchCount + T(' 个软件包匹配「') + this.query.trim() + '」' +
+      (this.matchCount > this.results.length ? T('，显示前 ') + this.results.length + T(' 条') : '');
+    if (this.scope === 'Cask') return T('浏览 Harmonybrew 在线 Cask');
+    if (this.downloadStatus === 'loading') return T('正在读取下载统计…');
+    if (this.downloadStatus === 'error') return T('暂时无法更新下载统计');
+    return T('按近 30 天下载量排序') + (this.downloads.days < 30 ? T('（有 ') + this.downloads.days + T(' 天数据）') : '');
   }
 
   private select(pkg: CataloguePackage): void {
@@ -989,7 +1059,7 @@ export struct DiscoverPage {
     this.selected = pkg.id;
     const row = ordered.filter((item: CataloguePackage) => item.kind === pkg.kind).findIndex((item: CataloguePackage) =>
       item.id === pkg.id);
-    this.resultScroller.scrollToItemInGroup(pkg.kind === 'cask' && this.scope === '全部' ? 1 : 0, row,
+    this.resultScroller.scrollToItemInGroup(pkg.kind === 'cask' && this.scope === T('全部') ? 1 : 0, row,
       false, ScrollAlign.AUTO);
   }
 
@@ -999,7 +1069,7 @@ export struct DiscoverPage {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       await context.openLink(url, { appLinkingOnly: false });
     } catch (error) {
-      this.getUIContext().getPromptAction().showToast({ message: '无法打开链接，请复制网址后重试。' });
+      this.getUIContext().getPromptAction().showToast({ message: T('无法打开链接，请复制网址后重试。') });
     }
   }
 
@@ -1065,7 +1135,8 @@ export struct DiscoverPage {
 
   private sectionTitle(kind: CatalogueKind): string {
     const name = kind === 'formula' ? 'Formula' : 'Cask';
-    return !this.query.trim() && this.downloads.days > 0 && kind === 'formula' ? '热门 ' + name : name;
+    const trending = kind === 'formula' ? this.downloads.days > 0 : this.hasCaskDownloadData();
+    return !this.query.trim() && trending ? T('热门 ') + name : name;
   }
 
   @Builder
@@ -1083,36 +1154,39 @@ export struct DiscoverPage {
             .fontColor(this.active()?.id === pkg.id ? C.selectionInk : C.textPrimary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           if (this.installedVersion(pkg)) {
-            StatusPill({ label: '已安装', fg: C.statusSuccess, bg: C.statusSuccessSubtle })
+            StatusPill({ label: T('已安装'), fg: C.statusSuccess, bg: C.statusSuccessSubtle })
           }
         }.width('100%')
         Text(pkg.desc || pkg.tap).fontSize(F.callout).fontColor(C.textSecondary)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text((pkg.version ? 'v' + pkg.version : '—') + (pkg.kind === 'formula' && this.downloads.days > 0 ?
-          ' · 近 30 天下载 ' + this.downloadCount(pkg).toLocaleString() + ' 次' : ''))
+        Text((pkg.version ? 'v' + pkg.version : '—') + (this.showsDownloadMetric(pkg) ?
+          T(' · 近 30 天下载 ') + this.downloadCount(pkg).toLocaleString() + T(' 次') : ''))
           .fontSize(F.caption).fontColor(C.textTertiary)
       }.width('100%').padding(L.md).alignItems(HorizontalAlign.Start)
     }.width('100%').padding(0).borderRadius(L.radiusMd)
     .backgroundColor(this.active()?.id === pkg.id ? C.selectionFill : Color.Transparent)
     .accessibilitySelected(this.active()?.id === pkg.id)
+    .accessibilityText(pkg.displayName + ' ' + (pkg.kind === 'formula' ? 'Formula' : 'Cask') + ' ' +
+      pkg.version + (this.installedVersion(pkg) ? ' ' + T('已安装') : ''))
+    .accessibilityDescription(pkg.desc || pkg.tap)
     .id('discover-' + pkg.id).onClick(() => { this.select(pkg); })
   }
 
   @Builder
   CatalogueList() {
     Column({ space: L.md }) {
-      SearchBox({ query: this.query, hint: '搜索包名或描述…', focusKey: 'discover-search' })
-      Segments({ labels: ['全部', 'Formula', 'Cask'], selected: this.scope })
+      SearchBox({ query: this.query, hint: T('搜索包名或描述…'), focusKey: 'discover-search' })
+      Segments({ labels: [T('全部'), 'Formula', 'Cask'], selected: this.scope })
       Column({ space: L.xs }) {
         Text(this.query.trim() ? (this.results.length || this.showCatalogueSkeleton() || this.catalogueStatus('error') ?
-          '搜索结果' : '没有搜索结果') :
-          (this.scope !== 'Cask' && this.downloads.days > 0 ? '热门软件包' : '在线目录'))
+          T('搜索结果') : T('没有搜索结果')) :
+          (this.scope !== 'Cask' && this.downloads.days > 0 ? T('热门软件包') : T('在线目录')))
           .fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
         if (this.subtitle()) { Text(this.subtitle()).fontSize(F.callout).fontColor(C.textSecondary) }
       }.width('100%').alignItems(HorizontalAlign.Start)
         .keyboardShortcut(FunctionKey.DPAD_UP, [], () => { this.navigateResults(-1); })
       if (this.catalogueStatus('error')) {
-        Text('在线目录加载失败，请刷新重试。').fontSize(F.callout).fontColor(C.textSecondary)
+        Text(T('在线目录加载失败，请刷新重试。')).fontSize(F.callout).fontColor(C.textSecondary)
       }
       if (this.showCatalogueSkeleton()) {
         this.CatalogueListSkeleton()
@@ -1133,7 +1207,7 @@ export struct DiscoverPage {
             }, (pkg: CataloguePackage) => pkg.id)
             if (kind === 'cask' && this.caskStatus === 'ready' && this.casks.length === 0) {
               ListItem() {
-                Text('Harmonybrew 在线目录暂无 Cask').fontSize(F.callout).fontColor(C.textSecondary).padding(L.md)
+                Text(T('Harmonybrew 在线目录暂无 Cask')).fontSize(F.callout).fontColor(C.textSecondary).padding(L.md)
               }
             }
           }.divider({ strokeWidth: 1, color: C.borderSeparator })
@@ -1141,7 +1215,7 @@ export struct DiscoverPage {
       }, (kind: CatalogueKind) => kind)
       if (this.matchCount > this.results.length) {
         ListItem() {
-          Button('加载更多（还有 ' + (this.matchCount - this.results.length) + ' 个）', { type: ButtonType.Normal })
+          Button(T('加载更多（还有 ') + (this.matchCount - this.results.length) + T(' 个）'), { type: ButtonType.Normal })
             .width('100%').height(36).margin({ top: L.sm }).borderRadius(L.radiusSm)
             .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
             .onClick(() => { this.displayLimit += 60; this.updateResults(); })
@@ -1154,19 +1228,21 @@ export struct DiscoverPage {
   @Builder
   InstallSection() {
     Column({ space: L.sm }) {
-      Text('安装').fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+      Text(T('安装')).fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
       CommandCard({ command: 'brew install --' + this.active()!.kind + ' ' + this.active()!.fullName })
-      Button(this.installTarget === this.active()!.id && this.installPhase === 'running' ? '正在安装…' : '安装',
+      Button(this.installTarget === this.active()!.id && this.installPhase === 'running' ? T('正在安装…') : T('安装'),
         { type: ButtonType.Normal }).height(34).borderRadius(L.radiusSm).fontSize(F.body)
         .fontColor(Color.White).backgroundColor(C.ctaBlue)
-        .enabled(!this.taskRunning && this.installPhase !== 'running').onClick(() => {
+        .enabled(!this.taskRunning && this.installPhase !== 'running')
+        .accessibilityText(T('安装') + ' ' + this.active()!.displayName)
+        .onClick(() => {
           const pkg = this.active();
           if (pkg) void this.install(pkg);
         })
       if (this.installTarget === this.active()!.id && this.installPhase === 'failed') {
-        Text('安装失败，详情见控制台。').fontSize(F.callout).fontColor(C.statusError)
+        Text(T('安装失败，详情见控制台。')).fontSize(F.callout).fontColor(C.statusError)
       } else if (this.installTarget === this.active()!.id && this.installPhase === 'cancelled') {
-        Text('安装已取消。').fontSize(F.callout).fontColor(C.textSecondary)
+        Text(T('安装已取消。')).fontSize(F.callout).fontColor(C.textSecondary)
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -1176,7 +1252,7 @@ export struct DiscoverPage {
     Scroll() {
       Column({ space: L.lg }) {
         if (this.widthAvailable < 710) {
-          Button('‹ 返回发现', { type: ButtonType.Normal }).height(28).fontSize(F.callout)
+          Button(T('‹ 返回发现'), { type: ButtonType.Normal }).height(28).fontSize(F.callout)
             .fontColor(C.textLink).backgroundColor(Color.Transparent).onClick(() => { this.showDetails = false; })
         }
         if (this.active()) {
@@ -1191,37 +1267,37 @@ export struct DiscoverPage {
                   bg: this.active()!.kind === 'formula' ? C.statusWarningSubtle : C.brandTint
                 })
                 if (this.installedVersion(this.active()!)) {
-                  StatusPill({ label: '已安装', fg: C.statusSuccess, bg: C.statusSuccessSubtle })
+                  StatusPill({ label: T('已安装'), fg: C.statusSuccess, bg: C.statusSuccessSubtle })
                 }
               }.width('100%')
               Text(this.active()!.desc).fontSize(F.callout).fontColor(C.textSecondary)
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }.width('100%')
           Column({ space: L.xs }) {
-            Text('详情').fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(T('详情')).fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
             if (this.installedVersion(this.active()!)) {
-              DetailLine({ label: '已安装版本', value: this.installedVersion(this.active()!) })
+              DetailLine({ label: T('已安装版本'), value: this.installedVersion(this.active()!) })
             }
-            DetailLine({ label: '最新版本', value: this.active()!.version })
-            if (this.active()!.kind === 'formula' && this.downloads.days > 0) {
-              DetailLine({ label: '近 30 天下载', value: this.downloadCount(this.active()!).toLocaleString() + ' 次' +
-                (this.downloads.days < 30 ? '（' + this.downloads.days + ' 天数据）' : '') })
+            DetailLine({ label: T('最新版本'), value: this.active()!.version })
+            if (this.showsDownloadMetric(this.active()!)) {
+              DetailLine({ label: T('近 30 天下载'), value: this.downloadCount(this.active()!).toLocaleString() + T(' 次') +
+                (this.downloads.days < 30 ? '（' + this.downloads.days + T(' 天数据）') : '') })
             }
             if ((this.installedFormula(this.active()!)?.installTime ?? 0) > 0) {
-              DetailLine({ label: '安装日期', value: formatDate(this.installedFormula(this.active()!)!.installTime) })
+              DetailLine({ label: T('安装日期'), value: formatDate(this.installedFormula(this.active()!)!.installTime) })
             }
             if (this.installedFormula(this.active()!) && !this.installedFormula(this.active()!)!.installedOnRequest) {
-              DetailLine({ label: '安装原因', value: '作为依赖项安装' })
+              DetailLine({ label: T('安装原因'), value: T('作为依赖项安装') })
             }
-            if (this.active()!.license) { DetailLine({ label: '许可证', value: this.active()!.license }) }
+            if (this.active()!.license) { DetailLine({ label: T('许可证'), value: this.active()!.license }) }
             if (this.active()!.sourceUrl) {
-              DetailLink({ label: '来源', value: this.active()!.tap,
+              DetailLink({ label: T('来源'), value: this.active()!.tap,
                 onOpen: () => { void this.openPage(this.active()?.sourceUrl ?? ''); } })
             } else if (this.active()!.tap) {
-              DetailLine({ label: '来源', value: this.active()!.tap })
+              DetailLine({ label: T('来源'), value: this.active()!.tap })
             }
             if (/^https?:\/\//i.test(this.active()!.homepage)) {
-              DetailLink({ label: '主页', value: this.active()!.homepage,
+              DetailLink({ label: T('主页'), value: this.active()!.homepage,
                 onOpen: () => { void this.openPage(this.active()?.homepage ?? ''); } })
             }
           }.width('100%').padding(L.md).backgroundColor(C.surface).borderRadius(L.radiusMd)
@@ -1229,12 +1305,12 @@ export struct DiscoverPage {
 
           if (!this.installedVersion(this.active()!)) {
             if (this.installTarget === this.active()!.id && this.installPhase === 'done') {
-              Text('安装完成，正在同步已安装清单。').fontSize(F.callout).fontColor(C.statusSuccess)
+              Text(T('安装完成，正在同步已安装清单。')).fontSize(F.callout).fontColor(C.statusSuccess)
             } else {
               this.InstallSection()
             }
           } else if (this.installedMatch(this.active()!)) {
-            Button('在「已安装」中管理 ›', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+            Button(T('在「已安装」中管理 ›'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
               .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.brandTint)
               .onClick(() => {
                 const match = this.installedMatch(this.active()!);
@@ -1243,9 +1319,9 @@ export struct DiscoverPage {
           }
 
           Column({ space: L.sm }) {
-            Text('依赖项').fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(T('依赖项')).fontSize(F.body).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
             if (this.active()!.deps.length === 0) {
-              Text('无已知依赖项').fontSize(F.callout).fontColor(C.textSecondary)
+              Text(T('无已知依赖项')).fontSize(F.callout).fontColor(C.textSecondary)
             } else {
               Flex({ wrap: FlexWrap.Wrap, space: { main: { value: 6, unit: 1 }, cross: { value: 6, unit: 1 } } }) {
                 ForEach(this.active()!.deps, (dep: string) => {
@@ -1261,7 +1337,7 @@ export struct DiscoverPage {
         } else if (this.showCatalogueSkeleton()) {
           this.CatalogueDetailsSkeleton()
         } else if (!this.catalogueStatus('error')) {
-          Text('选择一个软件包以查看详情').fontSize(F.body).fontColor(C.textSecondary)
+          Text(T('选择一个软件包以查看详情')).fontSize(F.body).fontColor(C.textSecondary)
         }
       }.width('100%').padding(L.lg).alignItems(HorizontalAlign.Start)
     }.width('100%').height('100%').backgroundColor(C.surfaceElevated).align(Alignment.TopStart)
@@ -1271,10 +1347,10 @@ export struct DiscoverPage {
     Column() {
       Row({ space: L.sm }) {
         Column({ space: 2 }) {
-          Text('发现').fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-          Text('探索 Harmonybrew 在线目录与热门软件包').fontSize(F.caption).fontColor(C.textSecondary)
+          Text(T('发现')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+          Text(T('探索 Harmonybrew 在线目录与热门软件包')).fontSize(F.caption).fontColor(C.textSecondary)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button('刷新目录', { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
+        Button(T('刷新目录'), { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
           .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
           .padding({ left: L.md, right: L.md })
           .enabled(this.formulaStatus !== 'loading' && this.caskStatus !== 'loading' && this.downloadStatus !== 'loading')

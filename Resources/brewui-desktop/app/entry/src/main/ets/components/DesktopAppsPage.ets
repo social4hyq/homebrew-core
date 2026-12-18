@@ -1,5 +1,6 @@
 import { C, L, F } from '../theme/Tokens';
 import { StatusPill } from './PageChrome';
+import { T } from '../data/I18n';
 
 export interface DesktopAppVersion {
   versionName: string;
@@ -108,10 +109,10 @@ export struct DesktopAppsPage {
   private busy(): boolean { return this.loading || this.taskPhase === 'running'; }
 
   private stateLabel(state: string): string {
-    if (state === 'not_installed') return '未安装';
-    if (state === 'update_available') return '可更新';
-    if (state === 'installed') return '已部署';
-    return '状态未知';
+    if (state === 'not_installed') return T('未安装');
+    if (state === 'update_available') return T('可更新');
+    if (state === 'installed') return T('已部署');
+    return T('状态未知');
   }
 
   private stateColor(state: string): ResourceColor {
@@ -127,8 +128,8 @@ export struct DesktopAppsPage {
   }
 
   private deviceVersion(app: DesktopApp): string {
-    if (app.state === 'unknown' || app.installed === null) return '无法查询';
-    if (app.installed === false) return '未安装';
+    if (app.state === 'unknown' || app.installed === null) return T('无法查询');
+    if (app.installed === false) return T('未安装');
     return formatVersion(app.device);
   }
 
@@ -164,33 +165,37 @@ export struct DesktopAppsPage {
             if (app.running === true) {
               Row({ space: L.xs }) {
                 Circle({ width: 6, height: 6 }).fill(C.statusSuccess)
-                Text('正在运行').fontSize(F.caption).fontColor(C.statusSuccess)
+                Text(T('正在运行')).fontSize(F.caption).fontColor(C.statusSuccess)
               }
             }
           }.width('100%')
-          Text('交付 ' + formatVersion(app.delivered) + ' · 设备 ' + this.deviceVersion(app))
+          Text(T('交付 ') + formatVersion(app.delivered) + T(' · 设备 ') + this.deviceVersion(app))
             .fontSize(F.caption).fontFamily('monospace').fontColor(C.textSecondary)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
         if (terminalManaged(app.id)) {
-          Text('请在终端执行 ohos-app install').fontSize(F.callout).fontColor(C.textSecondary)
+          Text(T('请在终端执行 ohos-app install')).fontSize(F.callout).fontColor(C.textSecondary)
         } else if (this.canInstall(app)) {
           Row({ space: L.sm }) {
-            Button('安装到桌面', { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
+            Button(T('安装到桌面'), { type: ButtonType.Normal }).height(32).borderRadius(L.radiusSm)
               .fontSize(F.callout).fontColor(Color.White).backgroundColor(C.ctaBlue)
-              .enabled(!this.busy()).onClick(() => {
+              .enabled(!this.busy())
+              .accessibilityText(T('安装到桌面') + ' ' + shortName(app.id))
+              .onClick(() => {
                 this.onInstall(app, this.basicVariants.includes(app.id), this.startAfterInstall);
               })
             Row({ space: L.xs }) {
               Checkbox().select(this.basicVariants.includes(app.id)).selectedColor(C.ctaBlue)
-                .width(20).height(20).enabled(!this.busy()).accessibilityText('使用 basic 变体安装 ' + shortName(app.id))
+                .width(20).height(20).enabled(!this.busy()).accessibilityText(T('使用 basic 变体安装 ') + shortName(app.id))
                 .onChange((value: boolean) => { this.toggleBasic(app.id, value); })
-              Text('basic 变体（无 ACL 权限）').fontSize(F.caption).fontColor(C.textSecondary)
+              Text(T('basic 变体（无 ACL 权限）')).fontSize(F.caption).fontColor(C.textSecondary)
             }
           }
         }
       }.width('100%')
+      .accessibilityText(shortName(app.id) + ' ' + this.stateLabel(app.state) + ' ' +
+        T('交付 ') + formatVersion(app.delivered) + ' ' + T('设备 ') + this.deviceVersion(app))
       if (app.state === 'unknown' && this.errorDetail(app).length > 0) {
         Text(this.errorDetail(app)).fontSize(F.callout).fontColor(C.statusWarning).width('100%')
           .copyOption(CopyOptions.LocalDevice)
@@ -203,21 +208,21 @@ export struct DesktopAppsPage {
       Column({ space: L.xs }) {
         Row({ space: L.sm }) {
           Column({ space: 2 }) {
-            Text('桌面应用').fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-            Text(this.loaded ? this.pending + ' 个待部署' : '正在读取桌面应用状态…')
+            Text(T('桌面应用')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(this.loaded ? this.pending + T(' 个待部署') : T('正在读取桌面应用状态…'))
               .fontSize(F.caption).fontColor(C.textSecondary)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Row({ space: L.xs }) {
             Checkbox().select(this.startAfterInstall).selectedColor(C.ctaBlue).width(18).height(18)
-              .accessibilityText('安装后启动').onChange((value: boolean) => { this.startAfterInstall = value; })
-            Text('安装后启动').fontSize(F.callout).fontColor(C.textPrimary)
+              .accessibilityText(T('安装后启动')).onChange((value: boolean) => { this.startAfterInstall = value; })
+            Text(T('安装后启动')).fontSize(F.callout).fontColor(C.textPrimary)
           }
-          Button('刷新', { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
+          Button(T('刷新'), { type: ButtonType.Normal }).height(30).borderRadius(L.radiusSm)
             .fontSize(F.callout).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
             .padding({ left: L.md, right: L.md })
             .enabled(!this.busy()).onClick(() => { this.onRefresh(); })
         }.width('100%')
-        Text('默认变体可能需要 ACL 签名描述文件；勾选 basic 变体后不申请 ACL 权限。')
+        Text(T('默认变体可能需要 ACL 签名描述文件；勾选 basic 变体后不申请 ACL 权限。'))
           .fontSize(F.caption).fontColor(C.textTertiary).width('100%')
       }.width('100%').padding({ left: L.lg, right: L.lg, top: L.md, bottom: L.md })
       .backgroundColor(C.surface).border({ width: { bottom: 1 }, color: C.borderSeparator })
@@ -233,11 +238,11 @@ export struct DesktopAppsPage {
             .copyOption(CopyOptions.LocalDevice)
         }
         if (this.loading && !this.loaded) {
-          Text('正在读取已交付的桌面应用…').fontSize(F.body).fontColor(C.textSecondary).padding({ top: L.md })
+          Text(T('正在读取已交付的桌面应用…')).fontSize(F.body).fontColor(C.textSecondary).padding({ top: L.md })
         } else if (this.loaded && this.apps.length === 0 && this.errorHint.length === 0) {
           Column({ space: L.sm }) {
             SymbolGlyph($r('sys.symbol.grid')).fontSize(36).fontColor([C.textTertiary])
-            Text('没有已交付的桌面应用').fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(T('没有已交付的桌面应用')).fontSize(F.title2).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
         } else {
           List() {
