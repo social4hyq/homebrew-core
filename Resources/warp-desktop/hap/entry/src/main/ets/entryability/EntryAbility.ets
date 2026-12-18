@@ -143,7 +143,7 @@ export default class EntryAbility extends NativeAbility {
   }
 
   public bridgePlugins = [
-    new LazyPlugin(() => new MenuPlugin()),
+    new LazyPlugin(() => new MenuPlugin({ showMenuBar: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'warp-ohos' })),
     new LazyPlugin(() => new ProcessPlugin()),
     new LazyPlugin(() => new SystemStatePlugin()),
