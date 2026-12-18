@@ -2274,7 +2274,7 @@
   "once_cell",
   "ordered-float 5.3.0",
   "parking_lot",
-@@ -17773,43 +18329,191 @@
+@@ -17773,43 +18329,189 @@
  
  [[package]]
  name = "winit"
@@ -2396,8 +2396,6 @@
 +[[package]]
 +name = "winit-ohos"
 +version = "0.31.0-beta.5"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "3ffe86822b3d7e7dcd6255a2a5de99dcdff3064690964cde3b78c87141438f9b"
 +dependencies = [
 + "dpi",
 + "futures-channel",
@@ -2490,7 +2488,7 @@
   "wayland-backend",
   "wayland-client",
   "wayland-protocols",
-@@ -17816,10 +18520,71 @@
+@@ -17816,10 +18518,71 @@
   "wayland-protocols-plasma",
 + "winit-common",
 + "winit-core",
@@ -2565,7 +2563,7 @@
   "xkbcommon-dl",
  ]
  
-@@ -18033,6 +18798,17 @@
+@@ -18033,6 +18796,17 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
  dependencies = [
@@ -2583,7 +2581,7 @@
   "as-raw-xcb-connection",
   "gethostname",
   "libc",
-@@ -18039,7 +18815,8 @@
+@@ -18039,7 +18813,8 @@
 - "libloading",
 + "libloading 0.8.9",
   "once_cell",
@@ -2594,7 +2592,7 @@
  ]
  
  [[package]]
-@@ -18049,6 +18826,12 @@
+@@ -18049,6 +18824,12 @@
  checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
  
  [[package]]
@@ -2607,7 +2605,7 @@
  name = "x25519-dalek"
  version = "2.0.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -18070,12 +18853,9 @@
+@@ -18070,12 +18851,9 @@
  
  [[package]]
  name = "xcursor"
@@ -2649,24 +2647,26 @@
  x11rb = "0.13.0"
  mockito = "1.7.0"
  sysinfo = { version = "0.37.0", default-features = false, features = [
-@@ -440,6 +446,11 @@
- debug = 1
+@@ -441,6 +448,11 @@
  # Force the rust compiler to create a dSYM. Starting in 1.53 the default on MacOS is "unpacked".
  split-debuginfo = "packed"
-+
+ 
 +[profile.release.package.warp]
 +# The monolithic app crate is extremely large. Compiling it unoptimized keeps
 +# rustc memory within the OHOS CI runner limit while terminal/UI dependencies stay optimized.
 +opt-level = 0
- 
++
  [profile.dev]
  # Use line-tables-only to speed up dev builds. Change to `debug = true` if you
-@@ -585,6 +596,9 @@
+ # need full debuginfo for step-through debugging (gdb/lldb).
+@@ -585,6 +597,11 @@
  tikv-jemallocator = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
  tikv-jemalloc-sys = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
  
 +# OHOS uses sched_setaffinity because libc lacks pthread_setaffinity_np.
 +candle-core = { path = "vendor/candle-core" }
++# OHOS window dragging uses pointer screen coordinates to avoid feedback jitter.
++winit-ohos = { path = "vendor/winit-ohos" }
 +
  [patch."https://github.com/warpdotdev/warp-proto-apis.git"]
  # Uncomment for local development of warp-proto-apis
@@ -12052,6 +12052,15 @@
      pub(super) avatar_icon: MouseStateHandle,
 --- a/app/src/menu.rs
 +++ b/app/src/menu.rs
+@@ -1340,7 +1340,7 @@
+                         },
+                     )
+                 } else {
+-                    MenuAction::UnhoverSubmenuParent(depth)
++                    MenuAction::UnhoverSubmenuParent(depth, row_index)
+                 });
+             } else if is_hovered {
+                 // Only dispatch on hover-in, not hover-out. Dispatching on
 @@ -1363,18 +1363,32 @@
              if !self.no_interaction_on_hover {
                  ret = ret.with_cursor(Cursor::PointingHand);
@@ -12096,7 +12105,18 @@
          }
  
          let mut element = ret.finish();
-@@ -2335,6 +2349,11 @@
+@@ -1759,7 +1773,9 @@
+     Select(SelectAction),
+     OpenSubmenu,
+     /// Fires when the mouse leaves the Menu item containing a submenu.
+-    UnhoverSubmenuParent(usize),
++    /// Carries the row index so a late hover-out from a previously hovered
++    /// item cannot clear a newer selection made while moving quickly.
++    UnhoverSubmenuParent(usize, usize),
+     HoverSubmenuWithChildren(usize, SelectAction),
+     /// Fires when the mouse enters a submenu item with no children
+     HoverSubmenuLeafNode {
+@@ -2335,6 +2351,11 @@
          ctx: &mut ViewContext<Self>,
      ) {
          self.any.menu.items = items.into_iter().map(MenuItem::into_any).collect();
@@ -12108,6 +12128,50 @@
          // No need to ctx.notify, since reset_selection will.
          self.any.reset_selection(ctx);
      }
+@@ -2707,7 +2728,7 @@
+                 WarpA11yRole::TextRole,
+             )),
+             HoverSubmenuLeafNode { .. }
+-            | UnhoverSubmenuParent(_)
++            | UnhoverSubmenuParent(_, _)
+             | HoverSubmenuWithChildren(_, _) => ActionAccessibilityContent::Empty,
+         }
+     }
+@@ -2726,7 +2747,7 @@
+                 let selection = *selection;
+                 self.select_with_source(selection, MenuSelectionSource::Pointer, ctx);
+             }
+-            MenuAction::UnhoverSubmenuParent(depth) => {
++            MenuAction::UnhoverSubmenuParent(depth, row) => {
+                 if *depth != self.depth {
+                     return;
+                 }
+@@ -2733,3 +2754,10 @@
++                // Ignore stale hover-out events for a row that is no longer
++                // selected (e.g. moving quickly from one top-level menu item
++                // to another dispatches the new item's hover before the old
++                // item's hover-out).
++                if self.selected_row_index != Some(*row) {
++                    return;
++                }
+                 self.handle_action(
+                     &MenuAction::CloseSubmenu(self.depth),
+                     dispatch_item_actions,
+@@ -2936,7 +2964,13 @@
+                 }
+ 
+                 if depth == 0 {
+-                    row.add_child(menu.finish());
++                    // Wrap the root panel in a Stack so the selected row's
++                    // `submenu_0` SavePosition is committed as soon as this
++                    // panel finishes painting, before the sibling submenu
++                    // stack computes its position in the same frame.
++                    let mut panel_stack = Stack::new();
++                    panel_stack.add_child(menu.finish());
++                    row.add_child(panel_stack.finish());
+                 } else {
+                     let saved_position_id = Self::save_position_id(depth - 1);
+ 
 --- a/crates/warpui_core/src/core/app.rs
 +++ b/crates/warpui_core/src/core/app.rs
 @@ -2120,6 +2120,19 @@
