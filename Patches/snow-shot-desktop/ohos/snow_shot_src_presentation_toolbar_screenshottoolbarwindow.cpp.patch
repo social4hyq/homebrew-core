@@ -2,8 +2,8 @@ OHOS: adapt snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp to su
 
 --- a/snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp
 +++ b/snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp
-@@ -17,8 +17,12 @@
- #include <QJsonValue>
+@@ -18,8 +18,12 @@
+ #include <QPointer>
  #include <QScreen>
  #include <QSignalBlocker>
 +#include <QTimer>
@@ -15,7 +15,7 @@ OHOS: adapt snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp to su
  ScreenshotToolPalette::Options screenshotToolbarOptions() {
      ScreenshotToolPalette::Options options;
      options.showDragHandle = true;
-@@ -531,6 +535,9 @@
+@@ -490,6 +494,9 @@
  }
  
  void ScreenshotToolbarWindow::setScrollingScreenshotMode(bool enabled) {
@@ -25,7 +25,7 @@ OHOS: adapt snow_shot/src/presentation/toolbar/screenshottoolbarwindow.cpp to su
      ScreenshotToolPaletteHost* host = paletteHost();
      if (host == nullptr || host->palette() == nullptr) {
          return;
-@@ -549,6 +556,24 @@
+@@ -508,6 +515,24 @@
      }
  }
  

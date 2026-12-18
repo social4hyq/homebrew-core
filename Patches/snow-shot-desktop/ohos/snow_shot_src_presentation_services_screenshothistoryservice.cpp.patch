@@ -1,0 +1,13 @@
+diff --git a/snow_shot/src/presentation/services/screenshothistoryservice.cpp b/snow_shot/src/presentation/services/screenshothistoryservice.cpp
+index 88966f0..5b0aee4 100644
+--- a/snow_shot/src/presentation/services/screenshothistoryservice.cpp
++++ b/snow_shot/src/presentation/services/screenshothistoryservice.cpp
+@@ -549,7 +549,7 @@ bool ScreenshotHistoryService::ensureLiveEndpoint() {
+         m_context.interaction.confirmSelection();
+         liveEndpoint->intelligentSelectionMode = false;
+     }
+-    m_liveEndpoint = std::make_unique<LiveEndpoint>(std::move(*liveEndpoint), m_context.selection);
++    m_liveEndpoint = std::unique_ptr<LiveEndpoint>(new LiveEndpoint{std::move(*liveEndpoint), m_context.selection});
+     m_navigationIndex = 0;
+     return true;
+ }

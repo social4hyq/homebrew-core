@@ -2,8 +2,20 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
 
 --- a/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
 +++ b/snow_shot/include/snow_shot/presentation/screenrecordingcontroller.h
-@@ -33,0 +34,2 @@
+@@ -31,6 +31,8 @@
+     // The region is in desktop points on macOS and physical pixels on Windows.
+     void open(const QRect& recordingRegion);
+     void openAudioRecorder();
 +    using UserFileExporter = std::function<void(const QString& path)>;
 +    void setUserFileExporter(UserFileExporter exporter);
-@@ -65,0 +68 @@
+     using PermissionCheck =
+         std::function<bool(bool screen, bool microphone, bool input, bool notify)>;
+     void setPermissionCheck(PermissionCheck check);
+@@ -74,6 +76,7 @@
+     void exportTaskChanged(const QJsonObject& state, bool terminal);
+     void newRecordingRequested();
+     void exportNotificationRequested(const QString& path);
 +    void showMainWindowRequested();
+ 
+   private:
+     struct Impl;
