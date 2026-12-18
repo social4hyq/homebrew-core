@@ -1,6 +1,54 @@
 --- a/src/ohos/text_system.rs
 +++ b/src/ohos/text_system.rs
-@@ -1241,7 +1241,7 @@
+@@ -658,7 +658,7 @@
+     }
+ 
+     fn font_id(&self, font: &Font) -> Result<FontId> {
+-        self.0.write().resolve_font(font)
++        self.0.write().resolve_installed_font(font)
+     }
+ 
+     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
+@@ -901,6 +901,38 @@
+         Ok(primary)
+     }
+ 
++    /// Resolve only a family the platform actually has (plus the platform UI/monospace defaults), so GPUI's
++    /// `installed` checks can distinguish a real face from a substituted fallback.
++    fn resolve_installed_font(&mut self, requested: &Font) -> Result<FontId> {
++        self.ensure_system_fonts_loaded();
++        let family = requested.family.as_ref();
++        let normalized = Self::normalize_family_name(family);
++        let alias = if matches!(
++            normalized.as_str(),
++            "menlo"
++                | "monaco"
++                | "courier new"
++                | "consolas"
++                | "dejavu sans mono"
++                | "liberation mono"
++                | "ubuntu mono"
++                | "droid sans mono"
++                | "monospace"
++        ) {
++            "Noto Sans Mono"
++        } else if family == ".SystemUIFont" || family.is_empty() || normalized == "sans-serif" {
++            "HarmonyOS Sans"
++        } else if normalized == "serif" {
++            "Noto Serif"
++        } else {
++            family
++        };
++        if let Some(id) = self.load_family(alias, requested)? {
++            return Ok(id);
++        }
++        anyhow::bail!("font family '{family}' is not installed")
++    }
++
+     fn load_family(&mut self, name: &str, requested: &Font) -> Result<Option<FontId>> {
+         let name = font_name_with_fallbacks(name, "HarmonyOS Sans");
+         let normalized = Self::normalize_family_name(name);
+@@ -1241,7 +1273,7 @@
              } else {
                  runs.push(ShapedRun {
                      font_id,
@@ -9,7 +57,7 @@
                  });
              }
          }
-@@ -1267,10 +1267,10 @@
+@@ -1267,10 +1299,10 @@
  
  fn cosmic_font_features_from(features: &FontFeatures) -> Result<CosmicFontFeatures> {
      let mut result = CosmicFontFeatures::new();
