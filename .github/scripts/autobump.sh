@@ -58,15 +58,22 @@ for attempt in 1 2 3; do
   sleep 30
 done
 
+CUSTOM_DISCOVER="qt-ohos-sdk warp-desktop warp-tui dotnet dotnet@11"
+
 mapfile -t CANDIDATES < <(
-  jq -r --arg allow "$ALLOWLIST" --arg only "${ONLY_FORMULA:-}" '
+  jq -r --arg allow "$ALLOWLIST" --arg custom "$CUSTOM_DISCOVER" --arg only "${ONLY_FORMULA:-}" '
     ($allow | split(" ")) as $allow
+    | ($custom | split(" ")) as $custom
     | .[] | select(.version.latest != null)
-    | select(.formula as $f | $allow | index($f))
+    | select(.formula as $f | ($allow | index($f)) and (($custom | index($f)) | not))
     | select($only == "" or .formula == $only)
     | "\(.formula)\t\(.version.latest)"
   ' <<< "$JSON"
 )
+
+while IFS= read -r custom_line; do
+  [ -n "$custom_line" ] && CANDIDATES+=("$custom_line")
+done < <(python3 "$(dirname "$0")/autobump_custom.py" discover --allowlist "$ALLOWLIST" --only "${ONLY_FORMULA:-}")
 
 echo "### autobump" >> "$GITHUB_STEP_SUMMARY"
 
@@ -131,6 +138,65 @@ for line in "${CANDIDATES[@]}"; do
   # container checkout before starting each candidate.
   docker exec "$CONTAINER" bash -lc \
     "cd \"$TAP_IN_CONTAINER\" && git checkout -q main && git reset --hard -q main && git clean -fdq"
+
+  case "$FORMULA" in
+    antigravity-cli|antigravity-desktop|zed-desktop|rscode-desktop|avalonia-openharmony|ghostty-desktop|libghostty-vt|qt-ohos-sdk|warp-desktop|warp-tui|dotnet|dotnet@11)
+      CUSTOM_META=""
+      CUSTOM_RC=0
+      CUSTOM_META=$(python3 "$(dirname "$0")/autobump_custom.py" update "$FORMULA" "$LATEST") || CUSTOM_RC=$?
+      if [ "$CUSTOM_RC" -eq 2 ]; then
+        echo "::warning::$FORMULA $LATEST: skipped by custom updater"
+        echo "- ⏭️ $FORMULA $LATEST: skipped by custom updater" >> "$GITHUB_STEP_SUMMARY"
+        tap_git restore --source=HEAD --staged --worktree -- .
+        continue
+      elif [ "$CUSTOM_RC" -ne 0 ]; then
+        echo "::error::$FORMULA $LATEST: custom updater failed (exit $CUSTOM_RC)"
+        echo "- ❌ $FORMULA $LATEST: custom updater failed" >> "$GITHUB_STEP_SUMMARY"
+        tap_git restore --source=HEAD --staged --worktree -- .
+        continue
+      fi
+
+      BRANCH=$(jq -r '.branch' <<< "$CUSTOM_META")
+      PR_TITLE=$(jq -r '.title' <<< "$CUSTOM_META")
+      COMMIT_MSG=$(jq -r '.commit_msg' <<< "$CUSTOM_META")
+      PR_BODY=$(jq -r '.pr_body' <<< "$CUSTOM_META")
+      FORMULA_REL=$(jq -r '.formula_path' <<< "$CUSTOM_META")
+      FORMULA_IN_CONTAINER="$TAP_IN_CONTAINER/$FORMULA_REL"
+
+      if docker exec "$CONTAINER" grep -q 'VERSION_PINS = %w' "$FORMULA_IN_CONTAINER"; then
+        if ! docker exec "$CONTAINER" bash -lc "
+          set -euo pipefail
+          cd \"$TAP_IN_CONTAINER\"
+          python3 .github/scripts/sync-version-pin.py \"${FORMULA_IN_CONTAINER}\"
+        "; then
+          echo "::error::$FORMULA: failed to synchronize the version pins"
+          echo "- ❌ $FORMULA $LATEST: version pin sync failed" >> "$GITHUB_STEP_SUMMARY"
+          tap_git restore --source=HEAD --staged --worktree -- .
+          continue
+        fi
+      fi
+
+      if ! tap_git checkout -b "$BRANCH" || ! tap_git add "$FORMULA_IN_CONTAINER" || \
+         ! (tap_git diff --quiet -- "Resources/$FORMULA" 2>/dev/null || tap_git add "Resources/$FORMULA") || \
+         ! tap_git commit -m "$COMMIT_MSG"; then
+        echo "::error::$FORMULA: could not commit the custom candidate"
+        tap_git restore --source=HEAD --staged --worktree -- .
+        continue
+      fi
+      publish_checked_branch || continue
+
+      PR_URL=$(gh pr create --repo social4hyq/homebrew-core \
+        --head "$BRANCH" --base main \
+        --title "$PR_TITLE" \
+        --body "$PR_BODY") \
+        || { echo "::error::$FORMULA: gh pr create failed after a successful push"; echo "- ❌ $FORMULA $LATEST: push OK, gh pr create failed" >> "$GITHUB_STEP_SUMMARY"; continue; }
+
+      PR_NUM="${PR_URL##*/}"
+      gh pr edit "$PR_NUM" --repo social4hyq/homebrew-core --add-label bump-formula-pr
+      echo "- ✅ $FORMULA $LATEST: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+      continue
+      ;;
+  esac
 
   # vite-plus: a tag-tarball formula (bump-formula-pr-shaped url/sha256) that
   # also carries version-locked git pins — rolldown/vite (from the tag's
