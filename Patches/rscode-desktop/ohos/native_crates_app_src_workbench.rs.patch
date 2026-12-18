@@ -1,0 +1,48 @@
+diff --git a/native/crates/app/src/workbench.rs b/native/crates/app/src/workbench.rs
+index 2d48cee..c7afe69 100644
+--- a/native/crates/app/src/workbench.rs
++++ b/native/crates/app/src/workbench.rs
+@@ -1688,12 +1688,13 @@ impl Workbench {
+                     .cursor_pointer()
+                     .child(output_view::bounds_tracker(self.named_layouts.control_bounds.clone()))
+                     .child(self.hover_target("named-layouts-control", HoverContent::Text(title), HoverOptions::instant()))
+-                    .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.show_named_layouts_menu(window, cx)))
+                     .on_click(cx.listener(|workbench, event: &ClickEvent, window, cx| {
+-                        if event.is_keyboard() {
++                        if event.is_keyboard() || cfg!(all(target_os = "linux", target_env = "ohos")) {
+                             workbench.show_named_layouts_menu(window, cx);
+                         }
+                     }));
++                #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++                let control = control.on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.show_named_layouts_menu(window, cx)));
+                 actions.push(title_item(actions_bar, "named-layouts-control", control, cx));
+             }
+         }
+@@ -1715,12 +1716,13 @@ impl Workbench {
+                 .cursor_pointer()
+                 .child(output_view::bounds_tracker(self.manage_bounds.clone()))
+                 .child(self.hover_target("manage-title", HoverContent::Text(crate::nls::localize_key(Some("vs/workbench/browser/parts/titlebar/titlebarActions#manage"), "Manage").into_owned()), HoverOptions::instant()))
+-                .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| show_manage_menu(workbench, window, cx)))
+                 .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
+-                    if event.is_keyboard() {
++                    if event.is_keyboard() || cfg!(all(target_os = "linux", target_env = "ohos")) {
+                         show_manage_menu(workbench, window, cx);
+                     }
+                 }));
++            #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++            let manage = manage.on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| show_manage_menu(workbench, window, cx)));
+             actions.push(title_item(actions_bar, "manage", manage, cx));
+         }
+         // The toolbar's overflow ends it: the editor actions' secondary ones, Customize Layout and the other global groups.
+@@ -1901,9 +1903,9 @@ impl Workbench {
+                     .child(output_view::bounds_tracker(self.manage_bounds.clone()))
+                     .child(self.hover_target("manage", HoverContent::Text(self.manage_activity_title()), hover))
+                     // globalCompositeBar.ts: a left mouse down, or the button's press, opens MenuId.GlobalActivity beside it.
+-                    .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.show_manage_menu(window, cx)))
++                    .when(!cfg!(all(target_os = "linux", target_env = "ohos")), |icon| icon.on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.show_manage_menu(window, cx))))
+                     .on_click(cx.listener(|workbench, event: &ClickEvent, window, cx| {
+-                        if event.is_keyboard() {
++                        if event.is_keyboard() || cfg!(all(target_os = "linux", target_env = "ohos")) {
+                             workbench.show_manage_menu(window, cx);
+                         }
+                     }))
