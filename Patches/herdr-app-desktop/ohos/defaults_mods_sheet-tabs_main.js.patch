@@ -1,14 +1,42 @@
-OHOS: don't select a tab on the sheet close button's mouse-up
-
-herdr-app 0.1.21 renders the desktop tab bar from defaults/mods/sheet-tabs.
-Its close button only stops the press, so a release can still reach the tab
-item after tab.close removed it, selecting a deleted tab and producing the
-bottom-right "tab.select failed / no such tab" toast. Guard the select and
-stop the close button's mouse-up as well.
+OHOS: use flat HarmonyOS-style window controls in the sheet tab bar
 
 --- a/defaults/mods/sheet-tabs/main.js
 +++ b/defaults/mods/sheet-tabs/main.js
-@@ -285,7 +285,11 @@ export default class Tabs extends View {
+@@ -242,8 +242,11 @@
+     }
+     const enabled = shared("workspace.panels") ?? ["files", "changes"];
+     const windows = w?.platform === "windows";
++    const ohos = w?.platform === "ohos";
+     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
+-    const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
++    const captionGap = ohos ? 10 : 8;
++    const captionMargin = ohos ? 20 : 16;
++    const captions = w?.buttons ? 3 * (ohos ? 30 : windows ? 28 : 22) + 2 * captionGap + captionMargin : 0;
+     const restore = sidebar?.hidden ? 28 : 0;
+     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
+     const left = Math.max(compact ? 4 : 11, lightsPadding);
+@@ -250,5 +253,5 @@
+     const right = compact ? 4 : 12;
+-    const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
++    const captionWidth = w?.buttons && compact ? 3 * (ohos ? 22 : 20) + 2 * 4 : captions;
+     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
+     // Keep room for the active tab before giving any of it to the panels.
+     const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
+@@ -260,7 +263,12 @@
+ 
+     const stop = (_e, cx) => cx.stop_propagation();
+     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
+-      .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
++      .rounded(round ? size / 2 : 6)
++      // HarmonyOS window controls are flat line icons like the system apps;
++      // keep the circle only for hover/focus and other platforms.
++      .when(round && !ohos, el => el.bg(t.raised))
++      .text_color(round && ohos ? t.foreground : t.muted)
++      .hover(s => s.bg(t.hover).text_color(t.foreground))
+       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
+     // A full-screen program that paints its own background (black, say) fills the sheet under the
+     // active tab: the tab takes that color too, so it still reads as part of the sheet.
+@@ -285,7 +293,11 @@
          .on_mouse_up("left", () => {
            const from = this.pressed; this.pressed = null;
            if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
@@ -21,7 +49,7 @@ stop the close button's mouse-up as well.
          })
          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
          .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
-@@ -296,7 +300,7 @@ export default class Tabs extends View {
+@@ -296,7 +308,7 @@
          .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
          .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
            .accessibility_label("Close tab").tooltip("Close tab")
@@ -30,3 +58,23 @@ stop the close button's mouse-up as well.
        return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
          .when(c.active && !compact, el => el.px(9))
          // A rename or status dot on this or an earlier tab can push the active one out.
+@@ -341,8 +353,8 @@
+         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+         .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));
+     };
+-    const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
+-    const captionSize = compact ? 20 : windows ? 28 : 22;
++    const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(ohos ? (compact ? 14 : 16) : windows && !compact ? 16 : 14);
++    const captionSize = compact ? (ohos ? 22 : 20) : ohos ? 30 : windows ? 28 : 22;
+     return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
+       .on_size_change(({ width }, cx) => {
+         if (width === this.rowWidth) return;
+@@ -371,7 +383,7 @@
+       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+-        .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
++        .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : captionMargin).gap(compact ? 4 : captionGap).flex_none()
+           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
+           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))
+           .child(button("close-window", windowIcon("close"), "Close window", () => run("window.close"), !windows, captionSize)))));
