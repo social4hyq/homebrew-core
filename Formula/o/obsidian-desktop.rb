@@ -6,11 +6,11 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 38
+  revision 39
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r39"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8036361e4d696118f464a9076fdd5b6d3cb9a23410ff10148cfa0d4aa577d63e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r41"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7c3fde6f8617bfe1c68c1cb56d735f81d50363ab0060090a4a7cd4529b885d85"
   end
 
   depends_on "gnu-tar" => :build
@@ -25,6 +25,9 @@ class ObsidianDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/system-theme/electron-system-theme.patch
+    Resources/_shared/system-theme/system-theme.cjs
+    Resources/_shared/system-theme/system-theme.test.cjs
     Resources/obsidian-desktop/README.md
     Resources/obsidian-desktop/app-package.json
     Resources/obsidian-desktop/app/bootstrap.cjs
@@ -85,6 +88,7 @@ class ObsidianDesktop < Formula
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
 
     # Only the host payload is packaged into the HAP; the vendor asar is not
     # bundled.
@@ -96,6 +100,7 @@ class ObsidianDesktop < Formula
       cp res/"app"/name, app/name
     end
     cp_r res/"app/node_modules", app/"node_modules"
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app/"system-theme.cjs"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.hybrora.obs"'
@@ -472,6 +477,7 @@ class ObsidianDesktop < Formula
     assert_match "libs/arm64-v8a/libelectron.so", listing
     assert_match "resources/resfile/resources/app/bootstrap.cjs", listing
     assert_match "resources/resfile/resources/app/import.html", listing
+    assert_match "resources/resfile/resources/app/system-theme.cjs", listing
     refute_match(%r{\.asar(?:\s|/)|\.asar\.gz\s}, listing)
     assert_match "resources/resfile/resources/app/node_modules/@electron/remote/main/index.js", listing
     refute_match "obsidian.asar", listing
@@ -500,6 +506,12 @@ class ObsidianDesktop < Formula
     assert_match "clientEnded", host_bootstrap
     assert_match "cli.json", (libexec/"obsidian-cli.js").read
     assert_match "obsidian-cli.js", (bin/"obsidian").read
+    theme_dir = testpath/"obsidian-theme-test"
+    theme_dir.mkpath
+    system "unzip", "-q", hap, "resources/resfile/resources/app/system-theme.cjs", "-d", theme_dir
+    cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs",
+       theme_dir/"resources/resfile/resources/app/system-theme.test.cjs"
+    system "node", "--test", theme_dir/"resources/resfile/resources/app/system-theme.test.cjs"
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "com.social4hyq.hybrora.obs", profile.dig("app", "bundleName")
     assert_equal version.to_s, profile.dig("app", "versionName")

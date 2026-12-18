@@ -1,4 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+require('./system-theme.cjs').installSystemThemeBridge({
+  log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
+});
 const fs = require('node:fs');
 const path = require('node:path');
 const { importPackage, installedPayload } = require('./import.cjs');

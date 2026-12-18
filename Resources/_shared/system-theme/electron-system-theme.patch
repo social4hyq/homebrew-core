@@ -1,0 +1,65 @@
+OHOS: refresh the system color mode for Electron theme bridging.
+
+--- a/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets
++++ b/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets
+@@ -16,7 +16,6 @@
+ 
+   private themeSource: ConfigurationConstant.ColorMode;
+   private ctxAdapter: ContextAdapter;
+-  private hasInit: boolean = false;
+ 
+   constructor(@inject(ContextAdapter) ctxAdapter: ContextAdapter) {
+     super();
+@@ -30,7 +29,8 @@
+     if (!activeContext) {
+       return;
+     }
+-    if (activeContext.config.colorMode !== undefined) {
++    if (activeContext.config.colorMode !== undefined &&
++        activeContext.config.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
+       this.themeSource = activeContext.config.colorMode;
+     }
+   }
+@@ -37,9 +37,7 @@
+ 
+-  @LogMethod
+-  getSystemNativeTheme(): ConfigurationConstant.ColorMode {
+-    if (!this.hasInit) {
++  getSystemColorMode(): ConfigurationConstant.ColorMode {
++    if (this.themeSource === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
+       this.init();
+-      this.hasInit = true;
+     }
+     return this.themeSource;
+   }
+@@ -46,4 +44,9 @@
+ 
++  @LogMethod
++  getSystemNativeTheme(): ConfigurationConstant.ColorMode {
++    return this.getSystemColorMode();
++  }
++
+   setSystemNativeTheme(themeSource: ConfigurationConstant.ColorMode =
+       ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
+     this.themeSource = themeSource;
+--- a/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets
++++ b/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets
+@@ -15,6 +15,10 @@
+   return implNativeThemeAdapter().getSystemNativeTheme();
+ }
+ 
++function getSystemColorMode(): ConfigurationConstant.ColorMode {
++  return implNativeThemeAdapter().getSystemColorMode();
++}
++
+ function setApplicationColorMode(themeSource: ConfigurationConstant.ColorMode) {
+   implNativeThemeAdapter().setApplicationColorMode(themeSource);
+ }
+@@ -22,6 +26,7 @@
+ export class NativeThemeAdapterBind {
+   static bind() {
+     JsBindingUtils.bindFunction("NativeThemeAdapter.GetSystemNativeTheme", getSystemNativeTheme);
++    JsBindingUtils.bindFunction("NativeThemeAdapter.GetSystemColorMode", getSystemColorMode);
+     JsBindingUtils.bindFunction("NativeThemeAdapter.SetApplicationColorMode", setApplicationColorMode);
+   }
+ }

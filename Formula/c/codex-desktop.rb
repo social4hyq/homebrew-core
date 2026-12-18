@@ -5,6 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.22330"
   sha256 "2a214c4eb49e84d458c2db84827d355b1a5b2912698d321f298288c4de5e3a35"
   license :cannot_represent # OpenAI service and software terms
+  revision 1
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -12,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.22330-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7f155674c55af7da25b7c18b3eff9b05b4e9dd4da4698020d101f9a9da74d990"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.22330-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7a27e74ffec96e375fc46d7b6f9b7530f45c60caacbb6c22bd3bd8c8ec0f1b40"
   end
 
   depends_on "gnu-tar" => :build
@@ -54,8 +55,11 @@ class CodexDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/system-theme/system-theme.cjs
+    Resources/_shared/system-theme/system-theme.test.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
@@ -124,7 +128,10 @@ class CodexDesktop < Formula
     source = buildpath/"chatgpt"
     cp_r tap_root/"Resources/codex-desktop", source
     inreplace source/"index.html", "__VENDOR_VERSION__", version.to_s
-    %w[quit-confirmation.cjs window-tray.cjs].each { |name| cp tap_root/"Resources/_shared/hap-app"/name, source }
+    %w[quit-confirmation.cjs window-tray.cjs].each do |name|
+      cp tap_root/"Resources/_shared/hap-app"/name, source
+    end
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", source
 
     node_pty = libexec/"node-pty"
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
@@ -141,6 +148,7 @@ class CodexDesktop < Formula
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
     # Apply the OHOS system proxy to WebEngine and expose it to the Codex CLI.
     proxy_ets = <<~ETS
       import connection from '@ohos.net.connection';
@@ -305,6 +313,7 @@ class CodexDesktop < Formula
     system "node", "--check", app/"desktop.cjs"
     system "node", "--check", app/"runtime-paths.cjs"
     system "node", "--check", app/"quit-confirmation.cjs"
+    system "node", "--check", app/"system-theme.cjs"
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer
@@ -317,6 +326,8 @@ class CodexDesktop < Formula
     system "node", "--test", app/"test/import.test.cjs"
     cp tap_root/"Resources/codex-desktop/test/system-proxy.test.cjs", app/"test/system-proxy.test.cjs"
     system "node", "--test", app/"test/system-proxy.test.cjs"
+    cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app/"system-theme.test.cjs"
+    system "node", "--test", app/"system-theme.test.cjs"
 
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "CODEX_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",

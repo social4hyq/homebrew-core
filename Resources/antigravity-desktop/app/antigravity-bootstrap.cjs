@@ -3,6 +3,9 @@
 // the engine is prepared on the host by `antigravity-desktop-import`;
 // this shell reads that path from the injected host config.
 const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences } = require('electron');
+require('./system-theme.cjs').installSystemThemeBridge({
+  log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
+});
 const childProcess = require('child_process');
 const { spawn } = childProcess;
 const path = require('path');

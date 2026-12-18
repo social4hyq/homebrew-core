@@ -1,6 +1,9 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences } = require('electron');
+require('./system-theme.cjs').installSystemThemeBridge({
+  log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
+});
 
 // Apply the OHOS system HTTP proxy to this application via the ArkTS bridge.
 // connection.setAppHttpProxy() routes all WebEngine/socket traffic through the
