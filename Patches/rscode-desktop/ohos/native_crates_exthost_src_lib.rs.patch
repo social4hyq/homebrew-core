@@ -1,8 +1,8 @@
 diff --git a/native/crates/exthost/src/lib.rs b/native/crates/exthost/src/lib.rs
-index 7fb56b5..006c40c 100644
+index ef2df35..fe2432c 100644
 --- a/native/crates/exthost/src/lib.rs
 +++ b/native/crates/exthost/src/lib.rs
-@@ -317,8 +317,21 @@ impl ExtensionHost {
+@@ -675,8 +675,21 @@ impl ExtensionHost {
              .env("VSCODE_EXTHOST_IPC_HOOK", &socket_path)
              .env("VSCODE_HANDLES_UNCAUGHT_ERRORS", "true")
              // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.
@@ -24,5 +24,5 @@ index 7fb56b5..006c40c 100644
 +        }
 +        command.envs(options.extra_env);
          hide_console(&mut command);
-         let child = command.spawn()?;
- 
+         let result = Self::handshake(&mut command, &mut listener, options.inbox, init_data, &mut lifetime);
+         // The listener accepts exactly one connection. Remove its name even when spawn or the handshake failed.
