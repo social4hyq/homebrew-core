@@ -1,11 +1,10 @@
 class AntigravityDesktop < Formula
   desc "Hybrora AGY compatibility shell for user-imported Antigravity"
   homepage "https://antigravity.google/download"
-  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.38.0-4725664708952064/linux-arm/Antigravity.tar.gz",
+  url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.42.0-6194469217894400/linux-arm/Antigravity.tar.gz",
       using: :nounzip
-  sha256 "d6e194b8dd237903f44f5721219359d5ab5ef5576779c6dd903869aa7d9ba9f6"
+  sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 20
 
   livecheck do
     url :homepage
