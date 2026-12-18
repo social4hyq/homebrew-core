@@ -1,9 +1,9 @@
 diff --git a/src/lib.rs b/src/lib.rs
 new file mode 100644
-index 0000000..6fc24cc
+index 0000000..3c7ba8b
 --- /dev/null
 +++ b/src/lib.rs
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,320 @@
 +// Windows: a window app, but tests inherit Cargo's console for their child processes.
 +#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 +
@@ -54,6 +54,8 @@ index 0000000..6fc24cc
 +pub mod ohos_entry;
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +pub mod ohos_exec;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++pub mod ohos_menus;
 +
 +use gpui::*;
 +
@@ -266,6 +268,8 @@ index 0000000..6fc24cc
 +    .detach();
 +    #[cfg(target_os = "macos")]
 +    macos::init(cx);
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    ohos_menus::init(cx);
 +    if fresh {
 +        let width = cx.primary_display().map(|d| f32::from(d.bounds().size.width));
 +        let zoom = settings::first_zoom(width);
