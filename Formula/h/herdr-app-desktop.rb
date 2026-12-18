@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 23
+  revision 24
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -90,6 +90,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/AppScope/app.json5
     Resources/herdr-app-desktop/hap/AppScope/resources/base/element/string.json
     Resources/herdr-app-desktop/hap/AppScope/resources/base/media/example_icon.png
+    Resources/herdr-app-desktop/hap/AppScope/resources/base/profile/configuration.json
     Resources/herdr-app-desktop/hap/build-profile.json5
     Resources/herdr-app-desktop/hap/entry/build-profile.json5
     Resources/herdr-app-desktop/hap/entry/hvigorfile.ts
@@ -346,6 +347,15 @@ class HerdrAppDesktop < Formula
     assert_match '"host-home"', ability_source
     assert_match "publishResourceDir", ability_source
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
+    # OHOS apps only report the system font scale in Ability configuration when
+    # they opt in to followSystem; first_zoom depends on that value.
+    app_config = Pathname(__FILE__).expand_path.dirname.parent.parent/
+                 "Resources/herdr-app-desktop/hap/AppScope/app.json5"
+    assert_match '"configuration": "$profile:configuration"', app_config.read
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/base/profile/configuration.json"
+    font_config = Pathname(__FILE__).expand_path.dirname.parent.parent/
+                  "Resources/herdr-app-desktop/hap/AppScope/resources/base/profile/configuration.json"
+    assert_match '"fontSizeScale": "followSystem"', font_config.read
     # The core may reset TMPDIR for terminals, so the hc wrapper must not derive
     # a different client socket from the one selected through XDG_RUNTIME_DIR.
     entry_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
