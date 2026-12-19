@@ -7,7 +7,7 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "110172bfa6840fe87338df06bb8da474d0962025723dab791006d67675be2466"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     skip "Source lives in this tap"
@@ -19,6 +19,7 @@ class OhosDevice < Formula
   end
 
   depends_on "node"
+  depends_on "ohos-hdc"
 
   RESOURCE_FILES = %w[
     Resources/ohos-device/ohos-device.cjs
@@ -42,12 +43,14 @@ class OhosDevice < Formula
       cp tap_root/file, dst
     end
     (bin/"ohos-device").write_env_script libexec/"ohos-device/ohos-device.cjs",
-      PATH: "#{formula_opt_bin("node")}:$PATH"
+      PATH:            "#{formula_opt_bin("node")}:$PATH",
+      OHOS_DEVICE_HDC: formula_opt_bin("ohos-hdc")/"ohos-hdc"
   end
 
   def caveats
     <<~EOS
-      For a real device, point $HDC at the ohos-sdk-toolchains hdc.
+      Uses the bundled host-mode ohos-hdc by default. To use another hdc,
+      set $HDC to its path.
 
       Diagnose connection problems without touching the device:
         ohos-device diagnose --json
