@@ -458,10 +458,15 @@ static void trace_thread_masks(unsigned long iteration) {
   agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
 }
 
-static void trace_syscall(unsigned long number, unsigned long pc) {
+static void agy_raw_write_trace(const char *line, unsigned long length) {
   if (!agy_trace_path[0]) return;
-  int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
+  long fd = agy_raw_syscall(56 /* openat */, -100, (long)agy_trace_path, 0x441, 0600, 0, 0);
   if (fd < 0) return;
+  agy_raw_syscall(64 /* write */, fd, (long)line, (long)length, 0, 0, 0);
+  agy_raw_syscall(57 /* close */, fd, 0, 0, 0, 0, 0);
+}
+
+static void trace_syscall(unsigned long number, unsigned long pc) {
   char line[160];
   char *p = line;
   append_str(&p, "SIGSYS pid=");
@@ -471,13 +476,29 @@ static void trace_syscall(unsigned long number, unsigned long pc) {
   append_str(&p, " pc=");
   append_hex(&p, pc);
   append_str(&p, "\n");
-  write(fd, line, (unsigned long)(p - line));
-  close(fd);
+  agy_raw_write_trace(line, (unsigned long)(p - line));
+}
+
+static void trace_synth(int code) {
+  char line[128];
+  char *p = line;
+  append_str(&p, "SYNTH pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " tid=");
+  append_dec(&p, (unsigned long)agy_raw_syscall(178 /* gettid */, 0, 0, 0, 0, 0, 0));
+  append_str(&p, " code=");
+  append_signed(&p, code);
+  append_str(&p, "\n");
+  agy_raw_write_trace(line, (unsigned long)(p - line));
 }
 
 static void agy_sigsys_handler(int signal_number, void *info, void *context) {
   (void)signal_number;
-  (void)info;
+  int code = info ? ((int *)info)[2] : 0;
+  if (code != 1 /* SYS_SECCOMP */) {
+    trace_synth(code);
+    return;
+  }
   struct agy_ucontext *uc = (struct agy_ucontext *)context;
   unsigned long number = (unsigned long)uc->uc_mcontext.regs[8];
   trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
@@ -493,6 +514,32 @@ static int agy_compat_install_handler(void) {
   sa.sa_flags = 4 /* SA_SIGINFO */ | 0x10000000 /* SA_RESTART */ |
                 0x40000000 /* SA_NODEFER */;
   return sigaction(31 /* SIGSYS */, &sa, 0);
+}
+
+static void agy_test_synthetic_signal(void) {
+  long pid = (long)agy_getpid();
+  long mytid = agy_raw_syscall(178 /* gettid */, 0, 0, 0, 0, 0, 0);
+  agy_raw_syscall(131 /* tgkill */, pid, pid, 31, 0, 0, 0);
+  long fd = agy_raw_syscall(56, -100, (long)"/proc/self/task", 0, 0, 0, 0);
+  if (fd < 0) return;
+  char buf[4096];
+  long n = agy_raw_syscall(61 /* getdents64 */, fd, (long)buf, sizeof(buf), 0, 0, 0);
+  agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+  if (n <= 0) return;
+  long off = 0;
+  while (off < n) {
+    agy_dirent64 *entry = (agy_dirent64 *)(buf + off);
+    if (entry->reclen == 0) break;
+    if (agy_is_digits(entry->name)) {
+      long tid = 0;
+      for (long i = 0; entry->name[i]; i++) tid = tid * 10 + (entry->name[i] - '0');
+      if (tid != pid && tid != mytid) {
+        agy_raw_syscall(131, pid, tid, 31, 0, 0, 0);
+        break;
+      }
+    }
+    off += entry->reclen;
+  }
 }
 
 static void *agy_rearm_thread(void *argument) {
@@ -511,6 +558,7 @@ static void *agy_rearm_thread(void *argument) {
     if (i == 10 || i == 40 || i == 70 || i == 100 || i == 150) {
       trace_thread_masks(i);
     }
+    if (i == 30) agy_test_synthetic_signal();
   }
   return 0;
 }
@@ -536,16 +584,39 @@ __attribute__((constructor)) static void agy_compat_init(void) {
     }
   }
   trace_init(sigaction_result, env_lib, env_preload);
-  if (agy_seen_glibc_loader) {
+  if (agy_seen_glibc_loader && agy_is_engine) {
     int fds[2];
     if (pipe(fds) == 0) {
       int saved = dup(2);
       if (saved >= 0 && dup2(fds[1], 2) >= 0) {
         close(fds[1]);
-        agy_stderr_pipe = fds[0];
-        agy_stderr_original = saved;
-        unsigned long proxy_thread = 0;
-        pthread_create(&proxy_thread, 0, agy_stderr_proxy_thread, 0);
+        long engine_pid = (long)agy_getpid();
+        long helper = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+        if (helper == 0) {
+          agy_raw_syscall(57 /* close */, 2, 0, 0, 0, 0, 0);
+          long tracefd = agy_raw_syscall(56, -100, (long)agy_trace_path, 0x441, 0600, 0, 0);
+          char prefix[64];
+          char *pp = prefix;
+          append_str(&pp, "[LS pid=");
+          append_dec(&pp, (unsigned long)engine_pid);
+          append_str(&pp, "] ");
+          long prefix_len = (long)(pp - prefix);
+          char buffer[1024];
+          for (;;) {
+            long n = agy_raw_syscall(63 /* read */, (long)fds[0], (long)buffer, sizeof(buffer), 0, 0, 0);
+            if (n <= 0) break;
+            if (tracefd >= 0) {
+              agy_raw_syscall(64, tracefd, (long)prefix, prefix_len, 0, 0, 0);
+              agy_raw_syscall(64, tracefd, (long)buffer, n, 0, 0, 0);
+            }
+            agy_raw_syscall(64, saved, (long)buffer, n, 0, 0, 0);
+          }
+          if (tracefd >= 0) agy_raw_syscall(57, tracefd, 0, 0, 0, 0, 0);
+          agy_raw_syscall(94, 0, 0, 0, 0, 0, 0);
+          for (;;) {}
+        }
+        agy_raw_syscall(57, (long)fds[0], 0, 0, 0, 0, 0);
+        if (saved >= 0) close(saved);
       } else {
         if (saved >= 0) close(saved);
         close(fds[0]);
