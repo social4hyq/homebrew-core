@@ -64,7 +64,8 @@ class RscodeDesktop < Formula
     sha256 "3b9e70fa43e8f8369ef8223f3e475279c071c442bfe22fda286f703c6904135d"
 
     patch do
-      file "Patches/rscode-desktop/mksh/mksh-unicode.patch"
+      url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/zed-ohos/script/patches/mksh-unicode.patch"
+      sha256 "981f11724326de9d6578a7a121e0ca6787dad39c85dd4b2c06491a34a348667d"
     end
 
     patch do
