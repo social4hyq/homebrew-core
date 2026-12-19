@@ -11,8 +11,9 @@ class AvaloniaOpenharmony < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.2-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b216a07fb1d3be7ee5876ceb803d02686e9482471cfbb6bfdfb47216dd9d5c4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/avalonia-openharmony-v12.2.2-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b4825b283fed1e7054ffe81a40b223a553b525970fe9181af0aedebbd95b954e"
   end
 
   # The build loads openssl@4 and zlib-ng-compat for dotnet's native host;
