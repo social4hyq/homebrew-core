@@ -2128,16 +2128,17 @@ struct Index {
     });
   }
 
-  private applyWindowButtonsVisible(visible: boolean): void {
+  private withWindow(action: (win: window.Window) => void): void {
     try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        try {
-          win.setWindowTitleButtonVisible(visible, visible, visible);
-        } catch (error) {
-        }
-      }).catch(() => {});
+      window.getLastWindow(getContext(this)).then(action).catch(() => {});
     } catch (error) {
     }
+  }
+
+  private applyWindowButtonsVisible(visible: boolean): void {
+    this.withWindow((win: window.Window) => {
+      win.setWindowTitleButtonVisible(visible, visible, visible);
+    });
   }
 
   private applyWindowDecorations(visible: boolean): void {
@@ -2149,12 +2150,9 @@ struct Index {
     if (this.isFullscreen) {
       return;
     }
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        win.minimize().catch(() => {});
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      win.minimize().catch(() => {});
+    });
   }
 
   private bindStepResizeWindow(): void {
@@ -2240,41 +2238,23 @@ struct Index {
 
   private applyWindowShadow(enabled: boolean): void {
     this.appliedWindowShadow = enabled;
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        try {
-          win.setWindowShadowEnabled(enabled).catch(() => {});
-        } catch (error) {
-        }
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      win.setWindowShadowEnabled(enabled).catch(() => {});
+    });
   }
 
   private applyWindowTransparency(transparent: boolean): void {
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        try {
-          win.setWindowBackgroundColor(transparent ? '#00000000' : this.chromeBg);
-        } catch (error) {
-        }
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      win.setWindowBackgroundColor(transparent ? '#00000000' : this.chromeBg);
+    });
   }
 
   private applyWindowColorspace(): void {
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        try {
-          const space = this.windowColorspace === 'display-p3'
-            ? window.ColorSpace.WIDE_GAMUT : window.ColorSpace.DEFAULT;
-          win.setWindowColorSpace(space).catch(() => {});
-        } catch (error) {
-        }
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      const space = this.windowColorspace === 'display-p3'
+        ? window.ColorSpace.WIDE_GAMUT : window.ColorSpace.DEFAULT;
+      win.setWindowColorSpace(space).catch(() => {});
+    });
   }
 
   private applySecureInput(enabled: boolean): void {
@@ -2353,15 +2333,9 @@ struct Index {
 
   private presentWindow(): void {
     this.focusTerminal();
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        try {
-          win.showWindow().catch(() => {});
-        } catch (error) {
-        }
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      win.showWindow().catch(() => {});
+    });
   }
 
   private toggleWindowDecorations(): void {
@@ -2391,12 +2365,9 @@ struct Index {
   }
 
   private startWindowMove(): void {
-    try {
-      window.getLastWindow(getContext(this)).then((win: window.Window) => {
-        win.startMoving().catch(() => {});
-      }).catch(() => {});
-    } catch (error) {
-    }
+    this.withWindow((win: window.Window) => {
+      win.startMoving().catch(() => {});
+    });
   }
 
   private handleTitlebarMouse(event: MouseEvent): void {
@@ -4270,6 +4241,20 @@ struct Index {
     .onClick(() => this.executeCommand(commandId))
   }
 
+  @Styles modalBackdrop() {
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#77000000')
+  }
+
+  @Styles modalCard() {
+    .padding(18)
+    .backgroundColor(this.overlayBg)
+    .borderRadius(12)
+    .border({ width: 1, color: this.edgeColor })
+    .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
@@ -4874,9 +4859,7 @@ struct Index {
       if (this.configErrorsVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
             .onClick(() => this.closeConfigErrors())
           Column() {
             Row() {
@@ -4956,9 +4939,7 @@ struct Index {
       if (this.inspectorVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
             .onClick(() => this.closeInspector())
           Column() {
             Row() {
@@ -5014,9 +4995,7 @@ struct Index {
       if (this.tabOverviewVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
             .onClick(() => this.closeTabOverview())
           Column() {
             Row() {
@@ -5177,9 +5156,7 @@ struct Index {
       if (this.clipboardConfirmVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
           Column() {
             Text(this.clipboardHeading())
               .fontSize(16)
@@ -5233,11 +5210,7 @@ struct Index {
             .margin({ top: 16 })
           }
           .width(460)
-          .padding(18)
-          .backgroundColor(this.overlayBg)
-          .borderRadius(12)
-          .border({ width: 1, color: this.edgeColor })
-          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
+          .modalCard()
         }
         .width('100%')
         .height('100%')
@@ -5246,9 +5219,7 @@ struct Index {
       if (this.closeConfirmVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
           Column() {
             Text(this.closeConfirmHeading())
               .fontSize(16)
@@ -5285,11 +5256,7 @@ struct Index {
             .margin({ top: 18 })
           }
           .width(400)
-          .padding(18)
-          .backgroundColor(this.overlayBg)
-          .borderRadius(12)
-          .border({ width: 1, color: this.edgeColor })
-          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
+          .modalCard()
         }
         .width('100%')
         .height('100%')
@@ -5298,9 +5265,7 @@ struct Index {
       if (this.urlConfirmVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
             .onClick(() => this.finishUrlConfirm(false))
           Column() {
             Text('Open External Link?')
@@ -5343,11 +5308,7 @@ struct Index {
             .margin({ top: 16 })
           }
           .width(480)
-          .padding(18)
-          .backgroundColor(this.overlayBg)
-          .borderRadius(12)
-          .border({ width: 1, color: this.edgeColor })
-          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
+          .modalCard()
         }
         .width('100%')
         .height('100%')
@@ -5356,9 +5317,7 @@ struct Index {
       if (this.renameVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
             .onClick(() => {
               this.renameVisible = false;
               this.focusTerminal();
@@ -5414,9 +5373,7 @@ struct Index {
       if (this.configEditorVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#77000000')
+            .modalBackdrop()
           Column() {
             Row() {
               Text('Ghostty Configuration')
@@ -5475,11 +5432,7 @@ struct Index {
           }
           .width('86%')
           .height('84%')
-          .padding(18)
-          .backgroundColor(this.overlayBg)
-          .borderRadius(12)
-          .border({ width: 1, color: this.edgeColor })
-          .shadow({ radius: 26, color: '#77000000', offsetY: 10 })
+          .modalCard()
         }
         .width('100%')
         .height('100%')
