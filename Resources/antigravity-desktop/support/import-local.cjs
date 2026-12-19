@@ -17,10 +17,46 @@ const { createGunzip } = require('node:zlib');
 const MAX_ARCHIVE_BYTES = 2 * 1024 ** 3;
 const LANGUAGE_SERVER = 'Antigravity-arm64/resources/bin/language_server';
 const APP_ASAR = 'Antigravity-arm64/resources/app.asar';
+const APP_UPDATE = 'Antigravity-arm64/resources/app-update.yml';
+const APP_UNPACKED = 'Antigravity-arm64/resources/app.asar.unpacked/';
+const COMPAT_SO = 'libagy_compat.so';
 const GLIBC_FILES = [
   'ld-linux-aarch64.so.1', 'libc.so.6', 'libm.so.6', 'libpthread.so.0',
   'libdl.so.2', 'librt.so.1', 'libresolv.so.2', 'libnss_files.so.2', 'libnss_dns.so.2',
 ];
+
+// OpenHarmony's HAP sandbox seccomp policy kills newer syscalls with SIGSYS
+// instead of returning ENOSYS. Antigravity 2.42.0 reaches clone3 (435),
+// close_range (436), fchmodat2 (452) and rseq (293) while serving the UI.
+// Patch the pinned binaries to take their existing fallback paths.
+const RUNTIME_PATCHES = {
+  engine: [
+    { name: 'clone3 clone fallback', offset: 0x6934b54, before: '400100b4', after: '0a000014' },
+    { name: 'close_range fallback', offset: 0xa983a0c, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xa987320, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xa98738c, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xa9873e4, before: '010000d4', after: 'a0048092' },
+    { name: 'fchmodat2 fchmodat fallback', offset: 0x693a99c, before: '803880d2', after: 'a00680d2' },
+  ],
+  libc: [
+    { name: 'rseq ENOSYS', offset: 0x82d54, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range ENOSYS', offset: 0xd4448, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range ENOSYS', offset: 0xd9708, before: '010000d4', after: 'a0048092' },
+    { name: 'fchmodat2 ENOSYS', offset: 0xd9db0, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xe8e64, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeaa48, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeaa88, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeaac8, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeab08, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeacc8, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xead08, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xead88, before: '010000d4', after: 'a0048092' },
+    { name: 'clone3 ENOSYS', offset: 0xeaf08, before: '010000d4', after: 'a0048092' },
+  ],
+  loader: [
+    { name: 'rseq ENOSYS', offset: 0x10908, before: '010000d4', after: 'a0048092' },
+  ],
+};
 
 function progress(report, pct, stage) {
   if (typeof report === 'function') report(pct, stage);
@@ -68,7 +104,7 @@ function extractAsarFile(asar, filename) {
   return asar.subarray(start, end);
 }
 
-async function extractTarGz(snapshot, wanted, onExtract) {
+async function extractTarGz(snapshot, wanted, onExtract, prefixDir) {
   const source = fs.createReadStream(snapshot);
   const gunzip = createGunzip();
   source.on('error', (error) => gunzip.destroy(error));
@@ -123,7 +159,16 @@ async function extractTarGz(snapshot, wanted, onExtract) {
           if (type === 'L' || type === 'x' || type === 'g') {
             current = { metadata: type, size, remaining: size, chunks: [], padding: null };
           } else {
-            const target = (type === '0' || type === '\0' || type === '') ? wanted[normalized] : null;
+            let target = (type === '0' || type === '\0' || type === '') ? wanted[normalized] : null;
+            if (!target && prefixDir && normalized.startsWith(prefixDir.tarPrefix)) {
+              const relative = normalized.slice(prefixDir.tarPrefix.length);
+              const parts = relative.split('/');
+              if (relative && !relative.includes('\\') &&
+                  !parts.some((part) => !part || part === '.' || part === '..')) {
+                target = path.join(prefixDir.outDir, relative);
+                fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+              }
+            }
             if (target && !extracted.has(normalized)) {
               const fd = fs.openSync(target, 'wx', 0o600);
               extracted.add(normalized);
@@ -204,6 +249,71 @@ function prepareRuntime(root, toolsDir) {
   return runtimeDir;
 }
 
+function patchBytes(buffer, patches, label) {
+  let changed = false;
+  for (const patch of patches) {
+    const current = buffer.subarray(patch.offset, patch.offset + 4);
+    const before = Buffer.from(patch.before, 'hex');
+    const after = Buffer.from(patch.after, 'hex');
+    if (current.equals(after)) continue;
+    if (!current.equals(before)) {
+      throw new Error(`${label}: unexpected bytes for ${patch.name} at 0x${patch.offset.toString(16)}`);
+    }
+    after.copy(buffer, patch.offset);
+    changed = true;
+  }
+  return changed;
+}
+
+function patchAndSignSync(file, patches, signer, log, label) {
+  if (!fs.existsSync(file)) return false;
+  const bytes = fs.readFileSync(file);
+  const changed = patchBytes(bytes, patches, label);
+  if (!changed) return false;
+  if (typeof log === 'function') log(`applied ${label} compatibility patches`);
+  const mode = fs.statSync(file).mode & 0o777;
+  const staging = `${file}.patch-${process.pid}`;
+  try {
+    fs.writeFileSync(staging, bytes, { mode });
+    const signed = spawnSync(signer, ['--force', staging], { encoding: 'utf8' });
+    if (signed.status !== 0) {
+      throw new Error((signed.stderr || signed.stdout || 'selfsign failed').trim());
+    }
+    fs.renameSync(staging, file);
+  } catch (error) {
+    try { fs.rmSync(staging, { force: true }); } catch {}
+    throw error;
+  }
+  return true;
+}
+
+function ensureCompatPreloadSync(root, toolsDir, signer, log) {
+  const source = path.join(toolsDir, COMPAT_SO);
+  if (!fs.existsSync(source)) return false;
+  const destination = path.join(root, COMPAT_SO);
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex');
+  const marker = `${destination}.sha256`;
+  try {
+    if (fs.existsSync(destination) && fs.readFileSync(marker, 'utf8').trim() === digest) return false;
+  } catch {}
+  const staging = `${destination}.${process.pid}`;
+  try {
+    fs.copyFileSync(source, staging);
+    fs.chmodSync(staging, 0o755);
+    const signed = spawnSync(signer, ['--force', staging], { encoding: 'utf8' });
+    if (signed.status !== 0) {
+      throw new Error((signed.stderr || signed.stdout || 'selfsign failed').trim());
+    }
+    fs.renameSync(staging, destination);
+    fs.writeFileSync(marker, digest + '\n', { mode: 0o600 });
+  } catch (error) {
+    try { fs.rmSync(staging, { force: true }); } catch {}
+    throw error;
+  }
+  if (typeof log === 'function') log('installed libagy_compat.so preload');
+  return true;
+}
+
 function runTool(command, args, options) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { ...options, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -270,11 +380,17 @@ async function importLocal(options) {
     progress(report, 40, '校验 SHA-256');
     if (sha256 !== pin.sha256) throw new Error('official Antigravity archive SHA-256 mismatch');
     progress(report, 65, '提取 language_server');
+    const unpackedDir = path.join(work, 'app.asar.unpacked');
+    const updatePath = path.join(work, 'app-update.yml');
     const wanted = {
       [LANGUAGE_SERVER]: binary,
       [APP_ASAR]: path.join(work, 'app.asar'),
+      [APP_UPDATE]: updatePath,
     };
-    const extracted = await extractTarGz(snapshot, wanted);
+    const extracted = await extractTarGz(snapshot, wanted, undefined, {
+      tarPrefix: APP_UNPACKED,
+      outDir: unpackedDir,
+    });
     if (!extracted.has(LANGUAGE_SERVER)) throw new Error('expected a regular language_server file');
     if (extracted.has(APP_ASAR)) {
       const asarPath = path.join(work, 'app.asar');
@@ -289,6 +405,14 @@ async function importLocal(options) {
       fs.chmodSync(asarPath, 0o644);
       fs.renameSync(asarPath, path.join(root, `${pin.sha256}.asar`));
     }
+    if (extracted.has(APP_UPDATE)) {
+      fs.chmodSync(updatePath, 0o644);
+      fs.renameSync(updatePath, path.join(root, 'app-update.yml'));
+    }
+    if (fs.existsSync(unpackedDir)) {
+      fs.rmSync(path.join(root, 'app.asar.unpacked'), { recursive: true, force: true });
+      fs.renameSync(unpackedDir, path.join(root, 'app.asar.unpacked'));
+    }
     await fsp.rm(snapshot, { force: true });
     progress(report, 85, '适配并签名引擎');
     const runtimeDir = prepareRuntime(root, toolsDir);
@@ -301,6 +425,7 @@ async function importLocal(options) {
     await runTool(signer, [binary], { cwd: work });
     await fsp.chmod(binary, 0o700);
     await fsp.rename(binary, path.join(root, `${pin.sha256}.bin`));
+    ensureEngineRuntimeSync({ engine: path.join(root, `${pin.sha256}.bin`), root, toolsDir, log: () => {} });
     progress(report, 100, '导入完成');
     return { root, engine: path.join(root, `${pin.sha256}.bin`) };
   } finally {
@@ -315,17 +440,46 @@ function ensureEngineRuntimeSync({ engine, root, toolsDir, log }) {
   if (!fs.existsSync(engine) || !fs.existsSync(patchelf) || !fs.existsSync(signer)) return false;
   const runtimeDir = prepareRuntime(root, toolsDir);
   const loader = path.join(runtimeDir, 'ld-linux-aarch64.so.1');
+  let changed = false;
+  changed = patchAndSignSync(path.join(runtimeDir, 'libc.so.6'), RUNTIME_PATCHES.libc, signer, log, 'glibc libc') || changed;
+  changed = patchAndSignSync(loader, RUNTIME_PATCHES.loader, signer, log, 'glibc loader') || changed;
+  changed = ensureCompatPreloadSync(root, toolsDir, signer, log) || changed;
   const printed = spawnSync(patchelf, ['--print-interpreter', engine], { encoding: 'utf8' });
-  if (printed.status !== 0) return false;
-  if (printed.stdout.trim() === loader) return false;
-  if (typeof log === 'function') log('migrating engine interpreter away from Homebrew');
+  const needsInterpreter = printed.status === 0 && printed.stdout.trim() !== loader;
+  let needsEnginePatches = false;
+  const fd = fs.openSync(engine, 'r');
+  try {
+    const word = Buffer.alloc(4);
+    for (const patch of RUNTIME_PATCHES.engine) {
+      fs.readSync(fd, word, 0, 4, patch.offset);
+      if (word.equals(Buffer.from(patch.after, 'hex'))) continue;
+      if (!word.equals(Buffer.from(patch.before, 'hex'))) {
+        throw new Error(`engine: unexpected bytes for ${patch.name} at 0x${patch.offset.toString(16)}`);
+      }
+      needsEnginePatches = true;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!needsInterpreter && !needsEnginePatches) return changed;
+  if (typeof log === 'function') {
+    if (needsInterpreter) log('migrating engine interpreter away from Homebrew');
+    if (needsEnginePatches) log('applying engine compatibility patches');
+  }
   const staging = `${engine}.migrate-${process.pid}`;
   try {
     fs.copyFileSync(engine, staging);
     try { fs.chmodSync(staging, fs.statSync(engine).mode & 0o777); } catch {}
-    const patched = spawnSync(patchelf, ['--set-interpreter', loader, staging], { encoding: 'utf8' });
-    if (patched.status !== 0) {
-      throw new Error((patched.stderr || patched.stdout || 'patchelf failed').trim());
+    if (needsEnginePatches) {
+      const bytes = fs.readFileSync(staging);
+      patchBytes(bytes, RUNTIME_PATCHES.engine, 'engine');
+      fs.writeFileSync(staging, bytes);
+    }
+    if (needsInterpreter) {
+      const patched = spawnSync(patchelf, ['--set-interpreter', loader, staging], { encoding: 'utf8' });
+      if (patched.status !== 0) {
+        throw new Error((patched.stderr || patched.stdout || 'patchelf failed').trim());
+      }
     }
     const signed = spawnSync(signer, ['--force', staging], { encoding: 'utf8' });
     if (signed.status !== 0) {

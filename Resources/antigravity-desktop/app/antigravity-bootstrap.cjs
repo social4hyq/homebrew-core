@@ -63,6 +63,11 @@ const hostHome = absolute('home', cfg.home);
 const engine = absolute('engine', cfg.engine);
 const runtimeDir = path.join(path.dirname(engine), 'glibc');
 const engineLibraryPath = () => [runtimeDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+const compatPreload = path.join(path.dirname(engine), 'libagy_compat.so');
+const preloadEnv = () => {
+  if (!fs.existsSync(compatPreload)) return {};
+  return { LD_PRELOAD: process.env.LD_PRELOAD ? `${compatPreload}:${process.env.LD_PRELOAD}` : compatPreload };
+};
 const asarPath = engine.replace(/\.bin$/, '.asar');
 const officialIcon = engine.replace(/\.bin$/, '.icon.png');
 console.log('AGY shell: engine=' + engine + ' exists=' + fs.existsSync(engine) + ' asar=' + rawFs.existsSync(asarPath));
@@ -113,6 +118,7 @@ async function startServer() {
     HOME: hostHome,
     PATH: cfg.path || process.env.PATH,
     LD_LIBRARY_PATH: engineLibraryPath(),
+    ...preloadEnv(),
     ...proxy,
     ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf,
     AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP: '1',
@@ -185,13 +191,15 @@ function launchHostedAsar() {
 
   const patchSpawnEnv = (opts) => {
     const base = opts && typeof opts === 'object' ? opts : {};
+    const nodeBinDir = path.join(app.getPath('userData'), 'bin');
     return {
       ...base,
       env: {
         ...(base.env || process.env),
         HOME: hostHome,
-        PATH: cfg.path || process.env.PATH,
+        PATH: `${nodeBinDir}:${cfg.path || process.env.PATH}`,
         LD_LIBRARY_PATH: engineLibraryPath(),
+        ...preloadEnv(),
         ...cachedProxy,
       },
     };
@@ -218,7 +226,7 @@ function launchHostedAsar() {
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'window') return;
     const markStarted = () => {
-      if (!/^https:\/\/127\.0\.0\.1:\d+\//.test(contents.getURL())) return;
+      if (!/^https?:\/\/127\.0\.0\.1:\d+\//.test(contents.getURL())) return;
       try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
       contents.removeListener('did-finish-load', markStarted);
     };

@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 3
+  revision 4
 
   livecheck do
     url :homepage
@@ -13,13 +13,14 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6367165a23c733892986ae7a608106f288e3eecea0056db6a3c81f100eaa5ba2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aa95355212f0907b297c2af1521b05f0d765c543602b4fb045af69ace08f3980"
   end
 
   depends_on "glibc" => :build
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk" => :build
   depends_on "ohos-selfsign" => :build
   depends_on "patchelf" => :build
   depends_on "python@3.15" => :build
@@ -59,6 +60,7 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/personalize/xdg-open
+    Resources/antigravity-desktop/support/agy-compat.c
     Resources/antigravity-desktop/support/import-local.cjs
     Resources/antigravity-desktop/support/vendor.json
     Resources/antigravity-desktop/tests/system-proxy.test.cjs
@@ -67,6 +69,12 @@ class AntigravityDesktop < Formula
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    compat_so = buildpath/"libagy_compat.so"
+    system formula_opt_bin("ohos-sdk")/"clang", "--target=aarch64-linux-gnu", "-nostdlib",
+           "-fno-builtin", "-fno-stack-protector", "-fPIC", "-shared",
+           "-Wl,-soname,libagy_compat.so", "-o", compat_so.to_s,
+           (tap_root/"Resources/antigravity-desktop/support/agy-compat.c").to_s
     glibc_files = %w[ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libpthread.so.0
                      libdl.so.2 librt.so.1 libresolv.so.2 libnss_files.so.2 libnss_dns.so.2]
 
@@ -200,6 +208,8 @@ class AntigravityDesktop < Formula
         { "source" => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
           "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0755,
           "stored" => true, "executable" => true },
+        { "source" => compat_so.to_s,
+          "target" => "libs/arm64-v8a/libagy_compat.so", "mode" => 0644 },
       ] + glibc_files.map { |name|
         { "source" => (glibc_lib/name).to_s,
           "target" => "libs/arm64-v8a/#{name}", "mode" => 0644 }
@@ -221,8 +231,10 @@ class AntigravityDesktop < Formula
     support_tools.mkpath
     cp formula_opt_bin("patchelf")/"patchelf", support_tools/"patchelf.bin"
     cp formula_opt_bin("ohos-selfsign")/"selfsign", support_tools/"selfsign.bin"
+    cp compat_so, support_tools/"libagy_compat.so"
     chmod 0755, support_tools/"patchelf.bin"
     chmod 0755, support_tools/"selfsign.bin"
+    chmod 0644, support_tools/"libagy_compat.so"
     glibc_files.each { |name| cp glibc_lib/name, support_tools/name }
     (bin/"antigravity-desktop-import").write <<~SH
       #!/bin/sh
@@ -311,6 +323,7 @@ class AntigravityDesktop < Formula
     assert_path_exists pkgshare/"ohos/support/import-local.cjs"
     assert_path_exists pkgshare/"ohos/support/tools/selfsign.bin"
     assert_path_exists pkgshare/"ohos/support/tools/ld-linux-aarch64.so.1"
+    assert_path_exists pkgshare/"ohos/support/tools/libagy_compat.so"
     refute_path_exists libexec/"engine"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -337,6 +350,7 @@ class AntigravityDesktop < Formula
     assert_includes listing, "resources/resfile/resources/app/system-theme.cjs"
     assert_includes listing, "libs/arm64-v8a/patchelf.bin"
     assert_includes listing, "libs/arm64-v8a/selfsign.bin"
+    assert_includes listing, "libs/arm64-v8a/libagy_compat.so"
     assert_includes listing, "libs/arm64-v8a/ld-linux-aarch64.so.1"
     assert_includes listing, "libs/arm64-v8a/libc.so.6"
     refute_match(/import-local\.py/, listing)
