@@ -157,6 +157,20 @@ function hideWindowMenu(win) {
   try { if (typeof win.removeMenu === 'function') win.removeMenu(); } catch (_) { /* ignore */ }
 }
 
+function findHostNode() {
+  const dirs = String(cfg.path || process.env.PATH || '').split(path.delimiter);
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const candidate = path.join(dir, 'node');
+    try {
+      if (!path.isAbsolute(candidate) || !rawFs.existsSync(candidate)) continue;
+      rawFs.accessSync(candidate, 1 /* X_OK */);
+      return candidate;
+    } catch (_) { /* ignore */ }
+  }
+  return '';
+}
+
 function launchHostedAsar() {
   if (rawFs.existsSync(pending)) {
     dlog('desktop-start-pending exists; opening retry/importer window');
@@ -177,20 +191,28 @@ function launchHostedAsar() {
   const inheritedLibraryPath = engineLibraryPath();
   const inheritedPreload = preloadEnv();
   process.env.HOME = hostHome;
-  if (cfg.path) process.env.PATH = `${path.join(app.getPath('userData'), 'bin')}:${cfg.path}`;
+  if (cfg.path) process.env.PATH = cfg.path;
   process.env.LD_LIBRARY_PATH = inheritedLibraryPath;
   if (inheritedPreload.LD_PRELOAD) process.env.LD_PRELOAD = inheritedPreload.LD_PRELOAD;
   process.env.GOOGLE_DISABLE_SECCOMP_POLICY = '1';
 
   process.env.CODEIUM_LANGUAGE_SERVER_BIN = engine;
   const binDir = path.join(path.dirname(asarPath), 'bin');
-  const lsLink = path.join(binDir, 'language_server');
+  const hostNode = findHostNode();
+  const nodeWrapper = path.join(binDir, 'agy-node');
   try {
     rawFs.mkdirSync(binDir, { recursive: true, mode: 0o700 });
+    const lsLink = path.join(binDir, 'language_server');
     rawFs.rmSync(lsLink, { force: true });
     rawFs.symlinkSync(engine, lsLink);
+    if (hostNode) {
+      const quote = (word) => `'${String(word).replace(/'/g, "'\\''")}'`;
+      rawFs.writeFileSync(nodeWrapper,
+        `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${quote(hostNode)} "$@"\n`, { mode: 0o700 });
+      rawFs.chmodSync(nodeWrapper, 0o700);
+    }
   } catch (err) {
-    dlog('language_server symlink failed: ' + (err && err.message ? err.message : err));
+    dlog('host bin setup failed: ' + (err && err.message ? err.message : err));
   }
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
   if (typeof app.setName === 'function') app.setName('Antigravity');
@@ -202,13 +224,12 @@ function launchHostedAsar() {
 
   const patchSpawnEnv = (opts) => {
     const base = opts && typeof opts === 'object' ? opts : {};
-    const nodeBinDir = path.join(app.getPath('userData'), 'bin');
     return {
       ...base,
       env: {
         ...(base.env || process.env),
         HOME: hostHome,
-        PATH: `${nodeBinDir}:${cfg.path || process.env.PATH}`,
+        PATH: `${binDir}:${cfg.path || process.env.PATH}`,
         LD_LIBRARY_PATH: engineLibraryPath(),
         ...preloadEnv(),
         ...cachedProxy,
@@ -233,19 +254,32 @@ function launchHostedAsar() {
     };
   }
 
+  const watchedContents = new WeakSet();
+  const markHubLoaded = (contents) => {
+    if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed())) return false;
+    let url = '';
+    try { url = contents.getURL(); } catch (_) { return false; }
+    if (!/^https?:\/\/127\.0\.0\.1:\d+\//.test(url)) return false;
+    try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
+    return true;
+  };
+  const watchHubContents = (contents) => {
+    if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed()) ||
+        contents.getType() !== 'window') return;
+    if (watchedContents.has(contents)) return;
+    watchedContents.add(contents);
+    const check = () => markHubLoaded(contents);
+    for (const eventName of ['did-finish-load', 'dom-ready', 'did-navigate']) {
+      contents.on(eventName, check);
+    }
+    check();
+  };
   // OHOS emits web-contents-created for hosted windows even when it skips browser-window-created.
-  app.on('web-contents-created', (_event, contents) => {
-    if (contents.getType() !== 'window') return;
-    const markStarted = () => {
-      if (!/^https?:\/\/127\.0\.0\.1:\d+\//.test(contents.getURL())) return;
-      try { rawFs.rmSync(pending, { force: true }); } catch (_) {}
-      contents.removeListener('did-finish-load', markStarted);
-    };
-    contents.on('did-finish-load', markStarted);
-  });
+  app.on('web-contents-created', (_event, contents) => watchHubContents(contents));
 
   app.on('browser-window-created', (_event, win) => {
     hideWindowMenu(win);
+    watchHubContents(win.webContents);
     const applyOfficialChrome = () => {
       if (win.isDestroyed()) return;
       if (rawFs.existsSync(officialIcon) && typeof win.setIcon === 'function') {
