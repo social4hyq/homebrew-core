@@ -294,8 +294,13 @@ class Dotnet < Formula
         "--with-sdk", sdk.to_s,
         "--with-packages", feed.to_s
       ]
+      source_version = if build.head?
+        Utils.safe_popen_read("git", "-C", buildpath.to_s, "rev-parse", "HEAD").strip
+      else
+        OHOS_SOURCE_REVISION
+      end
       args += %w[--os openharmony --arch arm64 --rid openharmony-arm64]
-      args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", OHOS_SOURCE_REVISION]
+      args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", source_version]
       args += ["--with-sdk", sdk.to_s, "--with-packages", feed.to_s]
     end
 
@@ -507,8 +512,6 @@ class Dotnet < Formula
   end
 
   def install
-    odie "Use the pinned source version on OpenHarmony" if OS.ohos? && build.head?
-
     # Make sure CoreCLR builds with our compiler shims
     ENV["CLR_CC"] = which(ENV.cc)
     ENV["CLR_CXX"] = which(ENV.cxx)
