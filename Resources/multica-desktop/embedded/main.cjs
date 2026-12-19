@@ -2,6 +2,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { app } = require('electron');
+require('./system-theme.cjs').installSystemThemeBridge({
+  log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
+});
 
 // Use the same sandbox profile directory as previous embedded releases.
 const home = app.getPath('userData');
