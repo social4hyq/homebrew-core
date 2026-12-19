@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 1
+  revision 2
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "61d9ca8b502a355bf2a40d5933e5621bfc49d897ffae01f2d2c9663f0af79ac2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d77e229536ce7ef203ac3247961710b9fa31e1e72f80fb528cc71ff8d5fd03c"
   end
 
   depends_on "gnu-tar" => :build
@@ -314,6 +314,7 @@ class AntigravityDesktop < Formula
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
+    assert_includes (app/"antigravity-bootstrap.cjs").read, "shell.openExternal(pin.url)"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]
     assert_equal version.to_s, package["version"]
