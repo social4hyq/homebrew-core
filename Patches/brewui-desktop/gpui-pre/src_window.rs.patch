@@ -1,0 +1,628 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/window.rs b/src/window.rs
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -746,6 +746,8 @@
+ 
+ pub(crate) type AnyMouseListener =
+     Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
++// HERDR: non-consuming mouse observer invoked between capture and bubble.
++type AnyMouseObserver = Box<dyn FnMut(&dyn Any, &mut Window, &mut App) + 'static>;
+ 
+ #[derive(Clone)]
+ pub(crate) struct CursorStyleRequest {
+@@ -1056,6 +1058,7 @@
+     pub(crate) element_states: FxHashMap<(GlobalElementId, TypeId), ElementStateBox>,
+     accessed_element_states: Vec<(GlobalElementId, TypeId)>,
+     pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
++    mouse_observers: Vec<Option<AnyMouseObserver>>,
+     pub(crate) dispatch_tree: DispatchTree,
+     pub(crate) scene: Scene,
+     pub(crate) hitboxes: Vec<Hitbox>,
+@@ -1091,6 +1094,7 @@
+     #[cfg(any(test, feature = "test-support"))]
+     debug_bounds_index: usize,
+     mouse_listeners_index: usize,
++    mouse_observers_index: usize,
+     input_handlers_index: usize,
+     cursor_styles_index: usize,
+     accessed_element_states_index: usize,
+@@ -1112,6 +1116,7 @@
+             element_states: FxHashMap::default(),
+             accessed_element_states: Vec::new(),
+             mouse_listeners: Vec::new(),
++            mouse_observers: Vec::new(),
+             dispatch_tree,
+             scene: Scene::default(),
+             hitboxes: Vec::new(),
+@@ -1139,6 +1144,7 @@
+         self.element_states.clear();
+         self.accessed_element_states.clear();
+         self.mouse_listeners.clear();
++        self.mouse_observers.clear();
+         self.dispatch_tree.clear();
+         self.scene.clear();
+         self.input_handlers.clear();
+@@ -1240,6 +1246,12 @@
+     is_minimizable: bool,
+     last_window_bounds: WindowBounds,
+     sprite_atlas: Arc<dyn PlatformAtlas>,
++    // HERDR: track per-window foreground-colored glyph tiles so unused variants retire.
++    foreground_glyph_tiles: FxHashMap<RenderGlyphParams, (AtlasTile, Bounds<DevicePixels>)>,
++    // HERDR: track per-window image tiles and asset loads for retirement and LRU pruning.
++    image_tiles: FxHashMap<RenderImageParams, (AtlasTile, Option<Arc<RenderImage>>)>,
++    image_assets: FxHashMap<(TypeId, u64), crate::ImageLoad>,
++    accessed_image_assets: FxHashSet<(TypeId, u64)>,
+     text_system: Rc<WindowTextSystem>,
+     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
+     rem_size: Pixels,
+@@ -1265,6 +1277,8 @@
+     focused_text_input: Option<FocusId>,
+     pub(crate) image_cache_stack: Vec<AnyImageCache>,
+     pub(crate) rendered_frame: Frame,
++    // HERDR: distinguish an empty scene from a window that has not drawn yet.
++    rendered_frame_size: Option<(Size<Pixels>, f32)>,
+     pub(crate) next_frame: Frame,
+     next_hitbox_id: HitboxId,
+     native_views: Vec<std::rc::Weak<NativeViewState>>,
+@@ -1276,6 +1290,9 @@
+     focus_listeners: SingleSubscriberSet<AnyWindowFocusListener>,
+     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
+     focus_lost_path: SmallVec<[FocusId; 8]>,
++    // HERDR: distinguish explicit blur() handoff from unmount focus loss.
++    focus_lost_yielded: bool,
++    yielded_focus: Option<FocusId>,
+     default_prevented: bool,
+     mouse_position: Point<Pixels>,
+     mouse_hit_test: HitTest,
+@@ -2439,6 +2456,10 @@
+             is_minimizable,
+             last_window_bounds: window_bounds,
+             sprite_atlas,
++            foreground_glyph_tiles: FxHashMap::default(),
++            image_tiles: FxHashMap::default(),
++            image_assets: FxHashMap::default(),
++            accessed_image_assets: FxHashSet::default(),
+             text_system,
+             text_rendering_mode: cx.text_rendering_mode.clone(),
+             rem_size: px(16.),
+@@ -2456,6 +2477,7 @@
+             last_text_input_configuration: None,
+             focused_text_input: None,
+             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
++            rendered_frame_size: None,
+             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+             next_frame_callbacks,
+             next_hitbox_id: HitboxId(0),
+@@ -2467,6 +2489,8 @@
+             focus_listeners: SingleSubscriberSet::new(),
+             focus_lost_listeners: SingleSubscriberSet::new(),
+             focus_lost_path: SmallVec::new(),
++            focus_lost_yielded: false,
++            yielded_focus: None,
+             default_prevented: true,
+             mouse_position,
+             mouse_hit_test: HitTest::default(),
+@@ -2738,6 +2762,12 @@
+         }
+     }
+ 
++    /// HERDR: Invalidate a cached view that has yet to prepaint in this draw.
++    pub fn refresh_view_in_prepaint(&mut self, entity: EntityId) {
++        self.invalidator.debug_assert_prepaint();
++        self.mark_view_dirty(entity);
++    }
++
+     /// Close this window.
+     pub fn remove_window(&mut self) {
+         self.removed = true;
+@@ -2760,6 +2790,12 @@
+         })
+     }
+ 
++    /// HERDR: Whether the focus-lost notification came from an explicit keyboard handoff.
++    /// Available while focus-lost listeners are running.
++    pub fn focus_was_yielded(&self) -> bool {
++        self.focus_lost_yielded
++    }
++
+     /// Move focus to the element associated with the given [`FocusHandle`].
+     pub fn focus(&mut self, handle: &FocusHandle, cx: &mut App) {
+         if !self.focus_enabled || self.focus == Some(handle.id) {
+@@ -2768,6 +2804,7 @@
+ 
+         self.end_composition_before_focusing_native_view(handle.id, cx);
+         self.focus = Some(handle.id);
++        self.yielded_focus = None;
+         self.sync_native_view_focus();
+         self.focus_generation = self.focus_generation.wrapping_add(1);
+         self.clear_pending_keystrokes(cx);
+@@ -2791,6 +2828,15 @@
+         self.refresh();
+     }
+ 
++    /// HERDR: Clear focus and tell focus-lost listeners that the control gave up the keyboard.
++    pub fn yield_focus(&mut self, cx: &mut App) {
++        let focused = self.focus;
++        self.blur(cx);
++        if self.focus.is_none() && focused.is_some() {
++            self.yielded_focus = focused;
++        }
++    }
++
+     /// Blur the window and don't allow anything in it to be focused again.
+     pub fn disable_focus(&mut self, cx: &mut App) {
+         self.blur(cx);
+@@ -3252,8 +3298,21 @@
+     /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
+     /// This does not present the frame to screen - useful for visual testing where we want
+     /// to capture what would be rendered without displaying it or requiring the window to be visible.
+-    #[cfg(any(test, feature = "test-support"))]
++    // HERDR: guard capture against unrendered or stale-sized frames.
++    #[cfg(any(test, feature = "test-support", feature = "render-to-image"))]
+     pub fn render_to_image(&self) -> anyhow::Result<image::RgbaImage> {
++        anyhow::ensure!(
++            self.rendered_frame_size.is_some(),
++            "no window frame has been rendered yet"
++        );
++        anyhow::ensure!(
++            self.rendered_frame_size
++                == Some((
++                    self.platform_window.content_size(),
++                    self.platform_window.scale_factor()
++                )),
++            "window size or scale changed; wait for the next frame"
++        );
+         self.platform_window
+             .render_to_image(&self.rendered_frame.scene)
+     }
+@@ -3854,6 +3913,7 @@
+         debug_assert!(self.rendered_entity_stack.is_empty());
+         self.invalidator.set_dirty(false);
+         self.requested_autoscroll = None;
++        self.accessed_image_assets.clear();
+ 
+         // Restore the previously-used input handler.
+         // Place it back into a None slot (left by a previous .take()) so that
+@@ -3920,6 +3980,71 @@
+         self.layout_engine.as_mut().unwrap().clear();
+         self.text_system().finish_frame();
+         self.next_frame.finish(&mut self.rendered_frame);
++        // HERDR: Cached paint ranges can reuse image sprites without calling paint_image.
++        // Retire atlas tiles only after neither live scene references them, and prune idle assets.
++        let current_image_tiles: FxHashSet<_> = self
++            .next_frame
++            .scene
++            .polychrome_sprites
++            .iter()
++            .map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0))
++            .collect();
++        let mut live_image_tiles = current_image_tiles.clone();
++        live_image_tiles.extend(
++            self.rendered_frame
++                .scene
++                .polychrome_sprites
++                .iter()
++                .map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)),
++        );
++        self.image_tiles.retain(|params, (tile, image)| {
++            let key = (tile.texture_id, tile.tile_id.0);
++            // An uploaded tile needs no CPU pixels while only the previous scene uses it.
++            if !current_image_tiles.contains(&key) {
++                *image = None;
++            }
++            if live_image_tiles.contains(&key) {
++                true
++            } else {
++                self.sprite_atlas.remove(&params.clone().into());
++                false
++            }
++        });
++        let rendered_entities = cx.entities.take_accessed();
++        self.image_assets.retain(|key, load| {
++            self.accessed_image_assets.contains(key)
++                || load.loading_for(&rendered_entities)
++                || load.get().is_some_and(|result| {
++                    result.is_ok_and(|image| {
++                        self.image_tiles.iter().any(|(params, (tile, _))| {
++                            params.image_id == image.id
++                                && current_image_tiles.contains(&(tile.texture_id, tile.tile_id.0))
++                        })
++                    })
++                })
++        });
++        cx.entities.restore_accessed(rendered_entities);
++        cx.prune_image_assets();
++        if !self.foreground_glyph_tiles.is_empty() {
++            // HERDR: Cached paint ranges can reuse sprites without calling paint_emoji.
++            // Keep both live scenes; retire only variants neither scene references.
++            let live: FxHashSet<_> = self
++                .next_frame
++                .scene
++                .polychrome_sprites
++                .iter()
++                .chain(&self.rendered_frame.scene.polychrome_sprites)
++                .map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0))
++                .collect();
++            self.foreground_glyph_tiles.retain(|params, (tile, _)| {
++                if live.contains(&(tile.texture_id, tile.tile_id.0)) {
++                    true
++                } else {
++                    self.sprite_atlas.remove(&params.clone().into());
++                    false
++                }
++            });
++        }
+ 
+         self.invalidator.set_phase(DrawPhase::Focus);
+         let previous_focus_path = self.rendered_frame.focus_path();
+@@ -3926,5 +4051,6 @@
+         let previous_window_active = self.rendered_frame.window_active;
+         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
++        self.rendered_frame_size = Some((self.viewport_size, self.scale_factor));
+         self.scene_animation_interval
+             .set(self.rendered_frame.scene.animation_frame_interval());
+         self.next_frame.clear();
+@@ -3931,6 +4057,7 @@
+         let current_focus_path = self.rendered_frame.focus_path();
+         let current_window_active = self.rendered_frame.window_active;
+         let mut focus_before_listeners = self.focus;
++        let yielded_focus = self.yielded_focus.take();
+ 
+         if previous_focus_path != current_focus_path
+             || previous_window_active != current_window_active
+@@ -3937,5 +4064,6 @@
+         {
+             if !previous_focus_path.is_empty() && current_focus_path.is_empty() {
++                self.focus_lost_yielded = yielded_focus.as_ref() == previous_focus_path.last();
+                 self.focus_lost_path = previous_focus_path.clone();
+                 self.focus_lost_listeners
+                     .clone()
+@@ -3942,5 +4070,6 @@
+                     .retain(|listener| listener(self, cx));
+                 self.focus_lost_path = SmallVec::new();
++                self.focus_lost_yielded = false;
+                 // The focus-lost fallback (e.g. a workspace refocusing itself) may target
+                 // an element that isn't part of the element tree, in which case scheduling
+                 // a redraw below would dispatch focus-lost again, looping forever. Only
+@@ -4478,6 +4607,7 @@
+             #[cfg(any(test, feature = "test-support"))]
+             debug_bounds_index: self.next_frame.debug_bounds_records.len(),
+             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
++            mouse_observers_index: self.next_frame.mouse_observers.len(),
+             input_handlers_index: self.next_frame.input_handlers.len(),
+             cursor_styles_index: self.next_frame.cursor_styles.len(),
+             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
+@@ -4513,6 +4643,12 @@
+                 .iter_mut()
+                 .map(|listener| listener.take()),
+         );
++        self.next_frame.mouse_observers.extend(
++            self.rendered_frame.mouse_observers
++                [range.start.mouse_observers_index..range.end.mouse_observers_index]
++                .iter_mut()
++                .map(|observer| observer.take()),
++        );
+         self.next_frame.accessed_element_states.extend(
+             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
+                 ..range.end.accessed_element_states_index]
+@@ -4717,6 +4853,23 @@
+     pub fn get_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
+         cx.fetch_asset::<A>(source)
+     }
++
++    pub(crate) fn image_asset<A: Asset<Output = Result<Arc<RenderImage>, crate::ImageCacheError>>>(
++        &mut self,
++        source: &A::Source,
++        subscribe: bool,
++        cx: &mut App,
++    ) -> Option<Result<Arc<RenderImage>, crate::ImageCacheError>> {
++        let key = (TypeId::of::<A>(), A::cache_key(source, cx));
++        let entry = cx.asset_entry::<A>(source);
++        self.image_assets.insert(key, entry.clone());
++        self.accessed_image_assets.insert(key);
++        if subscribe && let Some(view) = self.rendered_entity_stack.last().copied() {
++            entry.use_by(view)
++        } else {
++            entry.get()
++        }
++    }
+     /// Obtain the current element offset. This method should only be called during the
+     /// prepaint phase of element drawing.
+     pub fn element_offset(&self) -> Point<Pixels> {
+@@ -5324,6 +5477,7 @@
+             is_emoji: false,
+             subpixel_rendering,
+             dilation,
++            foreground: [0, 0, 0, 255],
+         };
+ 
+         let raster_bounds = self.text_system().raster_bounds(&params)?;
+@@ -5331,7 +5485,7 @@
+             let tile = self
+                 .sprite_atlas
+                 .get_or_insert_with(params.clone().into(), &mut || {
+-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
++                    let (size, bytes) = self.text_system().rasterize_glyph(&params, raster_bounds)?;
+                     Ok(Some((size, Cow::Owned(bytes))))
+                 })?
+                 .expect("Callback above only errors or returns Some");
+@@ -5402,6 +5556,18 @@
+         glyph_id: GlyphId,
+         font_size: Pixels,
+     ) -> Result<()> {
++        self.paint_emoji_with_color(origin, font_id, glyph_id, font_size, Hsla::black())
++    }
++
++    /// HERDR: Paints a color glyph using the run color for foreground palette entries.
++    pub fn paint_emoji_with_color(
++        &mut self,
++        origin: Point<Pixels>,
++        font_id: FontId,
++        glyph_id: GlyphId,
++        font_size: Pixels,
++        color: Hsla,
++    ) -> Result<()> {
+         self.invalidator.debug_assert_paint();
+ 
+         let scale_factor = self.scale_factor();
+@@ -5416,9 +5582,18 @@
+             is_emoji: true,
+             subpixel_rendering: false,
+             dilation: 0,
++            foreground: u32::from(color.to_rgb()).to_be_bytes(),
+         };
++        let uses_foreground = self.text_system().glyph_uses_foreground(&params);
++        let mut params = params;
++        if !uses_foreground {
++            params.foreground = [0, 0, 0, 255];
++        }
+ 
+-        let raster_bounds = self.text_system().raster_bounds(&params)?;
++        let raster_bounds = match self.foreground_glyph_tiles.get(&params) {
++            Some((_, bounds)) => *bounds,
++            None => self.text_system().raster_bounds(&params)?,
++        };
+         if !raster_bounds.is_zero() {
+             let tile = self
+                 .sprite_atlas
+@@ -5425,8 +5600,8 @@
+                 .get_or_insert_with(params.clone().into(), &mut || {
+-                    let (size, bytes) = self.text_system().rasterize_glyph(&params)?;
++                    let (size, bytes) = self.text_system().rasterize_glyph(&params, raster_bounds)?;
+                     Ok(Some((size, Cow::Owned(bytes))))
+                 })?
+-                .expect("Callback above only errors or returns Some");
++                .expect("Callback above only returns Some");
+ 
+             let bounds = Bounds {
+                 origin: integer_origin + raster_bounds.origin.map(Into::into),
+@@ -5433,5 +5608,9 @@
+                 size: tile.bounds.size.map(Into::into),
+             };
++            if uses_foreground {
++                self.foreground_glyph_tiles
++                    .insert(params, (tile, raster_bounds));
++            }
+             let content_mask = self.snapped_content_mask();
+             let opacity = self.element_opacity();
+ 
+@@ -5449,6 +5628,12 @@
+         Ok(())
+     }
+ 
++    /// HERDR: Invalidate SVG assets at or beneath this path and redraw their consumers.
++    pub fn invalidate_svg(&mut self, path: &str) {
++        self.sprite_atlas.remove_svg(path);
++        self.refresh();
++    }
++
+     /// Paint a monochrome SVG into the scene for the next frame at the current stacking context.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.
+@@ -5563,6 +5748,12 @@
+             return Ok(());
+         }
+ 
++        // HERDR: skip uploading off-screen/clipped images to the sprite atlas.
++        let visible_bounds_snapped = self.snap_bounds(visible_bounds);
++        let content_mask = self.snapped_content_mask();
++        if visible_bounds_snapped.intersect(&content_mask.bounds).is_empty() {
++            return Ok(());
++        }
+         let params = RenderImageParams {
+             image_id: data.id,
+             frame_index,
+@@ -5570,7 +5761,7 @@
+ 
+         let tile = self
+             .sprite_atlas
+-            .get_or_insert_with(params.into(), &mut || {
++            .get_or_insert_with(params.clone().into(), &mut || {
+                 Ok(Some((
+                     data.size(frame_index),
+                     Cow::Borrowed(
+@@ -5580,9 +5771,8 @@
+                 )))
+             })?
+             .expect("Callback above only returns Some");
++        self.image_tiles.insert(params, (tile, Some(data)));
+ 
+-        let visible_bounds_snapped = self.snap_bounds(visible_bounds);
+-
+         let sub_tile = if visible_bounds == image_bounds {
+             tile
+         } else {
+@@ -5673,7 +5863,8 @@
+                 frame_index,
+             };
+ 
+-            self.sprite_atlas.remove(&params.into());
++            self.sprite_atlas.remove(&params.clone().into());
++            self.image_tiles.remove(&params);
+         }
+ 
+         Ok(())
+@@ -5680,5 +5871,21 @@
+     }
+ 
++    /// HERDR: Images referenced by the window's current image tiles.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn displayed_images(&self) -> Vec<Arc<RenderImage>> {
++        self.image_tiles
++            .values()
++            .filter_map(|(_, image)| image.clone())
++            .collect()
++    }
++
++    /// HERDR: Returns whether a particular frame is present in the sprite atlas.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn has_image_frame_atlas_entry(&self, data: &RenderImage, frame_index: usize) -> bool {
++        self.sprite_atlas
++            .contains(&RenderImageParams { image_id: data.id, frame_index }.into())
++    }
++
+     /// Returns whether every frame of an image is present in the sprite atlas.
+     #[cfg(any(test, feature = "test-support"))]
+     pub fn has_image_atlas_entry(&self, data: &RenderImage) -> bool {
+@@ -5960,6 +6167,23 @@
+         )));
+     }
+ 
++    /// HERDR: Observe matching mouse events after capture and before bubbling, even when
++    /// capture stops propagation. Observers cannot change event propagation.
++    /// Register during paint. The observer is cleared when the element is no longer painted.
++    pub fn observe_mouse_event<Event: MouseEvent>(
++        &mut self,
++        mut observer: impl FnMut(&Event, &mut Window, &mut App) + 'static,
++    ) {
++        self.invalidator.debug_assert_paint();
++        self.next_frame.mouse_observers.push(Some(Box::new(
++            move |event: &dyn Any, window, cx| {
++                if let Some(event) = event.downcast_ref() {
++                    observer(event, window, cx);
++                }
++            },
++        )));
++    }
++
+     /// Register a key event listener on this node for the next frame. The type of event
+     /// is determined by the first parameter of the given listener. When the next frame is rendered
+     /// the listener will be cleared.
+@@ -6118,6 +6342,8 @@
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
++            // HERDR: A drag from another app moves the pointer without sending mouse moves.
++            PlatformInput::FileDrop(_) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
+             _ => self.last_input_modality,
+         };
+@@ -6477,6 +6703,14 @@
+             }
+         }
+ 
++        let mut mouse_observers = mem::take(&mut self.rendered_frame.mouse_observers);
++        let propagate_event = cx.propagate_event;
++        for observer in &mut mouse_observers {
++            observer.as_mut().unwrap()(event, self, cx);
++            cx.propagate_event = propagate_event;
++        }
++        self.rendered_frame.mouse_observers = mouse_observers;
++
+         // Bubble phase, where most normal handlers do their work.
+         if cx.propagate_event {
+             for listener in mouse_listeners.iter_mut().rev() {
+@@ -6562,6 +6796,7 @@
+                         key: key.to_string(),
+                         key_char: None,
+                         modifiers: Modifiers::default(),
++                        ..Default::default()
+                     });
+                 }
+             }
+@@ -8016,6 +8251,15 @@
+         cx.update_window(self.any_handle, |_, window, _| window.is_window_active())
+             .ok()
+     }
++
++    /// HERDR: Synchronizes pending updates for this window and captures its current frame as an RGBA image.
++    #[cfg(any(test, feature = "test-support", feature = "render-to-image"))]
++    pub fn render_current_to_image<C: crate::AppContext>(
++        &self,
++        cx: &mut C,
++    ) -> anyhow::Result<image::RgbaImage> {
++        self.any_handle.render_current_to_image(cx)
++    }
+ }
+ 
+ impl<V> Copy for WindowHandle<V> {}
+@@ -8107,6 +8351,68 @@
+ 
+         cx.read_window(&view, read)
+     }
++
++    /// Synchronizes pending updates for this window and captures its current frame as an RGBA image.
++    #[cfg(any(test, feature = "test-support", feature = "render-to-image"))]
++    pub fn render_current_to_image<C: crate::AppContext>(
++        self,
++        cx: &mut C,
++    ) -> anyhow::Result<image::RgbaImage> {
++        anyhow::ensure!(!draw_in_progress(), "cannot capture window image during draw");
++
++        // HERDR: separate update closures flush App effects between phases;
++        // two passes bound animation cascades; schedule/wake re-arms presentation
++        // because draw() sets needs_present without calling present().
++        for _ in 0..2 {
++            self.update(cx, |_, window, cx| -> anyhow::Result<()> {
++                anyhow::ensure!(
++                    window.rendered_frame_size.is_some(),
++                    "no window frame has been rendered yet"
++                );
++                let size = window.platform_window.content_size();
++                let scale = window.platform_window.scale_factor();
++                if size.width > px(0.) && size.height > px(0.) && scale > 0.0 {
++                    if window.viewport_size != size || window.scale_factor != scale {
++                        window.bounds_changed(cx);
++                    } else if window.rendered_frame_size != Some((size, scale)) {
++                        window.refresh();
++                    }
++                }
++                for callback in window.next_frame_callbacks.take() {
++                    callback(window, cx);
++                }
++                Ok(())
++            })??;
++
++            let drew = self.update(cx, |_, window, cx| -> bool {
++                if !window.invalidator.is_dirty() && window.dirty_views.is_empty() {
++                    return false;
++                }
++                window.draw(cx).clear(cx);
++                true
++            })?;
++
++            if !drew
++                && self.update(cx, |_, window, _| {
++                    window.next_frame_callbacks.borrow().is_empty()
++                })?
++            {
++                break;
++            }
++        }
++
++        self.update(cx, |_, window, _| {
++            if window.invalidator.is_dirty()
++                || !window.dirty_views.is_empty()
++                || !window.next_frame_callbacks.borrow().is_empty()
++                || window.needs_present.get()
++            {
++                window.platform_window.schedule_frame();
++                window.invalidator.wake_platform();
++            }
++            window.render_to_image()
++        })?
++    }
+ }
+ 
+ impl HasWindowHandle for Window {

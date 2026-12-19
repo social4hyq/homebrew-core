@@ -1,6 +1,13 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    "arkOptions": {
+      "runtimeOnly": {
+        "packages": [
+          "libopenharmony_ability.so"
+        ]
+      }
+    },
     "resOptions": {
       "copyCodeResource": {
         "enable": false

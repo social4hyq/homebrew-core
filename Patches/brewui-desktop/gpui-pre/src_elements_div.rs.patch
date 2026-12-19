@@ -1,0 +1,174 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -1852,6 +1852,7 @@
+         interactivity,
+         children: SmallVec::default(),
+         prepaint_listener: None,
++        paint_listener: None,
+         image_cache: None,
+         prepaint_order_fn: None,
+     }
+@@ -1908,6 +1909,8 @@
+     interactivity: InteractivityBox,
+     children: SmallVec<[StackSafe<AnyElement>; 2]>,
+     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
++    // HERDR: listener notified with painted bounds during paint.
++    paint_listener: Option<Box<dyn FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static>>,
+     image_cache: Option<Box<dyn ImageCacheProvider>>,
+     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
+ }
+@@ -1923,6 +1926,15 @@
+         self
+     }
+ 
++    /// HERDR: Call a listener with this div's bounds when it is painted.
++    pub fn on_paint(
++        mut self,
++        listener: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
++    ) -> Self {
++        self.paint_listener = Some(Box::new(listener));
++        self
++    }
++
+     /// Add an image cache at the location of this div in the element tree.
+     pub fn image_cache(mut self, cache: impl ImageCacheProvider) -> Self {
+         self.image_cache = Some(Box::new(cache));
+@@ -2183,6 +2195,9 @@
+                         return;
+                     }
+ 
++                    if let Some(listener) = self.paint_listener.take() {
++                        listener(bounds, window, cx);
++                    }
+                     for child in &mut self.children {
+                         child.paint(window, cx);
+                     }
+@@ -3335,6 +3350,7 @@
+                     check_is_hovered_during_prepaint,
+                     long_press_tooltip_active,
+                     self.tooltip_show_delay,
++                    hitbox.bounds,
+                     window,
+                 );
+             }
+@@ -3762,6 +3778,7 @@
+ }
+ 
+ pub(crate) enum ActiveTooltip {
++    SuppressedUntilExit,
+     /// Currently delaying before showing the tooltip.
+     WaitingForShow { _task: Task<()> },
+     /// Tooltip is visible, element was hovered or for hoverable tooltips, the tooltip was hovered.
+@@ -3782,8 +3799,7 @@
+     window: &mut Window,
+ ) {
+     match active_tooltip.borrow_mut().take() {
+-        None => {}
+-        Some(ActiveTooltip::WaitingForShow { .. }) => {}
++        None | Some(ActiveTooltip::SuppressedUntilExit | ActiveTooltip::WaitingForShow { .. }) => {}
+         Some(ActiveTooltip::Visible { .. }) => window.refresh(),
+         Some(ActiveTooltip::WaitingForHide { .. }) => window.refresh(),
+     }
+@@ -3794,8 +3810,7 @@
+     window: &mut Window,
+ ) {
+     let should_clear = match active_tooltip.borrow().as_ref() {
+-        None => false,
+-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
++        None | Some(ActiveTooltip::SuppressedUntilExit | ActiveTooltip::WaitingForShow { .. }) => false,
+         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
+         Some(ActiveTooltip::WaitingForHide { .. }) => false,
+     };
+@@ -3810,8 +3825,7 @@
+     window: &mut Window,
+ ) -> Option<TooltipId> {
+     let tooltip = match active_tooltip.borrow().as_ref() {
+-        None => return None,
+-        Some(ActiveTooltip::WaitingForShow { .. }) => return None,
++        None | Some(ActiveTooltip::SuppressedUntilExit | ActiveTooltip::WaitingForShow { .. }) => return None,
+         Some(ActiveTooltip::Visible { tooltip, .. }) => tooltip.clone(),
+         Some(ActiveTooltip::WaitingForHide { tooltip, .. }) => tooltip.clone(),
+     };
+@@ -3826,6 +3840,7 @@
+     check_is_hovered_during_prepaint: Rc<dyn Fn(&Window) -> bool>,
+     long_press_tooltip_active: Rc<Cell<bool>>,
+     show_delay: Option<Duration>,
++    source_bounds: Bounds<Pixels>,
+     window: &mut Window,
+ ) {
+     let current_view = window.current_view();
+@@ -3836,7 +3851,12 @@
+         let build_tooltip = build_tooltip.clone();
+         let check_is_hovered = check_is_hovered.clone();
+         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+-        move |_: &MouseMoveEvent, phase, window, cx| {
++        move |event: &MouseMoveEvent, phase, window, cx| {
++            if phase.capture() && !source_bounds.contains(&event.position)
++                && matches!(*active_tooltip.borrow(), Some(ActiveTooltip::SuppressedUntilExit))
++            {
++                active_tooltip.borrow_mut().take();
++            }
+             handle_tooltip_mouse_move(
+                 &active_tooltip,
+                 &build_tooltip,
+@@ -3854,10 +3874,23 @@
+ 
+     window.on_mouse_event({
+         let active_tooltip = active_tooltip.clone();
+-        move |_: &MouseDownEvent, _phase, window: &mut Window, _cx| {
+-            if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
+-                clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
++        let check_is_hovered = check_is_hovered.clone();
++        move |event: &MouseDownEvent, phase, window: &mut Window, _cx| {
++            if !phase.capture() {
++                return;
+             }
++            // HERDR: A press cancels an old label and keeps it hidden until the pointer leaves.
++            let dismiss = match active_tooltip.borrow().as_ref() {
++                None => check_is_hovered(window),
++                Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Visible { is_hoverable: false, .. }) => true,
++                _ => false,
++            };
++            if dismiss {
++                clear_active_tooltip(&active_tooltip, window);
++                if source_bounds.contains(&event.position) {
++                    active_tooltip.borrow_mut().replace(ActiveTooltip::SuppressedUntilExit);
++                }
++            }
+         }
+     });
+ 
+@@ -3864,5 +3897,14 @@
+     window.on_mouse_event({
+         let active_tooltip = active_tooltip.clone();
++        move |_: &MouseExitEvent, phase, _, _| {
++            if phase.capture() && matches!(*active_tooltip.borrow(), Some(ActiveTooltip::SuppressedUntilExit)) {
++                active_tooltip.borrow_mut().take();
++            }
++        }
++    });
++
++    window.on_mouse_event({
++        let active_tooltip = active_tooltip.clone();
+         let build_tooltip = build_tooltip.clone();
+         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();
+         move |event: &LongPressEvent, phase, window, cx| {
+@@ -3942,6 +3984,7 @@
+     }
+ 
+     let action = match active_tooltip.borrow().as_ref() {
++        Some(ActiveTooltip::SuppressedUntilExit) => Action::None,
+         None => {
+             let is_hovered = check_is_hovered(window);
+             if is_hovered && phase.bubble() {
+@@ -4105,7 +4148,7 @@
+                 Action::None
+             }
+         }
+-        None | Some(ActiveTooltip::WaitingForShow { .. }) => Action::None,
++        None | Some(ActiveTooltip::SuppressedUntilExit | ActiveTooltip::WaitingForShow { .. }) => Action::None,
+     };
+ 
+     match action {

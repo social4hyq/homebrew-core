@@ -1,0 +1,27 @@
+OHOS: pin gpui-pre 0.3.14 without a sibling path and keep feature names for cfg paths
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -33,6 +33,7 @@
+ ]
+ audio = ["dep:openharmony-ability-plugin-audio"]
+ default = ["gles"]
++fast = []
+ gles = ["wgpu/gles"]
+ grid = ["dep:harfrust"]
+ native-input = []
+@@ -39,4 +40,5 @@
+ native-vsync = ["dep:ohos-vsync-binding"]
++render-to-image = []
+ vulkan = ["wgpu/vulkan"]
+ 
+ [lib]
+@@ -72,7 +74,7 @@
+ version = "0.3.34"
+ 
+ [dependencies.gpui]
+-version = "0.3.11"
++version = "=0.3.14"
+ default-features = false
+ package = "gpui-pre"
+ 

@@ -1,6 +1,6 @@
 {
   "color": [
-    { "name": "start_window_background", "value": "#0B0F17" },
+    { "name": "start_window_background", "value": "#17191D" },
     { "name": "window_base", "value": "#0B0F17" },
     { "name": "surface", "value": "#111827" },
     { "name": "surface_elevated", "value": "#182234" },

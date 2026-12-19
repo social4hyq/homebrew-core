@@ -1,0 +1,322 @@
+diff --git a/src/ohos/shaders.wgsl b/src/ohos/shaders.wgsl
+index f749abc..9d68cfc 100644
+--- a/src/ohos/shaders.wgsl
++++ b/src/ohos/shaders.wgsl
+@@ -71,8 +71,12 @@ fn apply_contrast_and_gamma_correction(sample: f32, color: vec3<f32>, enhanced_c
+ 
+ struct GlobalParams {
+     viewport_size: vec2<f32>,
++    path_paint_base: u32,
++    path_curve_base: u32,
++    path_tile_base: u32,
+     premultiplied_alpha: u32,
+     pad: u32,
++    pad2: u32,
+ }
+ 
+ struct GammaParams {
+@@ -1299,6 +1303,304 @@ fn fs_path(input: PathVarying) -> @location(0) vec4<f32> {
+     return sample;
+ }
+ 
++// --- path tiles --- //
++
++// Path tiles, curves and paints share one word stream packed into an integer
++// texture: `globals` publishes where each record array starts. This mirrors
++// the reference renderer's WebGL instance transport, which is the variant that
++// works without storage buffers (GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS is 0 on
++// OpenHarmony).
++@group(1) @binding(0) var t_path_instances: texture_2d<u32>;
++
++struct PathTile {
++    paint: u32,
++    curve_start: u32,
++    curve_count: u32,
++    backdrop: i32,
++    top_left: vec2<f32>,
++    bottom_right: vec2<f32>,
++    reference: vec2<f32>,
++    curves_top_left: vec2<f32>,
++    curves_bottom_right: vec2<f32>,
++}
++
++struct PathCurve {
++    p0: vec2<f32>,
++    p1: vec2<f32>,
++    a: vec2<f32>,
++    b: vec2<f32>,
++    sign: f32,
++    pad: u32,
++}
++
++struct PathPaint {
++    bounds: Bounds,
++    content_mask: Bounds,
++    color: Background,
++    even_odd: u32,
++    pad: u32,
++}
++
++// Each texel packs four 32-bit words. Records are read strictly front to back
++// through a cursor that refetches only when the next word crosses a texel.
++struct InstanceCursor {
++    word_index: u32,
++    texel_index: u32,
++    texel: vec4<u32>,
++    width: u32,
++}
++
++fn fetch_instance_texel(texel_index: u32, width: u32) -> vec4<u32> {
++    let coordinate = vec2<i32>(
++        i32(texel_index % width),
++        i32(texel_index / width),
++    );
++    return textureLoad(t_path_instances, coordinate, 0);
++}
++
++fn instance_cursor(word_index: u32) -> InstanceCursor {
++    let width = textureDimensions(t_path_instances).x;
++    let texel_index = word_index / 4u;
++    return InstanceCursor(
++        word_index,
++        texel_index,
++        fetch_instance_texel(texel_index, width),
++        width,
++    );
++}
++
++fn read_word(cursor: ptr<function, InstanceCursor>) -> u32 {
++    let word_index = (*cursor).word_index;
++    let texel_index = word_index / 4u;
++    if texel_index != (*cursor).texel_index {
++        (*cursor).texel = fetch_instance_texel(texel_index, (*cursor).width);
++        (*cursor).texel_index = texel_index;
++    }
++    (*cursor).word_index = word_index + 1u;
++    return (*cursor).texel[word_index % 4u];
++}
++
++fn read_f32(cursor: ptr<function, InstanceCursor>) -> f32 {
++    return bitcast<f32>(read_word(cursor));
++}
++
++fn read_i32(cursor: ptr<function, InstanceCursor>) -> i32 {
++    return bitcast<i32>(read_word(cursor));
++}
++
++fn read_vec2_f32(cursor: ptr<function, InstanceCursor>) -> vec2<f32> {
++    return vec2<f32>(read_f32(cursor), read_f32(cursor));
++}
++
++fn read_hsla(cursor: ptr<function, InstanceCursor>) -> Hsla {
++    return Hsla(
++        read_f32(cursor),
++        read_f32(cursor),
++        read_f32(cursor),
++        read_f32(cursor),
++    );
++}
++
++fn read_bounds(cursor: ptr<function, InstanceCursor>) -> Bounds {
++    return Bounds(read_vec2_f32(cursor), read_vec2_f32(cursor));
++}
++
++fn read_color_stop(cursor: ptr<function, InstanceCursor>) -> LinearColorStop {
++    return LinearColorStop(read_hsla(cursor), read_f32(cursor));
++}
++
++fn read_background(cursor: ptr<function, InstanceCursor>) -> Background {
++    return Background(
++        read_word(cursor),
++        read_word(cursor),
++        read_hsla(cursor),
++        read_f32(cursor),
++        array<LinearColorStop, 2>(
++            read_color_stop(cursor),
++            read_color_stop(cursor),
++        ),
++        read_word(cursor),
++    );
++}
++
++fn load_path_tile(index: u32) -> PathTile {
++    var cursor = instance_cursor(globals.path_tile_base + index * 14u);
++    return PathTile(
++        read_word(&cursor),
++        read_word(&cursor),
++        read_word(&cursor),
++        read_i32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++    );
++}
++
++fn load_path_curve(index: u32) -> PathCurve {
++    var cursor = instance_cursor(globals.path_curve_base + index * 10u);
++    return PathCurve(
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_vec2_f32(&cursor),
++        read_f32(&cursor),
++        read_word(&cursor),
++    );
++}
++
++fn load_path_paint(index: u32) -> PathPaint {
++    var cursor = instance_cursor(globals.path_paint_base + index * 28u);
++    return PathPaint(
++        read_bounds(&cursor),
++        read_bounds(&cursor),
++        read_background(&cursor),
++        read_word(&cursor),
++        read_word(&cursor),
++    );
++}
++
++struct PathTileVarying {
++    @builtin(position) position: vec4<f32>,
++    @location(0) @interpolate(flat) paint: u32,
++    @location(1) @interpolate(flat) curve_start: u32,
++    @location(2) @interpolate(flat) curve_count: u32,
++    @location(3) @interpolate(flat) backdrop: i32,
++    @location(4) @interpolate(flat) reference: vec2<f32>,
++}
++
++@vertex
++fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> PathTileVarying {
++    let tile = load_path_tile(instance_id);
++    let paint = load_path_paint(tile.paint);
++
++    let mask_top_left = paint.content_mask.origin;
++    let mask_bottom_right = paint.content_mask.origin + paint.content_mask.size;
++    let top_left = clamp(tile.top_left, mask_top_left, mask_bottom_right);
++    let bottom_right = clamp(tile.bottom_right, top_left, mask_bottom_right);
++    let position = vec2<f32>(
++        select(top_left.x, bottom_right.x, (vertex_id & 1u) != 0u),
++        select(top_left.y, bottom_right.y, (vertex_id & 2u) != 0u),
++    );
++
++    var out = PathTileVarying();
++    out.position = to_device_position_impl(position);
++    out.paint = tile.paint;
++    out.curve_start = tile.curve_start;
++    out.curve_count = tile.curve_count;
++    out.backdrop = tile.backdrop;
++    out.reference = tile.reference;
++    return out;
++}
++
++// Solves a*t^2 + b*t + c = 0 for the root in [0, 1] on a monotone piece.
++fn monotone_quadratic_root(a: f32, b: f32, c: f32, direction: f32) -> f32 {
++    let discriminant = max(b * b - 4.0 * a * c, 0.0);
++    let denominator = b + direction * sqrt(discriminant);
++    if (denominator == 0.0) {
++        return 0.0;
++    }
++    return saturate(-2.0 * c / denominator);
++}
++
++// Coverage estimate adapted from https://github.com/EricLengyel/Slug/blob/be3c13eb7d63f9e8aa5c583e42d92c374cb91d98/SlugPixelShader.hlsl
++// Copyright (c) 2017 Eric Lengyel.
++// Licensed under the MIT license.
++
++// Accumulates the curve's winding along the pixel's leftward and upward rays. Like Slug, a crossing
++// within half a pixel of the center counts fractionally.
++fn add_curve_winding(curve: PathCurve, center: vec2<f32>, winding: ptr<function, vec2<f32>>,
++    weight: ptr<function, vec2<f32>>) {
++    let min_x = min(curve.p0.x, curve.p1.x);
++    let max_x = max(curve.p0.x, curve.p1.x);
++
++    if (curve.p0.y <= center.y && center.y < curve.p1.y) {
++        if (max_x <= center.x - 0.5) {
++            (*winding).x += curve.sign;
++        } else {
++            let t = monotone_quadratic_root(curve.a.y, curve.b.y, curve.p0.y - center.y, 1.0);
++            let x = (curve.a.x * t + curve.b.x) * t + curve.p0.x;
++            let distance = center.x - x;
++            (*winding).x += curve.sign * saturate(distance + 0.5);
++            (*weight).x = max((*weight).x, saturate(1.0 - 2.0 * abs(distance)));
++        }
++    }
++
++    if (min_x <= center.x && center.x < max_x) {
++        let direction = select(-1.0, 1.0, curve.p1.x > curve.p0.x);
++        if (curve.p1.y <= center.y - 0.5) {
++            (*winding).y -= curve.sign * direction;
++        } else if (curve.p0.y < center.y + 0.5) {
++            let t = monotone_quadratic_root(curve.a.x, curve.b.x, curve.p0.x - center.x, direction);
++            let y = (curve.a.y * t + curve.b.y) * t + curve.p0.y;
++            let distance = center.y - y;
++            (*winding).y -= curve.sign * direction * saturate(distance + 0.5);
++            (*weight).y = max((*weight).y, saturate(1.0 - 2.0 * abs(distance)));
++        }
++    }
++}
++
++// The backdrop gives the unlisted curves' winding along a leftward ray from the tile's reference
++// corner. We need it at the current pixel, along both leftward and upward rays. Because paths are
++// closed, chains of unlisted curves can only begin or end where a listed curve does. So, we can
++// compute the winding at the current pixel by correcting the backdrop for each listed endpoint
++// between its ray and the pixel.
++fn correct_for_endpoint(endpoint: vec2<f32>, step: f32, reference: vec2<f32>, center: vec2<f32>,
++    winding: ptr<function, vec2<f32>>) {
++    if (endpoint.x <= reference.x) {
++        (*winding).x -= step * (f32(endpoint.y <= center.y) - f32(endpoint.y <= reference.y));
++    }
++    if (endpoint.y <= reference.y && endpoint.x <= center.x) {
++        (*winding).y += step;
++    }
++}
++
++@fragment
++fn fs_path_tile(input: PathTileVarying) -> @location(0) vec4<f32> {
++    let center = floor(input.position.xy) + 0.5;
++    let paint = load_path_paint(input.paint);
++
++    var winding = vec2<f32>(f32(input.backdrop));
++    var weight = vec2<f32>(0.0);
++    for (var i = 0u; i < input.curve_count; i++) {
++        let curve = load_path_curve(input.curve_start + i);
++        if (min(curve.p0.x, curve.p1.x) >= center.x + 0.5) {
++            break;
++        }
++        if (curve.p0.y < center.y + 0.5) {
++            add_curve_winding(curve, center, &winding, &weight);
++            correct_for_endpoint(curve.p0, curve.sign, input.reference, center, &winding);
++            correct_for_endpoint(curve.p1, -curve.sign, input.reference, center, &winding);
++        }
++    }
++
++    // Weight the winding computed by each ray by its nearest crossing's distance from the pixel center,
++    // using Slug's technique.
++    var coverage = max(
++        abs(dot(winding, weight)) / max(weight.x + weight.y, 1.0 / 65536.0),
++        min(abs(winding.x), abs(winding.y)));
++    if (paint.even_odd != 0u) {
++        coverage = 1.0 - abs(1.0 - fract(coverage * 0.5) * 2.0);
++    } else {
++        coverage = saturate(coverage);
++    }
++
++    if (coverage == 0.0) {
++        return vec4<f32>(0.0);
++    }
++
++    let gradient = prepare_gradient_color(
++        paint.color.tag,
++        paint.color.color_space,
++        paint.color.solid,
++        paint.color.colors,
++    );
++    let color = gradient_color(paint.color, input.position.xy, paint.bounds,
++        gradient.solid, gradient.color0, gradient.color1);
++    return blend_color(color, coverage);
++}
++
+ // --- underlines --- //
+ 
+ struct UnderlineVertexInput {

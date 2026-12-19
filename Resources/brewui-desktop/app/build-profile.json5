@@ -9,8 +9,8 @@
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {
-            "caseSensitiveCheck": false,
-            "useNormalizedOHMUrl": true
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": false
           }
         }
       }

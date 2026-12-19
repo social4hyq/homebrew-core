@@ -1,0 +1,1020 @@
+#![allow(dead_code)]
+//! Host bridge client and data parsing for the GPUI interface.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const HOST_ADDR: &str = "127.0.0.1:19877";
+const FALLBACK_HOME: &str = "/storage/Users/currentUser";
+const SANDBOX_FILES: &str = "/data/storage/el2/base/haps/entry/files";
+const SANDBOX_CACHE: &str = "/data/storage/el2/base/haps/entry/cache";
+
+#[derive(Clone, Debug)]
+pub struct HostEnv {
+    pub home: PathBuf,
+    pub prefix: PathBuf,
+    pub files_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    pub resource_dir: PathBuf,
+    pub token: String,
+}
+
+impl HostEnv {
+    pub fn load() -> Result<Self, String> {
+        let env_path = Path::new(SANDBOX_FILES).join("brewui-env.json");
+        let parsed = fs::read_to_string(&env_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let field = |name: &str| -> Option<String> {
+            parsed
+                .as_ref()
+                .and_then(|value| value.get(name))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        let home = field("home").unwrap_or_else(|| FALLBACK_HOME.to_string());
+        let prefix = field("prefix").unwrap_or_else(|| {
+            let user = Path::new(&home).join(".harmonybrew");
+            if user.join("bin/brew").exists() {
+                user.to_string_lossy().to_string()
+            } else {
+                "/opt/harmonybrew".to_string()
+            }
+        });
+        let files_dir = field("filesDir").unwrap_or_else(|| SANDBOX_FILES.to_string());
+        let cache_dir = field("cacheDir").unwrap_or_else(|| SANDBOX_CACHE.to_string());
+        let resource_dir = field("resourceDir").unwrap_or_default();
+        let token = field("token")
+            .or_else(|| read_token(&files_dir))
+            .or_else(|| {
+                if resource_dir.is_empty() {
+                    None
+                } else {
+                    read_token_file(
+                        &Path::new(&resource_dir).join("resources/app/brewui-host-token"),
+                    )
+                }
+            })
+            .ok_or_else(|| "BrewUI 尚未与本机宿主配对。".to_string())?;
+        Ok(Self {
+            home: home.into(),
+            prefix: prefix.into(),
+            files_dir: files_dir.into(),
+            cache_dir: cache_dir.into(),
+            resource_dir: resource_dir.into(),
+            token,
+        })
+    }
+}
+
+fn read_token(files_dir: &str) -> Option<String> {
+    read_token_file(&Path::new(files_dir).join("brewui-host-token"))
+}
+
+fn read_token_file(path: &Path) -> Option<String> {
+    let token = fs::read_to_string(path).ok()?.trim().to_string();
+    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
+}
+
+#[derive(Debug)]
+struct HttpResponse {
+    status: u16,
+    body: String,
+}
+
+fn request(env: &HostEnv, method: &str, path: &str, body: Option<&str>) -> Result<String, String> {
+    let mut stream = TcpStream::connect(HOST_ADDR)
+        .map_err(|_| "无法连接 BrewUI 执行端（127.0.0.1:19877）。".to_string())?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(8)));
+    let body = body.unwrap_or("");
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {HOST_ADDR}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        env.token,
+        body.len()
+    );
+    req.push_str(body);
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("无法写入执行端：{e}"))?;
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("读取执行端响应失败：{e}"))?;
+    let response = parse_http(&raw)?;
+    if !(200..300).contains(&response.status) {
+        let message = serde_json::from_str::<Value>(&response.body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| format!("执行端返回 HTTP {}", response.status));
+        return Err(message);
+    }
+    Ok(response.body)
+}
+
+fn parse_http(raw: &[u8]) -> Result<HttpResponse, String> {
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| "执行端响应格式无效".to_string())?;
+    let head = String::from_utf8_lossy(&raw[..split]);
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| "执行端响应状态无效".to_string())?;
+    let mut body = raw[split + 4..].to_vec();
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        body = decode_chunked(&body).unwrap_or(body);
+    }
+    Ok(HttpResponse {
+        status,
+        body: String::from_utf8_lossy(&body).to_string(),
+    })
+}
+
+fn decode_chunked(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    loop {
+        let line_end = data[pos..].windows(2).position(|w| w == b"\r\n")? + pos;
+        let len = usize::from_str_radix(std::str::from_utf8(&data[pos..line_end]).ok()?.trim(), 16)
+            .ok()?;
+        pos = line_end + 2;
+        if len == 0 {
+            break;
+        }
+        out.extend_from_slice(data.get(pos..pos + len)?);
+        pos += len + 2;
+    }
+    Some(out)
+}
+
+pub fn ready(env: &HostEnv) -> bool {
+    request(env, "GET", "/ready", None).is_ok()
+}
+
+pub fn query_services(env: &HostEnv) -> Result<Vec<BrewService>, String> {
+    let text = request(env, "GET", "/services", None)?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("服务列表格式无效：{e}"))?;
+    let mut out = Vec::new();
+    if let Some(items) = value.as_array() {
+        for item in items {
+            let name = str_of(item, "name");
+            if name.is_empty() {
+                continue;
+            }
+            out.push(BrewService {
+                name,
+                pid: item.get("pid").and_then(Value::as_i64).unwrap_or(0),
+                status: str_of(item, "status"),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+pub fn query_service_info(env: &HostEnv, name: &str) -> Result<BrewServiceInfo, String> {
+    let text = request(
+        env,
+        "GET",
+        &format!("/services/{}/info", encode(name)),
+        None,
+    )?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("服务详情格式无效：{e}"))?;
+    Ok(BrewServiceInfo {
+        name: str_of(&value, "name"),
+        service_type: str_of(&value, "type"),
+        enabled: str_of(&value, "enabled"),
+        status: str_of(&value, "status"),
+        pidfile: str_of(&value, "pidfile"),
+        unit: str_of(&value, "unit"),
+        command: str_of(&value, "command"),
+        log: str_of(&value, "log"),
+        env: str_of(&value, "env"),
+        pid: str_of(&value, "pid"),
+        restarts: str_of(&value, "restarts"),
+        controllable: str_of(&value, "controllable"),
+    })
+}
+
+pub fn query_service_log(env: &HostEnv, name: &str) -> Result<BrewServiceLog, String> {
+    let text = request(env, "GET", &format!("/services/{}/log", encode(name)), None)?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("服务日志格式无效：{e}"))?;
+    Ok(BrewServiceLog {
+        path: str_of(&value, "path"),
+        content: str_of(&value, "content"),
+    })
+}
+
+pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
+    let text = request(env, "GET", "/desktop-apps", None)?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("桌面应用状态格式无效：{e}"))?;
+    let mut out = Vec::new();
+    for app in value
+        .get("apps")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let id = str_of(app, "id");
+        if id.is_empty() {
+            continue;
+        }
+        let delivered = app.get("delivered");
+        out.push(DesktopApp {
+            id: id.clone(),
+            name: short_name(&id),
+            bundle_id: str_of(app, "bundle_id"),
+            delivered_version: delivered
+                .map(|v| str_of(v, "version_name"))
+                .unwrap_or_default(),
+            delivered_code: delivered
+                .map(|v| match v.get("version_code") {
+                    Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+                    Some(Value::String(s)) => s.parse::<i64>().unwrap_or(0),
+                    _ => 0,
+                })
+                .unwrap_or(0),
+            variant: str_of(app, "variant"),
+            state: str_of(app, "state"),
+            error_detail: app
+                .get("error")
+                .and_then(|e| e.get("detail"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        });
+    }
+    Ok(out)
+}
+
+pub fn query_brew_env(env: &HostEnv) -> Result<BrewEnvData, String> {
+    let text = request(env, "GET", "/brew-env", None)?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("brew.env 格式无效：{e}"))?;
+    Ok(BrewEnvData {
+        path: str_of(&value, "path"),
+        content: str_of(&value, "content"),
+    })
+}
+
+pub fn save_brew_env(env: &HostEnv, content: &str) -> Result<BrewEnvData, String> {
+    let body = serde_json::json!({ "content": content }).to_string();
+    let text = request(env, "POST", "/brew-env", Some(&body))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("brew.env 保存结果无效：{e}"))?;
+    Ok(BrewEnvData {
+        path: str_of(&value, "path"),
+        content: content.to_string(),
+    })
+}
+
+pub fn start_job(env: &HostEnv, args: &[String]) -> Result<String, String> {
+    let body = serde_json::json!({ "arguments": args }).to_string();
+    let text = request(env, "POST", "/jobs", Some(&body))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("任务响应格式无效：{e}"))?;
+    let id = str_of(&value, "id");
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("宿主返回了无效的任务编号。".to_string());
+    }
+    Ok(id)
+}
+
+pub fn job_status(env: &HostEnv, id: &str, offset: Option<u64>) -> Result<JobStatus, String> {
+    let path = match offset {
+        Some(offset) => format!("/jobs/{id}?offset={offset}"),
+        None => format!("/jobs/{id}"),
+    };
+    let text = request(env, "GET", &path, None)?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("任务状态格式无效：{e}"))?;
+    Ok(JobStatus {
+        exit_code: value.get("exitCode").and_then(Value::as_i64),
+        output: str_of(&value, "output"),
+        cancelled: value
+            .get("cancelled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        offset: value.get("offset").and_then(Value::as_u64),
+    })
+}
+
+pub fn cancel_job(env: &HostEnv, id: &str) -> Result<(), String> {
+    let _ = request(env, "DELETE", &format!("/jobs/{id}"), None)?;
+    Ok(())
+}
+
+pub fn wait_for_host(env: &HostEnv) -> Result<(), String> {
+    for _ in 0..6 {
+        if ready(env) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    Err("无法连接 BrewUI 执行端（127.0.0.1:19877）。".to_string())
+}
+
+pub fn run_job_blocking<F: FnMut(&JobStatus)>(
+    env: &HostEnv,
+    args: &[String],
+    mut on_update: F,
+) -> Result<JobStatus, String> {
+    let id = start_job(env, args)?;
+    let mut offset: Option<u64> = None;
+    let mut full = String::new();
+    loop {
+        let status = job_status(env, &id, offset)?;
+        if let Some(next) = status.offset {
+            if next >= offset.unwrap_or(0) {
+                full.push_str(&status.output);
+            } else {
+                full = status.output.clone();
+            }
+            offset = Some(next);
+        } else {
+            full = status.output.clone();
+        }
+        let combined = JobStatus {
+            exit_code: status.exit_code,
+            output: full.clone(),
+            cancelled: status.cancelled,
+            offset,
+        };
+        on_update(&combined);
+        if combined.exit_code.is_some() {
+            return Ok(combined);
+        }
+        std::thread::sleep(Duration::from_millis(140));
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct JobStatus {
+    pub exit_code: Option<i64>,
+    pub output: String,
+    pub cancelled: bool,
+    pub offset: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct BrewService {
+    pub name: String,
+    pub pid: i64,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BrewServiceInfo {
+    pub name: String,
+    pub service_type: String,
+    pub enabled: String,
+    pub status: String,
+    pub pidfile: String,
+    pub unit: String,
+    pub command: String,
+    pub log: String,
+    pub env: String,
+    pub pid: String,
+    pub restarts: String,
+    pub controllable: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BrewServiceLog {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BrewEnvData {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct DesktopApp {
+    pub id: String,
+    pub name: String,
+    pub bundle_id: String,
+    pub delivered_version: String,
+    pub delivered_code: i64,
+    pub variant: String,
+    pub state: String,
+    pub error_detail: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LivePkg {
+    pub kind: String,
+    pub name: String,
+    pub full_name: String,
+    pub tap: String,
+    pub desc: String,
+    pub license: String,
+    pub homepage: String,
+    pub installed_version: String,
+    pub latest_version: String,
+    pub outdated: bool,
+    pub poured: bool,
+    pub install_time: f64,
+    pub installed_on_request: bool,
+    pub keg_only: bool,
+    pub pinned: bool,
+    pub deprecated: bool,
+    pub installed_versions: Vec<String>,
+    pub linked_keg: String,
+    pub caveats: String,
+    pub deps: Vec<String>,
+}
+
+impl LivePkg {
+    pub fn arg(&self) -> String {
+        if self.full_name.is_empty() {
+            self.name.clone()
+        } else {
+            self.full_name.clone()
+        }
+    }
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.kind, self.arg())
+    }
+    pub fn is_self_managed(&self) -> bool {
+        matches!(
+            self.name.as_str(),
+            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
+        )
+    }
+}
+
+pub fn parse_info_json(json: &str) -> Result<Vec<LivePkg>, String> {
+    let value: Value =
+        serde_json::from_str(json).map_err(|e| format!("brew info JSON 解析失败：{e}"))?;
+    let mut out = Vec::new();
+    for f in value
+        .get("formulae")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let installed = f
+            .get("installed")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first());
+        let stable = f
+            .get("versions")
+            .and_then(|v| v.get("stable"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let revision = f.get("revision").and_then(Value::as_i64).unwrap_or(0);
+        let latest = if revision > 0 && !stable.is_empty() {
+            format!("{stable}_{revision}")
+        } else {
+            stable
+        };
+        let installed_versions = f
+            .get("installed")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        item.get("version")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .filter(|v| !v.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(LivePkg {
+            kind: "formula".to_string(),
+            name: str_of(f, "name"),
+            full_name: str_of(f, "full_name"),
+            tap: str_of(f, "tap"),
+            desc: str_of(f, "desc"),
+            license: str_of(f, "license"),
+            homepage: str_of(f, "homepage"),
+            installed_version: installed.map(|v| str_of(v, "version")).unwrap_or_default(),
+            latest_version: latest,
+            outdated: f.get("outdated").and_then(Value::as_bool).unwrap_or(false),
+            poured: installed
+                .and_then(|v| v.get("poured_from_bottle"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            install_time: installed
+                .and_then(|v| v.get("time"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+            installed_on_request: installed
+                .and_then(|v| v.get("installed_on_request"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            keg_only: f.get("keg_only").and_then(Value::as_bool).unwrap_or(false),
+            pinned: f.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+            deprecated: f
+                .get("deprecated")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            installed_versions,
+            linked_keg: str_of(f, "linked_keg"),
+            caveats: str_of(f, "caveats"),
+            deps: string_array(f.get("dependencies")),
+        });
+    }
+    for c in value
+        .get("casks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let token = str_of(c, "token");
+        if token.is_empty() {
+            continue;
+        }
+        let name_arr = c.get("name").and_then(Value::as_array);
+        let display = name_arr
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let mut deps = Vec::new();
+        if let Some(dep) = c.get("depends_on") {
+            deps.extend(string_array(dep.get("formula")));
+            deps.extend(string_array(dep.get("cask")));
+        }
+        let installed = str_of(c, "installed");
+        out.push(LivePkg {
+            kind: "cask".to_string(),
+            name: token.clone(),
+            full_name: {
+                let full = str_of(c, "full_token");
+                if full.is_empty() { token } else { full }
+            },
+            tap: str_of(c, "tap"),
+            desc: {
+                let d = str_of(c, "desc");
+                if d.is_empty() { display.to_string() } else { d }
+            },
+            license: String::new(),
+            homepage: str_of(c, "homepage"),
+            installed_version: installed.clone(),
+            latest_version: str_of(c, "version"),
+            outdated: c.get("outdated").and_then(Value::as_bool).unwrap_or(false),
+            poured: false,
+            install_time: 0.0,
+            installed_on_request: c
+                .get("installed_on_request")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            keg_only: false,
+            pinned: false,
+            deprecated: c
+                .get("deprecated")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            installed_versions: if installed.is_empty() {
+                vec![]
+            } else {
+                vec![installed]
+            },
+            linked_keg: String::new(),
+            caveats: str_of(c, "caveats"),
+            deps,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DoctorResult {
+    pub tier: i64,
+    pub findings: Vec<DoctorFinding>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DoctorFinding {
+    pub tier: i64,
+    pub text: String,
+    pub affects: Vec<String>,
+    pub links: Vec<String>,
+    pub remediation_text: String,
+    pub remediation_commands: Vec<String>,
+}
+
+pub fn parse_doctor_json(json: &str) -> Result<DoctorResult, String> {
+    let value: Value =
+        serde_json::from_str(json).map_err(|e| format!("brew doctor JSON 解析失败：{e}"))?;
+    let mut findings = Vec::new();
+    for f in value
+        .get("findings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let remediation = f.get("remediation");
+        let commands = remediation
+            .map(|r| string_array(r.get("commands")))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| strip_ansi(&c).trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        findings.push(DoctorFinding {
+            tier: parse_tier(f.get("tier")),
+            text: strip_ansi(&str_of(f, "text")),
+            affects: string_array(f.get("affects")),
+            links: string_array(f.get("links")),
+            remediation_text: remediation
+                .map(|r| strip_ansi(&str_of(r, "text")).trim().to_string())
+                .unwrap_or_default(),
+            remediation_commands: commands,
+        });
+    }
+    findings.sort_by_key(|finding| std::cmp::Reverse(finding.tier));
+    Ok(DoctorResult {
+        tier: parse_tier(value.get("tier")),
+        findings,
+    })
+}
+
+fn parse_tier(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
+        Some(Value::String(s)) => {
+            if s.eq_ignore_ascii_case("unsupported") {
+                4
+            } else {
+                s.parse::<i64>().unwrap_or(0)
+            }
+        }
+        _ => 0,
+    }
+}
+
+pub fn strip_ansi(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            i += 2;
+            while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if let Some(ch) = text[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+pub fn parse_config(text: &str) -> Vec<ConfigItem> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if !key.is_empty() && !value.is_empty() {
+            out.push(ConfigItem {
+                key: key.to_string(),
+                value: value.to_string(),
+            });
+        }
+    }
+    out
+}
+
+pub fn parse_taps(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| line.contains('/'))
+        .map(str::to_string)
+        .collect()
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ConfigItem {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CataloguePackage {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub full_name: String,
+    pub display_name: String,
+    pub tap: String,
+    pub desc: String,
+    pub license: String,
+    pub homepage: String,
+    pub source_url: String,
+    pub version: String,
+    pub aliases: Vec<String>,
+    pub deps: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedCatalogue {
+    fetched_at: u64,
+    packages: Vec<CataloguePackage>,
+    etag: Option<String>,
+}
+
+pub fn load_catalogue(
+    env: &HostEnv,
+    kind: &str,
+    refresh: bool,
+) -> Result<Vec<CataloguePackage>, String> {
+    let cache_file = env
+        .cache_dir
+        .join(format!("brewui-gpui-catalogue-{kind}.json"));
+    let legacy_file = env.cache_dir.join(format!("brewui-catalogue-{kind}.json"));
+    let cached = fs::read_to_string(&cache_file)
+        .or_else(|_| fs::read_to_string(&legacy_file))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<CachedCatalogue>(&raw).ok());
+    if !refresh && let Some(cached) = &cached {
+        let age = now_millis().saturating_sub(cached.fetched_at);
+        if age < 60 * 60 * 1000 {
+            return Ok(cached.packages.clone());
+        }
+    }
+    match fetch_catalogue(kind, cached.as_ref().and_then(|c| c.etag.as_deref())) {
+        Ok(packages) => {
+            let snapshot = CachedCatalogue {
+                fetched_at: now_millis(),
+                packages: packages.clone(),
+                etag: None,
+            };
+            if let Ok(raw) = serde_json::to_string(&snapshot) {
+                let _ = fs::write(&cache_file, raw);
+            }
+            Ok(packages)
+        }
+        Err(error) => {
+            if let Some(cached) = cached {
+                Ok(cached.packages)
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
+fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackage>, String> {
+    let url = format!("https://harmonybrew.atomgit.com/api/{kind}.jws.json");
+    let mut cmd = Command::new("/usr/bin/curl");
+    cmd.args([
+        "-fsSL",
+        "--connect-timeout",
+        "8",
+        "--max-time",
+        "25",
+        "--max-filesize",
+        "33554432",
+    ]);
+    if let Some(etag) = etag {
+        cmd.args(["-H", &format!("If-None-Match: {etag}")]);
+    }
+    cmd.arg(&url);
+    let output = cmd.output().map_err(|e| format!("无法启动 curl：{e}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("软件源目录请求失败：{}", detail.trim()));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let envelope: Value =
+        serde_json::from_str(&text).map_err(|e| format!("目录响应格式无效：{e}"))?;
+    let payload_text = envelope
+        .get("payload")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "目录响应缺少 payload".to_string())?;
+    let payload: Value =
+        serde_json::from_str(payload_text).map_err(|e| format!("目录 payload 无效：{e}"))?;
+    let items: Vec<Value> = if let Some(array) = payload.as_array() {
+        array.clone()
+    } else if let Some(object) = payload.as_object() {
+        if kind == "cask" && object.is_empty() {
+            Vec::new()
+        } else {
+            return Err("目录 payload 不是数组".to_string());
+        }
+    } else {
+        return Err("目录 payload 无效".to_string());
+    };
+    let mut packages = Vec::new();
+    for item in items {
+        let name = if kind == "formula" {
+            item.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        } else {
+            item.get("token")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let short = if kind == "formula" {
+            item.get("full_name")
+                .and_then(Value::as_str)
+                .unwrap_or(&name)
+        } else {
+            item.get("full_token")
+                .and_then(Value::as_str)
+                .unwrap_or(&name)
+        };
+        let tap = str_of(&item, "tap");
+        let full_name = if !tap.is_empty() && !short.contains('/') {
+            format!("{tap}/{short}")
+        } else {
+            short.to_string()
+        };
+        let display_name = if kind == "formula" {
+            match item.get("name") {
+                Some(Value::Array(a)) => a
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or(&name)
+                    .to_string(),
+                _ => name.clone(),
+            }
+        } else {
+            match item.get("name") {
+                Some(Value::Array(a)) => a
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or(&name)
+                    .to_string(),
+                Some(Value::String(s)) => s.clone(),
+                _ => name.clone(),
+            }
+        };
+        let version = if kind == "formula" {
+            item.get("versions")
+                .and_then(|v| v.get("stable"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        } else {
+            str_of(&item, "version")
+        };
+        let mut aliases = if kind == "formula" {
+            string_array(item.get("aliases"))
+        } else {
+            string_array(item.get("old_tokens"))
+        };
+        if kind == "formula" {
+            aliases.extend(string_array(item.get("oldnames")));
+        }
+        let deps = if kind == "formula" {
+            string_array(item.get("dependencies"))
+        } else {
+            let mut deps = Vec::new();
+            if let Some(dep) = item.get("depends_on") {
+                deps.extend(string_array(dep.get("formula")));
+                deps.extend(string_array(dep.get("cask")));
+            }
+            deps
+        };
+        let ruby_path = str_of(&item, "ruby_source_path");
+        let source_url = if tap == "harmonybrew/core" && !ruby_path.is_empty() {
+            format!("https://atomgit.com/Harmonybrew/homebrew-core/blob/main/{ruby_path}")
+        } else {
+            String::new()
+        };
+        packages.push(CataloguePackage {
+            id: format!("{kind}:{full_name}"),
+            kind: kind.to_string(),
+            name,
+            full_name,
+            display_name,
+            tap,
+            desc: str_of(&item, "desc"),
+            license: str_of(&item, "license"),
+            homepage: str_of(&item, "homepage"),
+            source_url,
+            version,
+            aliases,
+            deps,
+        });
+    }
+    Ok(packages)
+}
+
+pub fn search_catalogue(packages: &[CataloguePackage], input: &str) -> Vec<CataloguePackage> {
+    let query = input.trim().to_lowercase();
+    let mut out: Vec<CataloguePackage> = packages
+        .iter()
+        .filter(|pkg| {
+            query.is_empty()
+                || pkg.full_name.to_lowercase().contains(&query)
+                || pkg.display_name.to_lowercase().contains(&query)
+                || pkg.desc.to_lowercase().contains(&query)
+                || pkg
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.to_lowercase().contains(&query))
+        })
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| {
+        let an = a.name.to_lowercase();
+        let bn = b.name.to_lowercase();
+        let aeq = an == query;
+        let beq = bn == query;
+        if aeq != beq {
+            return if aeq {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            };
+        }
+        let ast = an.starts_with(&query);
+        let bst = bn.starts_with(&query);
+        if ast != bst {
+            return if ast {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            };
+        }
+        an.cmp(&bn)
+    });
+    out
+}
+
+pub fn short_name(id: &str) -> String {
+    id.split('/').next_back().unwrap_or(id).to_string()
+}
+
+fn encode(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn str_of(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn string_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

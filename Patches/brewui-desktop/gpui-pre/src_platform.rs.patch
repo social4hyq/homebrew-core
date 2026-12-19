@@ -1,0 +1,155 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/platform.rs b/src/platform.rs
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -51,7 +51,7 @@
+ use async_task::Runnable;
+ use collections::FxHashMap;
+ use futures::channel::oneshot;
+-#[cfg(any(test, feature = "test-support", feature = "bench-support"))]
++#[cfg(any(test, feature = "test-support", feature = "bench-support", feature = "render-to-image"))]
+ use image::RgbaImage;
+ use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
+ use image::{DynamicImage, Frame, Rgba};
+@@ -169,6 +169,8 @@
+     Regular,
+     /// Run without foreground application UI while retaining the ability to open windows.
+     Accessory,
++    /// HERDR: Never activate or show foreground application UI (for command-line checks).
++    Prohibited,
+ }
+ 
+ #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+@@ -1537,7 +1539,8 @@
+     /// Renders the given scene to a texture and returns the pixel data as an RGBA image.
+     /// This does not present the frame to screen - useful for visual testing where we want
+     /// to capture what would be rendered without displaying it or requiring the window to be visible.
+-    #[cfg(any(test, feature = "test-support"))]
++    // HERDR: expose frame capture under render-to-image without test-support.
++    #[cfg(any(test, feature = "test-support", feature = "render-to-image"))]
+     fn render_to_image(&self, _scene: &Scene) -> Result<RgbaImage> {
+         anyhow::bail!("render_to_image not implemented for this platform")
+     }
+@@ -1638,6 +1641,10 @@
+     fn font_id(&self, descriptor: &Font) -> Result<FontId>;
+     /// Prewarm any system font caches needed to shape text.
+     fn prewarm_fonts(&self, _font_ids: &[FontId]) {}
++    /// HERDR: Read an OpenType table from the selected face for terminal metrics.
++    fn font_table(&self, _font_id: FontId, _tag: [u8; 4]) -> Option<Vec<u8>> {
++        None
++    }
+     /// Get metrics for a font.
+     fn font_metrics(&self, font_id: FontId) -> FontMetrics;
+     /// Get typographic bounds for a glyph.
+@@ -1646,6 +1653,10 @@
+     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
+     /// Get the glyph ID for a character.
+     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId>;
++    /// HERDR: Whether this backend's color glyph pixels depend on the run foreground.
++    fn glyph_uses_foreground(&self, _params: &RenderGlyphParams) -> bool {
++        false
++    }
+     /// Get raster bounds for a glyph.
+     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>>;
+     /// Rasterize a glyph.
+@@ -1885,6 +1896,8 @@
+         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
+     ) -> Result<Option<AtlasTile>>;
+     fn remove(&self, key: &AtlasKey);
++    /// HERDR: Remove every cached size of SVG assets at or beneath this path.
++    fn remove_svg(&self, path: &str);
+ 
+     #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+     fn contains(&self, _key: &AtlasKey) -> bool {
+@@ -1961,6 +1974,19 @@
+             self.backend.remove(tile);
+         }
+     }
++
++    /// HERDR: Remove SVGs at or beneath this path, releasing all their atlas tiles.
++    pub fn remove_svg(&mut self, path: &str) {
++        self.tiles_by_key.retain(|key, tile| {
++            if matches!(key, AtlasKey::Svg(params) if std::path::Path::new(params.path.as_ref()).starts_with(path))
++            {
++                self.backend.remove(*tile);
++                false
++            } else {
++                true
++            }
++        });
++    }
+ }
+ 
+ /// A sprite atlas for windows without a GPU. It hands out uniquely identified
+@@ -2016,6 +2042,10 @@
+         self.0.lock().remove(key);
+     }
+ 
++    fn remove_svg(&self, path: &str) {
++        self.0.lock().remove_svg(path);
++    }
++
+     #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+     fn contains(&self, key: &AtlasKey) -> bool {
+         self.0.lock().contains(key)
+@@ -3482,6 +3512,7 @@
+ fn decode_animated_frames<'a>(
+     decoder: impl image::AnimationDecoder<'a>,
+     format_name: &str,
++    first_only: bool,
+ ) -> Result<SmallVec<[Frame; 1]>> {
+     let mut frames = SmallVec::new();
+ 
+@@ -3493,6 +3524,9 @@
+                     pixel.swap(0, 2);
+                 }
+                 frames.push(frame);
++                if first_only {
++                    break;
++                }
+             }
+             Err(err) => {
+                 log::debug!("Skipping {format_name} frame due to decode error: {err}");
+@@ -3509,9 +3543,15 @@
+ 
+ pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
+     let decoder = GifDecoder::new(Cursor::new(bytes))?;
+-    decode_animated_frames(decoder, "GIF")
++    decode_animated_frames(decoder, "GIF", false)
+ }
+ 
++// HERDR: decode only frame 0 eagerly for ImageAssetLoader; remaining frames decode lazily on display.
++pub(crate) fn decode_gif_first_frame(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
++    let decoder = GifDecoder::new(Cursor::new(bytes))?;
++    decode_animated_frames(decoder, "GIF", true)
++}
++
+ pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
+     let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
+ 
+@@ -3518,6 +3558,6 @@
+     if decoder.has_animation() {
+         let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
+-        decode_animated_frames(decoder, "WebP")
++        decode_animated_frames(decoder, "WebP", false)
+     } else {
+         decode_static_image_from_decoder(decoder)
+     }
+@@ -3524,5 +3564,17 @@
+ }
+ 
++// HERDR: decode only frame 0 eagerly for animated WebP; return whether animation frames exist.
++pub(crate) fn decode_webp_first_frame(bytes: &[u8]) -> Result<(SmallVec<[Frame; 1]>, bool)> {
++    let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
++
++    if decoder.has_animation() {
++        let _ = decoder.set_background_color(Rgba([0, 0, 0, 0]));
++        Ok((decode_animated_frames(decoder, "WebP", true)?, true))
++    } else {
++        Ok((decode_static_image_from_decoder(decoder)?, false))
++    }
++}
++
+ impl Hash for Image {
+     fn hash<H: Hasher>(&self, state: &mut H) {
+         state.write_u64(self.id);

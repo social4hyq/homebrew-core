@@ -1,0 +1,28 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/svg_renderer.rs b/src/svg_renderer.rs
+--- a/src/svg_renderer.rs
++++ b/src/svg_renderer.rs
+@@ -340,11 +340,21 @@
+         SvgSize::ScaleFactor(scale) => (svg_size.width() * scale, svg_size.height() * scale),
+     };
+ 
++    // The warning alone left the oversized allocation in place; on a memory-limited
++    // HAP that aborts the process. Clamp (and reject non-finite sizes from SVGs with
++    // a zero or missing intrinsic size) before allocating.
++    if !width.is_finite() || !height.is_finite() {
++        log::warn!("SVG has a non-finite raster size ({width}x{height}); using MAX_SIZE");
++        width = MAX_SIZE;
++        height = MAX_SIZE;
++    }
+     if width > MAX_SIZE {
+-        log::warn!("Attempted to render pixmap where width ({width}) > MAX_SIZE ({MAX_SIZE})");
++        log::warn!("Attempted to render pixmap where width ({width}) > MAX_SIZE ({MAX_SIZE}); clamping");
++        width = MAX_SIZE;
+     }
+     if height > MAX_SIZE {
+-        log::warn!("Attempted to render pixmap where height ({height}) > MAX_SIZE ({MAX_SIZE})");
++        log::warn!("Attempted to render pixmap where height ({height}) > MAX_SIZE ({MAX_SIZE}); clamping");
++        height = MAX_SIZE;
+     }
+     let scale = (MAX_SIZE / width).min(MAX_SIZE / height).min(1.0);
+     width *= scale;

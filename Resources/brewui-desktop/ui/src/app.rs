@@ -1,0 +1,1663 @@
+//! BrewUI GPUI application state and actions.
+
+use crate::host::{
+    self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
+    DoctorFinding, DoctorResult, HostEnv, LivePkg,
+};
+use crate::theme::{self, Palette};
+use gpui::*;
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Installed,
+    Upgrades,
+    DesktopApps,
+    Discover,
+    Services,
+    Doctor,
+    Configuration,
+}
+
+impl Page {
+    pub const ALL: [Page; 7] = [
+        Page::Installed,
+        Page::Upgrades,
+        Page::DesktopApps,
+        Page::Discover,
+        Page::Services,
+        Page::Doctor,
+        Page::Configuration,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Installed => "已安装",
+            Page::Upgrades => "升级",
+            Page::DesktopApps => "已交付桌面应用",
+            Page::Discover => "发现",
+            Page::Services => "服务",
+            Page::Doctor => "Doctor 诊断",
+            Page::Configuration => "配置",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Page::Installed => "已安装的 formula 与 cask",
+            Page::Upgrades => "可用更新与版本预览",
+            Page::DesktopApps => "通过 Homebrew 交付的 OHOS 桌面应用",
+            Page::Discover => "浏览 Harmonybrew 软件源目录",
+            Page::Services => "查看并管理 brew-services 后台服务",
+            Page::Doctor => "实时 Harmonybrew 环境诊断",
+            Page::Configuration => "外观、Tap 源、brew.env、清理与环境报告",
+        }
+    }
+
+    pub fn group(self) -> &'static str {
+        match self {
+            Page::Installed | Page::Upgrades | Page::Discover | Page::DesktopApps => "软件包",
+            Page::Services | Page::Doctor | Page::Configuration => "系统与运维",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            ThemeMode::System => "system",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        }
+    }
+    fn from_str(text: &str) -> Self {
+        match text.trim() {
+            "light" => ThemeMode::Light,
+            "system" => ThemeMode::System,
+            _ => ThemeMode::Dark,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeMode::System => "跟随系统",
+            ThemeMode::Light => "浅色",
+            ThemeMode::Dark => "深色",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TaskPhase {
+    Idle,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl TaskPhase {
+    pub fn is_running(self) -> bool {
+        self == TaskPhase::Running
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputTarget {
+    InstalledSearch,
+    UpgradesSearch,
+    DiscoverSearch,
+    Tap,
+    Trust,
+    BrewEnv,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AfterJob {
+    None,
+    Inventory,
+    Services,
+    Doctor,
+    Config,
+    ConfigTaps,
+    InventoryAndTaps,
+    SelfUpgradeSecond,
+}
+
+pub struct BrewUi {
+    pub env: Option<HostEnv>,
+    pub env_error: String,
+    pub host_connected: bool,
+    pub started: bool,
+    pub page: Page,
+    pub theme_mode: ThemeMode,
+
+    pub packages: Vec<LivePkg>,
+    pub inventory_loaded: bool,
+    pub inventory_loading: bool,
+    pub inventory_error: Option<String>,
+    pub installed_query: String,
+    pub upgrades_query: String,
+    pub installed_selected: String,
+    pub upgrades_selected: String,
+    pub installed_sort: usize,
+
+    pub discover_kind: String,
+    pub discover_query: String,
+    pub discover_packages: Vec<CataloguePackage>,
+    pub discover_loaded: bool,
+    pub discover_loading: bool,
+    pub discover_error: String,
+    pub discover_selected: String,
+
+    pub desktop_apps: Vec<DesktopApp>,
+    pub desktop_loaded: bool,
+    pub desktop_loading: bool,
+    pub desktop_error: String,
+    pub desktop_selected: String,
+    pub desktop_diagnosis: String,
+    pub desktop_diagnosis_target: String,
+
+    pub services: Vec<BrewService>,
+    pub services_loaded: bool,
+    pub services_error: String,
+    pub services_action_error: String,
+    pub services_filter: usize,
+    pub services_selected: String,
+    pub service_info: Option<BrewServiceInfo>,
+    pub service_log: Option<BrewServiceLog>,
+    pub service_detail_loading: bool,
+
+    pub doctor: Option<DoctorResult>,
+    pub doctor_loaded: bool,
+    pub doctor_raw: String,
+    pub doctor_error: String,
+    pub doctor_selected: usize,
+
+    pub config: Vec<ConfigItem>,
+    pub config_loaded: bool,
+    pub config_error: String,
+    pub taps: Vec<String>,
+    pub taps_loaded: bool,
+    pub tap_input: String,
+    pub trust_input: String,
+    pub brew_env_path: String,
+    pub brew_env_content: String,
+    pub brew_env_status: String,
+    pub brew_env_saving: bool,
+
+    pub console_text: String,
+    pub console_expanded: bool,
+    pub task_phase: TaskPhase,
+    pub task_label: String,
+    pub write_job: Option<String>,
+
+    pub dismissed_upgrade: String,
+    pub notice: String,
+
+    pub window_bounds_observer: Option<Subscription>,
+    pub window_save_task: Option<Task<()>>,
+    pub last_saved_bounds: Option<SavedWindow>,
+    pub installed_search_focus: FocusHandle,
+    pub upgrades_search_focus: FocusHandle,
+    pub discover_search_focus: FocusHandle,
+    pub tap_focus: FocusHandle,
+    pub trust_focus: FocusHandle,
+    pub env_focus: FocusHandle,
+}
+
+impl BrewUi {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let theme_mode =
+            std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/brewui-theme")
+                .ok()
+                .map(|text| ThemeMode::from_str(&text))
+                .unwrap_or(ThemeMode::System);
+        Self {
+            env: None,
+            env_error: String::new(),
+            host_connected: false,
+            started: false,
+            page: Page::Installed,
+            theme_mode,
+            packages: Vec::new(),
+            inventory_loaded: false,
+            inventory_loading: false,
+            inventory_error: None,
+            installed_query: String::new(),
+            upgrades_query: String::new(),
+            installed_selected: String::new(),
+            upgrades_selected: String::new(),
+            installed_sort: 0,
+            discover_kind: "formula".to_string(),
+            discover_query: String::new(),
+            discover_packages: Vec::new(),
+            discover_loaded: false,
+            discover_loading: false,
+            discover_error: String::new(),
+            discover_selected: String::new(),
+            desktop_apps: Vec::new(),
+            desktop_loaded: false,
+            desktop_loading: false,
+            desktop_error: String::new(),
+            desktop_selected: String::new(),
+            desktop_diagnosis: String::new(),
+            desktop_diagnosis_target: String::new(),
+            services: Vec::new(),
+            services_loaded: false,
+            services_error: String::new(),
+            services_action_error: String::new(),
+            services_filter: 0,
+            services_selected: String::new(),
+            service_info: None,
+            service_log: None,
+            service_detail_loading: false,
+            doctor: None,
+            doctor_loaded: false,
+            doctor_raw: String::new(),
+            doctor_error: String::new(),
+            doctor_selected: 0,
+            config: Vec::new(),
+            config_loaded: false,
+            config_error: String::new(),
+            taps: Vec::new(),
+            taps_loaded: false,
+            tap_input: String::new(),
+            trust_input: String::new(),
+            brew_env_path: String::new(),
+            brew_env_content: String::new(),
+            brew_env_status: String::new(),
+            brew_env_saving: false,
+            console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
+            console_expanded: false,
+            task_phase: TaskPhase::Idle,
+            task_label: String::new(),
+            write_job: None,
+            dismissed_upgrade: String::new(),
+            notice: String::new(),
+            window_bounds_observer: None,
+            window_save_task: None,
+            last_saved_bounds: None,
+            installed_search_focus: cx.focus_handle(),
+            upgrades_search_focus: cx.focus_handle(),
+            discover_search_focus: cx.focus_handle(),
+            tap_focus: cx.focus_handle(),
+            trust_focus: cx.focus_handle(),
+            env_focus: cx.focus_handle(),
+        }
+    }
+
+    pub fn palette(&self, window: &Window) -> Palette {
+        let is_dark = match self.theme_mode {
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+            ThemeMode::System => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+        };
+        if is_dark {
+            theme::dark()
+        } else {
+            theme::light()
+        }
+    }
+
+    pub fn observe_window_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.window_bounds_observer.is_some() {
+            return;
+        }
+        self.window_bounds_observer = Some(cx.observe_window_bounds(window, |this, window, cx| {
+            let Some(saved) = capture_window_bounds(window) else {
+                return;
+            };
+            if this.last_saved_bounds == Some(saved.clone()) {
+                return;
+            }
+            this.last_saved_bounds = Some(saved.clone());
+            let executor = cx.background_executor().clone();
+            this.window_save_task = Some(cx.background_executor().spawn(async move {
+                executor.timer(Duration::from_millis(350)).await;
+                write_window_bounds(&saved);
+            }));
+        }));
+    }
+
+    pub fn startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let env_result = cx
+                .background_executor()
+                .spawn(async { HostEnv::load() })
+                .await;
+            let ready = match &env_result {
+                Ok(env) => {
+                    let env = env.clone();
+                    cx.background_executor()
+                        .spawn(async move { host::wait_for_host(&env) })
+                        .await
+                        .is_ok()
+                }
+                Err(_) => false,
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                match env_result {
+                    Ok(env) => {
+                        this.env = Some(env);
+                        this.env_error.clear();
+                        this.host_connected = ready;
+                        if !ready {
+                            this.console_text =
+                                "✕ 无法连接 BrewUI 执行端（127.0.0.1:19877）。".to_string();
+                        }
+                    }
+                    Err(error) => {
+                        this.env_error = error.clone();
+                        this.console_text = format!("✕ {error}");
+                    }
+                }
+                cx.notify();
+                if this.host_connected {
+                    this.refresh_inventory(window, cx);
+                    this.refresh_services(window, cx);
+                    this.refresh_doctor(window, cx);
+                    this.refresh_config(window, cx);
+                    this.refresh_taps(window, cx);
+                    this.refresh_desktop_apps(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        match page {
+            Page::DesktopApps => self.refresh_desktop_apps(window, cx),
+            Page::Discover if !self.discover_loaded && !self.discover_loading => {
+                self.refresh_discover(false, window, cx)
+            }
+            Page::Services => self.refresh_services(window, cx),
+            Page::Configuration if self.brew_env_path.is_empty() => {
+                self.refresh_brew_env(window, cx)
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    pub fn change_theme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
+        self.theme_mode = mode;
+        let _ = std::fs::write(
+            "/data/storage/el2/base/haps/entry/files/brewui-theme",
+            mode.as_str(),
+        );
+        cx.notify();
+    }
+
+    fn require_env(&self) -> Option<HostEnv> {
+        self.env.clone()
+    }
+
+    pub fn refresh_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        self.inventory_loading = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    host::run_job_blocking(
+                        &env2,
+                        &args(&["info", "--installed", "--json=v2"]),
+                        |_| {},
+                    )
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.inventory_loading = false;
+                match result {
+                    Ok(job) if job.exit_code == Some(0) => match host::parse_info_json(&job.output)
+                    {
+                        Ok(packages) => {
+                            this.packages = packages;
+                            this.inventory_loaded = true;
+                            this.inventory_error = None;
+                            this.ensure_selection();
+                            if this.task_phase == TaskPhase::Idle {
+                                this.console_text = format!(
+                                    "$ brew info --installed --json=v2\n✓ 已读取 {} 个软件包",
+                                    this.packages.len()
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            this.inventory_loaded = true;
+                            this.inventory_error = Some(error);
+                        }
+                    },
+                    Ok(job) => {
+                        this.inventory_loaded = true;
+                        this.inventory_error = Some(
+                            job.output
+                                .trim()
+                                .to_string()
+                                .if_empty("无法读取已安装的软件包"),
+                        );
+                    }
+                    Err(error) => {
+                        this.inventory_loaded = true;
+                        this.inventory_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_services(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::query_services(&env) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(services) => {
+                        this.services = services;
+                        this.services_error.clear();
+                        let names: Vec<String> =
+                            this.services.iter().map(|s| s.name.clone()).collect();
+                        if !names.contains(&this.services_selected) {
+                            this.services_selected = names.first().cloned().unwrap_or_default();
+                        }
+                        let selected = this.services_selected.clone();
+                        if !selected.is_empty() {
+                            this.load_service_details(&selected, window, cx);
+                        }
+                    }
+                    Err(error) => this.services_error = error,
+                }
+                this.services_loaded = true;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn load_service_details(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let name = name.to_string();
+        self.service_detail_loading = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let name2 = name.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let info = host::query_service_info(&env2, &name2).ok();
+                    let log = host::query_service_log(&env2, &name2).ok();
+                    (info, log)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if this.services_selected == name {
+                    this.service_info = result.0;
+                    this.service_log = result.1;
+                    this.service_detail_loading = false;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_doctor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    host::run_job_blocking(&env2, &args(&["doctor", "--json"]), |_| {})
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.doctor_loaded = true;
+                match result {
+                    Ok(job) => {
+                        this.doctor_raw = job.output.clone();
+                        match host::parse_doctor_json(&job.output) {
+                            Ok(result) => {
+                                this.doctor = Some(result);
+                                this.doctor_error.clear();
+                                this.doctor_selected = 0;
+                            }
+                            Err(error) => {
+                                this.doctor = None;
+                                this.doctor_error = if job.exit_code == Some(0) {
+                                    error
+                                } else {
+                                    job.output
+                                        .trim()
+                                        .to_string()
+                                        .if_empty("brew doctor 执行失败")
+                                };
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        this.doctor = None;
+                        this.doctor_error = error;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::run_job_blocking(&env2, &args(&["config"]), |_| {}) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.config_loaded = true;
+                match result {
+                    Ok(job) if job.exit_code == Some(0) => {
+                        this.config = host::parse_config(&job.output);
+                        this.config_error.clear();
+                    }
+                    Ok(job) => {
+                        this.config = Vec::new();
+                        this.config_error = job
+                            .output
+                            .trim()
+                            .to_string()
+                            .if_empty("找不到 Harmonybrew 或无法读取 brew config。");
+                    }
+                    Err(error) => {
+                        this.config = Vec::new();
+                        this.config_error = error;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_taps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::run_job_blocking(&env2, &args(&["tap"]), |_| {}) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.taps_loaded = true;
+                if let Ok(job) = result
+                    && job.exit_code == Some(0)
+                {
+                    this.taps = host::parse_taps(&job.output);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_desktop_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        self.desktop_loading = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::query_desktop_apps(&env2) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.desktop_loaded = true;
+                this.desktop_loading = false;
+                match result {
+                    Ok(apps) => {
+                        this.desktop_apps = apps;
+                        this.desktop_error.clear();
+                        let ids: Vec<String> =
+                            this.desktop_apps.iter().map(|a| a.id.clone()).collect();
+                        if !ids.contains(&this.desktop_selected) {
+                            this.desktop_selected = ids.first().cloned().unwrap_or_default();
+                        }
+                    }
+                    Err(error) => this.desktop_error = error,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_discover(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let kind = self.discover_kind.clone();
+        self.discover_loading = true;
+        self.discover_error.clear();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let kind2 = kind.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::load_catalogue(&env2, &kind2, refresh) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if this.discover_kind != kind {
+                    return;
+                }
+                this.discover_loading = false;
+                this.discover_loaded = true;
+                match result {
+                    Ok(packages) => {
+                        this.discover_packages = packages;
+                        this.discover_error.clear();
+                        let ids: Vec<String> = this
+                            .discover_packages
+                            .iter()
+                            .map(|p| p.id.clone())
+                            .collect();
+                        if !ids.contains(&this.discover_selected) {
+                            this.discover_selected = ids.first().cloned().unwrap_or_default();
+                        }
+                    }
+                    Err(error) => {
+                        this.discover_error = error;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn switch_discover_kind(
+        &mut self,
+        kind: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.discover_kind == kind {
+            return;
+        }
+        self.discover_kind = kind.to_string();
+        self.discover_loaded = false;
+        self.discover_packages.clear();
+        self.discover_selected.clear();
+        self.refresh_discover(false, window, cx);
+    }
+
+    pub fn refresh_brew_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::query_brew_env(&env2) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                match result {
+                    Ok(data) => {
+                        this.brew_env_path = data.path;
+                        this.brew_env_content = data.content;
+                        this.brew_env_status.clear();
+                    }
+                    Err(_) => this.brew_env_status = "无法读取 brew.env".to_string(),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn save_brew_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        if self.brew_env_saving {
+            return;
+        }
+        let content = self.brew_env_content.clone();
+        self.brew_env_saving = true;
+        self.brew_env_status = "正在保存…".to_string();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let content2 = content.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::save_brew_env(&env2, &content2) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.brew_env_saving = false;
+                match result {
+                    Ok(data) => {
+                        this.brew_env_path = data.path;
+                        this.brew_env_status = "已保存（仅限 HOMEBREW_* 变量）".to_string();
+                    }
+                    Err(error) => this.brew_env_status = format!("保存失败：{error}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn run_write(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        label: String,
+        command_args: Vec<String>,
+        after: AfterJob,
+    ) {
+        if self.task_phase.is_running() {
+            return;
+        }
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let command_line = display_command(&command_args);
+        self.task_phase = TaskPhase::Running;
+        self.task_label = label;
+        self.write_job = None;
+        self.console_expanded = true;
+        self.console_text = format!("$ {command_line}\n→ 执行中…");
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env_start = env.clone();
+            let args_start = command_args.clone();
+            let start = cx
+                .background_executor()
+                .spawn(async move { host::start_job(&env_start, &args_start) })
+                .await;
+            let job_id = match start {
+                Ok(id) => id,
+                Err(error) => {
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        this.task_phase = TaskPhase::Failed;
+                        this.console_text = format!("$ {command_line}\n✕ {error}");
+                        this.write_job = None;
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let job_for_state = job_id.clone();
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.write_job = Some(job_for_state);
+                cx.notify();
+            });
+            let mut offset = 0u64;
+            let mut full = String::new();
+            let mut last_rendered = String::new();
+            loop {
+                let env_poll = env.clone();
+                let id_poll = job_id.clone();
+                let status = cx
+                    .background_executor()
+                    .spawn(async move { host::job_status(&env_poll, &id_poll, Some(offset)) })
+                    .await;
+                let status = match status {
+                    Ok(status) => status,
+                    Err(error) => {
+                        let _ = this.update_in(cx, |this, _window, cx| {
+                            this.task_phase = TaskPhase::Failed;
+                            this.console_text = format!("$ {command_line}\n✕ {error}");
+                            this.write_job = None;
+                            cx.notify();
+                        });
+                        return;
+                    }
+                };
+                if let Some(next) = status.offset {
+                    if next >= offset {
+                        full.push_str(&status.output);
+                    } else {
+                        full = status.output.clone();
+                    }
+                    offset = next;
+                } else {
+                    full = status.output.clone();
+                }
+                let rendered = format!("$ {command_line}\n{full}");
+                if rendered != last_rendered {
+                    last_rendered = rendered.clone();
+                    let rendered_for_update = rendered;
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        this.console_text = rendered_for_update;
+                        cx.notify();
+                    });
+                }
+                if let Some(code) = status.exit_code {
+                    let cancelled = status.cancelled;
+                    let success = code == 0 && !cancelled;
+                    let final_text = if cancelled {
+                        format!("$ {command_line}\n{full}\n已取消")
+                    } else if code == 0 {
+                        format!("$ {command_line}\n{full}\n✓ 完成 (exit 0)")
+                    } else {
+                        format!("$ {command_line}\n{full}\n✕ 失败 (exit {code})")
+                    };
+                    let label_for_chain = command_line.clone();
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.task_phase = if cancelled {
+                            TaskPhase::Cancelled
+                        } else if success {
+                            TaskPhase::Done
+                        } else {
+                            TaskPhase::Failed
+                        };
+                        this.console_text = final_text;
+                        this.write_job = None;
+                        match after {
+                            AfterJob::Inventory => this.refresh_inventory(window, cx),
+                            AfterJob::Services => {
+                                if success {
+                                    this.services_action_error.clear();
+                                } else {
+                                    this.services_action_error =
+                                        "服务操作未成功完成，详情见控制台。".to_string();
+                                }
+                                this.refresh_services(window, cx);
+                            }
+                            AfterJob::Doctor => this.refresh_doctor(window, cx),
+                            AfterJob::Config => this.refresh_config(window, cx),
+                            AfterJob::ConfigTaps => {
+                                this.refresh_config(window, cx);
+                                this.refresh_taps(window, cx);
+                            }
+                            AfterJob::InventoryAndTaps => {
+                                this.refresh_inventory(window, cx);
+                                this.refresh_taps(window, cx);
+                            }
+                            AfterJob::SelfUpgradeSecond => {
+                                if success {
+                                    this.run_write(
+                                        window,
+                                        cx,
+                                        "部署新版 BrewUI".to_string(),
+                                        args(&[
+                                            "ohos-app",
+                                            "install",
+                                            "brewui-desktop",
+                                            "--variant",
+                                            "basic",
+                                            "--start",
+                                        ]),
+                                        AfterJob::None,
+                                    );
+                                }
+                            }
+                            AfterJob::None => {}
+                        }
+                        let _ = label_for_chain;
+                        cx.notify();
+                    });
+                    return;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+            }
+        })
+        .detach();
+    }
+
+    pub fn cancel_write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let Some(id) = self.write_job.clone() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let _ = cx
+                .background_executor()
+                .spawn(async move { host::cancel_job(&env, &id) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.console_text.push_str("\n→ 正在取消…");
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.notice = "已复制".to_string();
+        cx.notify();
+    }
+
+    pub fn on_input_key(
+        &mut self,
+        target: InputTarget,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        if keystroke.key == "backspace" {
+            self.input_mut(target).pop();
+            cx.notify();
+            return;
+        }
+        if keystroke.key == "enter" {
+            match target {
+                InputTarget::Tap => {
+                    let tap = self.tap_input.trim().to_string();
+                    if valid_tap(&tap) && !self.task_phase.is_running() {
+                        self.tap_input.clear();
+                        self.run_write(
+                            window,
+                            cx,
+                            format!("添加 Tap {tap}"),
+                            vec!["tap".to_string(), tap],
+                            AfterJob::ConfigTaps,
+                        );
+                    }
+                }
+                InputTarget::BrewEnv => {
+                    self.brew_env_content.push('\n');
+                }
+                InputTarget::Trust => {}
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+        if keystroke.modifiers.control || keystroke.modifiers.platform {
+            return;
+        }
+        if let Some(text) = &keystroke.key_char
+            && !text.is_empty()
+        {
+            if target == InputTarget::BrewEnv && (keystroke.key == "tab" || text == "\t") {
+                self.brew_env_content.push_str("  ");
+            } else {
+                self.input_mut(target).push_str(text);
+            }
+            cx.notify();
+        }
+    }
+
+    fn input_mut(&mut self, target: InputTarget) -> &mut String {
+        match target {
+            InputTarget::InstalledSearch => &mut self.installed_query,
+            InputTarget::UpgradesSearch => &mut self.upgrades_query,
+            InputTarget::DiscoverSearch => &mut self.discover_query,
+            InputTarget::Tap => &mut self.tap_input,
+            InputTarget::Trust => &mut self.trust_input,
+            InputTarget::BrewEnv => &mut self.brew_env_content,
+        }
+    }
+
+    pub fn ensure_selection(&mut self) {
+        let installed = self.filtered_installed();
+        let keys: Vec<String> = installed.iter().map(|p| p.key()).collect();
+        if !keys.contains(&self.installed_selected) {
+            self.installed_selected = keys.first().cloned().unwrap_or_default();
+        }
+        let upgrades = self.filtered_upgrades();
+        let upgrade_keys: Vec<String> = upgrades.iter().map(|p| p.key()).collect();
+        if !upgrade_keys.contains(&self.upgrades_selected) {
+            self.upgrades_selected = upgrade_keys.first().cloned().unwrap_or_default();
+        }
+    }
+
+    pub fn selected_upgrade(&self) -> Option<LivePkg> {
+        self.packages
+            .iter()
+            .find(|p| p.key() == self.upgrades_selected)
+            .cloned()
+            .or_else(|| self.filtered_upgrades().into_iter().next())
+    }
+
+    pub fn filtered_installed(&self) -> Vec<LivePkg> {
+        let query = self.installed_query.trim().to_lowercase();
+        let mut list: Vec<LivePkg> = self
+            .packages
+            .iter()
+            .filter(|p| {
+                query.is_empty()
+                    || p.name.to_lowercase().contains(&query)
+                    || p.full_name.to_lowercase().contains(&query)
+                    || p.desc.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
+        match self.installed_sort {
+            1 => list.sort_by(|a, b| {
+                b.install_time
+                    .partial_cmp(&a.install_time)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }),
+            2 => list.sort_by(|a, b| {
+                b.outdated
+                    .cmp(&a.outdated)
+                    .then_with(|| a.name.cmp(&b.name))
+            }),
+            _ => list.sort_by(|a, b| a.name.cmp(&b.name)),
+        }
+        list
+    }
+
+    pub fn filtered_upgrades(&self) -> Vec<LivePkg> {
+        let query = self.upgrades_query.trim().to_lowercase();
+        let mut list: Vec<LivePkg> = self
+            .packages
+            .iter()
+            .filter(|p| {
+                p.outdated
+                    && !p.pinned
+                    && (query.is_empty()
+                        || p.arg().to_lowercase().contains(&query)
+                        || p.desc.to_lowercase().contains(&query))
+            })
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list
+    }
+
+    pub fn selected_package(&self) -> Option<LivePkg> {
+        self.packages
+            .iter()
+            .find(|p| p.key() == self.installed_selected)
+            .cloned()
+            .or_else(|| self.filtered_installed().into_iter().next())
+    }
+
+    pub fn outdated_count(&self) -> usize {
+        self.packages
+            .iter()
+            .filter(|p| p.outdated && !p.pinned)
+            .count()
+    }
+
+    pub fn self_upgrade_package(&self) -> Option<LivePkg> {
+        self.packages
+            .iter()
+            .find(|p| {
+                p.kind == "formula"
+                    && p.name == "brewui-desktop"
+                    && p.outdated
+                    && p.latest_version != self.dismissed_upgrade
+            })
+            .cloned()
+    }
+
+    pub fn filtered_services(&self) -> Vec<BrewService> {
+        self.services
+            .iter()
+            .filter(|s| match self.services_filter {
+                1 => s.status == "started",
+                2 => s.status != "started",
+                _ => true,
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn selected_service(&self) -> Option<BrewService> {
+        self.filtered_services()
+            .into_iter()
+            .find(|s| s.name == self.services_selected)
+            .or_else(|| self.filtered_services().into_iter().next())
+    }
+
+    pub fn selected_desktop(&self) -> Option<DesktopApp> {
+        self.desktop_apps
+            .iter()
+            .find(|a| a.id == self.desktop_selected)
+            .cloned()
+            .or_else(|| self.desktop_apps.first().cloned())
+    }
+
+    pub fn filtered_discover(&self) -> Vec<CataloguePackage> {
+        host::search_catalogue(&self.discover_packages, &self.discover_query)
+    }
+
+    pub fn selected_discover(&self) -> Option<CataloguePackage> {
+        self.filtered_discover()
+            .into_iter()
+            .find(|p| p.id == self.discover_selected)
+            .or_else(|| self.filtered_discover().into_iter().next())
+    }
+
+    pub fn current_finding(&self) -> Option<DoctorFinding> {
+        self.doctor
+            .as_ref()
+            .and_then(|d| {
+                d.findings
+                    .get(self.doctor_selected.min(d.findings.len().saturating_sub(1)))
+            })
+            .cloned()
+    }
+
+    pub fn pkg_action_install(
+        &mut self,
+        pkg: CataloguePackage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = format!("安装 {}", pkg.display_name);
+        let mut argv = vec![
+            "install".to_string(),
+            format!("--{}", pkg.kind),
+            pkg.full_name.clone(),
+        ];
+        if argv.len() < 3 {
+            argv.push(pkg.name.clone());
+        }
+        self.run_write(window, cx, label, argv, AfterJob::Inventory);
+    }
+
+    pub fn pkg_action_uninstall(
+        &mut self,
+        pkg: LivePkg,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = format!("卸载 {}", pkg.name);
+        let args = vec![
+            "uninstall".to_string(),
+            format!("--{}", pkg.kind),
+            pkg.arg(),
+        ];
+        self.run_write(window, cx, label, args, AfterJob::Inventory);
+    }
+
+    pub fn pkg_action_upgrade(
+        &mut self,
+        pkg: LivePkg,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = format!("升级 {}", pkg.name);
+        let args = vec!["upgrade".to_string(), format!("--{}", pkg.kind), pkg.arg()];
+        self.run_write(window, cx, label, args, AfterJob::Inventory);
+    }
+
+    pub fn pkg_action_pin(
+        &mut self,
+        pkg: LivePkg,
+        pin: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = format!("{} {}", if pin { "固定" } else { "取消固定" }, pkg.name);
+        let args = vec![
+            if pin {
+                "pin".to_string()
+            } else {
+                "unpin".to_string()
+            },
+            pkg.arg(),
+        ];
+        self.run_write(window, cx, label, args, AfterJob::Inventory);
+    }
+
+    pub fn pkg_action_reinstall(
+        &mut self,
+        pkg: LivePkg,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = format!("重装 {}", pkg.name);
+        let args = vec![
+            "reinstall".to_string(),
+            format!("--{}", pkg.kind),
+            pkg.arg(),
+        ];
+        self.run_write(window, cx, label, args, AfterJob::Inventory);
+    }
+
+    pub fn upgrade_all(
+        &mut self,
+        list: Vec<LivePkg>,
+        dry_run: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let formulae: Vec<String> = list
+            .iter()
+            .filter(|p| p.kind == "formula")
+            .map(|p| p.arg())
+            .collect();
+        let casks: Vec<String> = list
+            .iter()
+            .filter(|p| p.kind == "cask")
+            .map(|p| p.arg())
+            .collect();
+        if dry_run {
+            if !formulae.is_empty() {
+                let mut args = vec![
+                    "upgrade".to_string(),
+                    "--dry-run".to_string(),
+                    "--formula".to_string(),
+                ];
+                args.extend(formulae);
+                self.run_write(
+                    window,
+                    cx,
+                    "预览 Formula 升级".to_string(),
+                    args,
+                    AfterJob::None,
+                );
+            } else if !casks.is_empty() {
+                let mut args = vec![
+                    "upgrade".to_string(),
+                    "--dry-run".to_string(),
+                    "--cask".to_string(),
+                ];
+                args.extend(casks);
+                self.run_write(
+                    window,
+                    cx,
+                    "预览 Cask 升级".to_string(),
+                    args,
+                    AfterJob::None,
+                );
+            }
+            return;
+        }
+        if !formulae.is_empty() {
+            let mut args = vec!["upgrade".to_string(), "--formula".to_string()];
+            args.extend(formulae);
+            self.run_write(
+                window,
+                cx,
+                "升级 Formula".to_string(),
+                args,
+                AfterJob::Inventory,
+            );
+        } else if !casks.is_empty() {
+            let mut args = vec!["upgrade".to_string(), "--cask".to_string()];
+            args.extend(casks);
+            self.run_write(
+                window,
+                cx,
+                "升级 Cask".to_string(),
+                args,
+                AfterJob::Inventory,
+            );
+        }
+    }
+
+    pub fn run_self_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            "升级 BrewUI 公式".to_string(),
+            vec![
+                "upgrade".to_string(),
+                "--formula".to_string(),
+                "brewui-desktop".to_string(),
+            ],
+            AfterJob::SelfUpgradeSecond,
+        );
+    }
+
+    pub fn diagnose_desktop(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let id_for_job = id.clone();
+        self.console_expanded = true;
+        self.console_text = format!("$ ohos-app doctor {id} --json\n→ 执行中…");
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let id2 = id_for_job.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    host::run_job_blocking(
+                        &env2,
+                        &[
+                            "ohos-app".to_string(),
+                            "doctor".to_string(),
+                            id2,
+                            "--json".to_string(),
+                        ],
+                        |_| {},
+                    )
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                match result {
+                    Ok(job) => {
+                        let formatted = format_ohos_doctor(&job.output);
+                        this.desktop_diagnosis = formatted.clone();
+                        this.desktop_diagnosis_target = id.clone();
+                        this.console_text = format!("$ ohos-app doctor {id} --json\n{formatted}");
+                    }
+                    Err(error) => {
+                        this.desktop_diagnosis = format!("✕ 无法运行环境诊断：{error}");
+                        this.desktop_diagnosis_target = id.clone();
+                        this.console_text = format!("$ ohos-app doctor {id} --json\n✕ {error}");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn doctor_fix(&mut self, command: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(args) = doctor_fix_args(&command) else {
+            return;
+        };
+        self.run_write(
+            window,
+            cx,
+            "运行 Doctor 修复".to_string(),
+            args,
+            AfterJob::Doctor,
+        );
+    }
+
+    pub fn trust_change(&mut self, grant: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.trust_input.trim().to_string();
+        if !valid_trust(&target) || self.task_phase.is_running() {
+            return;
+        }
+        let cmd = if grant { "trust" } else { "untrust" };
+        let mut args = vec![cmd.to_string()];
+        if target.split('/').count() == 3 {
+            args.push("--formula".to_string());
+        }
+        args.push(target.clone());
+        let label = format!("{} {target}", if grant { "信任" } else { "撤销信任" });
+        self.run_write(window, cx, label, args, AfterJob::Config);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedWindow {
+    pub state: String,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+pub const WINDOW_PREFS_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-window.json";
+
+fn capture_window_bounds(window: &Window) -> Option<SavedWindow> {
+    let (state, bounds) = match window.inner_window_bounds() {
+        WindowBounds::Windowed(b) => ("windowed", b),
+        WindowBounds::Maximized(b) => ("maximized", b),
+        WindowBounds::Fullscreen(b) => ("fullscreen", b),
+    };
+    if f32::from(bounds.size.width) < 100.0 || f32::from(bounds.size.height) < 100.0 {
+        return None;
+    }
+    Some(SavedWindow {
+        state: state.to_string(),
+        left: f32::from(bounds.origin.x),
+        top: f32::from(bounds.origin.y),
+        width: f32::from(bounds.size.width),
+        height: f32::from(bounds.size.height),
+    })
+}
+
+fn write_window_bounds(saved: &SavedWindow) {
+    if let Ok(json) = serde_json::to_string(saved) {
+        let _ = std::fs::write(WINDOW_PREFS_PATH, json);
+    }
+}
+
+fn args(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_string()).collect()
+}
+
+pub fn display_command(args: &[String]) -> String {
+    let mut out = if matches!(
+        args.first().map(String::as_str),
+        Some("ohos-app" | "brew-services")
+    ) {
+        args.iter()
+            .map(|s| shell_quote(s))
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        let mut text = "brew".to_string();
+        for arg in args {
+            text.push(' ');
+            text.push_str(&shell_quote(arg));
+        }
+        text
+    };
+    if out.is_empty() {
+        out = "brew".to_string();
+    }
+    out
+}
+
+fn shell_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'_' | b'@' | b'%' | b'+' | b'=' | b':' | b',' | b'.' | b'/' | b'-'
+                )
+        })
+    {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
+pub fn valid_tap(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    parts.len() == 2 && parts.iter().all(|p| valid_segment(p))
+}
+
+pub fn valid_trust(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    (parts.len() == 2 || parts.len() == 3) && parts.iter().all(|p| valid_segment(p))
+}
+
+fn valid_segment(segment: &str) -> bool {
+    let mut chars = segment.bytes();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() {
+        return false;
+    }
+    chars.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'.' | b'@' | b'-'))
+}
+
+pub fn doctor_fix_args(command: &str) -> Option<Vec<String>> {
+    let trimmed = command.trim();
+    let rest = trimmed.strip_prefix("brew ")?;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() == 2 && matches!(parts[0], "link" | "unlink") && valid_package_name(parts[1]) {
+        return Some(vec![parts[0].to_string(), parts[1].to_string()]);
+    }
+    if parts.len() == 1 && matches!(parts[0], "cleanup" | "update") {
+        return Some(vec![parts[0].to_string()]);
+    }
+    if parts.len() == 2 && parts[0] == "cleanup" && parts[1] == "--prune=all" {
+        return Some(vec![parts[0].to_string(), parts[1].to_string()]);
+    }
+    None
+}
+
+fn valid_package_name(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return false;
+    }
+    parts.iter().all(|p| valid_segment(p))
+}
+
+pub fn version_text(version: &str, code: i64) -> String {
+    if version.is_empty() && code <= 0 {
+        "—".to_string()
+    } else if version.is_empty() {
+        format!("({code})")
+    } else {
+        format!("{version} ({code})")
+    }
+}
+
+pub fn format_ohos_doctor(json: &str) -> String {
+    let text = json.trim();
+    if text.is_empty() {
+        return "诊断没有返回内容。".to_string();
+    }
+    let raw = text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| line.starts_with('{'))
+        .unwrap_or(text);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return text.to_string();
+    };
+    if let Some(error) = value.get("error") {
+        let detail = error
+            .get("detail")
+            .and_then(|v| v.as_str())
+            .or_else(|| error.get("code").and_then(|v| v.as_str()))
+            .unwrap_or("诊断失败");
+        let mut out = format!("✗ {detail}");
+        append_doctor_fix(&mut out, error.get("fix"));
+        return out;
+    }
+    let Some(checks) = value.get("checks").and_then(|v| v.as_array()) else {
+        return text.to_string();
+    };
+    let mut lines = Vec::new();
+    for check in checks {
+        let status = check.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        let icon = match status {
+            "ok" => "✓",
+            "warn" => "!",
+            "skipped" => "-",
+            _ => "✗",
+        };
+        let title = check.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let summary = check.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+        let mut line = format!("[{icon}] {title}");
+        if !summary.is_empty() {
+            line.push('：');
+            line.push_str(summary);
+        }
+        lines.push(line);
+        if status != "ok" {
+            if let Some(detail) = check
+                .get("detail")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                lines.push(format!("    {detail}"));
+            }
+            if let Some(fix) = check.get("fix") {
+                let mut fix_lines = String::new();
+                append_doctor_fix(&mut fix_lines, Some(fix));
+                if !fix_lines.is_empty() {
+                    lines.push(fix_lines);
+                }
+            }
+        }
+    }
+    let ready = value
+        .get("ready")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    lines.push(if ready {
+        "全部就绪".to_string()
+    } else {
+        "存在需要处理的问题，请按提示操作后重试。".to_string()
+    });
+    lines.join("\n")
+}
+
+fn append_doctor_fix(out: &mut String, fix: Option<&serde_json::Value>) {
+    let Some(fix) = fix else { return };
+    if let Some(command) = fix
+        .get("command")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        out.push_str(&format!("\n    执行: {command}"));
+    }
+    if let Some(steps) = fix.get("steps").and_then(|v| v.as_array()) {
+        for (index, step) in steps.iter().enumerate() {
+            if let Some(text) = step.as_str() {
+                out.push_str(&format!("\n    {}. {text}", index + 1));
+            }
+        }
+    }
+}
+
+trait StringExt {
+    fn if_empty(self, fallback: &str) -> String;
+}
+
+impl StringExt for String {
+    fn if_empty(self, fallback: &str) -> String {
+        if self.is_empty() {
+            fallback.to_string()
+        } else {
+            self
+        }
+    }
+}
