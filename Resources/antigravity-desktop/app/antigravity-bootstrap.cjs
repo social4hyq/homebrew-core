@@ -171,6 +171,16 @@ function launchHostedAsar() {
       .catch(() => {});
   }
 
+  // Official app.asar spawns the engine from its own module; publish the
+  // runtime environment in the Electron process as well so the child always
+  // sees the patched glibc and compatibility preload.
+  const inheritedLibraryPath = engineLibraryPath();
+  const inheritedPreload = preloadEnv();
+  process.env.HOME = hostHome;
+  if (cfg.path) process.env.PATH = `${path.join(app.getPath('userData'), 'bin')}:${cfg.path}`;
+  process.env.LD_LIBRARY_PATH = inheritedLibraryPath;
+  if (inheritedPreload.LD_PRELOAD) process.env.LD_PRELOAD = inheritedPreload.LD_PRELOAD;
+
   process.env.CODEIUM_LANGUAGE_SERVER_BIN = engine;
   const binDir = path.join(path.dirname(asarPath), 'bin');
   const lsLink = path.join(binDir, 'language_server');

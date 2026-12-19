@@ -66,20 +66,28 @@ static int contains_bytes(const char *haystack, unsigned long length,
   return 0;
 }
 
-/* Only install the glibc signal layout when the process really uses glibc. */
-static int uses_glibc_loader(void) {
+static unsigned long bounded_length(const char *text, unsigned long limit) {
+  unsigned long length = 0;
+  while (length < limit && text[length]) length++;
+  return length;
+}
+
+static int agy_seen_glibc_loader;
+static int agy_seen_runtime_libc;
+
+static void scan_maps(void) {
   int fd = open("/proc/self/maps", 0);
-  if (fd < 0) return 0;
+  if (fd < 0) return;
   char buf[4096];
-  char tail[32];
+  char tail[48];
   unsigned long tail_len = 0;
-  int found = 0;
-  for (int chunk = 0; chunk < 16 && !found; chunk++) {
+  for (int chunk = 0; chunk < 32; chunk++) {
     long n = read(fd, buf + tail_len, sizeof(buf) - tail_len - 1);
     if (n <= 0) break;
     unsigned long total = tail_len + (unsigned long)n;
     buf[total] = 0;
-    if (contains_bytes(buf, total, "ld-linux-aarch64.so.1")) found = 1;
+    if (contains_bytes(buf, total, "ld-linux-aarch64.so.1")) agy_seen_glibc_loader = 1;
+    if (contains_bytes(buf, total, "antigravity-desktop/glibc/libc.so.6")) agy_seen_runtime_libc = 1;
     tail_len = total < sizeof(tail) ? total : sizeof(tail);
     for (unsigned long i = 0; i < tail_len; i++) {
       tail[i] = buf[total - tail_len + i];
@@ -87,7 +95,6 @@ static int uses_glibc_loader(void) {
     for (unsigned long i = 0; i < tail_len; i++) buf[i] = tail[i];
   }
   close(fd);
-  return found;
 }
 
 static void setup_trace_path(void) {
@@ -141,6 +148,27 @@ static void append_hex(char **out, unsigned long value) {
   while (count) *(*out)++ = digits[--count];
 }
 
+static void trace_init(int sigaction_result, int env_lib, int env_preload) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
+  if (fd < 0) return;
+  char line[256];
+  char *p = line;
+  append_str(&p, "INIT glibc=");
+  append_dec(&p, (unsigned long)agy_seen_glibc_loader);
+  append_str(&p, " libc_runtime=");
+  append_dec(&p, (unsigned long)agy_seen_runtime_libc);
+  append_str(&p, " env_lib=");
+  append_dec(&p, (unsigned long)env_lib);
+  append_str(&p, " env_preload=");
+  append_dec(&p, (unsigned long)env_preload);
+  append_str(&p, " sigaction=");
+  append_dec(&p, (unsigned long)(long)sigaction_result);
+  append_str(&p, "\n");
+  write(fd, line, (unsigned long)(p - line));
+  close(fd);
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   if (!agy_trace_path[0]) return;
   int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
@@ -166,21 +194,25 @@ static void agy_sigsys_handler(int signal_number, void *info, void *context) {
   uc->uc_mcontext.regs[0] = (unsigned long long)-38LL;
 }
 
-static void agy_compat_install_handler(void) {
+static int agy_compat_install_handler(void) {
   struct agy_sigaction sa;
   volatile unsigned char *bytes = (volatile unsigned char *)&sa;
   for (unsigned long i = 0; i < sizeof(sa); i++) bytes[i] = 0;
   sa.sa_sigaction = agy_sigsys_handler;
   sa.sa_flags = 4 /* SA_SIGINFO */ | 0x10000000 /* SA_RESTART */ |
                 0x40000000 /* SA_NODEFER */;
-  sigaction(31 /* SIGSYS */, &sa, 0);
+  return sigaction(31 /* SIGSYS */, &sa, 0);
 }
 
 __attribute__((constructor)) static void agy_compat_init(void) {
-  if (uses_glibc_loader()) {
-    setup_trace_path();
-    agy_compat_install_handler();
-  }
+  setup_trace_path();
+  scan_maps();
+  int sigaction_result = agy_compat_install_handler();
+  char *lib_path = getenv("LD_LIBRARY_PATH");
+  char *preload_path = getenv("LD_PRELOAD");
+  int env_lib = lib_path && contains_bytes(lib_path, bounded_length(lib_path, 4096), "antigravity-desktop");
+  int env_preload = preload_path && contains_bytes(preload_path, bounded_length(preload_path, 4096), "libagy_compat");
+  trace_init(sigaction_result, env_lib, env_preload);
   /* OHOS child processes have their own compatible libc; do not inject a
    * glibc shim into node or other sidecars. */
   unsetenv("LD_PRELOAD");
