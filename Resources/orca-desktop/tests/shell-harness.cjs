@@ -16,6 +16,7 @@ let menuItems = [];
 
 class Window {
   constructor() {
+    emit({ type: 'window' });
     this.webContents = {
       session: {}, on() {}, setWindowOpenHandler() {},
       executeJavaScript: async (code) => { emit({ type: 'js', code }); return true; },
@@ -33,7 +34,7 @@ class Window {
 }
 class Tray {
   setToolTip() {} on() {} destroy() {}
-  setContextMenu(menu) { menuItems = menu; }
+  setContextMenu(menu) { emit({ type: 'tray-menu' }); menuItems = menu; }
 }
 const electron = {
   app: {
@@ -61,6 +62,7 @@ const load = Module._load;
 Module._load = function (request, ...rest) {
   return request === 'electron' ? electron : load.call(this, request, ...rest);
 };
+if (process.env.FAKE_EXEC_PATH) process.execPath = process.env.FAKE_EXEC_PATH;
 require(path.join(appDir, 'main.cjs'));
 // A test that ends the harness by signal still stops the runtime the shell started.
 process.on('SIGTERM', () => {

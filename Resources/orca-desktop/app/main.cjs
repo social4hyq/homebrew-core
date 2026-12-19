@@ -1,68 +1,103 @@
 'use strict';
-// Orca desktop shell for OpenHarmony.
-// Loads the host `orca` runtime's browser client (loopback HTTP) in an Electron
-// window, the way the other desktop shells in this tap do. When nothing is
-// serving it starts its own runtime; when a runtime is already serving on the
-// port (for example one started from a terminal with `orca-app serve`) it
-// connects to that one and never stops it.
-//
-// The runtime mints a single-use pairing link on every start, so no URL is
-// baked into the HAP: `orca serve --json` prints a ready record with the
-// current link. For its own runtime the shell tails that record from its server
-// log; for a runtime started by `orca-app serve` it reads the record from
-// ~/.config/orca-app/server.ready.json (see attach.cjs). `orca-app install`
-// only writes the port, the runtime binary path and the host environment.
-//
-// Sharing with the terminal, both ways:
-//  - a terminal's runtime is connected without the web client's "different server"
-//    question (the saved server is dropped first, see attach.cjs);
-//  - the runtime this shell starts itself is reachable from the terminal's orca CLI
-//    through a loopback relay (relay.cjs, `orca-app cli ...`), because its Unix socket
-//    is in the app sandbox, and `orca-app serve` reports it instead of starting a
-//    second one. It ends with the
-//    app, so quitting from the tray asks first when it holds terminals.
-// Spawning host binaries and reading the host home directory need the
-// CUSTOM_SANDBOX / READ_WRITE_USER_FILE ACLs.
+// Host and embedded Orca shells share readiness, pairing and window lifecycle.
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const attach = require('./attach.cjs');
-const relay = require('./relay.cjs');
+const ready = require('./ready.cjs');
 const tray = require('./tray.cjs');
 
-let config = { port: 0 };
-try {
-  Object.assign(config, JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')));
-} catch (error) {
-  console.error('ORCA_DESKTOP config unreadable: ' + String(error));
+const embedded = fs.existsSync(path.join(__dirname, 'native-preload.cjs'));
+const userData = app.getPath('userData');
+let config = {};
+if (!embedded) {
+  try { config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')); }
+  catch (error) { console.error('ORCA_DESKTOP config unreadable: ' + String(error)); }
 }
-const configured = Number.isInteger(config.port) && config.port > 0;
-const origin = configured ? `http://127.0.0.1:${config.port}` : null;
-const host = config.host && typeof config.host === 'object' ? config.host : {};
-const canAutoStart = configured && typeof config.orca === 'string' && config.orca.length > 0;
+const host = config.host || {};
+const fixedOrigin = Number.isInteger(config.port) && config.port > 0 ? `http://127.0.0.1:${config.port}` : '';
+const hostHome = typeof host.home === 'string' && host.home ? host.home : undefined;
+// Executables are installed under <bundleCodeDir>/libs/<abi>/, next to the
+// Electron engine binary, so the engine's own directory is the libs dir.
+const libs = path.dirname(process.execPath);
+const runtimePath = path.join(libs, 'node.bin');
+const cliPath = path.join(__dirname, 'orca', 'orcad-server.js');
+const terminalCli = path.join(__dirname, 'orca', 'out', 'cli', 'index.js');
+const webRoot = path.join(__dirname, 'orca', 'web');
+const preloadPath = path.join(__dirname, 'native-preload.cjs');
+// Expose host Homebrew tools to the embedded runtime, probing both prefixes.
+const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
+  || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
+  || hostPrefixes[hostPrefixes.length - 1];
+const hostBin = path.join(hostPrefix, 'bin');
+const dirs = embedded ? ready.sandboxDirs(userData) : {};
+const home = embedded ? dirs.HOME : hostHome;
+const cacheDir = !embedded && hostHome ? path.join(hostHome, '.cache', 'orca-desktop') : path.join(userData, 'orca-desktop');
+const attachStateFile = path.join(cacheDir, 'attach.json');
+const configured = embedded ? fs.existsSync(runtimePath) && fs.existsSync(cliPath)
+  && fs.existsSync(path.join(webRoot, 'web-index.html')) : Boolean(fixedOrigin);
+const canAutoStart = configured && (embedded || (typeof config.orca === 'string' && config.orca.length > 0));
 
-// Where `orca-app serve` leaves the runtime's stdout (ready record first), and
-// what this shell remembers about the runtimes it has paired with.
-const hostHome = typeof host.home === 'string' && host.home.length > 0 ? host.home : null;
-const readyFile = hostHome ? path.join(hostHome, '.config', 'orca-app', 'server.ready.json') : null;
-const attachStateFile = hostHome ? path.join(hostHome, '.cache', 'orca-desktop', 'attach.json') : null;
+// Orca resolves its search tool as bare `rg` when no packaged resource is
+// found. App resources are mounted noexec on OHOS, so ripgrep is staged in
+// libs and exposed through a shim directory ahead of the host bin; the host
+// bin remains the fallback for installs that predate the bundled copy.
+const shimDir = path.join(userData, 'bin');
+const rgTarget = path.join(libs, 'rg.bin');
+if (embedded && fs.existsSync(rgTarget)) {
+  const link = path.join(shimDir, 'rg');
+  try {
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(rgTarget, link);
+  } catch (error) {
+    console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
+    try {
+      fs.rmSync(link, { force: true });
+      fs.copyFileSync(rgTarget, link);
+      fs.chmodSync(link, 0o755);
+    } catch (copyError) {
+      console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
+    }
+  }
+}
 
-let serveChild = null;
-let serveFailure = '';
-// ORCA_DESKTOP_NO_TRAY=1 (or "tray": false in config.json) restores the old
-// behaviour where closing the window quits the shell.
 const useTray = process.env.ORCA_DESKTOP_NO_TRAY !== '1' && config.tray !== false;
 let trayReady = false;
 let shellWindow = null;
-let driving = false;
+let origin = fixedOrigin;
+let targetUrl = '';
+let runtimeId = '';
+let shellLoaded = false;
+let serveChild = null;
+let serveFailure = '';
+let serveDetail = '';
+let lastSpawn = 0;
+let spawnDelay = 5000;
 
+function serveLogPath() {
+  if (!embedded && hostHome) {
+    try { fs.mkdirSync(cacheDir, { recursive: true }); return path.join(cacheDir, 'serve.log'); }
+    catch (error) { console.error('ORCA_DESKTOP host log dir unavailable: ' + String(error)); }
+  }
+  return path.join(userData, 'orca-serve.log');
+}
+
+function logServeLine(line) {
+  try {
+    fs.appendFileSync(serveLogPath(), `[shell] ${new Date().toISOString()} ${line}\n`);
+  } catch {}
+}
+
+// The runtime answers the web client on the http origin of its pairing link.
 function serverUp(timeoutMs) {
   return new Promise((resolve) => {
-    if (!configured) return resolve(false);
+    if (!origin) return resolve(false);
     const req = http.get({
-      host: '127.0.0.1', port: config.port, path: '/web-index.html',
+      host: '127.0.0.1', port: Number(new URL(origin).port), path: '/web-index.html',
       timeout: timeoutMs, agent: false,
     }, (res) => {
       res.resume();
@@ -73,23 +108,7 @@ function serverUp(timeoutMs) {
   });
 }
 
-function serveLogPath() {
-  if (typeof host.home === 'string' && host.home.length > 0) {
-    try {
-      const dir = path.join(host.home, '.cache', 'orca-desktop');
-      fs.mkdirSync(dir, { recursive: true });
-      return path.join(dir, 'serve.log');
-    } catch (error) {
-      console.error('ORCA_DESKTOP host log dir unavailable: ' + String(error));
-    }
-  }
-  return path.join(app.getPath('userData'), 'orca-serve.log');
-}
-
-// Everything the runtime needs from the host is baked into config.json at
-// install time. The shell itself runs in the app sandbox, so HOME/PATH/XDG have
-// to be restored for the child to see the same profile as the host CLI.
-function childEnv() {
+function hostEnv() {
   const env = Object.assign({}, process.env);
   if (typeof host.home === 'string' && host.home.length > 0) env.HOME = host.home;
   if (typeof host.path === 'string' && host.path.length > 0) env.PATH = host.path;
@@ -116,164 +135,103 @@ function childEnv() {
   return env;
 }
 
+function childEnv() {
+  if (!embedded) return hostEnv();
+  const env = Object.assign({}, process.env, dirs, {
+    PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
+    HOMEBREW_PREFIX: hostPrefix,
+    LD_LIBRARY_PATH: libs,
+    XDG_RUNTIME_DIR: dirs.TMPDIR,
+    // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
+    // upstream V8 in the Harmonybrew node build does not pass; --jitless keeps
+    // V8 on its interpreter. The variable makes the same choice for the
+    // runtime's own node subprocesses. The preload redirects the node-pty and
+    // @parcel/watcher addon loads to the copies staged in libs.
+    OPENSSL_armcap: '0',
+    NODE_OPTIONS: `--jitless --require ${preloadPath}`,
+  });
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
 function spawnServer() {
-  if (!canAutoStart || serveChild) return;
+  if (serveChild || !canAutoStart) return;
+  serveFailure = '';
+  serveDetail = '';
+  // A new attempt binds a new port; the previous address is no longer valid.
+  origin = fixedOrigin;
+  targetUrl = '';
+  runtimeId = '';
   const env = childEnv();
-  const logPath = serveLogPath();
   let logFd;
   try {
-    logFd = fs.openSync(logPath, 'a');
-    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${config.orca} serve --port ` +
-      `${config.port} HOME=${env.HOME} ORCA_USER_DATA=${env.ORCA_USER_DATA || '<default>'} ` +
-      `TMPDIR=${env.TMPDIR}\n`);
+    logFd = fs.openSync(serveLogPath(), 'a');
+    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${embedded ? cliPath : config.orca} ` +
+      `HOME=${home} ORCA_USER_DATA=${env.ORCA_USER_DATA}\n`);
   } catch (error) {
     console.error('ORCA_DESKTOP cannot open serve log: ' + String(error));
   }
+  let child;
   try {
-    serveChild = spawn(config.orca, ['serve', '--port', String(config.port), '--json'], {
-      env,
-      cwd: typeof host.home === 'string' && host.home.length > 0 ? host.home : undefined,
-      stdio: ['ignore', logFd === undefined ? 'ignore' : logFd, logFd === undefined ? 'ignore' : logFd],
+    const args = embedded ? ['--jitless', cliPath, '--bind', '127.0.0.1', '--web-client-root', webRoot,
+      '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json'];
+    child = spawn(embedded ? runtimePath : config.orca, args, {
+      env, cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
-    serveFailure = String(error);
-    console.error('ORCA_DESKTOP spawn failed: ' + serveFailure);
+    if (logFd !== undefined) fs.closeSync(logFd);
+    serveFailure = 'cannot start Orca runtime: ' + String(error);
+    console.error('ORCA_DESKTOP ' + serveFailure);
     return;
   }
-  if (logFd !== undefined) {
-    try { fs.closeSync(logFd); } catch {}
-  }
-  serveChild.on('error', (error) => {
-    serveFailure = String(error);
+  serveChild = child;
+  const onReady = (found) => {
+    if (targetUrl || (fixedOrigin && found.origin !== fixedOrigin)) return;
+    origin = found.origin;
+    targetUrl = found.url;
+    runtimeId = found.runtimeId;
+    logServeLine(`ready ${origin} runtime=${runtimeId}`);
+  };
+  // The last lines the runtime wrote are the only clue when it dies before the
+  // readiness record; keep a bounded tail for the exit log.
+  let stderrTail = '';
+  const forward = (stream, tail) => {
+    const collect = ready.createReadyCollector(onReady);
+    stream.on('data', (chunk) => {
+      if (logFd !== undefined) {
+        try { fs.writeSync(logFd, chunk); } catch {}
+      }
+      if (tail) stderrTail = (stderrTail + chunk).slice(-4096);
+      collect(chunk);
+    });
+  };
+  forward(child.stdout, false);
+  forward(child.stderr, true);
+  child.on('error', (error) => {
+    serveFailure = 'cannot start Orca runtime: ' + String(error);
     console.error('ORCA_DESKTOP spawn error: ' + serveFailure);
+    logServeLine(serveFailure);
   });
-  serveChild.on('exit', (code, signal) => {
+  child.on('close', (code, signal) => {
     serveChild = null;
-    stopRelay();
-    serveFailure = `server exited (code ${code}, signal ${signal})`;
-    console.error('ORCA_DESKTOP_ORCAD_EXIT ' + serveFailure);
+    if (!shellLoaded) targetUrl = '';
+    if (logFd !== undefined) {
+      try { fs.closeSync(logFd); } catch {}
+      logFd = undefined;
+    }
+    if (code !== 0 || !shellLoaded) {
+      serveFailure = `orcad exited with ${code === null ? signal : code}`;
+      serveDetail = stderrTail.slice(-4000);
+      console.error('ORCA_DESKTOP_ORCAD_EXIT ' + serveFailure + ' stderr: ' + serveDetail.slice(-2000));
+      logServeLine(serveFailure);
+    }
   });
 }
 
 function stopServer() {
-  stopRelay();
   if (!serveChild) return;
   try { serveChild.kill(); } catch (error) { console.error('ORCA_DESKTOP kill failed: ' + String(error)); }
   serveChild = null;
-}
-
-// The ready record is the only place the single-use pairing link appears.
-function currentPairingUrl() {
-  let text;
-  try {
-    text = fs.readFileSync(serveLogPath(), 'utf8');
-  } catch {
-    return null;
-  }
-  const lines = text.split('\n');
-  // Only records written after our own last spawn belong to the server on this
-  // port; an older instance's link is single use and already redeemed.
-  let start = 0;
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].startsWith('[shell]')) start = index;
-  }
-  let url = null;
-  for (let index = start; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (!line.includes('orca_server_ready')) continue;
-    try {
-      const ready = JSON.parse(line);
-      const candidate = ready && ready.pairing && ready.pairing.webClientUrl;
-      if (typeof candidate === 'string' && candidate.startsWith(origin + '/')) url = candidate;
-    } catch {}
-  }
-  return url;
-}
-
-// The runtime id of the record written after the shell's own last spawn.
-function ownRuntimeId() {
-  let text;
-  try {
-    text = fs.readFileSync(serveLogPath(), 'utf8');
-  } catch {
-    return null;
-  }
-  const lines = text.split('\n');
-  let start = 0;
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].startsWith('[shell]')) start = index;
-  }
-  const ready = attach.parseReadyRecord(lines.slice(start).join('\n'));
-  return ready ? ready.runtimeId : null;
-}
-
-// The HTTP port answers a moment before the ready record reaches the log; wait
-// for it so the shell never opens the client without its pairing link.
-async function waitForPairingUrl(timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const url = currentPairingUrl();
-    if (url) return url;
-    if (Date.now() >= deadline) return null;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-}
-
-// Which URL to open for the runtime on the port. A runtime this shell started
-// itself keeps using the link from the shell's own log. Any other runtime is a
-// terminal-started one: use the link from its ready file, once, and afterwards
-// the plain client, which reconnects with the identity the web client saved.
-async function connectTarget() {
-  if (serveChild) {
-    const url = (await waitForPairingUrl(6000)) || origin + '/web-index.html';
-    return {
-      kind: 'own', url, runtimeId: ownRuntimeId(), reason: 'own-runtime', hostId: attach.hostIdOf(url),
-    };
-  }
-  const ready = readyFile ? attach.parseReadyRecord(attach.readHead(readyFile)) : null;
-  const state = attachStateFile ? attach.readState(attachStateFile) : {};
-  return attach.chooseTarget({ origin, ready, state });
-}
-
-// The shell cannot see whether the web client accepted the link, but the
-// runtime logs every connection to the same file. Remember the runtime as
-// paired only once a new connection shows up; until then it counts as "tried",
-// so a spent or stale link is not offered again. `own` is the shell's own
-// runtime: nothing is "tried" for it, but the host the web client is now paired
-// with is recorded, so the next link for another host clears the saved server.
-function trackPairing({ runtimeId, hostId, sinceIso, own = false }) {
-  if (!attachStateFile) return;
-  const sources = own ? [serveLogPath()] : (readyFile
-    ? [readyFile, path.join(path.dirname(readyFile), 'server.log')] : []);
-  if (sources.length === 0 || (!own && !runtimeId)) return;
-  const before = attach.readState(attachStateFile);
-  if (!own) {
-    attach.writeState(attachStateFile, {
-      lastPairedRuntimeId: before.lastPairedRuntimeId,
-      lastTriedRuntimeId: runtimeId,
-      pairedHostId: before.pairedHostId,
-    });
-  }
-  // The web client may first ask the user to confirm a different server (only
-  // when the saved server could not be dropped), so allow for a human-sized delay.
-  const deadline = Date.now() + 10 * 60 * 1000;
-  const timer = setInterval(() => {
-    for (const source of sources) {
-      const connectedAt = attach.lastClientConnectedAt(attach.readTail(source));
-      if (connectedAt && connectedAt > sinceIso) {
-        attach.writeState(attachStateFile, {
-          // Pairing with the shell's own runtime means a terminal runtime is no longer the paired one.
-          lastPairedRuntimeId: own ? null : runtimeId,
-          lastTriedRuntimeId: null,
-          pairedHostId: hostId || null,
-        });
-        clearInterval(timer);
-        return;
-      }
-    }
-    if (Date.now() > deadline) clearInterval(timer);
-  }, 1000);
-  timer.unref();
 }
 
 // A link for another host would make the web client ask to replace its saved
@@ -286,62 +244,83 @@ async function clearSavedServer(win) {
       `window.localStorage.removeItem(${JSON.stringify(attach.SAVED_SERVER_KEY)}); true`,
     );
   } catch (error) {
-    // The question is shown instead; the link still works after "Connect".
     console.error('ORCA_DESKTOP could not clear the saved server: ' + String(error));
   }
 }
 
-// The relay that lets the terminal's `orca-app cli` reach the runtime this shell started.
-let relayServer = null;
-async function startRelay(runtimeId) {
-  if (!hostHome || relayServer || !canAutoStart) return;
-  const env = childEnv();
-  env.ORCA_USER_DATA_PATH = env.ORCA_USER_DATA;
+// Record the host identity once the client has actually connected.
+function trackPairing(hostId, sinceIso) {
+  const logPath = serveLogPath();
+  const deadline = Date.now() + 10 * 60 * 1000;
+  const timer = setInterval(() => {
+    const connectedAt = attach.lastClientConnectedAt(attach.readTail(logPath));
+    if (connectedAt && connectedAt > sinceIso) {
+      attach.writeState(attachStateFile, {
+        pairedHostId: hostId || null,
+      });
+      clearInterval(timer);
+      return;
+    }
+    if (Date.now() > deadline) clearInterval(timer);
+  }, 1000);
+  timer.unref();
+}
+
+// Loads the workbench once the runtime answers on the origin it printed. The
+// pairing link is single use, so the window is opened only after the HTTP
+// endpoint is up; a failed runtime hands control back to drive().
+async function loadShell(win) {
+  for (;;) {
+    if (win.isDestroyed()) return false;
+    if (!serveChild && serveFailure) return false;
+    if (await serverUp(1000)) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (!targetUrl || !serveChild) return false;
+  const url = targetUrl;
+  const sinceIso = new Date().toISOString();
+  const state = attach.readState(attachStateFile);
+  if (attach.needsFreshSavedServer({ url, state })) {
+    await clearSavedServer(win);
+  }
   try {
-    relayServer = await relay.startRelay({ orca: config.orca, env, home: hostHome });
-    relay.publish(hostHome, { port: relayServer.port, token: relayServer.token, pid: process.pid, runtimeId });
+    if (!serveChild) return false;
+    await win.loadURL(url);
+    shellLoaded = true;
+    logServeLine(`loaded ${targetUrl.split('#')[0]} runtime=${runtimeId}`);
+    trackPairing(attach.hostIdOf(url), sinceIso);
+    return true;
   } catch (error) {
-    // The app works without it; only the terminal's CLI cannot reach this runtime.
-    console.error('ORCA_DESKTOP relay unavailable: ' + String(error));
-    relayServer = null;
+    console.error('ORCA_DESKTOP load failed: ' + String(error));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return false;
   }
 }
 
-function stopRelay() {
-  if (hostHome) relay.unpublish(hostHome, process.pid);
-  if (relayServer) relayServer.stop();
-  relayServer = null;
-}
-
-// How many terminals the runtime this shell started holds, or null (not ours, or
-// the CLI did not answer).
-function terminalCount() {
-  return new Promise((resolve) => {
-    if (!serveChild || !canAutoStart) return resolve(null);
-    const env = childEnv();
-    env.ORCA_USER_DATA_PATH = env.ORCA_USER_DATA;
-    execFile(config.orca, ['terminal', 'list', '--json'], { env, timeout: 5000 }, (error, stdout) => {
-      if (error) return resolve(null);
-      try {
-        const total = JSON.parse(stdout).result.totalCount;
-        resolve(Number.isInteger(total) ? total : null);
-      } catch {
-        resolve(null);
-      }
-    });
-  });
-}
-
-const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'Orca', manualCommand: 'orca serve --port 6768 --json', running: terminalCount,
-  getWindow: () => shellWindow, showWindow: tray.showWindow,
-  quit: () => { stopServer(); app.exit(0); },
-});
-
 function showWaiting(win, state) {
   return win.loadFile(path.join(__dirname, 'waiting.html'), {
-    query: { state, origin: origin || '' },
+    query: { state, origin },
   });
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (character) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]
+  ));
+}
+
+// The runtime's last words are more useful than a static "failed" splash: keep
+// the reason visible in the window when it dies before the readiness record.
+function showFailure(win) {
+  const detail = `${serveFailure}\n\n${serveDetail}`.trim().slice(0, 8000);
+  const html = `<!doctype html><meta charset="utf-8"><title>Orca</title>
+<body style="margin:0;background:#0f1115;color:#e5e7eb;font:14px/1.5 monospace">
+<div style="padding:24px">
+<h2 style="font:600 18px sans-serif;margin:0 0 12px">Orca 运行时启动失败</h2>
+<p style="font-family:sans-serif;color:#9ca3af;margin:0 0 16px">应用内置的本地运行时没有启动。诊断信息如下：</p>
+<pre style="white-space:pre-wrap;word-break:break-all;background:#161a22;padding:16px;border-radius:8px">${escapeHtml(detail)}</pre>
+</div></body>`;
+  return win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
 
 async function drive(win) {
@@ -349,61 +328,59 @@ async function drive(win) {
     await showWaiting(win, 'not-configured');
     return;
   }
-  let waiting = false;
-  let lastSpawn = 0;
-  let spawnDelay = 5000;
-  const fastPollUntil = Date.now() + 120000;
+  let shown = '';
+  let firstHttp = 0;
   for (;;) {
     if (win.isDestroyed()) return;
-    if (await serverUp(2000)) {
-      const target = await connectTarget();
-      const sinceIso = new Date().toISOString();
-      // Not a "[shell]" line: those mark a spawn and scope the ready record.
-      try {
-        fs.appendFileSync(serveLogPath(), `[attach] ${sinceIso} kind=${target.kind} reason=${target.reason}` +
-          `${target.runtimeId ? ' runtime=' + target.runtimeId : ''}\n`);
-      } catch {}
-      const state = attachStateFile ? attach.readState(attachStateFile) : {};
-      if (target.kind !== 'plain' && attach.needsFreshSavedServer({ url: target.url, state })) {
-        await clearSavedServer(win);
+    if (shellLoaded) return;
+    if (targetUrl && await loadShell(win)) return;
+    // An explicitly started host runtime can still be opened with its saved pairing.
+    if (!embedded && await serverUp(1000)) {
+      firstHttp ||= Date.now();
+      if (!targetUrl && (!serveChild || Date.now() - firstHttp >= 6000)) {
+        await win.loadURL(origin + '/web-index.html');
+        return;
       }
-      await win.loadURL(target.url);
-      if (target.kind === 'link') trackPairing({ runtimeId: target.runtimeId, hostId: target.hostId, sinceIso });
-      if (target.kind === 'own') {
-        trackPairing({ runtimeId: target.runtimeId, hostId: target.hostId, sinceIso, own: true });
-        void startRelay(target.runtimeId);
-      }
-      return;
-    }
-    const now = Date.now();
-    if (canAutoStart && !serveChild && now - lastSpawn > spawnDelay) {
-      lastSpawn = now;
-      // Back off while the runtime keeps dying; reset once it stays up.
+    } else firstHttp = 0;
+    // Back off while the runtime keeps dying; reset once it stays up.
+    if (canAutoStart && !serveChild && Date.now() - lastSpawn > spawnDelay) {
+      lastSpawn = Date.now();
       if (serveFailure) spawnDelay = Math.min(spawnDelay * 2, 60000);
       spawnServer();
     }
-    if (!waiting) {
-      waiting = true;
-      await showWaiting(win, 'waiting');
+    const state = serveFailure ? 'spawn-failed' : 'waiting';
+    if (state !== shown) {
+      shown = state;
+      if (embedded && state === 'spawn-failed') await showFailure(win);
+      else await showWaiting(win, state);
     }
-    // Detect startup promptly, then back off if the runtime stays down.
-    await new Promise((resolve) => setTimeout(resolve, Date.now() < fastPollUntil ? 250 : 3000));
+    await new Promise((resolve) => setTimeout(resolve, serveChild ? 250 : 3000));
   }
 }
 
-// Only one drive loop at a time.
-function startDrive() {
-  if (driving || !shellWindow || shellWindow.isDestroyed()) return;
-  driving = true;
-  drive(shellWindow)
-    .catch((error) => console.error('ORCA_DESKTOP drive failed: ' + String(error)))
-    .finally(() => { driving = false; });
+function terminalCount() {
+  if (!serveChild) return null;
+  const env = childEnv();
+  env.ORCA_USER_DATA_PATH = env.ORCA_USER_DATA;
+  return new Promise((resolve, reject) => {
+    const args = ['terminal', 'list', '--json'];
+    if (embedded) args.unshift(terminalCli);
+    execFile(embedded ? runtimePath : config.orca, args, { env, cwd: home, timeout: 5000 }, (error, stdout) => {
+      if (error) return reject(error);
+      try { resolve(JSON.parse(stdout).result.totalCount); } catch (error) { reject(error); }
+    });
+  });
 }
 
+const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+  dialog, name: 'Orca', running: terminalCount,
+  manualCommand: embedded ? undefined : 'orca serve --port 6768 --json',
+  getWindow: () => shellWindow, showWindow: tray.showWindow,
+  quit: () => { stopServer(); app.exit(0); },
+});
+
 app.whenReady().then(() => {
-  // The status bar item has to exist before the first window: electron-ohos
-  // attaches every BrowserWindow UIAbility to it, and hideAbility() only keeps
-  // the process alive while the item exists.
+  // electron-ohos requires the status bar item before the first BrowserWindow.
   if (useTray) {
     try {
       tray.create({
@@ -414,6 +391,7 @@ app.whenReady().then(() => {
       trayReady = true;
     } catch (error) {
       console.error('ORCA_DESKTOP tray unavailable: ' + String(error));
+      tray.destroy();
     }
   }
 
@@ -439,7 +417,7 @@ app.whenReady().then(() => {
   });
   if (trayReady) tray.attach(shellWindow);
   else shellWindow.on('close', quit.guard);
-  startDrive();
+  drive(shellWindow).catch((error) => console.error('ORCA_DESKTOP drive failed: ' + String(error)));
 }).catch((error) => {
   console.error(error);
   app.exit(1);
@@ -447,8 +425,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', (event) => {
   // A system-level close request (dock "close", session end) reaches Electron
-  // as before-quit; veto it and hide to the tray instead of exiting. The
-  // spawned runtime keeps serving so the window reopens instantly.
+  // as before-quit; veto it and hide to the tray instead of exiting.
   if (trayReady && !tray.isQuitting()) {
     event.preventDefault();
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();

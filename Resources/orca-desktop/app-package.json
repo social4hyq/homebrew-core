@@ -42,8 +42,6 @@
     }
   ],
   "app_files": [
-    {"source": "embedded/main.cjs", "target": "main.cjs"},
-    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"},
-    {"source": "embedded/ready.cjs", "target": "ready.cjs"}
+    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"}
   ]
 }

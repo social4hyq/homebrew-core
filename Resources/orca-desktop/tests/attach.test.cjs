@@ -27,39 +27,6 @@ function tempDir(t) {
   return dir;
 }
 
-test('parseReadyRecord takes the first ready record and skips log lines', () => {
-  const text = ['not json at all', '{"type":"other"}', readyLine(), readyLine({ runtimeId: 'runtime-b' })].join('\n');
-  assert.deepEqual(attach.parseReadyRecord(text), {
-    runtimeId: 'runtime-a',
-    port: 6768,
-    webClientUrl: `${origin}/web-index.html#pairing=code-a`,
-  });
-});
-
-test('parseReadyRecord returns null without a usable record', () => {
-  assert.equal(attach.parseReadyRecord(null), null);
-  assert.equal(attach.parseReadyRecord(''), null);
-  assert.equal(attach.parseReadyRecord('2026-11-22T03:12:28.051Z [orcad] relay offline\n'), null);
-  assert.equal(attach.parseReadyRecord('orca_server_ready but {broken json'), null);
-  assert.equal(attach.parseReadyRecord(readyLine({ runtimeId: '' })), null);
-});
-
-test('parseReadyRecord keeps a record without a pairing link, with its port', () => {
-  const record = attach.parseReadyRecord(readyLine({ pairing: { available: false } }));
-  assert.equal(record.webClientUrl, null);
-  assert.equal(record.port, 6768);
-});
-
-test('readHead reads only the start of a file that keeps growing', (t) => {
-  const file = path.join(tempDir(t), 'server.ready.json');
-  const noise = '2026-11-22T03:12:28.051Z [orcad] some log line\n'.repeat(20000);
-  fs.writeFileSync(file, readyLine() + '\n' + noise);
-  const head = attach.readHead(file);
-  assert.ok(head.length <= attach.HEAD_BYTES);
-  assert.equal(attach.parseReadyRecord(head).runtimeId, 'runtime-a');
-  assert.equal(attach.readHead(path.join(path.dirname(file), 'missing')), null);
-});
-
 test('readTail finds a recent connection in a large log', (t) => {
   const file = path.join(tempDir(t), 'server.ready.json');
   const noise = '2026-11-22T03:12:28.051Z [orcad] some log line\n'.repeat(20000);
@@ -85,70 +52,13 @@ test('lastClientConnectedAt returns the latest connection or null', () => {
   assert.equal(attach.lastClientConnectedAt('note: [runtime-rpc] client connected'), null);
 });
 
-test('chooseTarget pairs with a runtime it has not seen', () => {
-  const ready = attach.parseReadyRecord(readyLine());
-  const target = attach.chooseTarget({ origin, ready, state: {} });
-  assert.equal(target.kind, 'link');
-  assert.equal(target.url, `${origin}/web-index.html#pairing=code-a`);
-  assert.equal(target.runtimeId, 'runtime-a');
-  assert.equal(target.reason, 'pair');
-});
-
-test('chooseTarget opens the plain client for a runtime it already paired with', () => {
-  const ready = attach.parseReadyRecord(readyLine());
-  const target = attach.chooseTarget({ origin, ready, state: { lastPairedRuntimeId: 'runtime-a' } });
-  assert.equal(target.kind, 'plain');
-  assert.equal(target.url, `${origin}/web-index.html`);
-  assert.equal(target.reason, 'already-paired');
-});
-
-test('chooseTarget pairs again when the runtime was restarted', () => {
-  const ready = attach.parseReadyRecord(readyLine({ runtimeId: 'runtime-b' }));
-  const target = attach.chooseTarget({ origin, ready, state: { lastPairedRuntimeId: 'runtime-a' } });
-  assert.equal(target.kind, 'link');
-  assert.equal(target.runtimeId, 'runtime-b');
-});
-
-test('chooseTarget does not retry a link that was opened without a connection', () => {
-  const ready = attach.parseReadyRecord(readyLine());
-  const target = attach.chooseTarget({ origin, ready, state: { lastTriedRuntimeId: 'runtime-a' } });
-  assert.equal(target.kind, 'plain');
-  assert.equal(target.reason, 'link-not-confirmed');
-});
-
-test('chooseTarget ignores a record for another port, origin or without a link', () => {
-  const plain = `${origin}/web-index.html`;
-  const otherPort = attach.parseReadyRecord(readyLine({ endpoint: 'ws://127.0.0.1:6999' }));
-  assert.deepEqual(attach.chooseTarget({ origin, ready: otherPort, state: {} }),
-    { kind: 'plain', url: plain, runtimeId: null, reason: 'other-port' });
-
-  const otherOrigin = attach.parseReadyRecord(readyLine({
-    pairing: { webClientUrl: 'http://127.0.0.1:6999/web-index.html#pairing=x' },
-  }));
-  assert.equal(attach.chooseTarget({ origin, ready: otherOrigin, state: {} }).reason, 'other-origin');
-
-  const foreign = attach.parseReadyRecord(readyLine({
-    pairing: { webClientUrl: 'http://evil.example:6768/web-index.html#pairing=x' },
-  }));
-  assert.equal(attach.chooseTarget({ origin, ready: foreign, state: {} }).kind, 'plain');
-
-  const noLink = attach.parseReadyRecord(readyLine({ pairing: { available: false } }));
-  assert.equal(attach.chooseTarget({ origin, ready: noLink, state: {} }).reason, 'no-ready-record');
-  assert.equal(attach.chooseTarget({ origin, ready: null, state: {} }).reason, 'no-ready-record');
-});
-
-test('chooseTarget tolerates a missing state object', () => {
-  const ready = attach.parseReadyRecord(readyLine());
-  assert.equal(attach.chooseTarget({ origin, ready }).kind, 'link');
-});
-
 test('state round trip, and a missing or corrupt file reads as empty', (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, 'nested', 'attach.json');
-  const empty = { lastPairedRuntimeId: null, lastTriedRuntimeId: null, pairedHostId: null };
+  const empty = { pairedHostId: null };
   assert.deepEqual(attach.readState(file), empty);
   assert.equal(attach.writeState(file, { lastPairedRuntimeId: 'runtime-a', lastTriedRuntimeId: 'runtime-b', pairedHostId: 'installation:h' }), true);
-  assert.deepEqual(attach.readState(file), { lastPairedRuntimeId: 'runtime-a', lastTriedRuntimeId: 'runtime-b', pairedHostId: 'installation:h' });
+  assert.deepEqual(attach.readState(file), { pairedHostId: 'installation:h' });
   fs.writeFileSync(file, '{not json');
   assert.deepEqual(attach.readState(file), empty);
   fs.writeFileSync(file, JSON.stringify({ lastPairedRuntimeId: 42, lastTriedRuntimeId: '' }));
@@ -187,13 +97,4 @@ test('needsFreshSavedServer is true only for a link for another or unknown host'
   assert.equal(attach.needsFreshSavedServer({ url: link }), true);
   assert.equal(attach.needsFreshSavedServer({ url: link, state: { pairedHostId: 'installation:i1' } }), false);
   assert.equal(attach.needsFreshSavedServer({ url: `${origin}/web-index.html`, state: {} }), false, 'a plain page has no link');
-});
-
-test('chooseTarget gives the link target the host it is for', () => {
-  const ready = attach.parseReadyRecord(readyLine({
-    pairing: { available: true, webClientUrl: linkFor({ v: 2, hostDescriptor: { installationId: 'i9' } }) },
-  }));
-  const target = attach.chooseTarget({ origin, ready, state: {} });
-  assert.equal(target.kind, 'link');
-  assert.equal(target.hostId, 'installation:i9');
 });

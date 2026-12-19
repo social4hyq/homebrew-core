@@ -9,14 +9,16 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.314-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fb9e958ef0952a4dd11f947a64474d2baef1d7bbeea3d106a750545b3c1619f1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.314-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a77e4ee02caf7754c2547c07ad4bc9a76579f4ce0f404d2317dc4617ba40e2fc"
   end
 
   depends_on "gnu-tar" => :build
@@ -30,26 +32,26 @@ class OrcaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/waiting-page/render-waiting.cjs
+    Resources/_shared/waiting-page/waiting.html.in
+    Resources/_shared/web-shell/tray.cjs
     Resources/orca-desktop/app-package.json
     Resources/orca-desktop/app/attach.cjs
     Resources/orca-desktop/app/config.json
     Resources/orca-desktop/app/main.cjs
     Resources/orca-desktop/app/package.json
-    Resources/orca-desktop/app/relay.cjs
-    Resources/orca-desktop/app/tray.cjs
-    Resources/orca-desktop/app/waiting.html
+    Resources/orca-desktop/app/ready.cjs
+    Resources/orca-desktop/app/waiting.json
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
-    Resources/orca-desktop/embedded/main.cjs
     Resources/orca-desktop/embedded/native-preload.cjs
-    Resources/orca-desktop/embedded/ready.cjs
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
-    Resources/orca-desktop/tests/close-handler.test.cjs
     Resources/orca-desktop/tests/embedded-readiness.test.cjs
     Resources/orca-desktop/tests/fake-orca.cjs
-    Resources/orca-desktop/tests/relay.test.cjs
     Resources/orca-desktop/tests/shell-flow.test.cjs
     Resources/orca-desktop/tests/shell-harness.cjs
   ].freeze
@@ -78,9 +80,13 @@ class OrcaDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs attach.cjs relay.cjs tray.cjs package.json config.json waiting.html].each do |name|
+    %w[main.cjs attach.cjs ready.cjs package.json config.json].each do |name|
       cp res/"app"/name, app/name
     end
+    system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
+           tap_root/"Resources/_shared/waiting-page/waiting.html.in",
+           res/"app/waiting.json", app/"waiting.html"
+    cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
 
     cp res/"assets/icon.png", app/"app-icon.png"
@@ -137,29 +143,7 @@ class OrcaDesktop < Formula
                     ],
               JSON5
 
-    # windowStageClose hides the ability and returns true, which tells the
-    # system not to close the window, so the window goes to the tray. Returning
-    # false let the system close it right after the hide: the ability's session
-    # was destroyed and the whole app was killed and relaunched. The tray quit
-    # calls app.exit() to bypass that handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
@@ -275,9 +259,9 @@ class OrcaDesktop < Formula
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     system "node", "--check", tap_root/"Resources/orca-desktop/personalize/prepare.cjs"
-    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/embedded/native-preload.cjs"
-    system "node", "--check", tap_root/"Resources/orca-desktop/embedded/ready.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/app/ready.cjs"
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "share/orca-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
@@ -288,12 +272,14 @@ class OrcaDesktop < Formula
     assert_equal %w[pty.node watcher.node libpcre2-8.so.0],
                  package_spec.fetch("libs").map { |entry| entry.fetch("name") }
     assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
-    assert_equal %w[main.cjs native-preload.cjs ready.cjs],
+    assert_equal ["native-preload.cjs"],
                  package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
     assert_match "resources/resfile/resources/app/attach.cjs", listing
+    assert_match "resources/resfile/resources/app/ready.cjs", listing
+    assert_match "resources/resfile/resources/app/tray.cjs", listing
     assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
@@ -320,7 +306,7 @@ class OrcaDesktop < Formula
     system "unzip", "-tq", hap
 
     tests = tap_root/"Resources/orca-desktop/tests"
-    system "node", "--test", tests/"attach.test.cjs", tests/"close-handler.test.cjs",
-           tests/"embedded-readiness.test.cjs", tests/"relay.test.cjs", tests/"shell-flow.test.cjs"
+    system "node", "--test", tests/"attach.test.cjs", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
+           tests/"embedded-readiness.test.cjs", tests/"shell-flow.test.cjs"
   end
 end
