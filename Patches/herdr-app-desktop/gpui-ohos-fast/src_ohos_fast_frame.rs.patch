@@ -1,0 +1,46 @@
+diff --git a/src/ohos/fast/frame.rs b/src/ohos/fast/frame.rs
+index fddb67e..b449f06 100644
+--- a/src/ohos/fast/frame.rs
++++ b/src/ohos/fast/frame.rs
+@@ -12,7 +12,7 @@ use gpui::{AtlasTextureId, Bounds, PrimitiveBatch, ScaledPixels, Scene};
+ 
+ use crate::ohos::wgpu_atlas::WgpuAtlas;
+ use crate::ohos::wgpu_renderer::fast::bind_groups::BindGroupCache;
+-use crate::ohos::wgpu_renderer::fast::layers::{TileCache, composite, raster};
++use crate::ohos::wgpu_renderer::fast::layers::{composite, raster, TileCache};
+ use crate::ohos::wgpu_renderer::fast::pass_state::PassState;
+ use crate::ohos::wgpu_renderer::{
+     InstanceBinding, PathRasterizationVertex, PathSprite, WgpuBindGroupLayouts, WgpuPipelines,
+@@ -42,7 +42,6 @@ pub(crate) struct FrameState {
+ /// The GPU objects a frame is recorded with, borrowed from whoever owns them:
+ /// the on-screen renderer, or the pixel tests' surfaceless harness.
+ pub(crate) struct FrameTarget<'a> {
+-    pub(crate) dynamic_textures: &'a crate::ohos::dynamic_textures::DynamicTextures,
+     pub(crate) device: &'a wgpu::Device,
+     pub(crate) queue: &'a wgpu::Queue,
+     pub(crate) pipelines: &'a WgpuPipelines,
+@@ -109,7 +108,6 @@ impl FrameHost for WgpuRenderer {
+             }
+         });
+         FrameTarget {
+-            dynamic_textures: &self.dynamic_textures,
+             device: &self.device,
+             queue: &self.queue,
+             pipelines: &self.pipelines,
+@@ -871,15 +869,7 @@ pub(crate) fn draw_scene(
+                 }
+             }
+             PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+-                let texture =
+-                    if let Some(id) = gpui::DynamicTextureId::from_atlas_texture_id(texture_id) {
+-                        let Some(view) = target.dynamic_textures.view(id) else {
+-                            continue;
+-                        };
+-                        texture_bind_group("dynamic_texture_bind_group", &view)
+-                    } else {
+-                        atlas_bind_group(target.atlas, texture_id)
+-                    };
++                let texture = atlas_bind_group(target.atlas, texture_id);
+                 draw_batch(
+                     &mut pass,
+                     &mut bound,

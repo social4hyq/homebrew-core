@@ -1,9 +1,0 @@
-OHOS: application menu popup mod metadata
-
-diff --git a/defaults/mods/app-menu/mod.json b/defaults/mods/app-menu/mod.json
-new file mode 100644
-index 0000000..b3f0dbf
---- /dev/null
-+++ b/defaults/mods/app-menu/mod.json
-@@ -0,0 +1 @@
-+{ "place": "none" }
