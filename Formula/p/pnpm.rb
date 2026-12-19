@@ -16,8 +16,8 @@ class Pnpm < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/pnpm-v12.29.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad63b03e98fd127ac122384ec4094a7c56e4cd4e6c41a704479a1f173854beea"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/pnpm-v12.29.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "67572b939c8a577e062bd06ab7b1aeaea526095339e9e702df75315aea052222"
   end
 
   # OpenHarmony: aws-lc-sys in pnpm's dependency tree builds via cmake and
