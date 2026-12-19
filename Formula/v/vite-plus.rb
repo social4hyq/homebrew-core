@@ -4,11 +4,12 @@ class VitePlus < Formula
   url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.11.1.tar.gz"
   sha256 "45492facc6b43d99adf6ad549eb6bd2b49345ee3b72bce61a4612608fadddbc8"
   license "MIT"
+  revision 1
   head "https://github.com/voidzero-dev/vite-plus.git", branch: "main"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.11.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cb941bf8a76580b2b37f2a330a9661c01204730d6c228e997d7d07476c7671d7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.11.1-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "97a8caadb17d462a69e1d0e9703cecef01bacb434e15ee2fe63a477a2fe899f1"
   end
 
   depends_on "cmake" => :build
