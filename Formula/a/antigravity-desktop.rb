@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 16
+  revision 17
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5b5e18cb5e39a884d6c88b6cf432f8918d7714cb65c7d07361cdd1f41f0d6931"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8de21e56bf620bd7f9b9dccfa471e71e908d113baf9bb9485e2a82af2466f65c"
   end
 
   depends_on "glibc" => :build
@@ -48,12 +48,13 @@ class AntigravityDesktop < Formula
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/enable-cookie-encryption.py
+    Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/hybrora-import/import.css
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
-    Resources/antigravity-desktop/app/import-preload.cjs
     Resources/antigravity-desktop/app/import-renderer.js
     Resources/antigravity-desktop/app/sideload-waiting.html
     Resources/antigravity-desktop/app/system-proxy.cjs
@@ -161,6 +162,8 @@ class AntigravityDesktop < Formula
     cp tap_root/"Resources/antigravity-desktop/support/vendor.json", app/"engine-pin.json"
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", app
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app
     (app/"package.json").write JSON.generate("name" => "hybrora-agy-shell", "productName" => "Hybrora AGY",
                                             "version" => version.to_s, "main" => "antigravity-bootstrap.cjs") + "\n"
 
