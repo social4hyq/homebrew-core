@@ -1185,12 +1185,23 @@ static bool valid_tab_color(const char *color) {
     return false;
 }
 
+static bool config_bool(ghostty_config_t cfg, const char *key, bool fallback) {
+    bool value = fallback;
+    return cfg && ghostty_config_get(cfg, &value, key, strlen(key)) ? value : fallback;
+}
+
+static const char *config_string(ghostty_config_t cfg, const char *key, const char *fallback) {
+    const char *value = NULL;
+    return cfg && ghostty_config_get(cfg, &value, key, strlen(key)) && value && value[0]
+        ? value : fallback;
+}
+
 static void parse_layout_config(ghostty_config_t cfg) {
     window_new_tab_at_end = false;
-    tab_inherit_cwd = true;
-    split_inherit_cwd = true;
-    window_inherit_cwd = true;
-    window_inherit_font_size = true;
+    tab_inherit_cwd = config_bool(cfg, "tab-inherit-working-directory", true);
+    split_inherit_cwd = config_bool(cfg, "split-inherit-working-directory", true);
+    window_inherit_cwd = config_bool(cfg, "window-inherit-working-directory", true);
+    window_inherit_font_size = config_bool(cfg, "window-inherit-font-size", true);
     has_window_pos = false;
     window_pos_x = 0;
     window_pos_y = 0;
@@ -1200,26 +1211,6 @@ static void parse_layout_config(ghostty_config_t cfg) {
                            strlen("window-new-tab-position")) && pos &&
         strcmp(pos, "end") == 0) {
         window_new_tab_at_end = true;
-    }
-    bool inherit = true;
-    if (ghostty_config_get(cfg, &inherit, "tab-inherit-working-directory",
-                           strlen("tab-inherit-working-directory"))) {
-        tab_inherit_cwd = inherit;
-    }
-    inherit = true;
-    if (ghostty_config_get(cfg, &inherit, "split-inherit-working-directory",
-                           strlen("split-inherit-working-directory"))) {
-        split_inherit_cwd = inherit;
-    }
-    inherit = true;
-    if (ghostty_config_get(cfg, &inherit, "window-inherit-working-directory",
-                           strlen("window-inherit-working-directory"))) {
-        window_inherit_cwd = inherit;
-    }
-    inherit = true;
-    if (ghostty_config_get(cfg, &inherit, "window-inherit-font-size",
-                           strlen("window-inherit-font-size"))) {
-        window_inherit_font_size = inherit;
     }
     short px = 0;
     short py = 0;
@@ -1247,18 +1238,14 @@ static void parse_drag_handle_config(ghostty_config_t cfg) {
 }
 
 static void parse_quick_config(ghostty_config_t cfg) {
-    set_string(quick_position, sizeof(quick_position), "top");
+    set_string(quick_position, sizeof(quick_position),
+               config_string(cfg, "quick-terminal-position", "top"));
     set_string(quick_screen_mode, sizeof(quick_screen_mode), "main");
     set_string(quick_space_behavior, sizeof(quick_space_behavior), "move");
     memset(&quick_primary, 0, sizeof(quick_primary));
     memset(&quick_secondary, 0, sizeof(quick_secondary));
-    quick_autohide = false;
+    quick_autohide = config_bool(cfg, "quick-terminal-autohide", false);
     if (!cfg) return;
-    bool autohide = false;
-    if (ghostty_config_get(cfg, &autohide, "quick-terminal-autohide",
-                           strlen("quick-terminal-autohide"))) {
-        quick_autohide = autohide;
-    }
     double anim = 0.2;
     if (ghostty_config_get(cfg, &anim, "quick-terminal-animation-duration",
                            strlen("quick-terminal-animation-duration"))) {
@@ -1266,11 +1253,6 @@ static void parse_quick_config(ghostty_config_t cfg) {
         if (anim > 5.0) anim = 5.0;
     }
     quick_animation_duration = anim;
-    const char *pos = NULL;
-    if (ghostty_config_get(cfg, &pos, "quick-terminal-position",
-                           strlen("quick-terminal-position")) && pos && pos[0]) {
-        set_string(quick_position, sizeof(quick_position), pos);
-    }
     const char *screen = NULL;
     if (ghostty_config_get(cfg, &screen, "quick-terminal-screen",
                            strlen("quick-terminal-screen")) && screen && screen[0]) {
@@ -1294,74 +1276,50 @@ static void parse_quick_config(ghostty_config_t cfg) {
 }
 
 static void parse_behavior_config(ghostty_config_t cfg) {
-    mouse_hide_while_typing = false;
-    window_step_resize = false;
-    initial_window_enabled = true;
-    quit_after_last_window_closed = false;
+    mouse_hide_while_typing = config_bool(cfg, "mouse-hide-while-typing", false);
+    window_step_resize = config_bool(cfg, "window-step-resize", false);
+    initial_window_enabled = config_bool(cfg, "initial-window", true);
+    quit_after_last_window_closed = config_bool(cfg, "quit-after-last-window-closed", false);
     quit_after_last_window_closed_delay_ms = 0;
-    focus_follows_mouse = false;
-    window_title_font_family[0] = '\0';
+    focus_follows_mouse = config_bool(cfg, "focus-follows-mouse", false);
+    set_string(window_title_font_family, sizeof(window_title_font_family),
+               config_string(cfg, "window-title-font-family", ""));
     notify_command_finish_mode = 0;
     notify_command_finish_bell = true;
     notify_command_finish_notify = false;
     notify_command_finish_after_ms = 5000;
-    set_string(right_click_action, sizeof(right_click_action), "context-menu");
-    set_string(middle_click_action, sizeof(middle_click_action), "primary-paste");
+    set_string(right_click_action, sizeof(right_click_action),
+               config_string(cfg, "right-click-action", "context-menu"));
+    set_string(middle_click_action, sizeof(middle_click_action),
+               config_string(cfg, "middle-click-action", "primary-paste"));
     window_decorations_config = true;
-    set_string(macos_window_buttons, sizeof(macos_window_buttons), "visible");
-    set_string(macos_titlebar_style, sizeof(macos_titlebar_style), "transparent");
+    set_string(macos_window_buttons, sizeof(macos_window_buttons),
+               config_string(cfg, "macos-window-buttons", "visible"));
+    set_string(macos_titlebar_style, sizeof(macos_titlebar_style),
+               config_string(cfg, "macos-titlebar-style", "transparent"));
     set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "visible");
-    macos_window_shadow = true;
+    macos_window_shadow = config_bool(cfg, "macos-window-shadow", true);
     set_string(macos_non_native_fullscreen, sizeof(macos_non_native_fullscreen), "false");
-    window_vsync_config = true;
-    set_string(macos_option_as_alt, sizeof(macos_option_as_alt), "auto");
-    macos_secure_input_indication = true;
-    macos_auto_secure_input = true;
-    set_string(window_theme_mode, sizeof(window_theme_mode), "auto");
+    window_vsync_config = config_bool(cfg, "window-vsync", true);
+    set_string(macos_option_as_alt, sizeof(macos_option_as_alt),
+               config_string(cfg, "macos-option-as-alt", "auto"));
+    macos_secure_input_indication = config_bool(cfg, "macos-secure-input-indication", true);
+    macos_auto_secure_input = config_bool(cfg, "macos-auto-secure-input", true);
+    set_string(window_theme_mode, sizeof(window_theme_mode),
+               config_string(cfg, "window-theme", "auto"));
     window_titlebar_bg[0] = '\0';
     window_titlebar_fg[0] = '\0';
-    set_string(window_colorspace_mode, sizeof(window_colorspace_mode), "srgb");
+    set_string(window_colorspace_mode, sizeof(window_colorspace_mode),
+               config_string(cfg, "window-colorspace", "srgb"));
     bell_audio_path[0] = '\0';
     bell_audio_volume = 0.5;
     if (!cfg) return;
-    const char *wtheme = NULL;
-    if (ghostty_config_get(cfg, &wtheme, "window-theme", strlen("window-theme")) &&
-        wtheme && wtheme[0]) {
-        set_string(window_theme_mode, sizeof(window_theme_mode), wtheme);
-    }
-    const char *window_buttons = NULL;
-    if (ghostty_config_get(cfg, &window_buttons, "macos-window-buttons",
-                           strlen("macos-window-buttons")) &&
-        window_buttons && window_buttons[0]) {
-        set_string(macos_window_buttons, sizeof(macos_window_buttons), window_buttons);
-    }
-    const char *titlebar_style = NULL;
-    if (ghostty_config_get(cfg, &titlebar_style, "macos-titlebar-style",
-                           strlen("macos-titlebar-style")) &&
-        titlebar_style && titlebar_style[0]) {
-        set_string(macos_titlebar_style, sizeof(macos_titlebar_style), titlebar_style);
-    }
     const char *proxy_icon = NULL;
     if (ghostty_config_get(cfg, &proxy_icon, "macos-titlebar-proxy-icon",
                            strlen("macos-titlebar-proxy-icon")) &&
         proxy_icon && proxy_icon[0]) {
         if (strcmp(proxy_icon, "hidden") == 0) set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "hidden");
         else set_string(macos_titlebar_proxy_icon, sizeof(macos_titlebar_proxy_icon), "visible");
-    }
-    bool secure_indication = true;
-    if (ghostty_config_get(cfg, &secure_indication, "macos-secure-input-indication",
-                           strlen("macos-secure-input-indication"))) {
-        macos_secure_input_indication = secure_indication;
-    }
-    bool auto_secure = true;
-    if (ghostty_config_get(cfg, &auto_secure, "macos-auto-secure-input",
-                           strlen("macos-auto-secure-input"))) {
-        macos_auto_secure_input = auto_secure;
-    }
-    bool window_shadow = true;
-    if (ghostty_config_get(cfg, &window_shadow, "macos-window-shadow",
-                           strlen("macos-window-shadow"))) {
-        macos_window_shadow = window_shadow;
     }
     const char *non_native = NULL;
     if (ghostty_config_get(cfg, &non_native, "macos-non-native-fullscreen",
@@ -1373,22 +1331,7 @@ static void parse_behavior_config(ghostty_config_t cfg) {
             set_string(macos_non_native_fullscreen, sizeof(macos_non_native_fullscreen), "false");
         }
     }
-    bool vsync = true;
-    if (ghostty_config_get(cfg, &vsync, "window-vsync", strlen("window-vsync"))) {
-        window_vsync_config = vsync;
-    }
     renderer_set_swap_interval(window_vsync_config);
-    const char *option_alt = NULL;
-    if (ghostty_config_get(cfg, &option_alt, "macos-option-as-alt",
-                           strlen("macos-option-as-alt")) && option_alt && option_alt[0]) {
-        set_string(macos_option_as_alt, sizeof(macos_option_as_alt), option_alt);
-    }
-    const char *colorspace = NULL;
-    if (ghostty_config_get(cfg, &colorspace, "window-colorspace",
-                           strlen("window-colorspace")) &&
-        colorspace && colorspace[0]) {
-        set_string(window_colorspace_mode, sizeof(window_colorspace_mode), colorspace);
-    }
     ghostty_config_color_s titlebar_bg;
     if (ghostty_config_get(cfg, &titlebar_bg, "window-titlebar-background",
                            strlen("window-titlebar-background"))) {
@@ -1401,42 +1344,11 @@ static void parse_behavior_config(ghostty_config_t cfg) {
         snprintf(window_titlebar_fg, sizeof(window_titlebar_fg), "#%02x%02x%02x",
                  titlebar_fg.r, titlebar_fg.g, titlebar_fg.b);
     }
-    bool hide_mouse = false;
-    if (ghostty_config_get(cfg, &hide_mouse, "mouse-hide-while-typing",
-                           strlen("mouse-hide-while-typing"))) {
-        mouse_hide_while_typing = hide_mouse;
-    }
-    bool step_resize = false;
-    if (ghostty_config_get(cfg, &step_resize, "window-step-resize",
-                           strlen("window-step-resize"))) {
-        window_step_resize = step_resize;
-    }
-    bool initial_window = true;
-    if (ghostty_config_get(cfg, &initial_window, "initial-window",
-                           strlen("initial-window"))) {
-        initial_window_enabled = initial_window;
-    }
-    bool quit_after_close = false;
-    if (ghostty_config_get(cfg, &quit_after_close, "quit-after-last-window-closed",
-                           strlen("quit-after-last-window-closed"))) {
-        quit_after_last_window_closed = quit_after_close;
-    }
     size_t quit_delay_ns = 0;
     if (ghostty_config_get(cfg, &quit_delay_ns, "quit-after-last-window-closed-delay",
                            strlen("quit-after-last-window-closed-delay"))) {
         quit_after_last_window_closed_delay_ms = (long long)(quit_delay_ns / 1000000ull);
         if (quit_after_last_window_closed_delay_ms < 0) quit_after_last_window_closed_delay_ms = 0;
-    }
-    bool focus_mouse = false;
-    if (ghostty_config_get(cfg, &focus_mouse, "focus-follows-mouse",
-                           strlen("focus-follows-mouse"))) {
-        focus_follows_mouse = focus_mouse;
-    }
-    const char *title_font = NULL;
-    if (ghostty_config_get(cfg, &title_font, "window-title-font-family",
-                           strlen("window-title-font-family")) &&
-        title_font && title_font[0]) {
-        set_string(window_title_font_family, sizeof(window_title_font_family), title_font);
     }
     const char *notify_mode = NULL;
     if (ghostty_config_get(cfg, &notify_mode, "notify-on-command-finish",
@@ -1456,16 +1368,6 @@ static void parse_behavior_config(ghostty_config_t cfg) {
                            strlen("notify-on-command-finish-after"))) {
         notify_command_finish_after_ms = (long long)(notify_after_ns / 1000000ull);
         if (notify_command_finish_after_ms < 0) notify_command_finish_after_ms = 0;
-    }
-    const char *right_click = NULL;
-    if (ghostty_config_get(cfg, &right_click, "right-click-action",
-                           strlen("right-click-action")) && right_click && right_click[0]) {
-        set_string(right_click_action, sizeof(right_click_action), right_click);
-    }
-    const char *middle_click = NULL;
-    if (ghostty_config_get(cfg, &middle_click, "middle-click-action",
-                           strlen("middle-click-action")) && middle_click && middle_click[0]) {
-        set_string(middle_click_action, sizeof(middle_click_action), middle_click);
     }
     const char *decor = NULL;
     if (ghostty_config_get(cfg, &decor, "window-decoration",
