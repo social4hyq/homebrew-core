@@ -5,6 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "420cd72c3da43248364146d874b0e537da1f7a6cb2173c6d98a9dad488e0cf1d"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -28,6 +29,7 @@ class T3CodeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/electron-tray-close.ets
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
@@ -67,6 +69,9 @@ class T3CodeDesktop < Formula
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
+    tray_handler = shell/"web_engine/src/main/ets/utils/TrayCloseHandler.ets"
+    odie "upstream added TrayCloseHandler; review the shared handler" if tray_handler.exist?
+    cp tap_root/"Resources/_shared/hap-app/electron-tray-close.ets", tray_handler
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"

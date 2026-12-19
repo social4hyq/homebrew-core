@@ -200,6 +200,53 @@ commit "shared: edit lib"
 expect "a shared Resources change after the write-back rebuilds the formula using it" \
   "gamma-app" "$(detect "$MAIN9B" "$(git rev-parse HEAD)")"
 
+# 9b. Matching a shared directory file is per file, so a sibling formula that
+#     uses another file in that directory must not rebuild.
+git checkout -q main
+cat > Formula/g/delta-app.rb <<'EOF'
+class Foo < Formula
+  revision 1
+  bottle do
+    root_url "https://example.invalid/delta-app-r1"
+  end
+  def install
+    cp "Resources/_shared/lib/y.sh", pkgshare
+  end
+end
+EOF
+echo old > Resources/_shared/lib/y.sh
+commit "delta-app: use another file in the shared directory"
+MAIN9C=$(git rev-parse HEAD)
+git checkout -q -b pr-shared-sibling "$MAIN9C"
+echo newer > Resources/_shared/lib/x.sh
+commit "shared: edit one file"
+expect "a shared file change ignores formulae using another file in that directory" \
+  "gamma-app" "$(detect "$MAIN9C" "$(git rev-parse HEAD)")"
+
+# 9c. A formula that references the shared directory itself still maps every
+#     file in that directory.
+git checkout -q main
+cat > Formula/g/epsilon-app.rb <<'EOF'
+class Foo < Formula
+  revision 1
+  bottle do
+    root_url "https://example.invalid/epsilon-app-r1"
+  end
+  def install
+    name = "z.sh"
+    cp File.join("Resources/_shared/lib", name), pkgshare
+  end
+end
+EOF
+echo old > Resources/_shared/lib/z.sh
+commit "epsilon-app: reference the shared directory dynamically"
+MAIN9D=$(git rev-parse HEAD)
+git checkout -q -b pr-shared-dir "$MAIN9D"
+echo newer > Resources/_shared/lib/z.sh
+commit "shared: edit a dynamically referenced file"
+expect "a formula referencing the shared directory rebuilds for its files" \
+  "epsilon-app" "$(detect "$MAIN9D" "$(git rev-parse HEAD)")"
+
 # 10. caveats is user-facing hint text that never lands in the bottle.
 #     Adding/removing it alone must not rebuild; a caveats edit together with
 #     a real code change still must (the strip must not hide real changes).

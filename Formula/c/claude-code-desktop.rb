@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.4"
   sha256 "fa8e899133d9e52571f5feb9e8982fa92151b600947d5c7e4ee49bb0b1d49cf5"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -73,6 +73,7 @@ class ClaudeCodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/claude-code-desktop/ClaudeLaunchQueue.ets
     Resources/claude-code-desktop/app-package.json
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/embed-hap-files.py
@@ -112,6 +113,10 @@ class ClaudeCodeDesktop < Formula
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    queue = buildpath/"libelectron/ohos_hap/web_engine/src/main/ets/utils/ClaudeLaunchQueue.ets"
+    odie "upstream added ClaudeLaunchQueue; review the launch queue" if queue.exist?
+    cp tap_root/"Resources/claude-code-desktop/ClaudeLaunchQueue.ets", queue
     super
   end
 

@@ -184,8 +184,10 @@ for f in "${FILES[@]}"; do
 done
 
 # Changes under Patches/<f>/ or Resources/<f>/ alter the bottle of formula <f>
-# even when Formula/**/<f>.rb is untouched, and Resources/_shared/<x>/ alters
-# every formula whose source mentions "Resources/_shared/<x>". The bottle-only /
+# even when Formula/**/<f>.rb is untouched. For Resources/_shared/*, map the
+# exact changed file, plus any formula that references the shared directory
+# itself, instead of every consumer of the directory: unrelated apps sharing
+# other files in that directory do not need a rebuild. The bottle-only /
 # comment-only skips above judge the .rb text alone, so these formulae are
 # added here, after them. They build unless the formula's own last commit is a
 # bottle write-back that already contains those asset changes (see
@@ -194,12 +196,27 @@ mapfile -t ASSET_FILES < <(git diff --name-only --no-renames "$BEFORE" "$AFTER" 
 declare -A ASSET_FORMULAE=()
 declare -A ASSET_CHANGED=()   # formula -> the changed asset files that map to it, one per line
 for f in "${ASSET_FILES[@]}"; do
-  IFS=/ read -r top first second _ <<< "$f"
+  IFS=/ read -r top first second rest <<< "$f"
   if [[ "$top" == Resources && "$first" == _shared && -n "$second" ]]; then
+    shared_dir_re=""
+    if [[ -n "$rest" ]]; then
+      escaped_dir=$(printf '%s' "$second" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
+      shared_dir_re="Resources/_shared/${escaped_dir}(/)?([]\"'[:space:]]|\$)"
+    fi
     while IFS= read -r rb; do
-      ASSET_FORMULAE[$(basename "$rb" .rb)]=1
-      ASSET_CHANGED[$(basename "$rb" .rb)]+="$f"$'\n'
-    done < <(grep -rlF "\"Resources/_shared/$second" Formula/ 2>/dev/null || true)
+      name=$(basename "$rb" .rb)
+      ASSET_FORMULAE[$name]=1
+      ASSET_CHANGED[$name]+="$f"$'\n'
+    done < <(
+      {
+        git grep -lF -e "$f" "$BEFORE" -- Formula/ 2>/dev/null || true
+        git grep -lF -e "$f" "$AFTER" -- Formula/ 2>/dev/null || true
+        if [[ -n "$shared_dir_re" ]]; then
+          git grep -lE -e "$shared_dir_re" "$BEFORE" -- Formula/ 2>/dev/null || true
+          git grep -lE -e "$shared_dir_re" "$AFTER" -- Formula/ 2>/dev/null || true
+        fi
+      } | sed -E 's/^[^:]+://' | sort -u
+    )
   elif [[ -n "$first" && "$first" != _shared ]]; then
     for rb in Formula/*/"$first".rb; do
       if [ -f "$rb" ]; then

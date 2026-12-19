@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.40051"
   sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
-  revision 3
+  revision 4
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -61,6 +61,7 @@ class CodexDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/hap-app/electron-tray-close.ets
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
@@ -171,6 +172,9 @@ class CodexDesktop < Formula
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
+    tray_handler = shell/"web_engine/src/main/ets/utils/TrayCloseHandler.ets"
+    odie "upstream added TrayCloseHandler; review the shared handler" if tray_handler.exist?
+    cp tap_root/"Resources/_shared/hap-app/electron-tray-close.ets", tray_handler
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
     # Apply the OHOS system proxy to WebEngine and expose it to the Codex CLI.

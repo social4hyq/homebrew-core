@@ -1,8 +1,10 @@
-OHOS: refresh the system color mode for Electron theme bridging.
+OHOS: use the same refreshed color-mode getter for both theme bindings.
 
+diff --git a/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets b/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets
+index 23ca37c..5cd6414 100644
 --- a/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets
 +++ b/web_engine/src/main/ets/adapter/NativeThemeAdapter.ets
-@@ -16,7 +16,6 @@
+@@ -16,7 +16,6 @@ export class NativeThemeAdapter extends BaseAdapter {
  
    private themeSource: ConfigurationConstant.ColorMode;
    private ctxAdapter: ContextAdapter;
@@ -10,7 +12,7 @@ OHOS: refresh the system color mode for Electron theme bridging.
  
    constructor(@inject(ContextAdapter) ctxAdapter: ContextAdapter) {
      super();
-@@ -30,7 +29,8 @@
+@@ -30,16 +29,16 @@ export class NativeThemeAdapter extends BaseAdapter {
      if (!activeContext) {
        return;
      }
@@ -20,46 +22,25 @@ OHOS: refresh the system color mode for Electron theme bridging.
        this.themeSource = activeContext.config.colorMode;
      }
    }
-@@ -37,9 +37,7 @@
  
--  @LogMethod
--  getSystemNativeTheme(): ConfigurationConstant.ColorMode {
+   @LogMethod
+   getSystemNativeTheme(): ConfigurationConstant.ColorMode {
 -    if (!this.hasInit) {
-+  getSystemColorMode(): ConfigurationConstant.ColorMode {
 +    if (this.themeSource === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
        this.init();
 -      this.hasInit = true;
      }
      return this.themeSource;
    }
-@@ -46,4 +44,9 @@
- 
-+  @LogMethod
-+  getSystemNativeTheme(): ConfigurationConstant.ColorMode {
-+    return this.getSystemColorMode();
-+  }
-+
-   setSystemNativeTheme(themeSource: ConfigurationConstant.ColorMode =
-       ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
-     this.themeSource = themeSource;
+diff --git a/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets b/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets
+index d1cdd8d..b0ed5ee 100644
 --- a/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets
 +++ b/web_engine/src/main/ets/jsbindings/NativeThemeAdapterBind.ets
-@@ -15,6 +15,10 @@
-   return implNativeThemeAdapter().getSystemNativeTheme();
- }
- 
-+function getSystemColorMode(): ConfigurationConstant.ColorMode {
-+  return implNativeThemeAdapter().getSystemColorMode();
-+}
-+
- function setApplicationColorMode(themeSource: ConfigurationConstant.ColorMode) {
-   implNativeThemeAdapter().setApplicationColorMode(themeSource);
- }
-@@ -22,6 +26,7 @@
+@@ -22,6 +22,7 @@ function setApplicationColorMode(themeSource: ConfigurationConstant.ColorMode) {
  export class NativeThemeAdapterBind {
    static bind() {
      JsBindingUtils.bindFunction("NativeThemeAdapter.GetSystemNativeTheme", getSystemNativeTheme);
-+    JsBindingUtils.bindFunction("NativeThemeAdapter.GetSystemColorMode", getSystemColorMode);
++    JsBindingUtils.bindFunction("NativeThemeAdapter.GetSystemColorMode", getSystemNativeTheme);
      JsBindingUtils.bindFunction("NativeThemeAdapter.SetApplicationColorMode", setApplicationColorMode);
    }
  }
