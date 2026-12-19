@@ -12,11 +12,11 @@ const serverAuth = require('./server-auth.cjs');
 const startup = require('./startup.cjs');
 const tray = require('./tray.cjs');
 
-const libs = path.dirname(process.execPath);
+const libs = path.dirname(process.execPath || '');
 const runtimePath = path.join(libs, 'bun.bin');
 const cliPath = path.join(__dirname, 'zcode', 'bin', 'zcode.mjs');
-const embedded = fs.existsSync(runtimePath) && fs.existsSync(cliPath);
-const userData = app.getPath('userData');
+const embedded = typeof fs.existsSync === 'function' && fs.existsSync(runtimePath) && fs.existsSync(cliPath);
+const userData = typeof app.getPath === 'function' ? app.getPath('userData') : '';
 let config = { port: 0, workspace: '' };
 try {
   Object.assign(config, JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')));
