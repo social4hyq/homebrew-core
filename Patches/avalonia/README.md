@@ -1,24 +1,32 @@
 # Avalonia OpenHarmony patches
 
-Base: [Avalonia 12.2.1](https://github.com/AvaloniaUI/Avalonia/releases/tag/12.2.1), commit `f82550b9cd828c89a362de308cf57e433b6f147f`.
+Base: [Avalonia 12.2.2](https://github.com/AvaloniaUI/Avalonia/releases/tag/12.2.2).
+The formula stages the MIT-licensed [Avalonia.OpenHarmony adapter](https://github.com/maxinglo/Avalonia.OpenHarmony)
+at revision `d8eeca6cce85a717cd9a5b771ae937cad5b7bd12` before applying the patches.
+Its managed backend, ArkTS host, native bridge, Counter sample and licenses are
+copied from the pinned archive into the official Avalonia source tree.
 
-Apply the patches to a clean official Avalonia checkout in filename order:
+To replay manually, start with a clean Avalonia checkout and an extracted
+adapter archive. From the Avalonia checkout:
 
 ```sh
-git checkout --detach f82550b9cd828c89a362de308cf57e433b6f147f
-git submodule update --init --recursive
+adapter=/path/to/extracted/Avalonia.OpenHarmony
+mkdir -p src/OpenHarmony samples/OpenHarmony
+cp -R "$adapter"/src/Avalonia.OpenHarmony{,.ArkTS,.Native} src/OpenHarmony/
+cp -R "$adapter/samples/Counter" samples/OpenHarmony/
+cp "$adapter/LICENSE" src/OpenHarmony/LICENSE.Avalonia.OpenHarmony
+cp "$adapter/scripts/counter-licenses/MicroCom-LICENSE.txt" src/OpenHarmony/LICENSE.MicroCom
 for patch_file in /path/to/homebrew-core/Patches/avalonia/ohos/*.patch; do
   git apply --check "$patch_file" && git apply "$patch_file" || exit 1
 done
 ```
 
-- `0001` adds the managed backend. Its Avalonia dependencies are source project references.
-- `0002` adds the ArkUI XComponent host and C++ N-API bridge.
-- `0003` adds a Counter fixture for rendering, window lifecycle and system IME checks.
-- `0004` adds the .NET 12 ARM64 NativeAOT and unsigned HAP build entry point. See `src/OpenHarmony/README.md` after applying the patches.
+- `0001` adapts managed platform project references and Avalonia API changes.
+- `0002` adapts the ArkTS host to the selected SDK interfaces.
+- `0003` adjusts the Counter sample project and HAP configuration.
+- `0004` adds the ARM64 NativeAOT and unsigned HAP build entry point.
 
-The adapter and Counter derive from the MIT-licensed `maxinglo/Avalonia.OpenHarmony` revision `d8eeca6cce85a717cd9a5b771ae937cad5b7bd12`. The patches include its copyright and license. The graphics binaries and signing materials live outside the series.
-
-The series targets the 12.2.1 interfaces. Compared with the 12.1.6 baseline the original adapter used, it adapts to `ITopLevelImpl.Paint` taking `PaintOptions`, `IPlatformRenderInterface.CreateStreamGeometryBuilder` replacing `CreateStreamGeometry`, and the binding `Start`/`Stop` lifecycle becoming internal (called through `UnsafeAccessor`).
+The adapter's license and the MicroCom license are preserved. The graphics
+binaries and signing materials live outside the series.
 
 For an upstream update, replay the series onto the next official tag and build the Counter HAP from that tree. The build checks that the pinned native graphics assets match upstream's managed SkiaSharp and HarfBuzzSharp versions. Device acceptance covers the first frame, clicking **Add one**, window resize and minimize/restore, and committing Chinese text through the system IME.
