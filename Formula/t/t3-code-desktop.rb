@@ -5,6 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "420cd72c3da43248364146d874b0e537da1f7a6cb2173c6d98a9dad488e0cf1d"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -12,8 +13,8 @@ class T3CodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.16-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6c9f56bcf9983771f0034b34f38277dabc5335f1d476ca33f923a01fe7e6464c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.16-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b76096ef21fa9c58aead95c3d643fad1b87b16ac6ad574f782b60e9c2f12c267"
   end
 
   depends_on "gnu-tar" => :build
@@ -37,9 +38,7 @@ class T3CodeDesktop < Formula
     Resources/t3-code-desktop/app/package.json
     Resources/t3-code-desktop/app/pairing.cjs
     Resources/t3-code-desktop/app/waiting.html
-    Resources/t3-code-desktop/embedded/main.cjs
     Resources/t3-code-desktop/embedded/native-preload.cjs
-    Resources/t3-code-desktop/embedded/waiting.html
     Resources/t3-code-desktop/personalize/prepare.cjs
     Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
@@ -232,6 +231,7 @@ class T3CodeDesktop < Formula
       resources/resfile/resources/app/window-tray.cjs
       resources/resfile/resources/app/quit-confirmation.cjs
     ].each { |entry| assert_match entry, listing }
+    refute_includes listing, "resources/resfile/resources/app/native-preload.cjs"
     module_data = module_json.fetch("module")
     permissions = module_data.fetch("requestPermissions").map do |permission|
       permission.fetch("name")
@@ -240,7 +240,6 @@ class T3CodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/main.cjs"
-    system "node", "--check", tap_root/"Resources/t3-code-desktop/embedded/main.cjs"
     system "node", "--check", tap_root/"Resources/t3-code-desktop/embedded/native-preload.cjs"
     system "unzip", "-q", hap, "resources/resfile/resources/app/window-tray.cjs"
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
@@ -262,7 +261,7 @@ class T3CodeDesktop < Formula
     assert_equal %w[pty.node ffi-rs.openharmony-arm64.node],
                  package_spec.fetch("libs").map { |entry| entry.fetch("name") }
     assert_equal "t3", package_spec.fetch("trees").first.fetch("target")
-    assert_equal %w[backend.cjs main.cjs native-preload.cjs waiting.html],
+    assert_equal %w[native-preload.cjs],
                  package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
     cli_prefix = formula_opt_prefix("t3-code-cli")
     package_spec.fetch("libs").each do |entry|

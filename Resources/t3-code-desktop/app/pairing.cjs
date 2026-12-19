@@ -27,6 +27,11 @@ if (typeof module === 'object' && module.exports) module.exports = pairing;
 if (typeof globalThis === 'object') globalThis.T3CodePairing = pairing;
 
 if (typeof document === 'object') {
+  if (new URLSearchParams(window.location.search).get('mode') === 'embedded') {
+    document.getElementById('title').textContent = '启动内置 T3 Code';
+    document.getElementById('intro').textContent = '桌面端使用随应用打包的 T3 运行时，数据保存在应用沙箱内。';
+    document.getElementById('steps').firstElementChild.textContent = '首次启动需要几秒初始化本地服务。';
+  }
   const form = document.getElementById('connect-form');
   const input = document.getElementById('pairing-url');
   const message = document.getElementById('message');

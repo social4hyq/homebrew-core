@@ -35,9 +35,6 @@
     }
   ],
   "app_files": [
-    {"source": "app/backend.cjs", "target": "backend.cjs"},
-    {"source": "embedded/main.cjs", "target": "main.cjs"},
-    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"},
-    {"source": "embedded/waiting.html", "target": "waiting.html"}
+    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"}
   ]
 }

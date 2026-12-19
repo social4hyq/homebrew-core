@@ -23,8 +23,8 @@ label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;min-heigh
 <section class="card" aria-labelledby="title">
 <img class="mark" src="app-icon.png" alt="">
 <h1 id="title">连接到本机 T3 Code</h1>
-<p class="intro">桌面客户端连接到由 <code>t3-code-cli</code> 提供的本地服务。</p>
-<ol class="steps">
+<p id="intro" class="intro">桌面客户端连接到由 <code>t3-code-cli</code> 提供的本地服务。</p>
+<ol id="steps" class="steps">
 <li>弱沙箱安装会自动复用或启动本机 T3 服务。</li>
 <li>若自动连接不可用，在终端运行 <code>t3 serve</code>，再粘贴 Pairing URL。</li>
 </ol>
@@ -34,6 +34,7 @@ label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;min-heigh
 <button type="submit">连接</button>
 <p class="note" id="message" role="status" aria-live="polite"></p>
 </form>
+<pre id="diagnostics" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16em;overflow:auto"></pre>
 <p class="privacy">仅接受本机回环地址。配对令牌只用于本次连接，不会由此页面保存。</p>
 </section>
 </main>
