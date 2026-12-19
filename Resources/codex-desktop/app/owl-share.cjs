@@ -161,7 +161,9 @@ function planRedirect({ name, args, hostNode, bridge, endpoint, codexCli }) {
   if (name !== 'spawn' || !hostNode || !isDesktopAppServerArgs(args)) return null;
   return {
     command: hostNode,
-    args: [bridge, '--endpoint', endpoint, '--codex', codexCli, '--', ...args],
+    // Standalone Node crashes in the HAP V8 code-range reservation on OHOS;
+    // --jitless matches Electron's utility process and keeps the bridge alive.
+    args: ['--jitless', bridge, '--endpoint', endpoint, '--codex', codexCli, '--', ...args],
   };
 }
 
