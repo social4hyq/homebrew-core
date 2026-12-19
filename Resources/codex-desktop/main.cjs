@@ -5,7 +5,6 @@ require('./system-theme.cjs').installSystemThemeBridge({
 const fs = require('node:fs');
 const path = require('node:path');
 const { importPackage, installedPayload } = require('./import.cjs');
-const { probeCodex } = require('./probe.cjs');
 const pins = require('./vendor.json');
 const host = require('./host.json');
 
@@ -89,10 +88,6 @@ handle('restart', () => {
   app.relaunch();
   app.exit(0);
   return true;
-});
-handle('probe', () => {
-  const config = require('./runtime-paths.cjs')(root);
-  return probeCodex(config.codexCli || host.codex, path.join(root, 'isolated-cli-probe'), config.path || host.path);
 });
 handle('launch', async () => {
   if (importing || !await checkImported()) throw new Error('请先完成桌面组件导入。');

@@ -58,7 +58,7 @@ def stage(template, destination):
 
     app = destination / 'web_engine/src/main/resources/resfile/resources/app'
     app.mkdir(parents=True)
-    for name in ('main.cjs', 'preload.cjs', 'probe.cjs', 'import.cjs', 'desktop.cjs',
+    for name in ('main.cjs', 'preload.cjs', 'import.cjs', 'desktop.cjs',
                  'runtime-paths.cjs', 'vendor.json', 'index.html', 'renderer.js',
                  'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
@@ -79,7 +79,7 @@ def stage(template, destination):
     compat = Path(os.environ.get('CODEX_DESKTOP_COMPAT_DIR') or SOURCE / 'app')
     (app / 'compat').mkdir()
     for name in ('owl-compat.cjs', 'owl-sqlite-shim.cjs', 'owl-host-shim.cjs', 'owl-share.cjs',
-                 'owl-pty-shim.cjs', 'owl-pty-host.cjs', 'owl-utility-entry.cjs', 'owl-codex-bridge.cjs'):
+                 'owl-pty-shim.cjs', 'owl-pty-host.cjs', 'owl-utility-entry.cjs'):
         shutil.copyfile(compat / name, app / 'compat' / name)
     shutil.copytree(SOURCE / 'node_modules', app / 'node_modules', ignore=ignore_native_dependencies)
 
