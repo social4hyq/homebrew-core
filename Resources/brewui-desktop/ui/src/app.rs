@@ -166,6 +166,7 @@ pub struct BrewUi {
 
     pub services: Vec<BrewService>,
     pub services_loaded: bool,
+    pub services_loading: bool,
     pub services_error: String,
     pub services_action_error: String,
     pub services_filter: usize,
@@ -176,21 +177,25 @@ pub struct BrewUi {
 
     pub doctor: Option<DoctorResult>,
     pub doctor_loaded: bool,
+    pub doctor_loading: bool,
     pub doctor_raw: String,
     pub doctor_error: String,
     pub doctor_selected: usize,
 
     pub config: Vec<ConfigItem>,
     pub config_loaded: bool,
+    pub config_loading: bool,
     pub config_error: String,
     pub taps: Vec<String>,
     pub taps_loaded: bool,
+    pub taps_loading: bool,
     pub tap_input: String,
     pub trust_input: String,
     pub brew_env_path: String,
     pub brew_env_content: String,
     pub brew_env_status: String,
     pub brew_env_saving: bool,
+    pub brew_env_loading: bool,
 
     pub console_text: String,
     pub console_expanded: bool,
@@ -251,6 +256,7 @@ impl BrewUi {
             desktop_diagnosis_target: String::new(),
             services: Vec::new(),
             services_loaded: false,
+            services_loading: false,
             services_error: String::new(),
             services_action_error: String::new(),
             services_filter: 0,
@@ -260,20 +266,24 @@ impl BrewUi {
             service_detail_loading: false,
             doctor: None,
             doctor_loaded: false,
+            doctor_loading: false,
             doctor_raw: String::new(),
             doctor_error: String::new(),
             doctor_selected: 0,
             config: Vec::new(),
             config_loaded: false,
+            config_loading: false,
             config_error: String::new(),
             taps: Vec::new(),
             taps_loaded: false,
+            taps_loading: false,
             tap_input: String::new(),
             trust_input: String::new(),
             brew_env_path: String::new(),
             brew_env_content: String::new(),
             brew_env_status: String::new(),
             brew_env_saving: false,
+            brew_env_loading: false,
             console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
             console_expanded: false,
             task_phase: TaskPhase::Idle,
@@ -472,6 +482,8 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
+        self.services_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -495,6 +507,7 @@ impl BrewUi {
                     Err(error) => this.services_error = error,
                 }
                 this.services_loaded = true;
+                this.services_loading = false;
                 cx.notify();
             });
         })
@@ -540,6 +553,8 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
+        self.doctor_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
@@ -550,6 +565,7 @@ impl BrewUi {
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
                 this.doctor_loaded = true;
+                this.doctor_loading = false;
                 match result {
                     Ok(job) => {
                         this.doctor_raw = job.output.clone();
@@ -587,6 +603,8 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
+        self.config_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
@@ -595,6 +613,7 @@ impl BrewUi {
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
                 this.config_loaded = true;
+                this.config_loading = false;
                 match result {
                     Ok(job) if job.exit_code == Some(0) => {
                         this.config = host::parse_config(&job.output);
@@ -623,6 +642,8 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
+        self.taps_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
@@ -631,6 +652,7 @@ impl BrewUi {
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
                 this.taps_loaded = true;
+                this.taps_loading = false;
                 if let Ok(job) = result
                     && job.exit_code == Some(0)
                 {
@@ -647,6 +669,7 @@ impl BrewUi {
             return;
         };
         self.desktop_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
@@ -738,6 +761,8 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
+        self.brew_env_loading = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
@@ -753,6 +778,7 @@ impl BrewUi {
                     }
                     Err(_) => this.brew_env_status = "无法读取 brew.env".to_string(),
                 }
+                this.brew_env_loading = false;
                 cx.notify();
             });
         })
