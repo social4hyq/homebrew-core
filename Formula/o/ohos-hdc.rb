@@ -10,6 +10,11 @@ class OhosHdc < Formula
     skip "Pinned to an OpenHarmony 7.0 release commit"
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hdc-v3.2.0f-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ce24a2a39fe02c645490b3a58579f3c388288e11aa24bde8d0069588b5a03613"
+  end
+
   depends_on "ohos-sdk" => :build
   depends_on "python@3.15" => :build
   depends_on "libusb"
