@@ -12,8 +12,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11ef58db120cb0f87788e4faf95cb3d6587d418d492cdbc58ab63f6d22c47447"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e3c302c60610b7cc9b46fd3d0c6d3828a53b77ea0c5cca531b851bbdf40e104"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
