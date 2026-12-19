@@ -53,6 +53,13 @@ for name in $(jq -r '.[]' <<< "$CHANGED_JSON"); do
   done
   [ "$audit_ok" = true ] || FAIL+=("$name")
 
+  if [ -d "Patches/$name" ]; then
+    echo "== check-patch-context $name =="
+    if ! python3 "$(dirname "$0")/check-patch-context.py" "Patches/$name"; then
+      FAIL+=("$name (patch-context)")
+    fi
+  fi
+
   if cexec "env -u HOMEBREW_NO_INSTALL_FROM_API $BREW_ENV brew info --json=v2 homebrew/core/$name" >/dev/null 2>&1; then
     COLLIDE+=("$name")
   fi

@@ -2,18 +2,28 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 
 --- a/snow_shot/src/presentation/services/screenshotmanualsave.cpp
 +++ b/snow_shot/src/presentation/services/screenshotmanualsave.cpp
-@@ -6,0 +7,3 @@
+@@ -4,6 +4,9 @@
+ #include "snow_shot/presentation/screenshotencodingsettings.h"
+ #include "snow_shot/presentation/screenshotexportartifact.h"
+ #include "snow_shot/runtime/runtimeactivitytracker.h"
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
-@@ -10,0 +14 @@
+ 
+ #include <QCoreApplication>
+ #include <QEvent>
+@@ -10,6 +13,10 @@
+ #include <QFileDialog>
 +#include <QFile>
-@@ -11,0 +16,2 @@
+ #include <QFileInfo>
 +#include <QDir>
 +#include <QStandardPaths>
-@@ -12,0 +19 @@
+ #include <QThread>
 +#include <QUuid>
-@@ -15,0 +23,11 @@
+ #include <utility>
+ 
+ namespace {
+@@ -16,3 +23,14 @@
 +#ifdef Q_OS_HARMONY
 +QString stagedUserFilePath() {
 +    const QString cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -25,7 +35,13 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 +}
 +#endif
 +
-@@ -57,0 +76,8 @@
+ class NativeSaveSession final : public QObject {
+   public:
+     NativeSaveSession(QObject* lifetime, QWidget* owner,
+@@ -55,6 +73,14 @@
+         m_finished = true;
+         if (cancelSource && m_source)
+             m_source->cancel();
 +#ifdef Q_OS_HARMONY
 +        if (m_pendingUserFileExportId != 0) {
 +            const quint64 id = std::exchange(m_pendingUserFileExportId, 0);
@@ -34,7 +50,13 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 +        if (!m_stagingPath.isEmpty())
 +            static_cast<void>(QFile::remove(m_stagingPath));
 +#endif
-@@ -104,0 +131,15 @@
+         if (m_dialog) {
+             disconnect(m_dialog, nullptr, this, nullptr);
+             m_dialog->reject();
+@@ -102,6 +128,21 @@
+         const auto destination =
+             screenshotManualSaveDestination(paths.first(), m_dialog->selectedNameFilter());
+         m_writing = true;
 +        bool pickerUri = false;
 +        QString outputPath = destination.path;
 +#ifdef Q_OS_HARMONY
@@ -50,13 +72,20 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 +        if (pickerUri)
 +            m_stagingPath = outputPath;
 +#endif
-@@ -111,2 +152,3 @@
+         const QPointer<NativeSaveSession> guard(this);
+         if (m_saving)
+             m_saving();
+@@ -108,10 +149,48 @@
+         if (!guard || m_finished)
+             return;
+         if (!m_source->requestSaveToPath(
 -                this, destination.path, destination.format, m_encoding,
 -                [this](ScreenshotExportTaskResult result) {
 +                this, outputPath, destination.format, m_encoding,
 +                [this, guard, pickerUri,
 +                 targetUri = destination.path](ScreenshotExportTaskResult result) {
-@@ -114,0 +157,37 @@
+                     if (m_finished)
+                         return;
 +#ifdef Q_OS_HARMONY
 +                    if (result.succeeded() && pickerUri) {
 +                        const quint64 id =
@@ -94,7 +123,13 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 +                    Q_UNUSED(pickerUri)
 +                    Q_UNUSED(targetUri)
 +#endif
-@@ -132,0 +212,8 @@
+                     if (result.succeeded())
+                         static_cast<void>(
+                             snow_shot::storage::ScreenshotSettings().setLastManualSaveDirectory(
+@@ -130,6 +209,14 @@
+         if (m_finished)
+             return;
+         m_finished = true;
 +#ifdef Q_OS_HARMONY
 +        if (m_pendingUserFileExportId != 0) {
 +            const quint64 id = std::exchange(m_pendingUserFileExportId, 0);
@@ -103,8 +138,17 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 +        if (!m_stagingPath.isEmpty())
 +            static_cast<void>(QFile::remove(m_stagingPath));
 +#endif
-@@ -158,0 +246,4 @@
+         const auto source = std::move(m_source);
+         Q_UNUSED(source);
+         auto completion = std::move(m_completion);
+@@ -156,6 +243,10 @@
+     bool m_writing = false;
+     bool m_finished = false;
+     bool m_cancelling = false;
 +#ifdef Q_OS_HARMONY
 +    QString m_stagingPath;
 +    quint64 m_pendingUserFileExportId = 0;
 +#endif
+ };
+ } // namespace
+ 

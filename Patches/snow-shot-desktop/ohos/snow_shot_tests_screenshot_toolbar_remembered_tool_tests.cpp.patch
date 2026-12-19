@@ -2,11 +2,24 @@ OHOS: adapt snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp to cove
 
 --- a/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
 +++ b/snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp
-@@ -29,0 +30 @@
+@@ -27,6 +27,7 @@
+ #include "widgets/button.h"
+ #include <QAbstractButton>
+ #include <QEvent>
 +#include <QEventLoop>
-@@ -33,0 +35 @@
+ #include <QElapsedTimer>
+ #include <QPointer>
+ #include <QScopeGuard>
+@@ -33,4 +34,5 @@
+ #include <QTemporaryDir>
 +#include <QTimer>
-@@ -758,0 +761,68 @@
+ #include <QThread>
+ #include <QWindow>
+ 
+@@ -756,6 +758,74 @@
+             handler.handleMouseRelease(nullptr, QPointF(30, 40));
+         else
+             require(dispatch(), "keyboard shortcut must be handled");
 +void detachedScrollingToolbarSurvivesHiddenOwner() {
 +    QWidget owner;
 +    owner.show();
@@ -75,10 +88,19 @@ OHOS: adapt snow_shot/tests/screenshot_toolbar_remembered_tool_tests.cpp to cove
 +    require(!toolbar.isVisible(),
 +            "leaving scrolling must cancel the deferred toolbar presentation");
 +}
-@@ -889,0 +960,6 @@
+         require(commands.calls == 1 && preparations == (captureAction ? 0 : 1),
+                 "selection must reach its real toolbar command exactly once");
+         require(presentations == (completion ? 0 : 1) &&
+@@ -887,6 +957,12 @@
+     QTemporaryDir storageDirectory;
+     require(storageDirectory.isValid(), "failed to create toolbar test storage directory");
+     auto& applicationStorage = storage::ApplicationStorage::instance();
 +    if (application.arguments().contains(QStringLiteral("--detached-scrolling-only"))) {
 +        detachedScrollingToolbarSurvivesHiddenOwner();
 +        deferredScrollingToolbarRaisesAboveSettings();
 +        applicationStorage.shutdown();
 +        return 0;
 +    }
+     static_cast<void>(
+         applicationStorage.initialize({storageDirectory.filePath(QStringLiteral("bin")),
+                                        storageDirectory.filePath(QStringLiteral("data")), 60000}));

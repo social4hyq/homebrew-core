@@ -2,6 +2,12 @@ OHOS: adapt snow_shot/src/presentation/components/titlebarwidget.cpp to integrat
 
 --- a/snow_shot/src/presentation/components/titlebarwidget.cpp
 +++ b/snow_shot/src/presentation/components/titlebarwidget.cpp
-@@ -292 +292 @@
+@@ -267,7 +267,7 @@
+ }
+ 
+ void TitleBarWidget::mousePressEvent(QMouseEvent* event) {
 -#ifdef Q_OS_MACOS
 +#if defined(Q_OS_MACOS) || defined(Q_OS_HARMONY)
+     if (event->button() == Qt::LeftButton) {
+         QWidget* topLevelWindow = window();
+         if (topLevelWindow != nullptr && topLevelWindow->windowHandle() != nullptr &&

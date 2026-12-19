@@ -2,10 +2,16 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp t
 
 --- a/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
 +++ b/snow_shot/src/presentation/selector/screenshotselectorworkflow.cpp
-@@ -53 +53,5 @@
+@@ -50,7 +50,11 @@
+ 
+     QVector<CapturedDisplayModel> displays;
+     m_context.displaySession.forEachActiveDisplay([&](qsizetype, const CapturedDisplayModel& d) {
 -        displays.push_back(screenshotSelectorDisplayGeometry(d));
 +        CapturedDisplayModel model = screenshotSelectorDisplayGeometry(d);
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +        model.image = d.image;
 +#endif
 +        displays.push_back(std::move(model));
+     });
+     if (!m_context.selectorService.startRefreshWithDisplays(excludedHwnds(), displays)) {
+         return;

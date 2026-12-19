@@ -2,8 +2,14 @@ OHOS: adapt snow-crates/crates/snow-ocr-process/Cargo.toml to support the OHOS R
 
 --- a/snow-crates/crates/snow-ocr-process/Cargo.toml
 +++ b/snow-crates/crates/snow-ocr-process/Cargo.toml
-@@ -10,0 +11,4 @@
+@@ -8,6 +8,10 @@
+ name = "snow-ocr-process"
+ path = "src/main.rs"
+ 
 +[lib]
 +name = "snow_ocr_inprocess"
 +crate-type = ["cdylib"]
 +
+ [features]
+ crash-diagnostics = ["dep:snow-diagnostics"]
+ default = []

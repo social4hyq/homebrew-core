@@ -2,7 +2,13 @@ OHOS: adapt snow_shot/src/presentation/services/globalshortcutbackend_p.h to int
 
 --- a/snow_shot/src/presentation/services/globalshortcutbackend_p.h
 +++ b/snow_shot/src/presentation/services/globalshortcutbackend_p.h
-@@ -17,0 +18,3 @@
+@@ -15,6 +15,9 @@
+ #ifdef Q_OS_MACOS
+ [[nodiscard]] std::unique_ptr<GlobalShortcutBackend> createMacOSGlobalShortcutBackend();
+ #endif
 +#ifdef Q_OS_HARMONY
 +[[nodiscard]] std::unique_ptr<GlobalShortcutBackend> createOhosGlobalShortcutBackend();
 +#endif
+ 
+ } // namespace snow_shot::presentation
+ 

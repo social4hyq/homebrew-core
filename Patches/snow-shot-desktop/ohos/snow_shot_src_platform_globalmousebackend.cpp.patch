@@ -2,18 +2,38 @@ OHOS: adapt snow_shot/src/platform/globalmousebackend.cpp to support OHOS screen
 
 --- a/snow_shot/src/platform/globalmousebackend.cpp
 +++ b/snow_shot/src/platform/globalmousebackend.cpp
-@@ -10,0 +11,3 @@
+@@ -8,6 +8,9 @@
+ #ifdef Q_OS_MACOS
+ std::unique_ptr<GlobalMouseBackend> createMacOSGlobalMouseBackend();
+ #endif
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +std::unique_ptr<GlobalMouseBackend> createOhosGlobalMouseBackend();
 +#endif
-@@ -15,0 +19,5 @@
+ 
+ namespace {
+ class UnsupportedGlobalMouseBackend final : public GlobalMouseBackend {
+@@ -14,5 +17,10 @@
+   public:
+     void start(Handler, FailureHandler failure) override {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +        // Global mouse gestures are intentionally unsupported on OHOS. Keep
 +        // the backend unavailable without showing a startup failure popup.
 +        Q_UNUSED(failure);
 +#else
-@@ -18,0 +27 @@
+         if (failure) {
+             failure(0);
+         }
+@@ -19,3 +27,4 @@
 +#endif
-@@ -34,0 +44,2 @@
+     }
+     void stop() override {}
+     void configure(const GlobalMouseConfiguration&) override {}
+@@ -32,6 +41,8 @@
+     return createWindowsGlobalMouseBackend();
+ #elif defined(Q_OS_MACOS)
+     return createMacOSGlobalMouseBackend();
 +#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    return createOhosGlobalMouseBackend();
+ #else
+     return std::make_unique<UnsupportedGlobalMouseBackend>();
+ #endif

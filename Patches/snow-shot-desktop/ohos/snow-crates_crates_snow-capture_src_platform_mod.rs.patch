@@ -2,36 +2,61 @@ OHOS: adapt snow-crates/crates/snow-capture/src/platform/mod.rs to support the O
 
 --- a/snow-crates/crates/snow-capture/src/platform/mod.rs
 +++ b/snow-crates/crates/snow-capture/src/platform/mod.rs
-@@ -3 +3 @@
+@@ -1,14 +1,14 @@
+ use std::sync::Arc;
+ 
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -6 +6 @@
+ use crate::backend::MonitorCapturer;
+ use crate::backend::{AutoBackendPolicy, CaptureBackend, CaptureBackendKind};
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -8 +8 @@
+ use crate::error::{CaptureError, CaptureResult};
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -11 +11 @@
+ use crate::monitor::MonitorId;
+ use crate::region::MonitorLayout;
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -15,0 +16,4 @@
+ use crate::window::WindowId;
+ 
+ #[cfg(target_os = "windows")]
+@@ -15,6 +15,10 @@
+ pub(crate) mod windows;
 +#[cfg(target_env = "ohos")]
 +pub(crate) mod ohos;
 +#[cfg(any(target_env = "ohos", test))]
 +mod ohos_frame;
-@@ -17 +21 @@
+ 
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -24 +28 @@
+ fn unsupported_error() -> CaptureError {
+     CaptureError::platform(anyhow::anyhow!(
+         "screen capture is only supported on Windows"
+@@ -21,10 +25,10 @@
+     ))
+ }
+ 
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -27 +31 @@
+ struct UnsupportedBackend;
+ 
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
-@@ -79 +83 @@
+ impl CaptureBackend for UnsupportedBackend {
+     fn enumerate_monitors(&self) -> CaptureResult<Vec<MonitorId>> {
+         Err(unsupported_error())
+@@ -76,7 +80,7 @@
+     windows::monitor::snapshot_layout_from_monitors(monitors)
+ }
+ 
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(target_env = "ohos")]
-@@ -83,0 +88,15 @@
+ pub(crate) fn build_backend(
+     _kind: CaptureBackendKind,
+     _auto_policy: Option<AutoBackendPolicy>,
+@@ -83,4 +87,19 @@
+ ) -> crate::error::CaptureResult<Arc<dyn CaptureBackend>> {
 +    Ok(Arc::new(ohos::OhosBackend))
 +}
 +
@@ -47,6 +72,12 @@ OHOS: adapt snow-crates/crates/snow-capture/src/platform/mod.rs to support the O
 +    _kind: CaptureBackendKind,
 +    _auto_policy: Option<AutoBackendPolicy>,
 +) -> crate::error::CaptureResult<Arc<dyn CaptureBackend>> {
-@@ -87 +106 @@
+     Ok(Arc::new(UnsupportedBackend))
+ }
+ 
+@@ -87,4 +106,4 @@
 -#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+ pub(crate) fn monitor_layout_from_monitors(
+     _monitors: Vec<crate::monitor::MonitorId>,
+ ) -> crate::error::CaptureResult<MonitorLayout> {

@@ -2,6 +2,12 @@ OHOS: adapt snow_shot/src/presentation/components/screenshothistorypagewidget.cp
 
 --- a/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
 +++ b/snow_shot/src/presentation/components/screenshothistorypagewidget.cpp
-@@ -1582 +1582 @@
+@@ -1570,7 +1570,7 @@
+     for (int index = firstIndex; index < lastIndex; ++index)
+         m_pageRecordIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
 -        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&](int index) {
 +        m_entryGrid->setPage(m_pageRecordIds, m_assetGeneration, [&, firstIndex = firstIndex](int index) {
+             const auto& record = m_filteredRecords[firstIndex + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(menu, [&](EntryActionId action) {
