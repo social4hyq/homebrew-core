@@ -29,14 +29,19 @@ function startBackend(binary, root, { timeout = 15000 } = {}) {
   });
   let closed = false;
   let stopping = false;
+  const finished = new Promise((resolve) => {
+    const finish = () => { closed = true; resolve(); };
+    child.once('exit', finish);
+    child.once('error', finish);
+  });
   const stop = () => {
-    if (closed || stopping) return;
+    if (closed || stopping) return finished;
     stopping = true;
     child.kill('SIGTERM');
     const fallback = setTimeout(() => { if (!closed) child.kill('SIGKILL'); }, 2000);
     fallback.unref();
+    return finished;
   };
-  child.once('close', () => { closed = true; });
   const ready = new Promise((resolve, reject) => {
     let pending = '';
     const timer = setTimeout(() => { stop(); reject(new Error('OpenCode readiness timed out')); }, timeout);
@@ -44,7 +49,7 @@ function startBackend(binary, root, { timeout = 15000 } = {}) {
       clearTimeout(timer);
       child.stdout.off('data', onLine);
       if (error) reject(error);
-      else resolve({ origin: `http://127.0.0.1:${port}`, authorization: 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64') });
+      else resolve({ origin: `http://127.0.0.1:${port}`, authHeader: 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64') });
     };
     function onLine(data) {
       pending = (pending + data).slice(-8192);

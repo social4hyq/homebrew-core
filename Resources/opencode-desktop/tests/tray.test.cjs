@@ -1,116 +1,64 @@
 'use strict';
-
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 
-const appDir = path.join(__dirname, '..', 'app');
-const trayPath = path.join(appDir, 'tray.cjs');
+const trayPath = path.join(__dirname, '../../_shared/web-shell/tray.cjs');
 
-// Load tray.cjs against a fake `electron` and return what it did to it.
 function loadTray() {
-  const calls = { setContextMenu: [], exit: [], templates: [] };
-  const fake = {
-    app: { exit: (code) => calls.exit.push(code) },
-    Menu: { buildFromTemplate: (template) => { calls.templates.push(template); return { template }; } },
+  const menus = [];
+  const exits = [];
+  const electron = {
+    app: { exit: (code) => exits.push(code) },
+    Menu: { buildFromTemplate: (items) => items },
     Tray: class {
       setToolTip() {}
       on() {}
-      setContextMenu(menu) { calls.setContextMenu.push(menu); }
+      setContextMenu(menu) { menus.push(menu); }
     },
     nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
   };
-  const original = Module._load;
-  Module._load = function load(request, ...rest) {
-    return request === 'electron' ? fake : original.call(this, request, ...rest);
-  };
-  delete require.cache[trayPath];
-  try {
-    return { tray: require(trayPath), calls };
-  } finally {
-    Module._load = original;
-    delete require.cache[trayPath];
-  }
+  const mod = { exports: {} };
+  new Function('require', 'module', '__dirname', fs.readFileSync(trayPath, 'utf8'))(
+    (name) => name === 'electron' ? electron : require(name), mod, path.dirname(trayPath));
+  return { tray: mod.exports, menus, exits };
 }
 
-const codeLines = (file) => fs.readFileSync(file, 'utf8').split('\n').filter((line) => !/^\s*\/\//.test(line));
+function labels(items) { return items.map(({ label, type }) => label || type); }
 
-test('create hands the status bar exactly one menu', () => {
-  const { tray, calls } = loadTray();
-  tray.create({ onQuitRequest: () => {} });
-  assert.equal(calls.setContextMenu.length, 1);
-  assert.equal(calls.templates.length, 1);
-});
-
-test('the menu keeps the shared layout: show, separator, quit', () => {
-  const { tray, calls } = loadTray();
-  tray.create({ onQuitRequest: () => {} });
-  const items = calls.templates[0];
-  assert.deepEqual(items.map((item) => item.label || item.type), ['显示窗口', 'separator', '退出应用']);
-});
-
-test('a restart item goes before the separator when asked for', () => {
-  const { tray, calls } = loadTray();
-  tray.create({ onRestartBackend: () => {}, onQuitRequest: () => {} });
-  assert.deepEqual(calls.templates[0].map((item) => item.label || item.type),
-    ['显示窗口', '重新启动后端', 'separator', '退出应用']);
-});
-
-test('the menu opencode-app builds: show, reconnect, separator, quit, set once', () => {
-  const { tray, calls } = loadTray();
-  const seen = [];
-  tray.create({
-    restartLabel: '重新连接后端',
-    onRestartBackend: () => seen.push('restart'),
-    onQuitRequest: () => seen.push('quit'),
-  });
-  assert.equal(calls.setContextMenu.length, 1);
-  const items = calls.templates[0];
-  assert.deepEqual(items.map((item) => item.label || item.type), ['显示窗口', '重新连接后端', 'separator', '退出应用']);
-  items[1].click();
-  items[3].click();
-  assert.deepEqual(seen, ['restart', 'quit']);
-  assert.deepEqual(calls.exit, []);
-});
-
-test('with onQuitRequest the quit item calls it and neither exits nor marks quitting', () => {
-  const { tray, calls } = loadTray();
-  let asked = 0;
-  tray.create({ onQuitRequest: () => { asked += 1; } });
-  calls.templates[0][2].click();
-  assert.equal(asked, 1);
-  assert.deepEqual(calls.exit, []);
-  assert.equal(tray.isQuitting(), false);
-});
-
-test('without onQuitRequest the quit item behaves as in the shared tray', () => {
-  const { tray, calls } = loadTray();
-  let hooked = 0;
-  tray.create({ onQuit: () => { hooked += 1; } });
-  calls.templates[0][2].click();
-  assert.equal(hooked, 1);
-  assert.deepEqual(calls.exit, [0]);
-  assert.equal(tray.isQuitting(), true);
-});
-
-test('a failing onQuit hook still exits', () => {
-  const { tray, calls } = loadTray();
-  tray.create({ onQuit: () => { throw new Error('boom'); } });
-  const original = console.error;
-  console.error = () => {};
-  try {
-    calls.templates[0][2].click();
-  } finally {
-    console.error = original;
+test('menu is installed once and supports default and OpenCode reconnect labels', () => {
+  for (const [restartLabel, expected] of [[undefined, '重新启动后端'], ['重新连接后端', '重新连接后端']]) {
+    const { tray, menus, exits } = loadTray();
+    const seen = [];
+    tray.create({ restartLabel, onRestartBackend: () => seen.push('restart'), onQuitRequest: () => seen.push('quit') });
+    assert.deepEqual(menus.map(labels), [['显示窗口', expected, 'separator', '退出应用']]);
+    menus[0][1].click();
+    menus[0][3].click();
+    assert.deepEqual(seen, ['restart', 'quit']);
+    assert.deepEqual(exits, []);
+    assert.equal(tray.isQuitting(), false);
   }
-  assert.deepEqual(calls.exit, [0]);
 });
 
-test('only tray.cjs sets the context menu, and only once', () => {
-  const inTray = codeLines(trayPath).filter((line) => line.includes('setContextMenu('));
-  assert.equal(inTray.length, 1);
-  const inMain = codeLines(path.join(appDir, 'main.cjs')).filter((line) => line.includes('setContextMenu('));
-  assert.deepEqual(inMain, []);
+test('the default menu quits even if a cleanup hook fails', (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const fails of [false, true]) {
+    const { tray, menus, exits } = loadTray();
+    let called = false;
+    tray.create({ onQuit: () => { called = true; if (fails) throw new Error('boom'); } });
+    assert.deepEqual(menus.map(labels), [['显示窗口', 'separator', '退出应用']]);
+    menus[0][2].click();
+    assert.ok(called);
+    assert.deepEqual(exits, [0]);
+    assert.equal(tray.isQuitting(), true);
+  }
+});
+
+test('only the shared tray registers a menu', () => {
+  const app = path.join(__dirname, '../app');
+  assert.equal(fs.readFileSync(trayPath, 'utf8').match(/\.setContextMenu\(/g).length, 1);
+  for (const source of ['main.cjs', 'shell.cjs', '../embedded/main.cjs']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(app, source), 'utf8'), /\.setContextMenu\(/);
+  }
 });

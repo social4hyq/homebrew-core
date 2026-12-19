@@ -6,7 +6,7 @@ class OpencodeDesktop < Formula
   # Tap-authored shell sources (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -31,16 +31,18 @@ class OpencodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/quit-confirmation.test.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/_shared/web-shell/tray.cjs
     Resources/opencode-desktop/app-package.json
     Resources/opencode-desktop/app/config.json
     Resources/opencode-desktop/app/main.cjs
     Resources/opencode-desktop/app/personalize.cjs
     Resources/opencode-desktop/app/package.json
-    Resources/opencode-desktop/app/tray.cjs
+    Resources/opencode-desktop/app/shell.cjs
     Resources/opencode-desktop/app/waiting.json
     Resources/opencode-desktop/assets/icon.png
     Resources/opencode-desktop/assets/tray-icon.png
@@ -76,10 +78,11 @@ class OpencodeDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs tray.cjs config.json].each do |name|
+    %w[main.cjs shell.cjs config.json].each do |name|
       cp res/"app"/name, app/name
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
@@ -135,29 +138,8 @@ class OpencodeDesktop < Formula
                     ],
               JSON5
 
-    # windowStageClose hides the ability and returns true, which tells the system
-    # not to close the window, so the window goes to the tray. Returning false let
-    # the system close it right after the hide: the ability's session was destroyed
-    # and the whole app was killed and relaunched. The tray quit calls app.exit()
-    # to bypass this handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    system "patch", "--fuzz=0", "-p1", "-d", shell,
+           "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
@@ -287,6 +269,7 @@ class OpencodeDesktop < Formula
     assert_match "createQuitConfirmation",
                  shell_output("unzip -p #{hap} resources/resfile/resources/app/quit-confirmation.cjs")
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/main.cjs"
+    system "node", "--check", tap_root/"Resources/opencode-desktop/app/shell.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/app/personalize.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/embedded/main.cjs"
     system "node", "--check", tap_root/"Resources/opencode-desktop/embedded/backend.cjs"

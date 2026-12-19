@@ -1,291 +1,128 @@
 'use strict';
-// OpenCode desktop shell for OpenHarmony.
-// Connects to the background service `opencode service` runs for the terminal
-// (the TUI, `opencode run` and this shell share one process, so they see the
-// same sessions) and injects HTTP basic auth for its origin. The service's
-// address and password come from its state file, not from this package. The
-// host `opencode` binary and the host environment it needs are baked into
-// config.json by the `ohos-app` personalizer before HAP signing. On launch the shell
-// starts the service when it is not running (requires the CUSTOM_SANDBOX /
-// READ_WRITE_USER_FILE ACLs) and never stops it itself. A service started by
-// this shell still ends when the app process ends (`aa force-stop`, tray quit):
-// measured on the device, detaching does not keep it alive. Only a service
-// started from a terminal outlives the app.
-const { app, BrowserWindow, dialog } = require('electron');
+const electron = require('electron');
+const { app, dialog } = electron;
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const tray = require('./tray.cjs');
+const { createQuitConfirmation } = require('./quit-confirmation.cjs');
+const { createShell, installLifecycle, loadService, probe, activeSessionCount } = require('./shell.cjs');
 
 let config = {};
-try {
-  Object.assign(config, JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')));
-} catch (error) {
-  console.error('OPENCODE_DESKTOP config unreadable: ' + String(error));
-}
-const host = config.host && typeof config.host === 'object' ? config.host : {};
+try { config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')) ?? {}; }
+catch (error) { console.error('OPENCODE_DESKTOP config unreadable: ' + String(error)); }
+const host = config.host ?? {};
 const configured = typeof host.home === 'string' && host.home.length > 0;
 const canAutoStart = configured && typeof config.opencode === 'string' && config.opencode.length > 0;
-
-let serveSpawnError = '';
-// DSH-style switch: OPENCODE_DESKTOP_NO_TRAY=1 (or "tray": false in config.json)
-// restores the old behaviour where closing the window quits the shell.
-const useTray = process.env.OPENCODE_DESKTOP_NO_TRAY !== '1' && config.tray !== false;
-let trayReady = false;
-let shellWindow = null;
-let driving = false;
-// True once this shell had to start the service (it was not running when the
-// shell connected). Such a service ends with the app, so quitting may interrupt
-// running tasks; a service that was already up is not touched by quitting.
+let startError;
 let startedService = false;
+let shellWindow;
+let trayReady = false;
 
-// The state file `opencode service` writes: {"url", "password", "pid", ...}.
-// An empty xdgState means the host did not define XDG_STATE_HOME.
-function serviceStatePath() {
-  const state = typeof host.xdgState === 'string' && host.xdgState ? host.xdgState : path.join(host.home, '.local', 'state');
-  return path.join(state, 'opencode', 'service.json');
-}
-
-// Returns {origin, port, authHeader} or null. The password is only ever sent
-// to a loopback address.
 function readService() {
-  if (!configured) return null;
+  const stateDir = typeof host.xdgState === 'string' && host.xdgState || path.join(host.home, '.local', 'state');
   try {
-    const state = JSON.parse(fs.readFileSync(serviceStatePath(), 'utf8'));
+    const state = JSON.parse(fs.readFileSync(path.join(stateDir, 'opencode', 'service.json'), 'utf8'));
     const url = new URL(state.url);
-    if (url.protocol !== 'http:' || (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost')) return null;
+    if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) return null;
     if (typeof state.password !== 'string' || !state.password) return null;
-    return {
-      origin: url.origin,
-      hostname: url.hostname,
-      port: Number(url.port),
-      authHeader: 'Basic ' + Buffer.from(`opencode:${state.password}`, 'utf8').toString('base64'),
-    };
-  } catch (error) {
-    return null;
-  }
+    return { origin: url.origin, authHeader: 'Basic ' + Buffer.from(`opencode:${state.password}`).toString('base64') };
+  } catch { return null; }
 }
 
-function serviceUp(service, timeoutMs) {
-  return new Promise((resolve) => {
-    const req = http.get({
-      host: service.hostname, port: service.port, path: '/api/config',
-      headers: { Authorization: service.authHeader }, timeout: timeoutMs, agent: false,
-    }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
-    });
-    req.on('timeout', () => { req.destroy(); resolve(false); });
-    req.on('error', () => resolve(false));
-  });
-}
-
-function serveLogPath() {
-  try {
-    const dir = path.join(host.home, '.cache', 'opencode-desktop');
-    fs.mkdirSync(dir, { recursive: true });
-    return path.join(dir, 'serve.log');
-  } catch (error) {
+function openLog(env) {
+  const dir = path.join(host.home, '.cache', 'opencode-desktop');
+  let logPath = path.join(dir, 'serve.log');
+  try { fs.mkdirSync(dir, { recursive: true }); }
+  catch (error) {
     console.error('OPENCODE_DESKTOP host log dir unavailable: ' + String(error));
+    logPath = path.join(app.getPath('userData'), 'opencode-serve.log');
   }
-  return path.join(app.getPath('userData'), 'opencode-serve.log');
+  const fd = fs.openSync(logPath, 'a');
+  try {
+    fs.writeSync(fd, `\n[shell] ${new Date().toISOString()} ${config.opencode} service start ` +
+      `HOME=${env.HOME} TMPDIR=${env.TMPDIR} XDG_CONFIG_HOME=${env.XDG_CONFIG_HOME ?? '<unset>'}\n`);
+    return fd;
+  } catch (error) { fs.closeSync(fd); throw error; }
 }
 
-// `opencode service start` is idempotent and returns once the background
-// service is up; the service itself is not a child of this shell.
 function startService() {
-  if (!canAutoStart) return;
-  const env = Object.assign({}, process.env);
-  // The command runs in the app sandbox with the weak-sandbox ACLs: host paths
-  // are reachable, but HOME/XDG must point at the real host values so the
-  // service shares the TUI's database, configuration and state file.
-  env.HOME = host.home;
+  const tmpdir = typeof host.tmpdir === 'string' && host.tmpdir || process.env.TMPDIR || app.getPath('temp');
+  const env = { ...process.env, HOME: host.home, TMPDIR: tmpdir };
   if (typeof host.path === 'string') env.PATH = host.path;
-  // An empty value means "the host did not define it"; drop the sandbox's
-  // inherited value instead of pointing the service at a sandbox path.
+  // Empty values mean the host did not define them, so drop sandbox defaults.
   for (const [key, envKey] of [['xdgConfig', 'XDG_CONFIG_HOME'], ['xdgData', 'XDG_DATA_HOME'], ['xdgState', 'XDG_STATE_HOME']]) {
     if (typeof host[key] !== 'string') continue;
     if (host[key]) env[envKey] = host[key];
     else delete env[envKey];
   }
-  // Respect the installing host's TMPDIR; fall back to the sandbox's inherited
-  // value (or Electron's temp dir) when the host did not define one.
-  if (typeof host.tmpdir === 'string' && host.tmpdir) env.TMPDIR = host.tmpdir;
-  else if (!env.TMPDIR) env.TMPDIR = app.getPath('temp');
-
-  let logFd;
+  let log = 'ignore';
+  try { log = openLog(env); }
+  catch (error) { console.error('OPENCODE_DESKTOP cannot open serve log: ' + String(error)); }
+  const reportError = (error) => {
+    startError = error;
+    console.error('OPENCODE_DESKTOP spawn error: ' + String(error));
+  };
   try {
-    logFd = fs.openSync(serveLogPath(), 'a');
-    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} ${config.opencode} service start ` +
-      `HOME=${env.HOME} TMPDIR=${env.TMPDIR} XDG_CONFIG_HOME=${env.XDG_CONFIG_HOME === undefined ? '<unset>' : env.XDG_CONFIG_HOME}\n`);
-  } catch (error) {
-    console.error('OPENCODE_DESKTOP cannot open serve log: ' + String(error));
-    logFd = undefined;
-  }
-  const stdio = ['ignore', logFd === undefined ? 'ignore' : logFd, logFd === undefined ? 'ignore' : logFd];
-  try {
-    // detached + unref so the shell does not wait for it. This does not keep
-    // the service alive after the app process ends (see the header).
-    const child = spawn(config.opencode, ['service', 'start'], { env, cwd: host.home, stdio, detached: true });
-    child.on('error', (error) => {
-      serveSpawnError = String(error);
-      console.error('OPENCODE_DESKTOP spawn error: ' + serveSpawnError);
-    });
+    const child = spawn(config.opencode, ['service', 'start'], { env, cwd: host.home,
+      stdio: ['ignore', log, log], detached: true });
+    child.on('error', reportError);
     child.unref();
-    serveSpawnError = '';
-  } catch (error) {
-    serveSpawnError = String(error);
-    console.error('OPENCODE_DESKTOP spawn failed: ' + serveSpawnError);
+    startError = null;
+  } catch (error) { reportError(error); }
+  finally { if (log !== 'ignore') fs.closeSync(log); }
+}
+
+async function connect(win) {
+  const waiting = (hash) => win.loadFile(path.join(__dirname, 'waiting.html'), { hash });
+  if (!configured) return waiting('not-configured');
+  let showingWaiting = false;
+  let lastStart = 0;
+  while (!win.isDestroyed()) {
+    const service = readService();
+    if (service && await probe(service.origin, service.authHeader, 2000, http).catch(() => null) === 200) {
+      if (!win.isDestroyed()) await loadService(win, service);
+      return;
+    }
+    if (canAutoStart && Date.now() - lastStart > 10000) {
+      lastStart = Date.now();
+      startedService = true;
+      startService();
+    }
+    if (!showingWaiting) {
+      showingWaiting = true;
+      await waiting(startError ? 'spawn-failed' : 'waiting');
+    }
+    await delay(canAutoStart && !startError ? 500 : 3000);
   }
 }
 
-// Number of running sessions on the service, or null when it cannot be told
-// (unreachable, unexpected answer).
-function activeSessionCount(service) {
-  return new Promise((resolve) => {
-    const req = http.get({
-      host: service.hostname, port: service.port, path: '/api/session/active',
-      headers: { Authorization: service.authHeader }, timeout: 2000, agent: false,
-      signal: AbortSignal.timeout(2000),
-    }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('error', () => resolve(null));
-      res.on('data', (chunk) => { body += chunk; });
-      res.on('end', () => {
-        try {
-          if (res.statusCode !== 200) return resolve(null);
-          const data = JSON.parse(body).data;
-          if (Array.isArray(data)) return resolve(data.length);
-          if (data && typeof data === 'object') return resolve(Object.keys(data).length);
-          resolve(null);
-        } catch (error) {
-          resolve(null);
-        }
-      });
-    });
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-    req.on('error', () => resolve(null));
-  });
-}
-
-const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+const quit = createQuitConfirmation({
   dialog, name: 'OpenCode', manualCommand: 'opencode-app serve',
   getWindow: () => shellWindow, showWindow: tray.showWindow,
   running: () => {
     const service = startedService ? readService() : null;
-    return service ? activeSessionCount(service) : null;
+    return service ? activeSessionCount(service, http) : null;
   },
   // Bypass the ArkTS close-to-tray handler after explicit approval.
   quit: () => app.exit(0),
 });
-
-// The service address can change between runs, so the auth hook follows it.
-let hookedOrigin = null;
-function installAuthHook(win, service) {
-  if (hookedOrigin === service.origin) return;
-  hookedOrigin = service.origin;
-  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [service.origin + '/*'] }, (details, callback) => {
-    details.requestHeaders.Authorization = service.authHeader;
-    callback({ requestHeaders: details.requestHeaders });
-  });
-}
-
-async function drive(win) {
-  if (!configured) {
-    await win.loadFile(path.join(__dirname, 'waiting.html'), { hash: 'not-configured' });
-    return;
-  }
-  let waiting = false;
-  let lastStartAttempt = 0;
-  for (;;) {
-    if (win.isDestroyed()) return;
-    const service = readService();
-    if (service && await serviceUp(service, 2000)) {
-      installAuthHook(win, service);
-      await win.loadURL(service.origin + '/');
-      return;
-    }
-    // Start the service ourselves, at most every 10s so a failing start cannot
-    // spin CPU.
-    if (canAutoStart && Date.now() - lastStartAttempt > 10000) {
-      lastStartAttempt = Date.now();
-      startedService = true;
-      startService();
-    }
-    if (!waiting) {
-      waiting = true;
-      await win.loadFile(path.join(__dirname, 'waiting.html'), { hash: serveSpawnError ? 'spawn-failed' : 'waiting' });
-    }
-    await new Promise((resolve) => setTimeout(resolve, canAutoStart && !serveSpawnError ? 500 : 3000));
-  }
-}
-
-// Only one drive loop at a time: the tray's restart action re-enters it.
-function startDrive() {
-  if (driving || !shellWindow || shellWindow.isDestroyed()) return;
-  driving = true;
-  drive(shellWindow)
-    .catch((error) => console.error('OPENCODE_DESKTOP drive failed: ' + String(error)))
-    .finally(() => { driving = false; });
-}
+installLifecycle({ app, tray, quit, getWindow: () => shellWindow, isTrayActive: () => trayReady });
 
 app.whenReady().then(() => {
-  // The status bar item has to exist before the first window: electron-ohos
-  // attaches every BrowserWindow UIAbility to it, and hideAbility() only keeps
-  // the process alive while the item exists.
-  if (useTray) {
-    try {
-      // The menu is set once, inside create(), with a quit that can ask first:
-      // a second setContextMenu() right after create() was often refused.
-      tray.create({
-        tooltip: 'OpenCode',
-        iconPath: path.join(__dirname, 'tray-icon.png'),
-        restartLabel: '重新连接后端',
-        onRestartBackend: startDrive,
-        onQuitRequest: () => void quit.confirmQuit(),
-      });
-      trayReady = true;
-    } catch (error) {
-      console.error('OPENCODE_DESKTOP tray unavailable: ' + String(error));
-    }
-  }
-
-  shellWindow = new BrowserWindow({
-    backgroundColor: "#11141b",
-    width: 1280,
-    height: 800,
-    autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
-  });
+  let connecting;
+  const reconnect = () => {
+    if (connecting || !shellWindow || shellWindow.isDestroyed()) return;
+    connecting = connect(shellWindow)
+      .catch((error) => console.error('OPENCODE_DESKTOP drive failed: ' + String(error)))
+      .finally(() => { connecting = null; });
+  };
+  // Only warn about work on a service this shell started, since it ends with the shell.
+  shellWindow = createShell({ app, BrowserWindow: electron.BrowserWindow, tray, quit,
+    useTray: config.tray !== false, reconnect,
+    onTrayReady: (ready) => { trayReady = ready; } });
   shellWindow.setWindowButtonVisibility(true);
-  shellWindow.webContents.on('render-process-gone', (_event, details) => {
-    console.error('OPENCODE_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
-  });
-  if (trayReady) tray.attach(shellWindow);
-  else shellWindow.on('close', quit.guard);
-  startDrive();
-}).catch((error) => {
-  console.error(error);
-  app.exit(1);
-});
-
-app.on('before-quit', (event) => {
-  // A system-level close request (dock "close", session end) reaches Electron
-  // as before-quit; veto it and hide to the tray instead of exiting.
-  if (trayReady && !tray.isQuitting()) {
-    event.preventDefault();
-    if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
-    return;
-  }
-  quit.guard(event);
-});
-
-app.on('window-all-closed', () => {
-  // With a tray the window is only hidden, never closed; keep the process
-  // alive. Without a tray, keep the old behaviour. The shell never stops the
-  // service explicitly: `opencode-app stop` (or `opencode service stop`) does.
-  if (trayReady) return;
-  app.quit();
-});
+  reconnect();
+}).catch((error) => { console.error(error); app.exit(1); });
