@@ -4,6 +4,7 @@ class Magpie < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6726.tar.gz"
   sha256 "a60efade95172eb596de2f806ff1b66ce5e989d0a52b20ab1f6635f798b42728"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -17,10 +18,6 @@ class Magpie < Formula
 
   depends_on "go" => :build
   depends_on "bun"
-
-  patch do
-    file "Patches/magpie/0001-open-browser-on-openharmony.patch"
-  end
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
