@@ -31,9 +31,22 @@ class Zcode < Formula
     end
   end
 
+  RESOURCE_FILES = %w[
+    Resources/zcode/pnpm-lock.yaml
+  ].freeze
+
   deny_network_access! :test
 
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+    # Keep the resolved OHOS dependencies pinned to the upstream lockfile.
+    upstream_lock_sha = "8b5308e01bbc9f73a3cac898dbab573592e7042f48968422e51262e7ac4b8977"
+    if Digest::SHA256.file("pnpm-lock.yaml").hexdigest != upstream_lock_sha
+      odie "upstream pnpm lockfile changed; regenerate the OHOS lockfile"
+    end
+    cp tap_root/"Resources/zcode/pnpm-lock.yaml", "pnpm-lock.yaml"
+
     ENV["npm_config_manage_package_manager_versions"] = "false"
     ENV["ELECTRON_SKIP_BINARY_DOWNLOAD"] = "1"
 
