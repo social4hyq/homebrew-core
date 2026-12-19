@@ -19,6 +19,9 @@ extern long read(int, void *, unsigned long);
 extern int unsetenv(const char *);
 extern int pthread_create(unsigned long *, const void *, void *(*)(void *), void *);
 extern int nanosleep(const void *, void *);
+extern int pipe(int *);
+extern int dup(int);
+extern int dup2(int, int);
 
 struct agy_timespec {
   long tv_sec;
@@ -59,6 +62,24 @@ struct agy_ucontext {
 };
 
 static char agy_trace_path[512];
+static int agy_stderr_pipe = -1;
+static int agy_stderr_original = -1;
+
+static long agy_raw_syscall(long number, long a1, long a2, long a3,
+                            long a4, long a5, long a6) {
+  register long x8 __asm__("x8") = number;
+  register long x0 __asm__("x0") = a1;
+  register long x1 __asm__("x1") = a2;
+  register long x2 __asm__("x2") = a3;
+  register long x3 __asm__("x3") = a4;
+  register long x4 __asm__("x4") = a5;
+  register long x5 __asm__("x5") = a6;
+  __asm__ volatile("svc #0"
+      : "+r"(x0)
+      : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8)
+      : "memory");
+  return x0;
+}
 
 static int contains_bytes(const char *haystack, unsigned long length,
                           const char *needle) {
@@ -191,6 +212,75 @@ static void trace_rearm(int iteration, int result) {
   close(fd);
 }
 
+static void agy_sigsys_handler(int signal_number, void *info, void *context);
+static int agy_compat_install_handler(void);
+
+static void trace_text(const char *text) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441, 0600);
+  if (fd < 0) return;
+  unsigned long length = bounded_length(text, 512);
+  write(fd, text, length);
+  close(fd);
+}
+
+static void trace_selftest_value(const char *label, long value) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441, 0600);
+  if (fd < 0) return;
+  char line[160];
+  char *p = line;
+  append_str(&p, label);
+  append_dec(&p, (unsigned long)value);
+  append_str(&p, "\n");
+  write(fd, line, (unsigned long)(p - line));
+  close(fd);
+}
+
+static void agy_run_selftest(void) {
+  struct agy_sigaction current;
+  char *raw = (char *)&current;
+  for (unsigned long i = 0; i < sizeof(current); i++) raw[i] = 0;
+  int query = sigaction(31, 0, &current);
+  long ours = query == 0 && current.sa_sigaction == agy_sigsys_handler;
+  trace_selftest_value("SELFTEST current_handler=", ours);
+  long child = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+  if (child == 0) {
+    register long x8 __asm__("x8") = 436;
+    register long x0 __asm__("x0") = 0;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
+    trace_selftest_value("SELFTEST child_return=", x0);
+    agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
+    for (;;) {}
+  }
+  if (child > 0) {
+    long status = 0;
+    agy_raw_syscall(260 /* wait4 */, child, (long)&status, 0, 0, 0, 0);
+    trace_selftest_value("SELFTEST wait_status=", status);
+  } else {
+    trace_selftest_value("SELFTEST clone_error=", child);
+  }
+}
+
+static void *agy_stderr_proxy_thread(void *argument) {
+  (void)argument;
+  char buffer[1024];
+  for (;;) {
+    long n = read(agy_stderr_pipe, buffer, sizeof(buffer));
+    if (n <= 0) break;
+    if (agy_stderr_original >= 0) write(agy_stderr_original, buffer, (unsigned long)n);
+    if (agy_trace_path[0]) {
+      int fd = open(agy_trace_path, 0x441, 0600);
+      if (fd >= 0) {
+        write(fd, "[LS] ", 5);
+        write(fd, buffer, (unsigned long)n);
+        close(fd);
+      }
+    }
+  }
+  return 0;
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   if (!agy_trace_path[0]) return;
   int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
@@ -228,11 +318,14 @@ static int agy_compat_install_handler(void) {
 
 static void *agy_rearm_thread(void *argument) {
   (void)argument;
-  struct agy_timespec pause = {0, 20 * 1000 * 1000};
-  for (int i = 0; i < 60; i++) {
+  struct agy_timespec pause = {0, 50 * 1000 * 1000};
+  for (unsigned long i = 0;; i++) {
     nanosleep(&pause, 0);
     int result = agy_compat_install_handler();
-    if (i == 0 || i == 10 || i == 59) trace_rearm(i, result);
+    if (i == 0 || i == 5 || i == 20 || i == 100 || i == 1000) {
+      trace_rearm((int)i, result);
+    }
+    if (i == 10) agy_run_selftest();
   }
   return 0;
 }
@@ -247,6 +340,21 @@ __attribute__((constructor)) static void agy_compat_init(void) {
   int env_preload = preload_path && contains_bytes(preload_path, bounded_length(preload_path, 4096), "libagy_compat");
   trace_init(sigaction_result, env_lib, env_preload);
   if (agy_seen_glibc_loader) {
+    int fds[2];
+    if (pipe(fds) == 0) {
+      int saved = dup(2);
+      if (saved >= 0 && dup2(fds[1], 2) >= 0) {
+        close(fds[1]);
+        agy_stderr_pipe = fds[0];
+        agy_stderr_original = saved;
+        unsigned long proxy_thread = 0;
+        pthread_create(&proxy_thread, 0, agy_stderr_proxy_thread, 0);
+      } else {
+        if (saved >= 0) close(saved);
+        close(fds[0]);
+        close(fds[1]);
+      }
+    }
     unsigned long thread_id = 0;
     pthread_create(&thread_id, 0, agy_rearm_thread, 0);
   }
