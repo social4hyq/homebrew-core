@@ -78,12 +78,6 @@ pub enum OhosSystemAction {
     Shortcut(String),
     OpenUri(String),
     RootAction(String),
-    MenuClick {
-        id: String,
-    },
-    MenuOpened {
-        window_id: String,
-    },
     Scroll {
         raw_window_id: i64,
         x: f32,
@@ -196,190 +190,13 @@ static IME_KEY_CONSUMPTION_FIX_STATE: Mutex<ImeKeyConsumptionFixState> =
 #[cfg(target_env = "ohos")]
 pub fn set_openharmony_app(app: openharmony_ability::OpenHarmonyApp) {
     *OHOS_APP.lock() = Some(app);
-    register_menu_event_listeners();
     super::ohos_display::ensure_listeners();
     super::ohos_display::refresh_and_log("initial");
 }
 
 #[cfg(target_env = "ohos")]
-fn register_menu_event_listeners() {
-    use std::sync::Once;
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let (click_tx, click_rx) = crossbeam_channel::unbounded::<String>();
-        let (open_tx, open_rx) =
-            crossbeam_channel::unbounded::<openharmony_ability_plugin_menu::MenuOpenEvent>();
-        openharmony_ability_plugin_menu::register_menu_event_sender(click_tx);
-        openharmony_ability_plugin_menu::register_menu_open_event_sender(open_tx);
-        let spawn_result = std::thread::Builder::new()
-            .name("ohos-menu-events".to_owned())
-            .spawn(move || {
-                loop {
-                    crossbeam_channel::select! {
-                        recv(click_rx) -> message => match message {
-                            Ok(id) => push_system_action(OhosSystemAction::MenuClick { id }),
-                            Err(_) => break,
-                        },
-                        recv(open_rx) -> message => match message {
-                            Ok(event) => push_system_action(OhosSystemAction::MenuOpened {
-                                window_id: event.window_id,
-                            }),
-                            Err(_) => break,
-                        },
-                    }
-                }
-            });
-        if let Err(error) = spawn_result {
-            log::warn!("OHOS menu event listener failed to start: {error}");
-        }
-    });
-}
-
-#[cfg(target_env = "ohos")]
-static MENU_SYNC_SENDER: Mutex<Option<std::sync::mpsc::Sender<(String, String)>>> =
-    Mutex::new(None);
-
-#[cfg(target_env = "ohos")]
-static WINDOW_MENU_KEYS: Mutex<Option<std::collections::HashMap<crate::WindowId, String>>> =
-    Mutex::new(None);
-
-#[cfg(target_env = "ohos")]
-pub(crate) fn register_window_menu_key(
-    window_id: crate::WindowId,
-    winit_window_id: winit::window::WindowId,
-) {
-    WINDOW_MENU_KEYS
-        .lock()
-        .get_or_insert_with(std::collections::HashMap::new)
-        .insert(window_id, super::ohos_menu::window_key(winit_window_id));
-}
-
-#[cfg(target_env = "ohos")]
-pub(crate) fn unregister_window_menu_key(window_id: crate::WindowId) {
-    if let Some(keys) = WINDOW_MENU_KEYS.lock().as_mut() {
-        keys.remove(&window_id);
-    }
-}
-
-/// Opens the native application menu popup for `window_id` at content-local
-/// logical coordinates.
-#[cfg(target_env = "ohos")]
-pub fn popup_app_menu(window_id: crate::WindowId, x: f64, y: f64) -> bool {
-    let window_key = WINDOW_MENU_KEYS
-        .lock()
-        .as_ref()
-        .and_then(|keys| keys.get(&window_id).cloned());
-    let Some(window_key) = window_key else {
-        log::warn!("OHOS popup_app_menu: unknown window {window_id}");
-        return false;
-    };
-    spawn_plugin_task("Show app menu", move |app| {
-        let client = match openharmony_ability_plugin_menu::MenuClient::new(&app) {
-            Ok(client) => client,
-            Err(error) => {
-                log::warn!("OHOS menu client unavailable: {error}");
-                return;
-            }
-        };
-        let request = openharmony_ability_plugin_menu::MenuPopupMenubarRequest {
-            window_id: window_key,
-            menu_name: None,
-            x,
-            y,
-            restore_focus_id: None,
-        };
-        match futures::executor::block_on(client.popup_menubar(request)) {
-            Ok(()) => log::info!("OHOS app menu popup requested"),
-            Err(error) => log::warn!("OHOS app menu popup failed: {error}"),
-        }
-    })
-}
-
-/// Serialize menu bar updates through one worker thread so an older update
-/// cannot overwrite a newer one on the ArkTS side.
-#[cfg(target_env = "ohos")]
-pub(crate) fn sync_menu_bar(window_key: String, json: String) {
-    let sender = {
-        let mut guard = MENU_SYNC_SENDER.lock();
-        if guard.is_none() {
-            let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
-            let spawn_result = std::thread::Builder::new()
-                .name("ohos-menu-sync".to_owned())
-                .spawn(move || {
-                    while let Ok((window_key, json)) = rx.recv() {
-                        let Some(app) = openharmony_app() else {
-                            continue;
-                        };
-                        let client =
-                            match openharmony_ability_plugin_menu::MenuClient::new(&app) {
-                                Ok(client) => client,
-                                Err(error) => {
-                                    log::warn!("OHOS menu client unavailable: {error}");
-                                    continue;
-                                }
-                            };
-                        let request =
-                            openharmony_ability_plugin_menu::MenuSetMenubarRequest {
-                                json_data: json,
-                                window_id: window_key.clone(),
-                            };
-                        match futures::executor::block_on(client.set_menubar(request)) {
-                            Ok(()) => {
-                                log::info!("OHOS menu bar synced for window {window_key}");
-                            }
-                            Err(error) => {
-                                log::warn!(
-                                    "OHOS set menubar for window {window_key} failed: {error}"
-                                );
-                            }
-                        }
-                    }
-                });
-            match spawn_result {
-                Ok(_) => *guard = Some(tx),
-                Err(error) => {
-                    log::warn!("OHOS menu sync worker failed to start: {error}");
-                    return;
-                }
-            }
-        }
-        guard.clone()
-    };
-    if let Some(sender) = sender {
-        let _ = sender.send((window_key, json));
-    }
-}
-
-#[cfg(target_env = "ohos")]
 pub(crate) fn openharmony_app() -> Option<openharmony_ability::OpenHarmonyApp> {
     OHOS_APP.lock().clone()
-}
-
-#[cfg(target_env = "ohos")]
-static FORCED_ACTIVE_WINDOW: Mutex<Option<crate::WindowId>> = Mutex::new(None);
-
-#[cfg(target_env = "ohos")]
-pub(crate) fn forced_active_window() -> Option<crate::WindowId> {
-    *FORCED_ACTIVE_WINDOW.lock()
-}
-
-#[cfg(target_env = "ohos")]
-pub(crate) fn with_forced_active_window<T>(
-    window_id: Option<crate::WindowId>,
-    callback: impl FnOnce() -> T,
-) -> T {
-    struct RestoreGuard(Option<crate::WindowId>);
-    impl Drop for RestoreGuard {
-        fn drop(&mut self) {
-            *FORCED_ACTIVE_WINDOW.lock() = self.0;
-        }
-    }
-    let previous = {
-        let mut guard = FORCED_ACTIVE_WINDOW.lock();
-        std::mem::replace(&mut *guard, window_id)
-    };
-    let _restore = RestoreGuard(previous);
-    callback()
 }
 
 #[cfg(target_env = "ohos")]
