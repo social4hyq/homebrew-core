@@ -120,8 +120,9 @@ class Dotnet < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d65f3d8da8a01d0ad8db014d1d4b4e8df71c11670a3ed95123fbf1d98dfa735b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet-v12.0.100-alpha-r11"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "83d3efccffb45a13874882df0916cc76ee1abe5e38fa874d3f536a2695905da5"
   end
 
   if OS.ohos?
@@ -294,8 +295,13 @@ class Dotnet < Formula
         "--with-sdk", sdk.to_s,
         "--with-packages", feed.to_s
       ]
+      source_version = if build.head?
+        Utils.safe_popen_read("git", "-C", buildpath.to_s, "rev-parse", "HEAD").strip
+      else
+        OHOS_SOURCE_REVISION
+      end
       args += %w[--os openharmony --arch arm64 --rid openharmony-arm64]
-      args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", OHOS_SOURCE_REVISION]
+      args += ["--source-repository", "https://github.com/dotnet/dotnet", "--source-version", source_version]
       args += ["--with-sdk", sdk.to_s, "--with-packages", feed.to_s]
     end
 
@@ -507,8 +513,6 @@ class Dotnet < Formula
   end
 
   def install
-    odie "Use the pinned source version on OpenHarmony" if OS.ohos? && build.head?
-
     # Make sure CoreCLR builds with our compiler shims
     ENV["CLR_CC"] = which(ENV.cc)
     ENV["CLR_CXX"] = which(ENV.cxx)
