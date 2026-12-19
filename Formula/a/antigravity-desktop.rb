@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "61d9ca8b502a355bf2a40d5933e5621bfc49d897ffae01f2d2c9663f0af79ac2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d77e229536ce7ef203ac3247961710b9fa31e1e72f80fb528cc71ff8d5fd03c"
   end
 
   depends_on "gnu-tar" => :build
