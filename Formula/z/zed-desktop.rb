@@ -22,6 +22,7 @@ class ZedDesktop < Formula
   depends_on "ohos-sdk" => :build
   depends_on "python@3.15" => :build
   depends_on "rust" => :build
+  depends_on "sccache" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
@@ -196,11 +197,22 @@ class ZedDesktop < Formula
       "-L", "native=#{stubs}"
     ].join(" ")
 
+    sccache_dir = [ENV.fetch("OHOS_SCCACHE_DIR", ""), "/var/cache/ohos-build/sccache"]
+                  .reject(&:empty?)
+                  .map { |path| Pathname(path) }
+                  .find(&:directory?)
+    if sccache_dir
+      ENV["SCCACHE_DIR"] = sccache_dir.to_s
+      ENV["SCCACHE_CACHE_SIZE"] = "4G"
+      ENV["RUSTC_WRAPPER"] = (formula_opt_prefix("sccache")/"bin/sccache").to_s
+    end
+
     retrying do
       cd "zed-ohos" do
         system "cargo", "build", "--release", "--lib", "--locked", "--target", "aarch64-unknown-linux-ohos"
       end
     end
+    system formula_opt_prefix("sccache")/"bin/sccache", "--show-stats" if sccache_dir
 
     hap = buildpath/"zed-ohos/ohos"
     LIVEKIT_ARTIFACTS.each do |name, sha256|
