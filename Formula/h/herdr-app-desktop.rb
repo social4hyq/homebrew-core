@@ -13,8 +13,9 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r30"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "589214aea11acadc5dae664c01b2c2889153e42f424828fcc06a7bc8ef6f76d3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r32"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4f82338232eccd76f74f4f1011282352a105325340d5df06f8e97e444f4007ec"
   end
 
   depends_on "node" => [:build, :test]
@@ -64,6 +65,18 @@ class HerdrAppDesktop < Formula
     end
   end
 
+  # Reuse the Fast renderer files from the pinned GPUI OHOS integration.
+  resource "gpui-ohos-fast" do
+    url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
+    sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
+
+    Dir[(patch_root/"Patches/herdr-app-desktop/gpui-ohos-fast/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
   # The JS runtime's sys crate has no OHOS bindings; Cargo.toml points the
   # quickjs-jit crates at this checkout and install adds the file.
   resource "quickjs-jit" do
@@ -86,6 +99,17 @@ class HerdrAppDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/herdr-app-desktop/platform-source/defaults/keys.ohos.json
+    Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/main.js
+    Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/mod.json
+    Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs
+    Resources/herdr-app-desktop/platform-source/src/bridge_auth.rs
+    Resources/herdr-app-desktop/platform-source/src/doc_control.rs
+    Resources/herdr-app-desktop/platform-source/src/lib.rs
+    Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs
+    Resources/herdr-app-desktop/platform-source/src/ohos_exec.rs
+    Resources/herdr-app-desktop/platform-source/src/ohos_menus.rs
+    Resources/herdr-app-desktop/platform-source/src/sound_ohos.rs
     Resources/herdr-app-desktop/app-package.json
     Resources/herdr-app-desktop/hap/AppScope/app.json5
     Resources/herdr-app-desktop/hap/AppScope/resources/base/element/string.json
@@ -137,6 +161,20 @@ class HerdrAppDesktop < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  def patch
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    source_root = tap_root/"Resources/herdr-app-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/herdr-app-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
+    end
+    super
+  end
+
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/herdr-app-desktop"
@@ -152,6 +190,28 @@ class HerdrAppDesktop < Formula
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
+    resource("gpui-ohos-fast").stage do
+      gpui = buildpath/"vendor/gpui-ohos"
+      %w[
+        docs/fast.md
+        src/ohos/fast/LICENSE
+        src/ohos/fast/NOTICE
+        src/ohos/fast/bind_groups.rs
+        src/ohos/fast/frame.rs
+        src/ohos/fast/layers/composite.rs
+        src/ohos/fast/layers/mod.rs
+        src/ohos/fast/layers/raster.rs
+        src/ohos/fast/layers/tests.rs
+        src/ohos/fast/layers/tile_cache.rs
+        src/ohos/fast/mod.rs
+        src/ohos/fast/pass_state.rs
+        src/ohos/fast/rounded_clip.rs
+      ].each do |file|
+        destination = gpui/file
+        destination.dirname.mkpath
+        cp file, destination
+      end
+    end
     quickjs = buildpath/"vendor/quickjs-jit-src/96593cd"
     resource("quickjs-jit").stage(quickjs)
     resource("quickjs-ng").stage(quickjs/"sys/quickjs")
@@ -358,10 +418,10 @@ class HerdrAppDesktop < Formula
     assert_match '"fontSizeScale": "followSystem"', font_config.read
     # The core may reset TMPDIR for terminals, so the hc wrapper must not derive
     # a different client socket from the one selected through XDG_RUNTIME_DIR.
-    entry_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
-                   "Patches/herdr-app-desktop/ohos/src_ohos_entry.rs.patch").read
+    entry_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                    "Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs").read
     assert_match 'std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));',
-                 entry_patch
+                 entry_source
     # A late text edit must not consume Enter; only an actual EnterEvent or a
     # committed candidate may.
     queue_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
@@ -390,7 +450,7 @@ class HerdrAppDesktop < Formula
     assert_match "new MenuPlugin({ showMenuBar: false })", ability_source
     assert_match 'openOverlay({ mod: "app-menu", kind: "popup", width: 440 })', titlebar_patch
     app_menu_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
-                      "Patches/herdr-app-desktop/ohos/defaults_mods_app-menu_main.js.patch").read
+                      "Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/main.js").read
     assert_match "export default class AppMenu", app_menu_patch
     assert_match "run(it.cmd, it.args)", app_menu_patch
     assert_match "cx.timer.after(90", app_menu_patch
@@ -429,7 +489,7 @@ class HerdrAppDesktop < Formula
     assert_path_exists Pathname(__FILE__).expand_path.dirname.parent.parent/
                        "Resources/herdr-app-desktop/hap/entry/src/main/ets/plugins/BadgePlugin.ets"
     badge_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
-                   "Patches/herdr-app-desktop/ohos/src_badge_ohos.rs.patch").read
+                   "Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs").read
     assert_match "ohos.badge", badge_patch
     keys_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                   "Patches/herdr-app-desktop/ohos/src_keys.rs.patch").read
