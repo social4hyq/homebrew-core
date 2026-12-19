@@ -14,8 +14,8 @@ class OhosDevice < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "26a5b21ebeb9c6d460b9cb1ce542f2544c76f44ac71d01d69bf8de98ae31cb2e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "054f4e05590ee51aa785af62245699c38a94cb7b009af962d42741dacb2d6f76"
   end
 
   depends_on "node"
