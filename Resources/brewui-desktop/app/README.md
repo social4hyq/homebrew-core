@@ -6,7 +6,7 @@
 - **已安装（Installed）**：统一管理 Formula 与 Cask，支持按「全部 / 主动安装 / 有更新 / 已固定 / Cask」筛选与多维度排序，详情页展示已废弃标记、多版本/链接版本、依赖关系图、Caveats、Pin/Unpin、Reinstall、Bottle/Keg-only 状态与透明终端命令；检测到 BrewUI 自身有更新时显示升级提示横幅，支持应用内确认升级公式并重新部署启动 HAP，以及“稍后”按版本隐藏。
 - **升级（Upgrades）**：支持 `brew update` 索引刷新、`--dry-run` 升级预览与 Formula/Cask 批量或单项升级。
 - **发现（Discover）**：在线浏览与检索 Harmonybrew 目录（支持包名、别名与描述匹配）、ETag 条件请求与后台 stale-while-revalidate、磁盘缓存与离线回退、30 天下载量排行、分页加载与可点击依赖跳转。
-- **桌面应用（Desktop Apps）**：集成 `ohos-app` 状态检查与部署；内嵌宿主无 hdc/UDID 工具链能力时自动降级并提示终端执行 `ohos-app install <name>-desktop`。
+- **桌面应用（Desktop Apps）**：内嵌宿主扫描已交付的桌面应用 descriptor 并展示交付版本，提供可复制的 `ohos-app install` 终端部署命令（debug 证书/UDID 需要终端 hdc 工具链）。
 - **服务（Services）**：对接 `brew-services`，支持服务列表、Start / Stop / Restart / Cleanup 操作及 `info` 与实时日志预览，切回页面时自动重新读取服务状态。
 - **Doctor 诊断 & 配置（Configuration）**：实时 `brew doctor --json` 分级诊断（支持 links、修复建议与安全单步修复命令）、`brew config` 环境报告、Tap 订阅与信任管理、`brew.env` 可视化编辑、带结构化预览与 `--prune=all` 的 `brew cleanup` 清理，`brew bundle dump` 导出 Brewfile，以及系统/其他用户服务只读限制。
 - **控制台（Console）**：底部可折叠终端控制台，宿主写操作分配 PTY 并支持 ANSI 彩色输出、按任务增量流式拉取、最近 50 条任务历史切换/移除/清空已完成、任务取消、日志导出与 Shell 引号化命令。

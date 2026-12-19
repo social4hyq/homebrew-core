@@ -2,6 +2,8 @@ import UIAbility from '@ohos.app.ability.UIAbility';
 import brewuiBridge from 'libbrewui_bridge.so';
 import fileIo from '@ohos.file.fs';
 import window from '@ohos.window';
+import display from '@ohos.display';
+import preferences from '@ohos.data.preferences';
 import hilog from '@ohos.hilog';
 import { BusinessError } from '@ohos.base';
 import {
@@ -22,6 +24,92 @@ const HOST_LOG_FILE = HOST_STATE_DIR + '/brewui-host.log';
 export default class EntryAbility extends UIAbility {
   private appearance: Appearance = Appearance.System;
   private embeddedHostStarted: boolean = false;
+  private mainWindow: window.Window | undefined = undefined;
+  private windowPrefs: preferences.Preferences | undefined = undefined;
+  private windowSaveTimer: number = -1;
+  private restoringWindow: boolean = false;
+
+  private saveWindowRect(rect: window.Rect): void {
+    if (this.restoringWindow || this.windowPrefs === undefined) return;
+    const left = Math.round(rect.left);
+    const top = Math.round(rect.top);
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    if (width < 100 || height < 100) return;
+    if (this.windowSaveTimer >= 0) clearTimeout(this.windowSaveTimer);
+    this.windowSaveTimer = setTimeout(() => {
+      this.windowSaveTimer = -1;
+      if (this.windowPrefs === undefined) return;
+      try {
+        this.windowPrefs.putSync('left', left);
+        this.windowPrefs.putSync('top', top);
+        this.windowPrefs.putSync('width', width);
+        this.windowPrefs.putSync('height', height);
+        this.windowPrefs.flushSync();
+      } catch (error) {
+        hilog.warn(0x0000, TAG, 'save window rect failed: %{public}s', JSON.stringify(error));
+      }
+    }, 400);
+  }
+
+  private restoreWindowRect(win: window.Window): boolean {
+    if (this.windowPrefs === undefined) return false;
+    try {
+      const width = this.windowPrefs.getSync('width', 0) as number;
+      const height = this.windowPrefs.getSync('height', 0) as number;
+      const left = this.windowPrefs.getSync('left', -1) as number;
+      const top = this.windowPrefs.getSync('top', -1) as number;
+      if (width < 100 || height < 100) return false;
+      this.restoringWindow = true;
+      win.resize(width, height).then(() => {
+        if (left >= 0 && top >= 0) return win.moveWindowTo(left, top);
+        return Promise.resolve();
+      }).catch((error: BusinessError) => {
+        hilog.warn(0x0000, TAG, 'restore window rect failed: %{public}s', JSON.stringify(error));
+      });
+      setTimeout(() => { this.restoringWindow = false; }, 800);
+      return true;
+    } catch (error) {
+      this.restoringWindow = false;
+      hilog.warn(0x0000, TAG, 'read window prefs failed: %{public}s', JSON.stringify(error));
+      return false;
+    }
+  }
+
+  private configureWindow(win: window.Window): void {
+    this.mainWindow = win;
+    win.setWindowLayoutFullScreen(false).catch(() => {});
+    try {
+      const screen = display.getDefaultDisplaySync();
+      const density = screen.densityPixels > 0 ? screen.densityPixels : 2;
+      const minWidth = Math.round(960 * density);
+      const minHeight = Math.round(640 * density);
+      win.setWindowLimits({ minWidth: minWidth, minHeight: minHeight }).catch(() => {});
+      try {
+        this.windowPrefs = preferences.getPreferencesSync(this.context, { name: 'brewui_window' });
+        win.on('windowRectChange', (options: window.RectChangeOptions) => {
+          this.saveWindowRect(options.rect);
+        });
+      } catch (error) {
+        hilog.warn(0x0000, TAG, 'init window prefs failed: %{public}s', JSON.stringify(error));
+      }
+      if (!this.restoreWindowRect(win)) {
+        let defaultWidth = Math.round(1180 * density);
+        let defaultHeight = Math.round(780 * density);
+        const maxWidth = Math.round(screen.width * 0.92);
+        const maxHeight = Math.round(screen.height * 0.88);
+        if (maxWidth > 0) defaultWidth = Math.min(defaultWidth, maxWidth);
+        if (maxHeight > 0) defaultHeight = Math.min(defaultHeight, maxHeight);
+        defaultWidth = Math.max(defaultWidth, minWidth);
+        defaultHeight = Math.max(defaultHeight, minHeight);
+        win.resize(defaultWidth, defaultHeight).catch((error: BusinessError) => {
+          hilog.warn(0x0000, TAG, 'resize window failed: %{public}s', JSON.stringify(error));
+        });
+      }
+    } catch (error) {
+      hilog.warn(0x0000, TAG, 'configure window failed: %{public}s', JSON.stringify(error));
+    }
+  }
 
   private resolveBrewPrefix(): string {
     const candidates: string[] = [HOST_HOME + '/.harmonybrew', '/opt/harmonybrew'];
@@ -106,9 +194,7 @@ export default class EntryAbility extends UIAbility {
       try {
         windowStage.getMainWindow((e: BusinessError, win: window.Window) => {
           if (!e.code) {
-            win.setWindowLayoutFullScreen(false).catch(() => {});
-            win.setWindowLimits({ minWidth: 960, minHeight: 640 }).catch(() => {});
-            win.resize(1280, 820).catch(() => {});
+            this.configureWindow(win);
           }
         });
       } catch (e) { /* ignore */ }
@@ -117,6 +203,16 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     AppStorage.setOrCreate('brewuiForegroundTick', Date.now());
+  }
+
+  onBackground(): void {
+    if (this.mainWindow !== undefined && this.windowPrefs !== undefined) {
+      try {
+        this.saveWindowRect(this.mainWindow.getWindowProperties().windowRect);
+      } catch (error) {
+        hilog.warn(0x0000, TAG, 'save window rect failed: %{public}s', JSON.stringify(error));
+      }
+    }
   }
 
   onDestroy(): void {
