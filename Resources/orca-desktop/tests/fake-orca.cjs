@@ -20,8 +20,8 @@ function pairingLink(port, installation) {
   return `http://127.0.0.1:${port}/web-index.html#pairing=${encodeURIComponent('orca://pair?code=' + code)}`;
 }
 
-if (args[0] === 'serve') {
-  const port = Number(args[args.indexOf('--port') + 1]);
+if (args[0] === 'serve' || path.basename(process.argv[1]) === 'orcad-server.js') {
+  let port = Number(args[args.indexOf('--port') + 1]);
   const runtimeId = process.env.FAKE_RUNTIME_ID || 'runtime-own-1';
   const installation = process.env.FAKE_INSTALLATION || 'own-host';
   const server = http.createServer((request, response) => {
@@ -29,6 +29,7 @@ if (args[0] === 'serve') {
     response.end(response.statusCode === 200 ? '<html></html>' : '');
   });
   server.listen(port, '127.0.0.1', () => {
+    port = server.address().port;
     const root = process.env.ORCA_USER_DATA;
     if (root && !process.env.FAKE_NO_RUNTIME_JSON) {
       fs.mkdirSync(root, { recursive: true });
@@ -45,15 +46,6 @@ if (args[0] === 'serve') {
 } else if (args[0] === 'terminal' && args[1] === 'list') {
   if (process.env.FAKE_TERMINALS === 'fail') process.exit(1);
   process.stdout.write(JSON.stringify({ ok: true, result: { terminals: [], totalCount: Number(process.env.FAKE_TERMINALS || 0) } }) + '\n');
-} else if (args[0] === 'cwd') {
-  process.stdout.write(process.cwd() + '\n');
-} else if (args[0] === 'exit') {
-  process.stderr.write('exiting with ' + args[1] + '\n');
-  process.exit(Number(args[1]));
-} else if (args[0] === 'sleep') {
-  setTimeout(() => process.stdout.write('slept\n'), Number(args[1]));
-} else if (args[0] === 'big') {
-  process.stdout.write('x'.repeat(Number(args[1])));
 } else {
   process.stdout.write('fake-orca ' + args.join(' ') + ' profile=' + (process.env.ORCA_USER_DATA_PATH || '') + '\n');
 }

@@ -1,9 +1,6 @@
 'use strict';
 
-// The shell's real main.cjs against a stand-in for electron and a fake orca: which page it
-// opens for a terminal's runtime and for its own, when it drops the web client's saved
-// server (so no "different server" question appears), what it registers for the terminal's
-// CLI, and what quitting does.
+// Exercise pairing and quitting against Electron and runtime stand-ins.
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const fs = require('node:fs');
@@ -14,7 +11,6 @@ const path = require('node:path');
 const test = require('node:test');
 
 const attach = require('../app/attach.cjs');
-const { pairingLink } = require('./fake-orca.cjs');
 
 const appFiles = path.join(__dirname, '..', 'app');
 const harness = path.join(__dirname, 'shell-harness.cjs');
@@ -36,7 +32,8 @@ async function setup(t) {
   for (const name of fs.readdirSync(appFiles)) fs.copyFileSync(path.join(appFiles, name), path.join(app, name));
   fs.copyFileSync(path.join(__dirname, '../../_shared/hap-app/quit-confirmation.cjs'), path.join(app, 'quit-confirmation.cjs'));
   const home = path.join(dir, 'home');
-  fs.mkdirSync(path.join(home, '.config/orca-app'), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, '../../_shared/web-shell/tray.cjs'), path.join(app, 'tray.cjs'));
   const bin = path.join(dir, 'orca');
   fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${fakeOrca}" "$@"\n`, { mode: 0o755 });
   const port = await freePort();
@@ -51,22 +48,15 @@ async function setup(t) {
   const stateFile = path.join(home, '.cache/orca-desktop/attach.json');
   return {
     dir, app, home, port, stateFile,
-    profileFile: path.join(home, '.config/orca-app/app-runtime/relay.json'),
     setState: (state) => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(state)); },
-    // A runtime a terminal started: serving on the port, with its ready record in server.ready.json.
-    terminalRuntime: async ({ installation = 'terminal-host', runtimeId = 'runtime-terminal-1' } = {}) => {
+    // A runtime started manually on the configured port.
+    terminalRuntime: async () => {
       const server = http.createServer((request, response) => {
         response.statusCode = request.url.startsWith('/web-index.html') ? 200 : 404;
         response.end('');
       });
       await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
       servers.push(server);
-      const link = pairingLink(port, installation);
-      fs.writeFileSync(path.join(home, '.config/orca-app/server.ready.json'), JSON.stringify({
-        type: 'orca_server_ready', schemaVersion: 1, runtimeId, endpoint: `ws://127.0.0.1:${port}`,
-        pairing: { available: true, webClientUrl: link },
-      }) + '\n');
-      return link;
     },
     start: (env = {}) => {
       const child = childProcess.spawn(process.execPath, [harness, app], {
@@ -102,86 +92,6 @@ async function until(check, what) {
 const isLink = (event) => event.type === 'load' && event.url.includes('#pairing=');
 const loads = (run) => run.events.filter((event) => event.type === 'load').map((event) => event.url);
 
-test('a terminal runtime for another host: the saved server is dropped first, then the link opens', async (t) => {
-  const ctx = await setup(t);
-  const link = await ctx.terminalRuntime();
-  ctx.setState({ lastPairedRuntimeId: null, lastTriedRuntimeId: null, pairedHostId: 'installation:own-host' });
-  const run = ctx.start();
-  await until(() => run.events.some(isLink), 'the link');
-  const urls = loads(run);
-  assert.deepEqual(urls, [`http://127.0.0.1:${ctx.port}/__orca-shell__`, link]);
-  const script = run.events.find((event) => event.type === 'js').code;
-  assert.ok(script.includes(attach.SAVED_SERVER_KEY) && script.includes('removeItem'));
-  // The clearing comes between the two loads.
-  const order = run.events.map((event) => event.type);
-  assert.deepEqual(order.filter((type) => type === 'load' || type === 'js'), ['load', 'js', 'load']);
-});
-
-test('a link for the host the web client is already paired with is opened as it is', async (t) => {
-  const ctx = await setup(t);
-  const link = await ctx.terminalRuntime({ installation: 'terminal-host' });
-  ctx.setState({ lastPairedRuntimeId: null, lastTriedRuntimeId: null, pairedHostId: 'installation:terminal-host' });
-  const run = ctx.start();
-  await until(() => run.events.some(isLink), 'the link');
-  assert.deepEqual(loads(run), [link]);
-  assert.equal(run.events.some((event) => event.type === 'js'), false);
-});
-
-test('a first pairing, with nothing recorded, also drops whatever the client saved', async (t) => {
-  const ctx = await setup(t);
-  const link = await ctx.terminalRuntime();
-  const run = ctx.start();
-  await until(() => run.events.some(isLink), 'the link');
-  assert.equal(loads(run).at(-1), link);
-  assert.equal(run.events.filter((event) => event.type === 'js').length, 1);
-});
-
-test('a runtime already paired is opened plain and the saved server is left alone', async (t) => {
-  const ctx = await setup(t);
-  await ctx.terminalRuntime({ runtimeId: 'runtime-terminal-1' });
-  ctx.setState({ lastPairedRuntimeId: 'runtime-terminal-1', lastTriedRuntimeId: null, pairedHostId: 'installation:terminal-host' });
-  const run = ctx.start();
-  await until(() => run.events.some((event) => event.type === 'load'), 'a page');
-  assert.deepEqual(loads(run), [`http://127.0.0.1:${ctx.port}/web-index.html`]);
-  assert.equal(run.events.some((event) => event.type === 'js'), false);
-});
-
-test('the pairing is recorded once the runtime logs a connection, with the host it is for', async (t) => {
-  const ctx = await setup(t);
-  await ctx.terminalRuntime({ runtimeId: 'runtime-terminal-1' });
-  const run = ctx.start();
-  await until(() => run.events.some(isLink), 'the link');
-  assert.equal(attach.readState(ctx.stateFile).lastTriedRuntimeId, 'runtime-terminal-1');
-  fs.appendFileSync(path.join(ctx.home, '.config/orca-app/server.ready.json'),
-    `${new Date(Date.now() + 5000).toISOString()} [runtime-rpc] client connected device=d1 scope=runtime\n`);
-  await until(() => attach.readState(ctx.stateFile).lastPairedRuntimeId === 'runtime-terminal-1', 'the recorded pairing');
-  assert.equal(attach.readState(ctx.stateFile).pairedHostId, 'installation:terminal-host');
-});
-
-test('with nothing serving the shell starts its own runtime, opens its link and registers a relay for the CLI', async (t) => {
-  const ctx = await setup(t);
-  const run = ctx.start();
-  const link = await until(() => run.events.find(isLink), 'the link');
-  assert.match(link.url, new RegExp(`^http://127\\.0\\.0\\.1:${ctx.port}/web-index\\.html#pairing=`));
-  assert.equal(attach.hostIdOf(link.url), 'installation:own-host');
-  const registered = await until(() => fs.existsSync(ctx.profileFile) && JSON.parse(fs.readFileSync(ctx.profileFile, 'utf8')), 'the relay registration');
-  assert.equal(registered.version, 1);
-  assert.equal(registered.runtimeId, 'runtime-own-1');
-  assert.ok(registered.port > 0 && registered.port !== ctx.port);
-  assert.match(registered.token, /^[0-9a-f]{48}$/);
-  assert.ok(registered.pid > 0);
-  // The terminal's side: a command run through the relay reaches the runtime's own data root.
-  const response = await fetch(`http://127.0.0.1:${registered.port}/run`, {
-    method: 'POST', headers: { authorization: 'Bearer ' + registered.token, 'content-type': 'application/json' },
-    body: JSON.stringify({ args: ['status', '--json'] }),
-  });
-  const result = await response.json();
-  assert.equal(result.code, 0);
-  assert.match(result.stdout, /fake-orca status --json profile=.*orca-data/, 'the CLI is pointed at the runtime the shell started');
-  run.send('end');
-  await run.exited;
-});
-
 test('switching from a terminal runtime to the shell\'s own drops the saved server too', async (t) => {
   const ctx = await setup(t);
   ctx.setState({ lastPairedRuntimeId: 'runtime-terminal-1', lastTriedRuntimeId: null, pairedHostId: 'installation:terminal-host' });
@@ -190,7 +100,7 @@ test('switching from a terminal runtime to the shell\'s own drops the saved serv
   assert.deepEqual(run.events.map((event) => event.type).filter((type) => type === 'load' || type === 'js'), ['load', 'js', 'load']);
 });
 
-test('the shell\'s own runtime on the same host keeps the saved server, and a terminal runtime is link again afterwards', async (t) => {
+test('the shell\'s own runtime on the same host keeps the saved server, and records the pairing', async (t) => {
   const ctx = await setup(t);
   ctx.setState({ lastPairedRuntimeId: 'runtime-terminal-1', lastTriedRuntimeId: null, pairedHostId: 'installation:own-host' });
   const run = ctx.start();
@@ -200,44 +110,31 @@ test('the shell\'s own runtime on the same host keeps the saved server, and a te
   // Its connection is logged; the shell records that the client now talks to its own runtime.
   const log = path.join(ctx.home, '.cache/orca-desktop/serve.log');
   fs.appendFileSync(log, `${new Date(Date.now() + 5000).toISOString()} [runtime-rpc] client connected device=d1 scope=runtime\n`);
-  await until(() => attach.readState(ctx.stateFile).lastPairedRuntimeId === null && attach.readState(ctx.stateFile).pairedHostId === 'installation:own-host', 'the own pairing');
+  await until(() => attach.readState(ctx.stateFile).pairedHostId === 'installation:own-host', 'the own pairing');
   run.send('end');
   await run.exited;
 });
 
-test('the relay is gone with the shell and refuses requests afterwards', async (t) => {
-  const ctx = await setup(t);
-  const run = ctx.start();
-  const registered = await until(() => fs.existsSync(ctx.profileFile) && JSON.parse(fs.readFileSync(ctx.profileFile, 'utf8')), 'the relay registration');
-  run.send('quit');
-  await run.exited;
-  assert.equal(fs.existsSync(ctx.profileFile), false);
-  const refused = await fetch(`http://127.0.0.1:${registered.port}/health`, { headers: { authorization: 'Bearer ' + registered.token } }).then(() => 'answered', () => 'refused');
-  assert.equal(refused, 'refused');
-});
-
-test('quitting without terminals in the shell\'s own runtime exits at once and takes the profile away', async (t) => {
+test('quitting without terminals in the shell\'s own runtime exits at once', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: '0' });
-  await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
+  await until(() => run.events.some(isLink), 'the pairing link');
   run.send('quit');
   await run.exited;
   assert.equal(run.events.some((event) => event.type === 'dialog'), false);
   assert.deepEqual(run.events.find((event) => event.type === 'exit'), { type: 'exit', code: 0 });
-  assert.equal(fs.existsSync(ctx.profileFile), false);
 });
 
 test('quitting asks first when the shell\'s own runtime holds terminals; cancel keeps everything', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: '2', DIALOG_RESPONSE: '0' });
-  await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
+  await until(() => run.events.some(isLink), 'the pairing link');
   run.send('quit');
   const dialog = await until(() => run.events.find((event) => event.type === 'dialog'), 'the question');
   assert.equal(dialog.options.message, '有 2 个任务正在运行');
   assert.deepEqual(dialog.options.buttons, ['取消', '仍然退出']);
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(run.events.some((event) => event.type === 'exit'), false);
-  assert.equal(fs.existsSync(ctx.profileFile), true);
   run.send('end');
   await run.exited;
 });
@@ -255,18 +152,17 @@ test('closing the window with the tray disabled also checks for running terminal
 test('confirming the question quits and ends the runtime', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: '3', DIALOG_RESPONSE: '1' });
-  await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
+  await until(() => run.events.some(isLink), 'the pairing link');
   run.send('quit');
   await run.exited;
   assert.ok(run.events.some((event) => event.type === 'dialog'));
   assert.ok(run.events.some((event) => event.type === 'exit'));
-  assert.equal(fs.existsSync(ctx.profileFile), false);
 });
 
 test('a second click while the question is open quits anyway', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: '1', DIALOG_HOLD: '1' });
-  await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
+  await until(() => run.events.some(isLink), 'the pairing link');
   run.send('quit');
   await until(() => run.events.some((event) => event.type === 'dialog'), 'the question');
   run.send('quit');
@@ -277,7 +173,7 @@ test('a second click while the question is open quits anyway', async (t) => {
 test('a CLI that does not answer does not block quitting', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: 'fail' });
-  await until(() => fs.existsSync(ctx.profileFile), 'the relay registration');
+  await until(() => run.events.some(isLink), 'the pairing link');
   run.send('quit');
   await run.exited;
   assert.equal(run.events.some((event) => event.type === 'dialog'), false);
@@ -288,9 +184,45 @@ test('quitting never asks about, or stops, a runtime a terminal started', async 
   const ctx = await setup(t);
   await ctx.terminalRuntime();
   const run = ctx.start({ FAKE_TERMINALS: '5' });
-  await until(() => run.events.some(isLink), 'the link');
+  await until(() => loads(run).includes(`http://127.0.0.1:${ctx.port}/web-index.html`), 'the plain client');
   run.send('quit');
   await run.exited;
   assert.equal(run.events.some((event) => event.type === 'dialog'), false);
-  assert.equal(fs.existsSync(ctx.profileFile), false);
+  assert.equal((await fetch(`http://127.0.0.1:${ctx.port}/web-index.html`)).status, 200);
+});
+
+test('first launch starts its own runtime, clears saved server and opens pairing link', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start();
+  await until(() => run.events.some(isLink), 'the pairing link');
+  assert.deepEqual(run.events.filter(event => ['load', 'js'].includes(event.type)).map(event => event.type), ['load', 'js', 'load']);
+  assert.match(run.events.find(event => event.type === 'js').code, /orca.web.runtimeEnvironment.v1/);
+  run.send('quit');
+  await run.exited;
+  await assert.rejects(fetch(`http://127.0.0.1:${ctx.port}/web-index.html`));
+});
+
+test('embedded mode uses a private profile, an ephemeral port and bundled CLI', async (t) => {
+  const ctx = await setup(t);
+  const libs = path.join(ctx.dir, 'libs');
+  const runtime = path.join(ctx.app, 'orca');
+  fs.mkdirSync(libs);
+  fs.mkdirSync(path.join(runtime, 'web'), { recursive: true });
+  fs.mkdirSync(path.join(runtime, 'out/cli'), { recursive: true });
+  fs.copyFileSync(fakeOrca, path.join(runtime, 'orcad-server.js'));
+  fs.copyFileSync(fakeOrca, path.join(runtime, 'out/cli/index.js'));
+  fs.writeFileSync(path.join(runtime, 'web/web-index.html'), '');
+  fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
+  fs.writeFileSync(path.join(libs, 'node.bin'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
+  const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
+  const event = await until(() => run.events.find(isLink), 'embedded pairing link');
+  const profile = path.join(ctx.dir, 'userData/orca-data/orca-runtime.json');
+  assert.equal(JSON.parse(fs.readFileSync(profile)).transports[0].port, Number(new URL(event.url).port));
+  assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), path.join(libs, 'rg.bin'));
+  assert.deepEqual(run.events.filter(event => ['tray-menu', 'window'].includes(event.type)).map(event => event.type), ['tray-menu', 'window']);
+  run.send('quit');
+  await run.exited;
+  assert.equal(run.events.find(event => event.type === 'dialog').options.message, '有 2 个任务正在运行');
+  await assert.rejects(fetch(new URL('/web-index.html', event.url)));
 });

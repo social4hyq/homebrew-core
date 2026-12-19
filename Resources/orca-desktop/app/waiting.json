@@ -1,0 +1,8 @@
+{
+  "name": "Orca",
+  "command": "ohos-app install orca-desktop",
+  "subtitle": "正在准备你的工作空间。",
+  "accent": "4d6bfe",
+  "wash": "e8ecff",
+  "washDark": "1d2643"
+}

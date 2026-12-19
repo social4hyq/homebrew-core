@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const ready = require(process.env.ORCA_APP_READY_HELPER || '../embedded/ready.cjs');
+const ready = require(process.env.ORCA_APP_READY_HELPER || '../app/ready.cjs');
 
 const runtimeId = '6ea5788f-899d-48be-b70d-ee6ea705d2cb';
 const origin = 'http://127.0.0.1:42565';
