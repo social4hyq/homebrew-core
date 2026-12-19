@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.0.tar.gz"
   sha256 "a194796ab2d1d295d70f1a976b2a46ca7e0afd9c8d12ef5ec494f49b4e78ef21"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -48,6 +48,9 @@ class MulticaDesktop < Formula
     Resources/multica-desktop/lockfiles/pnpm-lock.yaml
     Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/system-theme/electron-system-theme.patch
+    Resources/_shared/system-theme/system-theme.cjs
+    Resources/_shared/system-theme/system-theme.test.cjs
     Resources/_shared/embed-hap-files.py
     Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
@@ -122,6 +125,8 @@ class MulticaDesktop < Formula
 
     system "patch", "--fuzz=0", "-p1", "-d", shell, "-i",
            tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
+    system "patch", "--fuzz=0", "-p1", "-d", shell, "-i",
+           tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
 
     ENV["CI"] = "true"
     system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "install",
@@ -144,6 +149,7 @@ class MulticaDesktop < Formula
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     cp tap_root/"Resources/multica-desktop/embedded/main.cjs", app
+    cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     rm_r app/"out" if (app/"out").exist?
     cp_r buildpath/"apps/desktop/out", app/"out"
     cp tap_root/"Resources/multica-desktop/assets/tray-icon.png", app/"out/main/tray-icon.png"
@@ -293,8 +299,11 @@ class MulticaDesktop < Formula
     assert_match "libs/arm64-v8a/libelectron.so", listing
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--test", tap_root/"Resources/multica-desktop/tests/close-handler.test.cjs"
+    system "node", "--test", tap_root/"Resources/_shared/system-theme/system-theme.test.cjs"
+    assert_includes (tap_root/"Resources/multica-desktop/embedded/main.cjs").read, "installSystemThemeBridge"
     assert_match "resources/resfile/resources/app/out/main/index.js", listing
     assert_match "resources/resfile/resources/app/main.cjs", listing
+    assert_match "resources/resfile/resources/app/system-theme.cjs", listing
     assert_match "libs/arm64-v8a/multica.bin", listing
     refute_match "multica-desktop-bridge", listing
     refute_match "node_modules/typescript/", listing

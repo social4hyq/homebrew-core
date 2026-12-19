@@ -67,10 +67,14 @@ test('sandbox entry configures the CLI environment before loading upstream main'
   const env = {};
   const directories = [];
   let loaded = false;
+  let themeBridgeInstalled = false;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../embedded/main.cjs'), 'utf8'), {
     require(name) {
       if (name === 'electron') return { app: { getPath: () => '/app/data' } };
       if (name === 'node:fs') return { existsSync: () => true, mkdirSync: dir => directories.push(dir) };
+      if (name === './system-theme.cjs') {
+        return { installSystemThemeBridge: () => { themeBridgeInstalled = true; return () => {}; } };
+      }
       if (name === './out/main/index.js') {
         assert.equal(env.HOME, '/app/data');
         assert.equal(env.MULTICA_AGENT_TEMP_BASE, '/app/data/cache/multica-agent');
@@ -83,5 +87,6 @@ test('sandbox entry configures the CLI environment before loading upstream main'
     },
     process: { execPath: '/app/libs/electron', env },
   });
+  assert.equal(themeBridgeInstalled, true);
   assert.ok(loaded);
 });
