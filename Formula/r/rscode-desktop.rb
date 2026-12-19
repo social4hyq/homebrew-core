@@ -111,6 +111,15 @@ class RscodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/rscode-desktop/lockfiles/native-Cargo.lock
+    Resources/rscode-desktop/platform-source/native/crates/app/src/file_dialog/ohos.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/keyboard_layout/ohos.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/lib.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/ohos_entry.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/ohos_platform.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/power/ohos.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/system_wide_keybindings/ohos.rs
+    Resources/rscode-desktop/platform-source/native/crates/app/src/webview/ohos.rs
     Resources/rscode-desktop/app-package.json
     Resources/rscode-desktop/hap/AppScope/app.json5
     Resources/rscode-desktop/hap/AppScope/resources/base/element/string.json
@@ -152,6 +161,27 @@ class RscodeDesktop < Formula
 
       sleep 30
       retry
+    end
+  end
+
+  def patch
+    super
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    upstream_lock_sha = "704ac19e1d3e16431c08bbd11168b44f357f60224757c300e366983d3b30f74a"
+    if Digest::SHA256.file(buildpath/"native/Cargo.lock").hexdigest != upstream_lock_sha
+      odie "upstream lockfile changed; regenerate the OHOS lockfile"
+    end
+    cp tap_root/"Resources/rscode-desktop/lockfiles/native-Cargo.lock", buildpath/"native/Cargo.lock"
+
+    source_root = tap_root/"Resources/rscode-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/rscode-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
     end
   end
 
