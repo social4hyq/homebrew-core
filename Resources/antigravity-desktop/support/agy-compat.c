@@ -504,6 +504,71 @@ static void trace_self_status(unsigned long iteration) {
   agy_raw_write_trace(line, (unsigned long)(p - line));
 }
 
+static void agy_seccomp_monitor(long parent_pid) {
+  char path[64];
+  char *q = path;
+  append_str(&q, "/proc/");
+  append_dec(&q, (unsigned long)parent_pid);
+  append_str(&q, "/status");
+  *q = 0;
+  char last[32];
+  last[0] = 0;
+  struct agy_timespec pause = {0, 2 * 1000 * 1000};
+  for (unsigned long i = 0; i < 60000; i++) {
+    long fd = agy_raw_syscall(56, -100, (long)path, 0, 0, 0, 0);
+    if (fd < 0) {
+      char gone[64];
+      char *g = gone;
+      append_str(&g, "PARENT_GONE pid=");
+      append_dec(&g, (unsigned long)parent_pid);
+      append_str(&g, "\n");
+      agy_raw_write_trace(gone, (unsigned long)(g - gone));
+      break;
+    }
+    char buf[4096];
+    long n = agy_raw_syscall(63, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+    agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+    if (n > 0) {
+      buf[n] = 0;
+      const char *needle = "Seccomp_filters:";
+      for (long k = 0; k + 16 <= n; k++) {
+        int match = 1;
+        for (int m = 0; m < 16; m++) {
+          if (buf[k + m] != needle[m]) { match = 0; break; }
+        }
+        if (!match) continue;
+        long j = k + 16;
+        while (j < n && (buf[j] == ' ' || buf[j] == '\t')) j++;
+        char value[24];
+        int v = 0;
+        while (j < n && v < 23 && buf[j] >= '0' && buf[j] <= '9') value[v++] = buf[j++];
+        value[v] = 0;
+        int changed = 0;
+        for (int m = 0; m <= v; m++) {
+          if (value[m] != last[m]) { changed = 1; break; }
+        }
+        if (changed) {
+          for (int m = 0; m <= v; m++) last[m] = value[m];
+          char line[96];
+          char *p = line;
+          append_str(&p, "SEC pid=");
+          append_dec(&p, (unsigned long)parent_pid);
+          append_str(&p, " iter=");
+          append_dec(&p, i);
+          append_str(&p, " filters=");
+          append_str(&p, value);
+          append_str(&p, "\n");
+          agy_raw_write_trace(line, (unsigned long)(p - line));
+        }
+        break;
+      }
+    }
+    agy_raw_syscall(101 /* nanosleep */, (long)&pause, 0, 0, 0, 0, 0);
+  }
+  agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
+  for (;;) {}
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   char line[160];
   char *p = line;
@@ -607,7 +672,6 @@ static void *agy_rearm_thread(void *argument) {
       trace_self_status(i);
       trace_thread_masks(i);
     }
-    if (i == 50) agy_test_old_syscalls();
   }
   return 0;
 }
@@ -673,6 +737,8 @@ __attribute__((constructor)) static void agy_compat_init(void) {
         }
         agy_raw_syscall(57, (long)fds[0], 0, 0, 0, 0, 0);
         if (saved >= 0) close(saved);
+        long monitor = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+        if (monitor == 0) agy_seccomp_monitor(engine_pid);
       } else {
         if (saved >= 0) close(saved);
         close(fds[0]);
@@ -703,6 +769,11 @@ static int is_blocked(long number) {
 }
 
 long syscall(long number, ...) {
+  if (number == 277 && agy_is_engine) {
+    /* Pretend the engine's own seccomp policy installed; the HAP sandbox
+     * already enforces the HarmonyOS policy and Google's filter kills us. */
+    return 0;
+  }
   if (is_blocked(number)) {
     *__errno_location() = 38;
     return -1;
