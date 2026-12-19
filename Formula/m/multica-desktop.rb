@@ -54,6 +54,11 @@ class MulticaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/multica-desktop/lockfiles/pnpm-lock.yaml
+    Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-host.ts
+    Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
+    Resources/multica-desktop/platform-source/server/cmd/multica-desktop-bridge/bridge.go
+    Resources/multica-desktop/platform-source/server/cmd/multica-desktop-bridge/main.go
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
@@ -83,6 +88,23 @@ class MulticaDesktop < Formula
     end
 
     super
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    upstream_lock_sha = "594ce5991b11a282313fb66d04cb66c9f3c56beab018a6cf37a7c27faeb2eca9"
+    if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
+      odie "upstream lockfile changed; regenerate the OHOS lockfile"
+    end
+    cp tap_root/"Resources/multica-desktop/lockfiles/pnpm-lock.yaml", buildpath/"pnpm-lock.yaml"
+
+    source_root = tap_root/"Resources/multica-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/multica-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
+    end
   end
 
   def install
