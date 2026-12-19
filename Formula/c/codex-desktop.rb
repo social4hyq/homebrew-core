@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.40051"
   sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
-  revision 1
+  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c80464f141ea0e2e00521a2d52992b25a2b441388eea968cecf48af590d007e7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7504a5f7fd08737065002ff26ebe913b0931062faa18b0d4bcdb299dc1fcda18"
   end
 
   depends_on "bzip2" => :build
@@ -25,6 +25,7 @@ class CodexDesktop < Formula
   depends_on "ohos-sdk-native" => :build
   depends_on "ohos-selfsign" => :build
   depends_on "openssl@3" => :build
+  depends_on "patchelf" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
   depends_on "ohos-sdk-toolchains"
@@ -145,9 +146,25 @@ class CodexDesktop < Formula
     # copies that are embedded into the HAP here.
     system formula_opt_prefix("ohos-sdk-native")/"llvm/bin/llvm-strip", "--strip-debug",
            "-o", libexec/"codex-embedded", formula_opt_bin("codex")/"codex"
+    # Resolve libssl/libcrypto/libbz2 from the embedded HAP libs, never from
+    # the build machine's Homebrew Cellar paths.
+    embed_libs = buildpath/"codex-embed-libs"
+    embed_libs.mkpath
+    cp formula_opt_prefix("openssl@3")/"lib/libssl.so.3", embed_libs/"libssl.so.3"
+    cp formula_opt_prefix("openssl@3")/"lib/libcrypto.so.3", embed_libs/"libcrypto.so.3"
+    cp formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0.8", embed_libs/"libbz2.so.1.0"
+    patchelf = formula_opt_bin("patchelf")/"patchelf"
+    embedded_elfs = [
+      libexec/"codex-embedded",
+      embed_libs/"libssl.so.3",
+      embed_libs/"libcrypto.so.3",
+      embed_libs/"libbz2.so.1.0",
+    ]
+    embedded_elfs.each { |file| system patchelf, "--set-rpath", "$ORIGIN", file }
     signer = formula_opt_bin("ohos-selfsign")/"selfsign"
-    system signer, "--force", libexec/"codex-embedded"
-    system signer, "--force", node_pty/"build/Release/pty.node"
+    (embedded_elfs + [node_pty/"build/Release/pty.node"]).each do |file|
+      system signer, "--force", file
+    end
 
     shell = buildpath/"libelectron/ohos_hap"
 
@@ -224,11 +241,11 @@ class CodexDesktop < Formula
           "mode" => 0755, "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("node")/"node").to_s, "target" => "libs/arm64-v8a/node.bin",
           "mode" => 0755, "stored" => true, "executable" => true },
-        { "source" => (formula_opt_prefix("openssl@3")/"lib/libssl.so.3").to_s,
+        { "source" => (embed_libs/"libssl.so.3").to_s,
           "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("openssl@3")/"lib/libcrypto.so.3").to_s,
+        { "source" => (embed_libs/"libcrypto.so.3").to_s,
           "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0.8").to_s,
+        { "source" => (embed_libs/"libbz2.so.1.0").to_s,
           "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0644 },
       ],
       "trees" => [

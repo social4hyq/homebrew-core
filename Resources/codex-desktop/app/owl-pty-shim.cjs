@@ -68,7 +68,7 @@ class OwlPty {
     let cwd = typeof options.cwd === 'string' && path.isAbsolute(options.cwd) ? options.cwd : hostHome;
     try { if (!fs.statSync(cwd).isDirectory()) cwd = hostHome; } catch (_) { cwd = hostHome; }
 
-    this._child = childProcess.spawn(hostNode, [helper], {
+    this._child = childProcess.spawn(hostNode, ['--jitless', helper], {
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: hostHome || undefined,
       env: { HOME: hostHome, PATH: hostPath, OWL_NODE_PTY_DIR: nodePtyDir },
