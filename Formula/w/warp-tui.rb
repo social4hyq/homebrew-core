@@ -8,8 +8,8 @@ class WarpTui < Formula
   revision 1
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-tui-v0.2026.12.13.dev-8bf2b55-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "eb67b115deed3c6fd8d813a108162be94a089085bf76425afaf9b541487db569"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-tui-v0.2026.12.13.dev-8bf2b55-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "58d8b72ebbe834e46394d00b12b0e91d177c47f0392073f8de4ae2484a4cc6d5"
   end
 
   depends_on "cmake" => :build
