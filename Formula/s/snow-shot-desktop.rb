@@ -12,14 +12,16 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e3c302c60610b7cc9b46fd3d0c6d3828a53b77ea0c5cca531b851bbdf40e104"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "de759cbe115ff26b7fea60f3c06b7599107c8f9c486a301aff576dd88c629f8b"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
   # them directly instead of relying on libtiff/openjpeg transitively.
   depends_on "brotli" => :build
   depends_on "bzip2" => :build
+  depends_on "ccache" => :build
   depends_on "cmake" => :build
   depends_on "expat" => :build
   depends_on "ffmpeg" => :build
@@ -368,6 +370,22 @@ class SnowShotDesktop < Formula
       prefix = dependency.to_formula.opt_prefix
       prefix if prefix.directory?
     end).uniq.join(";")
+    ccache_dir = [ENV.fetch("OHOS_CCACHE_DIR", ""), "/var/cache/ohos-build/ccache"]
+                 .reject(&:empty?)
+                 .map { |path| Pathname(path) }
+                 .find(&:directory?)
+    ccache_args = []
+    if ccache_dir
+      ccache_bin = formula_opt_prefix("ccache")/"bin/ccache"
+      ENV["CCACHE_DIR"] = ccache_dir.to_s
+      ENV["CCACHE_BASEDIR"] = buildpath.to_s
+      ENV["CCACHE_NOHASHDIR"] = "1"
+      ENV["CCACHE_MAXSIZE"] = "2G"
+      ccache_args = [
+        "-DCMAKE_C_COMPILER_LAUNCHER=#{ccache_bin}",
+        "-DCMAKE_CXX_COMPILER_LAUNCHER=#{ccache_bin}",
+      ]
+    end
     system "cmake", "-B", "build", "-S", ".", "-G", "Ninja",
            *qt_component_args,
            "-DQt6LinguistTools_DIR=#{linguist_cmake}",
@@ -425,9 +443,11 @@ class SnowShotDesktop < Formula
            "-DSNOW_SHOT_OCR_ASSET_MANIFEST=#{buildpath}/snow_shot/packaging/snow-shot-ocr-asset-manifest-arm64.json",
            "-DSNOW_APPS_API_BASE_URL=https://snowshot.top",
            "-DSNOW_APPS_FREE_TRANSLATION_API_BASE_URL=https://index-translate.bilibili.com/v1",
+           *ccache_args,
            *std_cmake_args
     system "cmake", "--build", "build", "--target", "snow_shot",
            "snow_ocr_inprocess_build", "--parallel"
+    system formula_opt_prefix("ccache")/"bin/ccache", "-s" if ccache_dir
 
     # Host-side MCP stdio bridge. It talks to the running HAP through the
     # descriptor and Unix socket published under the user's data directory.

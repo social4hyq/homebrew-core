@@ -2,7 +2,10 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
 
 --- a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
-@@ -29,0 +30,8 @@
+@@ -27,6 +27,14 @@
+ #include <QVarLengthArray>
+ #include <QtEndian>
+ 
 +#if defined(Q_OS_HARMONY)
 +#include <database/pasteboard/oh_pasteboard.h>
 +
@@ -11,7 +14,13 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
 +#include <optional>
 +#endif
 +
-@@ -38,0 +47,33 @@
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
+@@ -36,6 +44,39 @@
+ #include <utility>
+ #include <vector>
+ 
 +#if defined(Q_OS_HARMONY)
 +namespace {
 +std::uint32_t pasteboardChangeCount() {
@@ -45,10 +54,17 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
 +}
 +#endif
 +
-@@ -207 +248 @@
+ struct ScreenshotClipboardCommitState {
+     std::atomic_bool cancelled{false};
+     std::atomic_bool finished{false};
+@@ -204,9 +245,33 @@
+ #endif
+     const auto fileUrlRead =
+         filePath.isEmpty() ? nullptr : std::make_shared<std::atomic_bool>(false);
 -    return publishQtMimeData(
 +    auto attempt = publishQtMimeData(
-@@ -209,0 +251,24 @@
+         clipboard, new PngClipboardMimeData(png, placement, appearance, filePath, fileUrlRead),
+         ScreenshotClipboardCommitFailure::PublishFailed, fileUrlRead.get());
 +#if defined(Q_OS_HARMONY)
 +    {
 +        using namespace snow_shot::presentation::clipboard_cache;
@@ -73,3 +89,6 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
 +    }
 +#endif
 +    return attempt;
+ }
+ #endif
+ 

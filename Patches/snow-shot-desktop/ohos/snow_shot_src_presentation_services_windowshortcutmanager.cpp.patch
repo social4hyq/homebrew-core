@@ -2,9 +2,18 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
 
 --- a/snow_shot/src/presentation/services/windowshortcutmanager.cpp
 +++ b/snow_shot/src/presentation/services/windowshortcutmanager.cpp
-@@ -19,0 +20 @@
+@@ -17,6 +17,7 @@
+ #include <QWindow>
+ #include <QtGui/private/qguiapplication_p.h>
+ 
 +#include <iterator>
-@@ -715,3 +716,5 @@
+ #include <algorithm>
+ #include <utility>
+ #ifdef Q_OS_WIN
+@@ -727,9 +728,11 @@
+         event.key() >= Qt::Key_Escape)
+         return false;
+     // AltGr can appear as Ctrl+Alt on Windows and still insert a printable character.
 -    if (modifiers.testFlag(Qt::AltModifier) &&
 -        std::ranges::any_of(event.text(), [](QChar character) { return character.isPrint(); }))
 -        return false;
@@ -13,6 +22,15 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
 +        if (std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isPrint(); }))
 +            return false;
 +    }
-@@ -766 +769 @@
+ 
+     using enum QKeySequence::StandardKey;
+     constexpr QKeySequence::StandardKey editingKeys[] = {
+@@ -778,7 +781,7 @@
+         SelectStartOfDocument,
+         SelectEndOfDocument,
+     };
 -    return std::ranges::none_of(editingKeys, [&event](auto key) {
 +    return std::none_of(std::begin(editingKeys), std::end(editingKeys), [&event](auto key) {
+ #ifdef Q_OS_MACOS
+         if (event.matches(key))
+             return true;
