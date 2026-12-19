@@ -4,7 +4,7 @@ class Magpie < Formula
   url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6726.tar.gz"
   sha256 "a60efade95172eb596de2f806ff1b66ce5e989d0a52b20ab1f6635f798b42728"
   license "MIT"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class Magpie < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6726-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0d538c281026f34aabe0cd07e3182e3a18c7934e01c35e55acbe5635501d5f9e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6726-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "db522a3dbeb5a1caa6e2053fbaea6e2fdf3a3c71ca8c539909421435f812ae37"
   end
 
   depends_on "go" => :build
@@ -21,6 +21,7 @@ class Magpie < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/magpie-web/shared-web.cjs
     Resources/magpie/magpie-web.js
     Resources/magpie/magpie.sh
     Resources/magpie/tests/fake-magpie.js
@@ -38,6 +39,8 @@ class Magpie < Formula
     # the Magpie desktop app; every other command is the binary itself.
     cp tap_root/"Resources/magpie/magpie.sh", libexec/"magpie.sh"
     cp tap_root/"Resources/magpie/magpie-web.js", libexec/"magpie-web.js"
+    cp tap_root/"Resources/_shared/magpie-web/shared-web.cjs", libexec/"shared-web.cjs"
+    inreplace libexec/"magpie-web.js", "../_shared/magpie-web/shared-web.cjs", "./shared-web.cjs"
     chmod 0755, libexec/"magpie.sh"
     (bin/"magpie").write_env_script libexec/"magpie.sh",
                                     MAGPIE_BUN:  "${MAGPIE_BUN:-#{formula_opt_bin("bun")}/bun}",
@@ -66,6 +69,9 @@ class Magpie < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system formula_opt_bin("bun")/"bun", "test", tap_root/"Resources/magpie/tests"
     assert_path_exists libexec/"magpie-web.js"
+    assert_path_exists libexec/"shared-web.cjs"
+    assert_match "MAGPIE_REAL is not set",
+                 shell_output("MAGPIE_REAL='' MAGPIE_BUN=#{formula_opt_bin("bun")}/bun #{libexec}/magpie.sh web 2>&1", 2)
     system bin/"magpie", "settings", "set", "lang", "ja"
     assert_equal "ja", shell_output("#{bin}/magpie settings get lang").strip
 
