@@ -13,9 +13,9 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c821c09f5baefbcfc20c1def8592c106fab16481a952a952867e3576fbd96ad2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r3"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "449af481705305387f9b44a90ee6e99282289de300138b010ed44ba0d89e3b1c"
   end
 
   depends_on "cmake" => :build
@@ -129,6 +129,8 @@ class ZedDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/zed-desktop/app-package.json
     Resources/zed-desktop/assets/zed_icon.png
+    Resources/zed-desktop/lockfiles/Cargo.lock
+    Resources/zed-desktop/lockfiles/rustdoc-Cargo.lock
     Resources/zed-desktop/livekit/client-sdk.patch
     Resources/zed-desktop/livekit/client_sdk.har
     Resources/zed-desktop/livekit/libohos_webrtc.so.part1
@@ -154,6 +156,14 @@ class ZedDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/zed-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    # These generated lockfiles belong to the independent OHOS workspace.
+    # Preserve the exact resolved dependencies for the locked Cargo builds.
+    %w[zed-ohos/Cargo.lock zed-ohos/script/rustdoc-Cargo.lock].each do |file|
+      destination = buildpath/file
+      odie "upstream added #{file}; review the generated lockfile" if destination.exist?
+      cp res/"lockfiles"/destination.basename, destination
+    end
 
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
