@@ -13,8 +13,9 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5649a8a4df78f828166af651a6adf3472909cbbdaae7d93a6b6aef2b027ea0d3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c821c09f5baefbcfc20c1def8592c106fab16481a952a952867e3576fbd96ad2"
   end
 
   depends_on "cmake" => :build
@@ -22,6 +23,7 @@ class ZedDesktop < Formula
   depends_on "ohos-sdk" => :build
   depends_on "python@3.15" => :build
   depends_on "rust" => :build
+  depends_on "sccache" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
@@ -196,11 +198,22 @@ class ZedDesktop < Formula
       "-L", "native=#{stubs}"
     ].join(" ")
 
+    sccache_dir = [ENV.fetch("OHOS_SCCACHE_DIR", ""), "/var/cache/ohos-build/sccache"]
+                  .reject(&:empty?)
+                  .map { |path| Pathname(path) }
+                  .find(&:directory?)
+    if sccache_dir
+      ENV["SCCACHE_DIR"] = sccache_dir.to_s
+      ENV["SCCACHE_CACHE_SIZE"] = "4G"
+      ENV["RUSTC_WRAPPER"] = (formula_opt_prefix("sccache")/"bin/sccache").to_s
+    end
+
     retrying do
       cd "zed-ohos" do
         system "cargo", "build", "--release", "--lib", "--locked", "--target", "aarch64-unknown-linux-ohos"
       end
     end
+    system formula_opt_prefix("sccache")/"bin/sccache", "--show-stats" if sccache_dir
 
     hap = buildpath/"zed-ohos/ohos"
     LIVEKIT_ARTIFACTS.each do |name, sha256|
