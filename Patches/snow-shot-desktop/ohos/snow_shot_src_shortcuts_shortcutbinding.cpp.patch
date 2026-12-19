@@ -2,13 +2,31 @@ OHOS: adapt snow_shot/src/shortcuts/shortcutbinding.cpp to integrate the OHOS ap
 
 --- a/snow_shot/src/shortcuts/shortcutbinding.cpp
 +++ b/snow_shot/src/shortcuts/shortcutbinding.cpp
-@@ -9,0 +10 @@
+@@ -7,6 +7,7 @@
+ #include <QSet>
+ 
+ #include <algorithm>
 +#include <array>
-@@ -350 +351,2 @@
+ #include <cmath>
+ 
+ namespace snow_shot::shortcuts {
+@@ -347,7 +348,8 @@
+     // macOS); physical Control remains explicitly represented by Meta.
+     // Reuse the fixed expressions across all shortcut consumers. Per-thread storage
+     // keeps lazy regex compilation local while avoiding compilation on every call.
 -    static thread_local const ModifierReplacement replacements[] = {
 +    static thread_local const auto replacements = [] {
 +        return std::array<ModifierReplacement, 7>{{
-@@ -370 +372,2 @@
+         {QRegularExpression(QStringLiteral("\\b(?:control|ctrl)\\b"),
+                             QRegularExpression::CaseInsensitiveOption),
+          QStringLiteral("Ctrl")},
+@@ -367,7 +369,8 @@
+          QStringLiteral("Meta")},
+         {QRegularExpression(QStringLiteral("\\bnum\\b"), QRegularExpression::CaseInsensitiveOption),
+          QStringLiteral("Num")},
 -    };
 +        }};
 +    }();
+     for (const auto& replacement : replacements) {
+         trimmed.replace(replacement.pattern, replacement.replacement);
+     }

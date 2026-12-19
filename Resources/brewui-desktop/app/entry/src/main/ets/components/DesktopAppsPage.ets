@@ -1,6 +1,7 @@
 import { C, L, F } from '../theme/Tokens';
 import { StatusPill } from './PageChrome';
 import { T } from '../data/I18n';
+import { copyText } from './Shell';
 
 export interface DesktopAppVersion {
   versionName: string;
@@ -186,6 +187,7 @@ export struct DesktopAppsPage {
   private busy(): boolean { return this.loading || this.taskPhase === 'running'; }
 
   private stateLabel(state: string): string {
+    if (state === 'terminal') return T('终端查询/部署');
     if (state === 'not_installed') return T('未安装');
     if (state === 'update_available') return T('可更新');
     if (state === 'installed') return T('已部署');
@@ -193,18 +195,21 @@ export struct DesktopAppsPage {
   }
 
   private stateColor(state: string): ResourceColor {
+    if (state === 'terminal') return C.textLink;
     if (state === 'installed') return C.statusSuccess;
     if (state === 'not_installed') return C.textSecondary;
     return C.statusWarning;
   }
 
   private stateBackground(state: string): ResourceColor {
+    if (state === 'terminal') return C.brandTint;
     if (state === 'installed') return C.statusSuccessSubtle;
     if (state === 'not_installed') return C.surfaceRecessed;
     return C.statusWarningSubtle;
   }
 
   private deviceVersion(app: DesktopApp): string {
+    if (app.state === 'terminal') return T('需终端查询');
     if (app.state === 'unknown' || app.installed === null) return T('无法查询');
     if (app.installed === false) return T('未安装');
     return formatVersion(app.device);
@@ -214,6 +219,25 @@ export struct DesktopAppsPage {
 
   private canInstall(app: DesktopApp): boolean {
     return !terminalManaged(app.id) && (app.state === 'not_installed' || app.state === 'update_available');
+  }
+
+  private deployCommand(app: DesktopApp): string {
+    let command = 'ohos-app install ' + shortName(app.id);
+    if (this.basicVariants.includes(app.id)) {
+      command += ' --variant basic';
+    } else {
+      command += ' --ensure-acl';
+    }
+    if (this.startAfterInstall) command += ' --start';
+    return command;
+  }
+
+  private copyDeployCommand(app: DesktopApp): void {
+    copyText(this.deployCommand(app)).then(() => {
+      this.getUIContext().getPromptAction().showToast({ message: T('已复制') });
+    }).catch(() => {
+      this.getUIContext().getPromptAction().showToast({ message: T('复制失败') });
+    });
   }
 
   private toggleBasic(id: string, checked: boolean): void {
@@ -251,7 +275,17 @@ export struct DesktopAppsPage {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
 
-        if (terminalManaged(app.id)) {
+        if (app.state === 'terminal') {
+          Row({ space: L.sm }) {
+            Text(this.deployCommand(app)).fontSize(F.codeSmall).fontFamily('monospace').fontColor(C.textPrimary)
+              .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+            Button(T('复制'), { type: ButtonType.Normal }).height(28).borderRadius(L.radiusSm)
+              .fontSize(F.caption).fontColor(C.textLink).backgroundColor(C.surfaceRecessed)
+              .accessibilityText(T('复制部署命令') + ' ' + shortName(app.id))
+              .onClick(() => { this.copyDeployCommand(app); })
+          }.width('100%')
+        } else if (terminalManaged(app.id)) {
           Text(T('请在终端执行 ohos-app install')).fontSize(F.callout).fontColor(C.textSecondary)
         } else if (this.canInstall(app)) {
           Row({ space: L.sm }) {
@@ -290,8 +324,8 @@ export struct DesktopAppsPage {
       Column({ space: L.xs }) {
         Row({ space: L.sm }) {
           Column({ space: 2 }) {
-            Text(T('桌面应用')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
-            Text(this.loaded ? this.pending + T(' 个待部署') : T('正在读取桌面应用状态…'))
+            Text(T('已交付桌面应用')).fontSize(F.title1).fontWeight(FontWeight.Bold).fontColor(C.textPrimary)
+            Text(this.loaded ? this.apps.length + T(' 个已交付桌面应用') : T('正在读取桌面应用状态…'))
               .fontSize(F.caption).fontColor(C.textSecondary)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Row({ space: L.xs }) {
@@ -306,6 +340,10 @@ export struct DesktopAppsPage {
         }.width('100%')
         Text(T('默认变体可能需要 ACL 签名描述文件；勾选 basic 变体后不申请 ACL 权限。'))
           .fontSize(F.caption).fontColor(C.textTertiary).width('100%')
+        Text(T('以下为已通过 Homebrew 交付的桌面应用；是否已安装或需要更新需在终端用 ohos-app state 查询。'))
+          .fontSize(F.caption).fontColor(C.textSecondary).width('100%')
+        Text(T('设备部署需要终端 hdc/UDID 与 debug 证书，请复制命令在终端执行。'))
+          .fontSize(F.caption).fontColor(C.textSecondary).width('100%')
       }.width('100%').padding({ left: L.lg, right: L.lg, top: L.md, bottom: L.md })
       .backgroundColor(C.surface).border({ width: { bottom: 1 }, color: C.borderSeparator })
 

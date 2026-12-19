@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
 
 --- a/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
-@@ -5,6 +5,10 @@
+@@ -4,6 +4,10 @@
  #include "snow_shot/storage/exportfilename.h"
  #include "snow_shot/storage/timevariables.h"
  
@@ -10,16 +10,19 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
 +#include "snow_shot/platform/ohos/userpaths.h"
 +#endif
 +
- #include <QDesktopServices>
  #include <QDir>
+ #include <QFile>
  #include <QFileInfo>
-@@ -11,4 +15,5 @@
+@@ -10,4 +14,5 @@
  #include <QStandardPaths>
 +#include <QTemporaryFile>
- #include <QUrl>
+ #include <QMutex>
+ #include <QHash>
+ #ifdef Q_OS_MACOS
+@@ -15,15 +20,20 @@
+ #endif
  
  namespace snow_shot::presentation::recording {
-@@ -15,12 +20,17 @@
 -namespace {
 -QStringList defaultRecordingDirectories() {
 +QStringList screenRecordingFallbackDirectories(const QString& moviesDirectory,
@@ -45,12 +48,12 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
      }
      return directories;
  }
-@@ -27,4 +37,3 @@
+@@ -30,4 +40,3 @@
 -} // namespace
  
  QStringList screenRecordingDirectories(const QDateTime& timestamp,
                                         const storage::ScreenshotExportContext& names) {
-@@ -44,7 +53,15 @@
+@@ -47,7 +56,15 @@
                                    storage::containsTimeVariables(configuredTemplate))) {
          directories.push_back(configured);
      }
@@ -67,7 +70,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
          if (!directories.contains(fallback, Qt::CaseInsensitive)) {
              directories.push_back(fallback);
          }
-@@ -65,6 +82,34 @@
+@@ -68,6 +85,34 @@
      return directories.isEmpty() ? QString() : directories.constFirst();
  }
  
@@ -99,6 +102,6 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
 +    return probe.remove();
 +}
 +
- QString screenRecordingOutputPath(const QStringList& directories, const QString& baseName,
-                                   const QString& extension) {
-     const QString normalizedExtension =
+ namespace {
+ struct PathReservations {
+     QMutex mutex;

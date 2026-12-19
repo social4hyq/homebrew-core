@@ -2,6 +2,12 @@ OHOS: adapt snow_shot/src/presentation/services/globalshortcutmanager.cpp to int
 
 --- a/snow_shot/src/presentation/services/globalshortcutmanager.cpp
 +++ b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
-@@ -496 +496 @@
+@@ -493,7 +493,7 @@
+         for (GlobalShortcutAction action : ALL_ACTIONS) {
+             const auto& desired = m_shortcuts[actionIndex(action)];
+             if (registrationEligible(action) &&
 -                std::ranges::any_of(desired, [&identity](const auto& candidate) {
 +                std::any_of(desired.cbegin(), desired.cend(), [&identity](const auto& candidate) {
+                     return runtimeIdentityKey(candidate) == identity;
+                 })) {
+                 return action == requester ? std::nullopt : std::optional{action};

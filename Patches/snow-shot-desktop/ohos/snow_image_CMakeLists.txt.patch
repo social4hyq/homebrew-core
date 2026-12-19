@@ -2,15 +2,15 @@ OHOS: adapt snow_image/CMakeLists.txt to support OHOS image and canvas behavior.
 
 --- a/snow_image/CMakeLists.txt
 +++ b/snow_image/CMakeLists.txt
-@@ -104,6 +104,7 @@
+@@ -74,6 +74,7 @@
+ 
  set(SNOW_IMAGE_PRIVATE_LIBRARIES)
  set(SNOW_IMAGE_PRIVATE_DEFINITIONS)
- set(SNOW_IMAGE_PRIVATE_INCLUDE_DIRS)
 +set(SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS)
- 
- set(SNOW_IMAGE_LIBYUV_AVAILABLE OFF)
- find_package(libyuv CONFIG QUIET)
-@@ -268,9 +269,54 @@
+ if(SNOW_IMAGE_ENABLE_SANITIZERS)
+     add_library(snow_image_sanitizers INTERFACE)
+     if(MSVC)
+@@ -229,9 +230,54 @@
  endif()
  
  if(SNOW_IMAGE_CODEC_WEBP)
@@ -67,15 +67,15 @@ OHOS: adapt snow_image/CMakeLists.txt to support OHOS image and canvas behavior.
      list(APPEND SNOW_IMAGE_PRIVATE_DEFINITIONS SNOW_IMAGE_HAS_WEBP=1)
  endif()
  
-@@ -294,6 +340,11 @@
-             ${CMAKE_CURRENT_SOURCE_DIR}/src
-             ${SNOW_IMAGE_PRIVATE_INCLUDE_DIRS}
-     )
-+    if(SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS)
-+        target_include_directories(${target_name} SYSTEM PRIVATE
-+            ${SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS}
-+        )
-+    endif()
-     target_compile_definitions(${target_name}
-         PRIVATE
-             SNOW_IMAGE_BUILDING_LIBRARY=1
+@@ -250,6 +296,11 @@
+     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+ )
++if(SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS)
++    target_include_directories(snow_image_static SYSTEM PRIVATE
++        ${SNOW_IMAGE_PRIVATE_SYSTEM_INCLUDE_DIRS}
++    )
++endif()
+ set_target_properties(snow_image_static PROPERTIES
+     POSITION_INDEPENDENT_CODE ON
+     CXX_VISIBILITY_PRESET hidden

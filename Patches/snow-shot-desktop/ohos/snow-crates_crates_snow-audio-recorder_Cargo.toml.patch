@@ -2,12 +2,13 @@ OHOS: add the OHAudio native bridge build dependency for snow-audio-recorder.
 
 --- a/snow-crates/crates/snow-audio-recorder/Cargo.toml
 +++ b/snow-crates/crates/snow-audio-recorder/Cargo.toml
-@@ -13,6 +13,8 @@
- snow-recording-model = { path = "../snow-recording-model" }
+@@ -11,6 +11,9 @@
+ snow-core = { path = "../snow-core" }
  anyhow.workspace = true
  
 +[build-dependencies]
 +cc = "1.4.2"
- 
++
  [dev-dependencies]
  criterion = "0.5"
+ proptest = "1.11.0"

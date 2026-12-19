@@ -2,14 +2,26 @@ OHOS: adapt snow_shot/src/storage/settingsadapters.cpp to integrate the OHOS app
 
 --- a/snow_shot/src/storage/settingsadapters.cpp
 +++ b/snow_shot/src/storage/settingsadapters.cpp
-@@ -23,0 +24 @@
+@@ -21,6 +21,7 @@
+ #include <QKeySequence>
+ #include <QSaveFile>
+ #include <QSet>
 +#include <QStringView>
-@@ -268,2 +269,2 @@
+ 
+ #include <algorithm>
+ #include <array>
+@@ -267,8 +268,8 @@
+ enum class LocalShortcutPolicy : std::uint8_t { Screenshot, Drawing, WindowCommand };
+ 
+ struct LocalShortcutGroup {
 -    QString prefix;
 -    const QStringList& ids;
 +    QLatin1StringView prefix;
 +    const QStringList* ids;
-@@ -273,17 +274,15 @@
+     LocalShortcutPolicy policy;
+ };
+ 
+@@ -275,20 +276,18 @@
 -const std::array<LocalShortcutGroup, 5>& localShortcutGroups() {
 -    static const std::array<LocalShortcutGroup, 5> groups{{
 -        {QStringLiteral("screenshot_shortcuts/"), screenshotShortcutActionIds(),
@@ -42,47 +54,107 @@ OHOS: adapt snow_shot/src/storage/settingsadapters.cpp to integrate the OHOS app
 +              LocalShortcutPolicy::WindowCommand},
 +             {QLatin1StringView("screen_recording_shortcuts/"), &screenRecordingShortcutActionIds(),
 +              LocalShortcutPolicy::WindowCommand}}};
-@@ -293,2 +292,3 @@
+ }
+ 
+ const LocalShortcutGroup* localShortcutGroup(const QString& key) {
+@@ -295,7 +294,7 @@
 -    for (const auto& group : localShortcutGroups()) {
 -        if (key.startsWith(group.prefix) && group.ids.contains(key.mid(group.prefix.size()))) {
 +    static const auto groups = localShortcutGroups();
 +    for (const auto& group : groups) {
 +        if (key.startsWith(group.prefix) && group.ids->contains(key.mid(group.prefix.size())))
-@@ -296 +295,0 @@
+             return &group;
 -        }
-@@ -1774 +1773,2 @@
+     }
+     return nullptr;
+ }
+@@ -1790,7 +1789,8 @@
+     const auto selectAll = qobject_cast<QGuiApplication*>(QCoreApplication::instance())
+                                ? QKeySequence::keyBindings(QKeySequence::SelectAll)
+                                : QList<QKeySequence>{QKeySequence(Qt::CTRL | Qt::Key_A)};
 -    return std::ranges::any_of(selectAll, [&shortcut](const QKeySequence& sequence) {
 +    return std::any_of(selectAll.cbegin(), selectAll.cend(),
 +                       [&shortcut](const QKeySequence& sequence) {
-@@ -1815,2 +1815,2 @@
+         return shortcuts::bindingsConflict(
+             shortcut,
+             shortcuts::bindingFromPortableText(sequence.toString(QKeySequence::PortableText)),
+@@ -1831,8 +1831,8 @@
+     }
+ 
+     for (const auto& group : localShortcutGroups()) {
 -        for (const auto& id : group.ids) {
 -            const QString otherKey = group.prefix + id;
 +        for (const auto& id : *group.ids) {
 +            const QString otherKey = QString::fromLatin1(group.prefix) + id;
-@@ -1824 +1824 @@
+             if (key == otherKey || !shortcuts::localShortcutKeysMayConflict(key, otherKey)) {
+                 continue;
+             }
+@@ -1840,7 +1840,7 @@
+                 current.value(otherKey), ConfigurationSchema::allowsModifierOnlyShift(otherKey), -1,
+                 nullptr, nullptr, otherKey == QStringLiteral("screenshot_shortcuts/toggle_guides"),
+                 shortcuts::ShortcutPolicy::Application);
 -            if (std::ranges::any_of(bindings, [&binding](const auto& existing) {
 +            if (std::any_of(bindings.cbegin(), bindings.cend(), [&binding](const auto& existing) {
-@@ -1842 +1842 @@
+                     return shortcuts::bindingsConflict(existing, binding,
+                                                        shortcuts::ShortcutPolicy::Application);
+                 })) {
+@@ -1858,7 +1858,7 @@
+         const auto* group = localShortcutGroup(it.key());
+         if (group == nullptr)
+             return false;
 -        affectedGroups.insert(group->prefix);
 +        affectedGroups.insert(QString::fromLatin1(group->prefix));
-@@ -1852 +1852 @@
+     }
+ 
+     struct Assignment {
+@@ -1868,7 +1868,7 @@
+     };
+     QList<Assignment> seen;
+     for (const auto& group : localShortcutGroups()) {
 -        const bool checkGroup = affectedGroups.contains(group.prefix);
 +        const bool checkGroup = affectedGroups.contains(QString::fromLatin1(group.prefix));
-@@ -1856 +1856 @@
+         const bool sharedScope =
+             (group.policy == LocalShortcutPolicy::Screenshot &&
+              affectedGroups.contains(QStringLiteral("pin_to_screen_shortcuts/"))) ||
+@@ -1875,4 +1875,4 @@
 -            (group.prefix == QStringLiteral("pin_to_screen_shortcuts/") &&
 +            (group.prefix == QLatin1StringView("pin_to_screen_shortcuts/") &&
-@@ -1860,2 +1860,2 @@
+              affectedGroups.contains(QStringLiteral("screenshot_shortcuts/")));
+         if (!checkGroup && !sharedScope)
+             continue;
+@@ -1879,5 +1879,5 @@
 -        for (const QString& id : group.ids) {
 -            const QString key = group.prefix + id;
 +        for (const QString& id : *group.ids) {
 +            const QString key = QString::fromLatin1(group.prefix) + id;
-@@ -1871 +1871 @@
+             const auto previous = current.value(key);
+             const auto value = changes.value(key, previous);
+             const bool affected = (validateUnchanged && checkGroup) || value != previous;
+@@ -1887,7 +1887,7 @@
+                 shortcuts::ShortcutPolicy::Application);
+             for (const auto& binding : bindings) {
+                 if (changes.contains(key) &&
 -                    group.prefix == QStringLiteral("pin_to_screen_shortcuts/") &&
 +                    group.prefix == QLatin1StringView("pin_to_screen_shortcuts/") &&
-@@ -1888 +1888,2 @@
+                     PinToScreenShortcutSettings::isReservedShortcut(binding))
+                     return false;
+                 if (affected && group.policy == LocalShortcutPolicy::Drawing &&
+@@ -1904,7 +1904,8 @@
+                             return false;
+                         // Old configurations could explicitly share a key across these scopes.
+                         // Permit unrelated changes while the two assignments are untouched.
 -                        if (!existing.key.startsWith(group.prefix) && !changes.contains(key) &&
 +                        if (!existing.key.startsWith(QString::fromLatin1(group.prefix)) &&
 +                            !changes.contains(key) &&
-@@ -2064 +2065 @@
+                             !changes.contains(existing.key))
+                             return false;
+                         return shortcuts::localShortcutKeysMayConflict(existing.key, key) &&
+@@ -2080,7 +2081,7 @@
+                                                  QKeySequence(Qt::SHIFT | Qt::Key_Insert),
+ #endif
+                                                  QKeySequence(Qt::Key_Paste)};
 -    return std::ranges::any_of(paste, [&shortcut](const QKeySequence& sequence) {
 +    return std::any_of(paste.cbegin(), paste.cend(), [&shortcut](const QKeySequence& sequence) {
+         if (sequence.count() != 1)
+             return false;
+         const shortcuts::ShortcutBinding fixed{sequence.toString(QKeySequence::PortableText)};

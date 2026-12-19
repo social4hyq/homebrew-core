@@ -1,11 +1,11 @@
 class CodexDesktop < Formula
   desc "Hybrora GPT compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1215.22330_arm64.deb"
-  version "26.1215.22330"
-  sha256 "2a214c4eb49e84d458c2db84827d355b1a5b2912698d321f298288c4de5e3a35"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1215.40051_arm64.deb"
+  version "26.1215.40051"
+  sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
+  revision 1
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.22330-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "69d5826c4dd0415a0b76ac23cc3d5f8112d0b1337e668ead8edbd57751eb890c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9fb34c27f6812139dc111d0c287b6aae5d870a67e38ceb3820d875e1e2bf6b31"
   end
 
   depends_on "bzip2" => :build

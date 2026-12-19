@@ -2,42 +2,28 @@ OHOS: adapt snow_shot/src/presentation/recording/recordingtrimsession.cpp to sup
 
 --- a/snow_shot/src/presentation/recording/recordingtrimsession.cpp
 +++ b/snow_shot/src/presentation/recording/recordingtrimsession.cpp
-@@ -399,0 +400,6 @@
+@@ -396,6 +396,13 @@
+ void RecordingTrimSession::beginExport(ExportKind kind, const Selection& selection,
+                                        QString destination) {
+     if (kind == ExportKind::Save) {
 +#ifdef Q_OS_HARMONY
-+        // The OHOS QFileDialog returns a document URI that QSaveFile cannot
-+        // write. The sandbox destination is chosen at publish time, after the
-+        // staging path exists, so the two names cannot collide.
-+        beginExport(ExportKind::Save, edits, {});
-+#else
-@@ -400,0 +407 @@
-+#endif
-@@ -466,0 +474 @@
-+#ifndef Q_OS_HARMONY
-@@ -468,0 +477 @@
-+#endif
-@@ -472 +481 @@
--        if (target.absoluteFilePath() == source.absoluteFilePath() ||
-+        if ((!destination.isEmpty() && target.absoluteFilePath() == source.absoluteFilePath()) ||
-@@ -502,3 +511,5 @@
--        std::ranges::any_of(m_plansKeepingOriginal, [&](const auto& plan) {
--            return snow_recording_clip_export_plan_matches(plan.get(), selection.plan.get());
--        });
-+        std::any_of(m_plansKeepingOriginal.cbegin(), m_plansKeepingOriginal.cend(),
-+                    [&](const auto& plan) {
-+                        return snow_recording_clip_export_plan_matches(
-+                            plan.get(), selection.plan.get());
-+                    });
-@@ -559,0 +571,9 @@
-+#ifdef Q_OS_HARMONY
-+    if (request.destination.isEmpty()) {
-+        request.destination = nextOutput(m_outputPath, request.selection.suffix, m_exportContext);
-+        if (request.destination.isEmpty()) {
-+            finishExport(false, QStringLiteral("No writable recording directory"));
-+            return;
++        if (destination.isEmpty()) {
++            destination = snow_shot::presentation::recording::screenRecordingOutputPath(
++                {QFileInfo(m_outputPath).absolutePath()}, exportBaseName(m_exportContext),
++                selection.suffix);
 +        }
-+    }
 +#endif
-@@ -654,0 +675,3 @@
-+#ifdef Q_OS_HARMONY
-+    m_copy = kind == ExportKind::Copy;
+         if (destination.isEmpty())
+             return;
+         const QFileInfo target(destination);
+@@ -463,8 +470,10 @@
+     reportError = {};
+     submitted = {};
+     m_detached = true;
++#ifndef Q_OS_HARMONY
+     if (m_saveDialog)
+         m_saveDialog->reject();
 +#endif
+     // Keep pending native open/export/publication owners alive until process exit. Their
+     // destructors may cancel work or join, which is unsuitable during session termination.
+     setParent(nullptr);

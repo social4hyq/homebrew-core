@@ -2,15 +2,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 
 --- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
 +++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
-@@ -58,7 +58,6 @@
-     return screenshotSelectorHitTestMode(snow_shot::SmartSelectionMode::WindowSubElement,
-                                          requestedMode);
- }
--
- } // namespace
- 
- ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(
-@@ -289,7 +288,467 @@
+@@ -309,7 +309,467 @@
          Qt::QueuedConnection);
  }
  

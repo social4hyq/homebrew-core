@@ -15,7 +15,9 @@ import {
   LivePkg, DoctorResult, ConfigItem, InstalledCask,
 } from '../data/BrewRunner';
 import { CataloguePackage } from '../data/BrewCatalogue';
-import { BrewJobStatus, BrewService, cancelJob, queryServices, startJob, waitForBrewHost, waitForJob } from '../data/BrewHost';
+import {
+  BrewJobStatus, BrewService, cancelJob, queryDesktopAppsState, queryServices, startJob, waitForBrewHost, waitForJob,
+} from '../data/BrewHost';
 import { T } from '../data/I18n';
 
 @Entry
@@ -235,25 +237,28 @@ struct Index {
       this.desktopDiagnosis = '';
       this.desktopDiagnosisTarget = '';
     }
-    this.runJob(['ohos-app', 'state'], 'desktop-apps', (out: string, succeeded: boolean) => {
-      const parsed = succeeded ? parseDesktopAppsState(out) : undefined;
+    queryDesktopAppsState().then((out: string) => {
+      const parsed = parseDesktopAppsState(out);
       if (parsed !== undefined) {
         this.desktopApps = parsed.apps;
         this.desktopPending = parsed.pending;
         this.desktopError = '';
       } else {
-        this.desktopError = succeeded ? T('桌面应用状态格式无效，详情见控制台。') :
-          (T('无法访问设备工具链（debug 证书/UDID 需要 hdc）。请在终端执行 ohos-app install <name>-desktop。') +
-            (out.trim().length > 0 ? '\n' + out : ''));
+        this.desktopError = T('桌面应用状态格式无效，详情见控制台。');
       }
+      if (!preserveConsole) {
+        this.consoleText = '$ brewui-host /desktop-apps\n' + (parsed !== undefined ?
+          '✓ ' + parsed.apps.length + ' desktop apps' : out);
+      }
+    }).catch((error: Error) => {
+      this.desktopError = error.message;
+      if (!preserveConsole) {
+        this.consoleText = '$ brewui-host /desktop-apps\n✕ ' + error.message;
+      }
+    }).finally(() => {
       this.desktopLoaded = true;
       this.desktopLoading = false;
-      if (!preserveConsole) {
-        this.consoleText = '$ ohos-app state\n' + (parsed !== undefined ?
-          T('✓ 已读取 ') + parsed.apps.length + T(' 个桌面应用，') + parsed.pending + T(' 个待部署') :
-          T('✕ 无法读取桌面应用状态\n') + out);
-      }
-    }, 8000);
+    });
   }
 
   private async runWrite(label: string, args: string[], refreshInventory: boolean = true,

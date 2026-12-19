@@ -1,10 +1,9 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
-  sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.0_snow-shot.tar.gz"
+  sha256 "a2c99623d336054ba1173130be21c207b7167da98cb5bc15d5b87b9d734fba90"
   license "GPL-3.0-or-later"
-  revision 22
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,14 +12,16 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11ef58db120cb0f87788e4faf95cb3d6587d418d492cdbc58ab63f6d22c47447"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "de759cbe115ff26b7fea60f3c06b7599107c8f9c486a301aff576dd88c629f8b"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
   # them directly instead of relying on libtiff/openjpeg transitively.
   depends_on "brotli" => :build
   depends_on "bzip2" => :build
+  depends_on "ccache" => :build
   depends_on "cmake" => :build
   depends_on "expat" => :build
   depends_on "ffmpeg" => :build
@@ -95,6 +96,27 @@ class SnowShotDesktop < Formula
     if OS.ohos?
       patch do
         file "Patches/snow-shot-desktop/snow-shot-ocr-rs/src_runtime.rs.patch"
+      end
+    end
+  end
+
+  resource "snow-shot-updater" do
+    url "https://github.com/mg-chao/snow-updater/archive/24969956c0d834625d8e566118f4d1aae8ed630d.tar.gz"
+    sha256 "92c7c74c1d2750cbc582c77e3b93acd92d0aede66f6df6092787835fb0b575e3"
+  end
+
+  resource "snow-draw-engine" do
+    url "https://github.com/mg-chao/snow-draw-engine/archive/2cefa906b8585851a9da785e9ba3c115887228e0.tar.gz"
+    sha256 "61f9b54db384c315fdf4cd1de87fbcf748be8250617f50a2f72157cb7fe361af"
+  end
+
+  resource "snow_draw_qt" do
+    url "https://github.com/mg-chao/snow_draw_qt/archive/2d898a8dee1342c9e598c0a9f9c7461d454adcff.tar.gz"
+    sha256 "247b315c9ccbe57bb1660d92cc49c0e0d5bf334842dcf68ac998fdf413327c7d"
+
+    if OS.ohos?
+      patch do
+        file "Patches/snow-shot-desktop/snow_draw_qt/src_core_snow_canvas_input_adapter.cpp.patch"
       end
     end
   end
@@ -209,6 +231,9 @@ class SnowShotDesktop < Formula
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
     ocr_crate = buildpath/"snow-crates/crates/simd-paddle-ocr-rs"
+    resource("snow-shot-updater").stage buildpath/"snow_shot/rust/snow-shot-updater"
+    resource("snow-draw-engine").stage buildpath/"snow-draw-engine"
+    resource("snow_draw_qt").stage buildpath/"snow_draw_qt"
     resource("jthread").stage buildpath/"jthread"
     mkdir_p ocr_crate
     tap_root = Pathname(__FILE__).parent.parent.parent
@@ -345,6 +370,22 @@ class SnowShotDesktop < Formula
       prefix = dependency.to_formula.opt_prefix
       prefix if prefix.directory?
     end).uniq.join(";")
+    ccache_dir = [ENV.fetch("OHOS_CCACHE_DIR", ""), "/var/cache/ohos-build/ccache"]
+                 .reject(&:empty?)
+                 .map { |path| Pathname(path) }
+                 .find(&:directory?)
+    ccache_args = []
+    if ccache_dir
+      ccache_bin = formula_opt_prefix("ccache")/"bin/ccache"
+      ENV["CCACHE_DIR"] = ccache_dir.to_s
+      ENV["CCACHE_BASEDIR"] = buildpath.to_s
+      ENV["CCACHE_NOHASHDIR"] = "1"
+      ENV["CCACHE_MAXSIZE"] = "2G"
+      ccache_args = [
+        "-DCMAKE_C_COMPILER_LAUNCHER=#{ccache_bin}",
+        "-DCMAKE_CXX_COMPILER_LAUNCHER=#{ccache_bin}",
+      ]
+    end
     system "cmake", "-B", "build", "-S", ".", "-G", "Ninja",
            *qt_component_args,
            "-DQt6LinguistTools_DIR=#{linguist_cmake}",
@@ -402,9 +443,11 @@ class SnowShotDesktop < Formula
            "-DSNOW_SHOT_OCR_ASSET_MANIFEST=#{buildpath}/snow_shot/packaging/snow-shot-ocr-asset-manifest-arm64.json",
            "-DSNOW_APPS_API_BASE_URL=https://snowshot.top",
            "-DSNOW_APPS_FREE_TRANSLATION_API_BASE_URL=https://index-translate.bilibili.com/v1",
+           *ccache_args,
            *std_cmake_args
     system "cmake", "--build", "build", "--target", "snow_shot",
            "snow_ocr_inprocess_build", "--parallel"
+    system formula_opt_prefix("ccache")/"bin/ccache", "-s" if ccache_dir
 
     # Host-side MCP stdio bridge. It talks to the running HAP through the
     # descriptor and Unix socket published under the user's data directory.

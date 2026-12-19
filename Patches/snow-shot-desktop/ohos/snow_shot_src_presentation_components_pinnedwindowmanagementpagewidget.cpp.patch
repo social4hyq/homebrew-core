@@ -2,6 +2,12 @@ OHOS: adapt snow_shot/src/presentation/components/pinnedwindowmanagementpagewidg
 
 --- a/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
 +++ b/snow_shot/src/presentation/components/pinnedwindowmanagementpagewidget.cpp
-@@ -1182 +1182 @@
+@@ -1216,7 +1216,7 @@
+     for (int index = first; index < last; ++index)
+         m_pageIds.push_back(m_filteredRecords[index].id);
+     if (m_viewMode == HistoryViewMode::Grid) {
 -        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&](int index) {
 +        m_entryGrid->setPage(m_pageIds, m_previewGeneration, [&, first = first](int index) {
+             const auto& record = m_filteredRecords[first + index];
+             if (auto* menu = m_entryGrid->menu(record.id)) {
+                 history_page::updateEntryMenu(

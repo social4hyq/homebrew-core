@@ -2,15 +2,36 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 
 --- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
 +++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.h
-@@ -10,0 +11 @@
+@@ -8,6 +8,7 @@
+ #include <QObject>
+ #include <QHash>
+ #include <QPoint>
 +#include <QRect>
-@@ -17,0 +19 @@
+ #include <QRectF>
+ #include <QVector>
+ 
+@@ -15,6 +16,7 @@
+ #include <functional>
+ #include <memory>
+ #include <optional>
 +#include <utility>
-@@ -47,0 +50,3 @@
+ 
+ typedef struct SnowUiSelectorServiceImpl SnowUiSelectorService;
+ struct SnowUiSelectorEvent;
+@@ -45,6 +47,9 @@
+                                     quint32 displayId = 0);
+     [[nodiscard]] bool startRefinement(const ScreenshotSelectorResult& initial);
+     void invalidateRefinement();
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    void setCapturedDisplays(const QVector<CapturedDisplayModel>& displays);
 +#endif
-@@ -62,0 +68,17 @@
+ 
+   private:
+     struct CallbackBridge;
+@@ -59,6 +64,23 @@
+     std::optional<quint64> m_snapshotEpoch;
+     QVector<CapturedDisplayModel> m_displays;
+ #endif
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    // The OHOS selector is in-process: the window layout snapshot taken at
 +    // refresh time is reused for every pointer hit test until the next refresh.
@@ -28,3 +49,6 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +    std::optional<ScreenshotSelectorResult> m_ohosPendingRefinement;
 +    quint64 m_ohosRefreshGeneration = 0;
 +#endif
+ };
+ 
+ #endif // SNOW_SHOT_PRESENTATION_SCREENSHOTSELECTORSERVICECLIENT_H

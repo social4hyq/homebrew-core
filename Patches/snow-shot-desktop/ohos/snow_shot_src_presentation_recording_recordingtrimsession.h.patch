@@ -1,8 +1,0 @@
-OHOS: adapt snow_shot/src/presentation/recording/recordingtrimsession.h to support OHOS screen recording.
-
---- a/snow_shot/src/presentation/recording/recordingtrimsession.h
-+++ b/snow_shot/src/presentation/recording/recordingtrimsession.h
-@@ -40,0 +41 @@
-+    [[nodiscard]] bool copyExport() const { return m_copy; }
-@@ -142,0 +144 @@
-+    bool m_copy = false;

@@ -884,6 +884,92 @@ def find_blocking_deps(
     return [dep for dep in tap_dependencies(formula, known_formulae) if dep in pending]
 
 
+HEAVY_PATCH_THRESHOLD = 30
+
+
+def patch_count_for(formula: str, patches_root: Path | None = None) -> int:
+    """Return the number of .patch files maintained for `formula`."""
+    patch_dir = (patches_root or Path("Patches")) / formula
+    if not patch_dir.is_dir():
+        return 0
+    return sum(1 for _ in patch_dir.rglob("*.patch"))
+
+
+def _leading_major_minor(version: str) -> tuple[int, int] | None:
+    m = re.match(r"^v?(\d+)\.(\d+)(?:\.\d+)*", version.strip())
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def is_major_or_minor_bump(current: str, latest: str) -> bool:
+    """Return True when major or minor version changes (not a patch-level bump)."""
+    cur_mm = _leading_major_minor(current)
+    lat_mm = _leading_major_minor(latest)
+    if cur_mm is None or lat_mm is None:
+        return False
+    return lat_mm != cur_mm
+
+
+def current_version_for(formula: str) -> str:
+    """Best-effort current formula version from top-level `version` or `url` stanza."""
+    text = formula_path_for(formula).read_text(encoding="utf-8")
+    m_ver = re.search(r'^  version "([^"]+)"', text, re.M)
+    if m_ver:
+        return m_ver.group(1)
+    m_url = re.search(r'^  url "([^"]+)"', text, re.M)
+    if m_url:
+        m_num = re.search(r"(\d+(?:\.\d+)+)", m_url.group(1).rsplit("/", 1)[-1])
+        if m_num:
+            return m_num.group(1)
+    return ""
+
+
+def evaluate_bump_policy(
+    formula: str,
+    current: str,
+    latest: str,
+    *,
+    threshold: int = HEAVY_PATCH_THRESHOLD,
+    force: bool = False,
+    patches_root: Path | None = None,
+) -> dict[str, object] | None:
+    """Return issue metadata when a heavy-patch formula hits a major/minor bump, else None."""
+    if force:
+        return None
+    count = patch_count_for(formula, patches_root=patches_root)
+    if count < threshold or not is_major_or_minor_bump(current, latest):
+        return None
+    return {
+        "action": "issue",
+        "patch_count": count,
+        "current": current,
+        "latest": latest,
+    }
+
+
+def cmd_check_bump_policy(
+    formula: str,
+    current: str,
+    latest: str,
+    *,
+    threshold: int = HEAVY_PATCH_THRESHOLD,
+    force: bool = False,
+) -> int:
+    resolved_current = current or current_version_for(formula)
+    decision = evaluate_bump_policy(
+        formula,
+        resolved_current,
+        latest,
+        threshold=threshold,
+        force=force,
+    )
+    if decision is not None:
+        print(json.dumps(decision))
+        return 3
+    return 0
+
+
 def cmd_check_deps(formula: str, candidates: list[str], open_branches: list[str]) -> int:
     known = all_tap_formulae()
     blocking = find_blocking_deps(formula, set(candidates), open_branches, known)
@@ -922,6 +1008,13 @@ def main() -> int:
     p_deps.add_argument("--candidates", default="")
     p_deps.add_argument("--open-branches", default="")
 
+    p_pol = sub.add_parser("check-bump-policy")
+    p_pol.add_argument("formula")
+    p_pol.add_argument("current")
+    p_pol.add_argument("latest")
+    p_pol.add_argument("--threshold", type=int, default=HEAVY_PATCH_THRESHOLD)
+    p_pol.add_argument("--force", action="store_true")
+
     p_sup = sub.add_parser("superseded-prs")
     p_sup.add_argument("formula")
     p_sup.add_argument("new_pr_number", type=int)
@@ -933,6 +1026,14 @@ def main() -> int:
             return cmd_discover(args.allowlist.split(), args.only)
         if args.cmd == "check-deps":
             return cmd_check_deps(args.formula, args.candidates.split(), args.open_branches.split())
+        if args.cmd == "check-bump-policy":
+            return cmd_check_bump_policy(
+                args.formula,
+                args.current,
+                args.latest,
+                threshold=args.threshold,
+                force=args.force,
+            )
         if args.cmd == "superseded-prs":
             return cmd_superseded_prs(args.formula, args.new_pr_number, args.open_prs_json)
         return cmd_update(args.formula, args.latest)

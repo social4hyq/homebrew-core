@@ -1,0 +1,74 @@
+OHOS: adapt snow_shot/src/presentation/ocr/previewlayout.cpp to support OHOS OCR preview placement.
+
+--- a/snow_shot/src/presentation/ocr/previewlayout.cpp
++++ b/snow_shot/src/presentation/ocr/previewlayout.cpp
+@@ -23,7 +23,7 @@
+ }
+ 
+ QRect alignPreview(QRect target, Qt::Edge side, const QRect& result, const QRect& work) {
+-    if (side == Qt::TopEdge) {
++    if (side == Qt::TopEdge || side == Qt::BottomEdge) {
+         if (target.width() <= work.width())
+             target.moveLeft(
+                 std::clamp(result.left(), work.left(), work.right() - target.width() + 1));
+@@ -88,6 +88,14 @@
+     const qreal topEdge = std::clamp(qreal(result.y()) - gap, work.top(), work.bottom());
+     const qreal rightEdge =
+         std::clamp(qreal(result.x()) + result.width() + gap, work.left(), work.right());
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal bottomEdge =
++        std::clamp(qreal(result.y()) + result.height() + gap, work.top(), work.bottom());
++    const std::array<QSizeF, 4> available = {
++        QSizeF(leftEdge - work.left(), work.height()), QSizeF(work.width(), topEdge - work.top()),
++        QSizeF(work.right() - rightEdge, work.height()),
++        QSizeF(work.width(), work.bottom() - bottomEdge)};
++#else
+     const std::array<QSizeF, 3> available = {QSizeF(leftEdge - work.left(), work.height()),
+                                              QSizeF(work.width(), topEdge - work.top()),
+                                              QSizeF(work.right() - rightEdge, work.height())};
+@@ -94,3 +102,4 @@
++#endif
+     std::size_t direction = 0;
+     qreal fittingScale = 0;
+     constexpr qreal minimumFittingScale = 0.5;
+@@ -105,9 +114,17 @@
+         if (preferLeft && index == 0 && fittingScale >= minimumFittingScale)
+             break;
+     }
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    const qreal scale = fittingScale >= minimumFittingScale
++                            ? fittingScale
++                            : std::min({minimumFittingScale, work.width() / desiredSize.width(),
++                                        work.height() / desiredSize.height()});
++    constexpr std::array sides{Qt::LeftEdge, Qt::TopEdge, Qt::RightEdge, Qt::BottomEdge};
++#else
+     const qreal scale = fittingScale >= minimumFittingScale ? fittingScale : 1.0;
+-    const QSize size = resize_geometry::scaledSize(desiredSize, scale);
+     constexpr std::array sides{Qt::LeftEdge, Qt::TopEdge, Qt::RightEdge};
++#endif
++    const QSize size = resize_geometry::scaledSize(desiredSize, scale);
+     const auto side = sides[direction];
+     const bool fits = fittingScale >= minimumFittingScale;
+     QRect target(result.topLeft(), size);
+@@ -115,9 +132,20 @@
+         target.moveRight((fits ? qRound(leftEdge) : result.left() - gap) - 1);
+     else if (side == Qt::TopEdge)
+         target.moveBottom((fits ? qRound(topEdge) : result.top() - gap) - 1);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    else if (side == Qt::BottomEdge)
++        target.moveTop(fits ? qRound(bottomEdge) : result.bottom() + gap + 1);
++#endif
+     else
+         target.moveLeft(fits ? qRound(rightEdge) : result.right() + gap + 1);
+-    return {alignPreview(target, side, result, workArea), scale};
++    QRect aligned = alignPreview(target, side, result, workArea);
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (aligned.width() <= workArea.width())
++        aligned.moveLeft(std::clamp(aligned.left(), workArea.left(), workArea.right() - aligned.width() + 1));
++    if (aligned.height() <= workArea.height())
++        aligned.moveTop(std::clamp(aligned.top(), workArea.top(), workArea.bottom() - aligned.height() + 1));
++#endif
++    return {aligned, scale};
+ }
+ 
+ ScreenshotOriginalImagePreviewWindow::Placement

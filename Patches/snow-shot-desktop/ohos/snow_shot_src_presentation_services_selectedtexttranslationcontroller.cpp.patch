@@ -2,7 +2,7 @@ OHOS: capture selected text by injecting Ctrl+C and reading and restoring the cl
 
 --- a/snow_shot/src/presentation/services/selectedtexttranslationcontroller.cpp
 +++ b/snow_shot/src/presentation/services/selectedtexttranslationcontroller.cpp
-@@ -3,6 +3,20 @@
+@@ -3,8 +3,29 @@
  #include "snow_selected_text.h"
  #include <QCoreApplication>
  
@@ -22,16 +22,17 @@ OHOS: capture selected text by injecting Ctrl+C and reading and restoring the cl
 +
  namespace snow_shot::presentation {
  namespace {
- // Existing platforms retain the established clipboard-only path and its shorter budget.
-@@ -11,6 +25,7 @@
- constexpr uint32_t kClipboardCaptureTimeoutMs = 800;
- #endif
- 
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++constexpr uint32_t kClipboardCaptureTimeoutMs = 1800;
++#else
++constexpr uint32_t kClipboardCaptureTimeoutMs = 800;
++#endif
++
 +#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
- SelectedTextStatus errorStatus(uint32_t kind) {
-     switch (kind) {
-     case SNOW_SELECTED_TEXT_ERROR_BUSY:
-@@ -127,6 +142,209 @@
+ SelectedTextStatus captureStatus(uint32_t status) {
+     switch (status) {
+     case SNOW_SELECTED_TEXT_PENDING:
+@@ -87,6 +108,209 @@
      std::unique_ptr<SnowSelectedTextRequest, decltype(&snow_selected_text_request_destroy)>
          m_request{nullptr, snow_selected_text_request_destroy};
  };

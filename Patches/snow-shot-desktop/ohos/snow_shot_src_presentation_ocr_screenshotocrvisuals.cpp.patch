@@ -1,14 +1,53 @@
-OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp to support OHOS screenshot recognition.
-
+diff --git a/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp b/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
+index ae7ce81..e4022a5 100644
 --- a/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp
-@@ -902,7 +902,8 @@
+@@ -25,6 +25,7 @@
+ #include <span>
+ #include <system_error>
+ #include <thread>
++#include "jthread.hpp"
+ #include <utility>
+ #include <vector>
+ 
+@@ -405,7 +406,7 @@ QRgb dominantColor(const BackgroundSample* samples, int count, SampleExterior sa
+     // different colors can justify sampling the perimeter and querying the spatial index.
+     const auto tied = std::span(winners).first(winnerCount);
+     QRgb bestRgb = tied.front().rgb;
+-    if (std::ranges::all_of(tied, [bestRgb](const Candidate& c) { return c.rgb == bestRgb; }))
++    if (std::all_of(tied.begin(), tied.end(), [bestRgb](const Candidate& c) { return c.rgb == bestRgb; }))
+         return bestRgb;
+ 
+     const auto exterior = sampleExterior();
+@@ -657,8 +658,9 @@ QRgb captionPanel(const SampledImage& pixels, const QPolygonF& quad, QRgb knownB
+     const auto middle = edges.begin() + samplesPerEdge;
+     std::nth_element(edges.begin(), middle, edges.end());
+     const QRgb panel = *middle;
+-    const auto support = std::ranges::count_if(
+-        edges, [panel](QRgb rgb) { return rgbDistance(rgb, panel) <= kTextBackgroundTolerance; });
++    const auto support = std::count_if(
++        edges.cbegin(), edges.cend(),
++        [panel](QRgb rgb) { return rgbDistance(rgb, panel) <= kTextBackgroundTolerance; });
+     if (support < samplesPerEdge * 2 - allowedOutliers)
+         return 0;
+ 
+@@ -1379,7 +1381,7 @@ void prepareScreenshotOcrTextColors(ScreenshotOcrPresentation& presentation, con
+     // Detach once before handing out disjoint slots. Publish only after all batches join.
+     auto* samples = rows.data();
+     processColorBatches(quads.size(), 64, [&](qsizetype first, qsizetype last) {
+-        auto scratch = std::make_unique_for_overwrite<TextColorScratch>();
++        auto scratch = std::make_unique<TextColorScratch>();
+         for (qsizetype index = first; index < last; ++index) {
+             if (isCancelled())
+                 return;
+@@ -1402,7 +1404,9 @@ void prepareScreenshotOcrFillColors(ScreenshotOcrPresentation& presentation, con
      const QRectF normalized = canvasRect.normalized();
+     const auto& lines = std::as_const(presentation.lines);
      const bool hasSolidFill =
-         backgroundFill ||
--        std::ranges::any_of(presentation.lines, &ScreenshotOcrLine::smartMergeTranslation);
-+        std::any_of(presentation.lines.cbegin(), presentation.lines.cend(),
+-        backgroundFill || std::ranges::any_of(lines, &ScreenshotOcrLine::smartMergeTranslation);
++        backgroundFill ||
++        std::any_of(lines.cbegin(), lines.cend(),
 +                    [](const ScreenshotOcrLine& line) { return line.smartMergeTranslation; });
      const bool valid =
          hasSolidFill && !source.isNull() && normalized.isValid() && !normalized.isEmpty();
-     if (valid && presentation.solidBackgroundFill == backgroundFill &&
+     auto& cache = presentation.colorCache;

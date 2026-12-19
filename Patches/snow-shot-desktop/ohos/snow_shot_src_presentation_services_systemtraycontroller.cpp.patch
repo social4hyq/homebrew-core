@@ -2,20 +2,33 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 
 --- a/snow_shot/src/presentation/services/systemtraycontroller.cpp
 +++ b/snow_shot/src/presentation/services/systemtraycontroller.cpp
-@@ -0,0 +1,5 @@
+@@ -1,3 +1,8 @@
 +#ifdef Q_OS_HARMONY
 +#include "../../platform/ohos/traystate_p.h"
 +#include <QBuffer>
 +#include <QIODevice>
 +#endif
-@@ -421,0 +427,4 @@
+ #include "snow_shot/app/edition.h"
+ #include "snow_shot/presentation/systemtraycontroller.h"
+ #include "snow_shot/presentation/systemnotificationcontroller.h"
+@@ -419,8 +424,13 @@
+         }
+         q.setObjectName(QStringLiteral("systemTrayController"));
+         trayIcon->setObjectName(QStringLiteral("snowShotSystemTrayIcon"));
 +#ifndef Q_OS_HARMONY
 +        // updateStatusBarHoverTips() on OHOS ends in QOhosTaskPromise being
 +        // destroyed without notifying the caller and aborts the process, so the
 +        // tray icon is created without a hover tip there.
-@@ -423,0 +433 @@
+         trayIcon->setToolTip(app::edition::isMini ? app::edition::productName()
+                                                   : QStringLiteral("SnowShot"));
 +#endif
-@@ -438,0 +449,13 @@
+ #ifdef Q_OS_MACOS
+         notifications = std::make_unique<platform::macos::SystemNotificationService>(&q);
+         using NotificationService = platform::macos::SystemNotificationService;
+@@ -436,6 +446,19 @@
+                                            platform::SystemNotificationCompletion completed) {
+                 native->show(request, std::move(completed));
+             };
 +#elif defined(Q_OS_HARMONY)
 +        platform::SystemNotificationDelivery delivery =
 +            [](const platform::SystemNotificationRequest& request,
@@ -29,7 +42,13 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 +                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
 +                completed({});
 +            };
-@@ -489,0 +513,13 @@
+ #else
+         const QPointer<QSystemTrayIcon> trayGuard(trayIcon);
+         platform::SystemNotificationDelivery delivery =
+@@ -487,6 +510,19 @@
+                                  auto* popup = createMenu();
+ #ifdef Q_OS_MACOS
+                                  platform::macos::showSystemTrayMenu(trayIcon, popup);
 +#elif defined(Q_OS_HARMONY)
 +        platform::SystemNotificationDelivery delivery =
 +            [](const platform::SystemNotificationRequest& request,
@@ -43,34 +62,69 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 +                platform::ohos::enqueueOhosNotification(request.title, request.body, severity);
 +                completed({});
 +            };
-@@ -515,0 +552,4 @@
+ #else
+                                  popup->popupAt(
+                                      systemTrayMenuPosition(trayIcon->geometry(), QCursor::pos()));
+@@ -513,6 +549,10 @@
+                              }
+                          });
+         connectGroupManagerSignals();
 +#ifdef Q_OS_HARMONY
 +        platform::ohos::setOhosTrayController(&q);
 +        syncOhosMenuSnapshot();
 +#endif
-@@ -518,0 +559,5 @@
+     }
+ 
+     ~Impl() {
+@@ -519,3 +559,8 @@
 +#ifdef Q_OS_HARMONY
 +        if (platform::ohos::ohosTrayController() == &q) {
 +            platform::ohos::setOhosTrayController(nullptr);
 +        }
 +#endif
-@@ -773,0 +819 @@
+         trayIcon->hide();
+         trayIcon->setContextMenu(nullptr);
+         for (const auto& popup : menus)
+@@ -771,8 +816,10 @@
+     }
+ 
+     void retranslateUi() {
 +#ifndef Q_OS_HARMONY
-@@ -775,0 +822 @@
+         if (app::edition::isMini)
+             trayIcon->setToolTip(app::edition::productName());
 +#endif
-@@ -795,0 +843,3 @@
+         for (const settings::SettingsTrayMenuGroupDefinition& group : groups) {
+             for (const settings::SettingsTrayMenuOptionDefinition& option : group.options) {
+                 if (QAction* action = actions.value(option.id)) {
+@@ -793,6 +840,9 @@
+             }
+         }
+         requestGroupMenuRefresh();
 +#ifdef Q_OS_HARMONY
 +        syncOhosMenuSnapshot();
 +#endif
-@@ -851,0 +902,3 @@
+     }
+ 
+     void setMenuOptions(const QStringList& options, bool preserveInputPause = false) {
+@@ -849,6 +899,9 @@
+             clearManualPause(GlobalShortcutAction::ToggleGlobalMouse);
+         if (!toggleVisible)
+             clearManualPause(GlobalShortcutAction::ToggleGlobalShortcuts);
 +#ifdef Q_OS_HARMONY
 +        syncOhosMenuSnapshot();
 +#endif
-@@ -895,0 +949,3 @@
+     }
+ 
+     void updateIcon() {
+@@ -893,8 +946,152 @@
+                               QVariant::fromValue<qulonglong>(iconCache.decodeCount()));
+         trayIcon->setProperty("customIconSourcePixelSize", iconCache.sourcePixelSize());
+         trayIcon->setProperty("customIconDecodedPixelSize", iconCache.decodedPixelSize());
 +#ifdef Q_OS_HARMONY
 +        syncOhosIconSnapshot(icon);
 +#endif
-@@ -897,0 +954,141 @@
+     }
+ 
 +#ifdef Q_OS_HARMONY
 +    static bool isOhosCaptureMenuCode(const QString& id) {
 +        return id == QStringLiteral("quick.screenshot") ||
@@ -212,23 +266,44 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 +    }
 +#endif
 +
-@@ -972,0 +1170,3 @@
+     SystemTrayController& q;
+     QPointer<adqt::widgets::AdContextMenu> menu;
+     QList<QPointer<adqt::widgets::AdContextMenu>> menus;
+@@ -970,6 +1167,9 @@
+     m_impl->groupManager = groupManager;
+     m_impl->connectGroupManagerSignals();
+     m_impl->requestGroupMenuRefresh();
 +#ifdef Q_OS_HARMONY
 +    m_impl->syncOhosMenuSnapshot();
 +#endif
-@@ -975,0 +1176,6 @@
+ }
+ 
+ void SystemTrayController::show() {
+@@ -976,3 +1176,9 @@
 +#ifdef Q_OS_HARMONY
 +    platform::ohos::trayEnabled.store(m_impl->enabled);
 +    m_impl->updateIcon();
 +    m_impl->syncOhosMenuSnapshot();
 +    return; // ArkTS owns the status-bar item, not the Qt OHOS tray plugin.
 +#endif
-@@ -984,0 +1191,4 @@
+     if (!m_impl->enabled) {
+         m_impl->trayIcon->hide();
+         return;
+@@ -982,6 +1188,10 @@
+ }
+ 
+ void SystemTrayController::hide() {
 +#ifdef Q_OS_HARMONY
 +    platform::ohos::trayEnabled.store(false);
 +    return;
 +#endif
-@@ -1008,2 +1218,20 @@
+     if (m_impl->menu)
+         m_impl->menu->dismissPopup();
+     m_impl->trayIcon->hide();
+@@ -1005,8 +1215,26 @@
+     if (path.isEmpty())
+         return;
+     const QString absolutePath = QFileInfo(path).absoluteFilePath();
 -    m_impl->showBalloon(tr("Video export completed"), QDir::toNativeSeparators(absolutePath),
 -                        QSystemTrayIcon::Information, BalloonKind::RecordingExport, absolutePath);
 +#ifdef Q_OS_HARMONY
@@ -251,19 +326,43 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 +#endif
 +    m_impl->showBalloon(tr("Video export completed"), message, QSystemTrayIcon::Information,
 +                        BalloonKind::RecordingExport, absolutePath);
-@@ -1093,0 +1322,3 @@
+ }
+ 
+ void SystemTrayController::setEnabled(bool enabled) {
+@@ -1091,6 +1319,9 @@
+ 
+ void SystemTrayController::setLeftClickAction(const QString& action) {
+     m_impl->leftClickAction = normalizedClickAction(action, DEFAULT_LEFT_CLICK_ACTION);
 +#ifdef Q_OS_HARMONY
 +    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
 +#endif
-@@ -1101,0 +1333,3 @@
+ }
+ 
+ QString SystemTrayController::leftClickAction() const {
+@@ -1099,6 +1330,9 @@
+ 
+ void SystemTrayController::setMiddleClickAction(const QString& action) {
+     m_impl->middleClickAction = normalizedClickAction(action, DEFAULT_MIDDLE_CLICK_ACTION);
 +#ifdef Q_OS_HARMONY
 +    platform::ohos::updateOhosTrayClickActions(m_impl->leftClickAction, m_impl->middleClickAction);
 +#endif
-@@ -1153,0 +1388,3 @@
+ }
+ 
+ QString SystemTrayController::middleClickAction() const {
+@@ -1151,6 +1385,9 @@
+     if (QAction* trayAction = m_impl->checkableQuickActions.value(action)) {
+         trayAction->setChecked(checked);
+     }
 +#ifdef Q_OS_HARMONY
 +    m_impl->syncOhosMenuSnapshot();
 +#endif
-@@ -1162,0 +1400,46 @@
+ }
+ 
+ void SystemTrayController::setFocusedFullscreenSuppressionActive(bool active) {
+@@ -1160,4 +1397,50 @@
+     m_impl->focusedFullscreenSuppressionActive = active;
+     m_impl->updateIcon();
+ }
 +
 +#ifdef Q_OS_HARMONY
 +void SystemTrayController::triggerOhosClick(const QString& clickType) {
@@ -310,3 +409,4 @@ OHOS: adapt snow_shot/src/presentation/services/systemtraycontroller.cpp to inte
 +    }
 +}
 +#endif
+ } // namespace snow_shot::presentation
