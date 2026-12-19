@@ -9,7 +9,6 @@
     "@ohos-rs/ability-plugin-files": "1.0.0-beta.8",
     "@ohos-rs/ability-plugin-app-control": "1.0.0-beta.8",
     "@ohos-rs/ability-plugin-permission": "1.0.0-beta.8",
-    "@ohos-rs/ability-plugin-menu": "1.0.0-beta.8",
     "@ohos-rs/ability-plugin-notification": "1.0.0-beta.8",
     "@ohos-rs/ability-plugin-process": "1.0.0-beta.8",
     "@ohos-rs/ability-plugin-system-state": "1.0.0-beta.8",

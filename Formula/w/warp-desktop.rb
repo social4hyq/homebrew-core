@@ -5,12 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 33
+  revision 34
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r36"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6e9f16b44caa74e03ad34d98b2caa776aec60bde1a01ac11171035a79f115b87"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r37"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ded4009e6e53ef538e316bb2c8acc72b99afc0114d81e6abcda6a2f7e2b0ebe1"
   end
 
   depends_on "cmake" => :build
@@ -65,7 +64,6 @@ class WarpDesktop < Formula
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_accessibility.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_display.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_host.rs
-    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_menu.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_system.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/proxy.rs
     Resources/warp-desktop/platform-source/crates/warpui_extras/src/secure_storage/ohos.rs
@@ -405,8 +403,6 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "dispatchAxisScroll"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "show-window"
-    assert_includes bytecode.force_encoding(Encoding::BINARY), "ohos.menu"
-    assert_includes bytecode.force_encoding(Encoding::BINARY), "onMenubarJsonChange"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
@@ -420,8 +416,6 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS audible bell renderer started"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
-    assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu bar synced for window"
-    assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu clicked id="
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS in-app application menu opened"
     assert_includes library.force_encoding(Encoding::BINARY), "startup timing:"
     system "unzip", "-tq", hap
