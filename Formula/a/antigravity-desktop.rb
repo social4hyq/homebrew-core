@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 1
+  revision 2
 
   livecheck do
     url :homepage
@@ -314,6 +314,7 @@ class AntigravityDesktop < Formula
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
+    assert_includes (app/"antigravity-bootstrap.cjs").read, "shell.openExternal(pin.url)"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]
     assert_equal version.to_s, package["version"]

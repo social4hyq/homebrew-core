@@ -18,7 +18,7 @@ const T = isZh ? {
   readyDesc: '桌面组件已准备就绪，点击右侧按钮重新打开 Antigravity。',
   importedMsg: '桌面组件导入完成。',
   alreadyImportedMsg: '桌面组件已导入。',
-  downloadedMsg: (p) => `已下载到：${p}，请点击“选择安装包”进行导入。`,
+  openedMsg: '已在浏览器打开官方下载，下载完成后请点击“选择安装包”进行导入。',
   working: '正在处理...',
   importDoneStage: '导入完成',
 } : {
@@ -38,7 +38,7 @@ const T = isZh ? {
   readyDesc: 'The desktop component is ready. Click Restart App to launch Antigravity.',
   importedMsg: 'Desktop component imported successfully.',
   alreadyImportedMsg: 'Desktop component is already imported.',
-  downloadedMsg: (p) => `Saved to ${p}. Click "Select Package" to import it.`,
+  openedMsg: 'Opened the official download in your browser. After it finishes, click "Select Package" to import it.',
   working: 'Processing...',
   importDoneStage: 'Import complete',
 };
@@ -67,7 +67,7 @@ function applyI18n(version = '') {
   document.querySelector('#ready-desc').textContent = T.readyDesc;
   if (!isZh) {
     const stepDesc = document.querySelector('#step-desc');
-    stepDesc.innerHTML = 'Click "Official Download" to save the versioned package <strong id="version"></strong> (<code>Antigravity-<span id="version-file"></span>-linux-arm64.tar.gz</code>), then click "Select Package" to verify and adapt it locally.';
+    stepDesc.innerHTML = 'Click "Official Download" to open the official package <strong id="version"></strong> download in your browser, then click "Select Package" to verify and adapt it locally.';
   }
   if (version) {
     document.querySelector('#version').textContent = version;
@@ -126,9 +126,9 @@ download.onclick = async () => {
     if (error) {
       setOutput(error, 'error');
       setBadge('error', T.failed);
-    } else if (result && result.savedPath) {
+    } else if (result && result.opened) {
       setBadge('pending', T.pending);
-      setOutput(T.downloadedMsg(result.savedPath), 'done');
+      setOutput(T.openedMsg, 'done');
     }
   } finally {
     download.disabled = false;

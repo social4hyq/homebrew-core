@@ -326,48 +326,11 @@ function openImporterWindow() {
     return { version: pin.version, desktopImported: imported, retry: imported && rawFs.existsSync(pending) };
   });
   handle('vendor-download', async () => {
-    if (importing) return;
-    const downloadDir = fs.existsSync(path.join(hostHome, 'Download')) ? path.join(hostHome, 'Download') : hostHome;
-    const defaultName = `Antigravity-${pin.version}-linux-arm64.tar.gz`;
-    const save = await dialog.showSaveDialog(win, {
-      defaultPath: path.join(downloadDir, defaultName),
-      filters: [{ name: 'Antigravity Archive', extensions: ['gz', 'tgz'] }],
-    });
-    if (save.canceled || !save.filePath) return { canceled: true };
-    importing = true;
     try {
-      sendProgress(0, '正在下载官方安装包...');
-      const res = await fetch(pin.url);
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      const total = Number(res.headers.get('content-length')) || 0;
-      let received = 0;
-      const tmp = `${save.filePath}.part`;
-      const out = fs.createWriteStream(tmp, { mode: 0o644 });
-      const reader = res.body.getReader();
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          received += value.byteLength;
-          if (!out.write(value)) {
-            await new Promise((resolve) => out.once('drain', resolve));
-          }
-          if (total > 0) sendProgress(Math.min(99, Math.round((received / total) * 100)), '正在下载官方安装包...');
-        }
-        await new Promise((resolve, reject) => {
-          out.on('error', reject);
-          out.end(resolve);
-        });
-        fs.renameSync(tmp, save.filePath);
-      } catch (err) {
-        try { out.destroy(); } catch {}
-        try { fs.rmSync(tmp, { force: true }); } catch {}
-        throw err;
-      }
-      sendProgress(100, '下载完成');
-      return { savedPath: save.filePath };
-    } finally {
-      importing = false;
+      await shell.openExternal(pin.url);
+      return { opened: true };
+    } catch (error) {
+      throw new Error(`无法打开浏览器下载：${error.message}`);
     }
   });
   handle('vendor-restart', () => {
