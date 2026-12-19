@@ -1,8 +1,7 @@
 diff --git a/build.rs b/build.rs
-index bb389a1..1b56da8 100644
 --- a/build.rs
 +++ b/build.rs
-@@ -34,6 +34,15 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
+@@ -34,7 +34,30 @@
  }
  
  fn main() {
@@ -16,5 +15,20 @@ index bb389a1..1b56da8 100644
 +    }
 +
      let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
++    println!("cargo:rerun-if-changed=defaults/keys.json");
++    let keys = std::fs::read_to_string(base.join("defaults/keys.json")).unwrap();
++    let marker = "  \"global\": {\n";
++    let (head, tail) = keys.split_once(marker).expect("defaults/keys.json global section");
++    let extra = [
++        "    \"ctrl-q\": \"app.quit\",",
++        "    \"ctrl-shift-h\": \"app.hide\",",
++        "    \"ctrl-shift-m\": \"window.minimize\",",
++        "    \"alt-f9\": \"window.minimize\",",
++        "    \"alt-f10\": \"window.maximize\",",
++        "    \"f11\": \"window.fullscreen\",",
++    ].join("\n");
++    let ohos_keys = format!("{head}{marker}{extra}\n{tail}");
++    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("keys.ohos.json"), ohos_keys).unwrap();
      embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
      embed(&base, "defaults/icons", "DEFAULT_ICONS", "default_icons.rs");
+     embed(&base, "defaults/frame", "FRAME_MODS", "frame_mods.rs");

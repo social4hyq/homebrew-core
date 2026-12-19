@@ -1,18 +1,7 @@
 diff --git a/src/ohos/workers.rs b/src/ohos/workers.rs
-index e97128d..889f797 100644
 --- a/src/ohos/workers.rs
 +++ b/src/ohos/workers.rs
-@@ -6,8 +6,8 @@ use crate::RunnableVariant;
- use std::{
-     io,
-     sync::{
--        Arc, Mutex, OnceLock, Weak,
-         atomic::{AtomicBool, Ordering},
-+        Arc, Mutex, OnceLock, Weak,
-     },
-     thread,
-     time::Duration,
-@@ -109,6 +109,9 @@ impl Workers {
+@@ -109,6 +109,9 @@
              .push(Arc::downgrade(&worker));
          thread::Builder::new()
              .name(format!("OhosWorker-{index}"))

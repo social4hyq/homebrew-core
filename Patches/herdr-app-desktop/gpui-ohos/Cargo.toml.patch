@@ -1,18 +1,15 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index b3e2bd2..304f63b 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -33,7 +33,9 @@ api-26 = [
- ]
+@@ -34,6 +34,7 @@
  audio = ["dep:openharmony-ability-plugin-audio"]
  default = ["gles"]
-+fast = []
  gles = ["wgpu/gles"]
 +render-to-image = ["gpui/render-to-image"]
  grid = ["dep:harfrust"]
  native-input = []
  native-vsync = ["dep:ohos-vsync-binding"]
-@@ -72,7 +74,8 @@ package = "zed-font-kit"
+@@ -72,7 +73,8 @@
  version = "0.3.34"
  
  [dependencies.gpui]
