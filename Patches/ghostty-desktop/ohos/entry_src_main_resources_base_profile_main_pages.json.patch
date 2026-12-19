@@ -1,7 +1,0 @@
-OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/resources/base/profile/main_pages.json
---- /dev/null
-+++ b/ohos/entry/src/main/resources/base/profile/main_pages.json
-@@ -0,0 +1,3 @@
-+{
-+  "src": ["pages/Index"]
-+}

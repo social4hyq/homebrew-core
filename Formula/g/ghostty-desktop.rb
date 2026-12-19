@@ -13,9 +13,9 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r59"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "35e8b6b3d8d498f800ee0d1961305d85fe6ff1fd10e40d87df07cf6c324b5a00"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r60"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "29551a3c53fe34858d84667faffb11c07a84225d8e61300fdc1c941b0dc73b32"
   end
 
   depends_on "node" => :build
@@ -27,6 +27,27 @@ class GhosttyDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/ghostty-desktop/platform-source/ohos/AppScope/app.json5
+    Resources/ghostty-desktop/platform-source/ohos/AppScope/resources/base/element/string.json
+    Resources/ghostty-desktop/platform-source/ohos/build-profile.json5
+    Resources/ghostty-desktop/platform-source/ohos/build.sh
+    Resources/ghostty-desktop/platform-source/ohos/entry/build-profile.json5
+    Resources/ghostty-desktop/platform-source/ohos/entry/hvigorfile.ts
+    Resources/ghostty-desktop/platform-source/ohos/entry/oh-package-lock.json5
+    Resources/ghostty-desktop/platform-source/ohos/entry/oh-package.json5
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/pages/Index.ets
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/types/ghostty_prototype/oh-package.json5
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/module.json5
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/resources/base/element/color.json
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/resources/base/profile/main_pages.json
+    Resources/ghostty-desktop/platform-source/ohos/hvigor/hvigor-config.json5
+    Resources/ghostty-desktop/platform-source/ohos/hvigorfile.ts
+    Resources/ghostty-desktop/platform-source/ohos/native/renderer.cpp
+    Resources/ghostty-desktop/platform-source/ohos/native/renderer.h
+    Resources/ghostty-desktop/platform-source/ohos/native/terminal.c
+    Resources/ghostty-desktop/platform-source/ohos/oh-package.json5
     Resources/ghostty-desktop/app-package.json
   ].freeze
 
@@ -244,11 +265,26 @@ class GhosttyDesktop < Formula
     "zig-zlib"                     => "N-V-__8AAB0eQwD-0MdOEBmz7intriBReIsIDNlukNVoNu6o",
   }.freeze
 
-  # The OpenHarmony HAP frontend and libghostty port patches are applied first.
+  # Apply changes to upstream libghostty; stage the new HAP project separately.
   patch_root = Pathname(__dir__).parent.parent
   Dir[(patch_root/"Patches/ghostty-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s
+    end
+  end
+
+  def patch
+    super
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    source_root = tap_root/"Resources/ghostty-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/ghostty-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
     end
   end
 
@@ -308,6 +344,22 @@ class GhosttyDesktop < Formula
            "-fno-sys=spirv-cross",
            "-fno-sys=simdutf",
            "-fno-sys=highway"
+
+    # Package the shell integrations from the pinned Ghostty source release.
+    integration = buildpath/"ohos/entry/src/main/resources/rawfile/ghostty-resources/shell-integration"
+    %w[
+      bash/bash-preexec.sh
+      bash/ghostty.bash
+      elvish/lib/ghostty-integration.elv
+      fish/vendor_conf.d/ghostty-shell-integration.fish
+      nushell/vendor/autoload/ghostty.nu
+      zsh/ghostty-integration
+      zsh/.zshenv
+    ].each do |file|
+      destination = integration/file.sub("zsh/.zshenv", "zsh/zshenv")
+      destination.dirname.mkpath
+      cp buildpath/"src/shell-integration"/file, destination
+    end
 
     cd buildpath/"ohos" do
       system "sh", "build.sh"

@@ -1,5 +1,0 @@
-OHOS: Add the OpenHarmony HAP project file ohos/entry/src/main/resources/base/element/color.json
---- /dev/null
-+++ b/ohos/entry/src/main/resources/base/element/color.json
-@@ -0,0 +1 @@
-+{"color":[{"name":"window_background","value":"#121820"}]}

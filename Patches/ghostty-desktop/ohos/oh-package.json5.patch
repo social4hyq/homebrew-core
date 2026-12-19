@@ -1,5 +1,0 @@
-OHOS: Add the OpenHarmony HAP project file ohos/oh-package.json5
---- /dev/null
-+++ b/ohos/oh-package.json5
-@@ -0,0 +1 @@
-+{"modelVersion":"6.0.0","dependencies":{}}
