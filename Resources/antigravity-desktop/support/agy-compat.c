@@ -66,6 +66,7 @@ static int agy_stderr_pipe = -1;
 static int agy_stderr_original = -1;
 static int agy_is_engine;
 static volatile int agy_selftest_mode;
+static unsigned char agy_altstack[64 * 1024] __attribute__((aligned(16)));
 
 
 static long agy_raw_syscall(long number, long a1, long a2, long a3,
@@ -548,9 +549,19 @@ static int agy_compat_install_handler(void) {
   volatile unsigned char *bytes = (volatile unsigned char *)&sa;
   for (unsigned long i = 0; i < sizeof(sa); i++) bytes[i] = 0;
   sa.sa_sigaction = agy_sigsys_handler;
-  sa.sa_flags = 4 /* SA_SIGINFO */ | 0x10000000 /* SA_RESTART */ |
-                0x40000000 /* SA_NODEFER */;
+  sa.sa_flags = 4 /* SA_SIGINFO */ | 0x08000000 /* SA_ONSTACK */ |
+                0x10000000 /* SA_RESTART */ | 0x40000000 /* SA_NODEFER */;
   return sigaction(31 /* SIGSYS */, &sa, 0);
+}
+
+static void agy_test_old_syscalls(void) {
+  static const unsigned long numbers[] = {
+    117, 167, 241, 270, 272, 273, 276, 277, 278, 279,
+    280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+  };
+  for (unsigned long i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++) {
+    agy_test_one_syscall(numbers[i]);
+  }
 }
 
 static void agy_test_synthetic_signal(void) {
@@ -596,7 +607,7 @@ static void *agy_rearm_thread(void *argument) {
       trace_self_status(i);
       trace_thread_masks(i);
     }
-    if (i == 30) agy_test_synthetic_signal();
+    if (i == 50) agy_test_old_syscalls();
   }
   return 0;
 }
@@ -607,6 +618,13 @@ __attribute__((constructor)) static void agy_compat_init(void) {
   {
     unsigned long mask = 1UL << 30; /* SIGSYS */
     agy_raw_syscall(135 /* rt_sigprocmask */, 1 /* SIG_UNBLOCK */, (long)&mask, 0, 8, 0, 0);
+  }
+  {
+    struct { void *sp; int flags; unsigned long size; } alt;
+    alt.sp = agy_altstack;
+    alt.flags = 0;
+    alt.size = sizeof(agy_altstack);
+    agy_raw_syscall(132 /* sigaltstack */, (long)&alt, 0, 0, 0, 0, 0);
   }
   int sigaction_result = agy_compat_install_handler();
   char *lib_path = getenv("LD_LIBRARY_PATH");
