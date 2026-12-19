@@ -7,15 +7,15 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "110172bfa6840fe87338df06bb8da474d0962025723dab791006d67675be2466"
   license "MIT"
-  revision 6
+  revision 7
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a73952c20b1f428566bd25d602bedf18a27ff9d59a2add73bb12ce2e3c973b8c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-device-v1.0.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "26a5b21ebeb9c6d460b9cb1ce542f2544c76f44ac71d01d69bf8de98ae31cb2e"
   end
 
   depends_on "node"
@@ -48,6 +48,9 @@ class OhosDevice < Formula
   def caveats
     <<~EOS
       For a real device, point $HDC at the ohos-sdk-toolchains hdc.
+
+      Diagnose connection problems without touching the device:
+        ohos-device diagnose --json
 
       When the local emulator disappears from hdc's target list, ohos-device
       reads persist.hdc.port and reconnects it with hdc tconn before reporting

@@ -9,15 +9,15 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 12
+  revision 13
 
   livecheck do
     skip "Version tracks the L0 contract, not the npm package"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "573b22ed6011e88a75cef7f9277411f0ab30c3b71e47f0cd9871d7f4c6718ae7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r22"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "dc35cbba76351dfddacd2d0feaf4b1c026d929a4440fbba7c32d5db16b2dfb6b"
   end
 
   depends_on "bash" # auth/profile run bash
@@ -155,6 +155,8 @@ class OhosHap < Formula
         ohos-hap sign --request request.json
 
       Signing profiles live in $XDG_CONFIG_HOME/ohos-hap/profiles.json.
+      Check the signing profile and login state:
+        ohos-hap doctor --profile <name> --check-auth
     EOS
   end
 

@@ -61,7 +61,29 @@ function fakeBin(name, body) {
 // fake ohos-hap: writes signed HAP to output_path in SigningRequest
 const fakeHap = fakeBin("fake-ohos-hap.cjs", `
 const fs=require("fs");
+const profileCreated = () => process.env.FAKE_PROFILE_EXISTS!=="0" || !!(process.env.FAKE_ACL_REFRESHED && fs.existsSync(process.env.FAKE_ACL_REFRESHED));
+if(process.argv[2]==="doctor") {
+  const idx=process.argv.indexOf("--profile");
+  const name=idx>=0?process.argv[idx+1]:"demo-desktop";
+  const kind=process.env.FAKE_PROFILE_KIND||"vendor-debug";
+  if(!profileCreated()) {
+    const state=process.env.FAKE_AUTH_STATE||"logged-in";
+    const auth = state==="logged-in" ? {state:"logged-in",ok:true}
+      : state==="not-logged-in" ? {state:"not-logged-in",ok:false,code:"HAP_AUTH_REQUIRED",detail:"尚未登录华为开发者账号",fix:{kind:"command",command:"ohos-hap auth login",steps:["运行 ohos-hap auth login","按提示在浏览器完成登录"]}}
+      : {state:"unavailable",ok:false,code:"HAP_AUTH_UNAVAILABLE",detail:"vendor CLI unavailable",fix:{kind:"manual",steps:["检查网络连接或代理设置"]}};
+    console.log(JSON.stringify({protocol_version:1,tools:{node:true,unzip:true,bash:true},profile:{name,exists:false,ready:false,kind:null,code:"HAP_PROFILE_MISSING",problems:[{code:"HAP_PROFILE_MISSING",detail:"尚未配置签名 profile",fix:{kind:"command",command:"ohos-hap auth login",steps:["运行 ohos-hap auth login"]}}]},auth}));
+    process.exit(0);
+  }
+  const ready=process.env.FAKE_PROFILE_READY!=="0";
+  const authState=process.env.FAKE_AUTH_STATE||(kind==="external-material"?"not-required":"logged-in");
+  const auth = authState==="logged-in" ? {state:"logged-in",ok:true}
+    : authState==="not-logged-in" ? {state:"not-logged-in",ok:false,code:"HAP_AUTH_REQUIRED",detail:"尚未登录华为开发者账号",fix:{kind:"command",command:"ohos-hap auth login",steps:["运行 ohos-hap auth login"]}}
+    : {state:authState,ok:authState==="not-required"};
+  console.log(JSON.stringify({protocol_version:1,tools:{node:true,unzip:true,bash:true},profile:{name,exists:true,ready,kind,bundle_id:"com.example.app",code:ready?null:"HAP_PROFILE_INVALID",problems:ready?[]:[{code:"HAP_PROFILE_INVALID",detail:"签名材料缺失",fix:{kind:"manual",steps:["修复签名材料后重试"]}}]},auth}));
+  process.exit(0);
+}
 if(process.argv[2]==="profile" && process.argv[3]==="show") {
+  if(!profileCreated()) { console.error("ohos-hap: ERR_INVALID_REQUEST: unknown signing profile: "+(process.argv[4]||"")); process.exit(1); }
   const state = process.env.FAKE_PROFILE_STATE;
   let bundle = process.env.FAKE_PROFILE_BUNDLE || "com.example.app";
   if (state && fs.existsSync(state)) bundle = fs.readFileSync(state, "utf8").trim();
@@ -69,6 +91,7 @@ if(process.argv[2]==="profile" && process.argv[3]==="show") {
   process.exit(0);
 }
 if(process.argv[2]==="profile" && process.argv[3]==="acl-covers") {
+  if(!profileCreated()) { console.error("ohos-hap: ERR_INVALID_REQUEST: unknown signing profile"); process.exit(1); }
   // A refresh writes a marker; acl-covers then reports covered (simulates a
   // profile regenerated against the ACL-carrying HAP).
   const refreshed = process.env.FAKE_ACL_REFRESHED && fs.existsSync(process.env.FAKE_ACL_REFRESHED);
@@ -89,6 +112,7 @@ const req=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--reques
 if(process.env.FAKE_HAP_LOG) fs.writeFileSync(process.env.FAKE_HAP_LOG, process.env.HAP_SIGN_TOOL||"");
 if(process.env.FAKE_SIGN_PROFILE_LOG) fs.writeFileSync(process.env.FAKE_SIGN_PROFILE_LOG, req.signing_profile_name||"");
 if(process.env.FAKE_SIGN_INPUT_COPY) fs.copyFileSync(req.input_hap,process.env.FAKE_SIGN_INPUT_COPY);
+if(process.env.FAKE_SIGN_FAIL_TEXT){ process.stderr.write(process.env.FAKE_SIGN_FAIL_TEXT+"\\n"); process.exit(1); }
 fs.writeFileSync(req.output_path, Buffer.concat([Buffer.from([0x50,0x4b,3,4]),Buffer.alloc(200,9)]));
 if(process.argv.includes("--result")) fs.writeFileSync(process.argv[process.argv.indexOf("--result")+1], JSON.stringify({protocol_version:1,ok:true}));
 `);
@@ -98,6 +122,15 @@ const fs=require("fs");
 const logf=process.env.FAKE_DEV_LOG||"/dev/null";
 fs.appendFileSync(logf, process.argv.slice(2).join(" ")+"\\n");
 const cmd=process.argv[2];
+if(cmd==="diagnose") {
+  const code=process.env.FAKE_DIAGNOSE_CODE;
+  const ok=!code;
+  console.log(JSON.stringify({protocol_version:1,command:"diagnose",status:ok?"ok":"action_required",ok,code:code||null,
+    summary:ok?"设备连接正常":(process.env.FAKE_DIAGNOSE_SUMMARY||"未发现可调试的本机 hdc 服务"),
+    detail:process.env.FAKE_DIAGNOSE_DETAIL||null,targets:ok?["device-1"]:[],target_kind:ok?"local":null,device:ok?"device-1":null,
+    retryable:true,fix:ok?{kind:"none",steps:[]}:{kind:"manual",steps:["打开开发者模式","开启 USB 调试","完成后重新执行 ohos-app install"]}}));
+  process.exit(ok?0:1);
+}
 if(cmd==="list") {
   if(process.env.FAKE_DEVICES_NONE){ console.log(JSON.stringify({protocol_version:1,devices:[]})); process.exit(0); }
   if(process.env.FAKE_DEVICES_MULTI){ console.log(JSON.stringify({protocol_version:1,devices:["device-1","device-2"]})); process.exit(0); }
@@ -117,6 +150,10 @@ if(cmd==="install"){
   if(process.env.FAKE_INSTALL_EXPECTED_LOG) fs.writeFileSync(process.env.FAKE_INSTALL_EXPECTED_LOG,JSON.stringify(req.expected));
   console.log(JSON.stringify({protocol_version:1,type:"install_state",operation_id:"op",backend:req.method||"auto",state:"installing",observed_at:"2026-11-27T00:00:00Z"}));
   if(process.env.FAKE_INSTALL_INCOMPLETE) process.exit(0);
+  if(process.env.FAKE_INSTALL_FAIL_DETAIL){
+    console.log(JSON.stringify({protocol_version:1,type:"install_result",operation_id:"op",backend:req.method||"auto",state:"failed",bundle:{bundle_id:req.expected.bundle_id},verification:{},error:{code:"ERR_INSTALL_FAILED",detail:process.env.FAKE_INSTALL_FAIL_DETAIL}}));
+    process.exit(1);
+  }
   console.log(JSON.stringify({protocol_version:1,type:"install_result",operation_id:"op",backend:req.method||"auto",state:"installed",bundle:{bundle_id:req.expected.bundle_id},verification:{bundle_matched:true,version_matched:true},error:null}));
   process.exit(0);
 }
@@ -671,6 +708,147 @@ test("doctor: reports component availability", () => {
   assert.equal(d.tools["ohos-device"], true);
 });
 
+test("doctor: reports full checklist with device and signing checks", () => {
+  const res = run(["doctor", "demo-desktop"], { ...env });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = JSON.parse(res.stdout);
+  assert.equal(d.ready, true);
+  assert.equal(d.tools.hdc, true);
+  const ids = d.checks.map((c) => c.id);
+  assert.ok(ids.includes("config.path"));
+  assert.ok(ids.includes("device.connect"));
+  assert.ok(ids.includes("signing.profile"));
+  assert.equal(d.device.status, "ok");
+  assert.equal(d.device.device, "device-1");
+  assert.equal(d.signing.profile.exists, true);
+  assert.equal(d.signing.auth.state, "logged-in");
+});
+
+test("doctor: human checklist shows remediation for a blocked device", () => {
+  const res = run(["doctor", "demo-desktop", "--human"], {
+    ...env, FAKE_DIAGNOSE_CODE: "HDC_LOCAL_SERVICE_UNAVAILABLE",
+    FAKE_DIAGNOSE_SUMMARY: "未发现可调试的本机 hdc 服务",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /调试设备连接/);
+  assert.match(res.stdout, /打开开发者模式/);
+  assert.match(res.stdout, /存在需要处理的问题/);
+  assert.doesNotMatch(res.stdout, /protocol_version/);
+});
+
+test("doctor: reports ACL coverage needing login for a vendor-debug profile", () => {
+  const res = run(["doctor", "demo-desktop"], {
+    ...env, FAKE_ACL_COVERS: "0", FAKE_AUTH_STATE: "not-logged-in",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = JSON.parse(res.stdout);
+  const acl = d.checks.find((c) => c.id === "signing.acl");
+  assert.ok(acl, "expected signing.acl check");
+  assert.equal(acl.status, "action_required");
+  assert.equal(acl.code, "HAP_AUTH_REQUIRED");
+  assert.equal(d.ready, false);
+});
+
+test("doctor: reports external-material ACL gap without attempting refresh", () => {
+  const res = run(["doctor", "demo-desktop"], {
+    ...env, FAKE_ACL_COVERS: "0", FAKE_PROFILE_KIND: "external-material",
+    FAKE_AUTH_STATE: "not-required",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = JSON.parse(res.stdout);
+  const acl = d.checks.find((c) => c.id === "signing.acl");
+  assert.ok(acl);
+  assert.equal(acl.status, "action_required");
+  assert.equal(acl.code, "HAP_PROFILE_ACL_MISSING");
+});
+
+test("install: preflight blocks with device remediation and does not sign or install", () => {
+  const signLog = path.join(tmp, "blocked-sign.log");
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_DIAGNOSE_CODE: "HDC_LOCAL_CONNECT_FAILED",
+    FAKE_DIAGNOSE_DETAIL: "hdc tconn 127.0.0.1:43673 失败：CreateConnect failed",
+    FAKE_HAP_LOG: signLog,
+  });
+  assert.notEqual(res.status, 0);
+  const error = JSON.parse(res.stdout.trim().split("\n").pop()).error;
+  assert.equal(error.code, "HDC_LOCAL_CONNECT_FAILED");
+  assert.equal(error.stage, "device");
+  assert.ok(error.fix.steps.some((step) => /开发者模式/.test(step)));
+  assert.ok(error.checks.some((c) => c.id === "device.connect" && c.status === "action_required"));
+  assert.equal(fs.existsSync(signLog), false, "signer must not run when preflight blocks");
+  const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
+  assert.match(devlog, /diagnose/);
+  assert.doesNotMatch(devlog, /(^|\n)install /);
+});
+
+test("install: preflight requires login when the signing profile is missing", () => {
+  const signLog = path.join(tmp, "login-blocked-sign.log");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_PROFILE_EXISTS: "0", FAKE_AUTH_STATE: "not-logged-in", FAKE_HAP_LOG: signLog,
+  });
+  assert.notEqual(res.status, 0);
+  const error = JSON.parse(res.stdout.trim().split("\n").pop()).error;
+  assert.equal(error.code, "HAP_AUTH_REQUIRED");
+  assert.equal(error.fix.command, "ohos-hap auth login");
+  assert.equal(fs.existsSync(signLog), false, "signer must not run before login");
+});
+
+test("install: logged-in missing profile is created automatically during install", () => {
+  const refreshLog = path.join(tmp, "missing-profile-refresh.log");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_PROFILE_EXISTS: "0", FAKE_AUTH_STATE: "logged-in",
+    FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_ACL_REFRESHED: path.join(tmp, "missing-profile-refreshed"),
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(fs.readFileSync(refreshLog, "utf8"), /--bundle-id com\.example\.app/);
+});
+
+test("install: maps ACL grant failure to actionable guidance", () => {
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_INSTALL_FAIL_DETAIL: "error: install failed due to grant request permissions failed. PermissionName: ohos.permission.CUSTOM_SANDBOX",
+  });
+  assert.notEqual(res.status, 0);
+  const lines = res.stdout.trim().split("\n").filter(Boolean);
+  const error = JSON.parse(lines[lines.length - 1]).error;
+  assert.equal(error.code, "ERR_ACL_NOT_GRANTED");
+  assert.equal(error.stage, "install");
+  assert.ok(error.fix.steps.some((step) => /自动刷新签名 profile/.test(step)));
+});
+
+test("install: maps signature failure during signing to login guidance", () => {
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_SIGN_FAIL_TEXT: "ohos-hap: ERR_VENDOR_AUTH_REQUIRED: Huawei Developer login required; run `ohos-hap auth login` first",
+  });
+  assert.notEqual(res.status, 0);
+  const error = JSON.parse(res.stdout.trim().split("\n").pop()).error;
+  assert.equal(error.code, "HAP_AUTH_REQUIRED");
+  assert.equal(error.stage, "sign");
+  assert.equal(error.fix.command, "ohos-hap auth login");
+});
+
+test("install: --human prints the preflight checklist and fix steps", () => {
+  const res = run(["install", "demo-desktop", "--human", "--method", "hdc"], {
+    ...env, FAKE_DIAGNOSE_CODE: "HDC_LOCAL_SERVICE_UNAVAILABLE",
+    FAKE_DIAGNOSE_SUMMARY: "未发现可调试的本机 hdc 服务",
+  });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stdout, /正在检查安装环境/);
+  assert.match(res.stdout, /调试设备连接/);
+  assert.match(res.stdout, /打开开发者模式/);
+  assert.match(res.stderr, /Error:/);
+});
+
+test("install: sandbox XDG_CONFIG_HOME is ignored for the deployment ledger", () => {
+  const home = path.join(tmp, "sandbox-home");
+  const ledger = path.join(home, ".config", "ohos-app", "deployed.json");
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, HOME: home, XDG_CONFIG_HOME: "/data/storage/el2/base/haps/entry/files",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.equal(readLedger(ledger)[app.doc.id].artifact_sha256, app.doc.artifact.sha256);
+});
+
 test("missing descriptor fails closed", () => {
   const res = run(["info", "no-such-app"], env);
   assert.notEqual(res.status, 0);
@@ -748,14 +926,15 @@ test("install --ensure-acl: refreshes when the profile bundle differs", () => {
   assert.equal(fs.readFileSync(state, "utf8").trim(), "com.example.app");
 });
 
-test("install without --ensure-acl never calls acl-covers or refresh", () => {
+test("install automatically refreshes ACL coverage without --ensure-acl", () => {
   makeOverlayAclApp("ensureacl3");
   const refreshLog = path.join(tmp, "acl-refresh3.log");
   const res = run(["install", "ensureacl3", "--method", "hdc"], {
     ...env, FAKE_ACL_COVERS: "0", FAKE_ACL_REFRESH_LOG: refreshLog,
+    FAKE_ACL_REFRESHED: path.join(tmp, "acl-refreshed3"),
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
-  assert.equal(fs.existsSync(refreshLog), false, "no refresh without --ensure-acl");
+  assert.match(fs.readFileSync(refreshLog, "utf8"), /--hap/);
 });
 
 test("install: auto-reconnects a dropped local-emulator device before install", () => {

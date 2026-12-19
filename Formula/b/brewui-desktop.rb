@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     skip "Source lives in this tap"
@@ -232,8 +232,11 @@ class BrewuiDesktop < Formula
 
   def caveats
     <<~EOS
-      Install the weak-sandbox HAP on a connected device:
-        ohos-app install brewui-desktop --ensure-acl
+      Check the device and signing prerequisites first:
+        ohos-app doctor brewui-desktop
+      Install the weak-sandbox HAP on a connected device (ACL signing
+      profile refreshes automatically when needed):
+        ohos-app install brewui-desktop
 
       If upgrading from a version that used a brew-services host unit, stop the
       old unit once before launching the new HAP:

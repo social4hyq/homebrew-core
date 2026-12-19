@@ -348,6 +348,18 @@ fn classify_ohos_app(arguments: &[String]) -> Result<JobKind, String> {
         }
         return Err("Unsupported ohos-app operation".into());
     }
+    if command == "doctor" {
+        // Read-only environment check: doctor [<id>] [--json]
+        if rest.is_empty() || rest == ["--json"] {
+            return Ok(JobKind::Read);
+        }
+        if valid_desktop_id(&rest[0])
+            && (rest.len() == 1 || (rest.len() == 2 && rest[1] == "--json"))
+        {
+            return Ok(JobKind::Read);
+        }
+        return Err("Unsupported ohos-app operation".into());
+    }
     if command == "install" {
         if rest.is_empty() || !valid_desktop_id(&rest[0]) {
             return Err("Unsupported ohos-app operation".into());
@@ -1988,6 +2000,8 @@ mod tests {
         for command in [
             &["ohos-app", "state"][..],
             &["ohos-app", "state", "--json"][..],
+            &["ohos-app", "doctor"][..],
+            &["ohos-app", "doctor", "--json"][..],
         ] {
             let (exe, argv, kind) = resolve_command(&paths, &args(command)).unwrap();
             assert_eq!(exe, paths.ohos_app);
@@ -1998,6 +2012,13 @@ mod tests {
             let (_, argv, kind) =
                 resolve_command(&paths, &args(&["ohos-app", "state", target])).unwrap();
             assert_eq!(argv, args(&["state", target]));
+            assert_eq!(kind, JobKind::Read);
+            let (_, argv, kind) = resolve_command(
+                &paths,
+                &args(&["ohos-app", "doctor", target, "--json"]),
+            )
+            .unwrap();
+            assert_eq!(argv, args(&["doctor", target, "--json"]));
             assert_eq!(kind, JobKind::Read);
         }
         let (exe, argv, kind) = resolve_command(
@@ -2044,6 +2065,8 @@ mod tests {
             &["link", "a/b/c/d"][..],
             &["ohos-app", "state", "demo-desktop", "--device", "tablet-1"][..],
             &["ohos-app", "state", "wget"][..],
+            &["ohos-app", "doctor", "demo-desktop", "--device", "tablet-1"][..],
+            &["ohos-app", "doctor", "wget"][..],
             &[
                 "ohos-app",
                 "install",

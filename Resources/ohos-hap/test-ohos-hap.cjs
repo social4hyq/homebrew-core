@@ -411,5 +411,121 @@ test("profile acl-covers: p7b bundle mismatch fails even when ACLs match", () =>
   assert.deepEqual(doc.missing_acls, []);
 });
 
+// ---- doctor: profile, auth and sandbox-XDG diagnostics -------------------
+function doctorEnv(cfg, extra = {}) {
+  return { HOME: path.join(tmp, "doctor-home"), XDG_CONFIG_HOME: cfg, ...extra };
+}
+test("profile: sandbox XDG_CONFIG_HOME is ignored and falls back to HOME/.config", () => {
+  const home = path.join(tmp, "sandbox-home");
+  const sandbox = "/data/storage/el2/base/haps/entry/files";
+  const res = run(["profile", "add", "sandboxp", "--keystore", store, "--cert", cert,
+    "--p7b", prof, "--alias", "k", "--store-password-ref", "env:TEST_STORE_PWD"],
+    { HOME: home, XDG_CONFIG_HOME: sandbox });
+  assert.equal(res.status, 0, res.stderr);
+  const file = path.join(home, ".config", "ohos-hap", "profiles.json");
+  assert.equal(fs.existsSync(file), true);
+  assert.ok(JSON.parse(fs.readFileSync(file, "utf8")).profiles.sandboxp);
+});
+
+test("doctor: external-material profile reports ready and auth not required", () => {
+  const cfg = path.join(tmp, "doctor-ext");
+  const dir = path.join(cfg, "ohos-hap"); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify({ profiles: { ext: {
+    kind: "external-material", keystore_path: store, certificate_path: cert, p7b_path: prof,
+    key_alias: "k", store_password_ref: "env:TEST_STORE_PWD", key_password_ref: "env:TEST_KEY_PWD",
+  } } }));
+  const res = run(["doctor", "--profile", "ext", "--check-auth"], doctorEnv(cfg));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.exists, true);
+  assert.equal(d.profile.kind, "external-material");
+  assert.equal(d.profile.ready, true);
+  assert.equal(d.auth.state, "not-required");
+  assert.equal(d.config_root, cfg);
+});
+
+test("doctor: missing profile with not-logged-in account reports HAP_AUTH_REQUIRED", () => {
+  const cfg = path.join(tmp, "doctor-missing");
+  const m = mockVendorCli("doctor-out", "not-logged-in");
+  const res = run(["doctor", "--profile", "missingp", "--check-auth"],
+    doctorEnv(cfg, { OHOS_HAP_VENDOR_CLI: m.cli, OHOS_HAP_AUTH_NO_BROWSER: "1" }));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.exists, false);
+  assert.equal(d.profile.code, "HAP_PROFILE_MISSING");
+  assert.equal(d.auth.state, "not-logged-in");
+  assert.equal(d.auth.code, "HAP_AUTH_REQUIRED");
+  assert.equal(d.auth.fix.command, "ohos-hap auth login");
+});
+
+test("doctor: missing profile with logged-in account reports logged-in", () => {
+  const cfg = path.join(tmp, "doctor-login");
+  const m = mockVendorCli("doctor-in", "logged-in");
+  const res = run(["doctor", "--profile", "missingp", "--check-auth"],
+    doctorEnv(cfg, { OHOS_HAP_VENDOR_CLI: m.cli, OHOS_HAP_AUTH_NO_BROWSER: "1" }));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.auth.state, "logged-in");
+  assert.equal(d.auth.ok, true);
+});
+
+test("doctor: external-material missing file and missing secret are reported", () => {
+  const cfg = path.join(tmp, "doctor-bad");
+  const dir = path.join(cfg, "ohos-hap"); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify({ profiles: { bad: {
+    kind: "external-material", keystore_path: path.join(tmp, "gone.p12"),
+    certificate_path: cert, p7b_path: prof, key_alias: "k",
+    store_password_ref: "env:UNSET_SECRET_FOR_DOCTOR",
+  } } }));
+  const res = run(["doctor", "--profile", "bad"], doctorEnv(cfg));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.exists, true);
+  assert.equal(d.profile.ready, false);
+  const codes = d.profile.problems.map((p) => p.code);
+  assert.ok(codes.includes("HAP_PROFILE_MATERIAL_MISSING"));
+  assert.ok(codes.includes("HAP_PROFILE_SECRET_MISSING"));
+  assert.ok(d.profile.problems.some((p) => p.detail.includes("UNSET_SECRET_FOR_DOCTOR")));
+});
+
+test("doctor: vendor-debug profile validates generated material and secret files", () => {
+  const cfg = path.join(tmp, "doctor-vendor");
+  const dir = path.join(cfg, "ohos-hap"); fs.mkdirSync(dir, { recursive: true });
+  const buildProfile = path.join(tmp, "doctor-build-profile.json5");
+  fs.writeFileSync(buildProfile, "{}");
+  const pwdFile = path.join(tmp, "doctor-vendor.pwd"); fs.writeFileSync(pwdFile, "secret\n");
+  const m = mockVendorCli("doctor-vendor", "logged-in");
+  fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify({ profiles: { vd: {
+    kind: "vendor-debug", build_profile: buildProfile, vendor_cli: m.cli,
+    bundle_id: "com.example.app", store_password_ref: `file:${pwdFile}`,
+    key_password_ref: `file:${pwdFile}`,
+  } } }));
+  const res = run(["doctor", "--profile", "vd", "--check-auth"], doctorEnv(cfg, { OHOS_HAP_VENDOR_CLI: m.cli, DEVECO_CLI_JS: m.cli }));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.kind, "vendor-debug");
+  assert.equal(d.profile.ready, true);
+  assert.equal(d.auth.state, "logged-in");
+});
+
+test("doctor: sandbox XDG_CONFIG_HOME falls back to HOME/.config", () => {
+  const home = path.join(tmp, "doctor-sandbox-home");
+  const res = run(["doctor"], { HOME: home, XDG_CONFIG_HOME: "/data/storage/el2/base/haps/entry/files" });
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.config_root, path.join(home, ".config"));
+  assert.equal(d.profiles_path, path.join(home, ".config", "ohos-hap", "profiles.json"));
+});
+
+test("profile acl-covers: --permissions works without a HAP file", () => {
+  makeAclProfile("aclperm", [ACL1]);
+  const res = run(["profile", "acl-covers", "aclperm", "--permissions", `${NORMAL},${ACL1},${ACL2}`], aclEnv);
+  assert.equal(res.status, 0, res.stderr);
+  const doc = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(doc.covers, false);
+  assert.deepEqual(doc.acl_required, [ACL1, ACL2]);
+  assert.deepEqual(doc.missing_acls, [ACL2]);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

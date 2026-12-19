@@ -16,17 +16,33 @@ const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 
 // sync is human-facing by default, like `brew upgrade`. Other commands keep
-// their JSON-only contract; `sync --json` switches back to JSON lines.
+// their JSON-only contract for pipes/automation; install/doctor on an
+// interactive terminal also print a human checklist (or when --human is given).
 let humanOutput = false;
 
-function fail(code, msg) {
+function formatFix(fix, write) {
+  if (!fix) return;
+  if (fix.command) write(`  执行: ${fix.command}\n`);
+  for (const [index, step] of (fix.steps || []).entries()) {
+    write(`  ${index + 1}. ${step}\n`);
+  }
+}
+
+function failDetailed(code, msg, extra = {}) {
   if (humanOutput) {
     process.stderr.write(`Error: ${msg}\n`);
+    formatFix(extra.fix, (line) => process.stderr.write(line));
     process.exit(1);
   }
-  process.stdout.write(JSON.stringify({ protocol_version: 1, type: "error", error: { code, detail: msg } }) + "\n");
+  const error = { code, detail: msg };
+  if (extra.fix) error.fix = extra.fix;
+  if (extra.checks) error.checks = extra.checks;
+  if (extra.stage) error.stage = extra.stage;
+  process.stdout.write(JSON.stringify({ protocol_version: 1, type: "error", error }) + "\n");
   process.exit(1);
 }
+
+function fail(code, msg) { failDetailed(code, msg); }
 function out(obj) { process.stdout.write(JSON.stringify(obj) + "\n"); }
 function progress(msg) { process.stdout.write(`${msg}\n`); }
 function usage() {
@@ -37,11 +53,11 @@ function usage() {
   ohos-app sync [<id>...] [--device SEL] [--dry-run] [--json]
   ohos-app configure <id>
   ohos-app install <id> [--device SEL] [--variant NAME] [--signing-profile NAME]
-                 [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json]
+                 [--method hdc|sideload|auto] [--start] [--ensure-acl] [--json] [--human] [--no-prompt]
   ohos-app uninstall <id> [--device SEL] [--purge]
   ohos-app start|stop|status <id> [--device SEL] [--json]
   ohos-app logs <id> [--device SEL]
-  ohos-app doctor [<id>] [--json]
+  ohos-app doctor [<id>] [--device SEL] [--json] [--human]
   ohos-app cache list|prune
 `);
 }
@@ -51,7 +67,7 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const k = args[i];
     if (k === "--help" || k === "-h") { o.help = true; continue; }
-    if (["--start", "--purge", "--json", "--ensure-acl", "--dry-run"].includes(k)) { o[k.slice(2).replaceAll("-", "_")] = true; continue; }
+    if (["--start", "--purge", "--json", "--ensure-acl", "--dry-run", "--human", "--no-prompt"].includes(k)) { o[k.slice(2).replaceAll("-", "_")] = true; continue; }
     if (k.startsWith("--")) {
       const v = args[++i];
       if (!v) fail("ERR_INVALID_REQUEST", `missing value for ${k}`);
@@ -107,9 +123,21 @@ function sha256File(p) {
   return crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
 }
 
+function hostConfigRoot() {
+  return hostEnvPath("XDG_CONFIG_HOME") || path.join(process.env.HOME || os.homedir(), ".config");
+}
+
+function sanitizedEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const key of ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]) {
+    if (!hostEnvPath(key)) delete env[key];
+  }
+  if (env.TMPDIR && !hostEnvPath("TMPDIR", { rejectHome: true })) delete env.TMPDIR;
+  return { ...env, ...extra };
+}
+
 function deploymentLedgerPath() {
-  const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-  return path.join(config, "ohos-app", "deployed.json");
+  return path.join(hostConfigRoot(), "ohos-app", "deployed.json");
 }
 
 function readDeploymentLedger(file) {
@@ -288,13 +316,14 @@ function startApp(devBin, doc, device) {
 // $HOME/.local/state and the app's own temp directory.
 const SANDBOX_ROOTS = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
 const SANDBOX_REAL = /^\/data\/app\/el[0-9]+\/[0-9]+\/(?:base|bundle)\/[^/]+(?:\/|$)/;
+const SANDBOX_STORAGE = /^\/data\/storage\/el[0-9]+\/(?:base|bundle)\/(?:haps(?:\/|$)|files(?:\/|$)|bundle(?:\/|$))/;
 
 function hostEnvPath(name, { rejectHome = false } = {}) {
   const value = process.env[name] || "";
   if (!path.posix.isAbsolute(value)) return "";
   const normalized = path.posix.normalize(value);
-  if (SANDBOX_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`))) return "";
-  if (SANDBOX_REAL.test(normalized)) return "";
+  if (SANDBOX_REAL.test(normalized) || SANDBOX_STORAGE.test(normalized)) return "";
+  if (name === "TMPDIR" && SANDBOX_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`))) return "";
   if (rejectHome && process.env.HOME) {
     const home = path.posix.normalize(process.env.HOME);
     if (home !== "/" && (normalized === home || normalized.startsWith(`${home}/`))) return "";
@@ -343,7 +372,7 @@ function selectDevice(devBin, requested) {
 }
 
 function hapSigningEnv(hapBin, profileName) {
-  const env = { ...process.env };
+  const env = sanitizedEnv();
   if (env.HAP_SIGN_TOOL) return env;
 
   // Let ohos-hap's profile-specific signer take precedence over auto-discovery.
@@ -369,13 +398,347 @@ function lastNdjson(stdout) {
   }).filter(Boolean).pop() || null;
 }
 
+function executableOnPath(command) {
+  if (!command) return false;
+  if (command.includes("/") || path.isAbsolute(command)) {
+    try { fs.accessSync(command, fs.constants.X_OK); return fs.statSync(command).isFile(); }
+    catch { return false; }
+  }
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, command);
+    try { fs.accessSync(candidate, fs.constants.X_OK); if (fs.statSync(candidate).isFile()) return true; }
+    catch { /* keep searching */ }
+  }
+  return false;
+}
+
+function writableDirectory(dir) {
+  let probe = path.resolve(dir);
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe || parent === path.parse(probe).root) return true;
+    probe = parent;
+  }
+  try { fs.accessSync(probe, fs.constants.W_OK); return true; }
+  catch { return false; }
+}
+
+function makeCheck(id, title, status, summary, extra = {}) {
+  const item = { id, title, status, summary };
+  if (extra.code) item.code = extra.code;
+  if (extra.detail) item.detail = extra.detail;
+  if (extra.fix) item.fix = extra.fix;
+  if (extra.retryable !== undefined) item.retryable = extra.retryable;
+  return item;
+}
+
+function runDeviceDiagnose(devBin, device) {
+  if (!fs.existsSync(devBin)) return null;
+  const args = ["diagnose", "--json"];
+  if (device) args.push("--device", device);
+  const res = spawnSync(devBin, args, { encoding: "utf8", timeout: 120000, env: sanitizedEnv() });
+  if (res.error) return null;
+  const doc = lastNdjson(res.stdout);
+  if (!doc || doc.command !== "diagnose" || typeof doc.ok !== "boolean") return null;
+  return doc;
+}
+
+function runHapDoctor(hapBin, profileName) {
+  if (!fs.existsSync(hapBin) || !profileName) return null;
+  const res = spawnSync(hapBin, ["doctor", "--profile", profileName, "--check-auth"], {
+    encoding: "utf8", timeout: 60000, env: sanitizedEnv(),
+  });
+  if (res.error) return null;
+  const doc = lastNdjson(res.stdout);
+  if (!doc || doc.protocol_version !== 1 || !Object.hasOwn(doc, "profile")) return null;
+  return doc;
+}
+
+const DEFAULT_AUTH_FIX = {
+  kind: "command", command: "ohos-hap auth login",
+  steps: [
+    "首次安装需要登录华为开发者账号并生成调试签名 profile",
+    "在终端运行 ohos-hap auth login，按提示在浏览器完成登录",
+    "登录后重新运行 ohos-app install <应用>",
+  ],
+};
+
+function deviceCheckFromDiagnose(diag) {
+  const status = diag.ok ? "ok" : (diag.status === "failed" ? "failed" : "action_required");
+  let summary = diag.summary || (diag.ok ? "设备连接正常" : "设备连接异常");
+  if (diag.ok && diag.device) {
+    summary = `设备 ${diag.device} 已连接${diag.target_kind === "local" ? "（本机）" : ""}`;
+  }
+  return makeCheck("device.connect", "调试设备连接", status, summary, {
+    code: diag.code || null,
+    detail: diag.detail || null,
+    fix: diag.fix || null,
+    retryable: diag.retryable !== false,
+  });
+}
+
+function signingChecksFromDoctor(hapDoc, profileName) {
+  const checks = [];
+  const tools = hapDoc.tools || {};
+  for (const tool of ["node", "unzip", "bash"]) {
+    if (tools[tool] === false) {
+      checks.push(makeCheck(`toolchain.hap-${tool}`, `签名工具 ${tool}`, "failed", "签名组件缺少必需工具", {
+        code: "HAP_TOOL_MISSING",
+        fix: { kind: "command", command: "brew reinstall social4hyq/core/ohos-hap", steps: [`重新安装 ohos-hap 以补齐 ${tool}`] },
+        retryable: true,
+      }));
+    }
+  }
+  const profile = hapDoc.profile;
+  const auth = hapDoc.auth || { state: "not-checked" };
+  let profileMissing = false;
+  if (profile) {
+    if (!profile.exists) {
+      profileMissing = true;
+      const authFix = auth.fix || DEFAULT_AUTH_FIX;
+      if (auth.state === "logged-in") {
+        checks.push(makeCheck("signing.profile", "签名 Profile", "ok", "登录状态正常，将在安装时自动创建签名 profile"));
+      } else if (auth.code === "HAP_AUTH_REQUIRED" || auth.state === "not-logged-in") {
+        checks.push(makeCheck("signing.auth", "华为开发者账号登录", "action_required",
+          "首次安装需要登录华为开发者账号", {
+            code: "HAP_AUTH_REQUIRED", detail: auth.detail || "尚未登录华为开发者账号",
+            fix: authFix, retryable: true,
+          }));
+      } else if (auth.state === "unavailable" || auth.code === "HAP_AUTH_UNAVAILABLE") {
+        checks.push(makeCheck("signing.auth", "华为开发者账号登录", "action_required",
+          "无法检查华为开发者账号登录状态", {
+            code: "HAP_AUTH_UNAVAILABLE", detail: auth.detail || null,
+            fix: auth.fix || null, retryable: true,
+          }));
+      } else {
+        checks.push(makeCheck("signing.profile", "签名 Profile", "action_required",
+          "尚未配置签名 profile", {
+            code: "HAP_PROFILE_MISSING", detail: `未找到签名 profile「${profileName}」`,
+            fix: authFix, retryable: true,
+          }));
+      }
+    } else if (profile.ready) {
+      checks.push(makeCheck("signing.profile", "签名 Profile", "ok", `profile ${profileName} 就绪`));
+      if (auth.state === "not-logged-in") {
+        checks.push(makeCheck("signing.auth", "华为开发者账号登录", "warn",
+          "未登录华为开发者账号（当前签名材料可用；刷新 ACL 权限时需要登录）", {
+            code: "HAP_AUTH_REQUIRED", detail: auth.detail || null,
+            fix: auth.fix || DEFAULT_AUTH_FIX, retryable: true,
+          }));
+      } else if (auth.state === "unavailable") {
+        checks.push(makeCheck("signing.auth", "华为开发者账号登录", "warn",
+          "暂时无法确认华为开发者账号登录状态", {
+            code: "HAP_AUTH_UNAVAILABLE", detail: auth.detail || null, fix: auth.fix || null,
+          }));
+      }
+    } else {
+      const first = (profile.problems || [])[0] || {};
+      checks.push(makeCheck("signing.profile", "签名 Profile", "action_required",
+        `profile ${profileName} 配置不完整`, {
+          code: first.code || profile.code || "HAP_PROFILE_INVALID",
+          detail: first.detail || null, fix: first.fix || null, retryable: true,
+        }));
+    }
+  }
+  return { checks, profileMissing, profileKind: profile?.kind || null };
+}
+
+function descriptorPermissionNames(doc, dir) {
+  const names = new Set();
+  try {
+    const unsigned = resolvePath(dir, doc.artifact.path);
+    const res = spawnSync("unzip", ["-p", unsigned, "module.json"], {
+      encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+    });
+    if (res.status === 0) {
+      const manifest = JSON.parse(res.stdout);
+      for (const p of manifest.module?.requestPermissions || []) if (p && p.name) names.add(p.name);
+    }
+  } catch { /* best effort for diagnostics */ }
+  const variantName = doc.variants?.default || "basic";
+  const variantDef = doc.variants?.definitions?.[variantName];
+  if (variantDef?.module_overlay) {
+    try {
+      let overlay = resolvePath(dir, variantDef.module_overlay);
+      if (!fs.existsSync(overlay) && !variantDef.module_overlay.includes("/")) {
+        const adjacent = resolvePath(path.dirname(dir), variantDef.module_overlay);
+        if (fs.existsSync(adjacent)) overlay = adjacent;
+      }
+      if (fs.existsSync(overlay)) {
+        const manifest = JSON.parse(fs.readFileSync(overlay, "utf8"));
+        const moduleDoc = manifest.module || manifest;
+        for (const p of moduleDoc.requestPermissions || []) if (p && p.name) names.add(p.name);
+      }
+    } catch { /* best effort for diagnostics */ }
+  }
+  return [...names];
+}
+
+function aclCoverageCheck(hapBin, profileName, profileKind, authState, doc, dir) {
+  const permissions = descriptorPermissionNames(doc, dir);
+  const res = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--permissions", permissions.join(",")], {
+    encoding: "utf8", timeout: 30000, env: sanitizedEnv(),
+  });
+  if (res.status !== 0) return null;
+  const verdict = lastNdjson(res.stdout);
+  if (!verdict || typeof verdict.covers !== "boolean") return null;
+  if (verdict.covers) {
+    const required = verdict.acl_required || [];
+    return makeCheck("signing.acl", "ACL 权限覆盖", "ok",
+      required.length > 0 ? `profile ${profileName} 已覆盖所需 ACL 权限` : "应用无需额外 ACL 权限");
+  }
+  const missing = (verdict.missing_acls || []).join(", ");
+  if (profileKind === "external-material") {
+    return makeCheck("signing.acl", "ACL 权限覆盖", "action_required",
+      "外置签名 profile 未覆盖所需 ACL 权限", {
+        code: "HAP_PROFILE_ACL_MISSING",
+        detail: missing ? `缺少：${missing}` : "外置签名 profile 的 allowed-acls 不足",
+        fix: {
+          kind: "manual",
+          steps: [
+            `更新 p7b Provisioning Profile，使 acls.allowed-acls 包含${missing ? `：${missing}` : " HAP 所需的 ACL 权限"}`,
+            "external-material 模式不会自动替换你的证书与 p7b",
+            "完成后重新运行 ohos-app install <应用>",
+          ],
+        },
+        retryable: true,
+      });
+  }
+  if (authState === "logged-in") {
+    return makeCheck("signing.acl", "ACL 权限覆盖", "ok",
+      "将在安装时自动刷新签名 profile 的 ACL 权限", {
+        detail: missing ? `当前缺少：${missing}` : null,
+      });
+  }
+  return makeCheck("signing.acl", "ACL 权限覆盖", "action_required",
+    "需要刷新 ACL 签名 profile，请先登录华为开发者账号", {
+      code: "HAP_AUTH_REQUIRED", detail: missing ? `缺少：${missing}` : null,
+      fix: DEFAULT_AUTH_FIX, retryable: true,
+    });
+}
+
+function hdcVersionProbe() {
+  const bin = process.env.HDC || process.env.OHOS_DEVICE_HDC || "hdc";
+  const res = spawnSync(bin, ["-v"], { encoding: "utf8", timeout: 5000 });
+  if (res.error && (res.error.code === "ENOENT" || /not found/i.test(res.error.message || ""))) return false;
+  return !res.error;
+}
+
+function collectDoctorChecks({ id, device, hapBin, devBin }) {
+  const checks = [];
+  const tools = {
+    "ohos-hap": fs.existsSync(hapBin),
+    "ohos-device": fs.existsSync(devBin),
+    hdc: hdcVersionProbe(),
+    node: true,
+    zip: executableOnPath("zip"),
+    unzip: executableOnPath("unzip"),
+  };
+  if (!tools["ohos-hap"]) {
+    checks.push(makeCheck("toolchain.ohos-hap", "ohos-hap 签名组件", "failed", "未找到 ohos-hap", {
+      code: "OHOS_HAP_MISSING", detail: hapBin,
+      fix: { kind: "command", command: "brew reinstall social4hyq/core/ohos-hap" }, retryable: true,
+    }));
+  }
+  if (!tools["ohos-device"]) {
+    checks.push(makeCheck("toolchain.ohos-device", "ohos-device 设备组件", "failed", "未找到 ohos-device", {
+      code: "OHOS_DEVICE_MISSING", detail: devBin,
+      fix: { kind: "command", command: "brew reinstall social4hyq/core/ohos-device" }, retryable: true,
+    }));
+  }
+  if (!tools.zip) {
+    checks.push(makeCheck("toolchain.zip", "zip 工具", "failed", "未找到 zip", {
+      code: "TOOL_MISSING", fix: { kind: "command", command: "brew install zip" }, retryable: true,
+    }));
+  }
+  if (!tools.unzip) {
+    checks.push(makeCheck("toolchain.unzip", "unzip 工具", "failed", "未找到 unzip", {
+      code: "TOOL_MISSING", fix: { kind: "command", command: "brew install unzip" }, retryable: true,
+    }));
+  }
+  const configRoot = hostConfigRoot();
+  const configOk = writableDirectory(configRoot);
+  const sandboxXdg = process.env.XDG_CONFIG_HOME && !hostEnvPath("XDG_CONFIG_HOME");
+  checks.push(makeCheck("config.path", "配置目录", configOk ? "ok" : "failed",
+    configOk ? `${configRoot} 可写` : `${configRoot} 不可写`, {
+      code: configOk ? null : "CONFIG_UNWRITABLE",
+      detail: sandboxXdg ? `已忽略沙箱内的 XDG_CONFIG_HOME=${process.env.XDG_CONFIG_HOME}，使用 ${configRoot}` : null,
+      fix: configOk ? null : {
+        kind: "manual",
+        steps: [`确认目录 ${configRoot} 存在且当前用户有写权限`, `或设置 XDG_CONFIG_HOME 指向可写目录后重试`],
+      },
+      retryable: true,
+    }));
+
+  let devDiag = null;
+  if (tools["ohos-device"]) {
+    devDiag = runDeviceDiagnose(devBin, device);
+    if (devDiag) checks.push(deviceCheckFromDiagnose(devDiag));
+    else checks.push(makeCheck("device.connect", "调试设备连接", "skipped",
+      "当前 ohos-device 不支持 diagnose，请更新 ohos-device 后重试", { retryable: false }));
+  }
+
+  let hapDoc = null;
+  let signing = { checks: [], profileMissing: false, profileKind: null };
+  let profileName = null;
+  if (id) {
+    const { doc, dir } = loadDescriptor(shortToId(id));
+    profileName = doc.signing_profile || doc.id.split("/").pop();
+    if (tools["ohos-hap"]) {
+      hapDoc = runHapDoctor(hapBin, profileName);
+      if (hapDoc) {
+        signing = signingChecksFromDoctor(hapDoc, profileName);
+        if (hapDoc.profile?.exists && hapDoc.profile.ready) {
+          const aclCheck = aclCoverageCheck(hapBin, profileName, hapDoc.profile.kind,
+            hapDoc.auth?.state, doc, dir);
+          if (aclCheck) signing.checks.push(aclCheck);
+        }
+      } else {
+        checks.push(makeCheck("signing.profile", "签名 Profile", "skipped",
+          "当前 ohos-hap 不支持 doctor，请更新 ohos-hap 后重试", { retryable: false }));
+      }
+    }
+  }
+  checks.push(...signing.checks);
+  const ready = checks.every((c) => c.status === "ok" || c.status === "skipped" || c.status === "warn");
+  return { checks, tools, devDiag, hapDoc, profileName, profileMissing: signing.profileMissing,
+    profileKind: signing.profileKind, configRoot, ready };
+}
+
+function printChecklist(checks, write = (line) => process.stdout.write(line)) {
+  for (const c of checks) {
+    const icon = c.status === "ok" ? "✓" : c.status === "warn" ? "!" : c.status === "skipped" ? "-" : "✗";
+    write(`[${icon}] ${c.title}${c.summary ? `：${c.summary}` : ""}\n`);
+    if (c.status !== "ok") {
+      if (c.detail) write(`    ${c.detail}\n`);
+      formatFix(c.fix, write);
+    }
+  }
+}
+
+function waitForLine(prompt) {
+  process.stderr.write(prompt);
+  const buf = Buffer.alloc(1);
+  const bytes = [];
+  try {
+    for (let i = 0; i < 4096; i += 1) {
+      const n = fs.readSync(0, buf, 0, 1, null);
+      if (n <= 0) break;
+      if (buf[0] === 10) break;
+      if (buf[0] !== 13) bytes.push(buf[0]);
+    }
+    return Buffer.from(bytes).toString("utf8").trim();
+  } catch { return null; }
+}
+
 // Make sure the signing profile allows every ACL-level permission the assembled
 // HAP requests. Delegates the ACL-level judgement to ohos-hap (which reads the
 // SDK's PermissionDefinitions and the profile's p7b) — ohos-app does not read
 // p7b internals itself. If the profile is missing or insufficient, refresh it
 // against the assembled HAP, which carries the ACL permissions in its module.json.
-function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { onRefresh, capture } = {}) {
-  const env = { ...process.env };
+function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { onRefresh, profileKind } = {}) {
+  const env = sanitizedEnv();
   const covered = () => {
     const r = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--hap", assembledHap], {
       encoding: "utf8", timeout: 30000, env,
@@ -395,22 +758,68 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { on
   let verdict = covered();
   if (verdict && verdict.covers === true && profileBundle() === bundleId) return;
 
+  if (profileKind === "external-material") {
+    const missing = (verdict && verdict.missing_acls) || [];
+    failDetailed("HAP_PROFILE_ACL_MISSING",
+      `签名 profile ${profileName} 不包含 HAP 所需的 ACL 权限${missing.length ? `：${missing.join(", ")}` : ""}`, {
+        stage: "sign",
+        fix: {
+          kind: "manual",
+          steps: [
+            "当前使用 external-material 签名材料，自动刷新不会替换你的证书与 p7b",
+            `更新 p7b Provisioning Profile，使 acls.allowed-acls 包含所需的 ACL 权限${missing.length ? `（${missing.join(", ")}）` : ""}`,
+            "或重新执行 ohos-hap profile add <名称> 配置覆盖 ACL 的签名材料",
+            "完成后重新运行 ohos-app install <应用>",
+          ],
+        },
+      });
+  }
+
   const projectDir = process.env.OHOS_APP_SIGN_PROJECT ||
     path.join(process.env.HOME || "", "opencode", `${profileName}-sign-project`);
   if (onRefresh) onRefresh();
   const rr = spawnSync(hapBin, ["profile", "refresh", profileName, "--hap", assembledHap,
     "--bundle-id", bundleId, "--project", projectDir],
-    capture ? { encoding: "utf8", timeout: 600000, env }
-      : { stdio: "inherit", timeout: 600000, env });
-  if (capture && rr.status !== 0) {
-    if (rr.stdout) process.stdout.write(rr.stdout);
-    if (rr.stderr) process.stderr.write(rr.stderr);
+    { encoding: "utf8", timeout: 600000, env });
+  const refreshText = `${rr.stdout || ""}${rr.stderr || ""}`;
+  if (rr.status !== 0) {
+    if (humanOutput) {
+      if (rr.stdout) process.stdout.write(rr.stdout);
+      if (rr.stderr) process.stderr.write(rr.stderr);
+    }
+    if (/login required|not logged in|未登录|ERR_VENDOR_AUTH_REQUIRED/i.test(refreshText)) {
+      failDetailed("HAP_AUTH_REQUIRED", `刷新签名 profile ${profileName} 需要先登录华为开发者账号`, {
+        stage: "sign", fix: DEFAULT_AUTH_FIX,
+      });
+    }
+    const tail = refreshText.trim().split("\n").slice(-4).join(" | ");
+    failDetailed("ERR_SIGN_FAILED",
+      `ohos-hap profile refresh failed for ACL permissions (${profileName})${tail ? `：${tail}` : ""}`, {
+        stage: "sign",
+        fix: {
+          kind: "manual",
+          steps: [
+            "检查网络连接与系统时间是否正确",
+            `运行 ohos-hap auth status 确认登录状态，必要时执行 ohos-hap auth login`,
+            `运行 ohos-hap doctor --profile ${profileName} --check-auth 查看签名环境`,
+            "完成后重新运行 ohos-app install <应用>",
+          ],
+        },
+      });
   }
-  if (rr.status !== 0) fail("ERR_SIGN_FAILED", `ohos-hap profile refresh failed for ACL permissions (${profileName})`);
 
   verdict = covered();
   if (!verdict || verdict.covers !== true || profileBundle() !== bundleId) {
-    fail("ERR_SIGN_FAILED", `signing profile ${profileName} still does not match ${bundleId} after refresh`);
+    failDetailed("ERR_SIGN_FAILED", `signing profile ${profileName} still does not match ${bundleId} after refresh`, {
+      stage: "sign",
+      fix: {
+        kind: "manual",
+        steps: [
+          `运行 ohos-hap profile acl-covers ${profileName} --hap <HAP> 检查 ACL 覆盖情况`,
+          "确认 bundle id 与签名 profile 一致后重试",
+        ],
+      },
+    });
   }
 }
 
@@ -612,7 +1021,7 @@ function cmdSync(o) {
         const verb = app.state === "update_available" ? "Updating" : "Installing";
         progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
         cmdInstall({ _: ["install", app.id], device, ensure_acl: true,
-          human: true, progress_prefix: `[${index}/${pending}]` });
+          human: true, guided: false, progress_prefix: `[${index}/${pending}]` });
         app.action = "installed";
       }
     }
@@ -651,6 +1060,142 @@ function cmdConfigure(o) {
   if (r.status !== 0) fail("ERR_INVALID_REQUEST", `configure plugin failed (${r.status})`);
   out({ protocol_version: 1, command: "configure", id: doc.id, ok: true });
 }
+function classifySignFailure(text, profileName, status) {
+  const raw = (text || "").trim();
+  const tail = raw.split("\n").slice(-4).join(" | ");
+  if (/no signing profiles at/i.test(raw)) {
+    return {
+      code: "HAP_PROFILE_MISSING",
+      detail: `尚未配置签名 profile「${profileName}」`,
+      fix: DEFAULT_AUTH_FIX,
+    };
+  }
+  if (/unknown signing profile/i.test(raw)) {
+    return {
+      code: "HAP_PROFILE_MISSING",
+      detail: `未找到签名 profile「${profileName}」`,
+      fix: DEFAULT_AUTH_FIX,
+    };
+  }
+  if (/ERR_VENDOR_AUTH_REQUIRED|Huawei Developer login required|not logged in|未登录/i.test(raw)) {
+    return {
+      code: "HAP_AUTH_REQUIRED", detail: "签名需要先登录华为开发者账号", fix: DEFAULT_AUTH_FIX,
+    };
+  }
+  if (/no hap-sign-tool configured/i.test(raw)) {
+    return {
+      code: "HAP_SIGNER_MISSING", detail: "找不到 hap-sign-tool 可执行文件",
+      fix: {
+        kind: "command", command: "brew reinstall social4hyq/core/ohos-hap",
+        steps: [
+          "重新安装 ohos-hap 以恢复签名工具",
+          "或设置环境变量 HAP_SIGN_TOOL=/path/to/hap-sign-tool 后重试",
+        ],
+      },
+    };
+  }
+  if (/file not found|password env var not set|secret file not found|no password ref/i.test(raw)) {
+    return {
+      code: "HAP_PROFILE_INVALID", detail: `签名 profile「${profileName}」不完备${tail ? `：${tail}` : ""}`,
+      fix: {
+        kind: "manual",
+        steps: [
+          `运行 ohos-hap doctor --profile ${profileName} --check-auth 查看缺失的签名材料或密码引用`,
+          "修复 profile 材料、密码环境变量或文件后重试",
+        ],
+      },
+    };
+  }
+  return {
+    code: "ERR_SIGN_FAILED",
+    detail: `ohos-hap sign failed${tail ? `：${tail}` : `（status=${status}）`}`,
+    fix: {
+      kind: "manual",
+      steps: [
+        `运行 ohos-hap doctor --profile ${profileName} --check-auth 查看签名环境`,
+        "确认登录状态、网络、系统时间与签名材料后重试",
+      ],
+    },
+  };
+}
+
+function classifyInstallFailure(detail, appShort) {
+  const text = detail || "";
+  if (/grant request permissions|9568289|CUSTOM_SANDBOX|READ_WRITE_USER_FILE/i.test(text)) {
+    return {
+      code: "ERR_ACL_NOT_GRANTED",
+      detail: `设备拒绝安装：签名 profile 缺少 HAP 所需的 ACL 权限（${text}）`,
+      fix: {
+        kind: "command", command: `ohos-app install ${appShort}`,
+        steps: [
+          "当前签名 profile 未覆盖 HAP 的 ACL 权限（如 CUSTOM_SANDBOX / READ_WRITE_USER_FILE）",
+          "重新运行 ohos-app install 会自动刷新签名 profile",
+          "如果刷新失败，先执行 ohos-hap auth login 登录华为开发者账号",
+        ],
+      },
+    };
+  }
+  if (/signature|sign.*(fail|error)|certificate|verify code|9568393/i.test(text)) {
+    return {
+      code: "ERR_SIGNATURE_MISMATCH",
+      detail: `设备签名校验失败：${text}`,
+      fix: {
+        kind: "manual",
+        steps: [
+          "设备上可能已安装同 bundle 但使用不同签名的版本",
+          `如确认可以清除该应用数据，先执行 ohos-app uninstall ${appShort} --purge 再重试`,
+          "或改用与设备上已有应用相同的签名材料/华为开发者账号后重试",
+        ],
+      },
+    };
+  }
+  if (/downgrade|version.*(lower|too low)|versioncode/i.test(text)) {
+    return {
+      code: "ERR_VERSION_DOWNGRADE",
+      detail: `设备拒绝降级安装：${text}`,
+      fix: {
+        kind: "manual",
+        steps: [
+          "设备上已安装更高 versionCode 的同一应用",
+          `升级 formula 后重试，或先执行 ohos-app uninstall ${appShort} 再安装`,
+        ],
+      },
+    };
+  }
+  if (/no space|insufficient|storage|disk full|空间不足/i.test(text)) {
+    return {
+      code: "ERR_STORAGE_FULL",
+      detail: `设备存储空间不足：${text}`,
+      fix: { kind: "manual", steps: ["清理设备存储空间后重新执行 ohos-app install <应用>"] },
+    };
+  }
+  if (/not allow|not permitted|policy|纯净|仅允许|sideload|enterprise|mdm|安装管控/i.test(text)) {
+    return {
+      code: "ERR_INSTALL_POLICY",
+      detail: `设备安装策略阻止了安装：${text}`,
+      fix: {
+        kind: "manual",
+        steps: [
+          "检查设备是否开启纯净模式/未知来源安装限制，按系统提示允许本次安装",
+          "企业设备请联系 IT 管理员确认应用安装管控策略允许该 HAP",
+          "完成后重新执行 ohos-app install <应用>",
+        ],
+      },
+    };
+  }
+  return {
+    code: "ERR_INSTALL_FAILED",
+    detail: text ? `设备安装失败：${text}` : "ohos-device install failed",
+    fix: {
+      kind: "manual",
+      steps: [
+        `运行 ohos-app doctor ${appShort} 查看环境检查结果`,
+        "检查设备存储空间、系统版本与安装管控策略后重试",
+      ],
+    },
+  };
+}
+
 function cmdInstall(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "install needs <id>");
   const { doc, dir } = loadDescriptor(shortToId(id));
@@ -670,8 +1215,45 @@ function cmdInstall(o) {
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   if (!fs.existsSync(hapBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-hap not found: ${hapBin}`);
   if (!fs.existsSync(devBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-device not found: ${devBin}`);
+
+  const profileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
+  const interactive = o.guided !== false && human && !o.no_prompt &&
+    !!(process.stdin && process.stdin.isTTY) && !!(process.stdout && process.stdout.isTTY);
+  let report;
+  for (;;) {
+    report = collectDoctorChecks({ id: doc.id, device: o.device, hapBin, devBin });
+    if (human) {
+      status("正在检查安装环境");
+      printChecklist(report.checks, (line) => progress(o.progress_prefix ? `${label}${line}` : line));
+    }
+    const blocking = report.checks.filter((c) => c.status === "action_required" || c.status === "failed");
+    if (blocking.length === 0) break;
+    const first = blocking[0];
+    if (interactive && first.code === "HAP_AUTH_REQUIRED") {
+      const answer = waitForLine("是否现在运行 ohos-hap auth login 登录华为开发者账号？[Y/n] ");
+      if (answer !== null && (answer === "" || /^y(es)?$/i.test(answer))) {
+        const login = spawnSync(hapBin, ["auth", "login"], { stdio: "inherit", env: sanitizedEnv() });
+        if (login.status === 0) continue;
+      }
+    }
+    if (interactive && first.retryable !== false) {
+      const line = waitForLine("请按上面的提示处理完成后按回车重试（Ctrl+C 退出）...");
+      if (line !== null) continue;
+    }
+    const checkId = String(first.id || "");
+    const stage = checkId.startsWith("device") ? "device"
+      : checkId.startsWith("signing") ? "sign"
+        : checkId.startsWith("toolchain") ? "environment" : "preflight";
+    failDetailed(first.code || "ERR_PREFLIGHT_FAILED",
+      `${first.summary}${first.detail ? `：${first.detail}` : ""}`, {
+        stage, fix: first.fix, checks: report.checks,
+      });
+  }
+  const profileMissing = report.profileMissing === true;
+  const profileKind = report.profileKind || null;
+
   // Restore a dropped local-emulator target before anything needs the device
-  // (device selection and, for --ensure-acl, the UDID-based profile refresh).
+  // (device selection and the UDID-based profile refresh).
   ensureDeviceConnected(devBin);
   const selectedDevice = selectDevice(devBin, o.device);
 
@@ -739,18 +1321,16 @@ function cmdInstall(o) {
   }
   toSign = stripHapDirectoryEntries(toSign, stage);
 
-  // Optional --ensure-acl: when the selected variant carries a module overlay
-  // (the usual way ACL permissions enter a HAP), make sure the signing profile
-  // actually allows those ACL permissions before signing. A profile generated
-  // against the unsigned/base HAP has an empty allowed-acls list and the device
-  // rejects the install with 9568289. Explicit opt-in only: this never logs in
-  // by itself. If the profile is missing or does not cover the ACL permissions,
-  // refresh it against the assembled HAP (which carries the ACL permissions).
-  const signingProfileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
-  if (o.ensure_acl && moduleOverlay) {
+  // Ensure the signing profile exists and covers ACL permissions. A module
+  // overlay always carries ACL permissions, so verify it automatically instead
+  // of relying on the user remembering --ensure-acl. --ensure-acl stays
+  // accepted for compatibility. A completely missing profile also triggers a
+  // refresh after login so every variant can self-heal.
+  const signingProfileName = profileName;
+  if (moduleOverlay || profileMissing) {
     ensureAclProfile(hapBin, signingProfileName, toSign, identity.bundle_id, doc, {
       onRefresh: () => status("Refreshing ACL signing profile"),
-      capture: human,
+      profileKind,
     });
   }
 
@@ -769,15 +1349,21 @@ function cmdInstall(o) {
   });
   fs.writeFileSync(signReqFile, JSON.stringify(signReq), { mode: 0o600 });
   status("Signing HAP");
-  const sr = spawnSync(hapBin, ["sign", "--request", signReqFile, "--result", signResFile],
-    human ? { encoding: "utf8", timeout: 300000, env: hapSigningEnv(hapBin, signingProfileName) }
-      : { stdio: "inherit", timeout: 300000, env: hapSigningEnv(hapBin, signingProfileName) });
-  if (human && sr.status !== 0) {
-    if (sr.stdout) process.stdout.write(sr.stdout);
-    if (sr.stderr) process.stderr.write(sr.stderr);
+  const signEnv = hapSigningEnv(hapBin, signingProfileName);
+  const sr = spawnSync(hapBin, ["sign", "--request", signReqFile, "--result", signResFile], {
+    encoding: "utf8", timeout: 300000, env: signEnv,
+  });
+  const signText = `${sr.stdout || ""}${sr.stderr || ""}`;
+  if (sr.status !== 0 || !fs.existsSync(signedOut)) {
+    if (human) {
+      if (sr.stdout) process.stdout.write(sr.stdout);
+      if (sr.stderr) process.stderr.write(sr.stderr);
+    }
+    const failure = sr.status !== 0
+      ? classifySignFailure(signText, signingProfileName, sr.status)
+      : { code: "ERR_SIGN_FAILED", detail: "no signed HAP from ohos-hap", fix: null };
+    failDetailed(failure.code, failure.detail, { stage: "sign", fix: failure.fix });
   }
-  if (sr.status !== 0) fail("ERR_SIGN_FAILED", "ohos-hap sign failed");
-  if (!fs.existsSync(signedOut)) fail("ERR_SIGN_FAILED", "no signed HAP from ohos-hap");
 
   // L4 install: build InstallRequest, call ohos-device, stream its NDJSON.
   const instReq = { protocol_version: 1, method: o.method || "auto", device: selectedDevice,
@@ -785,7 +1371,9 @@ function cmdInstall(o) {
     expected: identity, wait: true };
   fs.writeFileSync(instReqFile, JSON.stringify(instReq), { mode: 0o600 });
   status(`Installing on ${selectedDevice}`);
-  const ir = spawnSync(devBin, ["install", "--request", instReqFile], { encoding: "utf8", timeout: 600000 });
+  const ir = spawnSync(devBin, ["install", "--request", instReqFile], {
+    encoding: "utf8", timeout: 600000, env: sanitizedEnv(),
+  });
   if (human) {
     if (ir.status !== 0) {
       if (ir.stdout) process.stdout.write(ir.stdout);
@@ -795,12 +1383,22 @@ function cmdInstall(o) {
     if (ir.stdout) process.stdout.write(ir.stdout);
     if (ir.stderr) process.stderr.write(ir.stderr);
   }
-  if (ir.status !== 0) fail("ERR_INSTALL_FAILED", "ohos-device install failed");
-
   const terminal = (ir.stdout || "").trim().split("\n").filter(Boolean).map((l) => {
     try { return JSON.parse(l); } catch { return null; }
   }).filter((x) => x && x.type === "install_result").pop();
-  if (!terminal || terminal.state !== "installed") fail("ERR_INSTALL_FAILED", "no successful install_result from device");
+  if (ir.status !== 0) {
+    const detail = terminal?.error?.detail || ir.stderr?.trim() || "";
+    if (!detail) failDetailed("ERR_INSTALL_FAILED", "ohos-device install failed", { stage: "install" });
+    const failure = classifyInstallFailure(detail, signingProfileName);
+    failDetailed(failure.code, failure.detail, { stage: "install", fix: failure.fix });
+  }
+  if (!terminal || terminal.state !== "installed") {
+    if (terminal?.error?.detail) {
+      const failure = classifyInstallFailure(terminal.error.detail, signingProfileName);
+      failDetailed(failure.code, failure.detail, { stage: "install", fix: failure.fix });
+    }
+    fail("ERR_INSTALL_FAILED", "no successful install_result from device");
+  }
   updateDeploymentLedger(doc.id, {
     artifact_sha256: doc.artifact.sha256,
     ...identity,
@@ -849,11 +1447,34 @@ function cmdLifecycle(o, cmd) {
   if (r.status !== 0) fail("ERR_INVALID_REQUEST", `device ${cmd} failed`);
 }
 function cmdDoctor(o) {
-  const bins = { "ohos-hap": process.env.OHOS_APP_HAP_BIN || path.join(prefix(), "bin/ohos-hap"),
-    "ohos-device": process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device") };
-  const status = {};
-  for (const [k, v] of Object.entries(bins)) status[k] = fs.existsSync(v);
-  out({ protocol_version: 1, tools: status, apps: enumerateDescriptors().length });
+  const id = o._[1] || null;
+  const hapBin = process.env.OHOS_APP_HAP_BIN || path.join(prefix(), "bin/ohos-hap");
+  const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
+  const report = collectDoctorChecks({ id, device: o.device, hapBin, devBin });
+  if (humanOutput) {
+    progress(`==> 环境检查${id ? `：${id}` : ""}`);
+    printChecklist(report.checks);
+    progress(report.ready ? "==> 全部就绪" : "==> 存在需要处理的问题，请按上面的提示操作后重试");
+    return;
+  }
+  out({
+    protocol_version: 1,
+    tools: report.tools,
+    apps: enumerateDescriptors().length,
+    ready: report.ready,
+    checks: report.checks,
+    config: {
+      root: report.configRoot,
+      xdg_config_home: hostEnvPath("XDG_CONFIG_HOME") || null,
+    },
+    device: report.devDiag ? {
+      status: report.devDiag.status, code: report.devDiag.code,
+      summary: report.devDiag.summary, detail: report.devDiag.detail,
+      device: report.devDiag.device, targets: report.devDiag.targets,
+      target_kind: report.devDiag.target_kind, fix: report.devDiag.fix,
+    } : null,
+    signing: report.hapDoc ? { profile: report.hapDoc.profile, auth: report.hapDoc.auth } : null,
+  });
 }
 function cmdCache(o) {
   const sub = o._[1];
@@ -868,8 +1489,14 @@ function main() {
   if (cmd === "help" || cmd === "--help" || cmd === "-h") { usage(); return; }
   const o = parseArgs(argv.slice(1));
   o._ = [cmd, ...o._];
-  // sync is human-facing unless --json is passed; other commands stay JSON.
+  // sync is human-facing unless --json is passed. install/doctor print a human
+  // checklist on an interactive terminal (or with --human); pipes stay JSON.
   if (cmd === "sync") humanOutput = !o.json;
+  if (cmd === "install" || cmd === "doctor") {
+    const human = o.human === true || (o.human !== false && !o.json && !!(process.stdout && process.stdout.isTTY));
+    if (cmd === "install") o.human = human;
+    humanOutput = human;
+  }
   switch (cmd) {
     case "list": return cmdList();
     case "info": return cmdInfo(o);
