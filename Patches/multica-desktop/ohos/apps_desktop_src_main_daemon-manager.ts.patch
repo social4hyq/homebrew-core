@@ -1,457 +1,89 @@
---- a/apps/desktop/src/main/daemon-manager.ts	2026-12-18 22:57:06.435773594 +0800
-+++ b/apps/desktop/src/main/daemon-manager.ts	2026-12-18 22:57:06.463773750 +0800
-@@ -1,14 +1,6 @@
- import { app, ipcMain, BrowserWindow, shell, dialog, net, type MessageBoxOptions } from "electron";
--import { execFile } from "child_process";
-+import { open } from "fs/promises";
- import {
--  readFile,
--  writeFile,
--  mkdir,
--  rm,
--  open,
--  stat,
--} from "fs/promises";
--import {
-   existsSync,
-   watchFile,
+--- a/apps/desktop/src/main/daemon-manager.ts
++++ b/apps/desktop/src/main/daemon-manager.ts
+@@ -14,7 +14,7 @@
    unwatchFile,
-@@ -15,6 +7,7 @@
    type StatsListener,
  } from "fs";
- import { isAbsolute, join, relative, resolve } from "path";
-+import { HOST_CLI, configureHost, host } from "./ohos-host";
+-import { isAbsolute, join, relative, resolve } from "path";
++import { dirname, isAbsolute, join, relative, resolve } from "path";
  import { homedir, hostname } from "os";
  import type {
    CodexHookSetting,
-@@ -109,6 +102,8 @@
- let statusPollTimer: ReturnType<typeof setInterval> | null = null;
- let logTailWatcher: { path: string; listener: StatsListener } | null = null;
- let logTailRetryTimer: ReturnType<typeof setTimeout> | undefined;
-+let logTailTimer: ReturnType<typeof setInterval> | null = null;
-+// Bumped by stopLogTail so an in-flight async start can tell it was superseded.
- let logTailGeneration = 0;
- let logTailOwner: Electron.WebContents | null = null;
- let currentState: DaemonStatus["state"] = "installing_cli";
-@@ -164,7 +159,7 @@
- 
- async function readProfileUserId(profile: string): Promise<string | null> {
-   try {
--    const raw = await readFile(profileUserIdPath(profile), "utf-8");
-+    const raw = await host.readFile(profileUserIdPath(profile), "utf-8");
-     const trimmed = raw.trim();
-     return trimmed || null;
-   } catch {
-@@ -176,8 +171,8 @@
-   profile: string,
-   userId: string,
- ): Promise<void> {
--  await mkdir(profileDir(profile), { recursive: true });
--  await writeFile(profileUserIdPath(profile), userId, "utf-8");
-+  await host.mkdir(profileDir(profile), { recursive: true });
-+  await host.writeFile(profileUserIdPath(profile), userId, "utf-8");
- }
- 
- async function removeProfileUserId(profile: string): Promise<void> {
-@@ -184,5 +179,5 @@
-   try {
--    await rm(profileUserIdPath(profile));
-+    await host.rm(profileUserIdPath(profile));
-   } catch {
-     // Already gone — nothing to do.
-   }
-@@ -329,9 +324,11 @@
+@@ -329,7 +329,8 @@
    const controller = new AbortController();
    const timeout = setTimeout(() => controller.abort(), timeoutMs);
    try {
 -    const res = await fetch(`http://127.0.0.1:${port}/health`, {
--      signal: controller.signal,
--    });
-+    const url = `http://127.0.0.1:${port}/health`;
-+    // OHOS Electron cannot initialize Node's WebAssembly-based fetch parser.
-+    const res = await (process.platform === "openharmony"
-+      ? net.fetch(url, { signal: controller.signal })
-+      : fetch(url, { signal: controller.signal }));
++    const request = process.platform === "openharmony" ? net.fetch : fetch;
++    const res = await request(`http://127.0.0.1:${port}/health`, {
+       signal: controller.signal,
+     });
      if (!res.ok) return null;
-     return (await res.json()) as HealthPayload;
-   } catch {
-@@ -525,7 +522,7 @@
- ): Promise<Record<string, unknown>> {
-   let raw: string;
+@@ -394,7 +395,8 @@
+         include_git: includeGit ? "true" : "false",
+         refresh: refresh ? "true" : "false",
+       });
+-      const res = await fetch(`http://127.0.0.1:${port}/disk-usage?${qs.toString()}`, {
++      const request = process.platform === "openharmony" ? net.fetch : fetch;
++      const res = await request(`http://127.0.0.1:${port}/disk-usage?${qs.toString()}`, {
+         signal: controller.signal,
+       });
+       if (!res.ok) {
+@@ -453,7 +455,8 @@
+   const controller = new AbortController();
+   const timer = setTimeout(() => controller.abort(), 60_000);
    try {
--    raw = await readFile(profileConfigPath(profile), "utf-8");
-+    raw = await host.readFile(profileConfigPath(profile), "utf-8");
-   } catch (error) {
-     if (mode === "optional" || (error as NodeJS.ErrnoException).code === "ENOENT") return {};
-     throw new Error("Cannot read daemon profile");
-@@ -551,8 +548,8 @@
- ): Promise<void> {
-   const op = async () => {
-     const cfg = { ...await readProfileConfig(profile, mode), ...patch };
--    await mkdir(profileDir(profile), { recursive: true });
--    await writeFile(
-+    await host.mkdir(profileDir(profile), { recursive: true });
-+    await host.writeFile(
-       profileConfigPath(profile),
-       JSON.stringify(cfg, null, 2),
-       "utf-8",
-@@ -819,7 +816,7 @@
- ): Promise<string | null> {
-   try {
-     const stdout = await new Promise<string>((resolve, reject) => {
--      execFile(
-+      host.execFile(
-         bin,
-         ["version", "--output", "json"],
-         { timeout: 5_000 },
-@@ -844,6 +841,22 @@
- }
- 
- /**
-+ * OpenHarmony: the app sandbox cannot execute binaries, so the CLI lives on the
-+ * host and is driven through the desktop bridge (see ohos-host.ts). Only a
-+ * positive result is cached — the bridge may simply not be running yet, and the
-+ * app must pick it up as soon as it is.
-+ */
-+async function resolveHostCli(): Promise<string | null> {
-+  if (cachedCliBinary) return cachedCliBinary;
-+  if (!(await host.hostCliAvailable())) return null;
-+  const version = await probeCliBinary(HOST_CLI, "path");
-+  if (!version) return null;
-+  cachedCliBinary = HOST_CLI;
-+  cachedCliBinaryVersion = version;
-+  return HOST_CLI;
-+}
-+
-+/**
-  * Returns a usable `multica` binary path. Priority:
-  *   1. Cached result from a previous successful resolve.
-  *   2. Bundled binary shipped with the Desktop app (`bundle-cli.mjs`).
-@@ -861,6 +874,7 @@
+-    const res = await fetch(`http://127.0.0.1:${port}/storage/clean`, {
++    const request = process.platform === "openharmony" ? net.fetch : fetch;
++    const res = await request(`http://127.0.0.1:${port}/storage/clean`, {
+       method: "POST",
+       headers: { "Content-Type": "application/json" },
+       body: JSON.stringify(req),
+@@ -806,6 +809,7 @@
+  *   `app.asar.unpacked/`, so we swap the path segment to execute it.
   */
- async function resolveCliBinary(): Promise<string | null> {
-   if (quitting) return cachedCliBinary ?? null;
-+  if (process.platform === "openharmony") return resolveHostCli();
-   if (cachedCliBinary !== undefined) return cachedCliBinary;
-   if (cliResolvePromise) return cliResolvePromise;
- 
-@@ -1136,7 +1150,7 @@
- 
- async function loadPrefs(): Promise<DaemonPrefs> {
-   try {
--    const raw = await readFile(PREFS_PATH, "utf-8");
-+    const raw = await host.readFile(PREFS_PATH, "utf-8");
-     const parsed = JSON.parse(raw);
-     return { ...DEFAULT_PREFS, ...parsed };
-   } catch {
-@@ -1146,8 +1160,8 @@
- 
- async function savePrefs(prefs: DaemonPrefs): Promise<void> {
-   const dir = join(homedir(), ".multica");
--  await mkdir(dir, { recursive: true });
--  await writeFile(PREFS_PATH, JSON.stringify(prefs, null, 2), "utf-8");
-+  await host.mkdir(dir, { recursive: true });
-+  await host.writeFile(PREFS_PATH, JSON.stringify(prefs, null, 2), "utf-8");
- }
- 
- async function clearToken(): Promise<void> {
-@@ -1244,7 +1258,7 @@
-   const active = await ensureActiveProfile();
-   if (!active) return { probeResult: "error" };
-   return new Promise((resolve) => {
--    execFile(
-+    host.execFile(
-       bin,
-       ["daemon", "probe-runtimes", ...profileArgs(active.name)],
-       { timeout: 15_000, env: desktopSpawnEnv(), maxBuffer: 64 * 1024 },
-@@ -1370,7 +1384,7 @@
-   const args = ["daemon", "start", ...profileArgs(active.name)];
- 
-   return new Promise((resolve) => {
--    execFile(
-+    host.execFile(
-       bin,
-       args,
-       { timeout: DAEMON_START_EXEC_TIMEOUT_MS, env: desktopSpawnEnv() },
-@@ -1439,7 +1453,7 @@
- 
-   return new Promise((resolve) => {
-     // The CLI's forced stop includes the existing 40s shutdown budget.
--    execFile(bin, args, { timeout: options.force ? 55_000 : 15_000 }, (err) => {
-+    host.execFile(bin, args, { timeout: options.force ? 55_000 : 15_000 }, (err) => {
-       if (err) {
-         resolve({ success: false, error: err.message });
-       } else {
-@@ -1466,7 +1480,7 @@
- 
- async function daemonPidIsConfirmedAbsent(profile: string): Promise<boolean> {
-   try {
--    const raw = await readFile(profilePidPath(profile), "utf-8");
-+    const raw = await host.readFile(profilePidPath(profile), "utf-8");
-     const pid = parseDaemonPid(raw);
-     if (pid === null) {
-       console.warn(
-@@ -1617,6 +1631,65 @@
-  * stopped/running state machine. Called once at startup and again on
-  * user-triggered `daemon:retry-install`.
-  */
-+// The login auto-start, emitted once per session by the renderer.
-+async function autoStartDaemon(): Promise<void> {
-+  const prefs = await loadPrefs();
-+  if (quitting || autoStartSuppressedAfterQuit) return;
-+  setDesiredDaemonRunning(prefs.autoStart);
-+  if (!prefs.autoStart) return;
-+  // Login auto-start is emitted once per session. Queue it behind bootstrap
-+  // instead of dropping it like a retryable poll operation.
-+  await lifecycleOperations.runForeground(async () => {
-+    if (quitting || autoStartSuppressedAfterQuit) return;
-+    const bin = await resolveCliBinary();
-+    if (!bin) return;
-+    const health = await fetchHealth();
-+    if (quitting || autoStartSuppressedAfterQuit) return;
-+    observeDaemonBoundary(health);
-+    if (health.state === "running") {
-+      // Daemon is up but may be running an older CLI than the one we just
-+      // bundled. Restart it so the new binary actually takes effect.
-+      await ensureRunningDaemonVersionMatches();
-+      return;
-+    }
-+    await startDaemon();
-+  });
-+}
-+
-+// OpenHarmony: while the bridge is down the CLI is unavailable, and so is the
-+// host profile (it is reached through the same bridge). The renderer signs the
-+// user in with setTargetApiUrl -> syncToken -> autoStart, awaited in order;
-+// syncToken fails without the bridge, so autoStart is never even requested, and
-+// once the CLI comes back nothing asks for the daemon again. Do it here, for a
-+// user who has signed in before.
-+let cliRecoveryPending = false;
-+
-+// Starts the daemon the way the login auto-start would, but only for a user who
-+// has signed in on this machine: there is a Desktop profile and it already holds
-+// a token (signing out clears it). Without that, e.g. on a fresh install, a
-+// daemon started here would have no credentials, and the renderer starts it
-+// itself after login.
-+async function autoStartDaemonIfSignedIn(): Promise<void> {
-+  try {
-+    const active = await ensureActiveProfile();
-+    if (!active) return;
-+    const config = await readProfileConfig(active.name);
-+    if (typeof config.token !== "string" || config.token === "") return;
-+    await autoStartDaemon();
-+  } catch (err) {
-+    console.warn("[daemon] auto-start after CLI recovery failed:", err);
-+  }
-+}
-+
-+// Called once a bootstrap attempt has finished, outside the lifecycle gate
-+// (autoStartDaemon takes it itself).
-+function resumeAfterCliRecovery(): void {
-+  if (!cliRecoveryPending) return;
-+  if (currentState === "cli_not_found" || currentState === "installing_cli") return;
-+  cliRecoveryPending = false;
-+  void autoStartDaemonIfSignedIn();
-+}
-+
- async function bootstrapCli(): Promise<void> {
-   const bin = await resolveCliBinary();
-   if (!bin) {
-@@ -1623,5 +1696,7 @@
-     currentState = "cli_not_found";
-     sendStatus({ state: "cli_not_found" });
-+    if (process.platform === "openharmony") cliRecoveryPending = true;
-+    scheduleCliRetry();
-     return;
-   }
-   currentState = "stopped";
-@@ -1629,6 +1704,33 @@
-   startPolling();
- }
- 
-+// OpenHarmony: the CLI lives on the host and is reached through the desktop
-+// bridge, which may simply not be running yet, or be replaced by
-+// `multica desktop start` after an upgrade. Keep retrying while the CLI is
-+// unavailable so the app recovers by itself instead of waiting for the user to
-+// press "retry setup". Other platforms keep the upstream behaviour: the CLI is
-+// downloaded or bundled, so a failure there needs the user's attention.
-+const CLI_RETRY_MS = 5_000;
-+let cliRetryTimer: ReturnType<typeof setTimeout> | null = null;
-+
-+function scheduleCliRetry(): void {
-+  if (process.platform !== "openharmony" || cliRetryTimer) return;
-+  cliRetryTimer = setTimeout(() => {
-+    cliRetryTimer = null;
-+    // Nothing to do once the CLI resolved (e.g. the user pressed retry first).
-+    if (currentState !== "cli_not_found") return;
-+    // runBackground declines to run while another daemon operation holds the
-+    // gate; keep the loop alive in that case. (resolveCliBinary already ignores
-+    // a quit in progress, and a cancelled quit simply resumes on the next tick.)
-+    void lifecycleOperations
-+      .runBackground(() => bootstrapCli())
-+      .finally(() => {
-+        if (currentState === "cli_not_found") scheduleCliRetry();
-+        else resumeAfterCliRecovery();
-+      });
-+  }, CLI_RETRY_MS);
-+}
-+
- function stopPolling(): void {
-   if (statusPollTimer) {
-     clearInterval(statusPollTimer);
-@@ -1667,8 +1769,12 @@
- // poll its stat with fs.watchFile and forward any new bytes since the last
- // known offset. watchFile works on macOS, Linux, and Windows; spawn("tail")
- // would silently fail on Windows.
--function startLogTail(win: BrowserWindow): void {
-+function startLogTail(win: BrowserWindow, retryCount = 0): void {
-   stopLogTail();
-+  if (process.platform === "openharmony") {
-+    startRemoteLogTail(win, retryCount);
-+    return;
-+  }
-   void attachLogTail(win, logTailGeneration);
- }
- 
-@@ -1695,7 +1801,7 @@
-       return;
+ function bundledCliPath(): string {
++  if (process.platform === "openharmony") return join(dirname(process.execPath), "multica.bin");
+   const binName = process.platform === "win32" ? "multica.exe" : "multica";
+   return join(app.getAppPath(), "resources", "bin", binName).replace(
+     "app.asar",
+@@ -876,6 +880,8 @@
+       }
      }
  
--    const initialStats = await stat(logPath);
-+    const initialStats = await host.stat(logPath);
-     if (!isCurrent()) return;
-     let position = initialStats.size;
-     const windowBytes = Math.min(
-@@ -1743,6 +1849,76 @@
-   }
- }
- 
-+// OpenHarmony: the log lives on the host, so there is no file to watch. Ask the
-+// bridge for the bytes past the last known offset on the same interval.
-+function startRemoteLogTail(win: BrowserWindow, retryCount: number): void {
-+  const generation = logTailGeneration;
-+  void ensureActiveProfile().then(async (active) => {
-+    if (generation !== logTailGeneration) return;
-+    const logPath = active ? profileLogPath(active.name) : null;
-+    if (!logPath) {
-+      if (retryCount < LOG_TAIL_MAX_RETRIES) {
-+        setTimeout(() => startLogTail(win, retryCount + 1), LOG_TAIL_RETRY_MS);
-+      }
-+      return;
-+    }
-+
-+    let position = 0;
-+    try {
-+      const size = (await host.stat(logPath)).size;
-+      const startAt = size - Math.min(size, LOG_TAIL_INITIAL_WINDOW_BYTES);
-+      const { text } = await host.readRange(logPath, startAt);
-+      if (win.isDestroyed() || generation !== logTailGeneration) return;
-+      const lines = text
-+        .split("\n")
-+        .filter((line) => line.length > 0)
-+        .slice(-LOG_TAIL_INITIAL_LINES);
-+      for (const line of lines) win.webContents.send("daemon:log-line", line);
-+      position = startAt + Buffer.byteLength(text, "utf-8");
-+    } catch (err) {
-+      const code = (err as NodeJS.ErrnoException)?.code;
-+      if (code === "ENOENT" && retryCount < LOG_TAIL_MAX_RETRIES) {
-+        setTimeout(() => startLogTail(win, retryCount + 1), LOG_TAIL_RETRY_MS);
-+      } else {
-+        console.warn("[daemon] log tail initial read failed:", err);
-+      }
-+      return;
-+    }
-+
-+    let polling = false;
-+    const timer = setInterval(() => {
-+      if (win.isDestroyed()) {
-+        stopLogTail();
-+        return;
-+      }
-+      if (polling) return;
-+      polling = true;
-+      void (async () => {
-+        let { text, size } = await host.readRange(logPath, position);
-+        // File rotated/truncated — restart from the new beginning.
-+        if (size < position) {
-+          position = 0;
-+          ({ text, size } = await host.readRange(logPath, 0));
-+        }
-+        if (text.length > 0) {
-+          position += Buffer.byteLength(text, "utf-8");
-+          sendLines(win, text);
-+        }
-+      })()
-+        .catch((err) => console.warn("[daemon] log tail read failed:", err))
-+        .finally(() => {
-+          polling = false;
-+        });
-+    }, LOG_TAIL_POLL_MS);
-+    // stopLogTail() may have run while the initial read was in flight.
-+    if (generation !== logTailGeneration) {
-+      clearInterval(timer);
-+      return;
-+    }
-+    logTailTimer = timer;
-+  });
-+}
-+
- function stopLogTail(): void {
-   logTailGeneration++;
-   clearTimeout(logTailRetryTimer);
-@@ -1749,4 +1925,8 @@
-   logTailRetryTimer = undefined;
-+  if (logTailTimer) {
-+    clearInterval(logTailTimer);
-+    logTailTimer = null;
-+  }
-   if (logTailWatcher) {
-     unwatchFile(logTailWatcher.path, logTailWatcher.listener);
-     logTailWatcher = null;
-@@ -1815,6 +1995,7 @@
- ): DaemonManagerController {
-   getMainWindow = windowGetter;
-   getStatusWindows = statusWindowsGetter;
-+  configureHost(join(app.getAppPath(), "desktop-bridge.json"));
-   onDaemonStatusChange = options.onStatusChange ?? null;
- 
-   const requestStart = () => {
-@@ -1902,6 +2083,7 @@
-     // cached version string so the next check re-reads the binary.
-     cachedCliBinaryVersion = undefined;
-     await lifecycleOperations.runForeground(() => bootstrapCli());
-+    resumeAfterCliRecovery();
++    // The signed HAP executable is the only supported CLI in the sandbox.
++    if (process.platform === "openharmony") return null;
+     const managed = managedCliPath();
+     if (existsSync(managed)) {
+       const version = await probeCliBinary(managed, "managed");
+@@ -1997,7 +2003,7 @@
+       ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+   };
+   const handleQuit = createDaemonQuitHandler({
+-    loadPrefs,
++    loadPrefs: async () => process.platform === "openharmony" ? { autoStop: true } : loadPrefs(),
+     pause: () => {
+       desiredBeforeQuit = desiredDaemonRunning;
+       quitting = true;
+@@ -2022,7 +2028,7 @@
+       const activeRuns = healthy && typeof reportedRuns === "number"
+         && Number.isSafeInteger(reportedRuns) && reportedRuns >= 0 ? reportedRuns : null;
+       let busy = healthy
+-        ? activeRuns !== 0
++        ? process.platform === "openharmony" || activeRuns !== 0
+         : currentState === "running" || currentState === "starting";
+       if (!healthy && !busy) {
+         busy = !await daemonProcessIsConfirmedAbsent(active.name);
+@@ -2055,7 +2061,11 @@
+         && await daemonProcessIsConfirmedAbsent(active.name));
+       return (await show(quitFailureOptions(currentLanguage(), daemonStopped))).response === 1;
+     },
+-    quit: () => { stopLogTail(); app.quit(); },
++    quit: () => {
++      stopLogTail();
++      if (process.platform === "openharmony") app.exit(0);
++      else app.quit();
++    },
    });
-   ipcMain.handle("daemon:get-prefs", () => loadPrefs());
-   ipcMain.handle(
-@@ -1918,29 +2100,7 @@
-         });
-       }),
-   );
--  ipcMain.handle("daemon:auto-start", async () => {
--    const prefs = await loadPrefs();
--    if (quitting || autoStartSuppressedAfterQuit) return;
--    setDesiredDaemonRunning(prefs.autoStart);
--    if (!prefs.autoStart) return;
--    // Login auto-start is emitted once per session. Queue it behind bootstrap
--    // instead of dropping it like a retryable poll operation.
--    await lifecycleOperations.runForeground(async () => {
--      if (quitting || autoStartSuppressedAfterQuit) return;
--      const bin = await resolveCliBinary();
--      if (!bin) return;
--      const health = await fetchHealth();
--      if (quitting || autoStartSuppressedAfterQuit) return;
--      observeDaemonBoundary(health);
--      if (health.state === "running") {
--        // Daemon is up but may be running an older CLI than the one we just
--        // bundled. Restart it so the new binary actually takes effect.
--        await ensureRunningDaemonVersionMatches();
--        return;
--      }
--      await startDaemon();
--    });
--  });
-+  ipcMain.handle("daemon:auto-start", () => autoStartDaemon());
- 
-   // One tail at a time, streamed to the window that opened the log view
-   // last; a window closing its view does not stop another window's stream.
+   app.on("before-quit", (event) => {
+     // The Windows updater registers first and owns its pending or approved quit.

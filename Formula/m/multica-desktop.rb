@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.0.tar.gz"
   sha256 "a194796ab2d1d295d70f1a976b2a46ca7e0afd9c8d12ef5ec494f49b4e78ef21"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -17,9 +17,9 @@ class MulticaDesktop < Formula
   end
 
   depends_on "gnu-tar" => :build
-  depends_on "go" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
+  depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "multica"
   depends_on "ohos-sdk-toolchains"
@@ -46,11 +46,9 @@ class MulticaDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/multica-desktop/lockfiles/pnpm-lock.yaml
-    Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-host.ts
     Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
-    Resources/multica-desktop/platform-source/server/cmd/multica-desktop-bridge/bridge.go
-    Resources/multica-desktop/platform-source/server/cmd/multica-desktop-bridge/main.go
-    Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/embed-hap-files.py
     Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
     Resources/multica-desktop/embedded/main.cjs
@@ -104,18 +102,6 @@ class MulticaDesktop < Formula
     pkgshare.install "LICENSE" => "MULTICA-LICENSE"
     cp "NOTICE", pkgshare/"MULTICA-NOTICE" if File.exist?("NOTICE")
 
-    # Build the desktop bridge from the staged source. It is bundled into the
-    # HAP and launched inside the app sandbox by embedded/main.cjs; no host
-    # service or host CLI is involved at runtime.
-    ENV["CGO_ENABLED"] = "0"
-    libexec.mkpath
-    cd "server" do
-      system "go", "build", *std_go_args(
-        output:  libexec/"multica-desktop-bridge",
-        ldflags: "-s -w -X main.version=#{version}",
-      ), "./cmd/multica-desktop-bridge"
-    end
-
     shell = buildpath/"libelectron/ohos_hap"
 
     # Give this app its own bundle name: the vendor template's is shared, so
@@ -134,29 +120,8 @@ class MulticaDesktop < Formula
               '"bundleName": "com.huawei.ohos_electron"',
               '"bundleName": "com.social4hyq.multica"'
 
-    # windowStageClose hides the ability and returns true, which tells the system
-    # not to close the window, so the window goes to the tray. Returning false let
-    # the system close it right after the hide: the ability's session was destroyed
-    # and the whole app was killed and relaunched. The tray quit calls app.exit()
-    # to bypass this handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    system "patch", "--fuzz=0", "-p1", "-d", shell, "-i",
+           tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     ENV["CI"] = "true"
     system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "install",
@@ -166,8 +131,6 @@ class MulticaDesktop < Formula
       system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "run", "postinstall"
     end
     cd "apps/desktop" do
-      inreplace "src/main/ohos-tray.ts", "            quitting = true;",
-                "            if (app.emit(\"multica-shell-quit-request\")) return;\n            quitting = true;"
       ENV["VITE_API_URL"] = "https://api.multica.ai"
       ENV["VITE_WS_URL"] = "wss://api.multica.ai/ws"
       ENV["VITE_APP_URL"] = "https://multica.ai"
@@ -180,13 +143,14 @@ class MulticaDesktop < Formula
     end
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
-    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/multica-desktop/embedded/main.cjs", app
     rm_r app/"out" if (app/"out").exist?
     cp_r buildpath/"apps/desktop/out", app/"out"
     cp tap_root/"Resources/multica-desktop/assets/tray-icon.png", app/"out/main/tray-icon.png"
     rm_r app/"node_modules" if (app/"node_modules").exist?
     package = JSON.parse((buildpath/"apps/desktop/package.json").read)
     package = package.slice("name", "productName", "version", "description", "main", "private", "type")
+    package["main"] = "main.cjs"
     package["dependencies"] = %w[@electron-toolkit/utils electron-updater].to_h do |name|
       dependency = JSON.parse((buildpath/"apps/desktop/node_modules"/name/"package.json").read)
       [name, dependency.fetch("version")]
@@ -241,8 +205,17 @@ class MulticaDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "multica-desktop-unsigned.hap"
+    embed_spec = buildpath/"multica-embed.json"
+    embed_spec.write JSON.generate("files" => [
+      { "source" => (formula_opt_libexec("multica")/"multica-cli").to_s,
+        "target" => "libs/arm64-v8a/multica.bin", "mode" => 0755,
+        "stored" => true, "executable" => true },
+    ])
+    embedded_hap = buildpath/"multica-desktop-unsigned.hap"
+    system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
+           shell/"electron/build/default/outputs/default/electron-default-unsigned.hap", embedded_hap,
+           "--spec", embed_spec
+    libexec.install embedded_hap
 
     # The ACL variant also requests the ACL-gated permissions; the descriptor
     # makes it the default.
@@ -265,9 +238,9 @@ class MulticaDesktop < Formula
       odie "multica-desktop: HAP versionName does not match formula"
     end
     descriptor = {
-      "schema_version"  => 1,
-      "id"              => "social4hyq/core/multica-desktop",
-      "artifact"        => {
+      "schema_version" => 1,
+      "id"             => "social4hyq/core/multica-desktop",
+      "artifact"       => {
         "format"       => "hap",
         "path"         => "../../../libexec/multica-desktop-unsigned.hap",
         "sha256"       => hap_sha,
@@ -277,8 +250,8 @@ class MulticaDesktop < Formula
         "version_name" => app_manifest.fetch("versionName"),
         "version_code" => app_manifest.fetch("versionCode"),
       },
-      "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
-      "variants"        => {
+      "launch"         => { "module" => "electron", "ability" => "EntryAbility" },
+      "variants"       => {
         "default"     => "acl",
         "definitions" => {
           "basic" => {},
@@ -298,10 +271,9 @@ class MulticaDesktop < Formula
   end
 
   test do
-    # Only the HAP and descriptor are delivered; the bridge binary is staged
-    # into the HAP by the embedded packager and no host service is installed.
+    # The HAP includes the CLI; no host bridge or service is installed.
     refute_path_exists bin/"multica-app"
-    assert_predicate libexec/"multica-desktop-bridge", :executable?
+    refute_path_exists libexec/"multica-desktop-bridge"
     refute_path_exists libexec/"multica-desktop-bridge-service"
     refute_path_exists libexec/"multica-desktop-bridge-service.sh"
 
@@ -322,13 +294,14 @@ class MulticaDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--test", tap_root/"Resources/multica-desktop/tests/close-handler.test.cjs"
     assert_match "resources/resfile/resources/app/out/main/index.js", listing
-    assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
-    assert_match "multica-shell-quit-request",
-                 shell_output("unzip -p #{hap} resources/resfile/resources/app/out/main/index.js")
+    assert_match "resources/resfile/resources/app/main.cjs", listing
+    assert_match "libs/arm64-v8a/multica.bin", listing
+    refute_match "multica-desktop-bridge", listing
     refute_match "node_modules/typescript/", listing
     refute_match "node_modules/@multica/eslint-config/", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_empty package.fetch("devDependencies", {})
+    assert_equal "main.cjs", package.fetch("main")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     # The vendor bundle name is shared; installing under it would displace
     # another app.
@@ -351,6 +324,8 @@ class MulticaDesktop < Formula
     assert_includes resource_index, "Multica"
     refute_includes resource_index, "multica"
     assert profile.fetch("module").fetch("extractNativeLibs")
+    assert_includes profile.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/multica.bin"
     schemes = profile.fetch("module").fetch("abilities").flat_map do |ability|
       ability.fetch("skills", []).flat_map { |skill| skill.fetch("uris", []).map { |uri| uri["scheme"] } }
     end
@@ -367,18 +342,16 @@ class MulticaDesktop < Formula
                  acl_module.fetch("module").except("requestPermissions")
     assert_equal %w[@electron-toolkit/utils electron-updater], package.fetch("dependencies").keys.sort
 
-    # The embedded package stages the bridge and the CLI as executables and
-    # loads the upstream main through a sandboxed shell entry.
+    # The side-loaded package uses the same sandbox entry and embedded CLI.
     system "node", "--check", tap_root/"Resources/multica-desktop/embedded/main.cjs"
     package_spec = JSON.parse((tap_root/"Resources/multica-desktop/app-package.json").read)
     assert_equal "libexec/multica-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "share/multica-desktop/module-acl.json",
                  package_spec.dig("module_overlay", "path")
     assert_equal "main.cjs", package_spec.fetch("main")
-    assert_equal %w[multica-desktop-bridge.bin multica.bin],
+    assert_equal %w[multica.bin],
                  package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     assert_equal %w[main.cjs], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
-    assert_path_exists formula_opt_libexec("multica-desktop")/"multica-desktop-bridge"
     assert_path_exists formula_opt_libexec("multica")/"multica-cli"
 
     system "unzip", "-tq", hap
