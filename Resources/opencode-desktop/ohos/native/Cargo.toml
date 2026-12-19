@@ -1,0 +1,31 @@
+[package]
+name = "opencode-desktop-ohos"
+version = "0.0.1"
+description = "OpenHarmony NAPI host for the native Rune OpenCode Desktop"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "opencode_desktop_ohos"
+crate-type = ["cdylib"]
+doctest = false
+test = false
+
+[dependencies]
+log = "0.4"
+mimalloc = { version = "0.1", default-features = false }
+napi-derive-ohos = "=1.2.0"
+napi-ohos = "=1.2.0"
+ohos-hilog-binding = { version = "0.2.5", features = ["log"] }
+openharmony-ability = { version = "=1.0.0-beta.6", features = ["keyboard", "mouse"] }
+opencode-desktop = { path = "../desktop", default-features = false, features = ["embed-plugins", "knobs", "office", "perf-monitor", "stories"] }
+rune = { workspace = true }
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+ohos-arkui-binding = "=0.6.7"
+ohos-xcomponent-binding = "=0.6.3"
+ohos-image-native-binding = "=0.1.0"
+
+[build-dependencies]
+napi-build-ohos = "=1.2.0"

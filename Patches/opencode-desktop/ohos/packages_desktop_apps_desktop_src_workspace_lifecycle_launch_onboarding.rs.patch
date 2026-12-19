@@ -1,0 +1,17 @@
+diff --git a/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs b/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
+--- a/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
++++ b/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
+@@ -340,7 +340,12 @@
+     if let Some(root) = std::env::var_os("RUNE_DIRS_ROOT").filter(|v| !v.is_empty()) {
+         return Some(PathBuf::from(root).join("Documents"));
+     }
+-    #[cfg(target_os = "windows")]
++    // OHOS: the Ability sandbox cannot create arbitrary subdirectories under the host's
++    // ~/Documents, but its app-data directory is writable for both the app and a host `opencode`
++    // service sharing the same HOME.
++    #[cfg(target_env = "ohos")]
++    return crate::dirs::data().map(|data| data.join("Documents"));
++    #[cfg(all(not(target_env = "ohos"), target_os = "windows"))]
+     return win_install::documents();
+     #[cfg(not(target_os = "windows"))]
+     {
