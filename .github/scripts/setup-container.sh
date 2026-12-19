@@ -19,7 +19,7 @@ esac
 docker pull "$IMAGE"
 DOCKER_VOLUMES=(-v "$GITHUB_WORKSPACE:$TAP_IN_CONTAINER")
 if [ -n "${OHOS_BUILD_CACHE_DIR:-}" ]; then
-  mkdir -p "$OHOS_BUILD_CACHE_DIR/ccache" "$OHOS_BUILD_CACHE_DIR/sccache"
+  mkdir -p "$OHOS_BUILD_CACHE_DIR/ccache" "$OHOS_BUILD_CACHE_DIR/sccache" "$OHOS_BUILD_CACHE_DIR/zig"
   DOCKER_VOLUMES+=(-v "$OHOS_BUILD_CACHE_DIR:/var/cache/ohos-build")
 fi
 # seccomp=unconfined: default docker profile blocks io_uring_setup, killing bun
