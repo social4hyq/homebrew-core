@@ -1,0 +1,22 @@
+OHOS: vendor nix 0.26.4 for target_env = "ohos" support
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -577,6 +577,7 @@
+ objc = { git = "https://github.com/warpdotdev/rust-objc.git", rev = "5b656827fa9f863ef0eb22e444a3fedac009e78a" }
+ pathfinder_simd = { git = "https://github.com/warpdotdev/pathfinder.git", rev = "34128a129ca6aee168fbc5060a4f21b4f7e486a9" }
+ yaml-rust = { git = "https://github.com/warpdotdev/yaml-rust.git", rev = "51684719d0102ca85ff4b21cec39877a0c669e19" }
++nix = { path = "vendor/nix" }
+ 
+ tink-core = { git = "https://github.com/warpdotdev/tink-rust", rev = "54b9ac9af93b0c08b446a7bc0582836c9403a71b" }
+ tink-proto = { git = "https://github.com/warpdotdev/tink-rust", rev = "54b9ac9af93b0c08b446a7bc0582836c9403a71b" }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8830,8 +8830,6 @@
+ [[package]]
+ name = "nix"
+ version = "0.26.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "598beaf3cc6fdd9a5dfb1630c2800c7acd31df7aaf0f565796fba2b53ca1af1b"
+ dependencies = [
+  "bitflags 1.3.2",
+  "cfg-if",

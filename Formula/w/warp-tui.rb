@@ -5,6 +5,7 @@ class WarpTui < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
+  revision 1
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-tui-v0.2026.12.13.dev-8bf2b55-r1"
@@ -27,12 +28,13 @@ class WarpTui < Formula
     sha256 "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
   end
 
-  patch do
-    file "Patches/warp-tui/0001-nix-0.30-ohos.patch"
+  resource "nix" do
+    url "https://static.crates.io/crates/nix/nix-0.26.4.crate"
+    sha256 "598beaf3cc6fdd9a5dfb1630c2800c7acd31df7aaf0f565796fba2b53ca1af1b"
   end
 
   patch do
-    file "Patches/warp-tui/0002-nix-0.30-fd-api.patch"
+    file "Patches/warp-tui/0001-nix-0.26-source.patch"
   end
 
   patch do
@@ -45,6 +47,10 @@ class WarpTui < Formula
     resource("candle-core").stage do
       system "patch", "-p1", "-i", tap_root/"Patches/warp-tui/0004-candle-core-ohos-affinity.patch"
       cp_r ".", buildpath/"vendor/candle-core"
+    end
+    resource("nix").stage do
+      system "patch", "-p1", "-i", tap_root/"Patches/warp-tui/0002-nix-0.26-ohos.patch"
+      cp_r ".", buildpath/"vendor/nix"
     end
     resource("bert-tiny-v3").stage do
       cp "bert_tiny_v3.onnx", buildpath/"crates/input_classifier/models/onnx/bert_tiny_v3.onnx"
