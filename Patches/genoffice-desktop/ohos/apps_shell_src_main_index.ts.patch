@@ -1,23 +1,60 @@
-OHOS: name the xlsx sidecar xlsx-sidecar.bin. An executable inside the HAP
-needs the .bin suffix: a bare name or .so goes through the packer's native
-library pipeline and breaks the pre-signed code signature. process.platform is
-"openharmony" under electron-ohos.
+OHOS: Support custom caption buttons, the signed sidecar and startup on electron-ohos.
 
 diff --git a/apps/shell/src/main/index.ts b/apps/shell/src/main/index.ts
-index 43a588a..ac1dd7a 100644
+index a7b2a07..ca62454 100644
 --- a/apps/shell/src/main/index.ts
 +++ b/apps/shell/src/main/index.ts
-@@ -492,7 +492,12 @@ if (app.isPackaged) {
+@@ -547,8 +547,10 @@ if (headlessArgv.kind !== 'none') {
+   app.dock?.hide()
+ }
+
++const IS_OPENHARMONY = (process.platform as string) === 'openharmony'
++
+ // The product rename from "AI Office" to GenOffice changed the userData path; migrate old user data once
+-if (app.isPackaged) {
++if (app.isPackaged && !IS_OPENHARMONY) {
+   const oldDir = join(app.getPath('appData'), 'AI Office')
+   const newDir = app.getPath('userData')
+   const newEmpty = !existsSync(newDir) || readdirSync(newDir).length === 0
+@@ -558,7 +560,8 @@ if (app.isPackaged) {
  // module build outputs: packaged builds carry them as extraResources
  // (resources/modules/*, resources/native/*); dev/unpacked resolves them
  // relative to apps/shell in the monorepo layout.
 -const SIDECAR_EXE = process.platform === 'win32' ? 'xlsx-sidecar.exe' : 'xlsx-sidecar'
-+const SIDECAR_EXE =
-+  process.platform === 'win32'
-+    ? 'xlsx-sidecar.exe'
-+    : (process.platform as string) === 'openharmony'
-+      ? 'xlsx-sidecar.bin'
-+      : 'xlsx-sidecar'
++const sidecarSuffix = IS_OPENHARMONY ? '.bin' : process.platform === 'win32' ? '.exe' : ''
++const SIDECAR_EXE = `xlsx-sidecar${sidecarSuffix}`
  const APPS_ROOT = join(app.getAppPath(), '..')
  const DOCS_OUT = app.isPackaged
    ? join(process.resourcesPath, 'modules', 'docs')
+@@ -6812,6 +6815,31 @@ function tabMenuActions(): TabMenuActions {
+ }
+
+ function registerTabsIpc(): void {
++  if (IS_OPENHARMONY) {
++    // electron-ohos initially reports a floating window as maximized.
++    const maximized = new WeakSet<BrowserWindow>()
++    app.on('browser-window-created', (_event, win) => {
++      const update = (state: boolean): void => {
++        if (state) maximized.add(win)
++        else maximized.delete(win)
++        if (!win.isDestroyed()) win.webContents.send(TABS_CHANNELS.maximizedChanged, state)
++      }
++      win.on('maximize', () => update(true))
++      win.on('unmaximize', () => update(false))
++    })
++    ipcMain.handle(TABS_CHANNELS.windowControl, (event, action: unknown) => {
++      const win = BrowserWindow.fromWebContents(event.sender)
++      if (!win || win.isDestroyed() || win.webContents !== event.sender) return false
++      if (action === 'is-maximized') return maximized.has(win)
++      if (action === 'minimize') win.minimize()
++      if (action === 'close') win.close()
++      if (action === 'toggle-maximize') {
++        if (maximized.has(win)) win.unmaximize()
++        else win.maximize()
++      }
++      return false
++    })
++  }
+   ipcMain.on(TABS_CHANNELS.chromePressed, (event) => broadcastChromePressed(event.sender))
+   ipcMain.handle(TABS_CHANNELS.list, () => tabManager?.list() ?? [])
+   ipcMain.handle(TABS_CHANNELS.activate, (_event, id: unknown) => {

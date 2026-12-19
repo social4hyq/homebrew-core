@@ -6,6 +6,7 @@ class GenofficeDesktop < Formula
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -13,8 +14,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.14.1121-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef80b54bbd46094ae326f22d0ab7264dfeb95e6867f02b7e82591305d2807fe2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.14.1121-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2a867824bc754f069a51e2f0375c9e302cabdb4a753b92e5e3d8e1dd9750bf08"
   end
 
   depends_on "genoffice" => :build

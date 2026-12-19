@@ -1,0 +1,28 @@
+OHOS: Add caption controls to the existing tabs API.
+
+diff --git a/apps/shell/src/shared/tabs-api.ts b/apps/shell/src/shared/tabs-api.ts
+index 765a49b..64fa995 100644
+--- a/apps/shell/src/shared/tabs-api.ts
++++ b/apps/shell/src/shared/tabs-api.ts
+@@ -34,7 +34,12 @@ export interface OpenDocumentTab {
+   dirty: boolean
+ }
+ 
++export type WindowControl = 'is-maximized' | 'minimize' | 'toggle-maximize' | 'close'
++
+ export interface TabsApi {
++  readonly customWindowControls: boolean
++  windowControl(action: WindowControl): Promise<boolean>
++  onMaximizedChange(handler: (maximized: boolean) => void): () => void
+   list(): Promise<TabSummary[]>
+   activate(id: string): Promise<void>
+   close(id: string): Promise<void>
+@@ -107,6 +112,8 @@ export interface TabsApi {
+ }
+ 
+ export const TABS_CHANNELS = {
++  windowControl: 'tabs:window-control',
++  maximizedChanged: 'tabs:maximized-changed',
+   list: 'tabs:list',
+   activate: 'tabs:activate',
+   close: 'tabs:close',

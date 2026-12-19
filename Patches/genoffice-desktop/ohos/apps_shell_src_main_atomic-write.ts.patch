@@ -1,40 +1,31 @@
-OHOS: write the picked file in place when the save dialog's grant refuses a
-sibling temp file. The dialog grants this app access to the picked file only:
-creating <name>.<random>.tmp next to it fails with EPERM, so atomicWriteFile
-threw before it wrote anything and Save As to a picked folder always failed
-(hilog: EPERM: operation not permitted, open '.../name.<random>.tmp'). Writing
-the picked file itself is allowed, so fall back to it there. Gated on
-OpenHarmony, so every other platform keeps the untouched-on-failure contract.
+OHOS: Use the same single-file dialog fallback for shell exports.
 
 diff --git a/apps/shell/src/main/atomic-write.ts b/apps/shell/src/main/atomic-write.ts
-index cde2a4a..739fb32 100644
+index cde2a4a..f4c70f7 100644
 --- a/apps/shell/src/main/atomic-write.ts
 +++ b/apps/shell/src/main/atomic-write.ts
-@@ -13,8 +13,25 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
- 
- /// Not the electron-utils helper: that one falls back to an in-place write, this
- /// one must leave the destination untouched on failure (export-atomicity.test.ts).
--export function atomicWriteFile(filePath: string, data: Uint8Array): Promise<void> {
--  return viaTemp(filePath, (tmp) => writeFile(tmp, data))
-+export async function atomicWriteFile(filePath: string, data: Uint8Array): Promise<void> {
-+  try {
-+    await viaTemp(filePath, (tmp) => writeFile(tmp, data))
-+  } catch (error) {
-+    // OpenHarmony's save dialog grants the app access to the picked file only:
-+    // a temp file next to it is refused with EPERM, so the atomic path cannot
-+    // run for a picked path at all. The new bytes are then written over the
-+    // picked file in place, which is the one write the grant does allow.
-+    if (!pickedPathRefusesSibling(error)) throw error
-+    await writeFile(filePath, data)
-+  }
-+}
+@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
+ import { open, rename, unlink, writeFile } from 'node:fs/promises'
+ import { basename, dirname, join } from 'node:path'
+
++import { pickedPathRefusesSibling } from '@genoffice/electron-utils/atomic-write'
 +
-+/// True only for the OpenHarmony case above, so every other platform keeps the
-+/// untouched-on-failure contract when the temp file or the rename is refused.
-+function pickedPathRefusesSibling(error: unknown): boolean {
-+  if ((process.platform as string) !== 'openharmony') return false
-+  const code = (error as NodeJS.ErrnoException).code ?? ''
-+  return code === 'EPERM' || code === 'EACCES'
+ export { atomicCopyFile } from '@genoffice/electron-utils/atomic-write'
+
+ const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
+@@ -11,10 +13,12 @@ const TOLERATED_SYNC_CODES = new Set(['EPERM', 'EACCES', 'EBUSY', 'EINVAL', 'ENO
+ const RENAME_RETRIES = 4
+ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+-/// Not the electron-utils helper: that one falls back to an in-place write, this
+-/// one must leave the destination untouched on failure (export-atomicity.test.ts).
++/// Preserve the destination on failure unless the OHOS dialog grants only a direct write.
+ export function atomicWriteFile(filePath: string, data: Uint8Array): Promise<void> {
+-  return viaTemp(filePath, (tmp) => writeFile(tmp, data))
++  return viaTemp(filePath, (tmp) => writeFile(tmp, data)).catch((error: unknown) => {
++    if (!pickedPathRefusesSibling(error)) throw error
++    return writeFile(filePath, data)
++  })
  }
- 
+
  async function viaTemp(filePath: string, fill: (tmp: string) => Promise<void>): Promise<void> {
