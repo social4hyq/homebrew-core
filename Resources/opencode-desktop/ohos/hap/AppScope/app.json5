@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "com.social4hyq.opencode",
+    "vendor": "social4hyq",
+    "versionCode": 1,
+    "versionName": "0.1.0",
+    "icon": "$media:icon",
+    "label": "$string:app_name"
+  }
+}

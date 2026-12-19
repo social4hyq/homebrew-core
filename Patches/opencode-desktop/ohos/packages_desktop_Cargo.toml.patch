@@ -1,0 +1,40 @@
+diff --git a/packages/desktop/Cargo.toml b/packages/desktop/Cargo.toml
+--- a/packages/desktop/Cargo.toml
++++ b/packages/desktop/Cargo.toml
+@@ -2,6 +2,7 @@
+ resolver = "3"
+ members = [
+     "apps/desktop",
++    "apps/desktop-ohos",
+     "apps/desktop-library",
+     "apps/desktop-thin",
+     "apps/installer",
+@@ -149,6 +150,28 @@
+ # to what `mimalloc` asks for.
+ libmimalloc-sys = { path = "vendor/libmimalloc-sys" }
+ 
++# Patched Rune source staged by the formula under rune-src.
++[patch."https://github.com/anomalyco/rune"]
++rune = { path = "../../rune-src/crates/rune" }
++rune-codecs = { path = "../../rune-src/crates/rune-codecs" }
++rune-core = { path = "../../rune-src/crates/rune-core" }
++rune-deflate = { path = "../../rune-src/crates/rune-deflate" }
++rune-jpeg = { path = "../../rune-src/crates/rune-jpeg" }
++rune-json = { path = "../../rune-src/crates/rune-json" }
++rune-markdown = { path = "../../rune-src/crates/rune-markdown" }
++rune-text = { path = "../../rune-src/crates/rune-text" }
++rune-kit-core = { path = "../../rune-src/crates/rune-kit-core" }
++rune-theme-opencode = { path = "../../rune-src/themes/opencode" }
++rune-i18n = { path = "../../rune-src/crates/rune-i18n" }
++procwatch = { path = "../../rune-src/crates/procwatch" }
++rune-knobs = { path = "../../rune-src/crates/rune-knobs" }
++rune-mac = { path = "../../rune-src/crates/rune-mac" }
++rune-notify = { path = "../../rune-src/crates/rune-notify" }
++rune-perf-monitor = { path = "../../rune-src/crates/rune-perf-monitor" }
++rune-register = { path = "../../rune-src/crates/rune-register" }
++rune-psychoscript = { path = "../../rune-src/crates/rune-psychoscript" }
++rune-update = { path = "../../rune-src/crates/rune-update" }
++
+ # Keep workspace dev debuginfo to line tables: preserves file:line backtraces while cutting
+ # DWARF/CodeView size and linker RAM across all workspace crates.
+ [profile.dev]
