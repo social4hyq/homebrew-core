@@ -23,6 +23,7 @@ class CodexDesktop < Formula
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-native" => :build
+  depends_on "ohos-selfsign" => :build
   depends_on "openssl@3" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
@@ -139,9 +140,14 @@ class CodexDesktop < Formula
     node_pty.mkpath
     cp_r (buildpath/"node-pty").children, node_pty
 
-    # Keep a stripped copy of Codex for the DeveloperID app artifact.
+    # Keep a stripped, self-signed copy of Codex for the DeveloperID app
+    # artifact. Homebrew signs keg ELF files only after install, so sign the
+    # copies that are embedded into the HAP here.
     system formula_opt_prefix("ohos-sdk-native")/"llvm/bin/llvm-strip", "--strip-debug",
            "-o", libexec/"codex-embedded", formula_opt_bin("codex")/"codex"
+    signer = formula_opt_bin("ohos-selfsign")/"selfsign"
+    system signer, "--force", libexec/"codex-embedded"
+    system signer, "--force", node_pty/"build/Release/pty.node"
 
     shell = buildpath/"libelectron/ohos_hap"
 
