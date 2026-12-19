@@ -2,9 +2,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 module.exports = function runtimePaths(root) {
-  const installed = path.join(__dirname, 'host-install.json');
-  if (fs.existsSync(installed)) return require(installed);
-
   const libs = path.dirname(process.execPath);
   const codexCli = path.join(libs, 'codex.bin');
   const nodeCli = path.join(libs, 'node.bin');
@@ -22,6 +19,6 @@ module.exports = function runtimePaths(root) {
     codexCli,
     nodeCli,
     nodePtyDir: path.join(__dirname, 'embedded-node-pty'),
-    path: [libs, process.env.PATH].filter(Boolean).join(':'),
+    path: [libs, '/system/bin', '/system/xbin', '/usr/bin', '/bin', '/vendor/bin'].join(':'),
   };
 };

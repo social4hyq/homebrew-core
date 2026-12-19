@@ -8,8 +8,8 @@ const vm = require('node:vm');
 const test = require('node:test');
 
 const HOST_HOME = '/storage/Users/currentUser';
-const BREW_PREFIX = `${HOST_HOME}/.harmonybrew`;
-const HOST_CLAUDE = `${BREW_PREFIX}/opt/claude-code.latest/bin/claude`;
+const HOST_CLAUDE = `${HOST_HOME}/.local/share/claude-code-desktop/bin/claude`;
+const HOST_PATH = `${HOST_HOME}/.local/share/claude-code-desktop/bin:/system/bin:/usr/bin`;
 
 function runLaunch(api = 'spawn', {
   exitCode = 0, stderrText = '', denyWorkspace = false, keepOpen = false,
@@ -79,10 +79,9 @@ function runLaunch(api = 'spawn', {
   }});
   const hostConfig = {
     home: HOST_HOME,
-    brewPrefix: BREW_PREFIX,
     claude: HOST_CLAUDE,
     claudeConfigDir,
-    path: `${BREW_PREFIX}/bin:${BREW_PREFIX}/sbin:/system/bin:/usr/bin`,
+    path: HOST_PATH,
     xdg: {}, preflightCli,
   };
   const fakeRequire = name => {
@@ -125,6 +124,7 @@ function runLaunch(api = 'spawn', {
   };
   const code = fs.readFileSync(path.join(__dirname, 'claude-bootstrap.cjs'), 'utf8');
   const processStub = { env: {}, platform: 'openharmony', arch: 'arm64',
+    execPath: '/app/libs/arm64-v8a/electron',
     resourcesPath: path.join(userData, 'desktop-components/test') };
   vm.runInNewContext(code, {
     require: fakeRequire,
@@ -155,7 +155,7 @@ test('labels the main tray and routes its click to Claude activation once', () =
 });
 
 for (const api of ['spawn', 'execFile', 'fork']) {
-  test(`injects host Homebrew environment into child_process.${api} without prompting for a token`, () => {
+  test(`injects host CLI environment into child_process.${api} without prompting for a token`, () => {
     const state = runLaunch(api);
     const { userData, workspace, calls, processStub, warnings } = state;
     assert.equal(processStub.env.CLAUDE_CODE_LOCAL_BINARY, HOST_CLAUDE);
@@ -165,14 +165,14 @@ for (const api of ['spawn', 'execFile', 'fork']) {
     const options = calls[0].args[1];
     assert.equal(options.cwd, workspace);
     assert.equal(options.env.HOME, HOST_HOME);
-    assert.equal(options.env.HOMEBREW_PREFIX, BREW_PREFIX);
-    assert.equal(options.env.PATH, `${BREW_PREFIX}/bin:${BREW_PREFIX}/sbin:/system/bin:/usr/bin`);
+    assert.equal('HOMEBREW_PREFIX' in options.env, false);
+    assert.equal(options.env.PATH, HOST_PATH);
     assert.equal('CLAUDE_CONFIG_DIR' in options.env, false, 'the default folder needs no variable');
     assert.equal(options.env.TMPDIR, path.join(userData, 'tmp'));
     assert.equal(options.env.CLAUDE_CODE_TMPDIR, path.join(userData, 'tmp'));
     assert.equal(options.env.KEEP_ME, 'yes');
     assert.deepEqual(warnings, []);
-    assert.ok(fs.readFileSync(path.join(userData, 'claude-code-launch-diagnostics.txt'), 'utf8').includes('host-homebrew-claude'));
+    assert.ok(fs.readFileSync(path.join(userData, 'claude-code-launch-diagnostics.txt'), 'utf8').includes('imported-claude'));
     fs.rmSync(userData, { recursive: true, force: true });
     fs.rmSync(workspace, { recursive: true, force: true });
   });

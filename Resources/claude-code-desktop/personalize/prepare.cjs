@@ -20,22 +20,14 @@ const absolute = (label, value) => {
   return value;
 };
 const home = absolute("home", request.host.home);
-const prefix = absolute("prefix", request.host.prefix);
 
 const appDir = path.join(request.output_tree, "resources", "resfile", "resources", "app");
 fs.mkdirSync(appDir, { recursive: true });
 
-// Prefer a user-imported CLI under ~/.local/share/claude-code-desktop/bin/claude;
-// fall back to an existing host installation if present, otherwise keep the
-// local import target so the runtime importer can prompt the user to provide
-// an official Linux ARM64 CLI binary.
+// Hybrora CC only uses the CLI imported into its own host data directory; it
+// never falls back to a Homebrew CLI installation.
 const importedCli = path.join(home, ".local", "share", "claude-code-desktop", "bin", "claude");
-const candidates = [
-  importedCli,
-  path.join(prefix, "opt", "claude-code.latest", "bin", "claude"),
-  path.join(prefix, "opt", "claude-code", "bin", "claude"),
-];
-const launcher = candidates.find((candidate) => fs.existsSync(candidate)) || importedCli;
+const launcher = importedCli;
 
 const xdg = {};
 for (const [key, value] of [
@@ -51,10 +43,9 @@ for (const [key, value] of [
 
 const config = {
   home,
-  brewPrefix: prefix,
   claude: launcher,
   claudeConfigDir: path.join(home, ".claude"),
-  path: `${prefix}/bin:${prefix}/sbin:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin`,
+  path: `${path.dirname(importedCli)}:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin`,
   xdg,
   preflightCli: true,
 };

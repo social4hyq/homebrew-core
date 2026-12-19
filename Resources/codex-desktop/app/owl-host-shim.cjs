@@ -1,8 +1,9 @@
 'use strict';
 
-// Redirect spawns of the bundled linux/glibc `codex` CLI to the host
-// Homebrew CLI.  The bootstrap only patches the main process; the app-server
-// host runs in a utilityProcess, so this file is also loaded via --require.
+// Redirect spawns of the bundled linux/glibc `codex` CLI to the runtime
+// embedded in the HAP.  The bootstrap only patches the main process; the
+// app-server host runs in a utilityProcess, so this file is also loaded via
+// --require.
 const path = require('node:path');
 const fs = require('node:fs');
 const childProcess = require('node:child_process');
@@ -41,8 +42,7 @@ if (!childProcess.spawn.__owlHostShim) {
       ? cfg.path
       : '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin';
     // The bridge to a shared app-server (see owl-share.cjs) runs under the host Node.
-    const hostNode = [cfg.nodeCli, '/opt/harmonybrew/opt/node/bin/node',
-      path.join(hostHome, '.harmonybrew/opt/node/bin/node')]
+    const hostNode = [cfg.nodeCli]
       .find((candidate) => typeof candidate === 'string' && path.isAbsolute(candidate) && fs.existsSync(candidate)) || null;
     const bridge = path.join(__dirname, 'owl-codex-bridge.cjs');
     const endpoint = share.endpointFile(hostHome);

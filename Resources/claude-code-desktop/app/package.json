@@ -1,0 +1,10 @@
+{
+  "name": "claude-code-desktop",
+  "productName": "Hybrora CC",
+  "private": true,
+  "main": "shell.cjs",
+  "dependencies": {
+    "tar-stream": "3.2.0",
+    "xz-compat": "1.2.11"
+  }
+}

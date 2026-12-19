@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.1"
   sha256 "44502ea206a4413e3e0c6d0ebeb39ef965d5c13b424e39b287615bded08ef956"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -19,12 +19,12 @@ class ClaudeCodeDesktop < Formula
 
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "node"
-  depends_on "ohos-compat-shim"
+  depends_on "node" => [:build, :test]
+  depends_on "ohos-compat-shim" => :build
   depends_on "ohos-sdk-toolchains"
-  depends_on "ohos-selfsign"
-  depends_on "python@3.15"
-  depends_on "unzip"
+  depends_on "ohos-selfsign" => :build
+  depends_on "python@3.15" => :build
+  depends_on "unzip" => [:build, :test]
 
   VERSION_PINS = %w[
     Resources/claude-code-desktop/app/vendor.json
@@ -75,18 +75,19 @@ class ClaudeCodeDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/claude-code-desktop/app-package.json
     Resources/_shared/system-theme/electron-system-theme.patch
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/personalize/prepare.cjs
-    Resources/claude-code-desktop/support/assemble-local-hap.py
-    Resources/claude-code-desktop/support/import-cli.py
-    Resources/claude-code-desktop/support/import-local.py
-    Resources/claude-code-desktop/support/patch-code-runtime-hap.py
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
     Resources/claude-code-desktop/app/claude-host-config.cjs
+    Resources/claude-code-desktop/app/claude-asar-patch.cjs
+    Resources/claude-code-desktop/app/claude-import.cjs
+    Resources/claude-code-desktop/app/package.json
+    Resources/claude-code-desktop/app/package-lock.json
     Resources/claude-code-desktop/app/claude-google-auth.cjs
     Resources/claude-code-desktop/app/claude-desktop-signin.cjs
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
@@ -255,11 +256,18 @@ class ClaudeCodeDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    RESOURCE_FILES.grep(%r{/app/|/support/}).each { |file| cp tap_root/file, app/File.basename(file) }
+    RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
-    # The Electron entry points at the shell via package.json.
-    (app/"package.json").write JSON.generate("name" => "hybrora-cc-shell", "main" => "shell.cjs") + "\n"
+    # In-app importers run with Electron's Node and these JavaScript modules.
+    app_deps = buildpath/"claude-app-deps"
+    app_deps.mkpath
+    cp res/"app/package.json", app_deps/"package.json"
+    cp res/"app/package-lock.json", app_deps/"package-lock.json"
+    cd app_deps do
+      system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
+    end
+    system "cp", "-RL", (app_deps/"node_modules").to_s, (app/"node_modules").to_s
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -292,7 +300,22 @@ class ClaudeCodeDesktop < Formula
     encrypted_hap = buildpath/"electron-default-cookie-unsigned.hap"
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", shell_hap, encrypted_hap
 
-    libexec.install encrypted_hap => "claude-code-desktop-unsigned.hap"
+    # Ship the CLI signing tool and compat preload library with the HAP so the
+    # in-app importer never calls a Homebrew installation on the device.
+    embed_spec = buildpath/"claude-embed.json"
+    embed_spec.write JSON.pretty_generate(
+      "files" => [
+        { "source" => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
+          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0o755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_prefix("ohos-compat-shim")/"lib/libohos_compat.so").to_s,
+          "target" => "libs/arm64-v8a/libohos_compat.so", "mode" => 0o644 },
+      ],
+    )
+    embedded_hap = buildpath/"claude-code-desktop-embedded-unsigned.hap"
+    system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
+           encrypted_hap, embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "claude-code-desktop-unsigned.hap"
 
     # Spawning the host CLI and reading the host profile need the local ACLs;
     # the base HAP keeps the upstream strong-sandbox permission set.
@@ -401,6 +424,8 @@ class ClaudeCodeDesktop < Formula
       system "node", "--test", *test_sources.glob("*.test.cjs")
     end
     system "node", "--check", tap_root/"Resources/claude-code-desktop/personalize/prepare.cjs"
+    system "node", "--check", tap_root/"Resources/claude-code-desktop/app/claude-import.cjs"
+    system "node", "--check", tap_root/"Resources/claude-code-desktop/app/claude-asar-patch.cjs"
 
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/system-theme.cjs"
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
@@ -418,7 +443,9 @@ class ClaudeCodeDesktop < Formula
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.MICROPHONE"
     refute_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
-    assert_empty module_json.dig("module", "executableBinaryPaths") || []
+    assert_equal true, module_json.dig("module", "extractNativeLibs")
+    executable_paths = module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    assert_includes executable_paths, "libs/arm64-v8a/selfsign.bin"
 
     resource_strings = shell_output("unzip -p #{hap} resources.index | strings")
     assert_match "Hybrora CC", resource_strings
@@ -435,7 +462,12 @@ class ClaudeCodeDesktop < Formula
 
     listing = shell_output("unzip -l #{hap}")
     assert_includes listing, "resources/resfile/resources/app/quit-confirmation.cjs"
-    assert_match "import-local.py", listing
+    assert_includes listing, "resources/resfile/resources/app/claude-import.cjs"
+    assert_includes listing, "resources/resfile/resources/app/claude-asar-patch.cjs"
+    assert_includes listing, "resources/resfile/resources/app/node_modules/tar-stream/package.json"
+    assert_includes listing, "libs/arm64-v8a/selfsign.bin"
+    assert_includes listing, "libs/arm64-v8a/libohos_compat.so"
+    refute_match(/import-local\.py|import-cli\.py/, listing)
     assert_match "import.html", listing
     refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)
     refute_match "claude-host-config.json", listing

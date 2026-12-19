@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 2
+  revision 3
 
   livecheck do
     url :homepage
@@ -17,15 +17,15 @@ class AntigravityDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "4d77e229536ce7ef203ac3247961710b9fa31e1e72f80fb528cc71ff8d5fd03c"
   end
 
+  depends_on "glibc" => :build
   depends_on "gnu-tar" => :build
-  depends_on "ohos-hap-clt" => :build
-  depends_on "unzip" => [:build, :test]
-  depends_on "glibc"
   depends_on "node"
+  depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-toolchains"
-  depends_on "ohos-selfsign"
-  depends_on "patchelf"
-  depends_on "python@3.15"
+  depends_on "ohos-selfsign" => :build
+  depends_on "patchelf" => :build
+  depends_on "python@3.15" => :build
+  depends_on "unzip" => [:build, :test]
 
   VERSION_PINS = %w[
     Resources/antigravity-desktop/support/vendor.json
@@ -45,6 +45,7 @@ class AntigravityDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/antigravity-desktop/app-package.json
     Resources/_shared/system-theme/electron-system-theme.patch
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
@@ -58,7 +59,7 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/assets/icon.png
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/personalize/xdg-open
-    Resources/antigravity-desktop/support/import-local.py
+    Resources/antigravity-desktop/support/import-local.cjs
     Resources/antigravity-desktop/support/vendor.json
     Resources/antigravity-desktop/tests/system-proxy.test.cjs
   ].freeze
@@ -66,6 +67,8 @@ class AntigravityDesktop < Formula
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+    glibc_files = %w[ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libpthread.so.0
+                     libdl.so.2 librt.so.1 libresolv.so.2 libnss_files.so.2 libnss_dns.so.2]
 
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
@@ -146,7 +149,7 @@ class AntigravityDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app }
-    cp tap_root/"Resources/antigravity-desktop/support/import-local.py", app/"import-local.py"
+    cp tap_root/"Resources/antigravity-desktop/support/import-local.cjs", app/"import-local.cjs"
     cp tap_root/"Resources/antigravity-desktop/support/vendor.json", app/"engine-pin.json"
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
@@ -185,23 +188,45 @@ class AntigravityDesktop < Formula
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py",
            shell_hap, encrypted_hap
 
+    # Embed the ELF tools and glibc runtime so imports never depend on the
+    # Homebrew prefix on the device.
+    glibc_lib = formula_opt_prefix("glibc")/"lib"
+    embed_spec = buildpath/"agy-embed.json"
+    embed_spec.write JSON.pretty_generate(
+      "files" => [
+        { "source" => (formula_opt_bin("patchelf")/"patchelf").to_s,
+          "target" => "libs/arm64-v8a/patchelf.bin", "mode" => 0o755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
+          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0o755,
+          "stored" => true, "executable" => true },
+      ] + glibc_files.map { |name|
+        { "source" => (glibc_lib/name).to_s,
+          "target" => "libs/arm64-v8a/#{name}", "mode" => 0o644 }
+      },
+    )
+    embedded_hap = buildpath/"antigravity-desktop-embedded-unsigned.hap"
+    system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
+           encrypted_hap, embedded_hap, "--spec", embed_spec
+
     hap = libexec/"antigravity-desktop-unsigned.hap"
-    libexec.install encrypted_hap => "antigravity-desktop-unsigned.hap"
+    libexec.install embedded_hap => "antigravity-desktop-unsigned.hap"
 
     support = pkgshare/"ohos/support"
     support.mkpath
-    %w[import-local.py vendor.json].each do |file|
+    %w[import-local.cjs vendor.json].each do |file|
       cp tap_root/"Resources/antigravity-desktop/support"/file, support/file
     end
-    tools = {
-      "interpreter" => "#{formula_opt_prefix("glibc")}/lib/ld-linux-aarch64.so.1",
-      "patchelf"    => (formula_opt_bin("patchelf")/"patchelf").to_s,
-      "signer"      => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
-    }
-    (support/"host.json").write JSON.generate(tools)
+    support_tools = support/"tools"
+    support_tools.mkpath
+    cp formula_opt_bin("patchelf")/"patchelf", support_tools/"patchelf.bin"
+    cp formula_opt_bin("ohos-selfsign")/"selfsign", support_tools/"selfsign.bin"
+    chmod 0755, support_tools/"patchelf.bin"
+    chmod 0755, support_tools/"selfsign.bin"
+    glibc_files.each { |name| cp glibc_lib/name, support_tools/name }
     (bin/"antigravity-desktop-import").write <<~SH
       #!/bin/sh
-      exec "#{formula_opt_bin("python@3.15")}/python3.15" -B "#{opt_pkgshare}/ohos/support/import-local.py" "$@"
+      exec "#{formula_opt_bin("node")}/node" "#{opt_pkgshare}/ohos/support/import-local.cjs" --tools-dir "#{opt_pkgshare}/ohos/support/tools" "$@"
     SH
     chmod 0755, bin/"antigravity-desktop-import"
 
@@ -283,6 +308,9 @@ class AntigravityDesktop < Formula
 
     assert_path_exists bin/"antigravity-desktop-import"
     assert_path_exists pkgshare/"ohos/personalize/xdg-open"
+    assert_path_exists pkgshare/"ohos/support/import-local.cjs"
+    assert_path_exists pkgshare/"ohos/support/tools/selfsign.bin"
+    assert_path_exists pkgshare/"ohos/support/tools/ld-linux-aarch64.so.1"
     refute_path_exists libexec/"engine"
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -304,8 +332,14 @@ class AntigravityDesktop < Formula
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/antigravity-bootstrap.cjs"
+    assert_includes listing, "resources/resfile/resources/app/import-local.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-proxy.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-theme.cjs"
+    assert_includes listing, "libs/arm64-v8a/patchelf.bin"
+    assert_includes listing, "libs/arm64-v8a/selfsign.bin"
+    assert_includes listing, "libs/arm64-v8a/ld-linux-aarch64.so.1"
+    assert_includes listing, "libs/arm64-v8a/libc.so.6"
+    refute_match(/import-local\.py/, listing)
     app_files = %w[antigravity-bootstrap.cjs quit-confirmation.cjs system-proxy.cjs system-theme.cjs]
     system "unzip", "-q", hap, *app_files.map { |name| "resources/resfile/resources/app/#{name}" }
     app = testpath/"resources/resfile/resources/app"
@@ -314,6 +348,7 @@ class AntigravityDesktop < Formula
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
+    system formula_opt_bin("node")/"node", "--check", tap_root/"Resources/antigravity-desktop/support/import-local.cjs"
     assert_includes (app/"antigravity-bootstrap.cjs").read, "shell.openExternal(pin.url)"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]
@@ -324,6 +359,10 @@ class AntigravityDesktop < Formula
     assert_equal "d5ceeb368e3dd6aff39d690aa184a9aa05fdfffc8036fa018ebc9ac60c4361dc",
                  Digest::SHA256.file(icon).hexdigest
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal true, module_json.dig("module", "extractNativeLibs")
+    executable_paths = module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    assert_includes executable_paths, "libs/arm64-v8a/patchelf.bin"
+    assert_includes executable_paths, "libs/arm64-v8a/selfsign.bin"
     assert_equal "com.social4hyq.hybrora.agy", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
