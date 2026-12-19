@@ -43,7 +43,7 @@
     }
   ],
   "app_files": [
-    {"source": "embedded/main.cjs", "target": "main.cjs"},
+    {"source": "embedded/config.json", "target": "config.json"},
     {"source": "embedded/waiting.html", "target": "waiting.html"}
   ]
 }

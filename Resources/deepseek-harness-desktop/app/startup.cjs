@@ -5,7 +5,7 @@ function isServerUrl(value, port) {
   try {
     const url = new URL(value);
     return url.protocol === 'http:' && url.hostname === '127.0.0.1' &&
-      Number(url.port) === port && !url.username && !url.password &&
+      (port === 0 || Number(url.port) === port) && !url.username && !url.password &&
       Boolean(url.searchParams.get('token'));
   } catch { return false; }
 }
