@@ -1,5 +1,5 @@
 diff --git a/crates/util/src/paths.rs b/crates/util/src/paths.rs
-index 5382f05..7ffb5ea 100644
+index 5382f05..7c0c16a 100644
 --- a/crates/util/src/paths.rs
 +++ b/crates/util/src/paths.rs
 @@ -35,12 +35,36 @@ pub fn home_dir() -> &'static PathBuf {
@@ -39,3 +39,24 @@ index 5382f05..7ffb5ea 100644
  pub trait PathExt {
      /// Compacts a given file path by replacing the user's home directory
      /// prefix with a tilde (`~`).
+@@ -1607,6 +1631,20 @@ mod tests {
+     use super::*;
+     use util_macros::perf;
+ 
++    #[cfg(unix)]
++    #[test]
++    fn test_ohos_application_home() -> anyhow::Result<()> {
++        let directory = tempfile::tempdir()?;
++        assert!(is_ohos_application_home(directory.path()));
++        assert!(!is_ohos_application_home(Path::new("/")));
++        assert!(!is_ohos_application_home(Path::new("relative")));
++        assert!(!is_ohos_application_home(&directory.path().join("missing")));
++        let file = directory.path().join("file");
++        std::fs::write(&file, "")?;
++        assert!(!is_ohos_application_home(&file));
++        Ok(())
++    }
++
+     #[test]
+     fn test_lenient_path_matcher() {
+         for path_style in [PathStyle::Unix, PathStyle::Windows] {

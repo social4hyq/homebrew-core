@@ -1,5 +1,5 @@
 diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/javascript.rs
-index cec9991..f5d4a93 100644
+index cec9991..bc561a9 100644
 --- a/crates/dap_adapters/src/javascript.rs
 +++ b/crates/dap_adapters/src/javascript.rs
 @@ -17,6 +17,22 @@ pub(crate) struct JsDebugAdapter {
@@ -119,7 +119,7 @@ index cec9991..f5d4a93 100644
                  delegate.output_to_console(format!(
                      "Failed to install {}: {error:#}",
                      Self::DWARF_DEBUGGING_PACKAGE_NAME
-@@ -657,3 +682,25 @@ fn normalize_task_type(task_type: &mut Value) {
+@@ -657,3 +682,52 @@ fn normalize_task_type(task_type: &mut Value) {
  
      *task_type = Value::String(new_name);
  }
@@ -145,3 +145,30 @@ index cec9991..f5d4a93 100644
 +    }
 +}
 +
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn ohos_node_defaults_preserve_explicit_runtimes_and_browser_sessions() {
++        let node = std::path::Path::new("/data/service/hnp/bin/zed-node");
++        let mut defaults = serde_json::Map::new();
++        configure_ohos_node_debugging(&mut defaults, node);
++        assert_eq!(
++            defaults["runtimeExecutable"],
++            node.to_string_lossy().as_ref()
++        );
++        assert_eq!(defaults["console"], "internalConsole");
++
++        for value in [
++            json!({"type": "pwa-node", "runtimeExecutable": "/custom/node", "console": "integratedTerminal"}),
++            json!({"type": "pwa-chrome", "url": "http://localhost:3000"}),
++        ] {
++            let mut configuration =
++                serde_json::from_value::<serde_json::Map<String, Value>>(value.clone())
++                    .expect("test configuration");
++            configure_ohos_node_debugging(&mut configuration, node);
++            assert_eq!(Value::Object(configuration), value);
++        }
++    }
++}
