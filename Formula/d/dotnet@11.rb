@@ -216,8 +216,8 @@ class DotnetAT11 < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.101-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "44879ac761c4481699c8cc09c56d628f39023bdec9f6ea6cdd26cbea34c46ce7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.101-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "76cbfde1a1a31ced5146e2ef0c6226d984ae9c55b53cf7d40164c141865c33f5"
   end
 
   head do
