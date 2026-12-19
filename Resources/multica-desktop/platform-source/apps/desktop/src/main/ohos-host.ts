@@ -1,11 +1,11 @@
-// OpenHarmony host bridge client.
+// OpenHarmony bridge client.
 //
-// The desktop app runs in an app sandbox that can neither see the user's
-// ~/.multica nor execute the multica CLI. `multica-desktop-bridge` runs on the
-// host and exposes both over authenticated loopback HTTP. This module gives
-// daemon-manager drop-in replacements for the fs/promises and execFile calls
-// it needs: on any other platform, or for paths outside the profiles root,
-// they are plain pass-throughs.
+// The desktop app reaches profile files and the bundled multica CLI through
+// `multica-desktop-bridge` over authenticated loopback HTTP. On OpenHarmony
+// the bridge runs inside the app sandbox, started by embedded/main.cjs. This
+// module gives daemon-manager drop-in replacements for the fs/promises and
+// execFile calls it needs: on any other platform, or for paths outside the
+// profiles root, they are plain pass-throughs.
 import { execFile as nodeExecFile } from "child_process";
 import { readFileSync } from "fs";
 import * as fsp from "fs/promises";

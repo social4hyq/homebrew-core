@@ -162,7 +162,6 @@ const complete = fs.existsSync(bridgePath) && fs.existsSync(cliPath) && fs.exist
   if (complete) {
     startBridge();
     if (await waitForConfig(15_000)) {
-      redirectBridgeConfig();
       logLine('sandbox bridge pairing is ready');
     } else {
       logLine('bridge did not produce a pairing file; continuing without it');
@@ -170,6 +169,7 @@ const complete = fs.existsSync(bridgePath) && fs.existsSync(cliPath) && fs.exist
   } else {
     logLine('packaged runtime incomplete: missing bundled bridge, CLI or upstream main');
   }
+  redirectBridgeConfig();
   // Load the original application either way: its UI reports bridge/daemon
   // failures, which is more useful than a blank window.
   require(upstreamMain);
