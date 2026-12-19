@@ -17,6 +17,13 @@ extern int close(int);
 extern long write(int, const void *, unsigned long);
 extern long read(int, void *, unsigned long);
 extern int unsetenv(const char *);
+extern int pthread_create(unsigned long *, const void *, void *(*)(void *), void *);
+extern int nanosleep(const void *, void *);
+
+struct agy_timespec {
+  long tv_sec;
+  long tv_nsec;
+};
 
 typedef struct {
   unsigned long __val[16];
@@ -169,6 +176,21 @@ static void trace_init(int sigaction_result, int env_lib, int env_preload) {
   close(fd);
 }
 
+static void trace_rearm(int iteration, int result) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441, 0600);
+  if (fd < 0) return;
+  char line[128];
+  char *p = line;
+  append_str(&p, "REARM iter=");
+  append_dec(&p, (unsigned long)iteration);
+  append_str(&p, " sigaction=");
+  append_dec(&p, (unsigned long)(long)result);
+  append_str(&p, "\n");
+  write(fd, line, (unsigned long)(p - line));
+  close(fd);
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   if (!agy_trace_path[0]) return;
   int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
@@ -204,6 +226,17 @@ static int agy_compat_install_handler(void) {
   return sigaction(31 /* SIGSYS */, &sa, 0);
 }
 
+static void *agy_rearm_thread(void *argument) {
+  (void)argument;
+  struct agy_timespec pause = {0, 20 * 1000 * 1000};
+  for (int i = 0; i < 60; i++) {
+    nanosleep(&pause, 0);
+    int result = agy_compat_install_handler();
+    if (i == 0 || i == 10 || i == 59) trace_rearm(i, result);
+  }
+  return 0;
+}
+
 __attribute__((constructor)) static void agy_compat_init(void) {
   setup_trace_path();
   scan_maps();
@@ -213,6 +246,10 @@ __attribute__((constructor)) static void agy_compat_init(void) {
   int env_lib = lib_path && contains_bytes(lib_path, bounded_length(lib_path, 4096), "antigravity-desktop");
   int env_preload = preload_path && contains_bytes(preload_path, bounded_length(preload_path, 4096), "libagy_compat");
   trace_init(sigaction_result, env_lib, env_preload);
+  if (agy_seen_glibc_loader) {
+    unsigned long thread_id = 0;
+    pthread_create(&thread_id, 0, agy_rearm_thread, 0);
+  }
   /* OHOS child processes have their own compatible libc; do not inject a
    * glibc shim into node or other sidecars. */
   unsetenv("LD_PRELOAD");
