@@ -70,8 +70,8 @@ class Magpie < Formula
     system formula_opt_bin("bun")/"bun", "test", tap_root/"Resources/magpie/tests"
     assert_path_exists libexec/"magpie-web.js"
     assert_path_exists libexec/"shared-web.cjs"
-    assert_match "MAGPIE_REAL is not set",
-                 shell_output("MAGPIE_REAL='' MAGPIE_BUN=#{formula_opt_bin("bun")}/bun #{libexec}/magpie.sh web 2>&1", 2)
+    command = "MAGPIE_REAL='' MAGPIE_BUN=#{formula_opt_bin("bun")}/bun #{libexec}/magpie.sh web 2>&1"
+    assert_match "MAGPIE_REAL is not set", shell_output(command, 2)
     system bin/"magpie", "settings", "set", "lang", "ja"
     assert_equal "ja", shell_output("#{bin}/magpie settings get lang").strip
 
