@@ -1583,6 +1583,85 @@ fn handle_brew_env(
     Ok(())
 }
 
+fn desktop_apps_reply(paths: &HostPaths) -> String {
+    let mut apps: Vec<(String, Json)> = Vec::new();
+    let opt_dir = paths.prefix.join("opt");
+    if let Ok(entries) = fs::read_dir(&opt_dir) {
+        for entry in entries.flatten() {
+            let formula = entry.file_name().to_string_lossy().to_string();
+            let descriptor = entry
+                .path()
+                .join("share")
+                .join(&formula)
+                .join("ohos")
+                .join("app.json");
+            let raw = match fs::read_to_string(&descriptor) {
+                Ok(raw) => raw,
+                Err(_) => continue,
+            };
+            let doc = match JsonParser::parse(&raw) {
+                Ok(doc) => doc,
+                Err(_) => continue,
+            };
+            let id = match doc.get("id").and_then(Json::as_str) {
+                Some(value) if !value.is_empty() => value.to_string(),
+                _ => continue,
+            };
+            let artifact = doc.get("artifact");
+            let bundle_id = artifact
+                .and_then(|value| value.get("bundle_id"))
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
+            let version_name = artifact
+                .and_then(|value| value.get("version_name"))
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
+            let version_code = match artifact
+                .and_then(|value| value.get("version_code"))
+                .and_then(|value| match value {
+                    Json::Num(number) => Some(number.clone()),
+                    _ => None,
+                }) {
+                Some(number) => number,
+                None => "0".to_string(),
+            };
+            let variant = doc
+                .get("variants")
+                .and_then(|value| value.get("default"))
+                .and_then(Json::as_str)
+                .unwrap_or("basic")
+                .to_string();
+            let delivered = Json::Obj(vec![
+                ("version_name".into(), Json::Str(version_name)),
+                ("version_code".into(), Json::Num(version_code)),
+            ]);
+            let app = Json::Obj(vec![
+                ("id".into(), Json::Str(id.clone())),
+                ("bundle_id".into(), Json::Str(bundle_id)),
+                ("delivered".into(), delivered),
+                ("installed".into(), Json::Null),
+                ("device".into(), Json::Null),
+                ("running".into(), Json::Null),
+                ("variant".into(), Json::Str(variant)),
+                ("state".into(), Json::Str("terminal".into())),
+                ("error".into(), Json::Null),
+            ]);
+            apps.push((id, app));
+        }
+    }
+    apps.sort_by(|left, right| left.0.cmp(&right.0));
+    let reply = Json::Obj(vec![
+        ("pending".into(), Json::Num("0".into())),
+        (
+            "apps".into(),
+            Json::Arr(apps.into_iter().map(|(_, app)| app).collect()),
+        ),
+    ]);
+    reply.to_compact()
+}
+
 fn handle_request(
     state: &Arc<ServerState>,
     stream: &mut TcpStream,
@@ -1605,6 +1684,10 @@ fn handle_request(
     if method == "GET" && path == "/ready" {
         let reply = format!("{{\"ready\":true,\"harbor\":{}}}", state.harbor);
         send_json(stream, 200, &reply);
+        return Ok(());
+    }
+    if method == "GET" && path == "/desktop-apps" {
+        send_json(stream, 200, &desktop_apps_reply(&state.paths));
         return Ok(());
     }
     if path == "/services" || path.starts_with("/services/") {
@@ -2013,11 +2096,8 @@ mod tests {
                 resolve_command(&paths, &args(&["ohos-app", "state", target])).unwrap();
             assert_eq!(argv, args(&["state", target]));
             assert_eq!(kind, JobKind::Read);
-            let (_, argv, kind) = resolve_command(
-                &paths,
-                &args(&["ohos-app", "doctor", target, "--json"]),
-            )
-            .unwrap();
+            let (_, argv, kind) =
+                resolve_command(&paths, &args(&["ohos-app", "doctor", target, "--json"])).unwrap();
             assert_eq!(argv, args(&["doctor", target, "--json"]));
             assert_eq!(kind, JobKind::Read);
         }
@@ -2109,6 +2189,54 @@ mod tests {
             Json::Arr(vec![Json::Str("a\"b\\n".into())]),
         )]);
         assert!(JsonParser::parse(&pretty.to_compact()).is_ok());
+    }
+
+    #[test]
+    fn desktop_apps_are_scanned_without_hdc() {
+        let root = make_temp_dir("brewui-desktop-apps-test-").unwrap();
+        let home = root.join("home");
+        let prefix = root.join("prefix");
+        let app_dir = prefix.join("opt/demo-desktop/share/demo-desktop/ohos");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::write(
+            app_dir.join("app.json"),
+            r#"{"schema_version":1,"id":"social4hyq/core/demo-desktop","artifact":{"bundle_id":"com.example.demo","version_name":"1.2.3","version_code":10203},"variants":{"default":"acl","definitions":{}}}"#,
+        )
+        .unwrap();
+        let paths = HostPaths {
+            home,
+            prefix,
+            brew: PathBuf::from("/unused"),
+            ohos_app: PathBuf::from("/unused"),
+            brew_services: PathBuf::from("/unused"),
+        };
+        let reply = desktop_apps_reply(&paths);
+        let parsed = JsonParser::parse(&reply).unwrap();
+        assert_eq!(
+            parsed.get("pending").and_then(|v| match v {
+                Json::Num(number) => Some(number.as_str()),
+                _ => None,
+            }),
+            Some("0")
+        );
+        let apps = parsed.get("apps").and_then(Json::as_array).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(
+            apps[0].get("id").and_then(Json::as_str),
+            Some("social4hyq/core/demo-desktop")
+        );
+        assert_eq!(
+            apps[0].get("state").and_then(Json::as_str),
+            Some("terminal")
+        );
+        assert_eq!(
+            apps[0]
+                .get("delivered")
+                .and_then(|v| v.get("version_name"))
+                .and_then(Json::as_str),
+            Some("1.2.3")
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

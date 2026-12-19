@@ -392,6 +392,15 @@ const EN = new Map<string, string>([
   ["，状态：", ", status: "],
   ["设备 ", "device "],
   ["无法访问设备工具链（debug 证书/UDID 需要 hdc）。请在终端执行 ohos-app install <name>-desktop。", "Device toolchain unavailable (debug certificate/UDID requires hdc). Run ohos-app install <name>-desktop in Terminal."],
+  ["需终端部署", "Deploy in Terminal"],
+  ["需终端查询", "Check in Terminal"],
+  ["复制部署命令", "Copy deploy command"],
+  [" 个桌面应用", " desktop apps"],
+  ["设备部署需要终端 hdc/UDID 与 debug 证书，请复制命令在终端执行。", "Device deployment requires terminal hdc/UDID and a debug certificate; copy the command and run it in Terminal."],
+  ["终端查询/部署", "Query/deploy in Terminal"],
+  ["已交付桌面应用", "Delivered desktop apps"],
+  [" 个已交付桌面应用", " delivered desktop apps"],
+  ["以下为已通过 Homebrew 交付的桌面应用；是否已安装或需要更新需在终端用 ohos-app state 查询。", "These desktop apps have been delivered by Homebrew; check whether they are installed or need an update with ohos-app state in Terminal."]
 ]);
 
 export function T(zh: string): string {

@@ -80,6 +80,10 @@ export async function startJob(args: string[]): Promise<string> {
   return reply.id;
 }
 
+export async function queryDesktopAppsState(): Promise<string> {
+  return request('/desktop-apps', http.RequestMethod.GET);
+}
+
 export async function queryServices(): Promise<BrewService[]> {
   return JSON.parse(await request('/services', http.RequestMethod.GET)) as BrewService[];
 }
