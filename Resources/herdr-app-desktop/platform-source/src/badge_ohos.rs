@@ -6,7 +6,6 @@
 //! the last text, so setting a badge never blocks rendering.
 
 use std::sync::{mpsc, Mutex, OnceLock};
-use std::task::{Context, Poll, Wake, Waker};
 
 use openharmony_ability::{
     AsyncBridge, BridgeCallOptions, BridgePlugin, BridgeRuntime, OpenHarmonyApp,
@@ -51,7 +50,7 @@ pub(crate) fn init(app: &OpenHarmonyApp) {
                 continue;
             };
             let text = latest.unwrap_or_default();
-            let result = block_on(bridge.call_async::<BadgePlugin, _, bool>(
+            let result = crate::sound_ohos::block_on(bridge.call_async::<BadgePlugin, _, bool>(
                 "set",
                 text,
                 BridgeCallOptions::default().with_timeout_ms(5_000),
@@ -70,30 +69,5 @@ pub(crate) fn set(text: Option<&str>) {
     let Some(queue) = QUEUE.get() else { return };
     if let Ok(tx) = queue.lock() {
         let _ = tx.send(text.map(str::to_owned));
-    }
-}
-
-/// A single-future executor: the bridge resolves on the ArkTS callback thread.
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    struct ThreadWake(std::thread::Thread);
-
-    impl Wake for ThreadWake {
-        fn wake(self: std::sync::Arc<Self>) {
-            self.0.unpark();
-        }
-
-        fn wake_by_ref(self: &std::sync::Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-
-    let waker = Waker::from(std::sync::Arc::new(ThreadWake(std::thread::current())));
-    let mut cx = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        match future.as_mut().poll(&mut cx) {
-            Poll::Ready(value) => return value,
-            Poll::Pending => std::thread::park(),
-        }
     }
 }

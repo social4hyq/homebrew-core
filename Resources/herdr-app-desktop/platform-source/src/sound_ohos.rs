@@ -56,7 +56,7 @@ pub(crate) fn play_file(path: &Path) -> Result<(), String> {
 }
 
 /// A single-future executor: the bridge resolves on the ArkTS callback thread.
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
     struct ThreadWake(std::thread::Thread);
 
     impl Wake for ThreadWake {

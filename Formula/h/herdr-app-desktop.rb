@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 26
+  revision 27
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -65,18 +65,6 @@ class HerdrAppDesktop < Formula
     end
   end
 
-  # Reuse the Fast renderer files from the pinned GPUI OHOS integration.
-  resource "gpui-ohos-fast" do
-    url "https://github.com/ohos-rs/gpui-ohos/archive/9b8abdbbca4562f1520612118cd080ef6624c42a.tar.gz"
-    sha256 "676cf26c7adcf285f07d4c334f5cf7377582d32b7970e242662d5882e1f750ed"
-
-    Dir[(patch_root/"Patches/herdr-app-desktop/gpui-ohos-fast/*.patch").to_s].each do |path|
-      patch do
-        file Pathname(path).relative_path_from(patch_root).to_s
-      end
-    end
-  end
-
   # The JS runtime's sys crate has no OHOS bindings; Cargo.toml points the
   # quickjs-jit crates at this checkout and install adds the file.
   resource "quickjs-jit" do
@@ -99,13 +87,11 @@ class HerdrAppDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
-    Resources/herdr-app-desktop/platform-source/defaults/keys.ohos.json
     Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/main.js
     Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/mod.json
     Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs
     Resources/herdr-app-desktop/platform-source/src/bridge_auth.rs
     Resources/herdr-app-desktop/platform-source/src/doc_control.rs
-    Resources/herdr-app-desktop/platform-source/src/lib.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_exec.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_menus.rs
@@ -190,28 +176,6 @@ class HerdrAppDesktop < Formula
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
-    resource("gpui-ohos-fast").stage do
-      gpui = buildpath/"vendor/gpui-ohos"
-      %w[
-        docs/fast.md
-        src/ohos/fast/LICENSE
-        src/ohos/fast/NOTICE
-        src/ohos/fast/bind_groups.rs
-        src/ohos/fast/frame.rs
-        src/ohos/fast/layers/composite.rs
-        src/ohos/fast/layers/mod.rs
-        src/ohos/fast/layers/raster.rs
-        src/ohos/fast/layers/tests.rs
-        src/ohos/fast/layers/tile_cache.rs
-        src/ohos/fast/mod.rs
-        src/ohos/fast/pass_state.rs
-        src/ohos/fast/rounded_clip.rs
-      ].each do |file|
-        destination = gpui/file
-        destination.dirname.mkpath
-        cp file, destination
-      end
-    end
     quickjs = buildpath/"vendor/quickjs-jit-src/96593cd"
     resource("quickjs-jit").stage(quickjs)
     resource("quickjs-ng").stage(quickjs/"sys/quickjs")
@@ -298,8 +262,7 @@ class HerdrAppDesktop < Formula
     (pkgshare/"ohos").mkpath
     hap = libexec/"herdr-app-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
-    # The base module is also the overlay: `ohos-app` needs a module overlay to
-    # merge the personalized rawfile/bridge.conf into the HAP.
+    # The base module is also the overlay for `ohos-app` ACL customization.
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     requested = module_json.fetch("module").fetch("requestPermissions")
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|

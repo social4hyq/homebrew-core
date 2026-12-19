@@ -1,15 +1,7 @@
 diff --git a/src/ohos/wgpu_atlas.rs b/src/ohos/wgpu_atlas.rs
-index 13f2a39..2f72a27 100644
 --- a/src/ohos/wgpu_atlas.rs
 +++ b/src/ohos/wgpu_atlas.rs
-@@ -1,5 +1,5 @@
- use anyhow::Result;
--use etagere::{BucketedAtlasAllocator, size2};
-+use etagere::{size2, BucketedAtlasAllocator};
- use gpui::{
-     AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTextureList, AtlasTile, Bounds, DevicePixels,
-     PlatformAtlas, Point, Size,
-@@ -120,6 +120,27 @@ impl PlatformAtlas for WgpuAtlas {
+@@ -120,6 +120,27 @@
          }
      }
  
@@ -37,7 +29,7 @@ index 13f2a39..2f72a27 100644
      fn remove(&self, key: &AtlasKey) {
          let mut lock = self.0.lock();
  
-@@ -180,7 +201,7 @@ impl WgpuAtlasState {
+@@ -180,7 +201,7 @@
          let format = match kind {
              AtlasTextureKind::Monochrome => wgpu::TextureFormat::R8Unorm,
              AtlasTextureKind::Subpixel => wgpu::TextureFormat::Bgra8Unorm,
@@ -46,7 +38,7 @@ index 13f2a39..2f72a27 100644
          };
  
          let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-@@ -255,9 +276,17 @@ impl WgpuAtlasState {
+@@ -255,9 +276,17 @@
      }
  
      fn flush_uploads(&mut self) {

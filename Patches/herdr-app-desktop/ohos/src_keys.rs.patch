@@ -16,7 +16,7 @@ index b2802fe..801d1f2 100644
  #[cfg(target_os = "macos")]
  pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
-+pub const DEFAULTS: &str = include_str!("../defaults/keys.ohos.json");
++pub const DEFAULTS: &str = include_str!(concat!(env!("OUT_DIR"), "/keys.ohos.json"));
 +#[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "ohos"))))]
 +pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
  
@@ -49,7 +49,7 @@ index b2802fe..801d1f2 100644
 +        for keys in [
 +            include_str!("../defaults/keys.json"),
 +            include_str!("../defaults/keys.macos.json"),
-+            include_str!("../defaults/keys.ohos.json"),
++            include_str!(concat!(env!("OUT_DIR"), "/keys.ohos.json")),
 +        ] {
              assert_eq!(cx.read(|cx| super::parse(keys, cx)).err(), None);
          }
@@ -58,7 +58,7 @@ index b2802fe..801d1f2 100644
 +    #[test]
 +    fn ohos_defaults_keep_the_linux_bindings_and_add_desktop_window_keys() {
 +        let base: serde_json::Value = serde_json::from_str(include_str!("../defaults/keys.json")).unwrap();
-+        let ohos: serde_json::Value = serde_json::from_str(include_str!("../defaults/keys.ohos.json")).unwrap();
++        let ohos: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/keys.ohos.json"))).unwrap();
 +        for (section, bindings) in base.as_object().unwrap() {
 +            for (keys, action) in bindings.as_object().unwrap() {
 +                assert_eq!(ohos[section][keys], *action, "{section}.{keys}");
@@ -82,7 +82,7 @@ index b2802fe..801d1f2 100644
 +        std::fs::create_dir_all(&dir).unwrap();
 +        let path = dir.join("keys.json");
 +        let old = include_str!("../defaults/keys.json");
-+        let new = include_str!("../defaults/keys.ohos.json");
++        let new = include_str!(concat!(env!("OUT_DIR"), "/keys.ohos.json"));
 +        std::fs::write(&path, old).unwrap();
 +        let originals = [old];
 +        assert_eq!(super::load_text(&path, new, &originals).unwrap(), new);

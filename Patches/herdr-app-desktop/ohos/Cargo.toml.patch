@@ -10,12 +10,13 @@ index 685f119..baabb3c 100644
  resolver = "2"
  
  [workspace.package]
-@@ -15,10 +15,13 @@ edition.workspace = true
+@@ -15,10 +15,14 @@ edition.workspace = true
  license.workspace = true
  publish.workspace = true
  
 +[lib]
 +name = "herdr_app"
++path = "src/main.rs"
 +crate-type = ["cdylib"]
 +
  [dependencies]
@@ -25,7 +26,7 @@ index 685f119..baabb3c 100644
  herdr-shell = { path = "crates/herdr-shell" }
  gpui-base = { path = "vendor/gpui-kit/crates/base" }
  anyhow = "1"
-@@ -54,9 +57,22 @@ skrifa = "=0.44.0"
+@@ -54,9 +58,22 @@ skrifa = "=0.44.0"
  swash = "=0.2.10"
  tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd"] }
  
@@ -49,7 +50,7 @@ index 685f119..baabb3c 100644
  [target.'cfg(unix)'.dependencies]
  libc = "0.2"
  
-@@ -77,6 +93,8 @@ winresource = "0.1"
+@@ -77,6 +94,8 @@ winresource = "0.1"
  
  # herdr-shell's LLRT modules must share its quickjs-jit VM.
  [patch.crates-io]
@@ -58,7 +59,7 @@ index 685f119..baabb3c 100644
  # HERDR: production frame capture without test-support dependencies.
  gpui-pre = { path = "vendor/gpui-pre" }
  gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
-@@ -96,6 +114,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+@@ -96,6 +115,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
  # threw it away, ~40% of the main thread with a mod of many small
  # object-returning functions (longbridge/quickjs-jit#38, HERDR:).
  [patch."https://github.com/longbridge/quickjs-jit"]
@@ -69,7 +70,7 @@ index 685f119..baabb3c 100644
  quickjs-jit-runtime = { path = "vendor/quickjs-jit-runtime" }
  
  # With --target (CI builds Intel Macs on Apple Silicon), stripping a macOS
-@@ -110,3 +132,6 @@ opt-level = 2
+@@ -110,3 +133,6 @@ opt-level = 2
  # Workspace members are excluded from `"*"`; keep the mod runtime optimized in dev/sandbox builds.
  [profile.dev.package.herdr-shell]
  opt-level = 2
