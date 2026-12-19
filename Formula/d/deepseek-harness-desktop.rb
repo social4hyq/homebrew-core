@@ -7,6 +7,8 @@ class DeepseekHarnessDesktop < Formula
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
     regex(/^dsh-v(\d+\.\d+\.\d+(?:-(?:alpha|rc)\.\d+)?)$/i)
@@ -42,24 +44,25 @@ class DeepseekHarnessDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/_shared/web-shell/tray.cjs
     Resources/deepseek-harness-desktop/app-package.json
     Resources/deepseek-harness-desktop/app/config.json
     Resources/deepseek-harness-desktop/app/main.cjs
-    Resources/deepseek-harness-desktop/embedded/main.cjs
-    Resources/deepseek-harness-desktop/embedded/waiting.html
-    Resources/deepseek-harness-desktop/personalize/prepare.cjs
     Resources/deepseek-harness-desktop/app/package.json
     Resources/deepseek-harness-desktop/app/proxy-preload.cjs
     Resources/deepseek-harness-desktop/app/proxy.cjs
     Resources/deepseek-harness-desktop/app/startup.cjs
-    Resources/deepseek-harness-desktop/app/tray.cjs
     Resources/deepseek-harness-desktop/app/waiting.json
     Resources/deepseek-harness-desktop/assets/icon.png
     Resources/deepseek-harness-desktop/assets/tray-icon.png
-    Resources/deepseek-harness-desktop/tests/close-handler.test.cjs
+    Resources/deepseek-harness-desktop/embedded/config.json
+    Resources/deepseek-harness-desktop/embedded/waiting.html
+    Resources/deepseek-harness-desktop/personalize/prepare.cjs
     Resources/deepseek-harness-desktop/tests/test-proxy.cjs
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
   ].freeze
@@ -85,7 +88,7 @@ class DeepseekHarnessDesktop < Formula
     cp res/"app/proxy-preload.cjs", app
     cp res/"app/proxy.cjs", app
     cp res/"app/startup.cjs", app
-    cp res/"app/tray.cjs", app
+    cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     cp res/"app/package.json", app
     cp res/"app/config.json", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
@@ -131,29 +134,7 @@ class DeepseekHarnessDesktop < Formula
                     ],
               JSON5
 
-    # windowStageClose hides the ability and returns true, which tells the system
-    # not to close the window, so the window goes to the tray. Returning false let
-    # the system close it right after the hide: the ability's session was destroyed
-    # and the whole app was killed and relaunched. The tray quit calls app.exit()
-    # to bypass this handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
@@ -264,7 +245,7 @@ class DeepseekHarnessDesktop < Formula
 
     assert_match "libs/arm64-v8a/libelectron.so", shell_output("unzip -Z1 #{hap}")
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/app/main.cjs"
     package_spec = JSON.parse((tap_root/"Resources/deepseek-harness-desktop/app-package.json").read)
     assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
@@ -272,7 +253,8 @@ class DeepseekHarnessDesktop < Formula
     assert_equal "share/deepseek-harness-desktop/module-acl.json",
                  package_spec.dig("module_overlay", "path")
     assert_equal "dsh", package_spec.fetch("trees").first.fetch("target")
-    system "node", "--test", tap_root/"Resources/deepseek-harness-desktop/tests/close-handler.test.cjs",
+    assert_equal %w[config.json waiting.html], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    system "node", "--test", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")

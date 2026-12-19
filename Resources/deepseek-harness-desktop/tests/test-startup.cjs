@@ -41,3 +41,12 @@ test('bounds unfinished output and recovers on the next line', () => {
   collect('x'.repeat(100000)); collect(`\ndsh web: ${url}\n`);
   assert.deepEqual(found, [url]);
 });
+test('embedded accepts an allocated port while host mode keeps its fixed port', () => {
+  const found = [];
+  createUrlCollector(0, value => found.push(value))(`${url}\n`);
+  assert.deepEqual(found, [url]);
+  assert.equal(isServerUrl(url, port + 1), false);
+  assert.equal(isServerUrl(url.replace('127.0.0.1', 'localhost'), 0), false);
+  assert.equal(isServerUrl(url.replace('example-token', ''), 0), false);
+  assert.equal(isServerUrl(url.replace('127.0.0.1', 'user@127.0.0.1'), 0), false);
+});
