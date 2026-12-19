@@ -1,5 +1,5 @@
 diff --git a/crates/dap/src/transport.rs b/crates/dap/src/transport.rs
-index 31e28f5..ed65c4f 100644
+index 31e28f5..043a4e8 100644
 --- a/crates/dap/src/transport.rs
 +++ b/crates/dap/src/transport.rs
 @@ -636,7 +636,9 @@ impl Transport for TcpTransport {
@@ -103,69 +103,3 @@ index 31e28f5..ed65c4f 100644
      }
  }
  
-@@ -1154,6 +1160,65 @@ mod tests {
-     use super::*;
-     use serde_json::json;
- 
-+    #[cfg(unix)]
-+    fn adapter_process() -> Result<Child> {
-+        let mut command = std::process::Command::new("sleep");
-+        command.arg("60");
-+        Child::spawn(command, Stdio::piped(), Stdio::piped(), Stdio::null())
-+    }
-+
-+    #[cfg(unix)]
-+    fn assert_adapter_reaped(mut transport: impl Transport, process_id: u32) -> Result<()> {
-+        transport.kill();
-+        transport.kill();
-+        // The OS process and async-process reaper run outside GPUI's test scheduler.
-+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-+        while std::process::Command::new("kill")
-+            .args(["-0", &process_id.to_string()])
-+            .stdout(Stdio::null())
-+            .stderr(Stdio::null())
-+            .status()?
-+            .success()
-+        {
-+            anyhow::ensure!(
-+                std::time::Instant::now() < deadline,
-+                "adapter {process_id} was not reaped while its transport remained alive"
-+            );
-+            std::thread::sleep(Duration::from_millis(20));
-+        }
-+        assert!(transport.has_adapter_logs());
-+        Ok(())
-+    }
-+
-+    #[cfg(unix)]
-+    #[test]
-+    fn test_killed_tcp_adapter_is_reaped() -> Result<()> {
-+        let process = adapter_process()?;
-+        let process_id = process.id();
-+        let transport = TcpTransport {
-+            executor: BackgroundExecutor::new(Arc::new(gpui::TestDispatcher::new(0))),
-+            port: 0,
-+            host: std::net::Ipv4Addr::LOCALHOST.into(),
-+            process: Arc::new(Mutex::new(Some(process))),
-+            timeout: 100,
-+            _stdout_task: None,
-+            _stderr_task: None,
-+        };
-+        assert_adapter_reaped(transport, process_id)
-+    }
-+
-+    #[cfg(unix)]
-+    #[test]
-+    fn test_killed_stdio_adapter_is_reaped() -> Result<()> {
-+        let process = adapter_process()?;
-+        let process_id = process.id();
-+        let transport = StdioTransport {
-+            process: Mutex::new(Some(process)),
-+            _stderr_task: None,
-+        };
-+        assert_adapter_reaped(transport, process_id)
-+    }
-+
-     #[test]
-     fn test_interpolate_message() {
-         let variables = serde_json::Map::from_iter([

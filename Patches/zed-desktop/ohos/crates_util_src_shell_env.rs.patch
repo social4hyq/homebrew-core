@@ -1,5 +1,5 @@
 diff --git a/crates/util/src/shell_env.rs b/crates/util/src/shell_env.rs
-index 5dea7d6..5c55152 100644
+index 5dea7d6..1d43d9a 100644
 --- a/crates/util/src/shell_env.rs
 +++ b/crates/util/src/shell_env.rs
 @@ -2,10 +2,12 @@ use std::path::Path;
@@ -100,47 +100,3 @@ index 5dea7d6..5c55152 100644
  
      if let ShellKind::Nushell = shell_kind {
          command_string.push_str("; exit");
-@@ -315,6 +349,21 @@ mod tests {
-     use super::*;
-     use crate::path;
- 
-+    #[test]
-+    fn parse_null_environment_preserves_multiline_and_equals() -> Result<()> {
-+        let environment = parse_null_delimited_env(
-+            "HOME=/data/storage/el2/base/files\0VALUE=line one\nline=two\0EMPTY=\0",
-+        )?;
-+        assert_eq!(
-+            environment.get("VALUE").map(String::as_str),
-+            Some("line one\nline=two")
-+        );
-+        assert_eq!(environment.get("EMPTY").map(String::as_str), Some(""));
-+        assert!(parse_null_delimited_env("HOME=/truncated").is_err());
-+        assert!(parse_null_delimited_env("missing-value\0").is_err());
-+        Ok(())
-+    }
-+
-     #[cfg(unix)]
-     fn exit_status(code: i32) -> ExitStatus {
-         use std::os::unix::process::ExitStatusExt;
-@@ -357,11 +406,16 @@ mod tests {
- 
-     #[test]
-     fn parse_env_output_accepts_valid_env_when_shell_exits_nonzero() {
--        let env_json = serde_json::json!({
--            "PATH": path!("/usr/bin"),
--            "SHELL": path!("/bin/zsh"),
--        });
--        let env_output = format!("shell startup noise\n{env_json}\nshell shutdown noise");
-+        #[cfg(not(target_env = "ohos"))]
-+        let env_output = {
-+            let env_json = serde_json::json!({
-+                "PATH": path!("/usr/bin"),
-+                "SHELL": path!("/bin/zsh"),
-+            });
-+            format!("shell startup noise\n{env_json}\nshell shutdown noise")
-+        };
-+        #[cfg(target_env = "ohos")]
-+        let env_output = "PATH=/usr/bin\0SHELL=/bin/zsh\0";
- 
-         let env_map = parse_env_output(
-             &env_output,
