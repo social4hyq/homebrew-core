@@ -23,6 +23,6 @@ fs.mkdirSync(binDir, { recursive: true, mode: 0o700 });
 const opener = path.join(binDir, 'xdg-open');
 fs.copyFileSync(path.join(__dirname, 'xdg-open'), opener);
 fs.chmodSync(opener, 0o700);
-const hostPath = `${binDir}:${process.env.PATH || '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin'}`;
+const hostPath = `${binDir}:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin`;
 fs.writeFileSync(path.join(appDir, "antigravity-host-config.json"),
-  JSON.stringify({ home: request.host.home, brewPrefix: request.host.prefix, engine, path: hostPath }));
+  JSON.stringify({ home: request.host.home, engine, path: hostPath }));

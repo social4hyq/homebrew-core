@@ -54,7 +54,6 @@ function resolveHostConfig() {
   } catch {
     return {
       home: app.getPath('userData'),
-      brewPrefix: '/storage/Users/currentUser/.harmonybrew',
       claude: '',
       path: '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin',
     };
@@ -62,6 +61,16 @@ function resolveHostConfig() {
 }
 
 const initialHost = resolveHostConfig();
+if (typeof initialHost?.home === 'string' && path.isAbsolute(initialHost.home)) {
+  try {
+    require('./claude-import.cjs').ensureCompatShim(
+      path.join(initialHost.home, '.local', 'share', 'claude-code-desktop', 'bin'),
+      path.dirname(process.execPath),
+    );
+  } catch (error) {
+    console.warn('[claude-import] compat shim migration:', error.message);
+  }
+}
 let cliImported = Boolean(
   typeof initialHost?.claude === 'string' &&
   initialHost.claude.length > 0 &&
@@ -167,32 +176,14 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
         });
         if (selection.canceled) return;
         sendProgress('vendor-progress', 0, '准备导入');
-        const host = resolveHostConfig();
         fs.mkdirSync(root, { recursive: true, mode: 0o700 });
         const staged = fs.mkdtempSync(path.join(root, '.prepare-'));
         try {
           const output = path.join(staged, 'payload');
-          await new Promise((resolve, reject) => {
-            const child = require('node:child_process').spawn(
-              path.join(host.brewPrefix, 'opt/python@3.15/bin/python3.15'),
-              ['-B', path.join(__dirname, 'import-local.py'), selection.filePaths[0], output, path.join(__dirname, 'vendor.json')],
-              { env: { ...process.env, PATH: host.path, TMPDIR: staged } },
-            );
-            let stdout = '';
-            child.stdout.on('data', (chunk) => {
-              stdout += String(chunk);
-              let newline;
-              while ((newline = stdout.indexOf('\n')) >= 0) {
-                const line = stdout.slice(0, newline);
-                stdout = stdout.slice(newline + 1);
-                const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
-                if (match) sendProgress('vendor-progress', match[1] === '-' ? null : Number(match[1]), match[2]);
-              }
-            });
-            child.stderr.on('data', () => {});
-            child.once('error', reject);
-            child.once('close', (code) => code === 0 ? resolve() : reject(new Error('导入失败，请确认选择的是官方 Claude Desktop ARM64 安装包。')));
-          });
+          await require('./claude-import.cjs').importDesktop(
+            selection.filePaths[0], output, pin,
+            { onProgress: (pct, stage) => sendProgress('vendor-progress', pct, stage) },
+          );
           const generation = randomUUID();
           const installed = path.join(root, generation);
           const pointer = path.join(staged, 'active');
@@ -226,32 +217,13 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
         sendProgress('cli-progress', 0, '准备导入 CLI');
         const host = resolveHostConfig();
         const cliDir = path.join(host.home, '.local', 'share', 'claude-code-desktop', 'bin');
-        await new Promise((resolve, reject) => {
-          const child = require('node:child_process').spawn(
-            path.join(host.brewPrefix, 'opt/python@3.15/bin/python3.15'),
-            ['-B', path.join(__dirname, 'import-cli.py'), selection.filePaths[0], cliDir, host.brewPrefix],
-            { env: { ...process.env, PATH: host.path } },
-          );
-          let stdout = '';
-          let stderr = '';
-          child.stdout.on('data', (chunk) => {
-            stdout += String(chunk);
-            let newline;
-            while ((newline = stdout.indexOf('\n')) >= 0) {
-              const line = stdout.slice(0, newline);
-              stdout = stdout.slice(newline + 1);
-              const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
-              if (match) sendProgress('cli-progress', match[1] === '-' ? null : Number(match[1]), match[2]);
-            }
-          });
-          child.stderr.on('data', (chunk) => { stderr += String(chunk); });
-          child.once('error', reject);
-          child.once('close', (code) => {
-            if (code === 0) return resolve();
-            const msg = stderr.trim().split('\n').pop() || 'CLI 导入失败，请确认选择的是官方 Linux ARM64 Claude Code CLI。';
-            reject(new Error(msg));
-          });
-        });
+        await require('./claude-import.cjs').importCli(
+          selection.filePaths[0], cliDir,
+          {
+            toolsDir: path.dirname(process.execPath),
+            onProgress: (pct, stage) => sendProgress('cli-progress', pct, stage),
+          },
+        );
         cliImported = true;
         sendProgress('cli-progress', 100, 'CLI 导入完成');
         return { desktopImported, cliImported };

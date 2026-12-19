@@ -32,24 +32,16 @@ function firstExisting(candidates) {
   return null;
 }
 
-// Host Node and its node-pty are provided by the installer through the host
-// config (chatgpt-host-config.json: nodeCli, nodePtyDir).
-const hostNode = firstExisting([cfg.nodeCli, '/opt/harmonybrew/opt/node/bin/node',
-  hostHome && path.join(hostHome, '.harmonybrew/opt/node/bin/node')]);
+// Node and its node-pty ship inside the HAP; the launch config supplies their
+// paths so terminals never depend on a host Homebrew installation.
+const hostNode = firstExisting([cfg.nodeCli]);
 const nodePtyDir = typeof cfg.nodePtyDir === 'string' && path.isAbsolute(cfg.nodePtyDir) ? cfg.nodePtyDir : null;
 const helper = path.join(__dirname, 'owl-pty-host.cjs');
 
 function resolveShell(file) {
   // Prefer the host's bash, then zsh; fall back to what the app asked for and
   // finally /bin/sh (the app's default here, which is a bare busybox-style sh).
-  const found = firstExisting([
-    '/opt/harmonybrew/bin/bash',
-    '/opt/harmonybrew/bin/zsh',
-    hostHome && path.join(hostHome, '.harmonybrew/bin/bash'),
-    hostHome && path.join(hostHome, '.harmonybrew/bin/zsh'),
-    file,
-    '/bin/sh',
-  ]);
+  const found = firstExisting([file, '/bin/sh']);
   return found || file;
 }
 

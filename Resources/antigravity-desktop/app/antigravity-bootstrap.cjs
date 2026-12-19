@@ -61,6 +61,8 @@ const absolute = (name, value) => {
 };
 const hostHome = absolute('home', cfg.home);
 const engine = absolute('engine', cfg.engine);
+const runtimeDir = path.join(path.dirname(engine), 'glibc');
+const engineLibraryPath = () => [runtimeDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
 const asarPath = engine.replace(/\.bin$/, '.asar');
 const officialIcon = engine.replace(/\.bin$/, '.icon.png');
 console.log('AGY shell: engine=' + engine + ' exists=' + fs.existsSync(engine) + ' asar=' + rawFs.existsSync(asarPath));
@@ -110,6 +112,7 @@ async function startServer() {
     ...process.env,
     HOME: hostHome,
     PATH: cfg.path || process.env.PATH,
+    LD_LIBRARY_PATH: engineLibraryPath(),
     ...proxy,
     ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf,
     AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP: '1',
@@ -188,6 +191,7 @@ function launchHostedAsar() {
         ...(base.env || process.env),
         HOME: hostHome,
         PATH: cfg.path || process.env.PATH,
+        LD_LIBRARY_PATH: engineLibraryPath(),
         ...cachedProxy,
       },
     };
@@ -285,12 +289,6 @@ function openWindow(port) {
   return win;
 }
 
-function resolveBrewPrefix() {
-  if (typeof cfg.brewPrefix === 'string' && path.isAbsolute(cfg.brewPrefix)) return cfg.brewPrefix;
-  if (process.env.HOMEBREW_PREFIX && path.isAbsolute(process.env.HOMEBREW_PREFIX)) return process.env.HOMEBREW_PREFIX;
-  return path.join(hostHome, '.harmonybrew');
-}
-
 function openImporterWindow() {
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
   const win = new BrowserWindow({
@@ -349,38 +347,12 @@ function openImporterWindow() {
       });
       if (selection.canceled) return;
       sendProgress(0, '准备导入');
-      const brewPrefix = resolveBrewPrefix();
-      await new Promise((resolve, reject) => {
-        const child = spawn(
-          path.join(brewPrefix, 'opt/python@3.15/bin/python3.15'),
-          [
-            '-B', path.join(__dirname, 'import-local.py'),
-            selection.filePaths[0],
-            '--pin', path.join(__dirname, 'engine-pin.json'),
-            '--brew-prefix', brewPrefix,
-            '--home', hostHome,
-          ],
-          { env: { ...process.env, HOME: hostHome, PATH: cfg.path || process.env.PATH } },
-        );
-        let stdout = '';
-        let stderr = '';
-        child.stdout.on('data', (chunk) => {
-          stdout += String(chunk);
-          let newline;
-          while ((newline = stdout.indexOf('\n')) >= 0) {
-            const line = stdout.slice(0, newline);
-            stdout = stdout.slice(newline + 1);
-            const match = /^PROGRESS (\d+|-) (.*)$/.exec(line.trim());
-            if (match) sendProgress(match[1] === '-' ? null : Number(match[1]), match[2]);
-          }
-        });
-        child.stderr.on('data', (chunk) => { stderr += String(chunk); });
-        child.once('error', reject);
-        child.once('close', (code) => {
-          if (code === 0) return resolve();
-          const msg = stderr.trim().split('\n').pop() || '导入失败，请确认选择的是官方 Linux ARM64 Antigravity.tar.gz。';
-          reject(new Error(msg));
-        });
+      await require('./import-local.cjs').importLocal({
+        archive: selection.filePaths[0],
+        home: hostHome,
+        pinPath: path.join(__dirname, 'engine-pin.json'),
+        toolsDir: path.dirname(process.execPath),
+        onProgress: (pct, stage) => sendProgress(pct, stage),
       });
       sendProgress(100, '导入完成');
       return true;
@@ -394,6 +366,23 @@ function openImporterWindow() {
   return win;
 }
 
+function prepareEngineRuntime() {
+  if (typeof process.execPath !== 'string' || !path.isAbsolute(process.execPath)) return;
+  if (typeof childProcess.spawnSync !== 'function') return;
+  if (!rawFs.existsSync(engine)) return;
+  try {
+    require('./import-local.cjs').ensureEngineRuntimeSync({
+      engine,
+      root: path.dirname(engine),
+      toolsDir: path.dirname(process.execPath),
+      log: dlog,
+    });
+  } catch (error) {
+    dlog('engine runtime migration failed: ' + (error && error.message ? error.message : error));
+  }
+}
+
+prepareEngineRuntime();
 const canHostAsar = typeof app.setAppPath === 'function' &&
   rawFs.existsSync(engine) &&
   rawFs.existsSync(asarPath) &&

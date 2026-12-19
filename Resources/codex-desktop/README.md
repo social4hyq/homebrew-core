@@ -13,6 +13,6 @@ ohos-app install codex-desktop --start
 
 Select the `.deb` in Hybrora GPT. After the import finishes, exit and reopen Hybrora GPT to run the imported desktop app. If startup stops before the desktop window is ready, the next launch opens the importer so you can retry or replace the import.
 
-The formula builds an unsigned HAP from the Electron-OHOS template and the importer sources. Deployment through `ohos-app` uses the ACL variant so the app can read the selected package and run the Harmonybrew Codex CLI. The prototype bundle ID is `com.social4hyq.hybrora.gpt`; the previous `com.social4hyq.chatgpt` installation is treated as a separate legacy app.
+The formula embeds the Codex CLI, Node runtime, native libraries and node-pty into the HAP, so the installed app does not depend on a Homebrew Codex CLI or Node installation on the device. Deployment through `ohos-app` uses the ACL variant so the app can read the selected package. The prototype bundle ID is `com.social4hyq.hybrora.gpt`; the previous `com.social4hyq.chatgpt` installation is treated as a separate legacy app.
 
 Migration is user-guided. Hybrora GPT does not read, overwrite, or delete the legacy sandbox. Re-import the official package, verify the new app, and uninstall the legacy app manually only after confirming that anything you need has been preserved.

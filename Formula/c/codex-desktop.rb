@@ -5,6 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.40051"
   sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
+  revision 1
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -12,17 +13,20 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9fb34c27f6812139dc111d0c287b6aae5d870a67e38ceb3820d875e1e2bf6b31"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c80464f141ea0e2e00521a2d52992b25a2b441388eea968cecf48af590d007e7"
   end
 
+  depends_on "bzip2" => :build
+  depends_on "codex" => :build
   depends_on "gnu-tar" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-native" => :build
+  depends_on "ohos-selfsign" => :build
+  depends_on "openssl@3" => :build
   depends_on "python@3.15" => :build
   depends_on "xz" => :test
-  depends_on "codex"
-  depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "unzip"
 
@@ -56,6 +60,7 @@ class CodexDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -78,7 +83,6 @@ class CodexDesktop < Formula
     Resources/codex-desktop/index.html
     Resources/codex-desktop/main.cjs
     Resources/codex-desktop/runtime-paths.cjs
-    Resources/codex-desktop/personalize/prepare.cjs
     Resources/codex-desktop/package-lock.json
     Resources/codex-desktop/package.json
     Resources/codex-desktop/preload.cjs
@@ -87,7 +91,6 @@ class CodexDesktop < Formula
     Resources/codex-desktop/stage.py
     Resources/codex-desktop/vendor.json
     Resources/codex-desktop/test/import.test.cjs
-    Resources/codex-desktop/test/personalize.test.cjs
     Resources/codex-desktop/test/system-proxy.test.cjs
   ].freeze
 
@@ -137,9 +140,14 @@ class CodexDesktop < Formula
     node_pty.mkpath
     cp_r (buildpath/"node-pty").children, node_pty
 
-    # Keep a stripped copy of Codex for the DeveloperID app artifact.
+    # Keep a stripped, self-signed copy of Codex for the DeveloperID app
+    # artifact. Homebrew signs keg ELF files only after install, so sign the
+    # copies that are embedded into the HAP here.
     system formula_opt_prefix("ohos-sdk-native")/"llvm/bin/llvm-strip", "--strip-debug",
            "-o", libexec/"codex-embedded", formula_opt_bin("codex")/"codex"
+    signer = formula_opt_bin("ohos-selfsign")/"selfsign"
+    system signer, "--force", libexec/"codex-embedded"
+    system signer, "--force", node_pty/"build/Release/pty.node"
 
     shell = buildpath/"libelectron/ohos_hap"
 
@@ -202,13 +210,37 @@ class CodexDesktop < Formula
     system hap_clt.to_s, "stage", clt, archive.cached_download
 
     ENV["CODEX_DESKTOP_COMPAT_DIR"] = (source/"app").to_s
-    ENV["CODEX_DESKTOP_CODEX_CLI"] = (formula_opt_bin("codex")/"codex").to_s
     cd source do
       system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
       system "bash", "build.sh", shell, clt
     end
 
-    libexec.install source/"dist/codex-desktop-unsigned.hap"
+    # Ship the runtime with the HAP so installed apps do not need Homebrew's
+    # codex, node, OpenSSL or bzip2 on the device.
+    embed_spec = buildpath/"codex-embed.json"
+    embed_spec.write JSON.pretty_generate(
+      "files" => [
+        { "source" => (libexec/"codex-embedded").to_s, "target" => "libs/arm64-v8a/codex.bin",
+          "mode" => 0755, "stored" => true, "executable" => true },
+        { "source" => (formula_opt_bin("node")/"node").to_s, "target" => "libs/arm64-v8a/node.bin",
+          "mode" => 0755, "stored" => true, "executable" => true },
+        { "source" => (formula_opt_prefix("openssl@3")/"lib/libssl.so.3").to_s,
+          "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("openssl@3")/"lib/libcrypto.so.3").to_s,
+          "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0.8").to_s,
+          "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0644 },
+      ],
+      "trees" => [
+        { "source" => (libexec/"node-pty").to_s,
+          "target" => "resources/resfile/resources/app/embedded-node-pty", "mode" => 0644 },
+      ],
+    )
+    embedded_hap = buildpath/"codex-desktop-embedded-unsigned.hap"
+    system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
+           source/"dist/codex-desktop-unsigned.hap", embedded_hap, "--spec", embed_spec
+
+    libexec.install embedded_hap => "codex-desktop-unsigned.hap"
     hap = libexec/"codex-desktop-unsigned.hap"
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     manifest = module_json.fetch("app")
@@ -239,7 +271,6 @@ class CodexDesktop < Formula
         "version_code" => manifest.fetch("versionCode"),
       },
       "launch"          => { "module" => "electron", "ability" => "EntryAbility" },
-      "personalization" => { "protocol" => 1, "plugin" => "personalize/prepare.cjs" },
       "migration"       => {
         "mode"                 => "guided",
         "legacy_bundle_ids"    => ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2",
@@ -256,9 +287,6 @@ class CodexDesktop < Formula
         },
       },
     }
-    (descriptor_dir/"personalize").mkpath
-    cp tap_root/"Resources/codex-desktop/personalize/prepare.cjs",
-       descriptor_dir/"personalize/prepare.cjs"
     (descriptor_dir/"app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -287,14 +315,13 @@ class CodexDesktop < Formula
     assert_equal %w[basic acl], descriptor.dig("variants", "definitions").keys
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
-    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_nil descriptor["personalization"]
     assert_equal "guided", descriptor.dig("migration", "mode")
     assert_equal ["com.social4hyq.chatgpt", "com.social4hyq.hybrora.a2",
                   "com.social4hyq.hybrora.forgpt"],
                  descriptor.dig("migration", "legacy_bundle_ids")
     assert_equal true, descriptor.dig("migration", "preserve_legacy_data")
     assert_equal true, descriptor.dig("migration", "reimport_vendor")
-    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
     pins = JSON.parse((tap_root/"Resources/codex-desktop/vendor.json").read)
     assert_equal [version.to_s], pins.map { |pin| pin.fetch("version") }.uniq.sort
@@ -303,6 +330,15 @@ class CodexDesktop < Formula
     assert_equal stable.checksum, pin.fetch("sha256")
     entries = Utils.safe_popen_read("unzip", "-Z1", hap).lines.map(&:strip)
     assert_includes entries, "libs/arm64-v8a/libelectron.so"
+    %w[codex.bin node.bin libssl.so.3 libcrypto.so.3 libbz2.so.1.0].each do |name|
+      assert_includes entries, "libs/arm64-v8a/#{name}"
+    end
+    assert_includes entries, "resources/resfile/resources/app/embedded-node-pty/build/Release/pty.node"
+    embedded_module = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    assert_equal true, embedded_module.dig("module", "extractNativeLibs")
+    executable_paths = embedded_module.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    assert_includes executable_paths, "libs/arm64-v8a/codex.bin"
+    assert_includes executable_paths, "libs/arm64-v8a/node.bin"
     refute entries.any? { |entry| entry.end_with?(".asar", ".deb") }, "vendor payload in HAP"
     system "unzip", "-q", hap, "resources/resfile/resources/app/*"
     app = testpath/"resources/resfile/resources/app"
@@ -327,11 +363,6 @@ class CodexDesktop < Formula
     system "node", "--test", app/"test/system-proxy.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app/"system-theme.test.cjs"
     system "node", "--test", app/"system-theme.test.cjs"
-
-    with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "CODEX_TEST_TMP" => testpath.to_s) do
-      system formula_opt_bin("node")/"node",
-             tap_root/"Resources/codex-desktop/test/personalize.test.cjs"
-    end
 
     pty_probe = testpath/"pty-probe.cjs"
     pty_probe.write <<~JS

@@ -2,8 +2,9 @@
 
 // OpenHarmony Claude Desktop shell. The installer injects a per-host config
 // into the signed HAP (see claude-host-config.json). With the local ACL profile
-// the Electron process can spawn the stable Homebrew opt launcher directly;
-// there is no separately started daemon and no manually exchanged token.
+// the Electron process can spawn the imported Claude Code CLI launcher
+// directly; there is no separately started daemon and no manually exchanged
+// token.
 const { app, BrowserWindow, dialog, session, Tray, webContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -49,11 +50,13 @@ function requireAbsolute(value, label) {
 }
 
 const hostHome = requireAbsolute(hostConfig.home, 'home');
-const brewPrefix = requireAbsolute(hostConfig.brewPrefix, 'brewPrefix');
 const launcher = requireAbsolute(hostConfig.claude, 'claude');
+const libraries = typeof process.execPath === 'string' && path.isAbsolute(process.execPath)
+  ? path.dirname(process.execPath)
+  : '/system/bin';
 const hostPath = typeof hostConfig.path === 'string' && hostConfig.path.length
   ? hostConfig.path
-  : `${brewPrefix}/bin:${brewPrefix}/sbin:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin`;
+  : `${libraries}:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin`;
 const hostXdg = hostConfig.xdg && typeof hostConfig.xdg === 'object' ? hostConfig.xdg : {};
 const hostConfigDir = typeof hostConfig.claudeConfigDir === 'string' && path.isAbsolute(hostConfig.claudeConfigDir)
   ? hostConfig.claudeConfigDir
@@ -111,7 +114,7 @@ function optionIndex(args) {
 function hostEnvironment(inherited = process.env) {
   const env = { ...inherited };
   env.HOME = hostHome;
-  env.HOMEBREW_PREFIX = brewPrefix;
+  delete env.HOMEBREW_PREFIX;
   env.PATH = hostPath;
   if (hostConfigDir === hostDefaultConfigDir) delete env.CLAUDE_CONFIG_DIR;
   else env.CLAUDE_CONFIG_DIR = hostConfigDir;
@@ -173,14 +176,14 @@ function showFailure(detail) {
     type: 'warning',
     title: 'Hybrora CC 无法启动',
     message: 'Hybrora CC 无法启动 Claude Code 子进程。',
-    detail: `${detail}\n请确认本机 Homebrew Claude Code 已安装，并在安装时授予的 ACL 权限仍有效。脱敏诊断保存在应用私有数据目录。`,
+    detail: `${detail}\n请确认已通过 Hybrora CC 导入器完成 Claude Code CLI 导入，并在安装时授予的 ACL 权限仍有效。脱敏诊断保存在应用私有数据目录。`,
     buttons: ['关闭'], defaultId: 0, cancelId: 0,
   })).catch(() => {});
 }
 
 function monitorChild(child, command, args) {
   if (!child || typeof child.once !== 'function') return child;
-  const label = command === launcher ? 'host-homebrew-claude' : path.basename(command).slice(0, 80);
+  const label = command === launcher ? 'imported-claude' : path.basename(command).slice(0, 80);
   const cwdState = checkSpawnCwd({ cwd: spawnCwd(args) });
   writeDiagnostic(`launch-attempt command=${label} ${cwdState}`);
   activeChildren.add(child);
@@ -238,9 +241,9 @@ app.on('will-quit', () => {
 // Read-only launcher probe: no auth, workspace, or user content is accessed.
 try {
   fs.accessSync(launcher, fs.constants.X_OK);
-  writeDiagnostic('startup-launcher-check host-homebrew-launcher=executable');
+  writeDiagnostic('startup-launcher-check imported-claude-launcher=executable');
 } catch (error) {
-  writeDiagnostic(`startup-launcher-check host-homebrew-launcher=${typeof error?.code === 'string' ? error.code : 'denied'}`);
+  writeDiagnostic(`startup-launcher-check imported-claude-launcher=${typeof error?.code === 'string' ? error.code : 'denied'}`);
 }
 
 function verifyHostClaudeCLI() {

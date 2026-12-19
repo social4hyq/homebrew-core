@@ -12,16 +12,6 @@ TITLE = 'Hybrora GPT'
 SOURCE = Path(__file__).resolve().parent
 
 
-def default_prefix():
-    configured = os.environ.get('HOMEBREW_PREFIX')
-    if configured:
-        return Path(configured)
-    for candidate in (Path('/opt/harmonybrew'), Path.home() / '.harmonybrew'):
-        if (candidate / 'bin/brew').exists():
-            return candidate
-    return Path.home() / '.harmonybrew'
-
-
 def ignored(directory, names):
     ignored_names = {'build', '.hvigor', '.git', 'local.properties'} & set(names)
     if Path(directory).as_posix().endswith('/resfile/resources'):
@@ -78,12 +68,7 @@ def stage(template, destination):
             shared = SOURCE.parent / '_shared/hap-app' / name
         shutil.copyfile(shared, app / name)
     shutil.copyfile(SOURCE / 'assets/icon.png', app / 'app-icon.png')
-    prefix = default_prefix()
-    codex = Path(os.environ.get('CODEX_DESKTOP_CODEX_CLI') or prefix / 'opt/codex/bin/codex')
-    if not codex.is_absolute():
-        raise ValueError('CODEX_DESKTOP_CODEX_CLI must be an absolute path')
-    host_path = f'{prefix}/bin:{prefix}/sbin:/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin'
-    host = {'codex': str(codex), 'path': host_path}
+    host = {'path': '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin'}
     if proxy := os.environ.get('CODEX_DESKTOP_PROXY'):
         from urllib.parse import urlsplit
         url = urlsplit(proxy)
@@ -91,8 +76,7 @@ def stage(template, destination):
             raise ValueError('CODEX_DESKTOP_PROXY must be an HTTP loopback proxy URL without credentials')
         host['proxy'] = proxy
     (app / 'host.json').write_text(json.dumps(host))
-    compat = Path(os.environ.get('CODEX_DESKTOP_COMPAT_DIR') or
-                  prefix / 'Homebrew/Library/Taps/social4hyq/homebrew-core/Resources/codex-desktop/app')
+    compat = Path(os.environ.get('CODEX_DESKTOP_COMPAT_DIR') or SOURCE / 'app')
     (app / 'compat').mkdir()
     for name in ('owl-compat.cjs', 'owl-sqlite-shim.cjs', 'owl-host-shim.cjs', 'owl-share.cjs',
                  'owl-pty-shim.cjs', 'owl-pty-host.cjs', 'owl-utility-entry.cjs', 'owl-codex-bridge.cjs'):
