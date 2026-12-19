@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.40051"
   sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
+  revision 3
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7504a5f7fd08737065002ff26ebe913b0931062faa18b0d4bcdb299dc1fcda18"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ea251fec417dde91fa9a66cb335dd72da84c2b3061318cfe3f3e5f635f68757f"
   end
 
   depends_on "bzip2" => :build
