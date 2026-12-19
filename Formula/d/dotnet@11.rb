@@ -4,6 +4,7 @@ class DotnetAT11 < Formula
   desc ".NET Core"
   homepage "https://dotnet.microsoft.com/"
   license "MIT"
+  revision 1
   version_scheme 1
   compatibility_version 9
 
@@ -20,6 +21,81 @@ class DotnetAT11 < Formula
         resolves "https://github.com/dotnet/runtime/pull/136435"
       end
       patch do
+        url "https://github.com/dotnet/arcade/commit/fff3b6bbfb248b9e0da90f46a45a1a6be2ab286a.patch?full_index=1"
+        sha256 "707f64192bece3d161a0c1c90bb31ef67b5110968a55882b87a12e6846f3b5c6"
+        type :backport
+        resolves "https://github.com/dotnet/arcade/pull/17608"
+      end
+      patch do
+        url "https://github.com/dotnet/arcade/commit/b24cfcebe19aa2ef5241d2580debed1bca211981.patch?full_index=1"
+        sha256 "97e8a74edade0d3d5d2d64d05123265326b7d58574b549c5b8111b99ee464d9a"
+        type :backport
+        resolves "https://github.com/dotnet/arcade/pull/17723"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/14399016e4c8f63262af521ecd8197f9d38dbb29.patch?full_index=1"
+        sha256 "3ca76a7204e2032337283b8e594d06b81079cad5716cb873b801cfcb79d7fe14"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/132953"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/7408c77328c2a188ef73dc3b577eed5176cfef60.patch?full_index=1"
+        sha256 "a0cb58e5a1397451552bfca061a6f8a18c67e9911c1dc8faa2a3139faaac7f1f"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/134670"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/5b3285fb8158c7c721dd329bcdff997ea5a0a0f8.patch?full_index=1"
+        sha256 "7f65675c96675063cb4c4bdf6a5b79c3c5e01db460d13e78d0f24552b0691357"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/135321"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/f586103dc36f38cb2e95ebebe390e6b629315039.patch?full_index=1"
+        sha256 "7ba87c30ae50fd5a96b0fa9b36c35a69aa1483b95845447ba3f5453f6df21e54"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/135808"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/345da8f18d3296efc78703a0b5a60529955aeb06.patch?full_index=1"
+        sha256 "bb0303e8493427cd58727e685729018c43286a1253ef865aae83b00953d7f21a"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/135838"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/207ab0e5cfd10137f55be0b2ea8e8c493d0865fd.patch?full_index=1"
+        sha256 "40c3b53484634de8af2f80b7eb53d105efe3d306e76e6d17f6ff70255953dab3"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/135839"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/b37852e7e2cb894426fc122e9b3fae46667552a8.patch?full_index=1"
+        sha256 "dd825ec88f53a35edc94959b2546b7aa14ece01b94be31cb76816aa9c25d7a6b"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/135863"
+      end
+      patch do
+        url "https://github.com/dotnet/runtime/commit/d260b5c598ab285046e217c012f6d7126947b06a.patch?full_index=1"
+        sha256 "3b3f4597118d0cf4b3450d850f5ec85d48244f9e252f7f8ed2fbf931e639830b"
+        directory "src/runtime"
+        type :backport
+        resolves "https://github.com/dotnet/runtime/pull/136131"
+      end
+      patch do
+        url "https://github.com/dotnet/msbuild/commit/782417e68a7a1b889fe6369e21380c04fe8c3609.patch?full_index=1"
+        sha256 "7501d2bb240f1b85fbed87d08dd812362359393a5374de57bf0e9f50f5772a2f"
+        directory "src/msbuild"
+        type :backport
+        resolves "https://github.com/dotnet/msbuild/pull/15342"
+      end
+      patch do
         file "Patches/dotnet@11/0001-build-infrastructure.patch"
       end
       patch do
@@ -30,9 +106,6 @@ class DotnetAT11 < Formula
       end
       patch do
         file "Patches/dotnet@11/0004-aspnetcore.patch"
-      end
-      patch do
-        file "Patches/dotnet@11/0005-msbuild.patch"
       end
       next
     end
@@ -123,11 +196,6 @@ class DotnetAT11 < Formula
     end
   end
 
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.101-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "44879ac761c4481699c8cc09c56d628f39023bdec9f6ea6cdd26cbea34c46ce7"
-  end
-
   if OS.ohos?
     livecheck do
       skip "OpenHarmony uses a pinned .NET 11.0.100 source tag"
@@ -145,6 +213,11 @@ class DotnetAT11 < Formula
         end
       end
     end
+  end
+
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/dotnet@11-v11.0.101-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "76cbfde1a1a31ced5146e2ef0c6226d984ae9c55b53cf7d40164c141865c33f5"
   end
 
   head do
@@ -558,6 +631,16 @@ class DotnetAT11 < Formula
     end
 
     cd "dotnet" do
+      if OS.ohos?
+        # Propagate the patched root Arcade eng/common/native files into subrepos.
+        %w[src/arcade src/runtime src/sdk].each do |subrepo|
+          cp %w[eng/common/native/init-distro-rid.sh eng/common/native/init-os-and-arch.sh],
+             "#{subrepo}/eng/common/native"
+        end
+        %w[src/arcade src/aspnetcore src/runtime src/sdk].each do |subrepo|
+          cp "eng/common/native/NativeAotSupported.props", "#{subrepo}/eng/common/native"
+        end
+      end
       bootstrap_build
     end
 
