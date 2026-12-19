@@ -16,8 +16,8 @@ class Zcode < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.2.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1e2ebaec164da5f4677aeff4a886bf596b0d91680f31d813d4665c42c9adb62d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.2.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0e61628665aa6a92a1d706edb9b84a0f7d9426205ce273d86cdbea4c21bbe49e"
   end
 
   depends_on "node" => :build
