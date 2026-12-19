@@ -209,33 +209,6 @@ bool read_snapshot_pixelmap(OH_PixelmapNative* pixelmap, SnowCaptureOhosFrame* f
     return true;
 }
 
-struct CreatedPixelMap {
-    OH_PixelmapNative* pointer = nullptr;
-
-    CreatedPixelMap() = default;
-    CreatedPixelMap(const CreatedPixelMap&) = delete;
-    CreatedPixelMap& operator=(const CreatedPixelMap&) = delete;
-    ~CreatedPixelMap() {
-        if (pointer != nullptr) {
-            static_cast<void>(OH_PixelmapNative_Release(pointer));
-            static_cast<void>(OH_PixelmapNative_Destroy(&pointer));
-        }
-    }
-};
-
-struct PixelMapOptions {
-    OH_Pixelmap_InitializationOptions* pointer = nullptr;
-
-    PixelMapOptions() = default;
-    PixelMapOptions(const PixelMapOptions&) = delete;
-    PixelMapOptions& operator=(const PixelMapOptions&) = delete;
-    ~PixelMapOptions() {
-        if (pointer != nullptr) {
-            static_cast<void>(OH_PixelmapInitializationOptions_Release(pointer));
-        }
-    }
-};
-
 } // namespace
 
 extern "C" void snow_capture_ohos_set_window_geometry(int32_t window_id, int32_t x, int32_t y,
