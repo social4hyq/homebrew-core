@@ -18,7 +18,7 @@ const path = require('node:path');
 const ORIGIN_PATTERN = /http:\/\/127\.0\.0\.1:(\d{1,5})\/?\?token=[A-Za-z0-9._~-]{16,256}/;
 const ANSI_PATTERN = /\x1b\[[0-9;]*[A-Za-z]/g;
 const MAX_PENDING = 8192;
-const TOKEN_PATTERN = /^[A-Za-z0-9._~-]{16,256}$/;
+const { TOKEN_PATTERN } = require('./server-auth.cjs');
 
 // Accepts the CLI's output in chunks and reports `http://127.0.0.1:<port>`
 // once a complete line carries the address. Only finished lines are matched so
