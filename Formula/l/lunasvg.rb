@@ -7,9 +7,9 @@ class Lunasvg < Formula
   revision 1
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/lunasvg-v3.5.0-r5"
-    rebuild 3
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b9709e64704f1def6d6c18949235cea9b3d8940c3a4095f0bea1ddf753f9842"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/lunasvg-v3.5.0-r6"
+    rebuild 4
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a7760a6463a9da2bb7c677563319a63ffb267fb8f632667d01ab915f00c4adc1"
   end
 
   depends_on "cmake" => :build
@@ -41,15 +41,10 @@ class Lunasvg < Formula
       -lplutovg
     ]
 
-    if OS.ohos?
-      # Homebrew puts HOMEBREW_PREFIX/lib in LD_LIBRARY_PATH for tests. On the OHOS PC the
-      # vendor-signed SDK linker (lld) refuses the self-signed libxml2.so.16 found there
-      # before its own, so the link step fails. Build without it; the test binary below
-      # still needs it to find this formula's libraries.
-      with_env(LD_LIBRARY_PATH: nil) do
-        system ENV.cxx, pkgshare/"examples/svg2png.cpp", "-o", "svg2png", *args
-      end
-    else
+    # The OHOS SDK linker needs its bundled libxml2. The test binary still
+    # needs Homebrew's LD_LIBRARY_PATH to load the formula libraries.
+    linker_env = OS.ohos? ? { LD_LIBRARY_PATH: nil } : {}
+    with_env(linker_env) do
       system ENV.cxx, pkgshare/"examples/svg2png.cpp", "-o", "svg2png", *args
     end
     system testpath/"svg2png", test_fixtures("test.svg")
