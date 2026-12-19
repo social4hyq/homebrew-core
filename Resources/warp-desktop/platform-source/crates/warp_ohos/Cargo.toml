@@ -1,0 +1,27 @@
+[package]
+name = "warp_ohos"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "warp_ohos"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+log.workspace = true
+napi-derive-ohos.workspace = true
+napi-ohos.workspace = true
+ohos-hilog-binding.workspace = true
+openharmony-ability.workspace = true
+openharmony-ability-plugin-menu = "=1.0.0-beta.5"
+openharmony-ability-plugin-notification = "=1.0.0-beta.7"
+warp = { workspace = true, features = ["gui"] }
+warp_core.workspace = true
+warp_features.workspace = true
+warpui.workspace = true
+winit-ohos.workspace = true
+
+[build-dependencies]
+napi-build-ohos = "1.2"

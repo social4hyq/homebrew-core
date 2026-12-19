@@ -50,6 +50,24 @@ class WarpDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/warp-desktop/lockfiles/Cargo.lock
+    Resources/warp-desktop/platform-source/app/src/ohos_app_menu.rs
+    Resources/warp-desktop/platform-source/app/src/terminal/audible_bell/ohos.rs
+    Resources/warp-desktop/platform-source/crates/voice_input/src/ohos_audio.rs
+    Resources/warp-desktop/platform-source/crates/warp_ohos/Cargo.toml
+    Resources/warp-desktop/platform-source/crates/warp_ohos/build.rs
+    Resources/warp-desktop/platform-source/crates/warp_ohos/src/lib.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/platform/ohos.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/fonts/ohos.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/notifications/ohos.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_accessibility.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_display.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_host.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_menu.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_system.rs
+    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/proxy.rs
+    Resources/warp-desktop/platform-source/crates/warpui_extras/src/secure_storage/ohos.rs
     Resources/warp-desktop/app-package.json
     Resources/warp-desktop/hap/AppScope/app.json5
     Resources/warp-desktop/hap/AppScope/resources/base/element/string.json
@@ -87,6 +105,27 @@ class WarpDesktop < Formula
 
       sleep 30
       retry
+    end
+  end
+
+  def patch
+    super
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    upstream_lock_sha = "001cf014306b7a3caa6cad326cfdb549532047b70b11fb8a5bf6bfb30c623920"
+    if Digest::SHA256.file(buildpath/"Cargo.lock").hexdigest != upstream_lock_sha
+      odie "upstream lockfile changed; regenerate the OHOS lockfile"
+    end
+    cp tap_root/"Resources/warp-desktop/lockfiles/Cargo.lock", buildpath/"Cargo.lock"
+
+    source_root = tap_root/"Resources/warp-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/warp-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
     end
   end
 
