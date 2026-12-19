@@ -3,8 +3,8 @@ class OrcaDesktop < Formula
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
   # and the host runtime comes from the `orca` formula (same upstream tag).
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.313.tar.gz"
-  sha256 "c1b031e48aef1a1bf83fee02a121719bfce6e9682d4c2675f2314156e6613d6d"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.314.tar.gz"
+  sha256 "98147d435ddaba2585b53c62add74d93bd9da2ee2b641e32d63ca5120f74edd6"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
@@ -15,8 +15,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.313-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c802d0763a1e936825f982c4cb855b1e156159e1f639c7af16766c71e7ffc4e7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.314-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fb9e958ef0952a4dd11f947a64474d2baef1d7bbeea3d106a750545b3c1619f1"
   end
 
   depends_on "gnu-tar" => :build
