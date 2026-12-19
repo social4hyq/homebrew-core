@@ -17,10 +17,15 @@ case "${IMAGE:-}" in
 esac
 
 docker pull "$IMAGE"
+DOCKER_VOLUMES=(-v "$GITHUB_WORKSPACE:$TAP_IN_CONTAINER")
+if [ -n "${OHOS_BUILD_CACHE_DIR:-}" ]; then
+  mkdir -p "$OHOS_BUILD_CACHE_DIR/ccache" "$OHOS_BUILD_CACHE_DIR/sccache"
+  DOCKER_VOLUMES+=(-v "$OHOS_BUILD_CACHE_DIR:/var/cache/ohos-build")
+fi
 # seccomp=unconfined: default docker profile blocks io_uring_setup, killing bun
 docker run -d --name "$CONTAINER" --init \
   --security-opt seccomp=unconfined \
-  -v "$GITHUB_WORKSPACE:$TAP_IN_CONTAINER" \
+  "${DOCKER_VOLUMES[@]}" \
   "$IMAGE" sleep infinity
 
 # The self-hosted runner's umask creates the bind-mounted checkout as 660.

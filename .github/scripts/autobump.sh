@@ -68,7 +68,7 @@ mapfile -t CANDIDATES < <(
     | .[] | select(.version.latest != null)
     | select(.formula as $f | ($allow | index($f)) and (($custom | index($f)) | not))
     | select($only == "" or .formula == $only)
-    | "\(.formula)\t\(.version.latest)"
+    | "\(.formula)\t\(.version.latest)\t\(.version.current // "")"
   ' <<< "$JSON"
 )
 
@@ -137,6 +137,41 @@ close_superseded_prs() {
   done < <(python3 "$(dirname "$0")/autobump_custom.py" superseded-prs "$formula" "$new_pr" --open-prs-json "$prs_json" || true)
 }
 
+open_or_update_upgrade_issue() {
+  local formula="$1" current="$2" latest="$3" patch_count="$4"
+  local title="Upgrade $formula to $latest (major/minor bump requires patch rebase)"
+  local body existing_num existing_url
+  body=$(cat <<EOF
+Upstream released \`$formula\` **$latest** (currently packaged: \`$current\`).
+
+This formula currently maintains **$patch_count** OHOS patches under \`Patches/$formula/\`. Major/minor bumps for heavily patched formulae require manual patch rebasing and single-pass compilation verification before opening a PR:
+
+\`\`\`bash
+python3 scripts/patch-queue.py import --source <old-tarball> --patches Patches/$formula/ohos --worktree /tmp/${formula}-pq
+python3 scripts/patch-queue.py rebase --worktree /tmp/${formula}-pq --new-source <new-tarball>
+# resolve conflicts + local ninja -k 0 check, then:
+python3 scripts/patch-queue.py export --worktree /tmp/${formula}-pq --out Patches/$formula/ohos
+python3 .github/scripts/check-patch-context.py Patches/$formula
+\`\`\`
+
+To bypass this guard and open an automated PR anyway, manually dispatch \`autobump.yml\` with \`formula=$formula\`.
+EOF
+)
+
+  existing_num=$(gh issue list --repo social4hyq/homebrew-core --state open --limit 50 \
+    --json number,title --jq --arg pfx "Upgrade $formula to " \
+    '[.[] | select(.title | startswith($pfx))][0].number // empty' 2>/dev/null || true)
+  if [ -n "$existing_num" ]; then
+    gh issue edit "$existing_num" --repo social4hyq/homebrew-core --title "$title" --body "$body" >/dev/null 2>&1 || true
+    echo "https://github.com/social4hyq/homebrew-core/issues/$existing_num"
+    return 0
+  fi
+
+  existing_url=$(gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" --label upgrade-needed 2>/dev/null || \
+    gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" 2>/dev/null || true)
+  printf '%s\n' "$existing_url"
+}
+
 CANDIDATE_FORMULAE=$(printf '%s\n' "${CANDIDATES[@]}" | cut -f1 | paste -sd' ' -)
 OPEN_BUMP_BRANCHES=$(gh pr list --repo social4hyq/homebrew-core --state open \
   --label bump-formula-pr --limit 100 --json headRefName --jq '[.[].headRefName] | join(" ")' 2>/dev/null || true)
@@ -144,7 +179,24 @@ OPEN_BUMP_BRANCHES=$(gh pr list --repo social4hyq/homebrew-core --state open \
 for line in "${CANDIDATES[@]}"; do
   FORMULA=$(cut -f1 <<< "$line")
   LATEST=$(cut -f2 <<< "$line")
+  CURRENT=$(cut -f3 <<< "$line")
   echo "== $FORMULA -> $LATEST =="
+
+  POLICY_ARGS=("$FORMULA" "$CURRENT" "$LATEST")
+  [ -n "${ONLY_FORMULA:-}" ] && POLICY_ARGS+=("--force")
+  POLICY_JSON=""
+  POLICY_RC=0
+  POLICY_JSON=$(python3 "$(dirname "$0")/autobump_custom.py" check-bump-policy "${POLICY_ARGS[@]}") || POLICY_RC=$?
+  if [ "$POLICY_RC" -eq 3 ]; then
+    PATCH_COUNT=$(jq -r '.patch_count' <<< "$POLICY_JSON")
+    RESOLVED_CUR=$(jq -r '.current' <<< "$POLICY_JSON")
+    ISSUE_URL=$(open_or_update_upgrade_issue "$FORMULA" "$RESOLVED_CUR" "$LATEST" "$PATCH_COUNT")
+    echo "::notice::$FORMULA $RESOLVED_CUR -> $LATEST requires manual patch rebase ($PATCH_COUNT patches): ${ISSUE_URL:-issue creation failed}"
+    echo "- 📋 $FORMULA $RESOLVED_CUR → $LATEST: heavy-patch major/minor bump ($PATCH_COUNT patches), tracked via ${ISSUE_URL:-issue}" >> "$GITHUB_STEP_SUMMARY"
+    continue
+  elif [ "$POLICY_RC" -ne 0 ]; then
+    echo "::warning::$FORMULA $LATEST: bump policy check failed (exit $POLICY_RC), proceeding anyway"
+  fi
 
   BLOCKING_DEPS=""
   DEP_RC=0
