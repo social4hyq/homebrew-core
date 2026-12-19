@@ -7,7 +7,9 @@ mod render;
 mod theme;
 
 use app::BrewUi;
-use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, AppContext, Application, Bounds, WindowBounds, WindowDecorations, WindowOptions, px, size,
+};
 use openharmony_ability::OpenHarmonyApp;
 use std::cell::RefCell;
 
@@ -98,6 +100,9 @@ fn openharmony_app(app: OpenHarmonyApp) {
             }),
             window_min_size: Some(size(px(1080.0), px(720.0))),
             app_id: Some("brewui-desktop".into()),
+            // Draw our own titlebar and window controls inside GPUI instead of
+            // relying on the ArkUI shell's native window decoration.
+            window_decorations: Some(WindowDecorations::Client),
             ..Default::default()
         };
         if let Err(error) = cx.open_window(options, |_window, cx| cx.new(BrewUi::new)) {

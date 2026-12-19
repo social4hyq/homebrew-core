@@ -6,6 +6,7 @@ use crate::app::{
 use crate::host::{CataloguePackage, DesktopApp, LivePkg};
 use crate::render::{
     BtnKind, action_button, format_date, glyph, input_field, kv_row, pill, section_title,
+    skeleton_inspector, skeleton_package_rows, skeleton_plain_rows, skeleton_report_lines,
     textarea_field,
 };
 use crate::theme::Palette;
@@ -116,11 +117,18 @@ impl BrewUi {
     ) -> Option<AnyElement> {
         let p = self.palette(window);
         let content = match self.page {
+            Page::Installed | Page::Upgrades if self.inventory_loading => skeleton_inspector(p),
             Page::Installed => self.inspector_package(self.selected_package(), cx, &p),
             Page::Upgrades => self.inspector_package(self.selected_upgrade(), cx, &p),
+            Page::DesktopApps if self.desktop_loading => skeleton_inspector(p),
             Page::DesktopApps => self.inspector_desktop(self.selected_desktop(), cx, &p),
+            Page::Discover if self.discover_loading => skeleton_inspector(p),
             Page::Discover => self.inspector_discover(self.selected_discover(), cx, &p),
+            Page::Services if self.services_loading || self.service_detail_loading => {
+                skeleton_inspector(p)
+            }
             Page::Services => self.inspector_service(cx, &p),
+            Page::Doctor if self.doctor_loading => skeleton_inspector(p),
             Page::Doctor => self.inspector_doctor(cx, &p),
             Page::Configuration => return None,
         };
@@ -221,12 +229,8 @@ impl BrewUi {
                     .child(error.clone()),
             );
         }
-        if self.inventory_loading && !self.inventory_loaded {
-            column = column.child(empty_state(
-                "正在读取已安装的软件包…",
-                "brew info --installed --json=v2",
-                p,
-            ));
+        if self.inventory_loading {
+            column = column.child(skeleton_package_rows(12, 52.0, p));
         } else if !self.inventory_loaded && self.env_error.is_empty() {
             column = column.child(empty_state("正在等待执行端…", "连接 127.0.0.1:19877", p));
         } else if items.is_empty() {
@@ -456,12 +460,8 @@ impl BrewUi {
                     .child(error.clone()),
             );
         }
-        if self.inventory_loading && !self.inventory_loaded {
-            column = column.child(empty_state(
-                "正在读取可用升级…",
-                "brew info --installed --json=v2",
-                p,
-            ));
+        if self.inventory_loading {
+            column = column.child(skeleton_package_rows(12, 52.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.upgrades_query.trim().is_empty() {
@@ -646,8 +646,8 @@ impl BrewUi {
                     .child(self.desktop_error.clone()),
             );
         }
-        if self.desktop_loading && !self.desktop_loaded {
-            column = column.child(empty_state("正在读取桌面应用列表…", "/desktop-apps", p));
+        if self.desktop_loading {
+            column = column.child(skeleton_package_rows(10, 60.0, p));
         } else if apps.is_empty() {
             column = column.child(empty_state(
                 "没有已交付的桌面应用",
@@ -866,8 +866,8 @@ impl BrewUi {
                     .child(self.discover_error.clone()),
             );
         }
-        if self.discover_loading && !self.discover_loaded {
-            column = column.child(empty_state("正在读取目录…", "Harmonybrew catalogue", p));
+        if self.discover_loading {
+            column = column.child(skeleton_package_rows(12, 52.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.discover_query.trim().is_empty() {
@@ -1071,8 +1071,8 @@ impl BrewUi {
                     .child(self.services_error.clone()),
             );
         }
-        if !self.services_loaded {
-            column = column.child(empty_state("正在查询服务…", "brew-services list --json", p));
+        if self.services_loading || !self.services_loaded {
+            column = column.child(skeleton_plain_rows(10, 52.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state("没有可显示的服务", "此筛选下没有服务", p));
         } else {
@@ -1165,7 +1165,7 @@ impl BrewUi {
         let p = *p;
         let raw = self.doctor_raw.clone();
         let raw_copy = raw.clone();
-        let loaded = self.doctor_loaded;
+        let loaded = self.doctor_loaded && !self.doctor_loading;
         let valid = self.doctor.is_some();
         let findings = self
             .doctor
@@ -1216,11 +1216,7 @@ impl BrewUi {
             .w_full()
             .child(bar);
         if !loaded {
-            column = column.child(empty_state(
-                "正在检查 Harmonybrew 环境…",
-                "brew doctor --json",
-                p,
-            ));
+            column = column.child(skeleton_plain_rows(9, 60.0, p));
         } else if !valid {
             column = column.child(
                 div()
@@ -1444,7 +1440,18 @@ impl BrewUi {
                     },
                 )),
         );
-        if self.taps_loaded && !self.taps.is_empty() {
+        if self.taps_loading {
+            taps = taps.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(crate::render::skeleton_bar(84.0, 22.0, p))
+                    .child(crate::render::skeleton_bar(112.0, 22.0, p))
+                    .child(crate::render::skeleton_bar(72.0, 22.0, p))
+                    .child(crate::render::skeleton_bar(96.0, 22.0, p)),
+            );
+        } else if self.taps_loaded && !self.taps.is_empty() {
             let mut chips = div().flex().flex_wrap().gap(px(6.0));
             for tap in &self.taps {
                 let name = tap.clone();
@@ -1719,14 +1726,15 @@ impl BrewUi {
                     .child(self.config_error.clone()),
             );
         }
-        if self.config.is_empty() && self.config_error.is_empty() {
-            config_card = config_card.child(div().text_size(px(11.0)).text_color(p.dim).child(
-                if self.config_loaded {
-                    "没有可显示的配置项"
-                } else {
-                    "正在读取 brew config…"
-                },
-            ));
+        if self.config_error.is_empty() && (self.config_loading || !self.config_loaded) {
+            config_card = config_card.child(skeleton_report_lines(p));
+        } else if self.config.is_empty() && self.config_error.is_empty() {
+            config_card = config_card.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.dim)
+                    .child("没有可显示的配置项"),
+            );
         } else {
             let mut grid = div().flex().flex_col().gap(px(1.0));
             for item in &self.config {

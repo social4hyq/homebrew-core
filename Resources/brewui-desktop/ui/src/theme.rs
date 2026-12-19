@@ -1,6 +1,6 @@
 //! Official BrewUI-aligned visual tokens (light/dark resource palette).
 
-use gpui::{Rgba, rgb};
+use gpui::{Rgba, rgb, rgba};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -30,6 +30,12 @@ pub struct Palette {
     pub info_soft: Rgba,
     pub terminal: Rgba,
     pub code_default: Rgba,
+    pub skeleton: Rgba,
+    pub skeleton_soft: Rgba,
+    pub bg_grad: Rgba,
+    pub panel_grad: Rgba,
+    pub brand_soft: Rgba,
+    pub shadow: Rgba,
 }
 
 pub fn dark() -> Palette {
@@ -60,6 +66,12 @@ pub fn dark() -> Palette {
         info_soft: rgb(0x172554),
         terminal: rgb(0x070b12),
         code_default: rgb(0xe2e8f0),
+        skeleton: rgb(0x24324a),
+        skeleton_soft: rgb(0x1a2639),
+        bg_grad: rgb(0x101a2c),
+        panel_grad: rgb(0x0f1727),
+        brand_soft: rgb(0x3a2608),
+        shadow: rgba(0x00000080),
     }
 }
 
@@ -91,6 +103,12 @@ pub fn light() -> Palette {
         info_soft: rgb(0xebf2fe),
         terminal: rgb(0x0f172a),
         code_default: rgb(0xe2e8f0),
+        skeleton: rgb(0xe1e7ef),
+        skeleton_soft: rgb(0xedf1f6),
+        bg_grad: rgb(0xe7eef8),
+        panel_grad: rgb(0xf7faff),
+        brand_soft: rgb(0xfef3c7),
+        shadow: rgba(0x0f172a26),
     }
 }
 
