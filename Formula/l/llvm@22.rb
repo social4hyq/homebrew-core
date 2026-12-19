@@ -12,6 +12,11 @@ class LlvmAT22 < Formula
     regex(/^llvmorg[._-]v?(22(?:\.\d+)+)$/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/llvm@22-v22.1.8-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3889d9ee0d858415821ade942b057990fc79a9c8bb60821a691649619742f678"
+  end
+
   keg_only :versioned_formula
 
   conflicts_with "ohos-sdk", because: "both install `clang` binaries" if OS.ohos?
