@@ -160,7 +160,7 @@ class CodexDesktop < Formula
       embed_libs/"libcrypto.so.3",
       embed_libs/"libbz2.so.1.0",
     ]
-    embedded_elfs.each { |file| system patchelf, "--set-rpath", "\$ORIGIN", file }
+    embedded_elfs.each { |file| system patchelf, "--set-rpath", "$ORIGIN", file }
     signer = formula_opt_bin("ohos-selfsign")/"selfsign"
     (embedded_elfs + [node_pty/"build/Release/pty.node"]).each do |file|
       system signer, "--force", file
