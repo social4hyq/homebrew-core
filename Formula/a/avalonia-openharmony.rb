@@ -67,6 +67,12 @@ class AvaloniaOpenharmony < Formula
     sha256 "60929c00ae486cc038ea48145497ad34dbd4ac6a25c3f2fa895ce74afb4607f5"
   end
 
+  # Reuse the original MIT-licensed OpenHarmony adapter at its pinned revision.
+  resource "openharmony-adapter" do
+    url "https://github.com/maxinglo/Avalonia.OpenHarmony/archive/d8eeca6cce85a717cd9a5b771ae937cad5b7bd12.tar.gz"
+    sha256 "1fcc2639a32b49df13732eddabf4e4e6e76612422ce58f53fa45409f899028ac"
+  end
+
   # Submodules of the source tarball; the XAML compiler and DBus sources are
   # compiled into the build tasks and generators.
   resource "xamlx" do
@@ -95,13 +101,28 @@ class AvaloniaOpenharmony < Formula
   # Resources/ because GitCode's blob endpoint rejects the CI runner; the
   # hashes above are still checked before each file enters the build.
 
-  # The adapter, ArkUI host, bridge and Counter sample are additive patches
-  # maintained in this tap; no upstream file is modified.
+  # Apply the compatibility changes after staging the pinned adapter sources.
   patch_root = Pathname(__dir__).parent.parent
   Dir[(patch_root/"Patches/avalonia/ohos/*.patch").to_s].each do |path|
     patch :p1 do
       file Pathname(path).relative_path_from(patch_root).to_s
     end
+  end
+
+  def patch
+    resource("openharmony-adapter").stage do
+      platform = buildpath/"src/OpenHarmony"
+      samples = buildpath/"samples/OpenHarmony"
+      platform.mkpath
+      samples.mkpath
+      %w[Avalonia.OpenHarmony Avalonia.OpenHarmony.ArkTS Avalonia.OpenHarmony.Native].each do |name|
+        cp_r "src/#{name}", platform
+      end
+      cp_r "samples/Counter", samples
+      cp "LICENSE", platform/"LICENSE.Avalonia.OpenHarmony"
+      cp "scripts/counter-licenses/MicroCom-LICENSE.txt", platform/"LICENSE.MicroCom"
+    end
+    super
   end
 
   def install
