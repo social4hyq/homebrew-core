@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.4"
   sha256 "fa8e899133d9e52571f5feb9e8982fa92151b600947d5c7e4ee49bb0b1d49cf5"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -76,6 +76,8 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/app-package.json
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/embed-hap-files.py
+    Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/hybrora-import/import.css
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -93,7 +95,6 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
     Resources/claude-code-desktop/app/claude-ohos-config.cjs
-    Resources/claude-code-desktop/app/import-preload.cjs
     Resources/claude-code-desktop/app/import-renderer.js
     Resources/claude-code-desktop/app/import.html
     Resources/claude-code-desktop/app/shell.cjs
@@ -259,6 +260,8 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", app
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app
     # In-app importers run with Electron's Node and these JavaScript modules.
     app_deps = buildpath/"claude-app-deps"
     app_deps.mkpath
@@ -417,6 +420,8 @@ class ClaudeCodeDesktop < Formula
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", test_sources
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", test_sources
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", test_sources
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", test_sources
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", test_sources
     # The close handler test executes the block the formula injects into
     # WebAbility.ets; the staged ArkTS only exists inside the HAP.
