@@ -118,13 +118,18 @@ if cexec "brew list --versions llhttp >/dev/null 2>&1"; then
   fi
 fi
 
-# atomgit CDN has transient 404s: retry once after 90s; brew reuses partial work
+# atomgit CDN has transient 404s: retry once after 90s ONLY for transient
+# download/network errors; skip retry on deterministic compile/patch errors.
 for i in 1 2; do
   if cexec "${ENV_PREFIX}${BREW_ENV} brew install --build-bottle --verbose $KEEP_TMP $TAP/$FORMULA" 2>&1 | tee build.log; then
     break
   fi
   [ "$i" = 2 ] && exit 1
-  echo "::warning::brew install attempt $i failed, retrying in 90s (atomgit transient 404)"
+  if ! python3 "$(dirname "$0")/should-retry-build.py" build.log; then
+    echo "::error::brew install failed with deterministic build/patch error; skipping retry"
+    exit 1
+  fi
+  echo "::warning::brew install attempt $i failed with transient download/network error, retrying in 90s"
   sleep 90
 done
 

@@ -167,6 +167,30 @@ class TestAutobumpCustom(unittest.TestCase):
             [],
         )
 
+    def test_major_minor_bump_detection(self) -> None:
+        self.assertTrue(ac.is_major_or_minor_bump("1.8.3", "1.9.0"))
+        self.assertTrue(ac.is_major_or_minor_bump("1.9.0", "2.0.0"))
+        self.assertTrue(ac.is_major_or_minor_bump("0.233.0", "0.234.0"))
+        self.assertFalse(ac.is_major_or_minor_bump("1.9.0", "1.9.1"))
+        self.assertFalse(ac.is_major_or_minor_bump("1.151.0.3", "1.151.0.4"))
+        self.assertFalse(ac.is_major_or_minor_bump("20261218", "20261219"))
+
+    def test_evaluate_bump_policy(self) -> None:
+        import os
+
+        orig_cwd = os.getcwd()
+        os.chdir(REPO_ROOT)
+        self.addCleanup(os.chdir, orig_cwd)
+        heavy = ac.evaluate_bump_policy("snow-shot-desktop", "1.8.3", "1.9.0")
+        self.assertIsNotNone(heavy)
+        assert heavy is not None
+        self.assertEqual(heavy["action"], "issue")
+        self.assertGreaterEqual(int(heavy["patch_count"]), 30)
+
+        self.assertIsNone(ac.evaluate_bump_policy("snow-shot-desktop", "1.9.0", "1.9.1"))
+        self.assertIsNone(ac.evaluate_bump_policy("snow-shot-desktop", "1.8.3", "1.9.0", force=True))
+        self.assertIsNone(ac.evaluate_bump_policy("magpie-desktop", "0.233.0", "0.234.0"))
+
 
 if __name__ == "__main__":
     unittest.main()
