@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 1
+  revision 2
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -48,20 +48,12 @@ class HerdrCore < Formula
     file "Patches/herdr-core/0003-pty-resize-notify-winch.patch"
   end
 
-  # OHOS: the kernel's edge-triggered epoll can drop a socket's readable event,
-  # so tokio stops reading a client: a viewer's CREDIT frames go unread and its
-  # output stream stalls for good after a burst of terminal output. Read client
-  # sockets on a thread that waits with poll(2) instead.
+  # OHOS: edge-triggered epoll can drop socket readable/writable events and
+  # poll(2) wakeups can also go missing, stalling CREDIT frames or slow viewers
+  # for good. Wrap both client socket halves with direct non-blocking recv/send
+  # and a 100ms tokio sleep watchdog instead of spawning per-connection threads.
   patch do
-    file "Patches/herdr-core/0004-client-read-without-epoll-edge.patch"
-  end
-
-  # OHOS: the same edge-triggered epoll can drop a socket's writable event, so
-  # a write to a viewer that reads slower than the core sends waits forever
-  # once the socket fills, and that viewer's output stream stops. Write client
-  # sockets directly and wait for room with poll(2) on a thread instead.
-  patch do
-    file "Patches/herdr-core/0005-client-write-without-epoll-edge.patch"
+    file "Patches/herdr-core/0004-client-io-without-epoll-edge.patch"
   end
 
   def install
