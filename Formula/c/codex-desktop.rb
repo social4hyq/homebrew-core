@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.40051"
   sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
   license :cannot_represent # OpenAI service and software terms
-  revision 3
+  revision 4
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ea251fec417dde91fa9a66cb335dd72da84c2b3061318cfe3f3e5f635f68757f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.40051-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b7d0ad78e547fa931fd08774057e60e6aace368422792d6265ccb8014a15921"
   end
 
   depends_on "bzip2" => :build
@@ -69,7 +69,6 @@ class CodexDesktop < Formula
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
     Resources/codex-desktop/app-package.json
-    Resources/codex-desktop/app/owl-codex-bridge.cjs
     Resources/codex-desktop/app/owl-compat.cjs
     Resources/codex-desktop/app/owl-host-shim.cjs
     Resources/codex-desktop/app/owl-pty-host.cjs
@@ -87,7 +86,6 @@ class CodexDesktop < Formula
     Resources/codex-desktop/package-lock.json
     Resources/codex-desktop/package.json
     Resources/codex-desktop/preload.cjs
-    Resources/codex-desktop/probe.cjs
     Resources/codex-desktop/renderer.js
     Resources/codex-desktop/stage.py
     Resources/codex-desktop/vendor.json
