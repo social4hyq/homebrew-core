@@ -1,0 +1,2058 @@
+diff --git a/crates/rune-gpu/src/vulkan/instance.rs b/crates/rune-gpu/src/vulkan/instance.rs
+index 2d5795271..8b6db7e56 100644
+--- a/crates/rune-gpu/src/vulkan/instance.rs
++++ b/crates/rune-gpu/src/vulkan/instance.rs
+@@ -385,7 +385,7 @@ pub(crate) fn filter_desired_instance_extensions(
+         vk::EXT_SWAPCHAIN_COLORSPACE_NAME,
+         vk::KHR_GET_PHYSICAL_DEVICE_PROPERTIES2_NAME,
+     ];
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         desired.push(vk::KHR_WAYLAND_SURFACE_NAME);
+         desired.push(vk::KHR_XCB_SURFACE_NAME);
+@@ -395,6 +395,10 @@ pub(crate) fn filter_desired_instance_extensions(
+     {
+         desired.push(vk::KHR_ANDROID_SURFACE_NAME);
+     }
++    #[cfg(target_env = "ohos")]
++    {
++        desired.push(vk::OHOS_SURFACE_NAME);
++    }
+     if flags.intersects(InstanceFlags::DEBUG | InstanceFlags::VALIDATION) {
+         desired.push(vk::EXT_DEBUG_UTILS_NAME);
+     }
+diff --git a/crates/rune-gpu/src/vulkan/surface.rs b/crates/rune-gpu/src/vulkan/surface.rs
+index f48f08d57..52dca578d 100644
+--- a/crates/rune-gpu/src/vulkan/surface.rs
++++ b/crates/rune-gpu/src/vulkan/surface.rs
+@@ -206,6 +206,24 @@ impl VulkanInstance {
+                     ))
+                 })?
+             }
++            #[cfg(target_env = "ohos")]
++            (Some(RawDisplayHandle::Ohos(_)), RawWindowHandle::OhosNdk(w)) => {
++                if !self.supports_extension(vk::OHOS_SURFACE_NAME) {
++                    return Err(CreateSurfaceError::from_message(
++                        "VK_OHOS_surface is not supported by the Vulkan driver",
++                    ));
++                }
++                let info = vk::SurfaceCreateInfoOHOS {
++                    window: w.native_window.as_ptr(),
++                    ..Default::default()
++                };
++                // SAFETY: caller guarantees `native_window` is a live `OHNativeWindow*`.
++                unsafe { self.shared.raw.create_ohos_surface(&info) }.map_err(|e| {
++                    CreateSurfaceError::from_message(format!(
++                        "vkCreateSurfaceOHOS failed: {e:?}"
++                    ))
++                })?
++            }
+             #[cfg(target_os = "android")]
+             (_, RawWindowHandle::AndroidNdk(w)) => {
+                 if !self.supports_extension(vk::KHR_ANDROID_SURFACE_NAME) {
+diff --git a/crates/rune-host/src/window/event_loop.rs b/crates/rune-host/src/window/event_loop.rs
+index f81bc598d..48cb312d4 100644
+--- a/crates/rune-host/src/window/event_loop.rs
++++ b/crates/rune-host/src/window/event_loop.rs
+@@ -293,7 +293,7 @@ fn run_configured(
+     }
+     // The desktop's light or dark preference, asked for on its own thread from here: the first
+     // window waits for the answer, and by then has it (`portal_appearance::begin`).
+-    #[cfg(all(target_os = "linux", feature = "dbus"))]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos"), feature = "dbus"))]
+     crate::platform::portal_appearance::begin();
+     let event_loop = builder.build().inspect_err(|_| { let _ = crate::render::shutdown_prewarm(); }).map_err(event_loop_error)?;
+     #[cfg(target_os = "linux")]
+@@ -356,7 +356,7 @@ fn run_configured(
+     };
+     #[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+     let wayland_owned_display = event_loop.owned_display_handle();
+-    let mut windows = Windows {
++    let windows_value = Windows {
+         factory: Some(factory), args, proxy, hosts: Vec::new(), gpu: Rc::default(),
+         retired_gpus: super::retire::RetireSet::default(),
+         any_shown: false, startup_error: None,
+@@ -384,6 +384,13 @@ fn run_configured(
+         #[cfg(any(feature = "tooling", feature = "hot", all(debug_assertions, feature = "json"), test, feature = "test-hooks"))]
+         inspect,
+     };
++    // OHOS returns from `run_app` immediately after registering the XComponent callback, while
++    // later ArkTS callbacks keep driving this handler. Move it to the heap so its address stays
++    // valid for the process lifetime instead of dangling on this stack frame.
++    #[cfg(target_env = "ohos")]
++    let mut windows: &'static mut Windows = Box::leak(Box::new(windows_value));
++    #[cfg(not(target_env = "ohos"))]
++    let mut windows = windows_value;
+     super::shell_hooks::incoming_prepare();
+     #[cfg(target_os = "macos")]
+     let _remote_notifications_guard = {
+@@ -422,8 +429,18 @@ fn run_configured(
+         }),
+     );
+     crate::marks::mark("loop.run");
+-    let result = event_loop.run_app(&mut windows);
++    let result = event_loop.run_app(&mut *windows);
+     crate::marks::mark("loop.exited");
++    #[cfg(target_env = "ohos")]
++    {
++        // OHOS cannot block the ArkTS UI thread inside `run_app`; the OHOS backend registers an
++        // XComponent callback with `openharmony-ability` and returns here. `windows` was leaked on
++        // the heap above and stays alive for the process lifetime.
++        return match &result {
++            Ok(()) => Ok(()),
++            Err(error) => Err(format!("run: {error}")),
++        };
++    }
+     drop(_desktop_pointer_guard);
+     #[cfg(target_os = "macos")]
+     drop(_remote_notifications_guard);
+diff --git a/crates/rune-vk-ffi/src/vk_ffi/enums.rs b/crates/rune-vk-ffi/src/vk_ffi/enums.rs
+index ebddb1d79..414929894 100644
+--- a/crates/rune-vk-ffi/src/vk_ffi/enums.rs
++++ b/crates/rune-vk-ffi/src/vk_ffi/enums.rs
+@@ -43,6 +43,7 @@ define_enum!(StructureType {
+     ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID = 1_000_129_002,
+     ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID = 1_000_129_001,
+     ANDROID_SURFACE_CREATE_INFO_KHR = 1_000_008_000, APPLICATION_INFO = 0,
++    SURFACE_CREATE_INFO_OHOS = 1_000_685_000,
+     BIND_IMAGE_MEMORY_INFO = 1_000_157_001, BIND_IMAGE_PLANE_MEMORY_INFO = 1_000_156_002,
+     BUFFER_CREATE_INFO = 12, BUFFER_MEMORY_BARRIER = 44, COMMAND_BUFFER_ALLOCATE_INFO = 40,
+     COMMAND_BUFFER_BEGIN_INFO = 42, COMMAND_POOL_CREATE_INFO = 39,
+diff --git a/crates/rune-vk-ffi/src/vk_ffi/loader.rs b/crates/rune-vk-ffi/src/vk_ffi/loader.rs
+index c5ff531c8..36278ab77 100644
+--- a/crates/rune-vk-ffi/src/vk_ffi/loader.rs
++++ b/crates/rune-vk-ffi/src/vk_ffi/loader.rs
+@@ -114,6 +114,8 @@ pub struct InstanceExtensions {
+     pub khr_xlib_surface: bool,
+     #[cfg(target_os = "android")]
+     pub khr_android_surface: bool,
++    #[cfg(target_env = "ohos")]
++    pub ohos_surface: bool,
+ }
+ 
+ impl InstanceExtensions {
+@@ -131,6 +133,8 @@ impl InstanceExtensions {
+             khr_xlib_surface: has(KHR_XLIB_SURFACE_NAME),
+             #[cfg(target_os = "android")]
+             khr_android_surface: has(KHR_ANDROID_SURFACE_NAME),
++            #[cfg(target_env = "ohos")]
++            ohos_surface: has(OHOS_SURFACE_NAME),
+         }
+     }
+ }
+@@ -410,6 +414,10 @@ pub struct Instance {
+     create_android_surface_khr: Option<
+         unsafe extern "system" fn(InstanceHandle, *const AndroidSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result,
+     >,
++    #[cfg(target_env = "ohos")]
++    create_ohos_surface: Option<
++        unsafe extern "system" fn(InstanceHandle, *const SurfaceCreateInfoOHOS, *const c_void, *mut SurfaceKHR) -> Result,
++    >,
+ }
+ 
+ impl Instance {
+@@ -454,6 +462,8 @@ impl Instance {
+             create_xlib_surface_khr: load_inst_opt!(gipa, h, surf && exts.khr_xlib_surface, c"vkCreateXlibSurfaceKHR", unsafe extern "system" fn(InstanceHandle, *const XlibSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result),
+             #[cfg(target_os = "android")]
+             create_android_surface_khr: load_inst_opt!(gipa, h, surf && exts.khr_android_surface, c"vkCreateAndroidSurfaceKHR", unsafe extern "system" fn(InstanceHandle, *const AndroidSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result),
++            #[cfg(target_env = "ohos")]
++            create_ohos_surface: load_inst_opt!(gipa, h, surf && exts.ohos_surface, c"vkCreateSurfaceOHOS", unsafe extern "system" fn(InstanceHandle, *const SurfaceCreateInfoOHOS, *const c_void, *mut SurfaceKHR) -> Result),
+         })
+     }
+ 
+@@ -648,6 +658,14 @@ impl Instance {
+         vk_ok(unsafe { f(self.handle, info, ptr::null(), &mut s) })?;
+         Ok(s)
+     }
++    #[cfg(target_env = "ohos")]
++    pub unsafe fn create_ohos_surface(&self, info: &SurfaceCreateInfoOHOS) -> VkResult<SurfaceKHR> {
++        let Some(f) = self.create_ohos_surface else { return Err(Result::ERROR_EXTENSION_NOT_PRESENT); };
++        let mut s = SurfaceKHR::null();
++        // SAFETY: caller guarantees a live `OHNativeWindow*` in `info`.
++        vk_ok(unsafe { f(self.handle, info, ptr::null(), &mut s) })?;
++        Ok(s)
++    }
+ }
+ 
+ pub(crate) use {load_dev_opt, load_dev_promoted, load_dev_req};
+diff --git a/crates/rune-vk-ffi/src/vk_ffi/mod.rs b/crates/rune-vk-ffi/src/vk_ffi/mod.rs
+index 53fe83956..f7a6b15f5 100644
+--- a/crates/rune-vk-ffi/src/vk_ffi/mod.rs
++++ b/crates/rune-vk-ffi/src/vk_ffi/mod.rs
+@@ -54,6 +54,7 @@ pub const KHR_WAYLAND_SURFACE_NAME: &CStr = c"VK_KHR_wayland_surface";
+ pub const KHR_XCB_SURFACE_NAME: &CStr = c"VK_KHR_xcb_surface";
+ pub const KHR_XLIB_SURFACE_NAME: &CStr = c"VK_KHR_xlib_surface";
+ pub const KHR_ANDROID_SURFACE_NAME: &CStr = c"VK_KHR_android_surface";
++pub const OHOS_SURFACE_NAME: &CStr = c"VK_OHOS_surface";
+ pub const KHR_GET_PHYSICAL_DEVICE_PROPERTIES2_NAME: &CStr =
+     c"VK_KHR_get_physical_device_properties2";
+ pub const EXT_SWAPCHAIN_COLORSPACE_NAME: &CStr = c"VK_EXT_swapchain_colorspace";
+diff --git a/crates/rune-vk-ffi/src/vk_ffi/structs.rs b/crates/rune-vk-ffi/src/vk_ffi/structs.rs
+index b694cb37e..ffe432b16 100644
+--- a/crates/rune-vk-ffi/src/vk_ffi/structs.rs
++++ b/crates/rune-vk-ffi/src/vk_ffi/structs.rs
+@@ -367,6 +367,9 @@ vk_out_struct!(AndroidHardwareBufferFormatPropertiesANDROID, ANDROID_HARDWARE_BU
+ vk_in_struct!(AndroidSurfaceCreateInfoKHR, ANDROID_SURFACE_CREATE_INFO_KHR, {
+     flags: Flags, window: *mut c_void,
+ });
++vk_in_struct!(SurfaceCreateInfoOHOS, SURFACE_CREATE_INFO_OHOS, {
++    flags: Flags, window: *mut c_void,
++});
+ vk_in_struct!(SamplerCreateInfo, SAMPLER_CREATE_INFO, {
+     flags: Flags, mag_filter: Filter, min_filter: Filter, mipmap_mode: SamplerMipmapMode,
+     address_mode_u: SamplerAddressMode, address_mode_v: SamplerAddressMode,
+diff --git a/crates/rune-window/Cargo.toml b/crates/rune-window/Cargo.toml
+index d2f040103..177b0f3d2 100644
+--- a/crates/rune-window/Cargo.toml
++++ b/crates/rune-window/Cargo.toml
+@@ -70,6 +70,13 @@ web-sys = { workspace = true, optional = true, features = [
+     "Window",
+ ] }
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++openharmony-ability = { version = "=1.0.0-beta.6", features = ["keyboard", "mouse"] }
++# Pin the OHOS binding family to the versions openharmony-ability beta.6 was built against.
++ohos-arkui-binding = "=0.6.7"
++ohos-xcomponent-binding = "=0.6.3"
++ohos-image-native-binding = "=0.1.0"
++
+ [target.'cfg(target_os = "macos")'.dependencies]
+ rune-objc = { workspace = true, features = ["app-kit", "core-graphics", "foundation"] }
+ 
+diff --git a/crates/rune-window/src/backend.rs b/crates/rune-window/src/backend.rs
+index bc78b4423..d8a3fae77 100644
+--- a/crates/rune-window/src/backend.rs
++++ b/crates/rune-window/src/backend.rs
+@@ -176,6 +176,7 @@ pub(crate) use crate::web::{
+         target_os = "ios",
+         target_os = "android",
+         target_os = "redox",
++        target_env = "ohos",
+     )),
+     any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+ ))]
+@@ -184,7 +185,14 @@ pub(crate) use crate::unix::{
+     UnixEventLoop as EventLoopInner, UnixProxy as ProxyInner, UnixWindow as WindowInner,
+ };
+ 
++#[cfg(target_env = "ohos")]
++pub(crate) use crate::ohos::{
++    OhosActiveLoop as ActiveLoopInner, OhosDisplayHandle as DisplayHandleInner,
++    OhosEventLoop as EventLoopInner, OhosProxy as ProxyInner, OhosWindow as WindowInner,
++};
++
+ #[cfg(not(any(
++    target_env = "ohos",
+     all(target_os = "macos", feature = "macos"),
+     all(target_os = "windows", feature = "windows"),
+     all(target_arch = "wasm32", feature = "web"),
+@@ -195,6 +203,7 @@ pub(crate) use crate::unix::{
+             target_os = "ios",
+             target_os = "android",
+             target_os = "redox",
++            target_env = "ohos",
+         )),
+         any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+     ),
+@@ -312,6 +321,7 @@ mod stub {
+ }
+ 
+ #[cfg(not(any(
++    target_env = "ohos",
+     all(target_os = "macos", feature = "macos"),
+     all(target_os = "windows", feature = "windows"),
+     all(target_arch = "wasm32", feature = "web"),
+@@ -322,6 +332,7 @@ mod stub {
+             target_os = "ios",
+             target_os = "android",
+             target_os = "redox",
++            target_env = "ohos",
+         )),
+         any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+     ),
+diff --git a/crates/rune-window/src/event_loop.rs b/crates/rune-window/src/event_loop.rs
+index 49e0e80f9..9c5d960ef 100644
+--- a/crates/rune-window/src/event_loop.rs
++++ b/crates/rune-window/src/event_loop.rs
+@@ -568,6 +568,10 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
+     ///
+     /// Returns [`EventLoopError::NotSupported`] when built without a concrete OS backend module.
+     pub fn build(&mut self) -> Result<EventLoop<T>, EventLoopError> {
++        #[cfg(target_env = "ohos")]
++        {
++            return crate::ohos::build_event_loop::<T>().map(EventLoop::from_inner);
++        }
+         #[cfg(all(target_os = "macos", feature = "macos"))]
+         {
+             return crate::macos::build_event_loop(&self.macos);
+@@ -587,6 +591,7 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+diff --git a/crates/rune-window/src/lib.rs b/crates/rune-window/src/lib.rs
+index d455143d3..3af9c9cbb 100644
+--- a/crates/rune-window/src/lib.rs
++++ b/crates/rune-window/src/lib.rs
+@@ -8,6 +8,7 @@
+ 
+ #![cfg_attr(
+     not(any(
++        target_env = "ohos",
+         all(target_os = "macos", feature = "macos"),
+         all(target_os = "windows", feature = "windows"),
+         all(target_arch = "wasm32", feature = "web"),
+@@ -18,6 +19,7 @@
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ),
+@@ -44,10 +46,25 @@ pub mod platform;
+         target_os = "ios",
+         target_os = "android",
+         target_os = "redox",
++        target_env = "ohos",
+     )),
+     any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+ ))]
+ pub mod unix;
++
++// OHOS only needs the keyboard translation types (`winit::unix::xkb`) from the Unix module;
++// the Wayland/X11 event-loop and window modules are replaced by `ohos`.
++#[cfg(all(
++    target_env = "ohos",
++    any(feature = "wayland", feature = "wayland-core", feature = "x11"),
++))]
++pub mod unix {
++    #[path = "xkb/mod.rs"]
++    pub mod xkb;
++}
++#[cfg(target_env = "ohos")]
++#[allow(unsafe_code)]
++pub mod ohos;
+ #[cfg(all(target_arch = "wasm32", feature = "web"))]
+ pub mod web;
+ #[cfg(all(target_os = "windows", feature = "windows"))]
+diff --git a/crates/rune-window/src/ohos.rs b/crates/rune-window/src/ohos.rs
+new file mode 100644
+index 000000000..062d7ae9c
+--- /dev/null
++++ b/crates/rune-window/src/ohos.rs
+@@ -0,0 +1,1489 @@
++//! OpenHarmony windowing backend (OHOS NAPI + XComponent via `openharmony-ability`).
++//!
++//! The ArkTS UI thread owns the native XComponent surface. `openharmony-ability` delivers
++//! surface, lifecycle, and input callbacks on that thread; this module turns them into the
++//! `rune-window` event-loop contract used by `rune-host`'s desktop window manager.
++//!
++//! Unlike the Wayland/X11/Win32 loops, `run_app` cannot block the UI thread (ArkTS must keep
++//! pumping its own event loop to deliver XComponent callbacks). It registers a callback with
++//! `OpenHarmonyApp::run_loop` and returns immediately; subsequent callbacks drive the stored
++//! `ApplicationHandler`. Callers in `rune-host` keep the handler alive for the process lifetime.
++
++#![allow(unsafe_code)]
++
++use std::any::Any;
++use std::cell::{Cell, RefCell};
++use std::collections::HashSet;
++use std::ffi::c_void;
++use std::marker::PhantomData;
++use std::ptr::NonNull;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::{Arc, Mutex, OnceLock, Weak};
++
++use openharmony_ability::xcomponent::{
++    Action as OhosKeyAction, KeyCode as OhosKeyCode, MouseAction, MouseButton as OhosMouseButton,
++    MouseEventData, TouchEvent as OhosTouchEvent, TouchEventData,
++};
++use openharmony_ability::{
++    ArkUiInputEvent, AxisEventData, ColorMode, Event as AbilityEvent, FrameInputDelivery,
++    InputEvent, KeyboardInputDelivery, OpenHarmonyApp, XComponentInputEvent,
++};
++use raw_window_handle::{
++    DisplayHandle, HandleError, OhosDisplayHandle as RawOhosDisplayHandle, OhosNdkWindowHandle,
++    RawDisplayHandle, RawWindowHandle, WindowHandle,
++};
++
++use crate::backend::{
++    ActiveLoopBackend, DisplayBackend, EventLoopBackend, ProxyBackend, WindowBackend,
++};
++use crate::cursor::Cursor;
++use crate::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
++use crate::event::{
++    DeviceEvents, DeviceId, ElementState, KeyEvent, Modifiers, MouseButton,
++    MouseScrollDelta, StartCause, Touch, TouchPhase, WindowEvent,
++};
++use crate::event_loop::{
++    ActiveEventLoop, ApplicationHandler, ControlFlow, EventLoopClosed, EventLoopError,
++    EventLoopProxy, ExternalError, NotSupportedError, OsError, OwnedDisplayHandle,
++};
++use crate::icon::Icon;
++use crate::keyboard::{
++    Key, KeyCode as RuneKeyCode, KeyLocation, ModifiersState, NamedKey, NativeKey, NativeKeyCode,
++    PhysicalKey, SmolStr,
++};
++use crate::monitor::{MonitorHandle, MonitorInfo, MonitorNativeId};
++use crate::window::{
++    CursorGrabMode, Fullscreen, ImePurpose, ResizeDirection, Theme, UserAttentionType,
++    WindowAttributes, WindowButtons, WindowId, WindowLevel,
++};
++
++pub use openharmony_ability::OpenHarmonyApp as OhosAbilityApp;
++
++static APP: OnceLock<OpenHarmonyApp> = OnceLock::new();
++static MAIN_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
++
++thread_local! {
++    static DISPATCHER: RefCell<Option<Box<dyn ErasedHandler>>> = const { RefCell::new(None) };
++    static DISPATCH_DEPTH: Cell<u32> = const { Cell::new(0) };
++    static DISPATCH_NESTED: RefCell<Vec<NestedAbilityEvent>> = const { RefCell::new(Vec::new()) };
++}
++
++/// Registers the process-wide `OpenHarmonyApp` created by the `#[ability]` entrypoint.
++///
++/// Must be called on the ArkTS main thread before `rune` builds its event loop.
++pub fn install_app(app: OpenHarmonyApp) {
++    let _ = MAIN_THREAD.set(std::thread::current().id());
++    let _ = app.set_keyboard_input_delivery(KeyboardInputDelivery::ArkUi);
++    let _ = APP.set(app);
++}
++
++fn shared_app() -> Option<OpenHarmonyApp> {
++    APP.get().cloned()
++}
++
++fn is_main_thread() -> bool {
++    MAIN_THREAD.get().is_some_and(|id| *id == std::thread::current().id())
++}
++
++pub(crate) fn build_event_loop<T: Send + 'static>() -> Result<OhosEventLoop<T>, EventLoopError> {
++    let app = shared_app().ok_or_else(|| {
++        EventLoopError::NotSupported(NotSupportedError::with_reason(
++            "OpenHarmony app is not installed; call rune::ohos::install_app before running",
++        ))
++    })?;
++    let waker = app.create_waker();
++    let shared = Arc::new(OhosShared {
++        app,
++        waker,
++        queue: Mutex::new(Vec::new()),
++        control_flow: Mutex::new(ControlFlow::Wait),
++        surface: Mutex::new(None),
++        windows: Mutex::new(Vec::new()),
++        next_window: AtomicU64::new(1),
++        modifiers: Mutex::new(ModifiersState::empty()),
++        pressed_keys: Mutex::new(HashSet::new()),
++        exiting: AtomicBool::new(false),
++        exited: AtomicBool::new(false),
++        closed: AtomicBool::new(false),
++        resumed: AtomicBool::new(false),
++        cursor_entered: AtomicBool::new(false),
++        started: AtomicBool::new(false),
++        mouse_button_down: Mutex::new([false; 5]),
++    });
++    Ok(OhosEventLoop { shared, _marker: PhantomData })
++}
++
++struct OhosShared {
++    app: OpenHarmonyApp,
++    waker: openharmony_ability::OpenHarmonyWaker,
++    queue: Mutex<Vec<Mail>>,
++    control_flow: Mutex<ControlFlow>,
++    surface: Mutex<Option<SurfaceInfo>>,
++    windows: Mutex<Vec<Weak<OhosWindowState>>>,
++    next_window: AtomicU64,
++    modifiers: Mutex<ModifiersState>,
++    pressed_keys: Mutex<HashSet<u32>>,
++    exiting: AtomicBool,
++    exited: AtomicBool,
++    closed: AtomicBool,
++    resumed: AtomicBool,
++    cursor_entered: AtomicBool,
++    started: AtomicBool,
++    mouse_button_down: Mutex<[bool; 5]>,
++}
++
++#[derive(Clone, Copy)]
++struct SurfaceInfo {
++    ptr: usize,
++    size: PhysicalSize<u32>,
++    scale: f64,
++}
++
++enum Mail {
++    User(Box<dyn Any + Send>),
++    Wake,
++}
++
++impl OhosShared {
++    fn push_mail(&self, mail: Mail) {
++        self.queue.lock().unwrap_or_else(|e| e.into_inner()).push(mail);
++        // Calling the TSFN waker from inside an ability callback would try to re-enter
++        // `openharmony-ability`'s event-loop borrow. When already on the main thread, the
++        // current turn drains the queue before returning.
++        if !is_main_thread() || DISPATCH_DEPTH.with(|d| d.get()) == 0 {
++            self.waker.wake();
++        }
++    }
++
++    fn take_mail(&self) -> Vec<Mail> {
++        std::mem::take(&mut *self.queue.lock().unwrap_or_else(|e| e.into_inner()))
++    }
++
++    fn has_mail(&self) -> bool {
++        !self.queue.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
++    }
++
++    fn control_flow(&self) -> ControlFlow {
++        *self.control_flow.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    fn surface(&self) -> Option<SurfaceInfo> {
++        *self.surface.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    fn scale(&self) -> f64 {
++        self.surface().map(|s| s.scale).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0)
++    }
++
++    fn size(&self) -> PhysicalSize<u32> {
++        self.surface().map(|s| s.size).unwrap_or_else(|| PhysicalSize::new(1280, 800))
++    }
++
++    fn register_window(&self, state: &Arc<OhosWindowState>) {
++        let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
++        windows.retain(|w| w.strong_count() > 0);
++        windows.push(Arc::downgrade(state));
++    }
++
++    fn take_redraws(&self) -> Vec<WindowId> {
++        let windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
++        let mut out = Vec::new();
++        for weak in windows.iter() {
++            if let Some(window) = weak.upgrade()
++                && window.redraw_requested.swap(false, Ordering::AcqRel)
++            {
++                out.push(window.id);
++            }
++        }
++        out
++    }
++
++    fn first_window(&self) -> Option<WindowId> {
++        let windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
++        windows.iter().find_map(|w| w.upgrade().map(|w| w.id))
++    }
++
++    fn monitor_info(&self) -> MonitorInfo {
++        let (w, h) = self.app.display_size();
++        let scale = {
++            let s = f64::from(self.app.scale());
++            if s.is_finite() && s > 0.0 { s } else { 1.0 }
++        };
++        let mut size = if w > 0 && h > 0 { PhysicalSize::new(w, h) } else { self.size() };
++        if size.width == 0 || size.height == 0 {
++            size = PhysicalSize::new(1280, 800);
++        }
++        MonitorInfo {
++            name: Some("OpenHarmony Display".into()),
++            size,
++            position: PhysicalPosition::new(0, 0),
++            scale_factor: scale,
++            refresh_rate_millihertz: Some(self.app.refresh_rate().max(1) * 1000),
++            native_id: MonitorNativeId::Unknown(1),
++            video_modes: Vec::new(),
++        }
++    }
++
++    fn themed(&self) -> Option<Theme> {
++        match self.app.config().color_mode {
++            ColorMode::Dark => Some(Theme::Dark),
++            ColorMode::Light => Some(Theme::Light),
++            ColorMode::NoSet => None,
++        }
++    }
++}
++
++// ---------------------------------------------------------------------------
++// Type-erased application handler storage
++// ---------------------------------------------------------------------------
++
++enum NestedAbilityEvent {
++    Input(InputEvent),
++    Focus(bool),
++}
++
++trait ErasedHandler {
++    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause);
++    fn resumed(&mut self, event_loop: &ActiveEventLoop);
++    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Box<dyn Any + Send>);
++    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent);
++    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop);
++    fn exiting(&mut self, event_loop: &ActiveEventLoop);
++    fn memory_warning(&mut self, event_loop: &ActiveEventLoop);
++}
++
++struct HandlerImpl<T: Send + 'static> {
++    ptr: *mut (dyn ApplicationHandler<T> + 'static),
++    _marker: PhantomData<T>,
++}
++
++impl<T: Send + 'static> ErasedHandler for HandlerImpl<T> {
++    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
++        // SAFETY: `ptr` points at the leaked `Windows` handler owned by rune-host for the
++        // lifetime of the process; all calls happen on the ArkTS UI thread.
++        unsafe { (*self.ptr).new_events(event_loop, cause) };
++    }
++    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).resumed(event_loop) };
++    }
++    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Box<dyn Any + Send>) {
++        let Ok(typed) = event.downcast::<T>() else { return };
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).user_event(event_loop, *typed) };
++    }
++    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).window_event(event_loop, id, event) };
++    }
++    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).about_to_wait(event_loop) };
++    }
++    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).exiting(event_loop) };
++    }
++    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
++        // SAFETY: see `new_events`.
++        unsafe { (*self.ptr).memory_warning(event_loop) };
++    }
++}
++
++fn with_handler(shared: &Arc<OhosShared>, f: impl FnOnce(&mut dyn ErasedHandler, &ActiveEventLoop)) {
++    let active = ActiveEventLoop::from_inner(OhosActiveLoop { shared: Arc::clone(shared) });
++    DISPATCHER.with(|slot| {
++        let mut borrow = match slot.try_borrow_mut() {
++            Ok(borrow) => borrow,
++            Err(_) => return,
++        };
++        if let Some(handler) = borrow.as_mut() {
++            f(handler.as_mut(), &active);
++        }
++    });
++}
++
++fn dispatch_turn(shared: &Arc<OhosShared>, cause: StartCause, mut redraws: Vec<WindowId>) {
++    if shared.closed.load(Ordering::Acquire) {
++        return;
++    }
++    DISPATCH_DEPTH.with(|d| d.set(d.get() + 1));
++    struct DepthGuard;
++    impl Drop for DepthGuard {
++        fn drop(&mut self) {
++            DISPATCH_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
++        }
++    }
++    let _guard = DepthGuard;
++    with_handler(shared, |handler, active| {
++        handler.new_events(active, cause);
++        if !redraws.is_empty() {
++            for id in redraws.drain(..) {
++                handler.window_event(active, id, WindowEvent::RedrawRequested);
++            }
++        }
++        loop {
++            let mail = shared.take_mail();
++            if mail.is_empty() {
++                break;
++            }
++            for item in mail {
++                match item {
++                    Mail::User(event) => handler.user_event(active, event),
++                    Mail::Wake => {}
++                }
++            }
++        }
++        handler.about_to_wait(active);
++        if shared.exiting.load(Ordering::Acquire) && !shared.exited.swap(true, Ordering::AcqRel) {
++            handler.exiting(active);
++            shared.closed.store(true, Ordering::Release);
++        }
++    });
++}
++
++fn dispatch_window_events(shared: &Arc<OhosShared>, id: WindowId, events: Vec<WindowEvent>) {
++    if events.is_empty() || shared.closed.load(Ordering::Acquire) {
++        return;
++    }
++    DISPATCH_DEPTH.with(|d| d.set(d.get() + 1));
++    struct DepthGuard;
++    impl Drop for DepthGuard {
++        fn drop(&mut self) {
++            DISPATCH_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
++        }
++    }
++    let _guard = DepthGuard;
++    with_handler(shared, |handler, active| {
++        handler.new_events(
++            active,
++            StartCause::WaitCancelled { start: rune_core::time::now(), requested_resume: None },
++        );
++        for event in events {
++            handler.window_event(active, id, event);
++        }
++        loop {
++            let mail = shared.take_mail();
++            if mail.is_empty() {
++                break;
++            }
++            for item in mail {
++                match item {
++                    Mail::User(event) => handler.user_event(active, event),
++                    Mail::Wake => {}
++                }
++            }
++        }
++        handler.about_to_wait(active);
++        if shared.exiting.load(Ordering::Acquire) && !shared.exited.swap(true, Ordering::AcqRel) {
++            handler.exiting(active);
++            shared.closed.store(true, Ordering::Release);
++        }
++    });
++}
++
++// ---------------------------------------------------------------------------
++// Ability event pump
++// ---------------------------------------------------------------------------
++
++fn surface_size(shared: &OhosShared) -> (PhysicalSize<u32>, f64) {
++    let rect = shared.app.content_rect();
++    let mut w = rect.width.max(0) as u32;
++    let mut h = rect.height.max(0) as u32;
++    if w == 0 || h == 0 {
++        let (dw, dh) = shared.app.display_size();
++        w = dw.max(1);
++        h = dh.max(1);
++    }
++    let s = f64::from(shared.app.scale());
++    let scale = if s.is_finite() && s > 0.0 { s } else { 1.0 };
++    (PhysicalSize::new(w, h), scale)
++}
++
++fn update_surface(shared: &Arc<OhosShared>, create: bool) {
++    if create {
++        let (size, scale) = surface_size(shared);
++        let ptr = shared
++            .app
++            .native_window()
++            .map(|w| w.raw() as usize)
++            .unwrap_or(0);
++        *shared.surface.lock().unwrap_or_else(|e| e.into_inner()) =
++            Some(SurfaceInfo { ptr, size, scale });
++        // Subscribe to per-vsync XComponent frame callbacks used as the OHOS frame clock.
++        let _ = shared.app.set_frame_input_delivery_for(0, FrameInputDelivery::Continuous);
++    } else {
++        *shared.surface.lock().unwrap_or_else(|e| e.into_inner()) = None;
++    }
++}
++
++fn on_surface_created(shared: &Arc<OhosShared>) {
++    update_surface(shared, true);
++    let (size, _scale) = surface_size(shared);
++    let first_resume = !shared.resumed.swap(true, Ordering::AcqRel);
++    DISPATCH_DEPTH.with(|d| d.set(d.get() + 1));
++    struct DepthGuard;
++    impl Drop for DepthGuard {
++        fn drop(&mut self) {
++            DISPATCH_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
++        }
++    }
++    let _guard = DepthGuard;
++    with_handler(shared, |handler, active| {
++        handler.new_events(active, StartCause::Init);
++        if first_resume {
++            handler.resumed(active);
++        }
++        if let Some(id) = shared.first_window() {
++            handler.window_event(active, id, WindowEvent::Resized(size));
++            handler.window_event(active, id, WindowEvent::Focused(true));
++        }
++        loop {
++            let mail = shared.take_mail();
++            if mail.is_empty() {
++                break;
++            }
++            for item in mail {
++                match item {
++                    Mail::User(event) => handler.user_event(active, event),
++                    Mail::Wake => {}
++                }
++            }
++        }
++        handler.about_to_wait(active);
++    });
++    // Frames may have been requested by resumed/about_to_wait; draw once immediately if the
++    // surface is already live and the vsync callback has not fired yet.
++    let redraws = shared.take_redraws();
++    if !redraws.is_empty() {
++        dispatch_turn(shared, StartCause::Init, redraws);
++    }
++}
++
++fn on_surface_destroyed(shared: &Arc<OhosShared>) {
++    let first = shared.first_window();
++    update_surface(shared, false);
++    if let Some(id) = first {
++        dispatch_window_events(shared, id, vec![WindowEvent::Occluded(true)]);
++    }
++}
++
++fn on_resize(shared: &Arc<OhosShared>, size: Option<(i32, i32)>) {
++    let (new_size, scale) = if let Some((w, h)) = size {
++        let s = f64::from(shared.app.scale());
++        let scale = if s.is_finite() && s > 0.0 { s } else { 1.0 };
++        (PhysicalSize::new(w.max(1) as u32, h.max(1) as u32), scale)
++    } else {
++        surface_size(shared)
++    };
++    if let Some(surface) = shared.surface.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++        surface.size = new_size;
++        surface.scale = scale;
++    }
++    if let Some(id) = shared.first_window() {
++        dispatch_window_events(shared, id, vec![WindowEvent::Resized(new_size)]);
++    }
++}
++
++fn on_focus(shared: &Arc<OhosShared>, focused: bool) {
++    let Some(id) = shared.first_window() else { return };
++    if let Some(window) = find_window(shared, id) {
++        window.focused.store(focused, Ordering::Release);
++    }
++    dispatch_window_events(shared, id, vec![WindowEvent::Focused(focused)]);
++}
++
++fn find_window(shared: &OhosShared, id: WindowId) -> Option<Arc<OhosWindowState>> {
++    let windows = shared.windows.lock().unwrap_or_else(|e| e.into_inner());
++    windows.iter().filter_map(Weak::upgrade).find(|w| w.id == id)
++}
++
++fn on_frame(shared: &Arc<OhosShared>) {
++    let now = rune_core::time::now();
++    let cf = shared.control_flow();
++    let redraws = shared.take_redraws();
++    let (due, cause) = match cf {
++        ControlFlow::Poll => (None, StartCause::Poll),
++        ControlFlow::WaitUntil(deadline) if now >= deadline => (
++            Some(deadline),
++            StartCause::ResumeTimeReached { start: now, requested_resume: deadline },
++        ),
++        _ => (None, StartCause::WaitCancelled { start: now, requested_resume: None }),
++    };
++    let due_passed = due.is_some();
++    if redraws.is_empty() && !matches!(cf, ControlFlow::Poll) && !due_passed {
++        return;
++    }
++    dispatch_turn(shared, cause, redraws);
++}
++
++fn on_ability_event(shared: &Arc<OhosShared>, event: AbilityEvent<'_>) {
++    match event {
++        AbilityEvent::SurfaceCreate => on_surface_created(shared),
++        AbilityEvent::SurfaceDestroy => on_surface_destroyed(shared),
++        AbilityEvent::WindowResize { window_id, size } if window_id == 0 => {
++            on_resize(shared, Some((size.width, size.height)));
++        }
++        AbilityEvent::ContentRectChange(change) => {
++            // Content rect changes may carry zero before layout; ignore empty.
++            if change.rect.width > 0 && change.rect.height > 0 {
++                on_resize(shared, None);
++            }
++        }
++        AbilityEvent::GainedFocus => on_focus(shared, true),
++        AbilityEvent::LostFocus | AbilityEvent::Stop | AbilityEvent::Pause => on_focus(shared, false),
++        AbilityEvent::WindowFocusChanged { window_id, focused } if window_id == 0 => {
++            on_focus(shared, focused);
++        }
++        AbilityEvent::Resume(_) => on_focus(shared, true),
++        AbilityEvent::UserEvent => dispatch_turn(
++            shared,
++            StartCause::WaitCancelled { start: rune_core::time::now(), requested_resume: None },
++            Vec::new(),
++        ),
++        AbilityEvent::WindowRedraw(_) => on_frame(shared),
++        AbilityEvent::Input(input) => handle_input(shared, input),
++        AbilityEvent::KeyboardEvent(_) => {}
++        AbilityEvent::LowMemory => {
++            DISPATCH_DEPTH.with(|d| d.set(d.get() + 1));
++            with_handler(shared, |handler, active| handler.memory_warning(active));
++            DISPATCH_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
++        }
++        AbilityEvent::ConfigChanged(_) => {
++            if let Some(id) = shared.first_window()
++                && let Some(theme) = shared.themed()
++            {
++                dispatch_window_events(shared, id, vec![WindowEvent::ThemeChanged(theme)]);
++            }
++        }
++        AbilityEvent::TextInputReadyChanged { .. }
++        | AbilityEvent::SubWindowSurfaceCreate(_)
++        | AbilityEvent::SubWindowSurfaceDestroy(_)
++        | AbilityEvent::SubWindowInput { .. }
++        | AbilityEvent::SubWindowRedraw { .. }
++        | AbilityEvent::SubWindowClosed(_)
++        | AbilityEvent::NewWant { .. }
++        | AbilityEvent::Create
++        | AbilityEvent::Destroy
++        | AbilityEvent::WindowCreate
++        | AbilityEvent::WindowDestroy
++        | AbilityEvent::SaveState(_)
++        | AbilityEvent::AvoidAreaChange(_) => {}
++        _ => {}
++    }
++}
++
++fn handle_input(shared: &Arc<OhosShared>, input: InputEvent) {
++    let Some(id) = shared.first_window() else { return };
++    let mut events = Vec::new();
++    match input {
++        InputEvent::XComponent(XComponentInputEvent::Key(key)) => {
++            handle_key(shared, key.code.into(), key.action, 0, false, &mut events);
++        }
++        InputEvent::XComponent(XComponentInputEvent::Mouse(mouse)) => {
++            handle_mouse(shared, mouse, &mut events);
++        }
++        InputEvent::XComponent(XComponentInputEvent::Touch(touch)) => {
++            handle_touch(touch, &mut events);
++        }
++        InputEvent::XComponent(XComponentInputEvent::Hover(_)) => {}
++        InputEvent::ArkUi(ArkUiInputEvent::Key(key)) => {
++            handle_key(
++                shared,
++                key.code,
++                key.action,
++                key.unicode,
++                key.ime_consumed,
++                &mut events,
++            );
++        }
++        InputEvent::ArkUi(ArkUiInputEvent::Axis(axis)) => handle_axis(axis, &mut events),
++        InputEvent::ArkUi(ArkUiInputEvent::FocusChanged(focused)) => {
++            events.push(WindowEvent::Focused(focused));
++        }
++        InputEvent::ArkUi(ArkUiInputEvent::Pointer(_)) => {}
++        InputEvent::ArkUi(ArkUiInputEvent::Gesture(_)) => {}
++        InputEvent::Ime(ime) => handle_ime(ime, &mut events),
++        _ => {}
++    }
++    if !events.is_empty() {
++        dispatch_window_events(shared, id, events);
++    }
++}
++
++fn keycode_of(code: OhosKeyCode) -> u32 {
++    code as u32
++}
++
++fn map_physical_key(code: OhosKeyCode) -> PhysicalKey {
++    use OhosKeyCode::*;
++    let kc = match code {
++        Key0 => Some(RuneKeyCode::Digit0),
++        Key1 => Some(RuneKeyCode::Digit1),
++        Key2 => Some(RuneKeyCode::Digit2),
++        Key3 => Some(RuneKeyCode::Digit3),
++        Key4 => Some(RuneKeyCode::Digit4),
++        Key5 => Some(RuneKeyCode::Digit5),
++        Key6 => Some(RuneKeyCode::Digit6),
++        Key7 => Some(RuneKeyCode::Digit7),
++        Key8 => Some(RuneKeyCode::Digit8),
++        Key9 => Some(RuneKeyCode::Digit9),
++        A => Some(RuneKeyCode::KeyA),
++        B => Some(RuneKeyCode::KeyB),
++        C => Some(RuneKeyCode::KeyC),
++        D => Some(RuneKeyCode::KeyD),
++        E => Some(RuneKeyCode::KeyE),
++        F => Some(RuneKeyCode::KeyF),
++        G => Some(RuneKeyCode::KeyG),
++        H => Some(RuneKeyCode::KeyH),
++        I => Some(RuneKeyCode::KeyI),
++        J => Some(RuneKeyCode::KeyJ),
++        K => Some(RuneKeyCode::KeyK),
++        L => Some(RuneKeyCode::KeyL),
++        M => Some(RuneKeyCode::KeyM),
++        N => Some(RuneKeyCode::KeyN),
++        O => Some(RuneKeyCode::KeyO),
++        P => Some(RuneKeyCode::KeyP),
++        Q => Some(RuneKeyCode::KeyQ),
++        R => Some(RuneKeyCode::KeyR),
++        S => Some(RuneKeyCode::KeyS),
++        T => Some(RuneKeyCode::KeyT),
++        U => Some(RuneKeyCode::KeyU),
++        V => Some(RuneKeyCode::KeyV),
++        W => Some(RuneKeyCode::KeyW),
++        X => Some(RuneKeyCode::KeyX),
++        Y => Some(RuneKeyCode::KeyY),
++        Z => Some(RuneKeyCode::KeyZ),
++        Comma => Some(RuneKeyCode::Comma),
++        Period => Some(RuneKeyCode::Period),
++        Grave => Some(RuneKeyCode::Backquote),
++        Minus => Some(RuneKeyCode::Minus),
++        Equals => Some(RuneKeyCode::Equal),
++        LeftBracket => Some(RuneKeyCode::BracketLeft),
++        RightBracket => Some(RuneKeyCode::BracketRight),
++        Backslash => Some(RuneKeyCode::Backslash),
++        Semicolon => Some(RuneKeyCode::Semicolon),
++        Apostrophe => Some(RuneKeyCode::Quote),
++        Slash => Some(RuneKeyCode::Slash),
++        AltLeft => Some(RuneKeyCode::AltLeft),
++        AltRight => Some(RuneKeyCode::AltRight),
++        ShiftLeft => Some(RuneKeyCode::ShiftLeft),
++        ShiftRight => Some(RuneKeyCode::ShiftRight),
++        Tab => Some(RuneKeyCode::Tab),
++        Space => Some(RuneKeyCode::Space),
++        Enter | DpadCenter => Some(RuneKeyCode::Enter),
++        Del => Some(RuneKeyCode::Backspace),
++        ForwardDel => Some(RuneKeyCode::Delete),
++        Escape => Some(RuneKeyCode::Escape),
++        CtrlLeft => Some(RuneKeyCode::ControlLeft),
++        CtrlRight => Some(RuneKeyCode::ControlRight),
++        CapsLock => Some(RuneKeyCode::CapsLock),
++        ScrollLock => Some(RuneKeyCode::ScrollLock),
++        MetaLeft => Some(RuneKeyCode::SuperLeft),
++        MetaRight => Some(RuneKeyCode::SuperRight),
++        PageUp => Some(RuneKeyCode::PageUp),
++        PageDown => Some(RuneKeyCode::PageDown),
++        MoveHome => Some(RuneKeyCode::Home),
++        MoveEnd => Some(RuneKeyCode::End),
++        Insert => Some(RuneKeyCode::Insert),
++        DpadUp => Some(RuneKeyCode::ArrowUp),
++        DpadDown => Some(RuneKeyCode::ArrowDown),
++        DpadLeft => Some(RuneKeyCode::ArrowLeft),
++        DpadRight => Some(RuneKeyCode::ArrowRight),
++        F1 => Some(RuneKeyCode::F1),
++        F2 => Some(RuneKeyCode::F2),
++        F3 => Some(RuneKeyCode::F3),
++        F4 => Some(RuneKeyCode::F4),
++        F5 => Some(RuneKeyCode::F5),
++        F6 => Some(RuneKeyCode::F6),
++        F7 => Some(RuneKeyCode::F7),
++        F8 => Some(RuneKeyCode::F8),
++        F9 => Some(RuneKeyCode::F9),
++        F10 => Some(RuneKeyCode::F10),
++        F11 => Some(RuneKeyCode::F11),
++        F12 => Some(RuneKeyCode::F12),
++        F13 => Some(RuneKeyCode::F13),
++        F14 => Some(RuneKeyCode::F14),
++        F15 => Some(RuneKeyCode::F15),
++        F16 => Some(RuneKeyCode::F16),
++        F17 => Some(RuneKeyCode::F17),
++        F18 => Some(RuneKeyCode::F18),
++        F19 => Some(RuneKeyCode::F19),
++        F20 => Some(RuneKeyCode::F20),
++        F21 => Some(RuneKeyCode::F21),
++        F22 => Some(RuneKeyCode::F22),
++        F23 => Some(RuneKeyCode::F23),
++        F24 => Some(RuneKeyCode::F24),
++        NumLock => Some(RuneKeyCode::NumLock),
++        Numpad0 => Some(RuneKeyCode::Numpad0),
++        Numpad1 => Some(RuneKeyCode::Numpad1),
++        Numpad2 => Some(RuneKeyCode::Numpad2),
++        Numpad3 => Some(RuneKeyCode::Numpad3),
++        Numpad4 => Some(RuneKeyCode::Numpad4),
++        Numpad5 => Some(RuneKeyCode::Numpad5),
++        Numpad6 => Some(RuneKeyCode::Numpad6),
++        Numpad7 => Some(RuneKeyCode::Numpad7),
++        Numpad8 => Some(RuneKeyCode::Numpad8),
++        Numpad9 => Some(RuneKeyCode::Numpad9),
++        NumpadDivide => Some(RuneKeyCode::NumpadDivide),
++        NumpadMultiply => Some(RuneKeyCode::NumpadMultiply),
++        NumpadSubtract => Some(RuneKeyCode::NumpadSubtract),
++        NumpadAdd => Some(RuneKeyCode::NumpadAdd),
++        NumpadDot => Some(RuneKeyCode::NumpadDecimal),
++        NumpadComma => Some(RuneKeyCode::NumpadComma),
++        NumpadEnter => Some(RuneKeyCode::NumpadEnter),
++        NumpadEquals => Some(RuneKeyCode::NumpadEqual),
++        Hiragana => Some(RuneKeyCode::Hiragana),
++        Katakana => Some(RuneKeyCode::Katakana),
++        Henkan => Some(RuneKeyCode::Convert),
++        Muhenkan => Some(RuneKeyCode::NonConvert),
++        ZenkakuHankaku => Some(RuneKeyCode::Lang1),
++        Menu => Some(RuneKeyCode::ContextMenu),
++        Print => Some(RuneKeyCode::PrintScreen),
++        VolumeUp => Some(RuneKeyCode::AudioVolumeUp),
++        VolumeDown => Some(RuneKeyCode::AudioVolumeDown),
++        VolumeMute | Mute => Some(RuneKeyCode::AudioVolumeMute),
++        Power => Some(RuneKeyCode::Power),
++        Sleep => Some(RuneKeyCode::Sleep),
++        Wakeup => Some(RuneKeyCode::WakeUp),
++        MediaPlayPause => Some(RuneKeyCode::MediaPlayPause),
++        MediaStop => Some(RuneKeyCode::MediaStop),
++        MediaNext => Some(RuneKeyCode::MediaTrackNext),
++        MediaPrevious => Some(RuneKeyCode::MediaTrackPrevious),
++        _ => None,
++    };
++    match kc {
++        Some(code) => PhysicalKey::Code(code),
++        None => PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
++    }
++}
++
++fn named_for(code: OhosKeyCode) -> Option<NamedKey> {
++    use OhosKeyCode::*;
++    Some(match code {
++        Enter | DpadCenter | NumpadEnter => NamedKey::Enter,
++        Tab => NamedKey::Tab,
++        Space => NamedKey::Space,
++        Escape => NamedKey::Escape,
++        Del => NamedKey::Backspace,
++        ForwardDel => NamedKey::Delete,
++        Insert => NamedKey::Insert,
++        MoveHome => NamedKey::Home,
++        MoveEnd => NamedKey::End,
++        PageUp => NamedKey::PageUp,
++        PageDown => NamedKey::PageDown,
++        DpadUp => NamedKey::ArrowUp,
++        DpadDown => NamedKey::ArrowDown,
++        DpadLeft => NamedKey::ArrowLeft,
++        DpadRight => NamedKey::ArrowRight,
++        ShiftLeft | ShiftRight => NamedKey::Shift,
++        CtrlLeft | CtrlRight => NamedKey::Control,
++        AltLeft | AltRight => NamedKey::Alt,
++        MetaLeft | MetaRight => NamedKey::Meta,
++        CapsLock => NamedKey::CapsLock,
++        NumLock => NamedKey::NumLock,
++        ScrollLock => NamedKey::ScrollLock,
++        F1 => NamedKey::F1,
++        F2 => NamedKey::F2,
++        F3 => NamedKey::F3,
++        F4 => NamedKey::F4,
++        F5 => NamedKey::F5,
++        F6 => NamedKey::F6,
++        F7 => NamedKey::F7,
++        F8 => NamedKey::F8,
++        F9 => NamedKey::F9,
++        F10 => NamedKey::F10,
++        F11 => NamedKey::F11,
++        F12 => NamedKey::F12,
++        F13 => NamedKey::F13,
++        F14 => NamedKey::F14,
++        F15 => NamedKey::F15,
++        F16 => NamedKey::F16,
++        F17 => NamedKey::F17,
++        F18 => NamedKey::F18,
++        F19 => NamedKey::F19,
++        F20 => NamedKey::F20,
++        F21 => NamedKey::F21,
++        F22 => NamedKey::F22,
++        F23 => NamedKey::F23,
++        F24 => NamedKey::F24,
++        Print => NamedKey::PrintScreen,
++        Menu => NamedKey::ContextMenu,
++        VolumeUp => NamedKey::AudioVolumeUp,
++        VolumeDown => NamedKey::AudioVolumeDown,
++        VolumeMute | Mute => NamedKey::AudioVolumeMute,
++        MediaPlayPause => NamedKey::MediaPlayPause,
++        MediaStop => NamedKey::MediaStop,
++        MediaNext => NamedKey::MediaTrackNext,
++        MediaPrevious => NamedKey::MediaTrackPrevious,
++        _ => return None,
++    })
++}
++
++fn key_location(code: OhosKeyCode) -> KeyLocation {
++    use OhosKeyCode::*;
++    match code {
++        ShiftLeft | AltLeft | CtrlLeft | MetaLeft => KeyLocation::Left,
++        ShiftRight | AltRight | CtrlRight | MetaRight => KeyLocation::Right,
++        Numpad0 | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6 | Numpad7 | Numpad8
++        | Numpad9 | NumpadDivide | NumpadMultiply | NumpadSubtract | NumpadAdd | NumpadDot
++        | NumpadComma | NumpadEnter | NumpadEquals => KeyLocation::Numpad,
++        _ => KeyLocation::Standard,
++    }
++}
++
++fn is_modifier(code: OhosKeyCode) -> bool {
++    use OhosKeyCode::*;
++    matches!(
++        code,
++        ShiftLeft
++            | ShiftRight
++            | CtrlLeft
++            | CtrlRight
++            | AltLeft
++            | AltRight
++            | MetaLeft
++            | MetaRight
++    )
++}
++
++fn fallback_char(code: OhosKeyCode, shift: bool) -> Option<char> {
++    use OhosKeyCode::*;
++    let lower = match code {
++        A => Some('a'), B => Some('b'), C => Some('c'), D => Some('d'), E => Some('e'),
++        F => Some('f'), G => Some('g'), H => Some('h'), I => Some('i'), J => Some('j'),
++        K => Some('k'), L => Some('l'), M => Some('m'), N => Some('n'), O => Some('o'),
++        P => Some('p'), Q => Some('q'), R => Some('r'), S => Some('s'), T => Some('t'),
++        U => Some('u'), V => Some('v'), W => Some('w'), X => Some('x'), Y => Some('y'),
++        Z => Some('z'),
++        Key0 if shift => return Some(')'), Key1 if shift => return Some('!'),
++        Key2 if shift => return Some('@'), Key3 if shift => return Some('#'),
++        Key4 if shift => return Some('$'), Key5 if shift => return Some('%'),
++        Key6 if shift => return Some('^'), Key7 if shift => return Some('&'),
++        Key8 if shift => return Some('*'), Key9 if shift => return Some('('),
++        Key0 => Some('0'), Key1 => Some('1'), Key2 => Some('2'), Key3 => Some('3'),
++        Key4 => Some('4'), Key5 => Some('5'), Key6 => Some('6'), Key7 => Some('7'),
++        Key8 => Some('8'), Key9 => Some('9'),
++        Comma if shift => return Some('<'), Period if shift => return Some('>'),
++        Minus if shift => return Some('_'), Equals if shift => return Some('+'),
++        LeftBracket if shift => return Some('{'), RightBracket if shift => return Some('}'),
++        Backslash if shift => return Some('|'), Semicolon if shift => return Some(':'),
++        Apostrophe if shift => return Some('"'), Slash if shift => return Some('?'),
++        Grave if shift => return Some('~'),
++        Comma => Some(','), Period => Some('.'), Minus => Some('-'), Equals => Some('='),
++        LeftBracket => Some('['), RightBracket => Some(']'), Backslash => Some('\\'),
++        Semicolon => Some(';'), Apostrophe => Some('\''), Slash => Some('/'), Grave => Some('`'),
++        Space => Some(' '),
++        _ => None,
++    };
++    lower.map(|c| if shift { c.to_ascii_uppercase() } else { c })
++}
++
++fn handle_key(
++    shared: &Arc<OhosShared>,
++    code: OhosKeyCode,
++    action: OhosKeyAction,
++    unicode: u32,
++    ime_consumed: bool,
++    out: &mut Vec<WindowEvent>,
++) {
++    let state = match action {
++        OhosKeyAction::Down => ElementState::Pressed,
++        OhosKeyAction::Up => ElementState::Released,
++        _ => return,
++    };
++    let raw = keycode_of(code);
++    let repeat = {
++        let mut pressed = shared.pressed_keys.lock().unwrap_or_else(|e| e.into_inner());
++        let was = pressed.contains(&raw);
++        match state {
++            ElementState::Pressed => {
++                pressed.insert(raw);
++            }
++            ElementState::Released => {
++                pressed.remove(&raw);
++            }
++        }
++        was && state == ElementState::Pressed
++    };
++    let mut mods = ModifiersState::empty();
++    {
++        let pressed = shared.pressed_keys.lock().unwrap_or_else(|e| e.into_inner());
++        for raw_code in pressed.iter().copied() {
++            let c: OhosKeyCode = raw_code.into();
++            use OhosKeyCode::*;
++            match c {
++                ShiftLeft | ShiftRight => mods |= ModifiersState::SHIFT,
++                CtrlLeft | CtrlRight => mods |= ModifiersState::CONTROL,
++                AltLeft | AltRight => mods |= ModifiersState::ALT,
++                MetaLeft | MetaRight => mods |= ModifiersState::SUPER,
++                CapsLock => mods |= ModifiersState::CAPS_LOCK,
++                NumLock => mods |= ModifiersState::NUM_LOCK,
++                ScrollLock => mods |= ModifiersState::SCROLL_LOCK,
++                _ => {}
++            }
++        }
++    }
++    let changed = {
++        let mut current = shared.modifiers.lock().unwrap_or_else(|e| e.into_inner());
++        let changed = *current != mods;
++        *current = mods;
++        changed
++    };
++    if changed {
++        out.push(WindowEvent::ModifiersChanged(Modifiers::from(mods)));
++    }
++    let shift = mods.shift_key();
++    let physical_key = map_physical_key(code);
++    let logical_key = if let Some(named) = named_for(code) {
++        Key::Named(named)
++    } else if unicode != 0 && (unicode != 0xFFFD) {
++        match char::from_u32(unicode) {
++            Some(ch) if !ch.is_control() => Key::Character(SmolStr::from(ch.to_string())),
++            _ => match fallback_char(code, shift) {
++                Some(ch) => Key::Character(SmolStr::from(ch.to_string())),
++                None => Key::Unidentified(NativeKey::Unidentified),
++            },
++        }
++    } else {
++        match fallback_char(code, shift) {
++            Some(ch) => Key::Character(SmolStr::from(ch.to_string())),
++            None => Key::Unidentified(NativeKey::Unidentified),
++        }
++    };
++    let text = if state == ElementState::Pressed
++        && !is_modifier(code)
++        && !ime_consumed
++        && !mods.control_key()
++        && !mods.alt_key()
++        && !mods.super_key()
++    {
++        match &logical_key {
++            Key::Character(s) => Some(s.clone()),
++            Key::Named(NamedKey::Space) => Some(SmolStr::from(" ")),
++            _ => None,
++        }
++    } else {
++        None
++    };
++    let key_without_modifiers = if let Some(named) = named_for(code) {
++        Key::Named(named)
++    } else {
++        match fallback_char(code, mods.caps_lock()) {
++            Some(ch) => Key::Character(SmolStr::from(ch.to_string())),
++            None => Key::Unidentified(NativeKey::Unidentified),
++        }
++    };
++    out.push(WindowEvent::KeyboardInput {
++        device_id: DeviceId::dummy(),
++        event: KeyEvent {
++            physical_key,
++            logical_key,
++            text: text.clone(),
++            location: key_location(code),
++            state,
++            repeat,
++            text_with_all_modifiers: text,
++            key_without_modifiers,
++        },
++        is_synthetic: false,
++    });
++}
++
++fn map_mouse_button(button: OhosMouseButton) -> Option<MouseButton> {
++    match button {
++        OhosMouseButton::LeftButton => Some(MouseButton::Left),
++        OhosMouseButton::RightButton => Some(MouseButton::Right),
++        OhosMouseButton::MiddleButton => Some(MouseButton::Middle),
++        OhosMouseButton::BackButton => Some(MouseButton::Back),
++        OhosMouseButton::ForwardButton => Some(MouseButton::Forward),
++        _ => None,
++    }
++}
++
++fn handle_mouse(shared: &Arc<OhosShared>, mouse: MouseEventData, out: &mut Vec<WindowEvent>) {
++    let pos = PhysicalPosition::new(f64::from(mouse.x), f64::from(mouse.y));
++    if !shared.cursor_entered.swap(true, Ordering::AcqRel) {
++        out.push(WindowEvent::CursorEntered { device_id: DeviceId::dummy() });
++    }
++    out.push(WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: pos });
++    match mouse.action {
++        MouseAction::Press | MouseAction::Release => {
++            if let Some(button) = map_mouse_button(mouse.button) {
++                let state = if matches!(mouse.action, MouseAction::Press) {
++                    ElementState::Pressed
++                } else {
++                    ElementState::Released
++                };
++                out.push(WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button });
++            }
++        }
++        _ => {}
++    }
++}
++
++fn handle_touch(touch: TouchEventData, out: &mut Vec<WindowEvent>) {
++    let phase = match touch.event_type {
++        OhosTouchEvent::Down => TouchPhase::Started,
++        OhosTouchEvent::Up => TouchPhase::Ended,
++        OhosTouchEvent::Move => TouchPhase::Moved,
++        OhosTouchEvent::Cancel => TouchPhase::Cancelled,
++        _ => return,
++    };
++    out.push(WindowEvent::Touch(Touch {
++        device_id: DeviceId::dummy(),
++        phase,
++        location: PhysicalPosition::new(f64::from(touch.x), f64::from(touch.y)),
++        force: Some(crate::event::Force::Normalized(f64::from(touch.force))),
++        id: touch.id.max(0) as u64,
++    }));
++}
++
++fn handle_axis(axis: AxisEventData, out: &mut Vec<WindowEvent>) {
++    out.push(WindowEvent::CursorMoved {
++        device_id: DeviceId::dummy(),
++        position: PhysicalPosition::new(f64::from(axis.pointer.x), f64::from(axis.pointer.y)),
++    });
++    let (dx, dy) = if axis.scroll_step != 0 {
++        let step = f32::from(axis.scroll_step as i16);
++        if axis.delta_x.abs() > axis.delta_y.abs() {
++            (step * axis.delta_x.signum() as f32, 0.0)
++        } else {
++            (0.0, step * axis.delta_y.signum() as f32)
++        }
++    } else {
++        (axis.delta_x as f32, axis.delta_y as f32)
++    };
++    out.push(WindowEvent::MouseWheel {
++        device_id: DeviceId::dummy(),
++        delta: MouseScrollDelta::LineDelta(dx, dy),
++        phase: TouchPhase::Moved,
++    });
++}
++
++fn handle_ime(ime: openharmony_ability::ImeEvent, out: &mut Vec<WindowEvent>) {
++    use openharmony_ability::ImeEvent;
++    match ime {
++        ImeEvent::TextInputEvent(data) => {
++            if !data.text.is_empty() {
++                out.push(WindowEvent::Ime(crate::event::Ime::Commit(data.text)));
++            }
++        }
++        ImeEvent::PreviewTextEvent { text, .. } => {
++            out.push(WindowEvent::Ime(crate::event::Ime::Preedit(text, None)));
++        }
++        ImeEvent::FinishPreviewEvent => {
++            out.push(WindowEvent::Ime(crate::event::Ime::Commit(String::new())));
++        }
++        ImeEvent::BackspaceEvent(_) | ImeEvent::DeleteForwardEvent(_) => {}
++        _ => {}
++    }
++}
++
++// ---------------------------------------------------------------------------
++// rune-window backend types
++// ---------------------------------------------------------------------------
++
++#[derive(Clone)]
++pub(crate) struct OhosDisplayHandle;
++
++impl DisplayBackend for OhosDisplayHandle {
++    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
++        let raw = RawDisplayHandle::Ohos(RawOhosDisplayHandle::new());
++        // SAFETY: the OpenHarmony display handle is an empty marker carrying no borrowed state.
++        Ok(unsafe { DisplayHandle::borrow_raw(raw) })
++    }
++}
++
++pub(crate) struct OhosProxy<T: Send + 'static> {
++    shared: Arc<OhosShared>,
++    _marker: PhantomData<fn(T) -> T>,
++}
++
++impl<T: Send + 'static> Clone for OhosProxy<T> {
++    fn clone(&self) -> Self {
++        Self { shared: Arc::clone(&self.shared), _marker: PhantomData }
++    }
++}
++
++impl<T: Send + 'static> ProxyBackend<T> for OhosProxy<T> {
++    fn send_event(&self, event: T) -> Result<(), EventLoopClosed<T>> {
++        if self.shared.closed.load(Ordering::Acquire) {
++            return Err(EventLoopClosed(event));
++        }
++        self.shared.push_mail(Mail::User(Box::new(event)));
++        Ok(())
++    }
++}
++
++pub(crate) struct OhosEventLoop<T: Send + 'static> {
++    shared: Arc<OhosShared>,
++    _marker: PhantomData<fn(T) -> T>,
++}
++
++impl<T: Send + 'static> EventLoopBackend<T> for OhosEventLoop<T> {
++    fn create_proxy(&self) -> EventLoopProxy<T> {
++        EventLoopProxy::from_inner(OhosProxy { shared: Arc::clone(&self.shared), _marker: PhantomData })
++    }
++
++    fn owned_display_handle(&self) -> OwnedDisplayHandle {
++        OwnedDisplayHandle::from_inner(OhosDisplayHandle)
++    }
++
++    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
++        OhosDisplayHandle.display_handle()
++    }
++
++    fn listen_device_events(&self, _allowed: DeviceEvents) {}
++
++    fn set_control_flow(&self, control_flow: ControlFlow) {
++        *self.shared.control_flow.lock().unwrap_or_else(|e| e.into_inner()) = control_flow;
++    }
++
++    fn run_app(self, app: &mut dyn ApplicationHandler<T>) -> Result<(), EventLoopError> {
++        let ptr: *mut dyn ApplicationHandler<T> = app;
++        // The caller (rune-host desktop loop) leaks its `Windows` handler on OHOS so the raw
++        // pointer stays valid after this non-blocking `run_app` returns to ArkTS.
++        // SAFETY: rune-host's OHOS path leaks the handler on the heap (`Box::leak`), giving
++        // it a `'static` lifetime; this cast only records that promise in the stored pointer type.
++        let ptr: *mut (dyn ApplicationHandler<T> + 'static) =
++            unsafe { std::mem::transmute(ptr) };
++        DISPATCHER.with(|slot| {
++            *slot.borrow_mut() =
++                Some(Box::new(HandlerImpl::<T> { ptr, _marker: PhantomData }));
++        });
++        let shared = Arc::clone(&self.shared);
++        shared.started.store(true, Ordering::Release);
++        let callback_shared = Arc::clone(&shared);
++        shared.app.run_loop(move |event| {
++            on_ability_event(&callback_shared, event);
++        });
++        Ok(())
++    }
++}
++
++pub(crate) struct OhosActiveLoop {
++    shared: Arc<OhosShared>,
++}
++
++impl ActiveLoopBackend for OhosActiveLoop {
++    fn create_window(&self, attrs: WindowAttributes) -> Result<OhosWindow, OsError> {
++        let surface = self.shared.surface();
++        let id_num = self.shared.next_window.fetch_add(1, Ordering::AcqRel);
++        let id = WindowId(id_num);
++        let scale = surface.map(|s| s.scale).unwrap_or(1.0);
++        let size = surface
++            .map(|s| s.size)
++            .or_else(|| attrs.inner_size.map(|s| s.to_physical::<u32>(scale)))
++            .unwrap_or_else(|| PhysicalSize::new(1280, 800));
++        let size = PhysicalSize::new(size.width.max(1), size.height.max(1));
++        let state = Arc::new(OhosWindowState {
++            id,
++            shared: Arc::clone(&self.shared),
++            title: Mutex::new(attrs.title),
++            size: Mutex::new(size),
++            scale: Mutex::new(scale),
++            min_size: Mutex::new(attrs.min_inner_size),
++            max_size: Mutex::new(attrs.max_inner_size),
++            resizable: AtomicBool::new(attrs.resizable),
++            decorations: AtomicBool::new(attrs.decorations),
++            visible: AtomicBool::new(attrs.visible),
++            maximized: AtomicBool::new(attrs.maximized),
++            fullscreen: Mutex::new(attrs.fullscreen),
++            theme: Mutex::new(attrs.preferred_theme),
++            transparent: AtomicBool::new(attrs.transparent),
++            focused: AtomicBool::new(attrs.active),
++            cursor_visible: AtomicBool::new(true),
++            ime_allowed: AtomicBool::new(false),
++            cursor: Mutex::new(attrs.cursor),
++            redraw_requested: AtomicBool::new(false),
++            window_icon: Mutex::new(attrs.window_icon),
++        });
++        self.shared.register_window(&state);
++        Ok(OhosWindow { state })
++    }
++
++    fn available_monitors(&self) -> Vec<MonitorHandle> {
++        vec![MonitorHandle::new(self.shared.monitor_info())]
++    }
++
++    fn primary_monitor(&self) -> Option<MonitorHandle> {
++        Some(MonitorHandle::new(self.shared.monitor_info()))
++    }
++
++    fn listen_device_events(&self, _allowed: DeviceEvents) {}
++
++    fn system_theme(&self) -> Option<Theme> {
++        self.shared.themed()
++    }
++
++    fn set_control_flow(&self, control_flow: ControlFlow) {
++        *self.shared.control_flow.lock().unwrap_or_else(|e| e.into_inner()) = control_flow;
++    }
++
++    fn control_flow(&self) -> ControlFlow {
++        self.shared.control_flow()
++    }
++
++    fn exit(&self) {
++        self.shared.exiting.store(true, Ordering::Release);
++    }
++
++    fn exiting(&self) -> bool {
++        self.shared.exiting.load(Ordering::Acquire)
++    }
++
++    fn owned_display_handle(&self) -> OwnedDisplayHandle {
++        OwnedDisplayHandle::from_inner(OhosDisplayHandle)
++    }
++
++    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
++        OhosDisplayHandle.display_handle()
++    }
++}
++
++struct OhosWindowState {
++    id: WindowId,
++    shared: Arc<OhosShared>,
++    title: Mutex<String>,
++    size: Mutex<PhysicalSize<u32>>,
++    scale: Mutex<f64>,
++    min_size: Mutex<Option<Size>>,
++    max_size: Mutex<Option<Size>>,
++    resizable: AtomicBool,
++    decorations: AtomicBool,
++    visible: AtomicBool,
++    maximized: AtomicBool,
++    fullscreen: Mutex<Option<Fullscreen>>,
++    theme: Mutex<Option<Theme>>,
++    transparent: AtomicBool,
++    focused: AtomicBool,
++    cursor_visible: AtomicBool,
++    ime_allowed: AtomicBool,
++    cursor: Mutex<Cursor>,
++    redraw_requested: AtomicBool,
++    window_icon: Mutex<Option<Icon>>,
++}
++
++pub(crate) struct OhosWindow {
++    state: Arc<OhosWindowState>,
++}
++
++impl std::fmt::Debug for OhosWindow {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("OhosWindow").field("id", &self.state.id).finish()
++    }
++}
++
++impl WindowBackend for OhosWindow {
++    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
++        let ptr = self
++            .state
++            .shared
++            .surface()
++            .map(|s| s.ptr)
++            .filter(|p| *p != 0)
++            .ok_or(HandleError::Unavailable)?;
++        let non_null = NonNull::new(ptr as *mut c_void).ok_or(HandleError::Unavailable)?;
++        let raw = RawWindowHandle::OhosNdk(OhosNdkWindowHandle::new(non_null));
++        // SAFETY: surface pointer comes from the live XComponent and remains valid until the
++        // surface-destroyed callback; Rune drops its VkSurface before detaching the surface.
++        Ok(unsafe { WindowHandle::borrow_raw(raw) })
++    }
++
++    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
++        OhosDisplayHandle.display_handle()
++    }
++
++    fn id(&self) -> WindowId {
++        self.state.id
++    }
++
++    fn scale_factor(&self) -> f64 {
++        *self.state.scale.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    fn request_redraw(&self) {
++        self.state.redraw_requested.store(true, Ordering::Release);
++        // If the frame callback is already running, it will pick this up on the next vsync.
++        // Also nudge the main thread when no surface callback is active yet.
++        if self.state.shared.surface().is_none() {
++            self.state.shared.push_mail(Mail::Wake);
++        }
++    }
++
++    fn inner_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
++        Ok(PhysicalPosition::new(0, 0))
++    }
++
++    fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
++        Ok(PhysicalPosition::new(0, 0))
++    }
++
++    fn set_outer_position(&self, _position: Position) {}
++
++    fn inner_size(&self) -> PhysicalSize<u32> {
++        *self.state.size.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    fn request_inner_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
++        let scale = self.scale_factor();
++        let phys = size.to_physical::<u32>(scale);
++        let next = PhysicalSize::new(phys.width.max(1), phys.height.max(1));
++        *self.state.size.lock().unwrap_or_else(|e| e.into_inner()) = next;
++        Some(next)
++    }
++
++    fn outer_size(&self) -> PhysicalSize<u32> {
++        self.inner_size()
++    }
++
++    fn set_min_inner_size(&self, min_size: Option<Size>) {
++        *self.state.min_size.lock().unwrap_or_else(|e| e.into_inner()) = min_size;
++    }
++
++    fn set_max_inner_size(&self, max_size: Option<Size>) {
++        *self.state.max_size.lock().unwrap_or_else(|e| e.into_inner()) = max_size;
++    }
++
++    fn set_title(&self, title: &str) {
++        *self.state.title.lock().unwrap_or_else(|e| e.into_inner()) = title.to_owned();
++    }
++
++    fn title(&self) -> String {
++        self.state.title.lock().unwrap_or_else(|e| e.into_inner()).clone()
++    }
++
++    fn set_transparent(&self, transparent: bool) {
++        self.state.transparent.store(transparent, Ordering::Release);
++    }
++
++    fn set_visible(&self, visible: bool) {
++        self.state.visible.store(visible, Ordering::Release);
++    }
++
++    fn is_visible(&self) -> Option<bool> {
++        Some(self.state.visible.load(Ordering::Acquire))
++    }
++
++    fn set_resizable(&self, resizable: bool) {
++        self.state.resizable.store(resizable, Ordering::Release);
++    }
++
++    fn is_resizable(&self) -> bool {
++        self.state.resizable.load(Ordering::Acquire)
++    }
++
++    fn set_enabled_buttons(&self, _buttons: WindowButtons) {}
++
++    fn enabled_buttons(&self) -> WindowButtons {
++        WindowButtons::all()
++    }
++
++    fn set_minimized(&self, _minimized: bool) {}
++
++    fn is_minimized(&self) -> Option<bool> {
++        Some(false)
++    }
++
++    fn set_maximized(&self, maximized: bool) {
++        self.state.maximized.store(maximized, Ordering::Release);
++    }
++
++    fn is_maximized(&self) -> bool {
++        self.state.maximized.load(Ordering::Acquire)
++    }
++
++    fn set_fullscreen(&self, fullscreen: Option<Fullscreen>) {
++        *self.state.fullscreen.lock().unwrap_or_else(|e| e.into_inner()) = fullscreen;
++    }
++
++    fn fullscreen(&self) -> Option<Fullscreen> {
++        self.state.fullscreen.lock().unwrap_or_else(|e| e.into_inner()).clone()
++    }
++
++    fn set_decorations(&self, decorations: bool) {
++        self.state.decorations.store(decorations, Ordering::Release);
++    }
++
++    fn is_decorated(&self) -> bool {
++        self.state.decorations.load(Ordering::Acquire)
++    }
++
++    fn set_window_level(&self, _level: WindowLevel) {}
++
++    fn set_window_icon(&self, window_icon: Option<Icon>) {
++        *self.state.window_icon.lock().unwrap_or_else(|e| e.into_inner()) = window_icon;
++    }
++
++    fn set_ime_cursor_area(&self, position: Position, size: Size) {
++        let scale = self.scale_factor();
++        let pos = position.to_physical::<i32>(scale);
++        let sz = size.to_physical::<u32>(scale);
++        // OHOS IME expects absolute physical screen coordinates: include the window and
++        // XComponent/content offsets, not just the content-local cursor position.
++        let app = &self.state.shared.app;
++        let window = app.window_rect_for(0);
++        let content = app.content_rect_for(0);
++        let rect = openharmony_ability::ime::Rect {
++            left: f64::from(window.left) + f64::from(content.left) + f64::from(pos.x),
++            top: f64::from(window.top) + f64::from(content.top) + f64::from(pos.y),
++            width: f64::from(sz.width.max(1)),
++            height: f64::from(sz.height.max(1)),
++        };
++        let _ = app.update_ime_cursor_for(0, rect);
++    }
++
++    fn set_ime_allowed(&self, allowed: bool) {
++        self.state.ime_allowed.store(allowed, Ordering::Release);
++        if allowed {
++            let _ = self.state.shared.app.try_attach_ime_for(0);
++            let _ = self.state.shared.app.set_text_input_active_for(0, true);
++        } else {
++            let _ = self.state.shared.app.set_text_input_active_for(0, false);
++        }
++    }
++
++    fn set_ime_purpose(&self, _purpose: ImePurpose) {}
++
++    fn focus_window(&self) {
++        let _ = self.state.shared.app.request_xcomponent_focus_for(0);
++    }
++
++    fn has_focus(&self) -> bool {
++        self.state.focused.load(Ordering::Acquire)
++    }
++
++    fn theme(&self) -> Option<Theme> {
++        self.state
++            .theme
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .or_else(|| self.state.shared.themed())
++    }
++
++    fn set_theme(&self, theme: Option<Theme>) {
++        *self.state.theme.lock().unwrap_or_else(|e| e.into_inner()) = theme;
++    }
++
++    fn set_cursor(&self, cursor: Cursor) {
++        *self.state.cursor.lock().unwrap_or_else(|e| e.into_inner()) = cursor;
++    }
++
++    fn set_cursor_visible(&self, visible: bool) {
++        self.state.cursor_visible.store(visible, Ordering::Release);
++    }
++
++    fn current_monitor(&self) -> Option<MonitorHandle> {
++        Some(MonitorHandle::new(self.state.shared.monitor_info()))
++    }
++
++    fn available_monitors(&self) -> Vec<MonitorHandle> {
++        vec![MonitorHandle::new(self.state.shared.monitor_info())]
++    }
++
++    fn primary_monitor(&self) -> Option<MonitorHandle> {
++        Some(MonitorHandle::new(self.state.shared.monitor_info()))
++    }
++}
++
+diff --git a/crates/rune-window/src/platform/mod.rs b/crates/rune-window/src/platform/mod.rs
+index 5f3be6dd1..8715ba142 100644
+--- a/crates/rune-window/src/platform/mod.rs
++++ b/crates/rune-window/src/platform/mod.rs
+@@ -109,6 +109,7 @@ pub mod startup_notify {
+                     target_os = "ios",
+                     target_os = "android",
+                     target_os = "redox",
++                    target_env = "ohos",
+                 )),
+                 any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+             ))]
+@@ -122,6 +123,7 @@ pub mod startup_notify {
+                     target_os = "ios",
+                     target_os = "android",
+                     target_os = "redox",
++                    target_env = "ohos",
+                 )),
+                 any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+             )))]
+@@ -147,6 +149,7 @@ pub mod startup_notify {
+                     target_os = "ios",
+                     target_os = "android",
+                     target_os = "redox",
++                    target_env = "ohos",
+                 )),
+                 any(feature = "wayland", feature = "wayland-core"),
+             ))]
+diff --git a/crates/rune-window/src/platform/wayland.rs b/crates/rune-window/src/platform/wayland.rs
+index f04cd2468..b2f39ef1f 100644
+--- a/crates/rune-window/src/platform/wayland.rs
++++ b/crates/rune-window/src/platform/wayland.rs
+@@ -15,14 +15,14 @@ pub use crate::window::{Theme, WaylandTiledEdges, WaylandWmCapabilities, Wayland
+ 
+ macro_rules! if_wayland {
+     ($then:expr, else $fallback:expr) => {{
+-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
++        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), any(feature = "wayland", feature = "wayland-core")))]
+         { $then }
+-        #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core"))))]
++        #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), any(feature = "wayland", feature = "wayland-core"))))]
+         { $fallback }
+     }};
+ }
+ 
+-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
++#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), any(feature = "wayland", feature = "wayland-core")))]
+ use crate::unix::wayland::{WaylandWindow, event_loop::WaylandActiveLoop, seat::serial as wl_serial};
+ 
+ /// Input device kind that produced a captured Wayland serial.
+@@ -112,15 +112,12 @@ pub trait WindowExtWayland {
+     fn wayland_surface_protocol_id(&self) -> Option<u32>;
+ 
+     /// Returns a cloned handle to the window's primary Wayland [`wayland_client::Connection`].
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_connection(&self) -> Option<rune_wayland::Connection>;
+ 
+     /// Returns a cloned [`wayland_client::protocol::wl_surface::WlSurface`] proxy on Wayland.
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_surface(&self) -> Option<rune_wayland::protocol::wl_surface::WlSurface>;
+ 
+     /// Returns a cloned [`wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel`] proxy.
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_toplevel(
+         &self,
+     ) -> Option<rune_wayland::xdg::shell::client::xdg_toplevel::XdgToplevel>;
+@@ -161,13 +158,13 @@ pub trait WindowExtWayland {
+     fn wayland_pointer_position(&self) -> Option<(f64, f64)>;
+ }
+ 
+-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
++#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), any(feature = "wayland", feature = "wayland-core")))]
+ #[inline]
+ fn as_wayland_window(window: &Window) -> Option<&WaylandWindow> {
+     window.inner.as_wayland()
+ }
+ 
+-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
++#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), any(feature = "wayland", feature = "wayland-core")))]
+ #[inline]
+ fn as_wayland_active_loop(event_loop: &ActiveEventLoop) -> Option<&WaylandActiveLoop> {
+     event_loop.inner.as_wayland()
+@@ -190,21 +187,18 @@ impl WindowExtWayland for Window {
+         if_wayland!(as_wayland_window(self).map(WaylandWindow::wayland_surface_protocol_id), else None)
+     }
+ 
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_connection(&self) -> Option<rune_wayland::Connection> {
+-        as_wayland_window(self).map(WaylandWindow::wayland_connection)
++        if_wayland!(as_wayland_window(self).map(WaylandWindow::wayland_connection), else None)
+     }
+ 
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_surface(&self) -> Option<rune_wayland::protocol::wl_surface::WlSurface> {
+-        as_wayland_window(self).map(WaylandWindow::wayland_surface)
++        if_wayland!(as_wayland_window(self).map(WaylandWindow::wayland_surface), else None)
+     }
+ 
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_toplevel(
+         &self,
+     ) -> Option<rune_wayland::xdg::shell::client::xdg_toplevel::XdgToplevel> {
+-        as_wayland_window(self).map(WaylandWindow::wayland_toplevel)
++        if_wayland!(as_wayland_window(self).map(WaylandWindow::wayland_toplevel), else None)
+     }
+ 
+     fn set_wayland_parent(&self, parent: Option<&Window>) -> bool {
+@@ -270,7 +264,6 @@ pub trait ActiveEventLoopExtWayland {
+     fn has_server_decorations(&self) -> bool;
+ 
+     /// Returns a cloned handle to the primary Wayland [`wayland_client::Connection`].
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_connection(&self) -> Option<rune_wayland::Connection>;
+ 
+     /// Controls whether successful Wayland display reads wake `ControlFlow::Wait` for foreign queues.
+@@ -293,9 +286,8 @@ impl ActiveEventLoopExtWayland for ActiveEventLoop {
+         if_wayland!(as_wayland_active_loop(self).is_some_and(WaylandActiveLoop::has_server_decorations), else false)
+     }
+ 
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), any(feature = "wayland", feature = "wayland-core")))]
+     fn wayland_connection(&self) -> Option<rune_wayland::Connection> {
+-        as_wayland_active_loop(self).map(WaylandActiveLoop::wayland_connection)
++        if_wayland!(as_wayland_active_loop(self).map(WaylandActiveLoop::wayland_connection), else None)
+     }
+ 
+     fn set_wake_on_wayland_read(&self, wake: bool) {
+diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
+index ab52c2bc2..87b32ef40 100644
+--- a/crates/rune-window/src/platform/x11.rs
++++ b/crates/rune-window/src/platform/x11.rs
+@@ -10,14 +10,14 @@ use crate::window::{Window, WindowAttributes, WindowLevel};
+ 
+ macro_rules! if_x11 {
+     ($then:expr, else $fallback:expr) => {{
+-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11"))]
++        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), feature = "x11"))]
+         { $then }
+-        #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11")))]
++        #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), feature = "x11")))]
+         { $fallback }
+     }};
+ }
+ 
+-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11"))]
++#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), feature = "x11"))]
+ use crate::unix::x11::{X11Window, connection::XConnection, ops as x11_ops};
+ 
+ /// X11 visual identifier (`VisualID`).
+@@ -33,7 +33,7 @@ pub type XWindow = u32;
+ /// even if another `X11EventLoop` is constructed later.
+ #[derive(Clone)]
+ pub struct X11ConnectionHandle {
+-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11"))]
++    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), feature = "x11"))]
+     xconn: std::sync::Arc<XConnection>,
+ }
+ 
+@@ -177,7 +177,7 @@ impl WindowAttributesExtX11 for WindowAttributes {
+     fn with_embed_parent_window(mut self, parent_window_id: XWindow) -> Self { self.x11.embed_parent_window = Some(parent_window_id); self }
+ }
+ 
+-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11"))]
++#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox", target_env = "ohos")), feature = "x11"))]
+ #[inline]
+ fn as_x11_window(window: &Window) -> Option<&X11Window> {
+     window.inner.as_x11()
+diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
+index b2970e030..52a7432bc 100644
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -56,6 +56,11 @@ mod open_url;
+ mod overlay;
+ #[cfg(feature = "full-runtime")]
+ mod platform;
++#[cfg(all(feature = "full-runtime", target_env = "ohos"))]
++pub mod ohos {
++    pub use winit::ohos::OhosAbilityApp as OpenHarmonyApp;
++    pub use winit::ohos::install_app;
++}
+ #[cfg(feature = "full-runtime")]
+ mod popup_menu;
+ #[cfg(feature = "full-runtime")]
+diff --git a/crates/rune/src/platform/embed/desktop.rs b/crates/rune/src/platform/embed/desktop.rs
+index 70795a05f..c727ffad8 100644
+--- a/crates/rune/src/platform/embed/desktop.rs
++++ b/crates/rune/src/platform/embed/desktop.rs
+@@ -46,6 +46,7 @@ pub(super) enum DesktopHandleKind {
+     Xlib,
+     Xcb,
+     Wayland,
++    Ohos,
+ }
+ 
+ fn display_kind(display: RawDisplayHandle) -> &'static str {
+@@ -60,6 +61,7 @@ fn display_kind(display: RawDisplayHandle) -> &'static str {
+         RawDisplayHandle::Web(_) => "Web",
+         RawDisplayHandle::Drm(_) => "Drm",
+         RawDisplayHandle::Gbm(_) => "Gbm",
++        RawDisplayHandle::Ohos(_) => "Ohos",
+         _ => "unsupported",
+     }
+ }
+@@ -77,6 +79,7 @@ fn window_kind(window: RawWindowHandle) -> &'static str {
+         RawWindowHandle::Web(_) | RawWindowHandle::WebCanvas(_) | RawWindowHandle::WebOffscreenCanvas(_) => "Web",
+         RawWindowHandle::Drm(_) => "Drm",
+         RawWindowHandle::Gbm(_) => "Gbm",
++        RawWindowHandle::OhosNdk(_) => "OhosNdk",
+         _ => "unsupported",
+     }
+ }
+@@ -114,6 +117,10 @@ pub(super) fn validate_handles_for(
+         (DesktopPlatform::Unix, RawDisplayHandle::Wayland(_), RawWindowHandle::Wayland(_)) => {
+             Ok(DesktopHandleKind::Wayland)
+         }
++        #[cfg(target_env = "ohos")]
++        (DesktopPlatform::Unix, RawDisplayHandle::Ohos(_), RawWindowHandle::OhosNdk(_)) => {
++            Ok(DesktopHandleKind::Ohos)
++        }
+         (DesktopPlatform::Unix, d, w) => Err(unsupported_handles_err(
+             "Unix",
+             "matching Xlib, Xcb, or Wayland pair",
