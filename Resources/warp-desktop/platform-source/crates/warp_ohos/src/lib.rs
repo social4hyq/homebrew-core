@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use openharmony_ability_plugin_menu::MenuBridgePlugin;
 use openharmony_ability_plugin_notification::NotificationBridgePlugin;
 use warp_core::AppId;
 use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpServerConfig};
@@ -176,9 +175,6 @@ fn warp_ohos_ability(app: OpenHarmonyApp) {
         diag_error(format!("failed to configure touch input delivery: {error}"));
     }
 
-    if let Err(error) = app.register_plugin(MenuBridgePlugin) {
-        diag_error(format!("failed to register menu plugin: {error}"));
-    }
     if let Err(error) = app.register_plugin(NotificationBridgePlugin) {
         diag_error(format!("failed to register notification plugin: {error}"));
     }

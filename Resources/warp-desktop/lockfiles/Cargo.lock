@@ -10176,20 +10176,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "openharmony-ability-plugin-menu"
-version = "1.0.0-beta.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7249e7a2c0d8ed02745c9c93337bdc7b7e5bdf0e70d37944a4180a487133756"
-dependencies = [
- "crossbeam-channel",
- "napi-derive-ohos",
- "napi-ohos",
- "openharmony-ability",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "openharmony-ability-plugin-notification"
 version = "1.0.0-beta.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16644,7 +16630,6 @@ dependencies = [
  "napi-ohos",
  "ohos-hilog-binding",
  "openharmony-ability",
- "openharmony-ability-plugin-menu",
  "openharmony-ability-plugin-notification",
  "warp",
  "warp_core",
@@ -17001,7 +16986,6 @@ dependencies = [
  "core-graphics 0.25.0",
  "core-text",
  "cosmic-text",
- "crossbeam-channel",
  "ctrlc",
  "dashmap",
  "derivative",
@@ -17050,7 +17034,6 @@ dependencies = [
  "open",
  "openharmony-ability",
  "openharmony-ability-derive",
- "openharmony-ability-plugin-menu",
  "openharmony-ability-plugin-notification",
  "ordered-float 3.9.2",
  "owned_ttf_parser",

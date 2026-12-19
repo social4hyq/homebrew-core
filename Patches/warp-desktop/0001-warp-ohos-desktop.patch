@@ -51,7 +51,7 @@
  # warp_multi_agent_api = { path = "../warp-proto-apis/apis/multi_agent/v1/gen/rust" }
 --- a/app/Cargo.toml
 +++ b/app/Cargo.toml
-@@ -300,8 +300,12 @@
+@@ -300,10 +300,14 @@
  pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
  security-framework-sys = "2.0.0"
  
@@ -59,13 +59,26 @@
 -winit = { workspace = true }
 +[target.'cfg(all(not(target_os = "macos"), not(target_env = "ohos")))'.dependencies]
 +winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
-+wgpu.workspace = true
-+
-+[target.'cfg(target_env = "ohos")'.dependencies]
-+winit.workspace = true
  wgpu.workspace = true
  
++[target.'cfg(target_env = "ohos")'.dependencies]
++winit.workspace = true
++wgpu.workspace = true
++
  [target.'cfg(not(target_family = "wasm"))'.dependencies]
+ app-installation-detection.workspace = true
+ async-io.workspace = true
+--- a/app/build.rs
++++ b/app/build.rs
+@@ -20,7 +20,7 @@
+ fn main() -> Result<()> {
+     cfg_aliases! {
+         linux_or_windows: { any(target_os = "linux", windows) },
+-        enable_crash_recovery: { linux_or_windows },
++        enable_crash_recovery: { any(all(target_os = "linux", not(target_env = "ohos")), windows) },
+     }
+ 
+     println!("cargo:rerun-if-changed=build.rs");
 --- a/app/src/ai/agent_sdk/driver/harness/process_control.rs
 +++ b/app/src/ai/agent_sdk/driver/harness/process_control.rs
 @@ -56,7 +56,7 @@
@@ -77,6 +90,60 @@
          .ok()
          .map(|pid| pid.as_raw() as u32)
          .filter(|&pgid| pgid > 0)
+--- a/app/src/app_services/mod.rs
++++ b/app/src/app_services/mod.rs
+@@ -5,7 +5,7 @@
+ //! Finder such that the user can open a new Warp tab or window
+ //! in a given directory.
+ 
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+ pub mod linux;
+ #[cfg(target_os = "macos")]
+ mod mac;
+@@ -17,7 +17,7 @@
+ pub fn init(_ctx: &mut AppContext) {
+     log::info!("Initializing app services");
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+     linux::init(_ctx);
+     #[cfg(target_os = "macos")]
+     mac::init();
+@@ -28,6 +28,6 @@
+ pub fn teardown(_ctx: &mut AppContext) {
+     log::info!("Tearing down app services...");
+ 
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+     linux::teardown(_ctx);
+ }
+--- a/app/src/editor/view/mod.rs
++++ b/app/src/editor/view/mod.rs
+@@ -259,6 +259,12 @@
+             EditorAction::Paste,
+             id!("EditorView") & !id!("IMEOpen"),
+         ),
++        #[cfg(target_env = "ohos")]
++        FixedBinding::new(
++            "ctrl-shift-v",
++            EditorAction::Paste,
++            id!("EditorView") & !id!("IMEOpen"),
++        ),
+         #[cfg(windows)]
+         FixedBinding::custom(
+             CustomAction::WindowsPaste,
+@@ -471,7 +477,9 @@
+     }
+ 
+     // Register Linux-specific `FixedBinding`s.
+-    if OperatingSystem::get().is_linux() {
++    if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++        && OperatingSystem::get().is_linux()
++    {
+         // The Emacs banner banner binding is registered as a `FixedBinding` so
+         // that it doesn't get displayed under Settings --> Keyboard Shortcuts.
+         ctx.register_fixed_bindings([FixedBinding::new(
 --- a/app/src/lib.rs
 +++ b/app/src/lib.rs
 @@ -3,7 +3,7 @@
@@ -225,6 +292,334 @@
      ctx.add_singleton_model(workspace::OneTimeModalModel::new);
      ctx.add_singleton_model(
          workspace::bonus_grant_notification_model::BonusGrantNotificationModel::new,
+--- a/app/src/menu.rs
++++ b/app/src/menu.rs
+@@ -1340,7 +1340,7 @@
+                         },
+                     )
+                 } else {
+-                    MenuAction::UnhoverSubmenuParent(depth)
++                    MenuAction::UnhoverSubmenuParent(depth, row_index)
+                 });
+             } else if is_hovered {
+                 // Only dispatch on hover-in, not hover-out. Dispatching on
+@@ -1363,18 +1363,32 @@
+             if !self.no_interaction_on_hover {
+                 ret = ret.with_cursor(Cursor::PointingHand);
+             }
+-            ret = ret.on_click(move |ctx, _, _| {
+-                if let Some(action) = &on_select_action {
+-                    ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
+-                        row: row_index,
+-                        item: item_index,
+-                    }));
+-                    if dispatch_item_actions {
+-                        action.dispatch(ctx);
++            if self.has_submenu {
++                // Open the submenu on click/tap as well as hover so the menu is
++                // usable on touch screens (OpenHarmony 2-in-1 / tablet).
++                ret = ret.on_click(move |ctx, _, _| {
++                    ctx.dispatch_typed_action(MenuAction::HoverSubmenuWithChildren(
++                        depth,
++                        SelectAction::Index {
++                            row: row_index,
++                            item: item_index,
++                        },
++                    ));
++                });
++            } else {
++                ret = ret.on_click(move |ctx, _, _| {
++                    if let Some(action) = &on_select_action {
++                        ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
++                            row: row_index,
++                            item: item_index,
++                        }));
++                        if dispatch_item_actions {
++                            action.dispatch(ctx);
++                        }
++                        ctx.dispatch_typed_action(MenuAction::Close(true));
+                     }
+-                    ctx.dispatch_typed_action(MenuAction::Close(true));
+-                }
+-            });
++                });
++            }
+         }
+ 
+         let mut element = ret.finish();
+@@ -1759,7 +1773,9 @@
+     Select(SelectAction),
+     OpenSubmenu,
+     /// Fires when the mouse leaves the Menu item containing a submenu.
+-    UnhoverSubmenuParent(usize),
++    /// Carries the row index so a late hover-out from a previously hovered
++    /// item cannot clear a newer selection made while moving quickly.
++    UnhoverSubmenuParent(usize, usize),
+     HoverSubmenuWithChildren(usize, SelectAction),
+     /// Fires when the mouse enters a submenu item with no children
+     HoverSubmenuLeafNode {
+@@ -2335,6 +2351,11 @@
+         ctx: &mut ViewContext<Self>,
+     ) {
+         self.any.menu.items = items.into_iter().map(MenuItem::into_any).collect();
++        // Items built for a fresh `Menu` tree start at depth 0, so stamp the
++        // actual nesting depths once they are attached to this menu. Nested
++        // submenus rely on these depths for selection routing and for their
++        // `submenu_{depth}` anchor positions.
++        AnySubMenu::increment_depth(&mut self.any.menu.items);
+         // No need to ctx.notify, since reset_selection will.
+         self.any.reset_selection(ctx);
+     }
+@@ -2707,7 +2728,7 @@
+                 WarpA11yRole::TextRole,
+             )),
+             HoverSubmenuLeafNode { .. }
+-            | UnhoverSubmenuParent(_)
++            | UnhoverSubmenuParent(_, _)
+             | HoverSubmenuWithChildren(_, _) => ActionAccessibilityContent::Empty,
+         }
+     }
+@@ -2726,7 +2747,7 @@
+                 let selection = *selection;
+                 self.select_with_source(selection, MenuSelectionSource::Pointer, ctx);
+             }
+-            MenuAction::UnhoverSubmenuParent(depth) => {
++            MenuAction::UnhoverSubmenuParent(depth, row) => {
+                 if *depth != self.depth {
+                     return;
+                 }
+@@ -2733,3 +2754,10 @@
++                // Ignore stale hover-out events for a row that is no longer
++                // selected (e.g. moving quickly from one top-level menu item
++                // to another dispatches the new item's hover before the old
++                // item's hover-out).
++                if self.selected_row_index != Some(*row) {
++                    return;
++                }
+                 self.handle_action(
+                     &MenuAction::CloseSubmenu(self.depth),
+                     dispatch_item_actions,
+@@ -2936,7 +2964,13 @@
+                 }
+ 
+                 if depth == 0 {
+-                    row.add_child(menu.finish());
++                    // Wrap the root panel in a Stack so the selected row's
++                    // `submenu_0` SavePosition is committed as soon as this
++                    // panel finishes painting, before the sibling submenu
++                    // stack computes its position in the same frame.
++                    let mut panel_stack = Stack::new();
++                    panel_stack.add_child(menu.finish());
++                    row.add_child(panel_stack.finish());
+                 } else {
+                     let saved_position_id = Self::save_position_id(depth - 1);
+ 
+--- a/app/src/settings/select.rs
++++ b/app/src/settings/select.rs
+@@ -142,9 +142,16 @@
+     /// lack this separate clipboard, and so we map middle-click to the normal clipboard on those
+     /// platforms.
+     pub fn read_for_middle_click_paste(&self, ctx: &mut AppContext) -> Option<ClipboardContent> {
+-        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
++        if cfg!(all(
++            any(target_os = "linux", target_os = "freebsd"),
++            not(target_env = "ohos")
++        )) {
+             return self.maybe_read_from_linux_selection_clipboard(ctx);
+         }
++        if cfg!(target_env = "ohos") {
++            let content = ctx.clipboard().read();
++            return (!content.is_empty()).then_some(content);
++        }
+         (self
+             .middle_click_paste_enabled
+             .is_supported_on_current_platform()
+--- a/app/src/settings_view/appearance_page.rs
++++ b/app/src/settings_view/appearance_page.rs
+@@ -548,6 +548,10 @@
+     zoom_level_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
+     zoom_reset_button_mouse_state: MouseStateHandle,
+     available_families: HashMap<String, (Option<FamilyId>, FontType)>,
++    /// Whether the system font list has been requested. Loading is deferred
++    /// until the Appearance page is actually opened, since enumerating and
++    /// validating all system fonts is expensive on startup.
++    system_fonts_requested: bool,
+     view_font_type: FontType,
+     alt_screen_padding_editor: ViewHandle<EditorView>,
+     color_picker_dot_states: Vec<Vec<MouseStateHandle>>,
+@@ -1084,19 +1088,6 @@
+             ctx,
+         );
+ 
+-        // Don't load all available system fonts in integration tests; we don't
+-        // have any integration tests which interact with the font dropdown, and
+-        // loading them in the background slows down test execution.
+-        if ChannelState::channel() != Channel::Integration {
+-            // There's no such thing as a "system font" on the web, so the
+-            // `all_system_fonts` API doesn't exist.
+-            #[cfg(not(target_family = "wasm"))]
+-            {
+-                let all_system_fonts = warpui::fonts::Cache::handle(ctx)
+-                    .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
+-                ctx.spawn(all_system_fonts, Self::set_system_fonts);
+-            }
+-        }
+         let font_family_dropdown = ctx.add_typed_action_view(|ctx| {
+             let mut dropdown = FilterableDropdown::new(ctx);
+             dropdown.set_top_bar_max_width(FONT_FAMILY_DROPDOWN_WIDTH);
+@@ -1336,6 +1327,7 @@
+             zoom_level_dropdown: Self::build_zoom_level_dropdown(ctx),
+             zoom_reset_button_mouse_state: MouseStateHandle::default(),
+             available_families: Default::default(),
++            system_fonts_requested: false,
+             view_font_type: Default::default(),
+             color_picker_dot_states: (0..directory_tab_colors(ctx).len())
+                 .map(|_| {
+@@ -2159,6 +2151,32 @@
+         ctx.notify();
+     }
+ 
++    /// Starts loading the system font list the first time the Appearance page
++    /// is opened. The font list is only needed for the font picker, so keeping
++    /// this off the startup path avoids scanning and validating every system
++    /// font when the app launches.
++    pub fn load_system_fonts(&mut self, ctx: &mut ViewContext<Self>) {
++        if self.system_fonts_requested {
++            return;
++        }
++        self.system_fonts_requested = true;
++
++        // Don't load all available system fonts in integration tests; we don't
++        // have any integration tests which interact with the font dropdown, and
++        // loading them in the background slows down test execution.
++        if ChannelState::channel() == Channel::Integration {
++            return;
++        }
++        // There's no such thing as a "system font" on the web, so the
++        // `all_system_fonts` API doesn't exist.
++        #[cfg(not(target_family = "wasm"))]
++        {
++            let all_system_fonts = warpui::fonts::Cache::handle(ctx)
++                .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
++            ctx.spawn(all_system_fonts, Self::set_system_fonts);
++        }
++    }
++
+     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+     pub fn set_system_fonts(
+         &mut self,
+@@ -5579,6 +5597,7 @@
+     }
+ 
+     fn on_page_selected(&mut self, _: bool, ctx: &mut ViewContext<Self>) {
++        self.load_system_fonts(ctx);
+         ctx.notify();
+     }
+ 
+--- a/app/src/terminal/audible_bell/mod.rs
++++ b/app/src/terminal/audible_bell/mod.rs
+@@ -3,7 +3,11 @@
+ use anyhow::Result;
+ use warpui::{Entity, SingletonEntity};
+ 
+-#[cfg_attr(any(target_os = "linux", target_os = "freebsd"), path = "linux.rs")]
++#[cfg_attr(target_env = "ohos", path = "ohos.rs")]
++#[cfg_attr(
++    all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")),
++    path = "linux.rs"
++)]
+ #[cfg_attr(target_os = "macos", path = "macos.rs")]
+ #[cfg_attr(target_os = "windows", path = "windows.rs")]
+ // TODO(WASM): Replace this with a functional implementation for the web.
+--- a/app/src/terminal/view.rs
++++ b/app/src/terminal/view.rs
+@@ -4068,7 +4068,9 @@
+             .with_icon(icons::Icon::HelpCircle)
+         });
+ 
+-        if OperatingSystem::get().is_linux() {
++        if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++            && OperatingSystem::get().is_linux()
++        {
+             ctx.subscribe_to_view(&emacs_bindings_banner, |me, _, event, ctx| {
+                 me.handle_emacs_bindings_banner_clicked(event, ctx);
+             });
+@@ -22897,7 +22899,9 @@
+                 self.handle_ctrl_c_input_event(*cleared_buffer_len, ctx);
+             }
+             InputEvent::EmacsBindingUsed => {
+-                if OperatingSystem::get().is_linux() && self.should_show_emacs_bindings_banner(ctx)
++                if cfg!(all(target_os = "linux", not(target_env = "ohos")))
++                    && OperatingSystem::get().is_linux()
++                    && self.should_show_emacs_bindings_banner(ctx)
+                 {
+                     self.show_emacs_bindings_banner(ctx);
+                 }
+@@ -28234,6 +28238,16 @@
+             ImportSettings => {
+                 #[cfg(feature = "local_fs")]
+                 {
++                    #[cfg(target_env = "ohos")]
++                    {
++                        let model_handle = ImportedConfigModel::handle(ctx);
++                        let started = model_handle.as_ref(ctx).is_started();
++                        if !started {
++                            model_handle.update(ctx, |model, ctx| {
++                                model.search_for_settings_to_import(ctx);
++                            });
++                        }
++                    }
+                     self.add_settings_import_block(ctx);
+                     send_telemetry_from_ctx!(TelemetryEvent::SettingsImportInitiated, ctx);
+                 }
+--- a/app/src/terminal/view/init.rs
++++ b/app/src/terminal/view/init.rs
+@@ -8,7 +8,6 @@
+ use warpui::keymap::{
+     BindingDescription, ContextPredicate, EditableBinding, FixedBinding, PerPlatformKeystroke,
+ };
+-use warpui::platform::OperatingSystem;
+ use warpui::units::IntoLines;
+ 
+ use super::{
+@@ -169,6 +168,12 @@
+             TerminalAction::ToggleAIDocumentPane,
+             id!("Terminal") & !id!("IMEOpen"),
+         ),
++        #[cfg(target_env = "ohos")]
++        FixedBinding::new(
++            "ctrl-shift-v",
++            TerminalAction::Paste,
++            id!("Terminal") & !id!("IMEOpen"),
++        ),
+         // On the web, we get pastes from system paste events.
+         #[cfg(target_family = "wasm")]
+         FixedBinding::standard(
+@@ -682,7 +687,7 @@
+         id!("Terminal") & ne!("TerminalView_BlockSelectionCardinality", "None"),
+     )]);
+ 
+-    // Register a mac only keybinding for selecting all blocks that uses the "Select All" mac menu
++    // Register a mac/OHOS menu binding for selecting all blocks that uses the "Select All" menu
+     // item. We don't want this registered on Linux/Windows since this would mean the binding needs
+     // to be "PTY compliant", which would end up making select all have a binding of `ctrl-shift-a`
+     // instead of `ctrl-a` within the editor view.
+@@ -689,4 +694,4 @@
+-    if OperatingSystem::get().is_mac() {
++    if cfg!(any(target_os = "macos", target_env = "ohos")) {
+         app.register_editable_bindings([
+             // Note that we register a separate action for SelectAll blocks
+             // that always works, regardless of context - this one is triggered
+@@ -699,7 +704,8 @@
+             .with_context_predicate(
+                 id!("Terminal") & !id!("IMEOpen") & id!("TerminalView_NonEmptyBlockList"),
+             )
+-            .with_custom_action(CustomAction::SelectAll),
++            .with_custom_action(CustomAction::SelectAll)
++            .without_custom_trigger_conversion(),
+             EditableBinding::new(
+                 "terminal:select_all_blocks",
+                 "Select all blocks",
 --- a/app/src/uri/mod.rs
 +++ b/app/src/uri/mod.rs
 @@ -1272,7 +1272,10 @@
@@ -239,6 +634,818 @@
              let primary_window_id = host.window_behavior_hint().resolve(primary_window_id, ctx);
              host.handle(primary_window_id, url, ctx);
          }
+--- a/app/src/util/bindings.rs
++++ b/app/src/util/bindings.rs
+@@ -235,6 +235,17 @@
+     }
+ }
+ 
++fn paste_keystroke() -> Option<Keystroke> {
++    #[cfg(target_env = "ohos")]
++    {
++        Keystroke::parse("ctrl-v").ok()
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        Keystroke::parse(cmd_or_ctrl_shift("v")).ok()
++    }
++}
++
+ pub fn trigger_to_keystroke(trigger: &Trigger) -> Option<Keystroke> {
+     match trigger {
+         Trigger::Keystrokes(keys) => keys.first().cloned(),
+@@ -251,7 +262,7 @@
+             StandardAction::Hide => mac_only_keystroke("cmd-h"),
+             StandardAction::HideOtherApps => Keystroke::parse("cmdorctrl-alt-h").ok(),
+             StandardAction::ToggleFullScreen => mac_only_keystroke("cmd-ctrl-f"),
+-            StandardAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
++            StandardAction::Paste => paste_keystroke(),
+             StandardAction::ShowAllApps
+             | StandardAction::BringAllToFront
+             | StandardAction::Minimize
+@@ -268,7 +279,7 @@
+         CustomAction::NewTab => Keystroke::parse(cmd_or_ctrl_shift("t")).ok(),
+         CustomAction::Cut => Keystroke::parse("cmdorctrl-x").ok(),
+         CustomAction::Copy => Keystroke::parse(cmd_or_ctrl_shift("c")).ok(),
+-        CustomAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
++        CustomAction::Paste => paste_keystroke(),
+         #[cfg(windows)]
+         CustomAction::WindowsPaste => Keystroke::parse("ctrl-v").ok(),
+         #[cfg(windows)]
+--- a/app/src/util/file/external_editor/linux.rs
++++ b/app/src/util/file/external_editor/linux.rs
+@@ -357,6 +357,10 @@
+ /// Used so that if xdg-open will work on a file we already know about,
+ /// we can use line and col numbers.
+ fn get_app_for_file_from_mime(path: &Path) -> Option<Editor> {
++    if cfg!(target_env = "ohos") {
++        let _ = path;
++        return None;
++    }
+     let mime_type = String::from_utf8(
+         Command::new("xdg-mime")
+             .arg("query")
+@@ -382,6 +386,7 @@
+     get_editor_by_app_id(compute_editors_by_id(), app_id.as_str())
+ }
+ 
++
+ static EDITORS_BY_ID: OnceLock<HashMap<&'static str, Editor>> = OnceLock::new();
+ // Compute a map from app ID to `Editor` for all supported editors.
+ fn compute_editors_by_id() -> &'static HashMap<&'static str, Editor> {
+@@ -435,8 +440,30 @@
+     // Iterate through the .desktop files in the places they are typically
+     // installed and see if the app ID (file stem) matches a supported
+     // editor.
++    let mut desktop_paths: Vec<PathBuf> = freedesktop_desktop_entry::Iter::new(
++        freedesktop_desktop_entry::default_paths(),
++    )
++    .collect();
++    #[cfg(target_env = "ohos")]
++    {
++        for directory in [
++            "/storage/Users/currentUser/.local/share/applications",
++            "/storage/Users/currentUser/.harmonybrew/share/applications",
++            "/usr/local/share/applications",
++            "/usr/share/applications",
++        ] {
++            if let Ok(entries) = std::fs::read_dir(directory) {
++                for entry in entries.flatten() {
++                    let path = entry.path();
++                    if path.extension() == Some(OsStr::new("desktop")) {
++                        desktop_paths.push(path);
++                    }
++                }
++            }
++        }
++    }
+     let mut editors = HashMap::new();
+-    for path in freedesktop_desktop_entry::Iter::new(freedesktop_desktop_entry::default_paths()) {
++    for path in desktop_paths {
+         let Some(app_id) = path.file_stem().and_then(OsStr::to_str) else {
+             continue;
+         };
+@@ -446,7 +473,7 @@
+                     editors.insert(editor, metadata);
+                 }
+                 Err(e) => log::warn!("Failed to load editor config: {e:#}"),
+-            };
++            }
+             continue;
+         }
+     }
+@@ -453,6 +480,30 @@
+     editors
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn ohos_binary_name(editor: Editor) -> Option<&'static str> {
++    use Editor::*;
++    match editor {
++        VSCode => Some("code"),
++        VSCodeInsiders => Some("code-insiders"),
++        Windsurf => Some("windsurf"),
++        Cursor => Some("cursor"),
++        Zed | ZedPreview => Some("zed"),
++        _ => None,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_binary_in_path(binary: &str) -> bool {
++    let mut search_paths: Vec<PathBuf> = std::env::var_os("PATH")
++        .map(|paths| std::env::split_paths(&paths).collect())
++        .unwrap_or_default();
++    search_paths.push(PathBuf::from("/storage/Users/currentUser/.harmonybrew/bin"));
++    search_paths
++        .iter()
++        .any(|directory| directory.join(binary).is_file())
++}
++
+ impl Editor {
+     fn app_ids(&self) -> Option<&[&'static str]> {
+         use Editor::*;
+@@ -486,6 +537,12 @@
+ 
+     pub fn is_installed(&self, _ctx: &mut AppContext) -> bool {
+         use Editor::*;
++        #[cfg(target_env = "ohos")]
++        if let Some(binary) = ohos_binary_name(*self)
++            && ohos_binary_in_path(binary)
++        {
++            return true;
++        }
+         match self {
+             // For Zed editors on Linux, we need to detect which channel is installed by checking both
+             // the .desktop file and the actual binary location
+@@ -520,6 +577,39 @@
+         line_column_number: Option<LineAndColumnArg>,
+     ) -> Option<Command> {
+         use Editor::*;
++        #[cfg(target_env = "ohos")]
++        if let Some(binary) = ohos_binary_name(*self) {
++            let mut command = Command::new(binary);
++            match self {
++                VSCode | VSCodeInsiders | Windsurf | Cursor => {
++                    let suffix = line_column_number
++                        .as_ref()
++                        .map(LineAndColumnArg::to_string_suffix)
++                        .unwrap_or_default();
++                    command
++                        .arg("--goto")
++                        .arg(format!("{}{suffix}", file_path.display()));
++                }
++                Zed | ZedPreview => {
++                    let file_path_str = file_path.display().to_string();
++                    let position = match line_column_number {
++                        Some(line_col) => match line_col.column_num {
++                            Some(col) => format!("{file_path_str}:{}:{col}", line_col.line_num),
++                            None => format!("{file_path_str}:{}", line_col.line_num),
++                        },
++                        None => file_path_str,
++                    };
++                    command.arg(position);
++                }
++                _ => {
++                    command.arg(file_path);
++                }
++            }
++            command.stdin(std::process::Stdio::null());
++            command.stdout(std::process::Stdio::null());
++            command.stderr(std::process::Stdio::null());
++            return Some(command);
++        }
+         match self {
+             VSCode => {
+                 let suffix = line_column_number
+--- a/app/src/workspace/action.rs
++++ b/app/src/workspace/action.rs
+@@ -519,7 +519,7 @@
+     OpenPromptSuggestionsUnavailableModal,
+     /// Dismisses the Wayland crash recovery banner and opens a link to our docs page with more
+     /// information.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(enable_crash_recovery, target_os = "linux"))]
+     DismissWaylandCrashRecoveryBannerAndOpenLink,
+     /// Open a new pane with its input in AI mode
+     /// with query "Fix this" with error name and details from AI summary.
+@@ -882,6 +882,10 @@
+     BrowseTeams,
+     /// Shows (toggles) the team-switcher dropdown menu in the title bar.
+     ShowTeamSwitcherMenu,
++    #[cfg(target_env = "ohos")]
++    ShowOhosAppMenu,
++    #[cfg(target_env = "ohos")]
++    OhosAppMenuAction(crate::ohos_app_menu::OhosAppMenuAction),
+ }
+ 
+ impl From<&WorkspaceAction> for LoginGatedFeature {
+@@ -1251,7 +1255,7 @@
+             #[cfg(feature = "local_fs")]
+             FileDeleted { .. } => false, // File deletion doesn't change workspace state
+             OpenEnvironmentManagementPane => false,
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(enable_crash_recovery, target_os = "linux"))]
+             DismissWaylandCrashRecoveryBannerAndOpenLink => false,
+             #[cfg(target_family = "wasm")]
+             OpenLinkOnDesktop(_) => false,
+@@ -1258,3 +1262,5 @@
++            #[cfg(target_env = "ohos")]
++            ShowOhosAppMenu | OhosAppMenuAction(_) => false,
+             // actions that are related to updating user settings or
+             // managing some ui elements (like closing/opening modals)
+             // that don't reflect on actual workspace and don't need to
+--- a/app/src/workspace/global_actions.rs
++++ b/app/src/workspace/global_actions.rs
+@@ -102,7 +102,6 @@
+     app.add_global_action("app:maybe_log_out", trigger_maybe_log_out);
+     app.add_global_action("app:log_out", trigger_log_out);
+ }
+-
+ fn toggle_mouse_reporting(_: &(), ctx: &mut AppContext) {
+     AltScreenReporting::handle(ctx).update(ctx, |reporting, ctx| {
+         reporting
+--- a/app/src/workspace/util.rs
++++ b/app/src/workspace/util.rs
+@@ -35,6 +35,8 @@
+     pub(super) agent_management_view_button: MouseStateHandle,
+     pub(super) left_panel_icon: MouseStateHandle,
+     pub(super) settings_icon: MouseStateHandle,
++    #[cfg(target_env = "ohos")]
++    pub(super) app_menu_button: MouseStateHandle,
+     pub(super) dismiss_banner_button: MouseStateHandle,
+     pub(super) offline_icon: MouseStateHandle,
+     pub(super) avatar_icon: MouseStateHandle,
+--- a/app/src/workspace/view.rs
++++ b/app/src/workspace/view.rs
+@@ -296,6 +296,8 @@
+ use crate::experiments::{BlockOnboarding, Experiment};
+ use crate::launch_configs::launch_config::WindowTemplate;
+ use crate::launch_configs::save_modal::{LaunchConfigModalEvent, LaunchConfigSaveModal};
++#[cfg(target_env = "ohos")]
++use crate::ohos_app_menu::OhosAppMenuModel;
+ use crate::menu::{
+     Event as MenuEvent, MENU_VERTICAL_PADDING, Menu, MenuItem, MenuItemFields, MenuSelectionSource,
+     MenuVariant,
+@@ -600,6 +602,8 @@
+ /// Save position for the tab bar.
+ pub(crate) const TAB_BAR_POSITION_ID: &str = "workspace_view:tab_bar";
+ const TEAM_SWITCHER_PILL_POSITION_ID: &str = "workspace_view:team_switcher_pill";
++#[cfg(target_env = "ohos")]
++const OHOS_APP_MENU_BUTTON_POSITION_ID: &str = "workspace_view:ohos_app_menu_button";
+ const TEAM_SWITCHER_DOT_ALPHA: u8 = 204;
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum TeamNavigationMode {
+@@ -767,7 +771,7 @@
+     AnonymousUserAuth,
+     /// to display when recovering from a crash that may have been due to use
+     /// of Wayland
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(enable_crash_recovery, target_os = "linux"))]
+     WaylandCrashRecovery,
+     /// to display when settings.toml has errors (parse failure or invalid values)
+     InvalidSettings,
+@@ -784,7 +788,7 @@
+             Self::VersionDeprecated => false,
+             Self::AnonymousUserAuth => false,
+             Self::Reauth => true,
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(enable_crash_recovery, target_os = "linux"))]
+             Self::WaylandCrashRecovery => true,
+             Self::InvalidSettings => true,
+         }
+@@ -1136,6 +1140,10 @@
+     /// Dropdown menu for the title-bar team-switcher pill.
+     team_switcher_menu: ViewHandle<Menu<WorkspaceAction>>,
+     show_team_switcher_menu: bool,
++    #[cfg(target_env = "ohos")]
++    ohos_app_menu: ViewHandle<Menu<WorkspaceAction>>,
++    #[cfg(target_env = "ohos")]
++    show_ohos_app_menu: bool,
+     theme_creator_modal: ViewHandle<ThemeCreatorModal>,
+     theme_deletion_modal: ViewHandle<ThemeDeletionModal>,
+     suggested_agent_mode_workflow_modal: ViewHandle<SuggestedAgentModeWorkflowModal>,
+@@ -3530,6 +3538,10 @@
+             show_header_toolbar_context_menu: None,
+             team_switcher_menu: Self::build_team_switcher_menu(ctx),
+             show_team_switcher_menu: false,
++            #[cfg(target_env = "ohos")]
++            ohos_app_menu: Self::build_ohos_app_menu(ctx),
++            #[cfg(target_env = "ohos")]
++            show_ohos_app_menu: false,
+             is_user_menu_open: false,
+             tab_bar_pinned_by_popup: false,
+             user_menu,
+@@ -6313,6 +6325,34 @@
+         menu
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    fn build_ohos_app_menu(ctx: &mut ViewContext<Self>) -> ViewHandle<Menu<WorkspaceAction>> {
++        let menu = ctx.add_typed_action_view(|_| {
++            Menu::new()
++                .with_drop_shadow()
++                .prevent_interaction_with_other_elements()
++        });
++        ctx.subscribe_to_view(&menu, |me, _, event, ctx| {
++            if let MenuEvent::Close { .. } = event {
++                me.show_ohos_app_menu = false;
++                ctx.notify();
++            }
++        });
++        menu
++    }
++
++    #[cfg(target_env = "ohos")]
++    fn show_ohos_app_menu(&mut self, ctx: &mut ViewContext<Self>) {
++        log::info!("OHOS in-app application menu opened");
++        let items = OhosAppMenuModel::handle(ctx)
++            .update(ctx, |model, ctx| model.refresh_and_build_items(ctx));
++        self.ohos_app_menu
++            .update(ctx, |menu, ctx| menu.set_items(items, ctx));
++        self.show_ohos_app_menu = true;
++        ctx.focus(&self.ohos_app_menu);
++        ctx.notify();
++    }
++
+     fn show_team_switcher_dropdown(&mut self, ctx: &mut ViewContext<Self>) {
+         let window_id = self.window_id;
+         let user_workspaces = UserWorkspaces::as_ref(ctx);
+@@ -21258,6 +21298,9 @@
+                 .finish();
+         }
+ 
++        #[cfg(target_env = "ohos")]
++        tab_bar.add_child(self.render_ohos_app_menu_button(appearance));
++
+         // Check if vertical tabs mode is active
+         let vertical_tabs_active =
+             FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
+@@ -22086,6 +22129,47 @@
+         Align::new(button).finish()
+     }
+ 
++    #[cfg(target_env = "ohos")]
++    fn render_ohos_app_menu_button(&self, appearance: &Appearance) -> Box<dyn Element> {
++        let theme = appearance.theme();
++        let icon_color = theme.sub_text_color(theme.background());
++        let button = icon_button_with_color(
++            appearance,
++            icons::Icon::Menu01,
++            false,
++            self.mouse_states.app_menu_button.clone(),
++            icon_color,
++        )
++        .with_hovered_styles(UiComponentStyles {
++            font_color: Some(icon_color.into()),
++            background: Some(theme.surface_2().into()),
++            ..UiComponentStyles::default()
++        })
++        .with_clicked_styles(UiComponentStyles {
++            font_color: Some(icon_color.into()),
++            background: Some(theme.background().into()),
++            ..UiComponentStyles::default()
++        })
++        .with_tooltip(self.render_tab_bar_icon_button_tooltip(
++            appearance,
++            "Menu".to_string(),
++            None,
++        ))
++        .build()
++        .on_click(|ctx, _, _| {
++            ctx.dispatch_typed_action(WorkspaceAction::ShowOhosAppMenu);
++        });
++        Container::new(
++            SavePosition::new(
++                Align::new(button.finish()).finish(),
++                OHOS_APP_MENU_BUTTON_POSITION_ID,
++            )
++            .finish(),
++        )
++        .with_margin_right(4.)
++        .finish()
++    }
++
+     fn render_settings_button(&self, appearance: &Appearance) -> Box<dyn Element> {
+         Align::new(
+             self.render_tab_bar_icon_button(
+@@ -23578,7 +23662,7 @@
+                 .insert(flags::SHOW_AUTOSUGGESTION_IGNORE_BUTTON_FLAG);
+         }
+ 
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             let force_x11 = *crate::settings::LinuxAppConfiguration::as_ref(app)
+                 .force_x11
+@@ -26684,6 +26768,20 @@
+             ShowTeamSwitcherMenu => {
+                 self.show_team_switcher_dropdown(ctx);
+             }
++            #[cfg(target_env = "ohos")]
++            ShowOhosAppMenu => {
++                self.show_ohos_app_menu(ctx);
++            }
++            #[cfg(target_env = "ohos")]
++            OhosAppMenuAction(action) => {
++                let action = action.clone();
++                self.show_ohos_app_menu = false;
++                let window_id = ctx.window_id();
++                OhosAppMenuModel::handle(ctx).update(ctx, |model, ctx| {
++                    model.trigger(action, window_id, ctx);
++                });
++                ctx.notify();
++            }
+         };
+         if action.should_save_app_state_on_action() {
+             ctx.dispatch_global_action("workspace:save_app", ());
+@@ -27154,6 +27252,20 @@
+             );
+         }
+ 
++        #[cfg(target_env = "ohos")]
++        if self.show_ohos_app_menu {
++            stack.add_positioned_overlay_child(
++                ChildView::new(&self.ohos_app_menu).finish(),
++                OffsetPositioning::offset_from_save_position_element(
++                    OHOS_APP_MENU_BUTTON_POSITION_ID,
++                    vec2f(0., 4.),
++                    PositionedElementOffsetBounds::WindowByPosition,
++                    PositionedElementAnchor::BottomLeft,
++                    ChildAnchor::TopLeft,
++                ),
++            );
++        }
++
+         match tab_bar_mode {
+             ShowTabBar::Stacked => (), // The tab bar was rendered in the content column.
+             ShowTabBar::Hidden => {
+--- a/crates/settings/src/lib.rs
++++ b/crates/settings/src/lib.rs
+@@ -276,7 +276,8 @@
+             SupportedPlatforms::LINUX => {
+                 cfg!(all(
+                     not(target_family = "wasm"),
+-                    any(target_os = "linux", target_os = "freebsd")
++                    any(target_os = "linux", target_os = "freebsd"),
++                    not(target_env = "ohos")
+                 ))
+             }
+             SupportedPlatforms::WINDOWS => {
+--- a/crates/voice_input/Cargo.toml
++++ b/crates/voice_input/Cargo.toml
+@@ -12,7 +12,6 @@
+ futures = { workspace = true }
+ thiserror = { workspace = true }
+ base64 = { workspace = true }
+-cpal = "0.18.2"
+ hound = "3.5.1"
+ instant = { workspace = true }
+ log = { workspace = true }
+@@ -20,5 +19,8 @@
+ rubato = "0.16.1"
+ warpui_core.workspace = true
+ 
++[target.'cfg(not(target_env = "ohos"))'.dependencies]
++cpal = "0.18.2"
++
+ [features]
+ # No features; compiled when the app enables its `voice` feature which depends on this crate
+--- a/crates/voice_input/src/lib.rs
++++ b/crates/voice_input/src/lib.rs
+@@ -1,11 +1,17 @@
+ use std::io::Cursor;
+ use std::sync::Arc;
++#[cfg(not(target_env = "ohos"))]
+ use std::time::Duration;
+ 
++#[cfg(not(target_env = "ohos"))]
+ use anyhow::Context as _;
+ use base64::Engine;
++#[cfg(not(target_env = "ohos"))]
+ use cpal::traits::{DeviceTrait, HostTrait};
+-use cpal::{Sample, StreamConfig};
++#[cfg(not(target_env = "ohos"))]
++use cpal::StreamConfig;
++#[cfg(not(target_env = "ohos"))]
++use cpal::Sample;
+ use futures::channel::oneshot;
+ use parking_lot::Mutex;
+ use rubato::{
+@@ -23,8 +29,17 @@
+ const NUM_CHANNELS: u16 = 1;
+ // Voice input is typically sampled at 16000Hz (and required by Wispr)
+ const TARGET_SAMPLE_RATE: f32 = 16000.0;
++#[cfg(not(target_env = "ohos"))]
+ const STREAM_TIMEOUT: Duration = Duration::from_secs(60 * 6);
+ 
++#[cfg(target_env = "ohos")]
++mod ohos_audio;
++
++#[cfg(not(target_env = "ohos"))]
++type PlatformAudioStream = cpal::Stream;
++#[cfg(target_env = "ohos")]
++type PlatformAudioStream = ohos_audio::OhosAudioStream;
++
+ /// Surface-independent voice-input lifecycle state.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+ pub enum VoiceInputLifecycleState {
+@@ -112,7 +127,7 @@
+     Idle,
+ 
+     Listening {
+-        stream: cpal::Stream,
++        stream: PlatformAudioStream,
+         chunk_size: usize,
+         enabled_from: VoiceInputToggledFrom,
+         resampler: Arc<Mutex<SincFixedIn<f32>>>,
+@@ -228,19 +243,6 @@
+             log::debug!("Stream done");
+         });
+ 
+-        let host = cpal::default_host();
+-        let Some(input_device) = host.default_input_device() else {
+-            return Err(anyhow::anyhow!("No default input device found").into());
+-        };
+-
+-        let config = input_device
+-            .default_input_config()
+-            .context("Failed to get default input config")
+-            .map_err(|e| {
+-                report_error!(&e);
+-                StartListeningError::Other(e)
+-            })?;
+-
+         // Kind of annoying that we need to check this here, but cpal will actually still create an audio
+         // stream of empty frames even if the user denies access on MacOS.
+         if matches!(
+@@ -250,23 +252,8 @@
+             return Err(StartListeningError::AccessDenied);
+         }
+ 
+-        // Try to use our default chunk size, but clamped to the supported range.
+-        let buffer_size = match config.buffer_size() {
+-            cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
+-            cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
+-        };
+-        let sample_rate = config.sample_rate() as f64;
+-        let num_channels = config.channels();
+-        let stream_config: StreamConfig = config.into();
++        let (stream, sample_rate, buffer_size) = create_audio_stream(audio_frame_tx)?;
+ 
+-        // Set the buffer size to a fixed size so it's easier to resample.
+-        let stream_config = StreamConfig {
+-            buffer_size: cpal::BufferSize::Fixed(buffer_size),
+-            ..stream_config
+-        };
+-
+-        log::debug!("Stream config: {stream_config:?}");
+-
+         // Set up the resampler to resample the audio to 16000Hz, which is typical for voice input.
+         let resampler = SincFixedIn::new(
+             TARGET_SAMPLE_RATE as f64 / sample_rate,
+@@ -285,48 +272,7 @@
+             StartListeningError::Other(anyhow::anyhow!("Resampler construction failed: {e}"))
+         })?;
+ 
+-        // Some audio backends (notably ALSA on Linux) fire this error callback
+-        // repeatedly in a tight loop when the input device wedges - e.g.
+-        // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
+-        // error level on every invocation floods Sentry with millions of
+-        // identical events, so only report the first error per session at error
+-        // level and downgrade the rest to debug.
+-        let mut has_logged_stream_error = false;
+-        let stream = input_device
+-            .build_input_stream(
+-                stream_config,
+-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
+-                    let is_empty = data.iter().all(|&x| x == 0.0);
+-                    log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
+-
+-                    // Average the channels into mono at this point.
+-                    let mono_samples: Vec<f32> = data
+-                        .chunks_exact(num_channels as usize)
+-                        .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
+-                        .collect();
+-
+-                    // This is blocking, but we aren't on the main thread.
+-                    let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
+-                },
+-                move |err| {
+-                    if has_logged_stream_error {
+-                        log::debug!("Error in voice input stream (suppressed repeat): {err}");
+-                    } else {
+-                        has_logged_stream_error = true;
+-                        report_error!(
+-                            anyhow::Error::new(err).context("Error in voice input stream")
+-                        );
+-                    }
+-                },
+-                Some(STREAM_TIMEOUT),
+-            )
+-            .map_err(|e| {
+-                StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
+-            })?;
+-        cpal::traits::StreamTrait::play(&stream).map_err(|e| {
+-            StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
+-        })?;
+-
++        play_audio_stream(&stream)?;
+         log::debug!("Starting voice input stream with chunk size {buffer_size}");
+ 
+         // Track voice session start time
+@@ -373,7 +319,7 @@
+             ..
+         } = &mut self.state
+         {
+-            cpal::traits::StreamTrait::pause(stream)?;
++            pause_audio_stream(stream)?;
+ 
+             // Calculate session duration before conversion
+             let session_duration_ms = self
+@@ -502,8 +448,16 @@
+         let mut wav_cursor = Cursor::new(Vec::with_capacity(resampled.len() * 2));
+         let mut wav_writer = hound::WavWriter::new(&mut wav_cursor, spec)?;
+ 
++        #[cfg(target_env = "ohos")]
++        let (sample_count, peak) = (
++            resampled.len(),
++            resampled.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs())),
++        );
+         for sample in resampled.as_slice() {
++            #[cfg(not(target_env = "ohos"))]
+             let amplitude = sample.to_sample::<i16>();
++            #[cfg(target_env = "ohos")]
++            let amplitude = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
+             wav_writer.write_sample(amplitude)?;
+         }
+ 
+@@ -510,6 +464,13 @@
+         wav_writer.finalize()?;
+ 
+         let wav_bytes = wav_cursor.into_inner();
++        #[cfg(target_env = "ohos")]
++        log::info!(
++            "OHOS voice input WAV ready: samples={} peak={:.4} bytes={}",
++            sample_count,
++            peak,
++            wav_bytes.len()
++        );
+         let wav_base64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+         Ok(wav_base64)
+     }
+@@ -516,5 +477,141 @@
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
++fn create_audio_stream(
++    audio_frame_tx: async_channel::Sender<Vec<f32>>,
++) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
++    let host = cpal::default_host();
++    let Some(input_device) = host.default_input_device() else {
++        return Err(anyhow::anyhow!("No default input device found").into());
++    };
++
++    let config = input_device
++        .default_input_config()
++        .context("Failed to get default input config")
++        .map_err(|e| {
++            report_error!(&e);
++            StartListeningError::Other(e)
++        })?;
++
++    // Try to use our default chunk size, but clamped to the supported range.
++    let buffer_size = match config.buffer_size() {
++        cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
++        cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
++    };
++    let sample_rate = config.sample_rate() as f64;
++    let num_channels = config.channels();
++    let stream_config: StreamConfig = config.into();
++
++    // Set the buffer size to a fixed size so it's easier to resample.
++    let stream_config = StreamConfig {
++        buffer_size: cpal::BufferSize::Fixed(buffer_size),
++        ..stream_config
++    };
++
++    log::debug!("Stream config: {stream_config:?}");
++
++    // Some audio backends (notably ALSA on Linux) fire this error callback
++    // repeatedly in a tight loop when the input device wedges - e.g.
++    // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
++    // error level on every invocation floods Sentry with millions of
++    // identical events, so only report the first error per session at error
++    // level and downgrade the rest to debug.
++    let mut has_logged_stream_error = false;
++    let stream = input_device
++        .build_input_stream(
++            stream_config,
++            move |data: &[f32], _: &cpal::InputCallbackInfo| {
++                let is_empty = data.iter().all(|&x| x == 0.0);
++                log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
++
++                // Average the channels into mono at this point.
++                let mono_samples: Vec<f32> = data
++                    .chunks_exact(num_channels as usize)
++                    .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
++                    .collect();
++
++                // This is blocking, but we aren't on the main thread.
++                let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
++            },
++            move |err| {
++                if has_logged_stream_error {
++                    log::debug!("Error in voice input stream (suppressed repeat): {err}");
++                } else {
++                    has_logged_stream_error = true;
++                    report_error!(
++                        anyhow::Error::new(err).context("Error in voice input stream")
++                    );
++                }
++            },
++            Some(STREAM_TIMEOUT),
++        )
++        .map_err(|e| {
++            StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
++        })?;
++
++    Ok((stream, sample_rate, buffer_size))
++}
++
++#[cfg(target_env = "ohos")]
++fn create_audio_stream(
++    audio_frame_tx: async_channel::Sender<Vec<f32>>,
++) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
++    let chunk_size = DEFAULT_CHUNK_SIZE as usize;
++    let pending = Arc::new(Mutex::new(Vec::<f32>::new()));
++    let pending_callback = pending.clone();
++    let mut has_logged_stream_error = false;
++    let stream = ohos_audio::OhosAudioStream::create(
++        move |samples: &[f32]| {
++            let mut pending = pending_callback.lock();
++            pending.extend_from_slice(samples);
++            while pending.len() >= chunk_size {
++                let chunk: Vec<f32> = pending.drain(..chunk_size).collect();
++                let _ = audio_frame_tx.try_send(chunk);
++            }
++        },
++        move |error| {
++            if has_logged_stream_error {
++                log::debug!("Error in OHOS voice input stream (suppressed repeat): {error}");
++            } else {
++                has_logged_stream_error = true;
++                report_error!(anyhow::anyhow!(
++                    "Error in OHOS voice input stream: {error} (0x{:08x})",
++                    error as u32
++                ));
++            }
++        },
++    )
++    .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))?;
++    let sample_rate = stream.sample_rate();
++    log::info!("OHOS voice input capturer initialized at {sample_rate} Hz");
++    Ok((stream, sample_rate, DEFAULT_CHUNK_SIZE))
++}
++
++#[cfg(not(target_env = "ohos"))]
++fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
++    cpal::traits::StreamTrait::play(stream).map_err(|e| {
++        StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
++    })
++}
++
++#[cfg(target_env = "ohos")]
++fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
++    stream
++        .start()
++        .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))
++}
++
++#[cfg(not(target_env = "ohos"))]
++fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
++    cpal::traits::StreamTrait::pause(stream)?;
++    Ok(())
++}
++
++#[cfg(target_env = "ohos")]
++fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
++    stream.pause().map_err(|error| anyhow::anyhow!(error))
++}
++
+ impl Entity for VoiceInput {
+     type Event = ();
+ }
+--- a/crates/warp_cli/build.rs
++++ b/crates/warp_cli/build.rs
+@@ -4,6 +4,6 @@
+     // This sets the same cfg aliases as the `warp` crate, used to gate crash-recovery flags.
+     cfg_aliases! {
+         linux_or_windows: { any(target_os = "linux", windows) },
+-        enable_crash_recovery: { linux_or_windows },
++        enable_crash_recovery: { any(all(target_os = "linux", not(target_env = "ohos")), windows) },
+     }
+ }
 --- a/crates/warp_core/src/paths.rs
 +++ b/crates/warp_core/src/paths.rs
 @@ -444,6 +444,9 @@
@@ -251,9 +1458,28 @@
      cfg_if::cfg_if! {
          if #[cfg(target_os = "macos")] {
              if cfg!(feature = "standalone") {
+--- a/crates/warp_logging/src/native.rs
++++ b/crates/warp_logging/src/native.rs
+@@ -459,6 +459,16 @@
+         }
+     }
+ 
++    for companion in [
++        format!("{logfile_name}.diagnostics"),
++        format!("{logfile_name}.diagnostics.old"),
++    ] {
++        let path = log_directory.join(companion);
++        if path.is_file() {
++            files.push(path);
++        }
++    }
++
+     if files.is_empty() {
+         return Err(anyhow::anyhow!(
+             "No warp logs were found for {logfile_name}"
 --- a/crates/warp_terminal/src/local_tty/server/event_loop.rs
 +++ b/crates/warp_terminal/src/local_tty/server/event_loop.rs
-@@ -109,18 +109,24 @@
+@@ -109,10 +109,13 @@
          // Make sure a file descriptor exists where we expect the socket file
          // descriptor to exist, and set it to close on exec (so it doesn't end up
          // in shells that we spawn).
@@ -270,6 +1496,7 @@
              fcntl::F_SETFD(fcntl::FdFlag::FD_CLOEXEC),
          )
          .expect("should be able to set FD_CLOEXEC on unix socket");
+@@ -119,8 +122,11 @@
  
 -        fcntl::fcntl(SEND_SOCKET_FILENO, fcntl::F_GETFD)
 -            .expect("should have valid file descriptor");
@@ -306,7 +1533,7 @@
          // children that the terminal server has notified us about but
 --- a/crates/warp_terminal/src/local_tty/server/protocol.rs
 +++ b/crates/warp_terminal/src/local_tty/server/protocol.rs
-@@ -23,12 +23,12 @@
+@@ -23,7 +23,7 @@
          use nix::fcntl;
  
          let mut flags = fcntl::OFlag::from_bits(
@@ -315,6 +1542,7 @@
                  .context("should be able to read flags from unix socket")?,
          )
          .ok_or_else(|| anyhow!("received invalid flags from fcntl F_GETFL"))?;
+@@ -30,5 +30,5 @@
          flags.insert(fcntl::OFlag::O_NONBLOCK);
 -        fcntl::fcntl(fd, fcntl::F_SETFL(flags))
 +        fcntl::fcntl(unsafe { BorrowedFd::borrow_raw(fd) }, fcntl::F_SETFL(flags))
@@ -379,13 +1607,11 @@
      unsafe {
 -        libc::fcntl(ends.master, libc::F_SETFD, libc::FD_CLOEXEC);
 -        libc::fcntl(ends.slave, libc::F_SETFD, libc::FD_CLOEXEC);
--    }
--
--    Ok((ends.master, ends.slave))
 +        libc::fcntl(ends.master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
 +        libc::fcntl(ends.slave.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
-+    }
-+
+     }
+ 
+-    Ok((ends.master, ends.slave))
 +    Ok((ends.master.into_raw_fd(), ends.slave.into_raw_fd()))
  }
  
@@ -418,16 +1644,14 @@
  global-hotkey = "0.7.0"
  takecell = "0.1.1"
  
-@@ -171,3 +171,17 @@
+@@ -171,3 +171,15 @@
 +[target.'cfg(target_env = "ohos")'.dependencies]
-+crossbeam-channel = "0.5"
 +napi-derive-ohos.workspace = true
 +napi-ohos.workspace = true
 +ohos-accessibility-binding = { version = "0.2.1", features = ["api-15"] }
 +ohos-display-sys.workspace = true
 +openharmony-ability.workspace = true
 +openharmony-ability-derive.workspace = true
-+openharmony-ability-plugin-menu = "=1.0.0-beta.5"
 +openharmony-ability-plugin-notification = "=1.0.0-beta.7"
 +serde_json.workspace = true
 +winit-ohos.workspace = true
@@ -447,6 +1671,17 @@
      }
  
      if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+--- a/crates/warpui/src/browser.rs
++++ b/crates/warpui/src/browser.rs
+@@ -13,7 +13,7 @@
+     escaped
+ }
+ 
+-#[cfg(any(target_family = "wasm", test))]
++#[cfg(any(target_family = "wasm", test, target_env = "ohos"))]
+ pub(crate) fn safe_browser_open_url(url: &str) -> Option<String> {
+     let parsed_url = url::Url::parse(url).ok()?;
+     match parsed_url.scheme() {
 --- a/crates/warpui/src/platform/mod.rs
 +++ b/crates/warpui/src/platform/mod.rs
 @@ -1,6 +1,8 @@
@@ -638,43 +1873,25 @@
  #[derive(Debug, PartialEq)]
  pub enum WindowingSystem {
      X11,
-@@ -121,8 +130,10 @@
+@@ -121,7 +130,7 @@
      assets: Box<dyn AssetProvider>,
      is_integration_test: bool,
      window_class: Option<String>,
 -    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +    #[cfg(linux_desktop)]
      force_x11: bool,
-+    #[cfg(target_env = "ohos")]
-+    menu_bar_builder: Option<super::ohos_menu::MenuBarBuilderFn>,
  }
  
- impl App {
-@@ -136,8 +147,10 @@
+@@ -136,7 +145,7 @@
              assets,
              is_integration_test: test_driver.is_some(),
              window_class: None,
 -            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +            #[cfg(linux_desktop)]
              force_x11: false,
-+            #[cfg(target_env = "ohos")]
-+            menu_bar_builder: None,
          }
      }
- 
-@@ -144,3 +157,11 @@
-+    #[cfg(target_env = "ohos")]
-+    pub(crate) fn set_menu_bar_builder(
-+        &mut self,
-+        builder: super::ohos_menu::MenuBarBuilderFn,
-+    ) {
-+        self.menu_bar_builder = Some(builder);
-+    }
-+
-     // Dead code is allowed on wasm and Windows as the window class is only set for Linux
-     // platforms.
-     #[cfg_attr(any(target_family = "wasm", target_os = "windows"), allow(dead_code))]
-@@ -148,7 +169,7 @@
+@@ -148,7 +157,7 @@
          self.window_class = Some(window_class);
      }
  
@@ -683,7 +1900,7 @@
      pub(crate) fn force_x11(&mut self, force_x11: bool) {
          self.force_x11 = force_x11;
      }
-@@ -155,4 +176,7 @@
+@@ -155,4 +164,7 @@
  
 +    #[cfg(target_env = "ohos")]
 +    pub(crate) fn force_x11(&mut self, _force_x11: bool) {}
@@ -691,17 +1908,16 @@
      pub(crate) fn run(
          self,
          init_fn: impl FnOnce(&mut AppContext, LocalBoxFuture<'static, crate::App>) + 'static,
-@@ -162,71 +186,50 @@
+@@ -162,7 +174,7 @@
              assets,
              is_integration_test,
              window_class,
 -            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +            #[cfg(linux_desktop)]
              force_x11,
-+            #[cfg(target_env = "ohos")]
-+            menu_bar_builder,
          } = self;
  
+@@ -169,64 +181,38 @@
 -        let mut event_loop_builder = winit::event_loop::EventLoop::with_user_event();
 +        #[cfg(target_env = "ohos")]
 +        {
@@ -737,6 +1953,7 @@
 -                }
 -                crate::platform::wasm::add_system_theme_listener(event_loop.create_proxy());
 -                crate::platform::wasm::setup_visual_viewport_resize_listener(event_loop.create_proxy());
+-            }
 +            let proxy = EventLoopProxy::new(event_loop.create_proxy());
 +            let ui_app =
 +                Self::construct_ui_app(assets, is_integration_test, &event_loop, proxy.clone());
@@ -747,9 +1964,6 @@
 +                window_class,
 +                proxy.clone(),
 +            );
-+            if let Some(menu_bar_builder) = menu_bar_builder {
-+                inner_event_loop.set_menu_bar_builder(menu_bar_builder);
-             }
 +            let host = super::ohos_host::OhosHost::new(inner_event_loop, proxy);
 +            event_loop
 +                .run_app(Box::new(host))
@@ -798,7 +2012,7 @@
      }
  
      fn construct_ui_app(
-@@ -233,9 +236,10 @@
+@@ -233,9 +219,10 @@
          assets: Box<dyn AssetProvider>,
          is_integration_test: bool,
 -        event_loop: &winit::event_loop::EventLoop<CustomEvent>,
@@ -811,13 +2025,13 @@
                  .expect("should not fail to create platform delegate");
              Box::new(delegate)
          } else {
-@@ -242,4 +246,4 @@
+@@ -242,4 +229,4 @@
 -            let mut delegate = super::delegate::AppDelegate::new(event_loop.create_proxy())
 +            let mut delegate = super::delegate::AppDelegate::new(proxy.clone())
                  .expect("should not fail to create platform delegate");
              delegate.use_platform_clipboard();
              Box::new(delegate)
-@@ -248,7 +252,7 @@
+@@ -248,7 +235,7 @@
          let display_handle = event_loop.owned_display_handle();
          let window_manager: Box<dyn platform::WindowManager> = if is_integration_test {
              Box::new(IntegrationTestWindowManager::new(
@@ -826,7 +2040,7 @@
                  display_handle,
              ))
          } else {
-@@ -255,5 +259,5 @@
+@@ -255,5 +242,5 @@
              Box::new(WindowManager::new(
 -                event_loop.create_proxy(),
 +                proxy,
@@ -1243,46 +2457,31 @@
          MicrophoneAccessState::NotDetermined
      }
  
-@@ -578,14 +821,31 @@
+@@ -578,4 +821,16 @@
      fn open_file_path_in_explorer(&self, path: &Path) {
--        if path.is_dir() {
--            self.open_file_path(path);
--        } else if let Some(parent_path) = path.parent() {
--            if parent_path.is_dir() {
--                self.open_file_path(parent_path);
-+        #[cfg(target_env = "ohos")]
-+        {
++        if cfg!(target_env = "ohos") {
 +            let target = if path.is_dir() {
 +                path.to_path_buf()
 +            } else if let Some(parent) = path.parent() {
 +                parent.to_path_buf()
-             } else {
--                log::info!("Parent directory is not a valid directory, not opening file")
++            } else {
 +                log::info!("Neither file nor parent was a valid directory, not revealing file");
 +                return;
 +            };
 +            super::ohos::reveal_in_file_manager(&target);
 +            return;
 +        }
-+
-+        #[cfg(not(target_env = "ohos"))]
-+        {
-+            if path.is_dir() {
-+                self.open_file_path(path);
-+            } else if let Some(parent_path) = path.parent() {
-+                if parent_path.is_dir() {
-+                    self.open_file_path(parent_path);
-+                } else {
-+                    log::info!("Parent directory is not a valid directory, not opening file")
-+                }
-+            } else {
-+                log::info!("Neither file nor parent was a valid directory, not opening file");
-             }
--        } else {
--            log::info!("Neither file nor parent was a valid directory, not opening file");
+         if path.is_dir() {
+             self.open_file_path(path);
+         } else if let Some(parent_path) = path.parent() {
+@@ -589,6 +844,7 @@
          }
      }
  
++
+     fn show_native_platform_modal(&self, _id: ModalId, _modal: AlertDialog) {
+         // TODO
+     }
 --- a/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
 +++ b/crates/warpui/src/windowing/winit/delegate/global_hotkey.rs
 @@ -8,7 +8,7 @@
@@ -1442,87 +2641,32 @@
              shift: window_state.modifiers.shift_key(),
              click_count: 1,
          }));
-@@ -511,6 +518,12 @@
-     /// Soft keyboard manager for mobile WASM.
-     #[cfg(target_family = "wasm")]
-     soft_keyboard_manager: Option<std::rc::Rc<crate::platform::wasm::SoftKeyboardManager>>,
-+    #[cfg(target_env = "ohos")]
-+    menu_bar_builder: Option<super::ohos_menu::MenuBarBuilderFn>,
-+    #[cfg(target_env = "ohos")]
-+    ohos_menu: Option<super::ohos_menu::OhosMenuState>,
-+    #[cfg(target_env = "ohos")]
-+    ohos_menu_window_id: Option<WindowId>,
- }
- 
- impl EventLoop {
-@@ -533,6 +546,12 @@
-             downrank_non_nvidia_vulkan_adapters: false,
-             #[cfg(target_family = "wasm")]
-             soft_keyboard_manager: None,
-+            #[cfg(target_env = "ohos")]
-+            menu_bar_builder: None,
-+            #[cfg(target_env = "ohos")]
-+            ohos_menu: None,
-+            #[cfg(target_env = "ohos")]
-+            ohos_menu_window_id: None,
-         }
+@@ -537,7 +544,7 @@
      }
  
-@@ -539,5 +558,10 @@
-+    #[cfg(target_env = "ohos")]
-+    pub(crate) fn set_menu_bar_builder(&mut self, builder: super::ohos_menu::MenuBarBuilderFn) {
-+        self.menu_bar_builder = Some(builder);
-+    }
-+
      /// Handles a single [`winit::event::Event`].
 -    pub fn handle_event(&mut self, evt: Event<CustomEvent>, window_target: &ActiveEventLoop) {
 +    pub fn handle_event(&mut self, evt: Event<CustomEvent>, window_target: &dyn ActiveEventLoop) {
          window_target.set_control_flow(ControlFlow::Wait);
  
          match evt {
-@@ -544,5 +568,5 @@
+@@ -544,5 +551,5 @@
              Event::NewEvents(StartCause::Init) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +                #[cfg(linux_desktop)]
                  {
                      let windowing_system =
                          if winit::platform::x11::ActiveEventLoopExtX11::is_x11(window_target) {
-@@ -560,8 +584,17 @@
-                     self.callbacks.initialize_app(init_fn);
+@@ -561,7 +568,7 @@
                  }
  
-+                #[cfg(target_env = "ohos")]
-+                if let Some(builder) = self.menu_bar_builder.take() {
-+                    let menu_bar = self.callbacks.with_mutable_app_context(builder);
-+                    let mut menu = super::ohos_menu::OhosMenuState::new(menu_bar);
-+                    menu.refresh(&mut self.callbacks);
-+                    self.ohos_menu = Some(menu);
-+                    self.sync_ohos_menu_to_windows();
-+                }
-+
                  // Start listening for various platform events.
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +                #[cfg(linux_desktop)]
                  {
                      super::linux::watch_suspend_resume_changes(
                          self.proxy.clone(),
-@@ -619,6 +652,8 @@
-                     Ok(winit_window_id) => {
-                         let window_state = WindowState::new(window_id);
-                         self.state.windows.insert(winit_window_id, window_state);
-+                        #[cfg(target_env = "ohos")]
-+                        super::ohos::register_window_menu_key(window_id, winit_window_id);
-                         // Now that the window has opened and we know its
-                         // actual size, notify the framework that the window
-                         // size may have (almost certainly) changed.
-@@ -625,4 +660,6 @@
-                         self.callbacks.for_window(window).window_resized(window);
-+                        #[cfg(target_env = "ohos")]
-+                        self.sync_ohos_menu_to_window(winit_window_id);
-                     }
-                     Err(err) => {
-                         report_error!(err.context("Failed to open window"));
-@@ -748,6 +785,9 @@
+@@ -748,6 +755,9 @@
                  });
              }
              Event::UserEvent(CustomEvent::ActiveCursorPositionUpdated) => {
@@ -1532,7 +2676,7 @@
                  if self.ime_enabled {
                      self.update_ime_position();
                  }
-@@ -754,6 +794,6 @@
+@@ -754,6 +764,6 @@
              }
              Event::UserEvent(CustomEvent::AboutToSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1540,7 +2684,7 @@
                  self.prepare_for_sleep_on_linux(window_target);
  
                  self.callbacks.cpu_will_sleep();
-@@ -760,6 +800,6 @@
+@@ -760,6 +770,6 @@
              }
              Event::UserEvent(CustomEvent::ResumedFromSleep) => {
 -                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1548,7 +2692,7 @@
                  self.resume_from_sleep_on_linux();
  
                  self.callbacks.cpu_awakened();
-@@ -803,6 +843,19 @@
+@@ -803,6 +813,19 @@
              Event::UserEvent(CustomEvent::VisualViewportResized { width, height }) => {
                  self.handle_visual_viewport_resize(width, height);
              }
@@ -1568,7 +2712,7 @@
              Event::UserEvent(CustomEvent::MomentumScroll { window_id }) => {
                  let Some(window_state) = self.state.windows.get_mut(&window_id) else {
                      return;
-@@ -871,6 +924,13 @@
+@@ -871,6 +894,13 @@
                  // from here to make sure the app knows to update its active window.
                  self.state.pending_active_window_change = Some(ActiveWindowChange::FocusOut);
                  let _ = self.proxy.send_event(CustomEvent::ActiveWindowChanged);
@@ -1582,7 +2726,7 @@
              }
              Event::WindowEvent {
                  window_id,
-@@ -883,7 +943,7 @@
+@@ -883,7 +913,7 @@
                  event:
                      WindowEvent::ScaleFactorChanged {
                          scale_factor,
@@ -1591,7 +2735,7 @@
                      },
              } => {
                  // The following correction is only needed on Windows.
-@@ -919,7 +979,7 @@
+@@ -919,7 +949,7 @@
                  }
                  if request_new_size
                      && let Err(err) =
@@ -1600,7 +2744,7 @@
                  {
                      log::warn!("unable to correct window size: {err:#}");
                  }
-@@ -926,5 +986,7 @@
+@@ -926,5 +956,7 @@
              }
 -            Event::WindowEvent { window_id, event } => self.handle_window_event(window_id, event),
 +            Event::WindowEvent { window_id, event } => {
@@ -1609,7 +2753,7 @@
              Event::LoopExiting => {
                  // Hide all open windows such that, if the application takes a
                  // second or two to clean up before exiting, this isn't visible
-@@ -960,6 +1022,352 @@
+@@ -960,6 +992,242 @@
          }
      }
  
@@ -1716,115 +2860,6 @@
 +    }
 +
 +    #[cfg(target_env = "ohos")]
-+    fn sync_ohos_menu_to_window(&self, window_id: winit::window::WindowId) {
-+        let Some(menu) = self.ohos_menu.as_ref() else {
-+            return;
-+        };
-+        super::ohos::sync_menu_bar(
-+            super::ohos_menu::window_key(window_id),
-+            menu.to_json(),
-+        );
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    fn sync_ohos_menu_to_windows(&self) {
-+        let Some(menu) = self.ohos_menu.as_ref() else {
-+            return;
-+        };
-+        let json = menu.to_json();
-+        for window_id in self.state.windows.keys().copied() {
-+            super::ohos::sync_menu_bar(super::ohos_menu::window_key(window_id), json.clone());
-+        }
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    fn resolve_ohos_menu_window(&self, window_key: &str) -> Option<WindowId> {
-+        self.state.windows.iter().find_map(|(winit_id, state)| {
-+            (super::ohos_menu::window_key(*winit_id) == window_key).then_some(state.window_id)
-+        })
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    pub(crate) fn handle_ohos_menu_opened(&mut self, window_id: &str) {
-+        log::info!("OHOS menu opened for window {window_id}");
-+        let target = self
-+            .resolve_ohos_menu_window(window_id)
-+            .or_else(|| self.ui_app.read(|ctx| ctx.windows().active_window()));
-+        self.ohos_menu_window_id = target;
-+        if let Some(menu) = self.ohos_menu.as_mut() {
-+            let callbacks = &mut self.callbacks;
-+            super::ohos::with_forced_active_window(target, || menu.refresh(callbacks));
-+        }
-+        self.sync_ohos_menu_to_windows();
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    pub(crate) fn handle_ohos_menu_click(&mut self, id: &str) {
-+        let target = self
-+            .ohos_menu_window_id
-+            .or_else(|| self.ui_app.read(|ctx| ctx.windows().active_window()));
-+        log::info!("OHOS menu clicked id={id} window={target:?}");
-+        let standard_action = super::ohos::with_forced_active_window(target, || {
-+            match self.ohos_menu.as_ref() {
-+                Some(menu) => menu.trigger(id, &mut self.callbacks),
-+                None => None,
-+            }
-+        });
-+        if let Some(action) = standard_action {
-+            super::ohos::with_forced_active_window(target, || {
-+                self.handle_ohos_menu_standard_action(action)
-+            });
-+        }
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    fn handle_ohos_menu_standard_action(&mut self, action: StandardAction) {
-+        match action {
-+            StandardAction::Close => self.handle_ohos_root_action("root_view:close_window"),
-+            StandardAction::Quit => {
-+                let _ = self
-+                    .proxy
-+                    .send_event(CustomEvent::Terminate(TerminationMode::Cancellable));
-+            }
-+            StandardAction::Hide => {
-+                super::ohos::hide_root_window_to_tray();
-+            }
-+            StandardAction::HideOtherApps => {}
-+            StandardAction::ShowAllApps | StandardAction::BringAllToFront => {
-+                super::ohos::show_window_from_tray();
-+                self.ui_app.update(|ctx| {
-+                    let _ = ctx.windows().activate_app();
-+                });
-+            }
-+            StandardAction::Minimize => {
-+                if let Some(window_id) = self.ui_app.read(|ctx| ctx.windows().active_window())
-+                    && let Some(window) =
-+                        self.ui_app.read(|ctx| ctx.windows().platform_window(window_id))
-+                {
-+                    window.minimize();
-+                }
-+            }
-+            StandardAction::Zoom => {
-+                if let Some(window_id) = self.ui_app.read(|ctx| ctx.windows().active_window())
-+                    && let Some(window) =
-+                        self.ui_app.read(|ctx| ctx.windows().platform_window(window_id))
-+                {
-+                    window.toggle_maximized();
-+                }
-+            }
-+            StandardAction::ToggleFullScreen => {
-+                self.handle_ohos_root_action("root_view:toggle_fullscreen")
-+            }
-+            StandardAction::Paste => {
-+                if let Some(window_id) = self.ui_app.read(|ctx| ctx.windows().active_window()) {
-+                    self.ui_app
-+                        .dispatch_standard_action(window_id, StandardAction::Paste);
-+                }
-+            }
-+        }
-+    }
-+
-+    #[cfg(target_env = "ohos")]
 +    pub(crate) fn handle_ohos_destroy_surfaces(&mut self, window_target: &dyn ActiveEventLoop) {
 +        self.ui_app.update(|ctx| {
 +            for window_id in ctx.window_ids() {
@@ -1860,7 +2895,6 @@
 +        if resized_any {
 +            self.callbacks.window_resized();
 +        }
-+        self.sync_ohos_menu_to_windows();
 +    }
 +
 +    #[cfg(target_env = "ohos")]
@@ -1962,13 +2996,13 @@
      fn redraw_window(
          &mut self,
          window_id: winit::window::WindowId,
-@@ -966,4 +1374,4 @@
+@@ -966,4 +1234,4 @@
 -        window_target: &ActiveEventLoop,
 +        window_target: &dyn ActiveEventLoop,
      ) {
          let Some(window_id) = self
              .state
-@@ -984,7 +1392,7 @@
+@@ -984,7 +1252,7 @@
  
          let window = downcast_window(window.as_ref());
  
@@ -1977,7 +3011,7 @@
          if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
              log::warn!(
                  "Encountered a DRI3FenceFromFd error, forcing use of the NVIDIA GPU and recreating resources..."
-@@ -1042,8 +1450,115 @@
+@@ -1042,8 +1310,115 @@
          }
      }
  
@@ -2094,7 +3128,7 @@
          let Some(event) = self.convert_window_event(window_id, evt) else {
              return;
          };
-@@ -1106,7 +1621,18 @@
+@@ -1106,7 +1481,18 @@
                          .expect("window should exist")
                          .backing_scale_factor()
                  });
@@ -2114,13 +3148,13 @@
                  let size = window.size();
                  self.callbacks
                      .for_window(window)
-@@ -1113,4 +1639,4 @@
+@@ -1113,4 +1499,4 @@
 -                    .window_moved(RectF::new(vec2f(position.x, position.y), size));
 +                    .window_moved(RectF::new(position, size));
                  self.callbacks.window_moved();
              }
              ConvertedEvent::MoveWindowBy {
-@@ -1164,8 +1690,13 @@
+@@ -1164,8 +1550,13 @@
                      },
                  ))
              }
@@ -2135,7 +3169,7 @@
                  match window_state.current_mouse_button_pressed {
                      Some(MouseButton::Left) => Some(ConvertedEvent::Event(
                          crate::event::Event::LeftMouseDragged {
-@@ -1175,7 +1706,7 @@
+@@ -1175,7 +1566,7 @@
                      )),
                      _ => Some(ConvertedEvent::Event(crate::event::Event::MouseMoved {
                          position: window_state.last_cursor_position.to_vec2f(),
@@ -2144,7 +3178,7 @@
                          shift: window_state.modifiers.shift_key(),
                          is_synthetic: false,
                      })),
-@@ -1182,17 +1713,38 @@
+@@ -1182,17 +1573,38 @@
                  }
              }
 -            WindowEvent::MouseInput { state, button, .. } => match state {
@@ -2193,7 +3227,7 @@
                                      shift: window_state.modifiers.shift_key(),
                                      click_count,
                                  }))
-@@ -1199,8 +1751,21 @@
+@@ -1199,8 +1611,21 @@
 -                            } else {
 -                                Some(ConvertedEvent::Event(crate::event::Event::LeftMouseDown {
 +                            }
@@ -2218,7 +3252,7 @@
                                      modifiers: from_winit_modifiers_state(window_state.modifiers),
                                  }))
                              }
-@@ -1207,50 +1772,8 @@
+@@ -1207,50 +1632,8 @@
 +                            _ => None,
                          }
 -                        MouseButton::Right => {
@@ -2271,7 +3305,7 @@
              WindowEvent::MouseWheel { delta, .. } => {
                  let (precise, delta) = match delta {
                      winit::event::MouseScrollDelta::LineDelta(horiz, vert) => {
-@@ -1259,6 +1782,7 @@
+@@ -1259,6 +1642,7 @@
                      winit::event::MouseScrollDelta::PixelDelta(px) => {
                          (true, px.to_logical(scale_factor as f64).to_vec2f())
                      }
@@ -2279,7 +3313,7 @@
                  };
                  Some(ConvertedEvent::Event(crate::event::Event::ScrollWheel {
                      position: window_state.last_cursor_position.to_vec2f(),
-@@ -1320,7 +1844,7 @@
+@@ -1320,7 +1704,7 @@
                      None => None,
                  }
              }
@@ -2288,7 +3322,7 @@
              WindowEvent::Focused(is_focused) => {
                  // On mobile WASM, ignore focus-out events. The soft keyboard's hidden input
                  // causes spurious focus events, and mobile doesn't have the concept of
-@@ -1353,33 +1877,6 @@
+@@ -1353,33 +1737,6 @@
                  }
                  None
              }
@@ -2322,7 +3356,7 @@
              WindowEvent::Moved(new_position) => Some(ConvertedEvent::WindowMoved { new_position }),
              _ => None,
          }
-@@ -1424,9 +1921,9 @@
+@@ -1424,9 +1781,9 @@
                      )
                      .await;
  
@@ -2334,7 +3368,7 @@
                          // logic is hard-coded to always return an outcome of "Accepted".
                          let _ = proxy.send_event(CustomEvent::UpdateUIApp(Box::new(|ctx| {
                              callback(RequestPermissionsOutcome::Accepted, ctx)
-@@ -1467,8 +1964,16 @@
+@@ -1467,8 +1824,16 @@
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
          termination_mode: TerminationMode,
@@ -2352,7 +3386,7 @@
          if matches!(
              termination_mode,
              TerminationMode::ForceTerminate | TerminationMode::ContentTransferred
-@@ -1485,8 +1990,16 @@
+@@ -1485,8 +1850,10 @@
          &mut self,
          window_id: crate::WindowId,
          winit_window_id: winit::window::WindowId,
@@ -2361,16 +3395,10 @@
      ) {
 +        #[cfg(target_env = "ohos")]
 +        let closes_global_window = winit_window_id.into_raw() == 0;
-+        #[cfg(target_env = "ohos")]
-+        if self.ohos_menu_window_id == Some(window_id) {
-+            self.ohos_menu_window_id = None;
-+        }
-+        #[cfg(target_env = "ohos")]
-+        super::ohos::unregister_window_menu_key(window_id);
          let window_state = self.state.windows.remove(&winit_window_id);
  
          // Drop the renderer before we actually clean up the window, to ensure
-@@ -1496,11 +2009,30 @@
+@@ -1496,11 +1863,30 @@
                  .ui_app
                  .read(|ctx| ctx.windows().platform_window(window_id))
          {
@@ -2404,7 +3432,7 @@
      }
  
      fn terminate_app_requested(
-@@ -1526,6 +2058,11 @@
+@@ -1526,6 +1912,11 @@
      fn handle_ime_event(&mut self, winit_window_id: WinitWindowId, event: ImeEvent) {
          match event {
              winit::event::Ime::Enabled => {
@@ -2416,7 +3444,7 @@
                  // Only push a cursor-position update on the disabled→enabled edge. Re-emitting on
                  // every `Enabled` (which some Wayland compositors send after each
                  // `set_ime_cursor_area`) previously fed an infinite Enabled → update_ime_position →
-@@ -1539,6 +2076,14 @@
+@@ -1539,6 +1930,14 @@
                  }
              }
              winit::event::Ime::Preedit(preedit_text, cursor_position) => {
@@ -2431,7 +3459,7 @@
                  if !self.ime_enabled {
                      return;
                  }
-@@ -1567,6 +2112,8 @@
+@@ -1567,6 +1966,8 @@
                  });
              }
              winit::event::Ime::Commit(chars) => {
@@ -2440,7 +3468,7 @@
                  log::debug!("IME commit: chars_len={}", chars.len());
  
                  let Some(window_state) = self.state.windows.get_mut(&winit_window_id) else {
-@@ -1585,8 +2132,11 @@
+@@ -1585,8 +1986,11 @@
                  window_callbacks.dispatch_event(ClearMarkedText);
                  window_callbacks.dispatch_event(TypedCharacters { chars });
              }
@@ -2452,7 +3480,7 @@
                  self.ime_enabled = false;
                  self.last_ime_cursor_area = None;
              }
-@@ -1825,7 +2375,7 @@
+@@ -1825,7 +2229,7 @@
              );
  
              let is_wayland = {
@@ -2461,7 +3489,7 @@
                  {
                      matches!(
                          super::app::WINDOWING_SYSTEM.get(),
-@@ -1832,7 +2382,7 @@
+@@ -1832,7 +2236,7 @@
                          Some(super::app::WindowingSystem::Wayland)
                      )
                  }
@@ -2470,7 +3498,7 @@
                  {
                      false
                  }
-@@ -1883,8 +2433,8 @@
+@@ -1883,8 +2287,8 @@
      ///
      /// To work around this, we drop all rendering resources pre-suspend, and
      /// re-create them post-resume.
@@ -2481,7 +3509,7 @@
          self.ui_app.update(|ctx| {
              for window_id in ctx.window_ids() {
                  let Some(window) = ctx.windows().platform_window(window_id) else {
-@@ -1901,7 +2451,7 @@
+@@ -1901,7 +2305,7 @@
      ///
      /// See the [`Self::prepare_for_sleep_on_linux`] documentation for more
      /// details.
@@ -2537,20 +3565,11 @@
  #[derive(Copy, Clone)]
  enum ValidateFontSupportsEn {
      Yes,
-@@ -1172,14 +1179,30 @@
+@@ -1172,6 +1179,18 @@
              .downcast()
              .expect("should not fail to downcast to concrete type");
  
--        loaded_system_fonts
--            .0
--            .into_iter()
--            .map(|(font_info, family)| {
--                let family_id = self.insert_font_family(family).ok();
--                (family_id, font_info)
--            })
--            .collect_vec()
-+        #[cfg(target_env = "ohos")]
-+        {
++        if cfg!(target_env = "ohos") {
 +            // OHOS enumerates system fonts lazily: only return family metadata
 +            // here. Each family is validated and inserted into the text layout
 +            // system on demand when it is selected.
@@ -2562,20 +3581,17 @@
 +                .collect_vec();
 +        }
 +
-+        #[cfg(not(target_env = "ohos"))]
-+        {
-+            loaded_system_fonts
-+                .0
-+                .into_iter()
-+                .map(|(font_info, family)| {
-+                    let family_id = self.insert_font_family(family).ok();
-+                    (family_id, font_info)
-+                })
-+                .collect_vec()
-+        }
+         loaded_system_fonts
+             .0
+             .into_iter()
+@@ -1182,6 +1201,7 @@
+             .collect_vec()
      }
  
++
      fn family_id_for_name(&self, name: &str) -> Option<FamilyId> {
+         self.text_layout_system.family_id_for_name(name)
+     }
 --- a/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 +++ b/crates/warpui/src/windowing/winit/linux/clipboard_tests.rs
 @@ -2,7 +2,7 @@
@@ -2589,14 +3605,12 @@
      use crate::windowing::winit::linux::LinuxClipboard;
 --- a/crates/warpui/src/windowing/winit/mod.rs
 +++ b/crates/warpui/src/windowing/winit/mod.rs
-@@ -1,8 +1,20 @@
+@@ -1,8 +1,18 @@
  pub(crate) mod app;
  pub mod delegate;
  mod event_loop;
 +#[cfg(target_env = "ohos")]
 +mod ohos_host;
-+#[cfg(target_env = "ohos")]
-+mod ohos_menu;
 +#[cfg(target_env = "ohos")]
 +pub mod ohos_system;
 +#[cfg(target_env = "ohos")]
@@ -2611,7 +3625,7 @@
  pub mod linux;
  
  mod notifications;
-@@ -15,9 +27,14 @@
+@@ -15,9 +25,14 @@
  pub mod windows;
  
  use app::CustomEvent;
@@ -2755,23 +3769,7 @@
  }
  
  impl platform::WindowManager for WindowManager {
-@@ -201,6 +220,15 @@
-     }
- 
-     fn active_window_id(&self) -> Option<WindowId> {
-+        // While an OHOS ArkUI menu popup owns input focus, winit reports the
-+        // owning window as unfocused. Keep menu callbacks/updaters targeted at
-+        // the window whose menu is open, matching macOS key-window semantics.
-+        #[cfg(target_env = "ohos")]
-+        if let Some(window_id) = super::ohos::forced_active_window()
-+            && self.windows.contains_key(&window_id)
-+        {
-+            return Some(window_id);
-+        }
-         // Weirdly, it is possible for "has_focus" to return `true` for hidden windows, so also
-         // check "is_visible".
-         self.windows
-@@ -314,7 +342,7 @@
+@@ -314,7 +333,7 @@
  
      fn active_display_bounds(&self) -> RectF {
          cfg_if::cfg_if! {
@@ -2780,7 +3778,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| match x11_manager.get_active_monitor() {
-@@ -328,6 +356,8 @@
+@@ -328,6 +347,8 @@
                      .unwrap_or(RectF::new(Vector2F::zero(), *DEFAULT_WINDOW_SIZE))
              } else if #[cfg(windows)] {
                  self.get_active_monitor_logical_bounds().unwrap_or(RectF::new(Vector2F::zero(), *DEFAULT_WINDOW_SIZE))
@@ -2789,7 +3787,7 @@
              } else {
                  RectF::new(Vector2F::zero(), *DEFAULT_WINDOW_SIZE)
              }
-@@ -336,7 +366,7 @@
+@@ -336,7 +357,7 @@
  
      fn active_display_id(&self) -> DisplayId {
          cfg_if::cfg_if! {
@@ -2798,7 +3796,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| match x11_manager.get_active_monitor() {
-@@ -350,6 +380,8 @@
+@@ -350,6 +371,8 @@
                      .unwrap_or(0.into())
              } else if #[cfg(windows)] {
                  self.get_current_monitor_id().unwrap_or(0.into())
@@ -2807,7 +3805,7 @@
              } else {
                  0.into()
              }
-@@ -361,7 +393,7 @@
+@@ -361,7 +384,7 @@
          // never invalidates the cache. We need to drop down to X11 directly to ensure we read a
          // fresh value.
          cfg_if::cfg_if! {
@@ -2816,7 +3814,7 @@
                  self.x11_manager
                      .as_ref()
                      .and_then(|x11_manager| x11_manager.list_monitor_bounds().ok())
-@@ -370,6 +402,8 @@
+@@ -370,6 +393,8 @@
                      .unwrap_or(1)
              } else if #[cfg(windows)] {
                  self.get_available_monitor_count().unwrap_or(1_usize)
@@ -2825,7 +3823,7 @@
              } else {
                  1
              }
-@@ -378,7 +412,7 @@
+@@ -378,7 +403,7 @@
  
      fn bounds_for_display_idx(&self, display_idx: DisplayIdx) -> Option<RectF> {
          cfg_if::cfg_if! {
@@ -2834,7 +3832,7 @@
                  let idx = match display_idx {
                      DisplayIdx::Primary => 0,
                      DisplayIdx::External(idx) => idx + 1,
-@@ -391,6 +425,11 @@
+@@ -391,6 +416,11 @@
                      .map(|monitor| x11::physical_bounds_to_rect(monitor, self.get_x11_backing_scale_factor()))
              } else if #[cfg(windows)] {
                  self.get_monitor_bounds_for_display_idx(display_idx).ok()
@@ -2846,7 +3844,7 @@
              } else {
                  let _ = display_idx;
                  None
-@@ -446,7 +485,7 @@
+@@ -446,7 +476,7 @@
          self.os_window_manager_name
              .get_or_init(|| {
                  cfg_if::cfg_if! {
@@ -2855,7 +3853,7 @@
                          get_os_window_manager_name_internal(self.x11_manager.as_ref())
                      } else {
                          None
-@@ -457,7 +496,7 @@
+@@ -457,7 +487,7 @@
      }
  }
  
@@ -2864,14 +3862,14 @@
  pub fn get_os_window_manager_name() -> Option<String> {
      get_os_window_manager_name_internal(x11::X11Manager::new().ok().as_ref())
  }
-@@ -464,5 +503,5 @@
+@@ -464,5 +494,5 @@
  
 -#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 +#[cfg(linux_desktop)]
  fn get_os_window_manager_name_internal(x11_manager: Option<&x11::X11Manager>) -> Option<String> {
      super::linux::look_for_wayland_compositor()
          .or_else(|| x11_manager.and_then(|manager| manager.os_window_manager_name().ok()))
-@@ -470,7 +509,7 @@
+@@ -470,7 +500,7 @@
  
  fn is_tiling_window_manager(name: &str) -> bool {
      cfg_if::cfg_if! {
@@ -2880,7 +3878,7 @@
              super::linux::is_tiling_window_manager(name)
          } else {
              let _ = name;
-@@ -652,7 +691,7 @@
+@@ -652,7 +682,7 @@
  
  /// If the selected adapter has a known rendering offset bug, enable native window decorations
  /// to work around it. See: https://github.com/warpdotdev/Warp/issues/6120
@@ -2889,7 +3887,7 @@
      if adapter_has_rendering_offset_bug(adapter_info) {
          log::warn!(
              "Enabling native window decorations to work around a rendering offset bug in the \
-@@ -663,6 +702,27 @@
+@@ -663,6 +693,27 @@
      }
  }
  
@@ -2917,7 +3915,7 @@
  struct RenderingResources {
      resources: Resources,
      renderer: Renderer,
-@@ -669,10 +729,10 @@
+@@ -669,10 +720,10 @@
  }
  
  struct Inner {
@@ -2930,7 +3928,7 @@
      gpu_power_preference: GPUPowerPreference,
      backend_preference: Option<wgpu::Backend>,
      rendering_resources: Option<RenderingResources>,
-@@ -679,3 +739,7 @@
+@@ -679,3 +730,7 @@
 +    #[cfg(target_env = "ohos")]
 +    ohos_target_surface_size: Option<Vector2F>,
 +    #[cfg(target_env = "ohos")]
@@ -2938,7 +3936,7 @@
      /// Callback that reports when a GPU device is selected. We need to store this on the window
      /// because we may attempt to recreate resources (which in turns reselects a GPU device) to
      /// handle cases where wgpu treats the device as "lost" when the system is waking up from sleep.
-@@ -693,7 +757,7 @@
+@@ -693,7 +748,7 @@
  impl Inner {
      /// Returns the physical size of the current window.
      fn physical_size(&self) -> PhysicalSize<u32> {
@@ -2947,7 +3945,7 @@
      }
  }
  
-@@ -732,7 +796,7 @@
+@@ -732,7 +787,7 @@
  
      pub fn open_window(
          &self,
@@ -2956,7 +3954,7 @@
          window_options: WindowOptions,
          window_class: &Option<String>,
          tiling_window_manager: bool,
-@@ -745,7 +809,7 @@
+@@ -745,7 +800,7 @@
              tiling_window_manager,
          )?;
  
@@ -2965,7 +3963,7 @@
  
          // Use the window's size as the initial surface size, ensuring that the
          // surface has a minimum size of 1 along each dimension.
-@@ -752,20 +816,42 @@
+@@ -752,20 +807,42 @@
 -        let initial_surface_size = window.inner_size().to_vec2f().max(Vector2F::splat(1.));
 +        let initial_surface_size = window.surface_size().to_vec2f().max(Vector2F::splat(1.));
  
@@ -3021,7 +4019,7 @@
          let window_id = window.id();
          self.inner.replace(Some(Inner {
              window,
-@@ -773,10 +859,15 @@
+@@ -773,10 +850,15 @@
              is_cloaked: true,
              gpu_power_preference,
              backend_preference,
@@ -3041,7 +4039,7 @@
              on_gpu_device_selected: window_options.on_gpu_device_info_reported,
              active_drag_resize_direction: None,
              surface_size: initial_surface_size,
-@@ -786,6 +877,134 @@
+@@ -786,6 +868,134 @@
          Ok(window_id)
      }
  
@@ -3176,7 +4174,7 @@
      pub fn update_size_if_needed(&self) -> Result<(), renderer::Error> {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -896,7 +1115,7 @@
+@@ -896,7 +1106,7 @@
      }
  
      /// Drops the window's renderer and all associated resources.
@@ -3185,7 +4183,7 @@
      pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -912,8 +1131,29 @@
+@@ -912,8 +1122,29 @@
          crate::rendering::wgpu::reset_wgpu_instance(display_handle);
      }
  
@@ -3216,7 +4214,7 @@
      pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
          let mut inner = self.inner.borrow_mut();
          let Some(inner) = inner.as_mut() else {
-@@ -924,7 +1164,7 @@
+@@ -924,7 +1155,7 @@
          };
  
          let resources = match Resources::new(
@@ -3225,7 +4223,7 @@
              inner.gpu_power_preference,
              inner.backend_preference,
              &inner.on_gpu_device_selected,
-@@ -940,7 +1180,7 @@
+@@ -940,7 +1171,7 @@
              }
          };
  
@@ -3234,7 +4232,7 @@
  
          let renderer = Renderer::new(&resources, GlyphConfig::default());
  
-@@ -986,9 +1226,9 @@
+@@ -986,9 +1217,9 @@
          };
  
          if let Some(resize_direction) = &drag_resize_direction {
@@ -3247,14 +4245,14 @@
          }
  
          // Reset the cursor icon if we stopped resizing.
-@@ -995,5 +1235,5 @@
+@@ -995,5 +1226,5 @@
          if inner.active_drag_resize_direction.is_some() && drag_resize_direction.is_none() {
 -            inner.window.set_cursor(winit::window::Cursor::default());
 +            inner.window.set_cursor(winit::cursor::Cursor::default());
          }
  
          inner.active_drag_resize_direction = drag_resize_direction;
-@@ -1100,9 +1340,30 @@
+@@ -1100,9 +1331,30 @@
          P: Into<Position>,
          S: Into<Size>,
      {
@@ -3286,13 +4284,13 @@
          }
      }
  
-@@ -1109,4 +1370,4 @@
+@@ -1109,4 +1361,4 @@
 -    pub fn drag_window(&self) -> Result<(), ExternalError> {
 +    pub fn drag_window(&self) -> Result<(), winit::error::RequestError> {
          let inner = self.inner.borrow();
          let Some(inner) = inner.as_ref() else {
              return Ok(());
-@@ -1123,7 +1384,7 @@
+@@ -1123,7 +1375,7 @@
  
      pub fn set_outer_position(&self, position: PhysicalPosition<i32>) {
          if let Some(inner) = self.inner.borrow().as_ref() {
@@ -3301,7 +4299,7 @@
          }
      }
  
-@@ -1188,12 +1449,33 @@
+@@ -1188,12 +1440,33 @@
      }
  
      fn set_bounds(&self, bounds: RectF) {
@@ -3337,7 +4335,7 @@
              match resize_result {
                  Some(resulting_size) => {
                      if resulting_size == requested_size.to_physical(window.scale_factor()) {
-@@ -1255,7 +1537,7 @@
+@@ -1255,7 +1528,7 @@
                  Cursor::DragCopy => CursorIcon::Copy,
              };
  
@@ -3346,7 +4344,7 @@
          }
      }
  }
-@@ -1262,7 +1544,7 @@
+@@ -1262,7 +1535,7 @@
  
  #[cfg(target_family = "wasm")]
  fn create_window(
@@ -3355,7 +4353,7 @@
      _window_options: &WindowOptions,
      _window_class: &Option<String>,
      _tiling_window_manager: bool,
-@@ -1296,7 +1578,7 @@
+@@ -1296,7 +1569,7 @@
  
  #[cfg(not(target_family = "wasm"))]
  fn create_window(
@@ -3364,19 +4362,19 @@
      window_options: &WindowOptions,
      _window_class: &Option<String>,
      tiling_window_manager: bool,
-@@ -1303,4 +1585,4 @@
+@@ -1303,4 +1576,4 @@
 -) -> Result<winit::window::Window> {
 +) -> Result<Box<dyn winit::window::Window>> {
      let decorations = !window_options.hide_title_bar;
  
      let mut window_attributes = winit::window::WindowAttributes::default()
-@@ -1307,4 +1589,4 @@
+@@ -1307,4 +1580,4 @@
 -        .with_min_inner_size(MIN_WINDOW_SIZE)
 +        .with_min_surface_size(MIN_WINDOW_SIZE)
          .with_decorations(decorations)
          .with_window_level(window_level_for_style(window_options.style))
          .with_transparent(true);
-@@ -1386,6 +1668,13 @@
+@@ -1386,6 +1659,13 @@
          }
      };
  
@@ -3390,7 +4388,7 @@
      if let Some(origin) = origin {
          let mut position =
              Position::Logical(LogicalPosition::new(origin.x() as f64, origin.y() as f64));
-@@ -1394,7 +1683,16 @@
+@@ -1394,7 +1674,16 @@
          if let (Some(monitor), true) = (most_overlapping_monitor, cfg!(windows)) {
              position = Position::Physical(position.to_physical(monitor.scale_factor()));
          }
@@ -3408,7 +4406,7 @@
      }
  
      if let Some(size) = size {
-@@ -1401,7 +1699,14 @@
+@@ -1401,7 +1690,14 @@
 -        window_attributes.inner_size = Some(Size::Logical(LogicalSize::new(
 -            size.x() as f64,
 -            size.y() as f64,
@@ -3427,7 +4425,7 @@
      }
  
      match window_options.fullscreen_state {
-@@ -1414,7 +1719,7 @@
+@@ -1414,7 +1710,7 @@
          FullscreenState::Normal => {}
      }
  
@@ -3436,7 +4434,7 @@
      if let Some(window_class) = _window_class.as_deref() {
          use winit::platform::x11::{WindowAttributesExtX11, WindowType};
  
-@@ -1431,6 +1736,15 @@
+@@ -1431,6 +1727,15 @@
          }
      }
  
@@ -3452,7 +4450,7 @@
      #[allow(clippy::let_and_return)]
      let created_window = window_target
          .create_window(window_attributes)
-@@ -1437,6 +1751,6 @@
+@@ -1437,6 +1742,6 @@
          .map_err(Into::into);
  
 -    #[cfg(target_os = "linux")]
@@ -3460,7 +4458,7 @@
      if let Ok(window) = created_window.as_ref() {
          window.set_ime_allowed(true);
          log::debug!("IME allowed on newly created Linux window");
-@@ -1443,5 +1757,15 @@
+@@ -1443,5 +1748,15 @@
      }
  
 +    #[cfg(target_env = "ohos")]
@@ -3476,7 +4474,7 @@
      #[cfg(windows)]
      {
          use super::windows::WindowExt;
-@@ -1670,7 +1994,7 @@
+@@ -1670,7 +1985,7 @@
              .borrow()
              .as_ref()
              .map_or(Vector2F::zero(), |inner| {
@@ -3485,14 +4483,26 @@
                  Vector2F::new(size.width, size.height)
              })
      }
-@@ -1677,25 +2001,35 @@
+@@ -1677,5 +1992,16 @@
  
      fn origin(&self) -> Vector2F {
--        let scale_factor = self.backing_scale_factor() as f64;
--        self.inner
--            .borrow()
--            .as_ref()
--            .map_or(Vector2F::zero(), |inner| {
++        if cfg!(target_env = "ohos") {
++            let inner = self.inner.borrow();
++            let Some(inner) = inner.as_ref() else {
++                return Vector2F::zero();
++            };
++            let Ok(position) = inner.window.outer_position() else {
++                return Vector2F::zero();
++            };
++            let display = super::ohos_display::display_for_window(inner.window.as_ref());
++            return display.local_physical_to_global_logical(position.x, position.y);
++        }
+         let scale_factor = self.backing_scale_factor() as f64;
+         self.inner
+             .borrow()
+@@ -1682,17 +2008,14 @@
+             .as_ref()
+             .map_or(Vector2F::zero(), |inner| {
 -                // [`winit::window::Window::outer_position`] is returning weird results on Windows.
 -                // When maximized, it shows (physical) position (-13, -13) as the origin.
 -                // `inner_position` seems to be correct on Windows, whereas `outer_position` seems
@@ -3503,67 +4513,123 @@
 -                    inner.window.outer_position()
 -                };
 -                let Ok(position) = position_res else {
--                    return Vector2F::zero();
--                };
--                let position = position.to_logical::<f32>(scale_factor);
--                Vector2F::new(position.x, position.y)
--            })
-+        #[cfg(target_env = "ohos")]
-+        {
++                let Ok(position) = inner.window.outer_position() else {
+                     return Vector2F::zero();
+                 };
++                // Windows uses the client area's origin, including when maximized.
++                #[cfg(windows)]
++                let position = {
++                    let offset = inner.window.surface_position();
++                    PhysicalPosition::new(position.x + offset.x, position.y + offset.y)
++                };
+                 let position = position.to_logical::<f32>(scale_factor);
+                 Vector2F::new(position.x, position.y)
+             })
+@@ -1699,6 +2022,14 @@
+     }
+ 
++
+     fn backing_scale_factor(&self) -> f32 {
++        if cfg!(target_env = "ohos") {
 +            let inner = self.inner.borrow();
 +            let Some(inner) = inner.as_ref() else {
-+                return Vector2F::zero();
++                return 1.;
 +            };
-+            let Ok(position) = inner.window.outer_position() else {
-+                return Vector2F::zero();
-+            };
-+            let display = super::ohos_display::display_for_window(inner.window.as_ref());
-+            display.local_physical_to_global_logical(position.x, position.y)
++            return super::ohos_display::display_for_window(inner.window.as_ref()).density();
 +        }
-+        #[cfg(not(target_env = "ohos"))]
-+        {
-+            let scale_factor = self.backing_scale_factor() as f64;
-+            self.inner
-+                .borrow()
-+                .as_ref()
-+                .map_or(Vector2F::zero(), |inner| {
-+                    // [`winit::window::Window::outer_position`] is returning weird results on Windows.
-+                    // When maximized, it shows (physical) position (-13, -13) as the origin.
-+                    // `inner_position` seems to be correct on Windows, whereas `outer_position` seems
-+                    // correct on Linux.
-+                    let Ok(position) = inner.window.outer_position() else {
-+                        return Vector2F::zero();
-+                    };
-+                    let position = position.to_logical::<f32>(scale_factor);
-+                    Vector2F::new(position.x, position.y)
-+                })
-+        }
+         self.inner
+             .borrow()
+             .as_ref()
+@@ -1705,6 +2036,7 @@
+             .map_or(1., |inner| inner.window.scale_factor() as f32)
      }
  
-     fn backing_scale_factor(&self) -> f32 {
-@@ -1702,7 +2036,15 @@
--        self.inner
--            .borrow()
--            .as_ref()
--            .map_or(1., |inner| inner.window.scale_factor() as f32)
-+        let inner = self.inner.borrow();
-+        let Some(inner) = inner.as_ref() else {
-+            return 1.;
-+        };
-+        #[cfg(target_env = "ohos")]
-+        {
-+            super::ohos_display::display_for_window(inner.window.as_ref()).density()
-+        }
-+        #[cfg(not(target_env = "ohos"))]
-+        {
-+            inner.window.scale_factor() as f32
-+        }
-     }
- 
++
      fn max_texture_dimension_2d(&self) -> Option<u32> {
+         self.inner
+             .borrow()
+--- a/crates/warpui_core/src/core/app.rs
++++ b/crates/warpui_core/src/core/app.rs
+@@ -2120,6 +2120,19 @@
+         }
+     }
+ 
++    /// Dispatches a standard action to the responder chain of `window_id`.
++    pub fn dispatch_standard_action_for_window(
++        &mut self,
++        window_id: WindowId,
++        action: StandardAction,
++    ) {
++        let responder_chain = self.get_responder_chain(window_id);
++        let res = self.dispatch_standard_action(action, window_id, &responder_chain);
++        if let Err(error) = res {
++            report_error!(error.context("error dispatching standard action"));
++        }
++    }
++
+     /// Figures out what keystroke (if any) is bound to a custom action and dispatches it as a key event.
+     /// This is used when the user is in the course of editing their keybindings and we need
+     /// to get the raw keystroke for something that is currently bound to a custom action.
+--- a/crates/warpui_core/src/fonts.rs
++++ b/crates/warpui_core/src/fonts.rs
+@@ -217,6 +217,8 @@
+     raster_bounds: DashMap<RasterBoundsKey, Result<RectI, Error>>,
+     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+     available_system_fonts: Option<Vec<(Option<FamilyId>, FontInfo)>>,
++    /// Callers waiting for the single in-flight system font enumeration to finish.
++    system_fonts_waiters: Vec<futures::channel::oneshot::Sender<Vec<(Option<FamilyId>, FontInfo)>>>,
+     font_fallback_cache: FontFallbackCache,
+ }
+ 
+@@ -251,6 +253,7 @@
+             glyph_typographic_bounds: Default::default(),
+             raster_bounds: Default::default(),
+             available_system_fonts: Default::default(),
++            system_fonts_waiters: Vec::new(),
+             font_fallback_cache: Default::default(),
+         }
+     }
+@@ -278,7 +281,7 @@
+     /// [`Self::set_system_fonts`].
+     #[cfg(not(target_family = "wasm"))]
+     pub fn all_system_fonts(
+-        &self,
++        &mut self,
+         ctx: &mut crate::ModelContext<Self>,
+     ) -> BoxFuture<'static, Vec<(Option<FamilyId>, FontInfo)>> {
+         if let Some(fonts) = self.available_system_fonts.as_ref() {
+@@ -285,7 +288,10 @@
+-            futures::future::ready(fonts.clone()).boxed()
+-        } else {
++            return futures::future::ready(fonts.clone()).boxed();
++        }
++
++        let (tx, rx) = futures::channel::oneshot::channel();
++        self.system_fonts_waiters.push(tx);
++        if self.system_fonts_waiters.len() == 1 {
+             log::info!("Computing available system fonts");
+-            let (tx, rx) = futures::channel::oneshot::channel();
+             ctx.spawn(
+                 self.platform.load_all_system_fonts(),
+                 |me, loaded_system_fonts, _ctx| {
+@@ -292,10 +298,12 @@
+                     let system_fonts = me.platform.process_loaded_system_fonts(loaded_system_fonts);
+                     me.available_system_fonts = Some(system_fonts.clone());
+-                    let _ = tx.send(system_fonts);
++                    for waiter in std::mem::take(&mut me.system_fonts_waiters) {
++                        let _ = waiter.send(system_fonts.clone());
++                    }
+                 },
+             );
+-            rx.map(Result::unwrap_or_default).boxed()
+         }
++        rx.map(Result::unwrap_or_default).boxed()
+     }
+ 
+     pub fn load_family_name_from_id(&self, id: FamilyId) -> Option<String> {
 --- a/crates/warpui_core/src/image_cache.rs
 +++ b/crates/warpui_core/src/image_cache.rs
-@@ -25,6 +25,9 @@ const MIN_REFRESH_DELAY_MS: u32 = 50;
+@@ -25,6 +25,9 @@
  
  static SVG_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
      let mut fontdb = usvg::fontdb::Database::new();
@@ -3573,1074 +4639,6 @@
      fontdb.load_system_fonts();
      load_svg_fallback_fonts(&mut fontdb);
      Arc::new(fontdb)
---- a/crates/warp_logging/src/native.rs
-+++ b/crates/warp_logging/src/native.rs
-@@ -459,6 +459,16 @@
-         }
-     }
- 
-+    for companion in [
-+        format!("{logfile_name}.diagnostics"),
-+        format!("{logfile_name}.diagnostics.old"),
-+    ] {
-+        let path = log_directory.join(companion);
-+        if path.is_file() {
-+            files.push(path);
-+        }
-+    }
-+
-     if files.is_empty() {
-         return Err(anyhow::anyhow!(
-             "No warp logs were found for {logfile_name}"
---- a/crates/warpui_extras/Cargo.toml
-+++ b/crates/warpui_extras/Cargo.toml
-@@ -39,7 +39,7 @@
- ] }
- security-framework = { version = "2.0.0", optional = true }
- 
--[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-+[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
- ouroboros = { version = "0.18", optional = true }
- rand = "0.8.5"
- ring = "0.17.13"
-@@ -46,5 +46,8 @@
- secret-service = {version = "5.0.0", features = ["rt-async-io-crypto-rust"], optional = true}
- 
-+[target.'cfg(target_env = "ohos")'.dependencies]
-+ohos-asset-binding = "=0.1.7"
-+
- [target.'cfg(target_family = "wasm")'.dependencies]
- gloo-storage = { version = "0.3.0", optional = true }
- 
---- a/crates/warpui_extras/src/secure_storage/mod.rs
-+++ b/crates/warpui_extras/src/secure_storage/mod.rs
-@@ -6,7 +6,11 @@
- 
- #[cfg(not(target_family = "wasm"))]
- #[cfg_attr(target_os = "macos", path = "mac.rs")]
--#[cfg_attr(any(target_os = "linux", target_os = "freebsd"), path = "linux.rs")]
-+#[cfg_attr(
-+    all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")),
-+    path = "linux.rs"
-+)]
-+#[cfg_attr(target_env = "ohos", path = "ohos.rs")]
- #[cfg_attr(target_os = "windows", path = "windows.rs")]
- mod imp;
- mod noop;
-@@ -68,7 +72,7 @@
-     ctx.add_singleton_model(|_| -> Model { Box::new(unavailable::SecureStorage) });
- }
- 
--#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
- pub fn register_with_fallback(
-     service_name: &str,
-     fallback_dir: std::path::PathBuf,
---- a/crates/voice_input/Cargo.toml
-+++ b/crates/voice_input/Cargo.toml
-@@ -12,7 +12,6 @@
- futures = { workspace = true }
- thiserror = { workspace = true }
- base64 = { workspace = true }
--cpal = "0.18.2"
- hound = "3.5.1"
- instant = { workspace = true }
- log = { workspace = true }
-@@ -20,5 +19,8 @@
- rubato = "0.16.1"
- warpui_core.workspace = true
- 
-+[target.'cfg(not(target_env = "ohos"))'.dependencies]
-+cpal = "0.18.2"
-+
- [features]
- # No features; compiled when the app enables its `voice` feature which depends on this crate
---- a/crates/voice_input/src/lib.rs
-+++ b/crates/voice_input/src/lib.rs
-@@ -1,11 +1,17 @@
- use std::io::Cursor;
- use std::sync::Arc;
-+#[cfg(not(target_env = "ohos"))]
- use std::time::Duration;
- 
-+#[cfg(not(target_env = "ohos"))]
- use anyhow::Context as _;
- use base64::Engine;
-+#[cfg(not(target_env = "ohos"))]
- use cpal::traits::{DeviceTrait, HostTrait};
--use cpal::{Sample, StreamConfig};
-+#[cfg(not(target_env = "ohos"))]
-+use cpal::StreamConfig;
-+#[cfg(not(target_env = "ohos"))]
-+use cpal::Sample;
- use futures::channel::oneshot;
- use parking_lot::Mutex;
- use rubato::{
-@@ -23,8 +29,17 @@
- const NUM_CHANNELS: u16 = 1;
- // Voice input is typically sampled at 16000Hz (and required by Wispr)
- const TARGET_SAMPLE_RATE: f32 = 16000.0;
-+#[cfg(not(target_env = "ohos"))]
- const STREAM_TIMEOUT: Duration = Duration::from_secs(60 * 6);
- 
-+#[cfg(target_env = "ohos")]
-+mod ohos_audio;
-+
-+#[cfg(not(target_env = "ohos"))]
-+type PlatformAudioStream = cpal::Stream;
-+#[cfg(target_env = "ohos")]
-+type PlatformAudioStream = ohos_audio::OhosAudioStream;
-+
- /// Surface-independent voice-input lifecycle state.
- #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
- pub enum VoiceInputLifecycleState {
-@@ -112,7 +127,7 @@
-     Idle,
- 
-     Listening {
--        stream: cpal::Stream,
-+        stream: PlatformAudioStream,
-         chunk_size: usize,
-         enabled_from: VoiceInputToggledFrom,
-         resampler: Arc<Mutex<SincFixedIn<f32>>>,
-@@ -228,19 +243,6 @@
-             log::debug!("Stream done");
-         });
- 
--        let host = cpal::default_host();
--        let Some(input_device) = host.default_input_device() else {
--            return Err(anyhow::anyhow!("No default input device found").into());
--        };
--
--        let config = input_device
--            .default_input_config()
--            .context("Failed to get default input config")
--            .map_err(|e| {
--                report_error!(&e);
--                StartListeningError::Other(e)
--            })?;
--
-         // Kind of annoying that we need to check this here, but cpal will actually still create an audio
-         // stream of empty frames even if the user denies access on MacOS.
-         if matches!(
-@@ -250,23 +252,8 @@
-             return Err(StartListeningError::AccessDenied);
-         }
- 
--        // Try to use our default chunk size, but clamped to the supported range.
--        let buffer_size = match config.buffer_size() {
--            cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
--            cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
--        };
--        let sample_rate = config.sample_rate() as f64;
--        let num_channels = config.channels();
--        let stream_config: StreamConfig = config.into();
-+        let (stream, sample_rate, buffer_size) = create_audio_stream(audio_frame_tx)?;
- 
--        // Set the buffer size to a fixed size so it's easier to resample.
--        let stream_config = StreamConfig {
--            buffer_size: cpal::BufferSize::Fixed(buffer_size),
--            ..stream_config
--        };
--
--        log::debug!("Stream config: {stream_config:?}");
--
-         // Set up the resampler to resample the audio to 16000Hz, which is typical for voice input.
-         let resampler = SincFixedIn::new(
-             TARGET_SAMPLE_RATE as f64 / sample_rate,
-@@ -285,48 +272,7 @@
-             StartListeningError::Other(anyhow::anyhow!("Resampler construction failed: {e}"))
-         })?;
- 
--        // Some audio backends (notably ALSA on Linux) fire this error callback
--        // repeatedly in a tight loop when the input device wedges - e.g.
--        // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
--        // error level on every invocation floods Sentry with millions of
--        // identical events, so only report the first error per session at error
--        // level and downgrade the rest to debug.
--        let mut has_logged_stream_error = false;
--        let stream = input_device
--            .build_input_stream(
--                stream_config,
--                move |data: &[f32], _: &cpal::InputCallbackInfo| {
--                    let is_empty = data.iter().all(|&x| x == 0.0);
--                    log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
--
--                    // Average the channels into mono at this point.
--                    let mono_samples: Vec<f32> = data
--                        .chunks_exact(num_channels as usize)
--                        .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
--                        .collect();
--
--                    // This is blocking, but we aren't on the main thread.
--                    let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
--                },
--                move |err| {
--                    if has_logged_stream_error {
--                        log::debug!("Error in voice input stream (suppressed repeat): {err}");
--                    } else {
--                        has_logged_stream_error = true;
--                        report_error!(
--                            anyhow::Error::new(err).context("Error in voice input stream")
--                        );
--                    }
--                },
--                Some(STREAM_TIMEOUT),
--            )
--            .map_err(|e| {
--                StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
--            })?;
--        cpal::traits::StreamTrait::play(&stream).map_err(|e| {
--            StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
--        })?;
--
-+        play_audio_stream(&stream)?;
-         log::debug!("Starting voice input stream with chunk size {buffer_size}");
- 
-         // Track voice session start time
-@@ -373,7 +319,7 @@
-             ..
-         } = &mut self.state
-         {
--            cpal::traits::StreamTrait::pause(stream)?;
-+            pause_audio_stream(stream)?;
- 
-             // Calculate session duration before conversion
-             let session_duration_ms = self
-@@ -502,8 +448,16 @@
-         let mut wav_cursor = Cursor::new(Vec::with_capacity(resampled.len() * 2));
-         let mut wav_writer = hound::WavWriter::new(&mut wav_cursor, spec)?;
- 
-+        #[cfg(target_env = "ohos")]
-+        let (sample_count, peak) = (
-+            resampled.len(),
-+            resampled.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs())),
-+        );
-         for sample in resampled.as_slice() {
-+            #[cfg(not(target_env = "ohos"))]
-             let amplitude = sample.to_sample::<i16>();
-+            #[cfg(target_env = "ohos")]
-+            let amplitude = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
-             wav_writer.write_sample(amplitude)?;
-         }
- 
-@@ -510,6 +464,13 @@
-         wav_writer.finalize()?;
- 
-         let wav_bytes = wav_cursor.into_inner();
-+        #[cfg(target_env = "ohos")]
-+        log::info!(
-+            "OHOS voice input WAV ready: samples={} peak={:.4} bytes={}",
-+            sample_count,
-+            peak,
-+            wav_bytes.len()
-+        );
-         let wav_base64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
-         Ok(wav_base64)
-     }
-@@ -516,5 +477,141 @@
- }
- 
-+#[cfg(not(target_env = "ohos"))]
-+fn create_audio_stream(
-+    audio_frame_tx: async_channel::Sender<Vec<f32>>,
-+) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
-+    let host = cpal::default_host();
-+    let Some(input_device) = host.default_input_device() else {
-+        return Err(anyhow::anyhow!("No default input device found").into());
-+    };
-+
-+    let config = input_device
-+        .default_input_config()
-+        .context("Failed to get default input config")
-+        .map_err(|e| {
-+            report_error!(&e);
-+            StartListeningError::Other(e)
-+        })?;
-+
-+    // Try to use our default chunk size, but clamped to the supported range.
-+    let buffer_size = match config.buffer_size() {
-+        cpal::SupportedBufferSize::Range { min, max } => DEFAULT_CHUNK_SIZE.clamp(*min, *max),
-+        cpal::SupportedBufferSize::Unknown => DEFAULT_CHUNK_SIZE,
-+    };
-+    let sample_rate = config.sample_rate() as f64;
-+    let num_channels = config.channels();
-+    let stream_config: StreamConfig = config.into();
-+
-+    // Set the buffer size to a fixed size so it's easier to resample.
-+    let stream_config = StreamConfig {
-+        buffer_size: cpal::BufferSize::Fixed(buffer_size),
-+        ..stream_config
-+    };
-+
-+    log::debug!("Stream config: {stream_config:?}");
-+
-+    // Some audio backends (notably ALSA on Linux) fire this error callback
-+    // repeatedly in a tight loop when the input device wedges - e.g.
-+    // `alsa::poll()` returning POLLERR after a device disconnect. Logging at
-+    // error level on every invocation floods Sentry with millions of
-+    // identical events, so only report the first error per session at error
-+    // level and downgrade the rest to debug.
-+    let mut has_logged_stream_error = false;
-+    let stream = input_device
-+        .build_input_stream(
-+            stream_config,
-+            move |data: &[f32], _: &cpal::InputCallbackInfo| {
-+                let is_empty = data.iter().all(|&x| x == 0.0);
-+                log::debug!("Sending audio frame to resampling thread. is_empty: {is_empty}");
-+
-+                // Average the channels into mono at this point.
-+                let mono_samples: Vec<f32> = data
-+                    .chunks_exact(num_channels as usize)
-+                    .map(|frame| frame.iter().sum::<f32>() / num_channels as f32)
-+                    .collect();
-+
-+                // This is blocking, but we aren't on the main thread.
-+                let _ = warpui_core::r#async::block_on(audio_frame_tx.send(mono_samples));
-+            },
-+            move |err| {
-+                if has_logged_stream_error {
-+                    log::debug!("Error in voice input stream (suppressed repeat): {err}");
-+                } else {
-+                    has_logged_stream_error = true;
-+                    report_error!(
-+                        anyhow::Error::new(err).context("Error in voice input stream")
-+                    );
-+                }
-+            },
-+            Some(STREAM_TIMEOUT),
-+        )
-+        .map_err(|e| {
-+            StartListeningError::Other(anyhow::anyhow!("Failed to build input stream: {e}"))
-+        })?;
-+
-+    Ok((stream, sample_rate, buffer_size))
-+}
-+
-+#[cfg(target_env = "ohos")]
-+fn create_audio_stream(
-+    audio_frame_tx: async_channel::Sender<Vec<f32>>,
-+) -> Result<(PlatformAudioStream, f64, u32), StartListeningError> {
-+    let chunk_size = DEFAULT_CHUNK_SIZE as usize;
-+    let pending = Arc::new(Mutex::new(Vec::<f32>::new()));
-+    let pending_callback = pending.clone();
-+    let mut has_logged_stream_error = false;
-+    let stream = ohos_audio::OhosAudioStream::create(
-+        move |samples: &[f32]| {
-+            let mut pending = pending_callback.lock();
-+            pending.extend_from_slice(samples);
-+            while pending.len() >= chunk_size {
-+                let chunk: Vec<f32> = pending.drain(..chunk_size).collect();
-+                let _ = audio_frame_tx.try_send(chunk);
-+            }
-+        },
-+        move |error| {
-+            if has_logged_stream_error {
-+                log::debug!("Error in OHOS voice input stream (suppressed repeat): {error}");
-+            } else {
-+                has_logged_stream_error = true;
-+                report_error!(anyhow::anyhow!(
-+                    "Error in OHOS voice input stream: {error} (0x{:08x})",
-+                    error as u32
-+                ));
-+            }
-+        },
-+    )
-+    .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))?;
-+    let sample_rate = stream.sample_rate();
-+    log::info!("OHOS voice input capturer initialized at {sample_rate} Hz");
-+    Ok((stream, sample_rate, DEFAULT_CHUNK_SIZE))
-+}
-+
-+#[cfg(not(target_env = "ohos"))]
-+fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
-+    cpal::traits::StreamTrait::play(stream).map_err(|e| {
-+        StartListeningError::Other(anyhow::anyhow!("Failed to play stream: {e}"))
-+    })
-+}
-+
-+#[cfg(target_env = "ohos")]
-+fn play_audio_stream(stream: &PlatformAudioStream) -> Result<(), StartListeningError> {
-+    stream
-+        .start()
-+        .map_err(|error| StartListeningError::Other(anyhow::anyhow!(error)))
-+}
-+
-+#[cfg(not(target_env = "ohos"))]
-+fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
-+    cpal::traits::StreamTrait::pause(stream)?;
-+    Ok(())
-+}
-+
-+#[cfg(target_env = "ohos")]
-+fn pause_audio_stream(stream: &PlatformAudioStream) -> Result<(), anyhow::Error> {
-+    stream.pause().map_err(|error| anyhow::anyhow!(error))
-+}
-+
- impl Entity for VoiceInput {
-     type Event = ();
- }
---- a/app/src/editor/view/mod.rs
-+++ b/app/src/editor/view/mod.rs
-@@ -259,6 +259,12 @@
-             EditorAction::Paste,
-             id!("EditorView") & !id!("IMEOpen"),
-         ),
-+        #[cfg(target_env = "ohos")]
-+        FixedBinding::new(
-+            "ctrl-shift-v",
-+            EditorAction::Paste,
-+            id!("EditorView") & !id!("IMEOpen"),
-+        ),
-         #[cfg(windows)]
-         FixedBinding::custom(
-             CustomAction::WindowsPaste,
-@@ -471,7 +477,9 @@
-     }
- 
-     // Register Linux-specific `FixedBinding`s.
--    if OperatingSystem::get().is_linux() {
-+    if cfg!(all(target_os = "linux", not(target_env = "ohos")))
-+        && OperatingSystem::get().is_linux()
-+    {
-         // The Emacs banner banner binding is registered as a `FixedBinding` so
-         // that it doesn't get displayed under Settings --> Keyboard Shortcuts.
-         ctx.register_fixed_bindings([FixedBinding::new(
---- a/app/src/terminal/view/init.rs
-+++ b/app/src/terminal/view/init.rs
-@@ -8,7 +8,6 @@
- use warpui::keymap::{
-     BindingDescription, ContextPredicate, EditableBinding, FixedBinding, PerPlatformKeystroke,
- };
--use warpui::platform::OperatingSystem;
- use warpui::units::IntoLines;
- 
- use super::{
-@@ -169,6 +168,12 @@
-             TerminalAction::ToggleAIDocumentPane,
-             id!("Terminal") & !id!("IMEOpen"),
-         ),
-+        #[cfg(target_env = "ohos")]
-+        FixedBinding::new(
-+            "ctrl-shift-v",
-+            TerminalAction::Paste,
-+            id!("Terminal") & !id!("IMEOpen"),
-+        ),
-         // On the web, we get pastes from system paste events.
-         #[cfg(target_family = "wasm")]
-         FixedBinding::standard(
-@@ -682,7 +687,7 @@
-         id!("Terminal") & ne!("TerminalView_BlockSelectionCardinality", "None"),
-     )]);
- 
--    // Register a mac only keybinding for selecting all blocks that uses the "Select All" mac menu
-+    // Register a mac/OHOS menu binding for selecting all blocks that uses the "Select All" menu
-     // item. We don't want this registered on Linux/Windows since this would mean the binding needs
-     // to be "PTY compliant", which would end up making select all have a binding of `ctrl-shift-a`
-     // instead of `ctrl-a` within the editor view.
-@@ -689,4 +694,4 @@
--    if OperatingSystem::get().is_mac() {
-+    if cfg!(any(target_os = "macos", target_env = "ohos")) {
-         app.register_editable_bindings([
-             // Note that we register a separate action for SelectAll blocks
-             // that always works, regardless of context - this one is triggered
-@@ -699,7 +704,8 @@
-             .with_context_predicate(
-                 id!("Terminal") & !id!("IMEOpen") & id!("TerminalView_NonEmptyBlockList"),
-             )
--            .with_custom_action(CustomAction::SelectAll),
-+            .with_custom_action(CustomAction::SelectAll)
-+            .without_custom_trigger_conversion(),
-             EditableBinding::new(
-                 "terminal:select_all_blocks",
-                 "Select all blocks",
---- a/app/src/util/bindings.rs
-+++ b/app/src/util/bindings.rs
-@@ -235,6 +235,17 @@
-     }
- }
- 
-+fn paste_keystroke() -> Option<Keystroke> {
-+    #[cfg(target_env = "ohos")]
-+    {
-+        Keystroke::parse("ctrl-v").ok()
-+    }
-+    #[cfg(not(target_env = "ohos"))]
-+    {
-+        Keystroke::parse(cmd_or_ctrl_shift("v")).ok()
-+    }
-+}
-+
- pub fn trigger_to_keystroke(trigger: &Trigger) -> Option<Keystroke> {
-     match trigger {
-         Trigger::Keystrokes(keys) => keys.first().cloned(),
-@@ -251,7 +262,7 @@
-             StandardAction::Hide => mac_only_keystroke("cmd-h"),
-             StandardAction::HideOtherApps => Keystroke::parse("cmdorctrl-alt-h").ok(),
-             StandardAction::ToggleFullScreen => mac_only_keystroke("cmd-ctrl-f"),
--            StandardAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
-+            StandardAction::Paste => paste_keystroke(),
-             StandardAction::ShowAllApps
-             | StandardAction::BringAllToFront
-             | StandardAction::Minimize
-@@ -268,7 +279,7 @@
-         CustomAction::NewTab => Keystroke::parse(cmd_or_ctrl_shift("t")).ok(),
-         CustomAction::Cut => Keystroke::parse("cmdorctrl-x").ok(),
-         CustomAction::Copy => Keystroke::parse(cmd_or_ctrl_shift("c")).ok(),
--        CustomAction::Paste => Keystroke::parse(cmd_or_ctrl_shift("v")).ok(),
-+        CustomAction::Paste => paste_keystroke(),
-         #[cfg(windows)]
-         CustomAction::WindowsPaste => Keystroke::parse("ctrl-v").ok(),
-         #[cfg(windows)]
---- a/crates/warpui/src/browser.rs
-+++ b/crates/warpui/src/browser.rs
-@@ -13,7 +13,7 @@
-     escaped
- }
- 
--#[cfg(any(target_family = "wasm", test))]
-+#[cfg(any(target_family = "wasm", test, target_env = "ohos"))]
- pub(crate) fn safe_browser_open_url(url: &str) -> Option<String> {
-     let parsed_url = url::Url::parse(url).ok()?;
-     match parsed_url.scheme() {
---- a/crates/warpui_core/src/notification.rs
-+++ b/crates/warpui_core/src/notification.rs
-@@ -87,6 +87,13 @@
-         NotificationResponse { sent_date, data }
-     }
- 
-+    pub fn now(data: Option<String>) -> Self {
-+        NotificationResponse {
-+            sent_date: chrono::Utc::now().naive_utc(),
-+            data,
-+        }
-+    }
-+
-     pub fn sent_date(&self) -> NaiveDateTime {
-         self.sent_date
-     }
---- a/app/build.rs
-+++ b/app/build.rs
-@@ -20,7 +20,7 @@
- fn main() -> Result<()> {
-     cfg_aliases! {
-         linux_or_windows: { any(target_os = "linux", windows) },
--        enable_crash_recovery: { linux_or_windows },
-+        enable_crash_recovery: { any(all(target_os = "linux", not(target_env = "ohos")), windows) },
-     }
- 
-     println!("cargo:rerun-if-changed=build.rs");
---- a/app/src/app_services/mod.rs
-+++ b/app/src/app_services/mod.rs
-@@ -5,7 +5,7 @@
- //! Finder such that the user can open a new Warp tab or window
- //! in a given directory.
- 
--#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
- pub mod linux;
- #[cfg(target_os = "macos")]
- mod mac;
-@@ -17,7 +17,7 @@
- pub fn init(_ctx: &mut AppContext) {
-     log::info!("Initializing app services");
- 
--    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
-     linux::init(_ctx);
-     #[cfg(target_os = "macos")]
-     mac::init();
-@@ -28,6 +28,6 @@
- pub fn teardown(_ctx: &mut AppContext) {
-     log::info!("Tearing down app services...");
- 
--    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
-     linux::teardown(_ctx);
- }
---- a/app/src/terminal/audible_bell/mod.rs
-+++ b/app/src/terminal/audible_bell/mod.rs
-@@ -3,7 +3,11 @@
- use anyhow::Result;
- use warpui::{Entity, SingletonEntity};
- 
--#[cfg_attr(any(target_os = "linux", target_os = "freebsd"), path = "linux.rs")]
-+#[cfg_attr(target_env = "ohos", path = "ohos.rs")]
-+#[cfg_attr(
-+    all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")),
-+    path = "linux.rs"
-+)]
- #[cfg_attr(target_os = "macos", path = "macos.rs")]
- #[cfg_attr(target_os = "windows", path = "windows.rs")]
- // TODO(WASM): Replace this with a functional implementation for the web.
---- a/app/src/workspace/action.rs
-+++ b/app/src/workspace/action.rs
-@@ -519,7 +519,7 @@
-     OpenPromptSuggestionsUnavailableModal,
-     /// Dismisses the Wayland crash recovery banner and opens a link to our docs page with more
-     /// information.
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(enable_crash_recovery, target_os = "linux"))]
-     DismissWaylandCrashRecoveryBannerAndOpenLink,
-     /// Open a new pane with its input in AI mode
-     /// with query "Fix this" with error name and details from AI summary.
-@@ -882,6 +882,10 @@
-     BrowseTeams,
-     /// Shows (toggles) the team-switcher dropdown menu in the title bar.
-     ShowTeamSwitcherMenu,
-+    #[cfg(target_env = "ohos")]
-+    ShowOhosAppMenu,
-+    #[cfg(target_env = "ohos")]
-+    OhosAppMenuAction(crate::ohos_app_menu::OhosAppMenuAction),
- }
- 
- impl From<&WorkspaceAction> for LoginGatedFeature {
-@@ -1251,7 +1255,7 @@
-             #[cfg(feature = "local_fs")]
-             FileDeleted { .. } => false, // File deletion doesn't change workspace state
-             OpenEnvironmentManagementPane => false,
--            #[cfg(target_os = "linux")]
-+            #[cfg(all(enable_crash_recovery, target_os = "linux"))]
-             DismissWaylandCrashRecoveryBannerAndOpenLink => false,
-             #[cfg(target_family = "wasm")]
-             OpenLinkOnDesktop(_) => false,
-@@ -1258,3 +1262,5 @@
-+            #[cfg(target_env = "ohos")]
-+            ShowOhosAppMenu | OhosAppMenuAction(_) => false,
-             // actions that are related to updating user settings or
-             // managing some ui elements (like closing/opening modals)
-             // that don't reflect on actual workspace and don't need to
---- a/app/src/workspace/view.rs
-+++ b/app/src/workspace/view.rs
-@@ -296,6 +296,8 @@
- use crate::experiments::{BlockOnboarding, Experiment};
- use crate::launch_configs::launch_config::WindowTemplate;
- use crate::launch_configs::save_modal::{LaunchConfigModalEvent, LaunchConfigSaveModal};
-+#[cfg(target_env = "ohos")]
-+use crate::ohos_app_menu::OhosAppMenuModel;
- use crate::menu::{
-     Event as MenuEvent, MENU_VERTICAL_PADDING, Menu, MenuItem, MenuItemFields, MenuSelectionSource,
-     MenuVariant,
-@@ -600,6 +602,8 @@
- /// Save position for the tab bar.
- pub(crate) const TAB_BAR_POSITION_ID: &str = "workspace_view:tab_bar";
- const TEAM_SWITCHER_PILL_POSITION_ID: &str = "workspace_view:team_switcher_pill";
-+#[cfg(target_env = "ohos")]
-+const OHOS_APP_MENU_BUTTON_POSITION_ID: &str = "workspace_view:ohos_app_menu_button";
- const TEAM_SWITCHER_DOT_ALPHA: u8 = 204;
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
- enum TeamNavigationMode {
-@@ -767,7 +771,7 @@
-     AnonymousUserAuth,
-     /// to display when recovering from a crash that may have been due to use
-     /// of Wayland
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(enable_crash_recovery, target_os = "linux"))]
-     WaylandCrashRecovery,
-     /// to display when settings.toml has errors (parse failure or invalid values)
-     InvalidSettings,
-@@ -784,7 +788,7 @@
-             Self::VersionDeprecated => false,
-             Self::AnonymousUserAuth => false,
-             Self::Reauth => true,
--            #[cfg(target_os = "linux")]
-+            #[cfg(all(enable_crash_recovery, target_os = "linux"))]
-             Self::WaylandCrashRecovery => true,
-             Self::InvalidSettings => true,
-         }
-@@ -1136,6 +1140,10 @@
-     /// Dropdown menu for the title-bar team-switcher pill.
-     team_switcher_menu: ViewHandle<Menu<WorkspaceAction>>,
-     show_team_switcher_menu: bool,
-+    #[cfg(target_env = "ohos")]
-+    ohos_app_menu: ViewHandle<Menu<WorkspaceAction>>,
-+    #[cfg(target_env = "ohos")]
-+    show_ohos_app_menu: bool,
-     theme_creator_modal: ViewHandle<ThemeCreatorModal>,
-     theme_deletion_modal: ViewHandle<ThemeDeletionModal>,
-     suggested_agent_mode_workflow_modal: ViewHandle<SuggestedAgentModeWorkflowModal>,
-@@ -3530,6 +3538,10 @@
-             show_header_toolbar_context_menu: None,
-             team_switcher_menu: Self::build_team_switcher_menu(ctx),
-             show_team_switcher_menu: false,
-+            #[cfg(target_env = "ohos")]
-+            ohos_app_menu: Self::build_ohos_app_menu(ctx),
-+            #[cfg(target_env = "ohos")]
-+            show_ohos_app_menu: false,
-             is_user_menu_open: false,
-             tab_bar_pinned_by_popup: false,
-             user_menu,
-@@ -6313,6 +6325,34 @@
-         menu
-     }
- 
-+    #[cfg(target_env = "ohos")]
-+    fn build_ohos_app_menu(ctx: &mut ViewContext<Self>) -> ViewHandle<Menu<WorkspaceAction>> {
-+        let menu = ctx.add_typed_action_view(|_| {
-+            Menu::new()
-+                .with_drop_shadow()
-+                .prevent_interaction_with_other_elements()
-+        });
-+        ctx.subscribe_to_view(&menu, |me, _, event, ctx| {
-+            if let MenuEvent::Close { .. } = event {
-+                me.show_ohos_app_menu = false;
-+                ctx.notify();
-+            }
-+        });
-+        menu
-+    }
-+
-+    #[cfg(target_env = "ohos")]
-+    fn show_ohos_app_menu(&mut self, ctx: &mut ViewContext<Self>) {
-+        log::info!("OHOS in-app application menu opened");
-+        let items = OhosAppMenuModel::handle(ctx)
-+            .update(ctx, |model, ctx| model.refresh_and_build_items(ctx));
-+        self.ohos_app_menu
-+            .update(ctx, |menu, ctx| menu.set_items(items, ctx));
-+        self.show_ohos_app_menu = true;
-+        ctx.focus(&self.ohos_app_menu);
-+        ctx.notify();
-+    }
-+
-     fn show_team_switcher_dropdown(&mut self, ctx: &mut ViewContext<Self>) {
-         let window_id = self.window_id;
-         let user_workspaces = UserWorkspaces::as_ref(ctx);
-@@ -21258,6 +21298,9 @@
-                 .finish();
-         }
- 
-+        #[cfg(target_env = "ohos")]
-+        tab_bar.add_child(self.render_ohos_app_menu_button(appearance));
-+
-         // Check if vertical tabs mode is active
-         let vertical_tabs_active =
-             FeatureFlag::VerticalTabs.is_enabled() && *TabSettings::as_ref(ctx).use_vertical_tabs;
-@@ -22086,6 +22129,47 @@
-         Align::new(button).finish()
-     }
- 
-+    #[cfg(target_env = "ohos")]
-+    fn render_ohos_app_menu_button(&self, appearance: &Appearance) -> Box<dyn Element> {
-+        let theme = appearance.theme();
-+        let icon_color = theme.sub_text_color(theme.background());
-+        let button = icon_button_with_color(
-+            appearance,
-+            icons::Icon::Menu01,
-+            false,
-+            self.mouse_states.app_menu_button.clone(),
-+            icon_color,
-+        )
-+        .with_hovered_styles(UiComponentStyles {
-+            font_color: Some(icon_color.into()),
-+            background: Some(theme.surface_2().into()),
-+            ..UiComponentStyles::default()
-+        })
-+        .with_clicked_styles(UiComponentStyles {
-+            font_color: Some(icon_color.into()),
-+            background: Some(theme.background().into()),
-+            ..UiComponentStyles::default()
-+        })
-+        .with_tooltip(self.render_tab_bar_icon_button_tooltip(
-+            appearance,
-+            "Menu".to_string(),
-+            None,
-+        ))
-+        .build()
-+        .on_click(|ctx, _, _| {
-+            ctx.dispatch_typed_action(WorkspaceAction::ShowOhosAppMenu);
-+        });
-+        Container::new(
-+            SavePosition::new(
-+                Align::new(button.finish()).finish(),
-+                OHOS_APP_MENU_BUTTON_POSITION_ID,
-+            )
-+            .finish(),
-+        )
-+        .with_margin_right(4.)
-+        .finish()
-+    }
-+
-     fn render_settings_button(&self, appearance: &Appearance) -> Box<dyn Element> {
-         Align::new(
-             self.render_tab_bar_icon_button(
-@@ -23578,7 +23662,7 @@
-                 .insert(flags::SHOW_AUTOSUGGESTION_IGNORE_BUTTON_FLAG);
-         }
- 
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         {
-             let force_x11 = *crate::settings::LinuxAppConfiguration::as_ref(app)
-                 .force_x11
-@@ -26684,6 +26768,20 @@
-             ShowTeamSwitcherMenu => {
-                 self.show_team_switcher_dropdown(ctx);
-             }
-+            #[cfg(target_env = "ohos")]
-+            ShowOhosAppMenu => {
-+                self.show_ohos_app_menu(ctx);
-+            }
-+            #[cfg(target_env = "ohos")]
-+            OhosAppMenuAction(action) => {
-+                let action = action.clone();
-+                self.show_ohos_app_menu = false;
-+                let window_id = ctx.window_id();
-+                OhosAppMenuModel::handle(ctx).update(ctx, |model, ctx| {
-+                    model.trigger(action, window_id, ctx);
-+                });
-+                ctx.notify();
-+            }
-         };
-         if action.should_save_app_state_on_action() {
-             ctx.dispatch_global_action("workspace:save_app", ());
-@@ -27154,6 +27252,20 @@
-             );
-         }
- 
-+        #[cfg(target_env = "ohos")]
-+        if self.show_ohos_app_menu {
-+            stack.add_positioned_overlay_child(
-+                ChildView::new(&self.ohos_app_menu).finish(),
-+                OffsetPositioning::offset_from_save_position_element(
-+                    OHOS_APP_MENU_BUTTON_POSITION_ID,
-+                    vec2f(0., 4.),
-+                    PositionedElementOffsetBounds::WindowByPosition,
-+                    PositionedElementAnchor::BottomLeft,
-+                    ChildAnchor::TopLeft,
-+                ),
-+            );
-+        }
-+
-         match tab_bar_mode {
-             ShowTabBar::Stacked => (), // The tab bar was rendered in the content column.
-             ShowTabBar::Hidden => {
---- a/crates/warp_cli/build.rs
-+++ b/crates/warp_cli/build.rs
-@@ -4,6 +4,6 @@
-     // This sets the same cfg aliases as the `warp` crate, used to gate crash-recovery flags.
-     cfg_aliases! {
-         linux_or_windows: { any(target_os = "linux", windows) },
--        enable_crash_recovery: { linux_or_windows },
-+        enable_crash_recovery: { any(all(target_os = "linux", not(target_env = "ohos")), windows) },
-     }
- }
---- a/app/src/settings/select.rs
-+++ b/app/src/settings/select.rs
-@@ -142,9 +142,16 @@
-     /// lack this separate clipboard, and so we map middle-click to the normal clipboard on those
-     /// platforms.
-     pub fn read_for_middle_click_paste(&self, ctx: &mut AppContext) -> Option<ClipboardContent> {
--        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
-+        if cfg!(all(
-+            any(target_os = "linux", target_os = "freebsd"),
-+            not(target_env = "ohos")
-+        )) {
-             return self.maybe_read_from_linux_selection_clipboard(ctx);
-         }
-+        if cfg!(target_env = "ohos") {
-+            let content = ctx.clipboard().read();
-+            return (!content.is_empty()).then_some(content);
-+        }
-         (self
-             .middle_click_paste_enabled
-             .is_supported_on_current_platform()
---- a/crates/settings/src/lib.rs
-+++ b/crates/settings/src/lib.rs
-@@ -276,7 +276,8 @@
-             SupportedPlatforms::LINUX => {
-                 cfg!(all(
-                     not(target_family = "wasm"),
--                    any(target_os = "linux", target_os = "freebsd")
-+                    any(target_os = "linux", target_os = "freebsd"),
-+                    not(target_env = "ohos")
-                 ))
-             }
-             SupportedPlatforms::WINDOWS => {
---- a/app/src/util/file/external_editor/linux.rs
-+++ b/app/src/util/file/external_editor/linux.rs
-@@ -357,29 +357,37 @@
- /// Used so that if xdg-open will work on a file we already know about,
- /// we can use line and col numbers.
- fn get_app_for_file_from_mime(path: &Path) -> Option<Editor> {
--    let mime_type = String::from_utf8(
--        Command::new("xdg-mime")
--            .arg("query")
--            .arg("filetype")
--            .arg(path)
--            .output()
--            .ok()?
--            .stdout,
--    )
--    .ok()?;
-+    #[cfg(target_env = "ohos")]
-+    {
-+        let _ = path;
-+        None
-+    }
-+    #[cfg(not(target_env = "ohos"))]
-+    {
-+        let mime_type = String::from_utf8(
-+            Command::new("xdg-mime")
-+                .arg("query")
-+                .arg("filetype")
-+                .arg(path)
-+                .output()
-+                .ok()?
-+                .stdout,
-+        )
-+        .ok()?;
- 
--    let default_app = String::from_utf8(
--        Command::new("xdg-mime")
--            .args(["query", "default", mime_type.trim()])
--            .output()
--            .ok()?
--            .stdout,
--    )
--    .ok()?;
-+        let default_app = String::from_utf8(
-+            Command::new("xdg-mime")
-+                .args(["query", "default", mime_type.trim()])
-+                .output()
-+                .ok()?
-+                .stdout,
-+        )
-+        .ok()?;
- 
--    let app_id = default_app.trim().replace(".desktop", "");
-+        let app_id = default_app.trim().replace(".desktop", "");
- 
--    get_editor_by_app_id(compute_editors_by_id(), app_id.as_str())
-+        get_editor_by_app_id(compute_editors_by_id(), app_id.as_str())
-+    }
- }
- 
- static EDITORS_BY_ID: OnceLock<HashMap<&'static str, Editor>> = OnceLock::new();
-@@ -435,8 +443,30 @@
-     // Iterate through the .desktop files in the places they are typically
-     // installed and see if the app ID (file stem) matches a supported
-     // editor.
-+    let mut desktop_paths: Vec<PathBuf> = freedesktop_desktop_entry::Iter::new(
-+        freedesktop_desktop_entry::default_paths(),
-+    )
-+    .collect();
-+    #[cfg(target_env = "ohos")]
-+    {
-+        for directory in [
-+            "/storage/Users/currentUser/.local/share/applications",
-+            "/storage/Users/currentUser/.harmonybrew/share/applications",
-+            "/usr/local/share/applications",
-+            "/usr/share/applications",
-+        ] {
-+            if let Ok(entries) = std::fs::read_dir(directory) {
-+                for entry in entries.flatten() {
-+                    let path = entry.path();
-+                    if path.extension() == Some(OsStr::new("desktop")) {
-+                        desktop_paths.push(path);
-+                    }
-+                }
-+            }
-+        }
-+    }
-     let mut editors = HashMap::new();
--    for path in freedesktop_desktop_entry::Iter::new(freedesktop_desktop_entry::default_paths()) {
-+    for path in desktop_paths {
-         let Some(app_id) = path.file_stem().and_then(OsStr::to_str) else {
-             continue;
-         };
-@@ -446,7 +476,7 @@
-                     editors.insert(editor, metadata);
-                 }
-                 Err(e) => log::warn!("Failed to load editor config: {e:#}"),
--            };
-+            }
-             continue;
-         }
-     }
-@@ -453,6 +483,30 @@
-     editors
- }
- 
-+#[cfg(target_env = "ohos")]
-+fn ohos_binary_name(editor: Editor) -> Option<&'static str> {
-+    use Editor::*;
-+    match editor {
-+        VSCode => Some("code"),
-+        VSCodeInsiders => Some("code-insiders"),
-+        Windsurf => Some("windsurf"),
-+        Cursor => Some("cursor"),
-+        Zed | ZedPreview => Some("zed"),
-+        _ => None,
-+    }
-+}
-+
-+#[cfg(target_env = "ohos")]
-+fn ohos_binary_in_path(binary: &str) -> bool {
-+    let mut search_paths: Vec<PathBuf> = std::env::var_os("PATH")
-+        .map(|paths| std::env::split_paths(&paths).collect())
-+        .unwrap_or_default();
-+    search_paths.push(PathBuf::from("/storage/Users/currentUser/.harmonybrew/bin"));
-+    search_paths
-+        .iter()
-+        .any(|directory| directory.join(binary).is_file())
-+}
-+
- impl Editor {
-     fn app_ids(&self) -> Option<&[&'static str]> {
-         use Editor::*;
-@@ -486,6 +540,12 @@
- 
-     pub fn is_installed(&self, _ctx: &mut AppContext) -> bool {
-         use Editor::*;
-+        #[cfg(target_env = "ohos")]
-+        if let Some(binary) = ohos_binary_name(*self)
-+            && ohos_binary_in_path(binary)
-+        {
-+            return true;
-+        }
-         match self {
-             // For Zed editors on Linux, we need to detect which channel is installed by checking both
-             // the .desktop file and the actual binary location
-@@ -520,6 +580,39 @@
-         line_column_number: Option<LineAndColumnArg>,
-     ) -> Option<Command> {
-         use Editor::*;
-+        #[cfg(target_env = "ohos")]
-+        if let Some(binary) = ohos_binary_name(*self) {
-+            let mut command = Command::new(binary);
-+            match self {
-+                VSCode | VSCodeInsiders | Windsurf | Cursor => {
-+                    let suffix = line_column_number
-+                        .as_ref()
-+                        .map(LineAndColumnArg::to_string_suffix)
-+                        .unwrap_or_default();
-+                    command
-+                        .arg("--goto")
-+                        .arg(format!("{}{suffix}", file_path.display()));
-+                }
-+                Zed | ZedPreview => {
-+                    let file_path_str = file_path.display().to_string();
-+                    let position = match line_column_number {
-+                        Some(line_col) => match line_col.column_num {
-+                            Some(col) => format!("{file_path_str}:{}:{col}", line_col.line_num),
-+                            None => format!("{file_path_str}:{}", line_col.line_num),
-+                        },
-+                        None => file_path_str,
-+                    };
-+                    command.arg(position);
-+                }
-+                _ => {
-+                    command.arg(file_path);
-+                }
-+            }
-+            command.stdin(std::process::Stdio::null());
-+            command.stdout(std::process::Stdio::null());
-+            command.stderr(std::process::Stdio::null());
-+            return Some(command);
-+        }
-         match self {
-             VSCode => {
-                 let suffix = line_column_number
 --- a/crates/warpui_core/src/keymap.rs
 +++ b/crates/warpui_core/src/keymap.rs
 @@ -276,6 +276,9 @@
@@ -4802,363 +4800,63 @@
                      editable_binding
                  });
                  Either::Right(bindings)
---- a/app/src/workspace/global_actions.rs
-+++ b/app/src/workspace/global_actions.rs
-@@ -101,8 +101,22 @@
-     app.add_global_action("app:undo_close", undo_close);
-     app.add_global_action("app:maybe_log_out", trigger_maybe_log_out);
-     app.add_global_action("app:log_out", trigger_log_out);
-+    #[cfg(target_env = "ohos")]
-+    app.add_global_action("ohos:show_app_menu", show_ohos_app_menu);
+--- a/crates/warpui_core/src/notification.rs
++++ b/crates/warpui_core/src/notification.rs
+@@ -87,6 +87,13 @@
+         NotificationResponse { sent_date, data }
+     }
+ 
++    pub fn now(data: Option<String>) -> Self {
++        NotificationResponse {
++            sent_date: chrono::Utc::now().naive_utc(),
++            data,
++        }
++    }
++
+     pub fn sent_date(&self) -> NaiveDateTime {
+         self.sent_date
+     }
+--- a/crates/warpui_extras/Cargo.toml
++++ b/crates/warpui_extras/Cargo.toml
+@@ -39,7 +39,7 @@
+ ] }
+ security-framework = { version = "2.0.0", optional = true }
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
++[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
+ ouroboros = { version = "0.18", optional = true }
+ rand = "0.8.5"
+ ring = "0.17.13"
+@@ -46,5 +46,8 @@
+ secret-service = {version = "5.0.0", features = ["rt-async-io-crypto-rust"], optional = true}
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++ohos-asset-binding = "=0.1.7"
++
+ [target.'cfg(target_family = "wasm")'.dependencies]
+ gloo-storage = { version = "0.3.0", optional = true }
+ 
+--- a/crates/warpui_extras/src/secure_storage/mod.rs
++++ b/crates/warpui_extras/src/secure_storage/mod.rs
+@@ -6,7 +6,11 @@
+ 
+ #[cfg(not(target_family = "wasm"))]
+ #[cfg_attr(target_os = "macos", path = "mac.rs")]
+-#[cfg_attr(any(target_os = "linux", target_os = "freebsd"), path = "linux.rs")]
++#[cfg_attr(
++    all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")),
++    path = "linux.rs"
++)]
++#[cfg_attr(target_env = "ohos", path = "ohos.rs")]
+ #[cfg_attr(target_os = "windows", path = "windows.rs")]
+ mod imp;
+ mod noop;
+@@ -68,7 +72,7 @@
+     ctx.add_singleton_model(|_| -> Model { Box::new(unavailable::SecureStorage) });
  }
  
-+#[cfg(target_env = "ohos")]
-+fn show_ohos_app_menu(position: &(f32, f32), ctx: &mut AppContext) {
-+    let window_id = WindowManager::handle(ctx)
-+        .as_ref(ctx)
-+        .active_window()
-+        .or_else(|| ctx.window_ids().next());
-+    if let Some(window_id) = window_id {
-+        let (x, y) = *position;
-+        warpui::platform::ohos::show_app_menu(window_id, f64::from(x), f64::from(y) + 16.0);
-+    }
-+}
-+
- fn toggle_mouse_reporting(_: &(), ctx: &mut AppContext) {
-     AltScreenReporting::handle(ctx).update(ctx, |reporting, ctx| {
-         reporting
---- a/app/src/workspace/util.rs
-+++ b/app/src/workspace/util.rs
-@@ -35,6 +35,8 @@
-     pub(super) agent_management_view_button: MouseStateHandle,
-     pub(super) left_panel_icon: MouseStateHandle,
-     pub(super) settings_icon: MouseStateHandle,
-+    #[cfg(target_env = "ohos")]
-+    pub(super) app_menu_button: MouseStateHandle,
-     pub(super) dismiss_banner_button: MouseStateHandle,
-     pub(super) offline_icon: MouseStateHandle,
-     pub(super) avatar_icon: MouseStateHandle,
---- a/app/src/menu.rs
-+++ b/app/src/menu.rs
-@@ -1340,7 +1340,7 @@
-                         },
-                     )
-                 } else {
--                    MenuAction::UnhoverSubmenuParent(depth)
-+                    MenuAction::UnhoverSubmenuParent(depth, row_index)
-                 });
-             } else if is_hovered {
-                 // Only dispatch on hover-in, not hover-out. Dispatching on
-@@ -1363,18 +1363,32 @@
-             if !self.no_interaction_on_hover {
-                 ret = ret.with_cursor(Cursor::PointingHand);
-             }
--            ret = ret.on_click(move |ctx, _, _| {
--                if let Some(action) = &on_select_action {
--                    ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
--                        row: row_index,
--                        item: item_index,
--                    }));
--                    if dispatch_item_actions {
--                        action.dispatch(ctx);
-+            if self.has_submenu {
-+                // Open the submenu on click/tap as well as hover so the menu is
-+                // usable on touch screens (OpenHarmony 2-in-1 / tablet).
-+                ret = ret.on_click(move |ctx, _, _| {
-+                    ctx.dispatch_typed_action(MenuAction::HoverSubmenuWithChildren(
-+                        depth,
-+                        SelectAction::Index {
-+                            row: row_index,
-+                            item: item_index,
-+                        },
-+                    ));
-+                });
-+            } else {
-+                ret = ret.on_click(move |ctx, _, _| {
-+                    if let Some(action) = &on_select_action {
-+                        ctx.dispatch_typed_action(MenuAction::Select(SelectAction::Index {
-+                            row: row_index,
-+                            item: item_index,
-+                        }));
-+                        if dispatch_item_actions {
-+                            action.dispatch(ctx);
-+                        }
-+                        ctx.dispatch_typed_action(MenuAction::Close(true));
-                     }
--                    ctx.dispatch_typed_action(MenuAction::Close(true));
--                }
--            });
-+                });
-+            }
-         }
- 
-         let mut element = ret.finish();
-@@ -1759,7 +1773,9 @@
-     Select(SelectAction),
-     OpenSubmenu,
-     /// Fires when the mouse leaves the Menu item containing a submenu.
--    UnhoverSubmenuParent(usize),
-+    /// Carries the row index so a late hover-out from a previously hovered
-+    /// item cannot clear a newer selection made while moving quickly.
-+    UnhoverSubmenuParent(usize, usize),
-     HoverSubmenuWithChildren(usize, SelectAction),
-     /// Fires when the mouse enters a submenu item with no children
-     HoverSubmenuLeafNode {
-@@ -2335,6 +2351,11 @@
-         ctx: &mut ViewContext<Self>,
-     ) {
-         self.any.menu.items = items.into_iter().map(MenuItem::into_any).collect();
-+        // Items built for a fresh `Menu` tree start at depth 0, so stamp the
-+        // actual nesting depths once they are attached to this menu. Nested
-+        // submenus rely on these depths for selection routing and for their
-+        // `submenu_{depth}` anchor positions.
-+        AnySubMenu::increment_depth(&mut self.any.menu.items);
-         // No need to ctx.notify, since reset_selection will.
-         self.any.reset_selection(ctx);
-     }
-@@ -2707,7 +2728,7 @@
-                 WarpA11yRole::TextRole,
-             )),
-             HoverSubmenuLeafNode { .. }
--            | UnhoverSubmenuParent(_)
-+            | UnhoverSubmenuParent(_, _)
-             | HoverSubmenuWithChildren(_, _) => ActionAccessibilityContent::Empty,
-         }
-     }
-@@ -2726,7 +2747,7 @@
-                 let selection = *selection;
-                 self.select_with_source(selection, MenuSelectionSource::Pointer, ctx);
-             }
--            MenuAction::UnhoverSubmenuParent(depth) => {
-+            MenuAction::UnhoverSubmenuParent(depth, row) => {
-                 if *depth != self.depth {
-                     return;
-                 }
-@@ -2733,3 +2754,10 @@
-+                // Ignore stale hover-out events for a row that is no longer
-+                // selected (e.g. moving quickly from one top-level menu item
-+                // to another dispatches the new item's hover before the old
-+                // item's hover-out).
-+                if self.selected_row_index != Some(*row) {
-+                    return;
-+                }
-                 self.handle_action(
-                     &MenuAction::CloseSubmenu(self.depth),
-                     dispatch_item_actions,
-@@ -2936,7 +2964,13 @@
-                 }
- 
-                 if depth == 0 {
--                    row.add_child(menu.finish());
-+                    // Wrap the root panel in a Stack so the selected row's
-+                    // `submenu_0` SavePosition is committed as soon as this
-+                    // panel finishes painting, before the sibling submenu
-+                    // stack computes its position in the same frame.
-+                    let mut panel_stack = Stack::new();
-+                    panel_stack.add_child(menu.finish());
-+                    row.add_child(panel_stack.finish());
-                 } else {
-                     let saved_position_id = Self::save_position_id(depth - 1);
- 
---- a/crates/warpui_core/src/core/app.rs
-+++ b/crates/warpui_core/src/core/app.rs
-@@ -2120,6 +2120,19 @@
-         }
-     }
- 
-+    /// Dispatches a standard action to the responder chain of `window_id`.
-+    pub fn dispatch_standard_action_for_window(
-+        &mut self,
-+        window_id: WindowId,
-+        action: StandardAction,
-+    ) {
-+        let responder_chain = self.get_responder_chain(window_id);
-+        let res = self.dispatch_standard_action(action, window_id, &responder_chain);
-+        if let Err(error) = res {
-+            report_error!(error.context("error dispatching standard action"));
-+        }
-+    }
-+
-     /// Figures out what keystroke (if any) is bound to a custom action and dispatches it as a key event.
-     /// This is used when the user is in the course of editing their keybindings and we need
-     /// to get the raw keystroke for something that is currently bound to a custom action.
---- a/crates/warpui_core/src/fonts.rs
-+++ b/crates/warpui_core/src/fonts.rs
-@@ -217,6 +217,8 @@
-     raster_bounds: DashMap<RasterBoundsKey, Result<RectI, Error>>,
-     #[cfg_attr(target_family = "wasm", allow(dead_code))]
-     available_system_fonts: Option<Vec<(Option<FamilyId>, FontInfo)>>,
-+    /// Callers waiting for the single in-flight system font enumeration to finish.
-+    system_fonts_waiters: Vec<futures::channel::oneshot::Sender<Vec<(Option<FamilyId>, FontInfo)>>>,
-     font_fallback_cache: FontFallbackCache,
- }
- 
-@@ -251,6 +253,7 @@
-             glyph_typographic_bounds: Default::default(),
-             raster_bounds: Default::default(),
-             available_system_fonts: Default::default(),
-+            system_fonts_waiters: Vec::new(),
-             font_fallback_cache: Default::default(),
-         }
-     }
-@@ -278,7 +281,7 @@
-     /// [`Self::set_system_fonts`].
-     #[cfg(not(target_family = "wasm"))]
-     pub fn all_system_fonts(
--        &self,
-+        &mut self,
-         ctx: &mut crate::ModelContext<Self>,
-     ) -> BoxFuture<'static, Vec<(Option<FamilyId>, FontInfo)>> {
-         if let Some(fonts) = self.available_system_fonts.as_ref() {
-@@ -285,7 +288,10 @@
--            futures::future::ready(fonts.clone()).boxed()
--        } else {
-+            return futures::future::ready(fonts.clone()).boxed();
-+        }
-+
-+        let (tx, rx) = futures::channel::oneshot::channel();
-+        self.system_fonts_waiters.push(tx);
-+        if self.system_fonts_waiters.len() == 1 {
-             log::info!("Computing available system fonts");
--            let (tx, rx) = futures::channel::oneshot::channel();
-             ctx.spawn(
-                 self.platform.load_all_system_fonts(),
-                 |me, loaded_system_fonts, _ctx| {
-@@ -292,10 +298,12 @@
-                     let system_fonts = me.platform.process_loaded_system_fonts(loaded_system_fonts);
-                     me.available_system_fonts = Some(system_fonts.clone());
--                    let _ = tx.send(system_fonts);
-+                    for waiter in std::mem::take(&mut me.system_fonts_waiters) {
-+                        let _ = waiter.send(system_fonts.clone());
-+                    }
-                 },
-             );
--            rx.map(Result::unwrap_or_default).boxed()
-         }
-+        rx.map(Result::unwrap_or_default).boxed()
-     }
- 
-     pub fn load_family_name_from_id(&self, id: FamilyId) -> Option<String> {
---- a/app/src/settings_view/appearance_page.rs
-+++ b/app/src/settings_view/appearance_page.rs
-@@ -548,6 +548,10 @@
-     zoom_level_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
-     zoom_reset_button_mouse_state: MouseStateHandle,
-     available_families: HashMap<String, (Option<FamilyId>, FontType)>,
-+    /// Whether the system font list has been requested. Loading is deferred
-+    /// until the Appearance page is actually opened, since enumerating and
-+    /// validating all system fonts is expensive on startup.
-+    system_fonts_requested: bool,
-     view_font_type: FontType,
-     alt_screen_padding_editor: ViewHandle<EditorView>,
-     color_picker_dot_states: Vec<Vec<MouseStateHandle>>,
-@@ -1084,19 +1088,6 @@
-             ctx,
-         );
- 
--        // Don't load all available system fonts in integration tests; we don't
--        // have any integration tests which interact with the font dropdown, and
--        // loading them in the background slows down test execution.
--        if ChannelState::channel() != Channel::Integration {
--            // There's no such thing as a "system font" on the web, so the
--            // `all_system_fonts` API doesn't exist.
--            #[cfg(not(target_family = "wasm"))]
--            {
--                let all_system_fonts = warpui::fonts::Cache::handle(ctx)
--                    .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
--                ctx.spawn(all_system_fonts, Self::set_system_fonts);
--            }
--        }
-         let font_family_dropdown = ctx.add_typed_action_view(|ctx| {
-             let mut dropdown = FilterableDropdown::new(ctx);
-             dropdown.set_top_bar_max_width(FONT_FAMILY_DROPDOWN_WIDTH);
-@@ -1336,6 +1327,7 @@
-             zoom_level_dropdown: Self::build_zoom_level_dropdown(ctx),
-             zoom_reset_button_mouse_state: MouseStateHandle::default(),
-             available_families: Default::default(),
-+            system_fonts_requested: false,
-             view_font_type: Default::default(),
-             color_picker_dot_states: (0..directory_tab_colors(ctx).len())
-                 .map(|_| {
-@@ -2159,6 +2151,32 @@
-         ctx.notify();
-     }
- 
-+    /// Starts loading the system font list the first time the Appearance page
-+    /// is opened. The font list is only needed for the font picker, so keeping
-+    /// this off the startup path avoids scanning and validating every system
-+    /// font when the app launches.
-+    pub fn load_system_fonts(&mut self, ctx: &mut ViewContext<Self>) {
-+        if self.system_fonts_requested {
-+            return;
-+        }
-+        self.system_fonts_requested = true;
-+
-+        // Don't load all available system fonts in integration tests; we don't
-+        // have any integration tests which interact with the font dropdown, and
-+        // loading them in the background slows down test execution.
-+        if ChannelState::channel() == Channel::Integration {
-+            return;
-+        }
-+        // There's no such thing as a "system font" on the web, so the
-+        // `all_system_fonts` API doesn't exist.
-+        #[cfg(not(target_family = "wasm"))]
-+        {
-+            let all_system_fonts = warpui::fonts::Cache::handle(ctx)
-+                .update(ctx, |font_cache, ctx| font_cache.all_system_fonts(ctx));
-+            ctx.spawn(all_system_fonts, Self::set_system_fonts);
-+        }
-+    }
-+
-     #[cfg_attr(target_family = "wasm", allow(dead_code))]
-     pub fn set_system_fonts(
-         &mut self,
-@@ -5579,6 +5597,7 @@
-     }
- 
-     fn on_page_selected(&mut self, _: bool, ctx: &mut ViewContext<Self>) {
-+        self.load_system_fonts(ctx);
-         ctx.notify();
-     }
- 
---- a/app/src/terminal/view.rs
-+++ b/app/src/terminal/view.rs
-@@ -4068,7 +4068,9 @@
-             .with_icon(icons::Icon::HelpCircle)
-         });
- 
--        if OperatingSystem::get().is_linux() {
-+        if cfg!(all(target_os = "linux", not(target_env = "ohos")))
-+            && OperatingSystem::get().is_linux()
-+        {
-             ctx.subscribe_to_view(&emacs_bindings_banner, |me, _, event, ctx| {
-                 me.handle_emacs_bindings_banner_clicked(event, ctx);
-             });
-@@ -22897,7 +22899,9 @@
-                 self.handle_ctrl_c_input_event(*cleared_buffer_len, ctx);
-             }
-             InputEvent::EmacsBindingUsed => {
--                if OperatingSystem::get().is_linux() && self.should_show_emacs_bindings_banner(ctx)
-+                if cfg!(all(target_os = "linux", not(target_env = "ohos")))
-+                    && OperatingSystem::get().is_linux()
-+                    && self.should_show_emacs_bindings_banner(ctx)
-                 {
-                     self.show_emacs_bindings_banner(ctx);
-                 }
-@@ -28234,6 +28238,16 @@
-             ImportSettings => {
-                 #[cfg(feature = "local_fs")]
-                 {
-+                    #[cfg(target_env = "ohos")]
-+                    {
-+                        let model_handle = ImportedConfigModel::handle(ctx);
-+                        let started = model_handle.as_ref(ctx).is_started();
-+                        if !started {
-+                            model_handle.update(ctx, |model, ctx| {
-+                                model.search_for_settings_to_import(ctx);
-+                            });
-+                        }
-+                    }
-                     self.add_settings_import_block(ctx);
-                     send_telemetry_from_ctx!(TelemetryEvent::SettingsImportInitiated, ctx);
-                 }
+-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
++#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+ pub fn register_with_fallback(
+     service_name: &str,
+     fallback_dir: std::path::PathBuf,

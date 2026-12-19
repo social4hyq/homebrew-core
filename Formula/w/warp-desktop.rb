@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 33
+  revision 34
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r36"
@@ -65,7 +65,6 @@ class WarpDesktop < Formula
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_accessibility.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_display.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_host.rs
-    Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_menu.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/ohos_system.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/proxy.rs
     Resources/warp-desktop/platform-source/crates/warpui_extras/src/secure_storage/ohos.rs
@@ -405,8 +404,6 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "dispatchAxisScroll"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "show-window"
-    assert_includes bytecode.force_encoding(Encoding::BINARY), "ohos.menu"
-    assert_includes bytecode.force_encoding(Encoding::BINARY), "onMenubarJsonChange"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
@@ -420,8 +417,6 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS notification response received"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS audible bell renderer started"
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
-    assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu bar synced for window"
-    assert_includes library.force_encoding(Encoding::BINARY), "OHOS menu clicked id="
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS in-app application menu opened"
     assert_includes library.force_encoding(Encoding::BINARY), "startup timing:"
     system "unzip", "-tq", hap
