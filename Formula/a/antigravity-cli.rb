@@ -5,6 +5,7 @@ class AntigravityCli < Formula
   version "1.6.1"
   sha256 "ca5075ade756035c111c4e7a94387e28aa51d07e2eba7f3cdebd44a01ae895aa"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
+  revision 1
 
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
@@ -12,18 +13,32 @@ class AntigravityCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "83801bba4daaa838be9f2886a787c8d3b2e0b83ba3e92de82de0b7ef17e13e11"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.1-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b2c1015b91f02ce5e6ff67636756b0bf10cf84505bf08a58b96561cc595276d"
   end
 
+  depends_on "ohos-sdk" => :build
   depends_on "glibc"
   depends_on "ohos-selfsign"
   depends_on "patchelf"
 
+  RESOURCE_FILES = %w[
+    Resources/antigravity-cli/support/agy-compat.c
+  ].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
     # The bottle ships no vendor binary: the official CLI is downloaded and
     # prepared on the user's device by the install step below.
     rm_r buildpath.children
+
+    libexec.mkpath
+    compat_so = libexec/"libagy_compat.so"
+    system formula_opt_bin("ohos-sdk")/"clang", "--target=aarch64-linux-gnu", "-nostdlib",
+           "-fno-builtin", "-fno-stack-protector", "-fPIC", "-shared",
+           "-Wl,-soname,libagy_compat.so", "-o", compat_so.to_s,
+           (tap_root/"Resources/antigravity-cli/support/agy-compat.c").to_s
 
     (bin/"agy").write <<~SH
       #!/bin/sh
@@ -32,6 +47,10 @@ class AntigravityCli < Formula
       # binary with an unsigned one, which OHOS refuses to execute.
       export AGY_CLI_DISABLE_AUTO_UPDATE="${AGY_CLI_DISABLE_AUTO_UPDATE:-true}"
       export TMPDIR="${TMPDIR:-/data/storage/el2/base/cache}"
+      compat="$HOMEBREW_PREFIX/var/#{name}/#{pkg_version}/libagy_compat.so"
+      if [ -f "$compat" ]; then
+        export LD_PRELOAD="$compat${LD_PRELOAD:+:$LD_PRELOAD}"
+      fi
       exec "$HOMEBREW_PREFIX/var/#{name}/#{pkg_version}/agy" "$@"
     SH
     chmod 0755, bin/"agy"
@@ -40,9 +59,11 @@ class AntigravityCli < Formula
       set -eu
       prefix="$1"
       target="${3:-$prefix/var/#{name}/#{pkg_version}}"
+      case "$0" in */*) script_dir=${0%/*} ;; *) script_dir=. ;; esac
       work=$(mktemp -d "$2/agy-install.XXXXXX")
       pending=""
-      trap 'rm -rf "$work"; [ -z "$pending" ] || rm -f "$pending"' EXIT
+      compat_pending=""
+      trap 'rm -rf "$work"; [ -z "$pending" ] || rm -f "$pending"; [ -z "$compat_pending" ] || rm -f "$compat_pending"' EXIT
       trap 'exit 1' HUP INT TERM
       cd "$work"
       found=""
@@ -62,7 +83,13 @@ class AntigravityCli < Formula
       "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$pending"
       "$prefix/opt/ohos-selfsign/bin/selfsign" "$pending"
       chmod +x "$pending"
+      compat_pending=$(mktemp "$target/.agy-compat.XXXXXX")
+      cp "$script_dir/libagy_compat.so" "$compat_pending"
+      chmod 0644 "$compat_pending"
       mv -f "$pending" "$target/agy"
+      mv -f "$compat_pending" "$target/libagy_compat.so"
+      pending=""
+      compat_pending=""
       if [ -z "${3:-}" ]; then
         find "$prefix/var/#{name}" -mindepth 1 -maxdepth 1 -type d \
           ! -name "#{pkg_version}" -exec rm -rf {} +
@@ -97,7 +124,9 @@ class AntigravityCli < Formula
   end
 
   test do
+    assert_path_exists libexec/"libagy_compat.so"
     system "/usr/bin/sh", libexec/"install-agy.sh", HOMEBREW_PREFIX, testpath, testpath/"runtime"
+    assert_path_exists testpath/"runtime/libagy_compat.so"
     assert_match version.to_s, shell_output("#{testpath}/runtime/agy --version")
   end
 end
