@@ -58,4 +58,4 @@ function authedUrl(origin, token) {
   return token ? `${origin}/?token=${encodeURIComponent(token)}` : `${origin}/`;
 }
 
-module.exports = { tokenFile, readToken, infoHeaders, acceptServerInfo, authedUrl, TOKEN_RELATIVE_PATH };
+module.exports = { tokenFile, readToken, infoHeaders, acceptServerInfo, authedUrl, TOKEN_RELATIVE_PATH, TOKEN_PATTERN };

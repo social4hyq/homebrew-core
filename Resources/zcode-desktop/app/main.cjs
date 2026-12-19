@@ -1,56 +1,48 @@
 'use strict';
-// ZCode desktop shell for OpenHarmony.
-// Loads the host `zcode --web` instance (loopback HTTP) in an Electron window.
-// Connection parameters are baked into config.json by `zcode-app install`
-// before HAP signing; the bottle HAP only carries a placeholder. When the
-// service is not up on launch the shell starts it by running the host
-// `zcode-app serve` (idempotent; requires the CUSTOM_SANDBOX /
-// READ_WRITE_USER_FILE ACLs). The shell never stops the service itself, but a
-// service it started ends with the app (aa force-stop, tray quit): detaching
-// does not leave the app's cgroup, measured on the device. Only a service
-// started from a terminal outlives the app, so the tray quit asks first when
-// the shell started the service (lifecycle.cjs).
+// ZCode desktop shell. The embedded package stages Bun and the CLI alongside
+// the same app files; the base HAP uses install-time host connection settings.
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const lifecycle = require('./lifecycle.cjs');
 const serverAuth = require('./server-auth.cjs');
+const startup = require('./startup.cjs');
 const tray = require('./tray.cjs');
 
+const libs = path.dirname(process.execPath);
+const runtimePath = path.join(libs, 'bun.bin');
+const cliPath = path.join(__dirname, 'zcode', 'bin', 'zcode.mjs');
+const embedded = fs.existsSync(runtimePath) && fs.existsSync(cliPath);
+const userData = app.getPath('userData');
 let config = { port: 0, workspace: '' };
 try {
   Object.assign(config, JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')));
 } catch (error) {
   console.error('ZCODE_DESKTOP config unreadable: ' + String(error));
 }
-const configured = Number.isInteger(config.port) && config.port > 0;
-const origin = configured ? `http://127.0.0.1:${config.port}` : null;
-// config.launcher is the host `zcode-app` wrapper and config.host the install-time
-// HOME/PATH/XDG values it needs. Without a launcher (strong-sandbox install, or a
-// config written by an older `zcode-app install`) the shell only waits.
-const canAutoStart = configured && typeof config.launcher === 'string' && config.launcher.length > 0;
-// The service rejects /api and /ws without its token. The wrapper creates the
-// token file when it starts the service, so it is read on every probe rather
-// than once at startup.
-const tokenPath = serverAuth.tokenFile(config.host, process.env);
+const configured = embedded || (Number.isInteger(config.port) && config.port > 0);
+let origin = configured && !embedded ? `http://127.0.0.1:${config.port}` : '';
+const canAutoStart = embedded || (configured && typeof config.launcher === 'string' && config.launcher.length > 0);
+const dirs = embedded ? startup.sandboxDirs(userData) : null;
+const home = dirs?.HOME;
+const tokenPath = embedded ? path.join(home, '.zcode', 'v2', 'desktop-token') : serverAuth.tokenFile(config.host, process.env);
+const secretFile = embedded ? path.join(home, '.zcode', 'v2', 'credential-secret') : null;
+const generateSecret = () => crypto.randomBytes(32).toString('hex');
+const token = embedded ? startup.ensureValue(tokenPath, startup.TOKEN_PATTERN, generateSecret) : '';
+if (embedded) startup.ensureValue(secretFile, /^[0-9a-f]{64}$/, generateSecret);
 function currentToken() {
-  return serverAuth.readToken(fs, tokenPath);
+  return embedded ? token : serverAuth.readToken(fs, tokenPath);
 }
 let serveChild = null;
-let serveSpawnError = '';
-// True once this shell had to start the service (it was not up when the shell
-// connected). Such a service ends with the app; one that was already running is
-// not affected by quitting.
+let serveError = '';
 let startedService = false;
-
-// ZCODE_DESKTOP_NO_TRAY=1 (or "tray": false in config.json) restores the old
-// behaviour where closing the window quits the shell.
-const useTray = process.env.ZCODE_DESKTOP_NO_TRAY !== '1' && config.tray !== false;
+let shellLoaded = false;
+const useTray = process.env.ZCODE_DESKTOP_NO_TRAY !== '1' && (embedded || config.tray !== false);
 let trayReady = false;
 let shellWindow = null;
-let driving = false;
 
 // zcode://oauth/callback comes back from the browser after a successful login.
 // The web client finishes the login through the server poll; the handoff only
@@ -76,13 +68,13 @@ for (const arg of process.argv.slice(1)) {
 
 function serverUp(timeoutMs) {
   return new Promise((resolve) => {
-    if (!configured) return resolve(false);
+    if (!origin) return resolve(false);
     // Without a token there is nothing to authenticate with yet: the service is
     // not usable until the wrapper has created it and started a protected one.
     const token = currentToken();
     if (!token) return resolve(false);
     const req = http.get({
-      host: '127.0.0.1', port: config.port, path: '/api/server-info',
+      host: '127.0.0.1', port: Number(new URL(origin).port), path: '/api/server-info',
       headers: serverAuth.infoHeaders(token),
       timeout: timeoutMs, agent: false,
     }, (res) => {
@@ -98,124 +90,171 @@ function serverUp(timeoutMs) {
 }
 
 function serveLogPath() {
-  return path.join(app.getPath('userData'), 'zcode-serve.log');
+  return path.join(userData, 'zcode-serve.log');
 }
 
-// Run `zcode-app serve`: it prepares the patched server, creates the credential
-// secret, starts the service in the background and returns once it is healthy
-// (or after ~40s with an error). It exits at once when the service is already up.
-function spawnService() {
-  if (!canAutoStart || serveChild) return;
+function logServeLine(line) {
+  try {
+    fs.appendFileSync(serveLogPath(), `[shell] ${new Date().toISOString()} ${line}\n`);
+  } catch {}
+}
+
+// Host mode invokes the install-time launcher, detached but still in the app's
+// cgroup. It needs the host HOME/PATH/XDG values and the sandbox's temp path.
+function hostLaunch() {
   const host = config.host && typeof config.host === 'object' ? config.host : {};
-  const env = Object.assign({}, process.env);
-  // The child runs in the app sandbox with the weak-sandbox ACLs: host paths
-  // are reachable, but HOME/PATH/XDG must be the real host values so the
-  // launcher finds the same config, credential secret and tools as the CLI.
-  if (typeof host.home === 'string' && host.home.length > 0) env.HOME = host.home;
-  if (typeof host.path === 'string' && host.path.length > 0) env.PATH = host.path;
+  const env = { ...process.env };
+  if (typeof host.home === 'string' && host.home) env.HOME = host.home;
+  if (typeof host.path === 'string' && host.path) env.PATH = host.path;
   for (const [key, envKey] of [['xdgConfig', 'XDG_CONFIG_HOME'], ['xdgData', 'XDG_DATA_HOME'], ['xdgState', 'XDG_STATE_HOME']]) {
     if (typeof host[key] !== 'string') continue;
     if (host[key]) env[envKey] = host[key];
     else delete env[envKey];
   }
-  // Temp files must stay inside the sandbox; the host TMPDIR may be denied.
   env.TMPDIR = app.getPath('temp');
+  return { command: config.launcher, args: ['serve'], env, cwd: typeof host.home === 'string' && host.home || undefined };
+}
 
+function embeddedLaunch() {
+  // A new attempt binds a new port; the previous address is no longer valid.
+  origin = '';
+  const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
+  const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
+    || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
+    || hostPrefixes[hostPrefixes.length - 1];
+  const hostBin = path.join(hostPrefix, 'bin');
+  const env = { ...process.env, ...dirs,
+    PATH: `${libs}:${hostBin}:/system/bin:/usr/bin:/bin`,
+    HOMEBREW_PREFIX: hostPrefix,
+    ZCODE_CREDENTIAL_SECRET_FILE: secretFile,
+    ZCODE_SERVER_AUTH_TOKEN: token,
+  };
+  return {
+    command: runtimePath,
+    args: [cliPath, '--web', '--host', '127.0.0.1', '--port', '0', '--workspace', home, '--no-open', '--token', token],
+    env, cwd: home,
+  };
+}
+
+function spawnService() {
+  const { command, args, env, cwd } = embedded ? embeddedLaunch() : hostLaunch();
+  serveError = '';
   let logFd;
-  try {
-    logFd = fs.openSync(serveLogPath(), 'a');
-    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${config.launcher} serve HOME=${env.HOME}\n`);
-  } catch (error) {
-    console.error('ZCODE_DESKTOP cannot open serve log: ' + String(error));
+  function closeLog() {
+    if (logFd === undefined) return;
+    try { fs.closeSync(logFd); } catch {}
     logFd = undefined;
   }
   try {
-    serveChild = spawn(config.launcher, ['serve'], {
-      env,
-      cwd: typeof host.home === 'string' && host.home.length > 0 ? host.home : undefined,
-      // Detached, so the background service the launcher starts does not share
-      // the shell's process group. It still belongs to the app's cgroup and
-      // ends when the app does.
-      detached: true,
-      stdio: ['ignore', logFd === undefined ? 'ignore' : logFd, logFd === undefined ? 'ignore' : logFd],
+    logFd = fs.openSync(serveLogPath(), 'a');
+    // Do not include the bundled server's --token argument in the launch log.
+    fs.writeSync(logFd, `\n[shell] ${new Date().toISOString()} spawn ${command} ${args[0]} HOME=${env.HOME}\n`);
+  } catch (error) {
+    console.error('ZCODE_DESKTOP cannot open serve log: ' + String(error));
+    closeLog();
+  }
+  const output = logFd ?? 'ignore';
+  let child;
+  try {
+    child = spawn(command, args, {
+      env, cwd, detached: !embedded,
+      stdio: embedded ? ['ignore', 'pipe', 'pipe'] : ['ignore', output, output],
     });
   } catch (error) {
-    serveSpawnError = String(error);
-    console.error('ZCODE_DESKTOP spawn failed: ' + serveSpawnError);
+    closeLog();
+    serveError = String(error);
+    console.error('ZCODE_DESKTOP spawn failed: ' + serveError);
     return;
   }
-  serveChild.on('error', (error) => {
-    serveSpawnError = String(error);
-    console.error('ZCODE_DESKTOP spawn error: ' + serveSpawnError);
+  serveChild = child;
+  if (embedded) {
+    // The printed address is only a candidate; load after an authenticated HTTP probe.
+    const collect = startup.createOriginCollector((url) => {
+      if (origin) return;
+      origin = url;
+      logServeLine(`listening on ${url}`);
+    });
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on('data', (chunk) => {
+        if (logFd !== undefined) {
+          try { fs.writeSync(logFd, chunk); } catch {}
+        }
+        collect(chunk);
+      });
+    }
+  } else {
+    closeLog();
+    child.unref();
+  }
+  child.on('error', (error) => {
+    closeLog();
     serveChild = null;
+    serveError = String(error);
+    logServeLine(serveError);
+    if (!embedded) console.error('ZCODE_DESKTOP spawn error: ' + serveError);
   });
-  serveChild.on('exit', (code, signal) => {
+  child.on('exit', (code, signal) => {
+    closeLog();
     serveChild = null;
-    serveSpawnError = code === 0 ? '' : `zcode-app serve exited with ${code === null ? signal : code}`;
-    if (serveSpawnError) console.error('ZCODE_DESKTOP ' + serveSpawnError);
+    if (code !== 0 || (embedded && !shellLoaded)) {
+      serveError = `${embedded ? 'zcode' : 'zcode-app serve'} exited with ${code === null ? signal : code}`;
+      logServeLine(serveError);
+      if (!embedded) console.error('ZCODE_DESKTOP ' + serveError);
+    } else serveError = '';
   });
-  serveChild.unref();
 }
 
 function showWaiting(win, state) {
   return win.loadFile(path.join(__dirname, 'waiting.html'), {
-    query: {
-      state,
-      origin: origin || '',
-      workspace: String(config.workspace || ''),
-    },
+    query: { state, origin, workspace: embedded ? home : String(config.workspace || '') },
   });
 }
 
 async function drive(win) {
-  if (!configured) {
-    await showWaiting(win, 'not-configured');
-    return;
-  }
+  if (!configured) return showWaiting(win, 'not-configured');
   let shown = '';
-  let lastSpawnAttempt = 0;
+  let lastAttempt = 0;
   const fastPollUntil = Date.now() + 30000;
-  for (;;) {
-    if (win.isDestroyed()) return;
-    if (await serverUp(2000)) {
+  while (!win.isDestroyed()) {
+    if ((!embedded || serveChild) && await serverUp(embedded ? 1000 : 2000)) {
+      if (!embedded) {
+        try {
+          fs.appendFileSync(serveLogPath(), `[attach] ${new Date().toISOString()} ${lifecycle.attachLine({ startedService })}\n`);
+        } catch {}
+      }
       try {
-        fs.appendFileSync(serveLogPath(), `[attach] ${new Date().toISOString()} ${lifecycle.attachLine({ startedService })}\n`);
-      } catch {}
-      await win.loadURL(serverAuth.authedUrl(origin, currentToken()));
-      return;
+        await win.loadURL(serverAuth.authedUrl(origin, currentToken()));
+        shellLoaded = true;
+        if (embedded) logServeLine(`loaded ${origin}`);
+        return;
+      } catch (error) {
+        if (!embedded) throw error;
+        console.error('ZCODE_DESKTOP load failed: ' + String(error));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
     }
-    // Start the service ourselves. A finished attempt is retried at most every
-    // 10s so a failing launcher cannot spin the CPU.
-    if (canAutoStart && !serveChild && Date.now() - lastSpawnAttempt > 10000) {
-      lastSpawnAttempt = Date.now();
+    if (canAutoStart && !serveChild && Date.now() - lastAttempt > 10000) {
+      lastAttempt = Date.now();
       startedService = true;
       spawnService();
     }
-    const state = serveSpawnError ? 'spawn-failed' : 'waiting';
+    const state = serveError ? 'spawn-failed' : 'waiting';
     if (state !== shown) {
       shown = state;
       await showWaiting(win, state);
     }
-    // Detect startup promptly, then back off if the host service stays down.
-    await new Promise((resolve) => setTimeout(resolve, serveChild || Date.now() < fastPollUntil ? 250 : 3000));
+    const fast = serveChild || (!embedded && Date.now() < fastPollUntil);
+    await new Promise((resolve) => setTimeout(resolve, fast ? 250 : 3000));
   }
 }
 
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'ZCode', manualCommand: 'zcode --web',
+  dialog, name: 'ZCode', manualCommand: embedded ? undefined : 'zcode --web',
   getWindow: () => shellWindow, showWindow: tray.showWindow,
-  running: async () => lifecycle.shouldConfirmQuit({ startedService, serviceUp: startedService && await serverUp(2000) }),
+  running: async () => embedded ? Boolean(serveChild?.pid) : lifecycle.shouldConfirmQuit({ startedService, serviceUp: startedService && await serverUp(2000) }),
   quit: () => app.exit(0),
 });
-
-// Only one drive loop at a time.
-function startDrive() {
-  if (driving || !shellWindow || shellWindow.isDestroyed()) return;
-  driving = true;
-  drive(shellWindow)
-    .catch((error) => console.error('ZCODE_DESKTOP drive failed: ' + String(error)))
-    .finally(() => { driving = false; });
-}
 
 app.whenReady().then(() => {
   // The status bar item has to exist before the first window: electron-ohos
@@ -259,7 +298,7 @@ app.whenReady().then(() => {
   });
   if (trayReady) tray.attach(shellWindow);
   else shellWindow.on('close', quit.guard);
-  startDrive();
+  drive(shellWindow).catch((error) => console.error('ZCODE_DESKTOP drive failed: ' + String(error)));
 }).catch((error) => {
   console.error(error);
   app.exit(1);

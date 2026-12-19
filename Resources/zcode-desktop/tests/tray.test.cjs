@@ -7,7 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const appDir = path.join(__dirname, '..', 'app');
-const trayPath = path.join(appDir, 'tray.cjs');
+const trayPath = path.join(appDir, '..', '..', '_shared', 'web-shell', 'tray.cjs');
 
 // Load tray.cjs against a fake `electron` and return what it did to it.
 function loadTray() {

@@ -23,8 +23,5 @@
       "root": "app"
     }
   ],
-  "app_files": [
-    {"source": "embedded/main.cjs", "target": "main.cjs"},
-    {"source": "embedded/startup.cjs", "target": "startup.cjs"}
-  ]
+  "app_files": []
 }

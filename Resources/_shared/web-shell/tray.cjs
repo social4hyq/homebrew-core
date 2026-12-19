@@ -7,15 +7,6 @@
 // rejected with 16000067 and falls back to minimize() otherwise. So the tray
 // must be created before the first window, and closing a window must hide it
 // rather than destroy it.
-//
-// zcode-app's copy of Resources/_shared/electron-shell/tray.cjs. The only
-// difference is `onQuitRequest`: when given, the "退出应用" item calls it and
-// leaves quitting (and `app.exit`) to it, so the caller can ask first. The
-// context menu is set exactly once, inside create(): electron-ohos hands a
-// menu to the status bar service asynchronously, and a second setContextMenu()
-// a few milliseconds later was sometimes refused ("StatusBarManager::
-// SetContextMenu Failed"), which left the engine with the first menu's item
-// codes while the JS side only knew the second one, so a click did nothing.
 const { app, Menu, Tray, nativeImage } = require('electron');
 const path = require('node:path');
 
@@ -39,36 +30,39 @@ function create(options = {}) {
   tray.on('click', showWindow);
 
   const items = [{ label: options.showLabel || '显示窗口', click: showWindow }];
+  if (typeof options.onNetworkSettings === 'function') items.push({ label: '网络代理设置…', click: options.onNetworkSettings });
   if (typeof options.onRestartBackend === 'function') {
     items.push({ label: options.restartLabel || '重新启动后端', click: options.onRestartBackend });
   }
   items.push({ type: 'separator' });
-  const quitNow = () => {
-    quitting = true;
-    if (typeof options.onQuit === 'function') {
-      try {
-        options.onQuit();
-      } catch (error) {
-        console.error('TRAY_QUIT_HOOK_FAILED ' + String(error));
-      }
-    }
-    // The shell's ArkTS windowStageClose handler refuses to close the window
-    // so the app stays resident, so a regular app.quit() would be vetoed.
-    // Exit the process directly instead.
-    app.exit(0);
-  };
   items.push({
     label: options.quitLabel || '退出应用',
-    click: typeof options.onQuitRequest === 'function' ? options.onQuitRequest : quitNow,
+    click: () => {
+      if (typeof options.onQuitRequest === 'function') return options.onQuitRequest();
+      quitting = true;
+      if (typeof options.onQuit === 'function') {
+        try {
+          options.onQuit();
+        } catch (error) {
+          console.error('TRAY_QUIT_HOOK_FAILED ' + String(error));
+        }
+      }
+      // The shell's ArkTS windowStageClose handler refuses to close the window
+      // so the app stays resident, so a regular app.quit() would be vetoed.
+      // Exit the process directly instead.
+      app.exit(0);
+    },
   });
+  // Set the menu exactly once: the status bar service registers it asynchronously.
   tray.setContextMenu(Menu.buildFromTemplate(items));
   return tray;
 }
 
-function attach(window) {
+function attach(window, onCloseWithoutTray) {
   target = window;
   window.on('close', (event) => {
     if (quitting) return;
+    if (!tray && typeof onCloseWithoutTray === 'function') return onCloseWithoutTray(event);
     event.preventDefault();
     window.hide();
   });

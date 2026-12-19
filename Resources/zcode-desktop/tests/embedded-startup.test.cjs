@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const startup = require(process.env.ZCODE_APP_STARTUP_HELPER || '../embedded/startup.cjs');
+const startup = require(process.env.ZCODE_APP_STARTUP_HELPER || '../app/startup.cjs');
 
 const token = 'a'.repeat(64);
 const origin = 'http://127.0.0.1:39413';
