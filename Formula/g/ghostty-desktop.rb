@@ -278,7 +278,11 @@ class GhosttyDesktop < Formula
 
     ENV["DEVECO_CLT_ROOT"] = clt.to_s
     ENV["OHOS_NATIVE_ROOT"] = formula_opt_prefix("ohos-sdk-native").to_s
-    ENV["ZIG_GLOBAL_CACHE_DIR"] = (buildpath/"zig-cache").to_s
+    zig_cache_dir = [ENV.fetch("OHOS_ZIG_CACHE_DIR", ""), "/var/cache/ohos-build/zig"]
+                    .reject(&:empty?)
+                    .map { |path| Pathname(path) }
+                    .find(&:directory?)
+    ENV["ZIG_GLOBAL_CACHE_DIR"] = (zig_cache_dir || (buildpath/"zig-cache")).to_s
     ENV["ZIG_LOCAL_CACHE_DIR"] = (buildpath/".zig-cache").to_s
     ENV.delete("NODE_OPTIONS")
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
