@@ -4,6 +4,7 @@ class Orca < Formula
   url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.314.tar.gz"
   sha256 "98147d435ddaba2585b53c62add74d93bd9da2ee2b641e32d63ca5120f74edd6"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.314-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "86b2eb740abd6dbfe5c59ae02c0aab464032f4491147ef3f1660ae8c345e03f9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.314-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1fe94038ff66bd4ed7f40884fea4f6075c229a709885fa732f414e8b6d41f8a1"
   end
 
   depends_on "bun" => :build
@@ -55,11 +56,11 @@ class Orca < Formula
     sha256 "d29553f4f40e5de423b3553f749219e692ebf14a76ae202b0fd0d7f0ac095af9"
   end
 
-  # lightningcss has no OpenHarmony binding; the web client only needs it at
-  # build time, and the WASM build of the same release is platform-neutral.
-  resource "lightningcss-wasm" do
-    url "https://registry.npmjs.org/lightningcss-wasm/-/lightningcss-wasm-1.33.0.tgz"
-    sha256 "266866c1b0efd7ca5307fe312411e4f1895b997086fb76f392ec5b60aadf31c8"
+  # lightningcss has no OpenHarmony binding upstream; use the community native
+  # build of the same 1.33.0 release during the web build.
+  resource "lightningcss-ohos" do
+    url "https://registry.npmjs.org/@ohos-npm-ports/lightningcss/-/lightningcss-1.33.0-4.tgz"
+    sha256 "6aa21aa5d102a55dbc6f2243c813bd457cedc142387d7fc711bcc199d8450fdd"
   end
 
   # HarmonyOS userdata rejects hard links and reports the shared home mount's
@@ -134,13 +135,10 @@ class Orca < Formula
     SH
     chmod 0755, bun_shim
 
-    lightningcss_main = node_output("require.resolve('lightningcss')")
-    lightningcss_dir = Pathname(lightningcss_main).dirname.dirname
-    resource("lightningcss-wasm").stage do
-      (lightningcss_dir/"wasm").install Dir["*"]
+    lightningcss_dir = Pathname(node_output("require.resolve('lightningcss')")).dirname.dirname
+    resource("lightningcss-ohos").stage do
+      cp_r Dir["*"], lightningcss_dir, remove_destination: true
     end
-    system "patch", "-p1", "-d", lightningcss_dir,
-           "-i", tap_root/"Patches/orca/lightningcss/node_index.js.patch"
 
     # The CLI and web builds stamp the source commit (installed skills pin to it),
     # and a release tarball carries no history: give the build one empty commit.
