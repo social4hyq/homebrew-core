@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.0.tar.gz"
   sha256 "a194796ab2d1d295d70f1a976b2a46ca7e0afd9c8d12ef5ec494f49b4e78ef21"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2bd2829bddd6dce1e1c564d9001d6d0a2935238f573c77d42407ccf23c1ab232"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "99b0c6f896a707ad5597c0b59f795b0e6a984d87e6435fb82965ed45093b47d0"
   end
 
   depends_on "gnu-tar" => :build
@@ -45,7 +45,6 @@ class MulticaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
-    Resources/multica-desktop/lockfiles/pnpm-lock.yaml
     Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/system-theme/electron-system-theme.patch
@@ -83,7 +82,6 @@ class MulticaDesktop < Formula
     if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
-    cp tap_root/"Resources/multica-desktop/lockfiles/pnpm-lock.yaml", buildpath/"pnpm-lock.yaml"
 
     source_root = tap_root/"Resources/multica-desktop/platform-source"
     RESOURCE_FILES.grep(%r{\AResources/multica-desktop/platform-source/}).each do |file|
@@ -129,11 +127,25 @@ class MulticaDesktop < Formula
            tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
 
     ENV["CI"] = "true"
-    system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "install",
-           "--ignore-scripts", "--frozen-lockfile", "--reporter=append-only"
+    pnpm = ["npm", "exec", "--yes", "--", "pnpm@10.28.2"]
+    system(*pnpm, "install", "--lockfile-only", "--no-frozen-lockfile",
+           "--ignore-scripts", "--reporter=append-only")
+    # pnpm varies peer suffixes and optional transitive peers across regenerations;
+    # the resolved package versions and integrity hashes in packages stay fixed.
+    lines = Pathname("pnpm-lock.yaml").readlines
+    packages_start = lines.index("packages:\n")
+    snapshots_start = lines.index("snapshots:\n")
+    odie "pnpm lockfile missing packages or snapshots section" if packages_start.nil? || snapshots_start.nil?
+    packages = lines[packages_start...snapshots_start]
+               .reject { |line| line.start_with?("    deprecated: ") }.join
+    ohos_packages_sha = "2cf6bf6df3899d1f8f9211ba6f69757edc5364d770a9a7030c5bad38ed76a684"
+    if Digest::SHA256.hexdigest(packages) != ohos_packages_sha
+      odie "OHOS pnpm resolved packages changed"
+    end
+    system(*pnpm, "install", "--ignore-scripts", "--frozen-lockfile", "--reporter=append-only")
     if OS.ohos?
       # Sign .node bindings so electron-vite can dlopen them on device.
-      system "npm", "exec", "--yes", "--", "pnpm@10.28.2", "run", "postinstall"
+      system(*pnpm, "run", "postinstall")
     end
     cd "apps/desktop" do
       ENV["VITE_API_URL"] = "https://api.multica.ai"
