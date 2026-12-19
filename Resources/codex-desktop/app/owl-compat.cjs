@@ -12,6 +12,7 @@
 require('./owl-sqlite-shim.cjs');
 const crypto = require('node:crypto');
 const { app, BrowserWindow, dialog, screen, session } = require('electron');
+const { performance } = require('node:perf_hooks');
 
 // ~/Documents is not creatable by the HAP (EPERM on mkdir below it), but the
 // app puts its default workspaces there.  Serve a writable directory instead.
@@ -59,6 +60,9 @@ function define(target, name, value) {
 
 // app.setRuntimeFeatures / app.isRuntimeFeatureEnabled ---------------------
 define(app, 'isRuntimeFeatureEnabled', (name) => runtimeFeatures.get(name) === true);
+define(app, 'getStartupTimingOrigin', () => (
+  Number.isFinite(performance.timeOrigin) ? performance.timeOrigin : Date.now()
+));
 define(app, 'setRuntimeFeatures', (state) => {
   if (state === null || typeof state !== 'object') {
     throw new TypeError('app.setRuntimeFeatures requires a feature state object');
@@ -108,10 +112,14 @@ define(app, 'showTaskManager', () => {
 function patchSession(target) {
   if (!target) return;
   define(target, 'setWebsiteReportingEnabled', () => {});
-  // Owl-only in-app browser hook; stock Electron has no permission prompt UI.
+  // Owl-only in-app browser hooks; stock Electron has no matching handlers.
   define(target, 'setPermissionPromptHandler', () => {});
+  define(target, 'setOpenURLHandler', () => {});
+  define(target, 'setWebContentsActivationHandler', () => {});
+  define(target, 'setPreferredLanguages', () => {});
 }
 
+try { patchSession(session.defaultSession); } catch {}
 app.whenReady().then(() => {
   patchSession(session.defaultSession);
   define(screen, 'isCursorScreenPointSupported', () => false);
@@ -132,6 +140,9 @@ for (const name of ['isInputShapeSupported', 'isSystemBackdropSupported', 'isAlw
 // main process; the lease just needs to be a non-empty opaque string.
 function patchContents(contents) {
   if (!contents) return;
+  const frameProto = contents.mainFrame?.constructor?.prototype;
+  if (frameProto) define(frameProto, 'getNavigationStartTimeTicksMs', () => 0);
+  if (contents.mainFrame) define(contents.mainFrame, 'getNavigationStartTimeTicksMs', () => 0);
   define(contents, 'setAgentActive', () => {});
   define(contents, '_createWebViewAdoptionLease', () => crypto.randomUUID());
   define(contents, 'attachBrowserUseNetworkPolicy', () => {});
