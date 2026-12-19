@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
 
 --- a/snow_shot/src/storage/configurationschema.cpp
 +++ b/snow_shot/src/storage/configurationschema.cpp
-@@ -14,6 +14,9 @@
+@@ -16,6 +16,9 @@
  #include "snow_shot/customaimodelconfiguration.h"
  #include "snow_shot/texttranslationconfiguration.h"
  #endif
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  
  #include "snow_shot/app/editionfeatures.h"
  
-@@ -35,6 +38,7 @@
+@@ -37,6 +40,7 @@
  #include <QRegularExpression>
  #include <QSet>
  #include <QHash>
@@ -20,7 +20,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  #include <QStandardPaths>
  
  #include <algorithm>
-@@ -452,6 +456,22 @@
+@@ -455,6 +459,22 @@
  }
  
  QString defaultOutputDirectory(QStandardPaths::StandardLocation primary) {
@@ -43,7 +43,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      QString root = QStandardPaths::writableLocation(primary);
      if (root.isEmpty()) {
          root = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-@@ -530,9 +550,17 @@
+@@ -536,9 +556,17 @@
                                                    SchemaAllowedProvider::OcrPunctuation};
  constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
  constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
@@ -60,8 +60,8 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
 +#endif
  constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
  constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
- constexpr SchemaString kDefaultShutterSoundTargets[] = {u"direct_capture"};
-@@ -2069,6 +2097,21 @@
+ constexpr SchemaString kCursorScenarios[] = {u"normal_screenshot", u"current_monitor",
+@@ -2106,6 +2134,21 @@
      replaceDefault(QStringLiteral("global_shortcuts/pin_clipboard_content"),
                     macGlobalShortcutDefault(QStringLiteral("Meta+3"), 20));
  #endif
@@ -83,7 +83,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      result.removeIf([](const ConfigurationSchemaEntry& entry) {
          return !app::editionConfigurationKeyAvailable(entry.key);
      });
-@@ -2176,7 +2219,8 @@
+@@ -2213,7 +2256,8 @@
          value, ConfigurationSchema::allowsModifierOnlyShift(key), maximumItems, &valid, &changed,
          key == QStringLiteral("screenshot_shortcuts/toggle_guides"), policy);
      if (key.startsWith(QStringLiteral("pin_to_screen_shortcuts/")) &&

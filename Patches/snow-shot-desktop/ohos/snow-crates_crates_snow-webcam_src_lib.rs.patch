@@ -11,17 +11,17 @@ OHOS: use the Camera Kit camera backend for snow-webcam.
  mod resize;
  #[cfg(test)]
  mod tests;
-@@ -160,8 +162,12 @@
-             {
-                 macos::open(options)
-             }
--            #[cfg(not(any(windows, target_os = "macos")))]
-+            #[cfg(target_env = "ohos")]
-             {
-+                ohos::open(options)
-+            }
-+            #[cfg(not(any(windows, target_os = "macos", target_env = "ohos")))]
-+            {
-                 let _ = options;
+@@ -220,8 +222,12 @@
+         {
+             Self::start(options, macos::open)
+         }
+-        #[cfg(not(any(windows, target_os = "macos")))]
++        #[cfg(target_env = "ohos")]
+         {
++            Self::start(options, ohos::open)
++        }
++        #[cfg(not(any(windows, target_os = "macos", target_env = "ohos")))]
++        {
+             Self::with_backend(options, |_| {
                  Err("webcam capture is unsupported on this platform".into())
-             }
+             })

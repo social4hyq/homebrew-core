@@ -1,12 +1,22 @@
-OHOS: adapt snow_shot/include/snow_shot/presentation/screenrecordingfolder.h to support OHOS screen recording.
-
+diff --git a/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h b/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h
+index 401db8a..1bf3bce 100644
 --- a/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h
 +++ b/snow_shot/include/snow_shot/presentation/screenrecordingfolder.h
-@@ -10,0 +11,4 @@
+@@ -10,11 +10,17 @@
+ 
+ namespace snow_shot::presentation::recording {
+ [[nodiscard]] QStringList
 +screenRecordingFallbackDirectories(const QString& moviesDirectory,
 +                                   const QString& documentsDirectory,
 +                                   const QString& applicationDataDirectory = {});
 +[[nodiscard]] QStringList
-@@ -18,0 +23,2 @@
+ screenRecordingDirectories(const QDateTime& timestamp = QDateTime::currentDateTime(),
+                            const storage::ScreenshotExportContext& names = {});
+ [[nodiscard]] QStringList
+ screenRecordingDirectories(const QString& directoryTemplate, const QDateTime& timestamp,
+                            const storage::ScreenshotExportContext& context);
 +[[nodiscard]] QString screenRecordingDirectoryProbePath(const QString& path);
 +[[nodiscard]] bool screenRecordingDirectoryWritable(const QString& directory);
+ [[nodiscard]] QString
+ screenRecordingDirectory(const QDateTime& timestamp = QDateTime::currentDateTime(),
+                          const storage::ScreenshotExportContext& names = {});

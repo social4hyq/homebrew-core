@@ -2,11 +2,12 @@ OHOS: adapt snow_image/include/snow/image/processing.h to support OHOS image and
 
 --- a/snow_image/include/snow/image/processing.h
 +++ b/snow_image/include/snow/image/processing.h
-@@ -9,7 +9,7 @@
- #include <limits>
+@@ -4,7 +4,7 @@
+ 
+ #include <cstdint>
  #include <memory>
- #include <optional>
 -#include <stop_token>
 +#include "stop_token.hpp"
  
  namespace snow::image {
+ 

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
 
 --- a/snow_shot/src/presentation/capture/directcapturecontroller.cpp
 +++ b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
-@@ -37,6 +37,18 @@
+@@ -39,6 +39,18 @@
  #include <windows.h>
  #endif
  
@@ -21,7 +21,37 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  namespace snow_shot::presentation {
  namespace {
  
-@@ -43,3 +55,47 @@
+@@ -45,3 +57,8 @@
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++quint64 ohosCurrentDisplayId();
++quintptr ohosFocusedWindowId();
++#endif
++
+ void prepareCapture(DirectCaptureRequest& request, const storage::ScreenshotSettings& settings) {
+     if (request.target == DirectCaptureTarget::CurrentMonitor)
+         request.apiMode =
+@@ -59,6 +76,8 @@
+         }
+ #elif defined(Q_OS_MACOS)
+         request.window = platform::screenshotFocusedWindow();
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++        request.window = ohosFocusedWindowId();
+ #endif
+         return;
+     }
+@@ -88,6 +107,8 @@
+                                 : platform::screenshotDisplayAtCursor(&request.monitorCursor);
+     if (id)
+         request.monitorName = QStringLiteral("display:%1").arg(id);
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    request.monitorName = QStringLiteral("display:%1").arg(ohosCurrentDisplayId());
+ #endif
+ }
+ 
+@@ -105,6 +126,50 @@
+         });
+ }
+ 
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +quint64 ohosCurrentDisplayId() {
 +    if (QGuiApplication::instance() != nullptr) {
@@ -69,36 +99,3 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  struct OutputResult {
      QString failure;
  };
-@@ -317,6 +373,9 @@
- #ifdef Q_OS_MACOS
-     request.window = platform::screenshotFocusedWindow();
- #endif
-+#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    request.window = ohosFocusedWindowId();
-+#endif
-     m_impl->enqueue(std::move(request));
- }
- 
-@@ -337,6 +396,9 @@
-     if (id)
-         request.monitorName = QStringLiteral("display:%1").arg(id);
- #endif
-+#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    request.monitorName = QStringLiteral("display:%1").arg(ohosCurrentDisplayId());
-+#endif
-     m_impl->enqueue(std::move(request));
- }
- 
-@@ -381,6 +443,12 @@
-     else
-         request.monitorName =
-             QStringLiteral("display:%1").arg(platform::screenshotDisplayAtCursor());
-+#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
-+    if (request.target == DirectCaptureTarget::FocusedWindow) {
-+        request.window = ohosFocusedWindowId();
-+    } else {
-+        request.monitorName = QStringLiteral("display:%1").arg(ohosCurrentDisplayId());
-+    }
- #endif
-     if (target == QStringLiteral("monitor")) {
-         request.monitorName = options.value(QStringLiteral("monitor_id")).toString();

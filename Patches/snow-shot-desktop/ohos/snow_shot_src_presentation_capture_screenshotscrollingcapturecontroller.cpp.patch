@@ -29,7 +29,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
 @@ -255,6 +259,19 @@
                             {QStringLiteral("mode"), static_cast<int>(mode)},
                             {QStringLiteral("restore_colors"), restoreOriginalColors}});
-         context.overlayCoordinator.setScrollingCaptureMode(context.displaySession, true);
+         context.overlayCoordinator.setScrollingCaptureMode(context.displaySession, canvasSelection);
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +        // The OHOS compositor keeps a full-screen main window opaque, so the frozen
 +        // overlay would both hide the scrolled application and become the subject of
@@ -46,12 +46,10 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
  
          logPreparation();
          logScrollingEvent("scrolling.prepared", generation);
-@@ -372,9 +389,17 @@
- 
+@@ -373,6 +390,15 @@
          if (wasActive) {
-             context.overlayCoordinator.setScrollingCaptureMode(context.displaySession, false);
--            if (restoreScreenshotPresentation) {
--                context.overlayCoordinator.applyDisplayModels(context.displaySession);
+             context.overlayCoordinator.setScrollingCaptureMode(context.displaySession,
+                                                                std::nullopt);
 +            if (thumbnailHost != nullptr) {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +                if (restoreScreenshotPresentation) {
@@ -60,13 +58,11 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
 +                }
 +#endif
 +                thumbnailHost->setScrollingCaptureOverlayHidden(false, restoreScreenshotPresentation);
++            }
+             if (restoreScreenshotPresentation) {
+                 context.overlayCoordinator.applyDisplayModels(context.displaySession);
              }
-+            if (restoreScreenshotPresentation)
-+                context.overlayCoordinator.applyDisplayModels(context.displaySession);
-         } else if (thumbnailHost != nullptr) {
-             thumbnailHost->clearScrollingThumbnail();
-         }
-@@ -390,8 +415,44 @@
+@@ -391,8 +417,44 @@
          snapshotRequest.detach();
      }
  
@@ -112,7 +108,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          if (context.captureUiInScrollingScreenshot() ||
              QCoreApplication::arguments().contains(QStringLiteral("--e2e-allow-overlay-capture")))
              return;
-@@ -402,6 +463,10 @@
+@@ -403,6 +465,10 @@
                  const bool succeeded =
                      snow_shot::platform::setWindowExcludedFromCapture(window, excluded);
                  const DWORD error = succeeded ? ERROR_SUCCESS : GetLastError();
@@ -123,7 +119,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
  #else
                  const bool succeeded =
                      snow_shot::platform::setWindowExcludedFromCapture(window, excluded);
-@@ -416,8 +481,12 @@
+@@ -417,8 +483,12 @@
                      succeeded ? QtInfoMsg : QtWarningMsg);
                  return succeeded;
              });
@@ -136,7 +132,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          captureExclusion->exclude(context.overlayCoordinator.toolbar());
          exclusionWindowIds = captureExclusion->windowIds(snow_shot::platform::captureWindowId);
  #else
-@@ -440,7 +509,9 @@
+@@ -441,7 +511,9 @@
          if (!active || !thumbnailHost || pipeline || retiringWorkers > 0)
              return;
          ensureWorker();
@@ -146,10 +142,10 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          beginPipelineAfterPresentationClear();
      }
  
-@@ -514,6 +585,20 @@
-             thumbnailHost->updateScrollingThumbnail(
-                 result.previewImage, result.sourceSize, result.change, trimRange,
-                 result.previewReplaced, result.replacedPreviewRows);
+@@ -515,6 +587,20 @@
+         }
+         if (thumbnailHost && !context.presentationSuppressed())
+             thumbnailHost->updateScrollingThumbnail(preview, trimRange);
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +        // Scrolling input can raise the source application above transient overlays.
 +        // Re-raise both visible scrolling surfaces after each stitched update so the
@@ -164,12 +160,12 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
 +                toolbar->raise();
 +        }
 +#endif
-         if (!previewReceived) {
-             previewReceived = true;
-             previewWatchdog.stop();
-@@ -522,6 +607,17 @@
-             fields.insert(QStringLiteral("width"), result.sourceSize.width());
-             fields.insert(QStringLiteral("height"), result.sourceSize.height());
+         if (!preview.patch)
+             return;
+ 
+@@ -526,6 +612,17 @@
+             fields.insert(QStringLiteral("width"), preview.sourceSize.width());
+             fields.insert(QStringLiteral("height"), preview.sourceSize.height());
              logScrollingEvent("scrolling.first_preview", generation, fields);
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +            if (captureExclusion && thumbnailHost) {
@@ -185,7 +181,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          }
          refreshHoverEligibility();
          emit owner.stateChanged();
-@@ -606,6 +702,21 @@
+@@ -610,6 +707,21 @@
          return invoked;
      }
  
@@ -207,7 +203,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
      bool beginSelectionMove(ScreenshotScrollingRecognitionMode axis, QPointF pointer,
                              bool showHint) {
          if (!active || exportPaused || !movement.begin(axis, mode, canvasSelection, pointer))
-@@ -653,7 +764,7 @@
+@@ -658,7 +770,7 @@
      }
  
      void refreshToolbarExclusion() {
@@ -216,7 +212,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          if (!captureExclusion)
              return;
          auto* toolbar = context.overlayCoordinator.toolbar();
-@@ -737,6 +848,21 @@
+@@ -742,6 +854,21 @@
  #else
          Q_UNUSED(attempt);
  #endif
@@ -238,7 +234,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
          presentationFlushPending = false;
          action();
      }
-@@ -747,6 +873,23 @@
+@@ -752,6 +879,23 @@
          autoScroller.setPaused(true);
          afterPresentationClear(
              [this] {
@@ -262,7 +258,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
                  watchPreview();
                  pipeline->begin(generation, viewportPixelSize, mode, sourceFactory(),
                                  cadenceConfig);
-@@ -805,8 +948,14 @@
+@@ -810,8 +954,14 @@
                  };
          }
  #endif
@@ -279,7 +275,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
      }
  
      snow_shot::capture_detail::ScrollingSelectionMovement movement;
-@@ -813,4 +962,7 @@
+@@ -818,4 +968,7 @@
      bool moveHintVisible = false;
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    bool useUnobstructedWindowSource = false;
@@ -287,7 +283,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
      ScreenshotScrollingCaptureController& owner;
      snow_shot::capture_detail::ScreenshotScrollingAutoScroller autoScroller{
          [this](const QRect& selection, const QPoint& delta) {
-@@ -817,3 +969,12 @@
+@@ -822,3 +975,12 @@
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +            const auto authorization = snow_shot::platform::screenshotScrollAuthorization();
 +            if (authorization == snow_shot::platform::ScreenshotScrollAuthorization::Pending)
@@ -300,7 +296,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
              if (!snow_shot::platform::screenshotScrollPermission()) {
                  autoScroller.setEnabled(false);
                  return;
-@@ -820,5 +981,10 @@
+@@ -825,5 +987,10 @@
              }
 +#endif
              const auto result = snow_shot::platform::sendScreenshotScroll(selection, delta);
@@ -311,7 +307,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
  #ifdef Q_OS_MACOS
              if (result.status != snow_shot::platform::ScrollInputResult::Status::Posted) {
                  handleCaptureError(generation, QStringLiteral("automatic scroll dispatch failed"));
-@@ -976,6 +1142,10 @@
+@@ -981,6 +1148,10 @@
      return m_impl->requestTrimmedSnapshot(std::move(callback), std::move(cancelled));
  }
  
@@ -322,7 +318,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingcapturecontrol
  void ScreenshotScrollingCaptureController::setExportPaused(bool paused) {
      m_impl->setExportPaused(paused);
  }
-@@ -998,6 +1168,17 @@
+@@ -1003,6 +1174,17 @@
                        {{QStringLiteral("status"), enabled && m_impl->active}});
      m_impl->lastScrollStatus = -1;
      m_impl->autoScrollEnabled = enabled && m_impl->active;

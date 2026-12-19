@@ -1,10 +1,9 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.8.3_snow-shot.tar.gz"
-  sha256 "030297d8bc2f00168d0e06f1b23f4225065f9ebac8ab3c8f41967c64bf5fe384"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.0_snow-shot.tar.gz"
+  sha256 "a2c99623d336054ba1173130be21c207b7167da98cb5bc15d5b87b9d734fba90"
   license "GPL-3.0-or-later"
-  revision 22
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +12,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.8.3-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "11ef58db120cb0f87788e4faf95cb3d6587d418d492cdbc58ab63f6d22c47447"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9e3c302c60610b7cc9b46fd3d0c6d3828a53b77ea0c5cca531b851bbdf40e104"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -95,6 +94,27 @@ class SnowShotDesktop < Formula
     if OS.ohos?
       patch do
         file "Patches/snow-shot-desktop/snow-shot-ocr-rs/src_runtime.rs.patch"
+      end
+    end
+  end
+
+  resource "snow-shot-updater" do
+    url "https://github.com/mg-chao/snow-updater/archive/24969956c0d834625d8e566118f4d1aae8ed630d.tar.gz"
+    sha256 "92c7c74c1d2750cbc582c77e3b93acd92d0aede66f6df6092787835fb0b575e3"
+  end
+
+  resource "snow-draw-engine" do
+    url "https://github.com/mg-chao/snow-draw-engine/archive/2cefa906b8585851a9da785e9ba3c115887228e0.tar.gz"
+    sha256 "61f9b54db384c315fdf4cd1de87fbcf748be8250617f50a2f72157cb7fe361af"
+  end
+
+  resource "snow_draw_qt" do
+    url "https://github.com/mg-chao/snow_draw_qt/archive/2d898a8dee1342c9e598c0a9f9c7461d454adcff.tar.gz"
+    sha256 "247b315c9ccbe57bb1660d92cc49c0e0d5bf334842dcf68ac998fdf413327c7d"
+
+    if OS.ohos?
+      patch do
+        file "Patches/snow-shot-desktop/snow_draw_qt/src_core_snow_canvas_input_adapter.cpp.patch"
       end
     end
   end
@@ -209,6 +229,9 @@ class SnowShotDesktop < Formula
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
     ocr_crate = buildpath/"snow-crates/crates/simd-paddle-ocr-rs"
+    resource("snow-shot-updater").stage buildpath/"snow_shot/rust/snow-shot-updater"
+    resource("snow-draw-engine").stage buildpath/"snow-draw-engine"
+    resource("snow_draw_qt").stage buildpath/"snow_draw_qt"
     resource("jthread").stage buildpath/"jthread"
     mkdir_p ocr_crate
     tap_root = Pathname(__FILE__).parent.parent.parent

@@ -2,7 +2,7 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 
 --- a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
 +++ b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
-@@ -4,12 +4,61 @@
+@@ -4,10 +4,65 @@
  #include <QWidget>
  
  #include <cstdint>
@@ -21,6 +21,10 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 +    MissingWindowHandle = -1,
 +    MissingNativeWindowId = -2,
 +};
++
++[[nodiscard]] inline bool disableWindowTransitionsForCapture(QWidget*) {
++    return false;
++}
 +
 +[[nodiscard]] inline int32_t setHarmonyWindowExcludedFromCapture(QWidget* window, bool excluded) {
 +    if (window == nullptr)
@@ -51,6 +55,9 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 +    return static_cast<std::uint32_t>(*id);
 +}
 +#elif !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
++[[nodiscard]] inline bool disableWindowTransitionsForCapture(QWidget*) {
++    return false;
++}
 +[[nodiscard]] inline bool setWindowExcludedFromCapture(QWidget*, bool) {
 +    return false;
 +}
@@ -58,7 +65,10 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 +    return std::nullopt;
 +}
 +#else
+ // Call just before hiding a one-shot window. The setting lasts for its native lifetime.
+ [[nodiscard]] bool disableWindowTransitionsForCapture(QWidget* window);
  [[nodiscard]] bool setWindowExcludedFromCapture(QWidget* window, bool excluded);
+@@ -14,4 +69,5 @@
  [[nodiscard]] std::optional<std::uint32_t> captureWindowId(QWidget* window);
 +#endif
  
