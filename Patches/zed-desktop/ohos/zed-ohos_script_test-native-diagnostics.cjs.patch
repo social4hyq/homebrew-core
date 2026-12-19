@@ -1,0 +1,92 @@
+diff --git a/zed-ohos/script/test-native-diagnostics.cjs b/zed-ohos/script/test-native-diagnostics.cjs
+new file mode 100644
+index 0000000..3dcd6b6
+--- /dev/null
++++ b/zed-ohos/script/test-native-diagnostics.cjs
+@@ -0,0 +1,86 @@
++const assert = require('node:assert/strict');
++const fs = require('node:fs/promises');
++const os = require('node:os');
++const path = require('node:path');
++const vm = require('node:vm');
++const typescript = require('typescript');
++
++async function main() {
++  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'zed-native-diagnostics-'));
++  const source = await fs.readFile(path.join(__dirname,
++    '../ohos/entry/src/main/ets/entryability/NativeDiagnostics.ets'), 'utf8');
++  const output = typescript.transpileModule(source, {
++    compilerOptions: { target: typescript.ScriptTarget.ES2022, module: typescript.ModuleKind.CommonJS },
++  });
++  let watcher;
++  let installations = 0;
++  let removals = 0;
++  const errors = [];
++  const hiAppEvent = {
++    domain: { OS: 'OS' },
++    event: { APP_CRASH: 'APP_CRASH', APP_FREEZE: 'APP_FREEZE' },
++    addWatcher(value) { watcher = value; installations++; return {}; },
++    removeWatcher(value) { assert.equal(value, watcher); removals++; },
++  };
++  const fileIo = {
++    OpenMode: { CREATE: 1, WRITE_ONLY: 2 },
++    mkdir: (directory, recursive) => fs.mkdir(directory, { recursive }),
++    open: async (file) => ({ fd: await fs.open(file, 'w') }),
++    write: async (file, data) => (await file.write(data)).bytesWritten,
++    close: (file) => file.fd.close(),
++    stat: fs.stat,
++    copyFile: fs.copyFile,
++    listFile: fs.readdir,
++    rmdir: (directory) => fs.rm(directory, { recursive: true }),
++  };
++  const moduleExports = {};
++  vm.runInNewContext(output.outputText, {
++    exports: moduleExports,
++    require(name) {
++      if (name === '@kit.CoreFileKit') return { fileIo };
++      if (name === '@kit.PerformanceAnalysisKit') return {
++        hiAppEvent,
++        hilog: { info() {}, warn() {}, error(...args) { errors.push(args); } },
++      };
++      throw new Error(`Unexpected import: ${name}`);
++    },
++  });
++  try {
++    const diagnostics = new moduleExports.NativeDiagnostics();
++    diagnostics.start(directory);
++    diagnostics.start(directory);
++    assert.equal(installations, 1);
++    const systemLog = path.join(directory, 'system.log');
++    await fs.writeFile(systemLog, 'native fault stack');
++    const oversizedLog = path.join(directory, 'oversized.log');
++    const oversized = await fs.open(oversizedLog, 'w');
++    await oversized.truncate(9 * 1024 * 1024);
++    await oversized.close();
++    for (let index = 0; index < 7; index++) {
++      watcher.onReceive('OS', [{ appEventInfos: [{
++        name: index % 2 ? 'APP_FREEZE' : 'APP_CRASH',
++        params: { index, external_log: [oversizedLog, '/missing-log', systemLog] },
++      }] }]);
++    }
++    await diagnostics.pending;
++    assert.deepEqual(errors, []);
++    const reportsDirectory = path.join(directory, 'zed/logs/native-crashes');
++    const reports = (await fs.readdir(reportsDirectory)).sort();
++    assert.equal(reports.length, 5);
++    for (const [index, report] of reports.entries()) {
++      const reportDirectory = path.join(reportsDirectory, report);
++      const event = JSON.parse(await fs.readFile(path.join(reportDirectory, 'event.json'), 'utf8'));
++      assert.equal(event.params.index, index + 2);
++      assert.deepEqual((await fs.readdir(reportDirectory)).sort(), ['event.json', 'system-0.log']);
++      assert.equal(await fs.readFile(path.join(reportDirectory, 'system-0.log'), 'utf8'), 'native fault stack');
++    }
++    diagnostics.stop();
++    diagnostics.stop();
++    assert.equal(removals, 1);
++    console.log('Native diagnostics: retention, size bound, missing logs, serial delivery, lifecycle passed');
++  } finally {
++    await fs.rm(directory, { recursive: true, force: true });
++  }
++}
++
++main().catch((error) => { console.error(error); process.exitCode = 1; });

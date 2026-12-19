@@ -1,0 +1,90 @@
+diff --git a/zed-ohos/script/test-node-runtime.cjs b/zed-ohos/script/test-node-runtime.cjs
+new file mode 100644
+index 0000000..2cb6b01
+--- /dev/null
++++ b/zed-ohos/script/test-node-runtime.cjs
+@@ -0,0 +1,84 @@
++const assert = require('node:assert/strict');
++const { spawn } = require('node:child_process');
++const { once } = require('node:events');
++const { createServer } = require('node:http');
++const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
++
++async function checkRuntime(origin) {
++  assert.equal(typeof WebAssembly, 'object', 'WebAssembly requires executable memory');
++  const { instance } = await WebAssembly.instantiate(new Uint8Array([
++    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
++    0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
++    0x03, 0x02, 0x01, 0x00,
++    0x07, 0x0a, 0x01, 0x06, 0x61, 0x6e, 0x73, 0x77, 0x65, 0x72, 0x00, 0x00,
++    0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2a, 0x0b,
++  ]));
++  assert.equal(instance.exports.answer(), 42);
++  const response = await fetch(origin, { signal: AbortSignal.timeout(10000) });
++  assert.equal(response.status, 200);
++  assert.equal(await response.text(), 'node runtime ok');
++}
++
++async function main() {
++  if (!isMainThread) {
++    await checkRuntime(workerData.origin);
++    parentPort.postMessage('PASS worker WebAssembly and fetch');
++    return;
++  }
++  if (process.argv[2] === '--child') {
++    await checkRuntime(process.argv[3]);
++    console.log('PASS child WebAssembly and fetch');
++    return;
++  }
++
++  const server = createServer((_request, response) => response.end('node runtime ok'));
++  try {
++    server.listen(0, '127.0.0.1');
++    await once(server, 'listening');
++    const origin = `http://127.0.0.1:${server.address().port}`;
++    await checkRuntime(origin);
++    console.log('PASS main WebAssembly and fetch');
++
++    const environment = { ...process.env };
++    delete environment.NODE_OPTIONS;
++    const child = spawn(process.execPath, [__filename, '--child', origin], {
++      env: environment,
++      stdio: ['ignore', 'pipe', 'pipe'],
++      timeout: 15000,
++    });
++    let output = '';
++    let errors = '';
++    child.stdout.setEncoding('utf8').on('data', value => { output += value; });
++    child.stderr.setEncoding('utf8').on('data', value => { errors += value; });
++    const [code, signal] = await once(child, 'close');
++    assert.equal(signal, null, errors);
++    assert.equal(code, 0, errors);
++    assert.doesNotMatch(errors, /using --jitless/);
++    assert.match(output, /PASS child WebAssembly and fetch/);
++    process.stdout.write(output);
++
++    const worker = new Worker(__filename, { workerData: { origin } });
++    try {
++      const message = once(worker, 'message');
++      const exit = once(worker, 'exit');
++      const [result, status] = await Promise.all([message, exit]);
++      assert.deepEqual(result, ['PASS worker WebAssembly and fetch']);
++      assert.deepEqual(status, [0]);
++      console.log(result[0]);
++    } finally {
++      await worker.terminate();
++    }
++    console.log('PASS Node JIT runtime regression');
++  } finally {
++    await new Promise(resolve => server.close(resolve));
++  }
++}
++
++const timeout = setTimeout(() => {
++  console.error('Node runtime regression timed out');
++  process.exit(1);
++}, 30000);
++main().catch(error => {
++  console.error(error);
++  process.exitCode = 1;
++}).finally(() => clearTimeout(timeout));

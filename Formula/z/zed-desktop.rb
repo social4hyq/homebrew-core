@@ -107,6 +107,37 @@ class ZedDesktop < Formula
     sha256 "981f11724326de9d6578a7a121e0ca6787dad39c85dd4b2c06491a34a348667d"
   end
 
+  # Reuse unchanged OpenHarmony source files from the maintained Zed port.
+  resource "ohos-audio-input" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/crates/audio/src/audio_pipeline_ohos/input.rs"
+    sha256 "4ef44b3388ff0475b1ec5d827888c397a1f070e0c623f60b3a879bdab084e4eb"
+  end
+
+  resource "ohos-audio-output" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/crates/audio/src/audio_pipeline_ohos/output.rs"
+    sha256 "af74efef8487ee403581d7cd464c80a388ffa8115249c8e2acfe1f975363a96d"
+  end
+
+  resource "ohos-pty" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/crates/terminal/src/ohos_pty.rs"
+    sha256 "a99b075be4e7b525da8eee073e80fa154042891c1a49f9c2e7a09b816a862221"
+  end
+
+  resource "ohos-shell-unicode-test" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/zed-ohos/script/test-shell-unicode.py"
+    sha256 "00260b93caf53e8ca9ddb94a52ce826c66169edc3c4138ba133493933ad7336e"
+  end
+
+  resource "ohos-native-diagnostics" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/zed-ohos/ohos/entry/src/main/ets/entryability/NativeDiagnostics.ets"
+    sha256 "17dc2d7293fc8eac78ccfd4fa8c1e4d9cc31c3b19965f870c634ece60c538624"
+  end
+
+  resource "ohos-build-shell" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/zed-ohos/script/build-shell.py"
+    sha256 "aec6dc06dea9d779ae5f22577a2d0c9f1c500da181981ca4697e0f400771d21d"
+  end
+
   # Publicly mirrored official CLT; ohos-hap-clt verifies the archive digest.
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
@@ -181,11 +212,22 @@ class ZedDesktop < Formula
     resource("wasmtime-wasi").stage(buildpath/"vendor/wasmtime-wasi")
     node_archive = resource("node-runtime")
     node_archive.fetch
-    mksh_patch = resource("mksh-unicode-patch")
-    mksh_patch.fetch
-    mksh_patch_path = buildpath/"zed-ohos/script/patches/mksh-unicode.patch"
-    mksh_patch_path.dirname.mkpath
-    cp mksh_patch.cached_download, mksh_patch_path
+    {
+      "mksh-unicode-patch"      => "zed-ohos/script/patches/mksh-unicode.patch",
+      "ohos-audio-input"        => "crates/audio/src/audio_pipeline_ohos/input.rs",
+      "ohos-audio-output"       => "crates/audio/src/audio_pipeline_ohos/output.rs",
+      "ohos-pty"                => "crates/terminal/src/ohos_pty.rs",
+      "ohos-shell-unicode-test" => "zed-ohos/script/test-shell-unicode.py",
+      "ohos-native-diagnostics" => "zed-ohos/ohos/entry/src/main/ets/entryability/NativeDiagnostics.ets",
+      "ohos-build-shell"        => "zed-ohos/script/build-shell.py",
+    }.each do |name, path|
+      source = resource(name)
+      source.fetch
+      destination = buildpath/path
+      odie "upstream added #{path}; review the staged OHOS source" if destination.exist?
+      destination.dirname.mkpath
+      cp source.cached_download, destination
+    end
 
     ndk = formula_opt_prefix("ohos-sdk")/"native"
     ENV["OHOS_NDK_HOME"] = formula_opt_prefix("ohos-sdk").to_s
