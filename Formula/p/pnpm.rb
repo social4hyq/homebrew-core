@@ -4,7 +4,7 @@ class Pnpm < Formula
   url "https://github.com/pnpm/pnpm/archive/refs/tags/v12.29.0.tar.gz"
   sha256 "b625af82df0424c4e5ce68de25417c2b35de4fba5980d70112e00bac04a2f946"
   license "MIT"
-  revision 1
+  revision 2
   compatibility_version 1
   head "https://github.com/pnpm/pnpm.git", branch: "main"
 
@@ -16,18 +16,18 @@ class Pnpm < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/pnpm-v12.29.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad63b03e98fd127ac122384ec4094a7c56e4cd4e6c41a704479a1f173854beea"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/pnpm-v12.29.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "67572b939c8a577e062bd06ab7b1aeaea526095339e9e702df75315aea052222"
   end
 
   # OpenHarmony: aws-lc-sys in pnpm's dependency tree builds via cmake and
   # probes system libs, so these have to be declared explicitly here.
   depends_on "cmake" => :build if OS.ohos?
-  depends_on "pkgconf" => :build if OS.ohos?
   depends_on "node" => :build
+  depends_on "pkgconf" => :build if OS.ohos?
   depends_on "rust" => :build
 
-  conflicts_with "corepack", because: "both install `pnpm` and `pnpx` binaries"
+  conflicts_with "corepack", because: "both install `pnpm` and `pnpx` binaries" unless OS.ohos?
 
   if OS.ohos?
     # OpenHarmony is "linux" to Rust but "openharmony" to Node. Report Node's
