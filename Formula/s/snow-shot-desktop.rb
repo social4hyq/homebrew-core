@@ -12,9 +12,9 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r3"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef56cc837b095ba3c38906d93c1c14d5376d7188c1d0a3395a0363fada940ef6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r4"
+    rebuild 3
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "17e888c982ae91f5e07dd1b4edb0c892be96658e0e65ad7f8518697eba4f64cd"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -177,6 +177,33 @@ class SnowShotDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-audio-recorder/build.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-audio-recorder/native/ohos_audio.cpp
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-audio-recorder/src/platform/ohos.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-capture/native/ohos_capture.cpp
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-capture/src/platform/ohos.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-capture/src/platform/ohos_frame.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-ocr-process/include/snow_ocr_inprocess.h
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-ocr-process/src/lib.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-webcam/build.rs
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-webcam/native/ohos_webcam.cpp
+    Resources/snow-shot-desktop/platform-source/snow-crates/crates/snow-webcam/src/ohos.rs
+    Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/recordingfileexport.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/userfileexportqueue.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/userpaths.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/globalmousebackend.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/livewindownative.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/livewindowselection_p.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/recordingfileexport.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/scrollinput.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/trayclose_p.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/traystate_p.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/userfileexportqueue.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/windowregistry_p.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/presentation/selector/screenshotselectorohos.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/tests/ohos_selector_tests.cpp
+    Resources/snow-shot-desktop/platform-source/snow_shot/tests/ohos_tray_close_tests.cpp
     Resources/snow-shot-desktop/app-package.json
     Resources/snow-shot-desktop/ohos-template/AppScope/resources/base/media/app_icon.png
     Resources/snow-shot-desktop/ohos-template/assets/README.md
@@ -201,6 +228,22 @@ class SnowShotDesktop < Formula
     Resources/snow-shot-desktop/support/scripts/test-stage-ohos-ocr-assets.py
     Resources/snow-shot-desktop/support/translations.json
   ].freeze
+
+  def patch
+    super
+    return unless OS.ohos?
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    source_root = tap_root/"Resources/snow-shot-desktop/platform-source"
+    RESOURCE_FILES.grep(%r{\AResources/snow-shot-desktop/platform-source/}).each do |file|
+      source = tap_root/file
+      relative = source.relative_path_from(source_root)
+      destination = buildpath/relative
+      odie "upstream added #{relative}; review the platform source" if destination.exist?
+      destination.dirname.mkpath
+      cp source, destination
+    end
+  end
 
   def install
     qt = formula_opt_prefix("qt-ohos-sdk")/"libexec/qt-6.13.0-dev"
