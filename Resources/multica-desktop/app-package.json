@@ -14,17 +14,15 @@
   "main": "main.cjs",
   "cli": [
     {
-      "formula": "multica-desktop",
-      "path": "libexec/multica-desktop-bridge",
-      "name": "multica-desktop-bridge.bin"
-    },
-    {
       "formula": "multica",
       "path": "libexec/multica-cli",
       "name": "multica.bin"
     }
   ],
   "app_files": [
-    {"source": "embedded/main.cjs", "target": "main.cjs"}
+    {
+      "source": "embedded/main.cjs",
+      "target": "main.cjs"
+    }
   ]
 }

@@ -1,92 +1,51 @@
-OHOS: point HOME at the app writable files directory, skip the login-shell
-PATH probe, and create the status bar item before the first window so closing
-it hides to the tray instead of exiting.
-
-diff --git a/apps/desktop/src/main/index.ts b/apps/desktop/src/main/index.ts
-index 843bb80..b6d309f 100644
 --- a/apps/desktop/src/main/index.ts
 +++ b/apps/desktop/src/main/index.ts
-@@ -10,6 +10,11 @@
- } from "electron";
- import { homedir } from "os";
- import { join } from "path";
-+
-+if (process.platform === "openharmony") {
-+  process.env.HOME = "/data/storage/el2/base/files";
-+}
-+
- import { pathToFileURL } from "url";
- import { electronApp, optimizer, is } from "@electron-toolkit/utils";
- import fixPath from "fix-path";
-@@ -33,6 +38,7 @@
+@@ -33,6 +33,7 @@
+ import { installNavigationGestures } from "./navigation-gestures";
  import { installNavigationGuard } from "./navigation-guard";
  import { installWindowForegroundEvents, windowForeground } from "./window-foreground";
-+import { isTrayQuitting, setupOhosTray } from "./ohos-tray";
++import { setupOhosTray } from "./ohos-tray";
  import {
    createWindowChromeOptions,
    installWindowFullScreenEvents,
-   loadThemeMode,
-@@ -141,7 +147,9 @@
+@@ -179,7 +180,7 @@
  // before any child_process.spawn / execFile call in the main process —
  // ES module imports are hoisted, so this block executes before createMainWindow
  // or any daemon-manager spawn.
 -if (process.platform !== "win32") {
-+// OHOS: the sandbox has no login shell, and forking the shell from the Node
-+// main thread deadlocks libuv before the first window is created.
 +if (process.platform !== "win32" && process.platform !== "openharmony") {
    fixPath();
    // Fallback: ensure common install locations are on PATH when fix-path came
    // up short (broken shell rc, non-interactive $SHELL, missing entries).
-@@ -170,6 +178,8 @@
+@@ -208,6 +209,7 @@
  }
  
  const mainWindows = new MainWindowRegistry<BrowserWindow>();
-+// Kept in step with setupOhosTray(): true only when the status bar item exists.
-+let trayReady = false;
++let ohosTrayReady = false;
  const issueWindows = new Set<BrowserWindow>();
  const issueWindowPaths = new WeakMap<BrowserWindow, string>();
  const authSessionCoordinator = new AuthSessionCoordinator<BrowserWindow>(
-@@ -1084,6 +1094,25 @@
+@@ -1312,6 +1314,10 @@
        daemonTrayController?.setLocale(effective);
      });
  
-+    // The status bar item must exist before the first BrowserWindow: the shell
-+    // attaches every window UIAbility to it and only hides (instead of
-+    // exiting) while it is there.
-+    trayReady = setupOhosTray({
-+      iconPath: join(__dirname, "tray-icon.png"),
-+      tooltip: "Multica",
-+      showWindow: () => {
-+        // After the platform recreates the shell (close -> hidden instance) the
-+        // window can be created by the shell's external-instance path, which
-+        // never goes through createMainWindow and so is missing from the
-+        // registry; fall back to whatever BrowserWindow exists.
-+        const target = mainWindows.mostRecent() ?? BrowserWindow.getAllWindows()[0] ?? null;
-+        if (!target || target.isDestroyed()) return;
-+        if (target.isMinimized()) target.restore();
-+        target.show();
-+        target.focus();
-+      },
++    ohosTrayReady = setupOhosTray(() => {
++      const target = mainWindows.mostRecent() ?? BrowserWindow.getAllWindows()[0];
++      if (target && !target.isDestroyed()) focusWindow(target);
 +    });
-+
      desktopInitialized = true;
      for (const saved of loadWindowSession(windowStateFile())) {
        createMainWindow(saved);
-@@ -1132,5 +1161,17 @@
+@@ -1495,4 +1501,4 @@
+-    daemonTrayController = setupDaemonTray({
++    if (process.platform !== "openharmony") daemonTrayController = setupDaemonTray({
+       appName: app.getName(),
+       initialLocale: getEffectiveLocale(),
+       initialIsDark: isSystemTrayDark(),
+@@ -1554,5 +1560,5 @@
  }
  
  app.on("window-all-closed", () => {
-+  // With a tray the window only hides; the shell and the host daemon stay up.
-+  if (trayReady && !isTrayQuitting()) return;
-   if (process.platform !== "darwin") app.quit();
+-  if (process.platform !== "darwin") app.quit();
++  if (process.platform !== "darwin" && !ohosTrayReady) app.quit();
  });
-+
-+app.on("before-quit", (event) => {
-+  // A system-level close (dock "close", session end) reaches Electron as
-+  // before-quit; hide to the tray instead of exiting.
-+  if (trayReady && !isTrayQuitting()) {
-+    event.preventDefault();
-+    const target = mainWindows.mostRecent();
-+    if (target && !target.isDestroyed()) target.hide();
-+  }
-+});
