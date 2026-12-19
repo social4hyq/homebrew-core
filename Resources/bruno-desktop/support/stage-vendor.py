@@ -12,16 +12,13 @@ def stage_vendor(src_root: Path, res_root: Path, version: str) -> None:
     if vendor.exists():
         shutil.rmtree(vendor)
     web = vendor / 'web'
-    web.mkdir(parents=True)
 
     # Copy built frontend and rewrite root-relative /static paths for file:// loading.
-    shutil.copytree(src_root / 'packages/bruno-app/dist', web, dirs_exist_ok=True)
+    shutil.copytree(src_root / 'packages/bruno-app/dist', web)
     for html in web.glob('*.html'):
         html.write_text(html.read_text(encoding='utf-8').replace('/static', './static'), encoding='utf-8')
-    css_dir = web / 'static/css'
-    if css_dir.is_dir():
-        for css in css_dir.glob('*.css'):
-            css.write_text(css.read_text(encoding='utf-8').replace('/static/font', '../../static/font'), encoding='utf-8')
+    for css in (web / 'static/css').glob('*.css'):
+        css.write_text(css.read_text(encoding='utf-8').replace('/static/font', '../../static/font'), encoding='utf-8')
     for source_map in web.rglob('*.map'):
         source_map.unlink()
 
@@ -44,18 +41,14 @@ def stage_vendor(src_root: Path, res_root: Path, version: str) -> None:
     elec_pkg = json.loads((src_root / 'packages/bruno-electron/package.json').read_text(encoding='utf-8'))
     merged_deps = {}
     queue = list(elec_pkg.get('dependencies', {}).items())
-    seen_ws = set()
-    ws_to_copy = []
+    ws_to_copy = {}
     while queue:
         name, ver = queue.pop(0)
         if name in ws_map:
-            if name in seen_ws:
+            if name in ws_to_copy:
                 continue
-            seen_ws.add(name)
-            ws_dir, ws_data = ws_map[name]
-            ws_to_copy.append((name, ws_dir, ws_data))
-            for dep_name, dep_ver in ws_data.get('dependencies', {}).items():
-                queue.append((dep_name, dep_ver))
+            ws_to_copy[name] = ws_map[name]
+            queue.extend(ws_map[name][1].get('dependencies', {}).items())
         else:
             merged_deps.setdefault(name, ver)
 
@@ -71,7 +64,7 @@ def stage_vendor(src_root: Path, res_root: Path, version: str) -> None:
         check=True,
     )
 
-    for name, ws_dir, ws_data in ws_to_copy:
+    for name, (ws_dir, ws_data) in ws_to_copy.items():
         dest = vendor / 'node_modules' / name
         dest.mkdir(parents=True, exist_ok=True)
         for item in ws_data.get('files', ['dist', 'src', 'package.json']):
@@ -85,11 +78,9 @@ def stage_vendor(src_root: Path, res_root: Path, version: str) -> None:
         shutil.copy2(ws_dir / 'package.json', dest / 'package.json')
 
     # Strip Windows-only prebuilds and non-runtime artifacts so no foreign .node files enter the HAP.
-    for path in (
-        vendor / 'node_modules/native-reg/prebuilds',
-    ):
-        if path.exists():
-            shutil.rmtree(path)
+    prebuilds = vendor / 'node_modules/native-reg/prebuilds'
+    if prebuilds.exists():
+        shutil.rmtree(prebuilds)
     for pattern in ('*.d.ts', '*.d.mts', '*.d.cts', '*.map'):
         for artifact in (vendor / 'node_modules').rglob(pattern):
             if artifact.is_file():
