@@ -7,7 +7,9 @@ const Module = require('node:module');
 const path = require('node:path');
 
 const appDir = process.argv[2];
+if (process.env.SHELL_EMBEDDED) process.execPath = path.join(appDir, 'electron');
 const loaded = [];
+let closeWindow;
 const handlers = {};
 const fs = require('node:fs');
 const registration = () => {
@@ -27,7 +29,9 @@ const done = () => {
   process.stdout.write('@@RESULT@@' + JSON.stringify({ loaded, registration: registration() }) + '\n');
   // SHELL_HOLD keeps the app "open" until stdin closes, so a test can look at it.
   if (process.env.SHELL_HOLD) process.stdin.on('end', quit).resume();
-  else quit();
+  else if (process.env.SHELL_TRAY_FAIL) {
+    closeWindow({ preventDefault() {} });
+  } else quit();
 };
 
 class Window {
@@ -37,18 +41,19 @@ class Window {
       on() {}, setWindowOpenHandler() {},
     };
   }
-  on() {}
+  on(event, handler) { if (event === 'close') closeWindow = handler; }
   isDestroyed() { return false; }
   loadURL(url) {
     loaded.push(url);
     // The first page that is not the shell's own is the answer; the shell's own
     // pages (connect.html#...) are the waiting and failure screens.
     if (!url.startsWith('file:')) setTimeout(done, 50);
-    else if (/#(failed|manual)$/.test(url)) setTimeout(done, 50);
+    else if (/#(failed|manual)$/.test(url) || url.includes('state=spawn-failed')) setTimeout(done, 50);
     return Promise.resolve();
   }
 }
 class Tray {
+  constructor() { if (process.env.SHELL_TRAY_FAIL) throw new Error('Tray unavailable'); }
   setToolTip() {} on() {} setContextMenu() {} destroy() {}
 }
 const electron = {
@@ -56,13 +61,13 @@ const electron = {
     requestSingleInstanceLock: () => true,
     on: (event, handler) => { handlers[event] = handler; },
     whenReady: () => Promise.resolve(),
-    getPath: () => process.env.TMPDIR || '/tmp',
+    getPath: name => path.join(process.env.TMPDIR, name),
     quit, exit,
   },
   BrowserWindow: Window,
   Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({}) },
   Tray,
-  nativeImage: { createFromPath: () => ({}) },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
   shell: { openExternal: () => Promise.resolve() },
 };
 const load = Module._load;

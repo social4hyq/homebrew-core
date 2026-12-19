@@ -16,7 +16,6 @@
     {"formula": "magpie", "path": "libexec/bin/magpie", "name": "magpie.bin"}
   ],
   "app_files": [
-    {"source": "embedded/main.cjs", "target": "main.cjs"},
-    {"source": "embedded/status.html", "target": "status.html"}
+    {"source": "embedded/config.json", "target": "config.json"}
   ]
 }

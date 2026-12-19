@@ -1,195 +1,194 @@
-const { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } = require("electron");
-const { spawn } = require("node:child_process");
-const { randomBytes } = require("node:crypto");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
-const { createInterface } = require("node:readline");
-const { pathToFileURL } = require("node:url");
-const { ensureKey, preferredPort, probe, readTarget, register, unregister } = require("./shared-web.cjs");
-const { activeSessionCount } = require("./active-sessions.cjs");
+'use strict';
 
-const config = JSON.parse(readFileSync(join(__dirname, "config.json"), "utf8"));
-const connect = pathToFileURL(join(__dirname, "connect.html")).href;
-let backend;
-let origin;
-let ownedUrl;
-let tray;
+const { app, BrowserWindow, dialog, Menu, shell } = require('electron');
+const { spawn } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createInterface } = require('node:readline');
+const { pathToFileURL } = require('node:url');
+const { ensureKey, preferredPort, probe, readTarget, register, unregister } = require('./shared-web.cjs');
+const { activeSessionCount } = require('./active-sessions.cjs');
+const tray = require('./tray.cjs');
 
-function showWindow(win) {
-  if (!win || win.isDestroyed()) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const binary = path.join(path.dirname(process.execPath), 'magpie.bin');
+const embedded = config.embedded || fs.existsSync(binary);
+const backendPath = embedded ? binary : config.backend;
+const connect = pathToFileURL(path.join(__dirname, 'connect.html')).href;
+let win, backend, origin, ownedUrl;
+let runId = 0;
+
+function show(mode, message = '') {
+  if (!win || win.isDestroyed()) return Promise.resolve();
+  const hash = embedded ? new URLSearchParams({ state: mode === 'failed' ? 'spawn-failed' : 'waiting', message }) : mode;
+  return win.loadURL(connect + '#' + hash).catch(() => {});
 }
 
 function stopBackend() {
+  runId++;
   if (!backend) return;
-  unregister(config.host.HOME, backend.pid);
-  backend.kill();
+  const child = backend;
+  backend = ownedUrl = origin = undefined;
+  if (!embedded) unregister(config.host.HOME, child.pid);
+  child.kill();
 }
 
 function readyLink(line, key) {
   const match = /magpie web on (http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/\?k=[A-Za-z0-9._~-]{16,128})\s*$/.exec(
-    line.replace(/\x1b\[[0-9;]*m/g, ""),
+    line.replace(/\x1b\[[0-9;]*m/g, ''),
   );
   if (!match) return;
   try {
     const url = new URL(match[1]);
-    if (url.searchParams.get("k") === key) return url;
-  } catch {
-    // Ignore a malformed address.
+    if (url.searchParams.get('k') === key) return url;
+  } catch {}
+}
+
+function environment(key) {
+  const env = { ...process.env, ...config.host, MAGPIE_WEB_KEY: key, NO_COLOR: '1' };
+  if (embedded) {
+    const data = app.getPath('userData');
+    const dirs = { HOME: 'home', TMPDIR: 'tmp', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'data',
+      XDG_STATE_HOME: 'state', XDG_CACHE_HOME: 'cache' };
+    for (const [name, dir] of Object.entries(dirs)) {
+      env[name] = path.join(data, dir);
+      fs.mkdirSync(env[name], { recursive: true });
+    }
+    env.PATH = '/system/bin:/usr/bin:/bin';
+    env.PWD = env.HOME;
+    delete env.ELECTRON_RUN_AS_NODE;
+  } else {
+    env.TMPDIR = app.getPath('temp');
+    for (const name of ['XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']) {
+      if (!config.host[name]) delete env[name];
+    }
   }
+  return env;
 }
 
-function show(win, mode) {
-  if (!win.isDestroyed()) void win.loadURL(connect + "#" + mode).catch(() => {});
-}
-
-// A magpie web started with `magpie-app web` is the app's backend when it answers.
-// Without one the app starts its own on the registered port with the same kept key
-// and registers it, so `magpie-app web` in a terminal opens that one instead of
-// starting a second; it ends with the app.
-function start(win) {
-  if (!config.backend) return show(win, "manual");
-
-  show(win, "starting");
-  const target = readTarget(config.host.HOME);
-  if (!target) return startOwn(win);
-  void probe(target).then(shared => {
-    if (win.isDestroyed()) return;
-    if (!shared) return startOwn(win);
+async function start() {
+  const id = ++runId;
+  if (!backendPath) return show('manual');
+  if (embedded && !fs.existsSync(binary)) return show('failed', '内置 Magpie 二进制缺失：' + binary);
+  await show('starting');
+  if (id !== runId || win.isDestroyed()) return;
+  // A terminal-owned gateway stays alive when the app closes.
+  const target = embedded ? undefined : readTarget(config.host.HOME);
+  if (target && await probe(target)) {
+    if (id !== runId || win.isDestroyed()) return;
     origin = target.url.origin;
-    void win.loadURL(target.url.href).catch(() => { origin = undefined; startOwn(win); });
-  });
+    try { await win.loadURL(target.url.href); return; } catch { origin = undefined; }
+  }
+  if (id === runId && !win.isDestroyed()) startOwn();
 }
 
-// port 0 is the fallback: any free port, a key of its own and no registration.
-function startOwn(win, port) {
-  const home = config.host.HOME;
+// Port 0 is the embedded mode and the host fallback: private key and no registration.
+function startOwn(port = embedded ? 0 : preferredPort(config.host.HOME)) {
+  const id = ++runId;
   let key;
+  try { if (port) key = ensureKey(config.host.HOME); } catch { port = 0; }
+  key ??= randomBytes(32).toString('hex');
+  let env, child;
   try {
-    if (port === undefined) port = preferredPort(home);
-    key = port ? ensureKey(home) : undefined;
-  } catch {
-    port = 0;
+    env = environment(key);
+    child = backend = spawn(backendPath, ['serve', `--web=127.0.0.1:${port}`], {
+      cwd: env.HOME, env, stdio: ['ignore', 'pipe', embedded ? 'pipe' : 'ignore'],
+    });
+  } catch (error) {
+    void show('failed', '无法启动 Magpie：' + String(error));
+    return;
   }
-  key ??= randomBytes(32).toString("hex");
-  const env = {
-    ...process.env,
-    ...config.host,
-    TMPDIR: app.getPath("temp"),
-    MAGPIE_WEB_KEY: key,
-    NO_COLOR: "1",
-  };
-  for (const name of ["XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]) {
-    if (!config.host[name]) delete env[name];
-  }
-  backend = spawn(config.backend, ["serve", `--web=127.0.0.1:${port}`], {
-    cwd: env.HOME,
-    env,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const child = backend;
-  let unavailable = false;
   let ready = false;
-  const failed = () => {
-    if (unavailable) return;
+  let unavailable = false;
+  const failed = message => {
+    if (id !== runId || unavailable) return;
     unavailable = true;
     clearTimeout(timer);
-    origin = undefined;
-    ownedUrl = undefined;
-    show(win, "failed");
+    origin = ownedUrl = undefined;
+    void show('failed', message);
   };
-  const exited = () => {
-    if (port) unregister(home, child.pid);
-    // The registered port may be taken by something else: try once on any port.
-    if (port && !ready && !unavailable) {
-      unavailable = true;
-      clearTimeout(timer);
-      return startOwn(win, 0);
-    }
-    failed();
-  };
-  const timer = setTimeout(() => { child.kill(); failed(); }, 30_000);
-  child.once("error", failed);
-  child.once("exit", exited);
-  const output = createInterface({ input: child.stdout });
-  output.on("line", line => {
-    if (unavailable || origin || win.isDestroyed()) return;
-    const url = readyLink(line, key);
-    if (!url) return;
+  const timer = setTimeout(() => {
+    child.kill();
+    failed('Magpie 启动超时（30 秒）');
+  }, 30_000);
+  child.once('error', error => failed('无法启动 Magpie：' + String(error)));
+  child.once('exit', code => {
     clearTimeout(timer);
-    ready = true;
-    origin = url.origin;
-    ownedUrl = url;
-    if (port) {
-      try { register(home, Number(url.port), child.pid); } catch { /* The page still works unregistered. */ }
-    }
-    void win.loadURL(url.href).catch(() => { child.kill(); failed(); });
+    if (port) unregister(env.HOME, child.pid);
+    if (id !== runId) return;
+    backend = undefined;
+    if (port && !ready && !unavailable) return startOwn(0);
+    failed(`Magpie ${ready ? '后端已退出' : '已退出'}（code ${code}）`);
   });
+  for (const stream of [child.stdout, child.stderr].filter(Boolean)) {
+    createInterface({ input: stream }).on('line', line => {
+      if (ready || unavailable || id !== runId || win.isDestroyed()) return;
+      const url = readyLink(line, key);
+      if (!url) return;
+      ready = true;
+      clearTimeout(timer);
+      origin = url.origin;
+      ownedUrl = url;
+      if (port) {
+        try { register(env.HOME, Number(url.port), child.pid); } catch { /* Works unregistered. */ }
+      }
+      void win.loadURL(url.href).catch(error => {
+        if (!embedded) child.kill();
+        failed('无法打开 Magpie 页面：' + String(error));
+      });
+    });
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let win;
-  const quit = require("./quit-confirmation.cjs").createQuitConfirmation({
-    dialog, name: "Magpie", manualCommand: "magpie-app web",
-    getWindow: () => win, showWindow: () => showWindow(win),
+  const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
+    dialog, name: 'Magpie', manualCommand: embedded ? undefined : 'magpie-app web',
+    getWindow: () => win, showWindow: tray.showWindow,
     running: () => activeSessionCount(ownedUrl, backend?.pid),
     quit: () => { stopBackend(); app.exit(0); },
   });
-  app.on("second-instance", () => showWindow(win));
+  app.on('second-instance', tray.showWindow);
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    // OHOS needs a status-bar item before creating the first window to hide its ability.
     try {
-      tray = new Tray(nativeImage.createFromPath(join(__dirname, "tray-icon.png")));
-      tray.setToolTip("Magpie");
-      tray.on("click", () => showWindow(win));
-      tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "显示窗口", click: () => showWindow(win) },
-        { label: "退出应用", click: () => void quit.confirmQuit() },
-      ]));
+      tray.create({ tooltip: 'Magpie', iconPath: path.join(__dirname, 'app-icon.png'), onQuitRequest: quit.confirmQuit,
+        onRestartBackend: embedded ? () => { stopBackend(); void start(); } : undefined,
+        restartLabel: '重启后端' });
     } catch (error) {
-      tray?.destroy();
-      tray = undefined;
-      console.error("Magpie tray unavailable:", error.message);
+      tray.destroy();
+      console.error('Magpie tray unavailable:', error.message);
     }
     win = new BrowserWindow({
-      title: "Magpie",
-      width: 1100,
-      height: 760,
+      title: 'Magpie', width: 1100, height: 760,
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
-    win.on("close", event => {
-      if (!tray) return quit.guard(event);
-      event.preventDefault();
-      win.hide();
-    });
+    tray.attach(win, quit.guard);
     const session = win.webContents.session;
     session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.setPermissionCheckHandler(() => false);
-    win.webContents.on("will-navigate", (event, target) => {
+    win.webContents.on('will-navigate', (event, target) => {
       const url = new URL(target);
       if (origin && url.origin === origin) return;
-      if (!config.backend && url.origin === "http://127.0.0.1:3430" &&
-          url.pathname === "/" && url.searchParams.has("k")) {
+      if (!backendPath && url.origin === 'http://127.0.0.1:3430' &&
+          url.pathname === '/' && url.searchParams.has('k')) {
         origin = url.origin;
         return;
       }
       event.preventDefault();
-      if (url.protocol === "https:") void shell.openExternal(url.href).catch(() => {});
+      if (url.protocol === 'https:') void shell.openExternal(url.href).catch(() => {});
     });
-    win.webContents.on("will-redirect", (event, target) => {
+    win.webContents.on('will-redirect', (event, target) => {
       if (new URL(target).origin !== origin) event.preventDefault();
     });
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith("https://")) void shell.openExternal(url).catch(() => {});
-      return { action: "deny" };
+      if (url.startsWith('https:')) void shell.openExternal(url).catch(() => {});
+      return { action: 'deny' };
     });
-    start(win);
+    void start();
   });
-  app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", quit.guard);
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', quit.guard);
 }

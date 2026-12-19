@@ -16,18 +16,26 @@ const fakeMagpie = path.join(__dirname, 'fake-magpie.cjs');
 const KEY = 'c'.repeat(64);
 
 // A copy of the app files with a config that starts the fake magpie, and a HOME.
-function setup(t, { backend = true } = {}) {
+function setup(t, { backend = true, embedded = false, trayFails = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magpie-shell-'));
   const app = path.join(dir, 'app');
   fs.mkdirSync(app);
   for (const name of fs.readdirSync(appFiles)) fs.copyFileSync(path.join(appFiles, name), path.join(app, name));
   fs.copyFileSync(path.join(__dirname, '../../_shared/hap-app/quit-confirmation.cjs'), path.join(app, 'quit-confirmation.cjs'));
+  for (const [source, target] of [['magpie-web/shared-web.cjs', 'shared-web.cjs'], ['web-shell/tray.cjs', 'tray.cjs']]) {
+    fs.copyFileSync(path.join(__dirname, '../../_shared', source), path.join(app, target));
+  }
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   const bin = path.join(dir, 'magpie');
   fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${fakeMagpie}" "$@"\n`, { mode: 0o755 });
   const log = path.join(dir, 'starts.log');
-  fs.writeFileSync(path.join(app, 'config.json'), JSON.stringify(backend ? { backend: bin, host: { HOME: home, PATH: process.env.PATH } } : {}));
+  fs.writeFileSync(path.join(app, 'config.json'), JSON.stringify(embedded ? { embedded: true } :
+    backend ? { backend: bin, host: { HOME: home, PATH: process.env.PATH } } : {}));
+  if (embedded && backend) fs.copyFileSync(bin, path.join(app, 'magpie.bin'));
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: dir, FAKE_MAGPIE_LOG: log };
+  if (embedded) env.SHELL_EMBEDDED = '1';
+  if (trayFails) env.SHELL_TRAY_FAIL = '1';
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return {
     app, home, log,
@@ -40,7 +48,7 @@ function setup(t, { backend = true } = {}) {
     // The app held open: resolves with the child and its first result line.
     hold: () => new Promise((resolve) => {
       const child = childProcess.spawn(process.execPath, [harness, app], {
-        env: { PATH: process.env.PATH, HOME: home, TMPDIR: dir, FAKE_MAGPIE_LOG: log, SHELL_HOLD: '1' },
+        env: { ...env, SHELL_HOLD: '1' },
       });
       t.after(() => child.kill());
       let out = '';
@@ -58,10 +66,11 @@ function setup(t, { backend = true } = {}) {
     }),
     run: () => new Promise((resolve) => {
       childProcess.execFile(process.execPath, [harness, app], {
-        env: { PATH: process.env.PATH, HOME: home, TMPDIR: dir, FAKE_MAGPIE_LOG: log }, timeout: 40000,
+        env, timeout: 40000,
       }, (error, stdout) => {
         const line = stdout.split('\n').find((text) => text.startsWith('@@RESULT@@'));
-        resolve(line ? JSON.parse(line.slice('@@RESULT@@'.length)) : { error: String(error), stdout });
+        resolve(line && !error && stdout.includes('@@AFTER@@')
+          ? JSON.parse(line.slice('@@RESULT@@'.length)) : { error: String(error), stdout });
       });
     }),
   };
@@ -201,4 +210,36 @@ test('starts its own backend with a key that is not 64 hex digits, as a plain ma
   assert.equal(result.registration.port, port, 'and registered for the terminal');
   assert.deepEqual(ctx.starts(), [['serve', `--web=127.0.0.1:${port}`]]);
   await after();
+});
+
+
+test('embedded mode starts in the sandbox and leaves the host registration alone', async (t) => {
+  const ctx = setup(t, { embedded: true });
+  const port = await page(t);
+  ctx.register(port);
+  const { result, after } = await ctx.hold();
+  const url = new URL(result.loaded.at(-1));
+  assert.notEqual(url.port, String(port));
+  assert.notEqual(url.searchParams.get('k'), KEY);
+  assert.deepEqual(ctx.starts(), [['serve', '--web=127.0.0.1:0']]);
+  for (const dir of ['home', 'tmp', 'config', 'data', 'state', 'cache']) {
+    assert.ok(fs.statSync(path.join(ctx.app, '../userData', dir)).isDirectory());
+  }
+  assert.equal((await after()).registration.pid, 1);
+});
+
+test('embedded mode reports a missing binary on the connect page', async (t) => {
+  const ctx = setup(t, { embedded: true, backend: false });
+  const result = await ctx.run();
+  const page = new URL(result.loaded.at(-1));
+  assert.match(page.pathname, /connect\.html$/);
+  const hash = new URLSearchParams(page.hash.slice(1));
+  assert.equal(hash.get('state'), 'spawn-failed');
+  assert.match(hash.get('message'), /magpie\.bin$/);
+  assert.deepEqual(ctx.starts(), []);
+});
+
+test('closing the window still quits when the tray cannot initialize', async (t) => {
+  const ctx = setup(t, { backend: false, trayFails: true });
+  assert.match((await ctx.run()).loaded.at(-1), /connect\.html#manual$/);
 });

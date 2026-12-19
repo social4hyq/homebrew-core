@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { DEFAULT_PORT, ensureKey, keyFile, preferredPort, probe, readTarget, register, targetFile, unregister } = require('../app/shared-web.cjs');
+const { DEFAULT_PORT, ensureKey, keyFile, preferredPort, probe, readTarget, register, targetFile, unregister } = require('../../_shared/magpie-web/shared-web.cjs');
 
 const KEY = 'a'.repeat(64);
 
