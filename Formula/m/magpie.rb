@@ -12,8 +12,9 @@ class Magpie < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6726-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "db522a3dbeb5a1caa6e2053fbaea6e2fdf3a3c71ca8c539909421435f812ae37"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-v0.1.6726-r4"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4b1ab60eec558d7f5bcc61f8e966778005fd4d74a1a96d19f109493f33bbc93b"
   end
 
   depends_on "go" => :build
@@ -70,8 +71,8 @@ class Magpie < Formula
     system formula_opt_bin("bun")/"bun", "test", tap_root/"Resources/magpie/tests"
     assert_path_exists libexec/"magpie-web.js"
     assert_path_exists libexec/"shared-web.cjs"
-    assert_match "MAGPIE_REAL is not set",
-                 shell_output("MAGPIE_REAL='' MAGPIE_BUN=#{formula_opt_bin("bun")}/bun #{libexec}/magpie.sh web 2>&1", 2)
+    command = "MAGPIE_REAL='' MAGPIE_BUN=#{formula_opt_bin("bun")}/bun #{libexec}/magpie.sh web 2>&1"
+    assert_match "MAGPIE_REAL is not set", shell_output(command, 2)
     system bin/"magpie", "settings", "set", "lang", "ja"
     assert_equal "ja", shell_output("#{bin}/magpie settings get lang").strip
 
