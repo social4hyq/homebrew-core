@@ -1,8 +1,8 @@
 diff --git a/crates/zed/build.rs b/crates/zed/build.rs
-index 379ab9c..48fb104 100644
+index db7f1b5..cb6a81f 100644
 --- a/crates/zed/build.rs
 +++ b/crates/zed/build.rs
-@@ -2,8 +2,12 @@
+@@ -3,8 +3,12 @@ use std::path::{Path, PathBuf};
  use std::process::Command;
  
  fn main() {
@@ -17,7 +17,7 @@ index 379ab9c..48fb104 100644
          // Add rpaths for libraries that webrtc-sys dlopens at runtime.
          // This is mostly required for hosts with non-standard SO installation
          // locations such as NixOS.
-@@ -23,7 +27,7 @@ fn main() {
+@@ -24,7 +28,7 @@ fn main() {
          }
      }
  
@@ -26,7 +26,7 @@ index 379ab9c..48fb104 100644
          println!("cargo:rustc-env=MACOSX_DEPLOYMENT_TARGET=12.0");
  
          println!("cargo:rustc-link-arg=-Wl,-weak_framework,ReplayKit");
-@@ -80,15 +84,15 @@ fn main() {
+@@ -81,8 +85,8 @@ fn main() {
          }
      }
  
@@ -37,49 +37,7 @@ index 379ab9c..48fb104 100644
              // todo(windows): This is to avoid stack overflow. Remove it when solved.
              println!("cargo:rustc-link-arg=/stack:{}", 8 * 1024 * 1024);
              println!("cargo:rustc-link-arg=/DELAYLOAD:windowsperformancerecordercontrol");
-             println!("cargo:rustc-link-lib=delayimp");
-         }
- 
--        if cfg!(target_arch = "x86_64") || cfg!(target_arch = "aarch64") {
-+        if target_arch == "x86_64" || target_arch == "aarch64" {
-             let out_dir = std::env::var("OUT_DIR").unwrap();
-             let out_dir: &std::path::Path = out_dir.as_ref();
-             let target_dir = std::path::Path::new(&out_dir)
-@@ -136,20 +140,19 @@ fn main() {
- 
-                     match extract_result {
-                         Ok(output) if output.status.success() => {
--                            let (conpty_dll_source, open_console_source) =
--                                if cfg!(target_arch = "x86_64") {
--                                    (
--                                        extract_dir.join("runtimes/win-x64/native/conpty.dll"),
--                                        extract_dir
--                                            .join("build/native/runtimes/x64/OpenConsole.exe"),
--                                    )
--                                } else {
--                                    (
--                                        extract_dir.join("runtimes/win-arm64/native/conpty.dll"),
--                                        extract_dir
--                                            .join("build/native/runtimes/arm64/OpenConsole.exe"),
--                                    )
--                                };
-+                            let (conpty_dll_source, open_console_source) = if target_arch
-+                                == "x86_64"
-+                            {
-+                                (
-+                                    extract_dir.join("runtimes/win-x64/native/conpty.dll"),
-+                                    extract_dir.join("build/native/runtimes/x64/OpenConsole.exe"),
-+                                )
-+                            } else {
-+                                (
-+                                    extract_dir.join("runtimes/win-arm64/native/conpty.dll"),
-+                                    extract_dir.join("build/native/runtimes/arm64/OpenConsole.exe"),
-+                                )
-+                            };
- 
-                             match std::fs::copy(&conpty_dll_source, &conpty_dll_target) {
-                                 Ok(_) => {
-@@ -212,11 +215,11 @@ fn main() {
+@@ -105,11 +109,11 @@ fn main() {
          }
      }
  
@@ -94,7 +52,7 @@ index 379ab9c..48fb104 100644
  fn icon_path() -> std::path::PathBuf {
      use std::str::FromStr;
  
-@@ -237,7 +240,6 @@ fn icon_path() -> std::path::PathBuf {
+@@ -130,7 +134,6 @@ fn icon_path() -> std::path::PathBuf {
      std::path::PathBuf::from_str(&icon).unwrap()
  }
  

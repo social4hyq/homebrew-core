@@ -1,7 +1,8 @@
 diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/javascript.rs
+index cec9991..bc561a9 100644
 --- a/crates/dap_adapters/src/javascript.rs
 +++ b/crates/dap_adapters/src/javascript.rs
-@@ -17,6 +17,22 @@
+@@ -17,6 +17,22 @@ pub(crate) struct JsDebugAdapter {
  
  impl JsDebugAdapter {
      const ADAPTER_NAME: &'static str = "JavaScript";
@@ -24,12 +25,25 @@ diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/jav
      const ADAPTER_NPM_NAME: &'static str = "vscode-js-debug";
      const ADAPTER_PATH: &'static str = "js-debug/src/dapDebugServer.js";
      const DWARF_DEBUGGING_PACKAGE_NAME: &'static str = "@vscode/dwarf-debugging";
-@@ -98,7 +114,14 @@
+@@ -121,7 +137,27 @@ impl JsDebugAdapter {
          let tcp_connection = task_definition.tcp_connection.clone().unwrap_or_default();
          let (host, port, timeout) = crate::configure_tcp_connection(tcp_connection).await?;
  
 -        let mut envs = user_env.unwrap_or_default();
-+        let node_binary = delegate.node_runtime().binary_path().await?;
++        let node_binary = managed_resources::ManagedResourceStore::execute::<node_runtime::Npm, _>(
++            &delegate.managed_resources(),
++            "node".into(),
++            node_runtime::NodeBinaryPath,
++            managed_resources::ResourceExecutionBill {
++                root: managed_resources::ExecutionBillRoot::Debugger {
++                    name: Self::ADAPTER_NAME.into(),
++                },
++                reasoning: vec!["Start the JavaScript debug adapter".into()],
++                source: delegate.resource_permission_source(),
++            },
++            cx,
++        )
++        .await??;
 +        #[cfg(target_env = "ohos")]
 +        let mut envs: HashMap<String, String> = node_runtime::npm_command_env(&node_binary)
 +            .into_iter()
@@ -40,7 +54,7 @@ diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/jav
  
          let mut configuration = task_definition.config.clone();
          if let Some(configuration) = configuration.as_object_mut() {
-@@ -150,6 +173,9 @@
+@@ -173,6 +209,9 @@ impl JsDebugAdapter {
                  .entry("cwd")
                  .or_insert(delegate.worktree_root_path().to_string_lossy().into());
  
@@ -50,23 +64,33 @@ diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/jav
              configuration
                  .entry("console")
                  .or_insert("externalTerminal".into());
-@@ -190,14 +216,7 @@
+@@ -213,24 +252,7 @@ impl JsDebugAdapter {
          };
  
          Ok(DebugAdapterBinary {
 -            command: Some(
--                delegate
--                    .node_runtime()
--                    .binary_path()
--                    .await?
--                    .to_string_lossy()
--                    .into_owned(),
+-                managed_resources::ManagedResourceStore::execute::<node_runtime::Npm, _>(
+-                    &delegate.managed_resources(),
+-                    "node".into(),
+-                    node_runtime::NodeBinaryPath,
+-                    managed_resources::ResourceExecutionBill {
+-                        root: managed_resources::ExecutionBillRoot::Debugger {
+-                            name: Self::ADAPTER_NAME.into(),
+-                        },
+-                        reasoning: vec!["Start the JavaScript debug adapter".into()],
+-                        source: delegate.resource_permission_source(),
+-                    },
+-                    cx,
+-                )
+-                .await??
+-                .to_string_lossy()
+-                .into_owned(),
 -            ),
 +            command: Some(node_binary.to_string_lossy().into_owned()),
              arguments,
              cwd: Some(delegate.worktree_root_path().to_path_buf()),
              envs,
-@@ -542,7 +561,14 @@
+@@ -575,7 +597,14 @@ impl DebugAdapter for JsDebugAdapter {
          user_env: Option<HashMap<String, String>>,
          cx: &mut AsyncApp,
      ) -> Result<DebugAdapterBinary> {
@@ -82,20 +106,20 @@ diff --git a/crates/dap_adapters/src/javascript.rs b/crates/dap_adapters/src/jav
              delegate.output_to_console(format!("Checking latest version of {}...", self.name()));
              if let Some(version) = self.fetch_latest_adapter_version(delegate).await.log_err() {
                  adapters::download_adapter_from_github(
-@@ -556,11 +582,7 @@
+@@ -589,11 +618,7 @@ impl DebugAdapter for JsDebugAdapter {
                  delegate.output_to_console(format!("{} debug adapter is up to date", self.name()));
              }
  
 -            // Don't install the DWARF debugging if the user has specified their own debugger path
 -            // we don't want to mess up their install.
 -            if user_installed_path.is_none()
--                && let Err(error) = self.install_dwarf_debugging(delegate).await
+-                && let Err(error) = self.install_dwarf_debugging(delegate, cx).await
 -            {
-+            if let Err(error) = self.install_dwarf_debugging(delegate).await {
++            if let Err(error) = self.install_dwarf_debugging(delegate, cx).await {
                  delegate.output_to_console(format!(
                      "Failed to install {}: {error:#}",
                      Self::DWARF_DEBUGGING_PACKAGE_NAME
-@@ -616,3 +638,52 @@
+@@ -657,3 +682,52 @@ fn normalize_task_type(task_type: &mut Value) {
  
      *task_type = Value::String(new_name);
  }

@@ -1,7 +1,8 @@
 diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
+index 976c7f9..37ba692 100644
 --- a/crates/util/src/shell.rs
 +++ b/crates/util/src/shell.rs
-@@ -71,6 +71,11 @@
+@@ -71,6 +71,11 @@ pub enum ShellKind {
  pub fn get_system_shell() -> String {
      if cfg!(windows) {
          get_windows_system_shell()
@@ -13,7 +14,7 @@ diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
      } else {
          std::env::var("SHELL").unwrap_or("/bin/sh".to_string())
      }
-@@ -79,6 +84,15 @@
+@@ -79,6 +84,15 @@ pub fn get_system_shell() -> String {
  pub fn get_default_system_shell() -> String {
      if cfg!(windows) {
          get_windows_system_shell()
@@ -29,16 +30,15 @@ diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
      } else {
          "/bin/sh".to_string()
      }
-@@ -93,7 +107,7 @@
+@@ -95,7 +109,117 @@ pub fn get_default_system_shell_preferring_bash() -> String {
  
      #[cfg(not(windows))]
      {
 -        "/bin/sh".to_string()
 +        get_default_system_shell()
-     }
- }
- 
-@@ -100,3 +114,113 @@
++    }
++}
++
 +#[cfg(target_env = "ohos")]
 +pub fn ohos_command_home() -> std::path::PathBuf {
 +    std::env::var_os("HOME")
@@ -146,9 +146,6 @@ diff --git a/crates/util/src/shell.rs b/crates/util/src/shell.rs
 +    }
 +    if std::env::var_os("USER").is_none() {
 +        command.env("USER", format!("app_{}", unsafe { libc::getuid() }));
-+    }
-+}
-+
- #[cfg(windows)]
- pub fn get_windows_bash() -> Option<String> {
-     fn find_bash_in_installation(install_root: &Path) -> Option<PathBuf> {
+     }
+ }
+ 

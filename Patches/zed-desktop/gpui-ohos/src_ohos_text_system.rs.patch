@@ -1,0 +1,13 @@
+diff --git a/src/ohos/text_system.rs b/src/ohos/text_system.rs
+index af12940..659a3bb 100644
+--- a/src/ohos/text_system.rs
++++ b/src/ohos/text_system.rs
+@@ -1241,7 +1241,7 @@ impl OhosTextSystemState {
+             } else {
+                 runs.push(ShapedRun {
+                     font_id,
+-                    glyphs: vec![shaped_glyph],
++                    glyphs: gpui::ShapedGlyphs::from_vec(vec![shaped_glyph]),
+                 });
+             }
+         }

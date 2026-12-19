@@ -1,8 +1,8 @@
 diff --git a/crates/languages/src/eslint.rs b/crates/languages/src/eslint.rs
-index c55d713..bfbc5fd 100644
+index 289819c..4dc2cb2 100644
 --- a/crates/languages/src/eslint.rs
 +++ b/crates/languages/src/eslint.rs
-@@ -38,9 +38,9 @@ impl EsLintLspAdapter {
+@@ -39,9 +39,9 @@ impl EsLintLspAdapter {
      const CURRENT_VERSION: &'static str = "3.0.24";
      const CURRENT_VERSION_TAG_NAME: &'static str = "release/3.0.24";
  
@@ -14,7 +14,7 @@ index c55d713..bfbc5fd 100644
      const GITHUB_ASSET_KIND: AssetKind = AssetKind::Zip;
  
      const SERVER_PATH: &'static str = "vscode-eslint/server/out/eslintServer.js";
-@@ -128,7 +128,7 @@ impl LspInstaller for EsLintLspAdapter {
+@@ -130,7 +130,7 @@ impl LspInstaller for EsLintLspAdapter {
                  let repo_root = destination_path.join("vscode-eslint");
                  fs::rename(first.path(), &repo_root).await?;
  
@@ -23,7 +23,7 @@ index c55d713..bfbc5fd 100644
                  {
                      handle_symlink(
                          repo_root.join("$shared"),
-@@ -142,11 +142,16 @@ impl LspInstaller for EsLintLspAdapter {
+@@ -144,11 +144,16 @@ impl LspInstaller for EsLintLspAdapter {
                      .await?;
                  }
  
@@ -44,7 +44,7 @@ index c55d713..bfbc5fd 100644
              }
  
              Ok(LanguageServerBinary {
-@@ -226,6 +231,13 @@ impl LspAdapter for EsLintLspAdapter {
+@@ -230,6 +235,13 @@ impl LspAdapter for EsLintLspAdapter {
          cx: &mut AsyncApp,
      ) -> Result<Value> {
          let worktree_root = delegate.worktree_root_path();
@@ -58,7 +58,7 @@ index c55d713..bfbc5fd 100644
          let requested_file_path = requested_uri
              .as_ref()
              .filter(|uri| uri.scheme() == "file")
-@@ -233,12 +245,12 @@ impl LspAdapter for EsLintLspAdapter {
+@@ -237,12 +249,12 @@ impl LspAdapter for EsLintLspAdapter {
              .filter(|path| path.starts_with(worktree_root));
          let eslint_version = find_eslint_version(
              delegate.as_ref(),
@@ -73,7 +73,7 @@ index c55d713..bfbc5fd 100644
              requested_file_path.as_deref(),
              eslint_version.as_ref(),
              self.fs.as_ref(),
-@@ -256,11 +268,11 @@ impl LspAdapter for EsLintLspAdapter {
+@@ -260,11 +272,11 @@ impl LspAdapter for EsLintLspAdapter {
                  "mode": "auto"
              },
              "workspaceFolder": {
@@ -88,7 +88,7 @@ index c55d713..bfbc5fd 100644
                      .to_string_lossy(),
              },
              "problems": {},
-@@ -310,7 +322,7 @@ impl LspAdapter for EsLintLspAdapter {
+@@ -314,7 +326,7 @@ impl LspAdapter for EsLintLspAdapter {
              let working_directory = working_directories
                  .zip(requested_uri)
                  .and_then(|(wd, uri)| {
@@ -97,13 +97,13 @@ index c55d713..bfbc5fd 100644
                  });
  
              if let Some(working_directory) = working_directory
-@@ -567,7 +579,44 @@ fn match_glob_pattern(pattern: &str, file_path: &Path) -> Option<String> {
+@@ -571,7 +583,44 @@ fn match_glob_pattern(pattern: &str, file_path: &Path) -> Option<String> {
      matched
  }
  
 -#[cfg(target_os = "windows")]
 +#[cfg(target_env = "ohos")]
-+async fn compile_ohos_server(node: &NodeRuntime, repo_root: &Path) -> Result<()> {
++async fn compile_ohos_server(node: &crate::npm::NpmInstaller, repo_root: &Path) -> Result<()> {
 +    // The extension's root install builds its VS Code client and requires native esbuild and
 +    // npm bin symlinks, neither of which runs in the OHOS sandbox. Zed only needs the server.
 +    let package: Value = serde_json::from_slice(&fs::read(repo_root.join("package.json")).await?)?;

@@ -1,14 +1,14 @@
 diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
+index e9ae583..35dfaee 100644
 --- a/crates/zed/src/main.rs
 +++ b/crates/zed/src/main.rs
-@@ -1,6 +1,3 @@
+@@ -1,12 +1,10 @@
 -// Disable command line from opening on release mode
 -#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 -
  mod reliability;
  mod watcher_debug;
  mod zed;
-@@ -7,6 +4,7 @@
  
  // Ensure the binary name stays in sync with APP_NAME so that the paths used
  // at runtime (data dir, config dir, etc.) match what the binary is called.
@@ -16,7 +16,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  const _: () = assert!(
      paths::APP_NAME_LOWERCASE
          .as_bytes()
-@@ -38,6 +36,8 @@
+@@ -38,6 +36,8 @@ use gpui::{
      App, AppContext, Application, AsyncApp, EntityId, QuitMode, Task, TaskExt, UpdateGlobal as _,
      WindowHandle, block_on,
  };
@@ -25,15 +25,15 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  
  use gpui_tokio::Tokio;
  use language::LanguageRegistry;
-@@ -49,7 +49,6 @@
+@@ -48,7 +48,6 @@ use remote::RemoteConnectionOptions;
+ use reqwest_client::ReqwestClient;
  
  use assets::Assets;
- use node_runtime::{NodeBinaryOptions, NodeRuntime};
 -use parking_lot::Mutex;
- use project::{Project, ProjectGroupKey, project_settings::ProjectSettings, trusted_worktrees};
+ use project::{Project, ProjectGroupKey, trusted_worktrees};
  use recent_projects::{RemoteSettings, open_remote_project};
  use release_channel::{AppCommitSha, AppVersion, ReleaseChannel};
-@@ -93,8 +92,17 @@
+@@ -92,8 +91,17 @@ use crate::zed::{CrashHandler, OpenRequestKind, eager_load_active_theme_and_icon
  static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
  
  fn build_application() -> Application {
@@ -52,7 +52,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          Application::with_platform(platform)
      } else {
          Application::new_inaccessible(platform)
-@@ -129,9 +137,11 @@
+@@ -128,9 +136,11 @@ fn files_not_created_on_launch(errors: HashMap<io::ErrorKind, Vec<&Path>>) {
          .collect::<Vec<_>>().join("\n\n");
  
      eprintln!("{message}: {error_details}");
@@ -64,20 +64,20 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
 +            .with_assets(Assets)
 +            .with_quit_mode(QuitMode::Explicit),
 +        move |cx| {
-             if let Ok(window) = cx.open_window(gpui::WindowOptions::default(), |_, cx| {
+             let open_window = cx.open_window(gpui::WindowOptions::default(), |_, cx| {
                  cx.new(|_| gpui::Empty)
-             }) {
-@@ -155,7 +165,8 @@
-             } else {
-                 fail_to_open_window(anyhow::anyhow!("{message}: {error_details}"), cx)
-             }
+             });
+@@ -158,7 +168,8 @@ fn files_not_created_on_launch(errors: HashMap<io::ErrorKind, Vec<&Path>>) {
+                 }
+             })
+             .detach();
 -        })
 +        },
 +    )
  }
  
  fn fail_to_open_window_async(e: anyhow::Error, cx: &mut AsyncApp) {
-@@ -172,7 +183,10 @@
+@@ -175,7 +186,10 @@ fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
      }
  
      // Maybe unify this with gpui::platform::linux::platform::ResultExt::notify_err(..)?
@@ -89,7 +89,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
      {
          use ashpd::desktop::notification::{Notification, NotificationProxy, Priority};
          _cx.spawn(async move |_cx| {
-@@ -203,6 +217,11 @@
+@@ -206,9 +220,93 @@ fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
          })
          .detach();
      }
@@ -101,7 +101,6 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  }
  static STARTUP_TIME: OnceLock<Instant> = OnceLock::new();
  
-@@ -209,3 +228,82 @@
 +#[cfg(target_env = "ohos")]
 +thread_local! {
 +    static OHOS_PLATFORM: RefCell<Option<Rc<dyn gpui::Platform>>> = RefCell::new(None);
@@ -184,7 +183,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  fn main() {
      STARTUP_TIME.get_or_init(|| Instant::now());
  
-@@ -214,7 +312,7 @@
+@@ -217,7 +315,7 @@ fn main() {
      // args are appended verbatim and would otherwise be misinterpreted as Zed's
      // own arguments.
      sandbox::run_sandbox_launcher_if_invoked();
@@ -193,7 +192,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
      sandbox_linux::run_hidden_entrypoint_if_invoked();
  
      #[cfg(unix)]
-@@ -353,11 +451,21 @@
+@@ -356,11 +454,21 @@ fn main() {
          .with_assets(Assets)
          .with_restart_arguments(restart_arguments);
  
@@ -219,7 +218,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
      let background_executor = app.background_executor();
  
      let (open_listener, mut open_rx) = OpenListener::new();
-@@ -367,7 +475,10 @@
+@@ -370,7 +478,10 @@ fn main() {
      {
          false
      } else {
@@ -231,7 +230,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          {
              crate::zed::listen_for_cli_connections(open_listener.clone()).is_err()
          }
-@@ -382,6 +493,24 @@
+@@ -385,6 +496,24 @@ fn main() {
              use zed::mac_only_instance::*;
              ensure_only_instance() != IsOnlyInstance::Yes
          }
@@ -256,7 +255,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
      };
      if failed_single_instance_check {
          println!("zed is already running");
-@@ -389,10 +518,14 @@
+@@ -392,10 +521,14 @@ fn main() {
      }
  
      let session_id = Uuid::new_v4().to_string();
@@ -275,7 +274,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  
      let should_install_crash_handler =
          client::telemetry::should_install_crash_handler(*release_channel::RELEASE_CHANNEL);
-@@ -422,7 +555,13 @@
+@@ -425,7 +558,13 @@ fn main() {
                          background_executor1.spawn(task).detach();
                      }
                  },
@@ -290,7 +289,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
                  move |duration| background_executor.timer(duration),
              )),
          )
-@@ -474,16 +613,27 @@
+@@ -473,21 +612,47 @@ fn main() {
              })
          }
      });
@@ -327,7 +326,6 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          }
      });
  
-@@ -490,5 +640,20 @@
 -    app.run(move |cx| {
 -        cx.set_global(app_db);
 +    #[cfg(target_env = "ohos")]
@@ -350,7 +348,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          let db_trusted_paths = match workspace::WorkspaceDb::global(cx).fetch_trusted_worktrees() {
              Ok(trusted_paths) => trusted_paths,
              Err(e) => {
-@@ -604,8 +769,11 @@
+@@ -583,8 +748,11 @@ fn main() {
          client::init(&client, cx);
          feature_flags::FeatureFlagStore::init(cx);
  
@@ -362,7 +360,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          let session = cx.foreground_executor().block_on(session);
  
          let telemetry = client.telemetry();
-@@ -735,9 +903,19 @@
+@@ -714,9 +882,19 @@ fn main() {
          recent_projects::init(cx);
          dev_container::init(cx);
  
@@ -384,7 +382,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  
          editor::init(cx);
          image_viewer::init(cx);
-@@ -943,28 +1121,40 @@
+@@ -922,32 +1100,46 @@ fn main() {
          let runs_full_restore = initial_request
              .as_ref()
              .is_none_or(|request| request.is_focus_app_only());
@@ -443,14 +441,13 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  
          let (first_window_tx, first_window_rx) = oneshot::channel::<()>();
          let first_window_tx = Rc::new(RefCell::new(Some(first_window_tx)));
-@@ -971,4 +1161,6 @@
          let _first_window_subscription = cx.observe_new::<MultiWorkspace>(move |_, _, _| {
 +            #[cfg(target_env = "ohos")]
 +            initial_workspace_created.set(true);
              if runs_full_restore && let Some(tx) = first_window_tx.borrow_mut().take() {
                  tx.send(()).ok();
              }
-@@ -1357,6 +1549,8 @@
+@@ -1336,6 +1528,8 @@ async fn restore_local_windows(
                  }
              })
          });
@@ -459,7 +456,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
          let restoring =
              cx.update(|cx| workspace::open_saved_workspace(&saved, app_state.clone(), true, cx));
          drop(project_created);
-@@ -1364,10 +1558,9 @@
+@@ -1343,10 +1537,9 @@ async fn restore_local_windows(
              .then({
                  let mut cx = cx.clone();
                  let fs = fs.clone();
@@ -471,7 +468,7 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
                      workspace::apply_restored_multiworkspace_state(window, &state, fs, &mut cx)
                          .await;
                      anyhow::Ok(window)
-@@ -2297,28 +2490,34 @@
+@@ -2276,32 +2469,38 @@ fn parse_url_arg(arg: &str, cx: &App) -> String {
      }
  }
  
@@ -527,13 +524,12 @@ diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
  }
  
  #[cfg(target_os = "linux")]
-@@ -2325,4 +2524,4 @@
 -fn prewarm_fonts(cx: &mut App) {
 +fn prewarm_fonts(cx: &mut App) -> Task<()> {
      let theme_settings = theme::theme_settings(cx);
      let ui_font = theme_settings.ui_font(cx).clone();
      let buffer_font = theme_settings.buffer_font(cx).clone();
-@@ -2362,7 +2561,6 @@
+@@ -2341,7 +2540,6 @@ fn prewarm_fonts(cx: &mut App) {
      cx.background_spawn(async move {
          text_system.prewarm_fonts(&fonts);
      })

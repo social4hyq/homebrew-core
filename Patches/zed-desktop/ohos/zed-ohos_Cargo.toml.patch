@@ -2,8 +2,7 @@ diff --git a/zed-ohos/Cargo.toml b/zed-ohos/Cargo.toml
 new file mode 100644
 index 0000000..7afda66
 --- /dev/null
-+++ b/zed-ohos/Cargo.toml
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,87 @@
 +[package]
 +name = "zed-ohos"
 +version = "0.1.0"
@@ -50,7 +49,17 @@ index 0000000..7afda66
 +zed = { codegen-units = 16 }
 +
 +[patch."https://github.com/zed-industries/zed"]
-+gpui = { path = "../crates/gpui" }
++gpui = { path = "../vendor/gpui/crates/gpui" }
++
++[patch."https://github.com/zed-industries/gpui"]
++gpui = { path = "../vendor/gpui/crates/gpui" }
++gpui_macros = { path = "../vendor/gpui/crates/gpui_macros" }
++gpui_platform = { path = "../vendor/gpui/crates/gpui_platform" }
++gpui_shared_string = { path = "../vendor/gpui/crates/gpui_shared_string" }
++gpui_util = { path = "../vendor/gpui/crates/gpui_util" }
++http_client = { path = "../vendor/gpui/crates/http_client" }
++refineable = { path = "../vendor/gpui/crates/refineable" }
++sum_tree = { path = "../vendor/gpui/crates/sum_tree" }
 +
 +[patch.crates-io]
 +# OHOS: Ability beta.5 consumes physical Enter without delivering it; use the
@@ -65,7 +74,7 @@ index 0000000..7afda66
 +# Unify `tree_sitter_language::LanguageFn` between crates.io grammar crates and
 +# the git tree-sitter above; two instances of the crate would make grammar
 +# constants type-incompatible with `tree_sitter::Language`.
-+tree-sitter-language = { git = "https://github.com/tree-sitter/tree-sitter", rev = "cf5d3a63f9fa069fc32b9a73dc28830e427d5ee0" }
++tree-sitter-language = { git = "https://github.com/tree-sitter/tree-sitter", rev = "80e2aa24464f4388d5436f9f13cd02bb46f0ff9c" }
 +async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
 +# Keep the waker identity fix until it is released: https://github.com/smol-rs/async-task/pull/108
 +async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
@@ -79,14 +88,5 @@ index 0000000..7afda66
 +# Includes https://github.com/rust-minidump/minidump-writer/pull/249 to fix crashes on `cmd-q` (https://github.com/zed-industries/zed/issues/57664)
 +crash-context = { git = "https://github.com/rust-minidump/minidump-writer", rev = "911b04e09b79b736cc15cbe712e83e2d3f348bb9" }
 +
-+# corgi runs build.rs/proc-macros in a sandbox with no write access outside the
-+# action's own OUT_DIR. Upstream `scratch` bakes its build-time OUT_DIR in via
 +# `env!` and hands every crate one shared directory, which the sandbox can't
-+# grant and a content-addressed build can't share. This patch reads OUT_DIR at
 +# runtime, so each build script gets a private, writable dir in its own entry —
-+# where cxx-build writes its shared cxxbridge headers. Kept local rather than a
-+# cxx git fork so Windows cargo builds are unaffected (a git checkout of cxx
-+# needs symlink support that Windows CI lacks). webrtc-sys is self-contained, so
-+# per-crate scratch dirs are sufficient. Upstream issue:
-+# https://github.com/dtolnay/cxx/issues/1752
-+scratch = { path = "../tooling/corgi/patches/scratch" }

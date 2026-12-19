@@ -1,11 +1,10 @@
 class ZedDesktop < Formula
   desc "High-performance multiplayer code editor, unsigned OHOS HAP"
   homepage "https://zed.dev"
-  url "https://github.com/zed-industries/zed/archive/e442ac5b7dd64dba7b898dcce325ec5ef79b0d11.tar.gz"
-  version "1.32.0"
-  sha256 "f83c7f219f7f17bd7d43dcff8b7eed9d4b11af8502c554b3f02fd64b04f7e52a"
+  url "https://github.com/zed-industries/zed/archive/3b41dc26161f439597e42a189131869c46775d8c.tar.gz"
+  version "1.33.0"
+  sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 20
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,8 +13,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.32.0-r21"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "21814d6adffba66031149ff21c72010e6bd6df9803f6ddd4afd593b22b8223d9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5649a8a4df78f828166af651a6adf3472909cbbdaae7d93a6b6aef2b027ea0d3"
   end
 
   depends_on "cmake" => :build
@@ -28,6 +27,18 @@ class ZedDesktop < Formula
   depends_on "ohos-sdk-toolchains"
 
   patch_root = Pathname(__dir__).parent.parent
+
+  # Zed 1.33+ extracted gpui crates into zed-industries/gpui; stage and patch it locally.
+  resource "gpui" do
+    url "https://github.com/zed-industries/gpui/archive/72729192efec27c9f1072f5fba3c272dc38ee2fa.tar.gz"
+    sha256 "865b06745d9042cc6339edb96810d4816266a76bb463a63b9dc4c0c3807c0ec3"
+
+    Dir[(patch_root/"Patches/zed-desktop/gpui/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
 
   # GPUI's OpenHarmony backend adapted for Zed's GPUI interfaces.
   resource "gpui-ohos" do
@@ -148,6 +159,7 @@ class ZedDesktop < Formula
     archive.fetch
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
+    resource("gpui").stage(buildpath/"vendor/gpui")
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
     resource("cap-primitives").stage(buildpath/"vendor/cap-primitives")
