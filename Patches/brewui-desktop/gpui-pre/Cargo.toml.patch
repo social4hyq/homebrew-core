@@ -1,0 +1,13 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -51,6 +51,8 @@
+ zed-rev = "f126950f9d3b62666f97437ae5d4ccac2272c4db"
+ 
+ [features]
++# HERDR: frame capture is a production API, independent of test infrastructure.
++render-to-image = []
+ bench = ["bench-support"]
+ bench-support = [
+     "profiler",

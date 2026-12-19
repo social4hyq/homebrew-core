@@ -1,0 +1,12 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/elements/text.rs b/src/elements/text.rs
+--- a/src/elements/text.rs
++++ b/src/elements/text.rs
+@@ -1263,6 +1263,7 @@
+                         check_is_hovered_during_prepaint,
+                         interactive_state.long_press_tooltip_active.clone(),
+                         None,
++                        hitbox.bounds,
+                         window,
+                     );
+                 }

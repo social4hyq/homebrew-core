@@ -1,0 +1,12 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/app/visual_test_context.rs b/src/app/visual_test_context.rs
+--- a/src/app/visual_test_context.rs
++++ b/src/app/visual_test_context.rs
+@@ -248,6 +248,7 @@
+                 modifiers: Modifiers::default(),
+                 key: key.clone(),
+                 key_char: Some(key),
++                ..Default::default()
+             };
+             self.dispatch_keystroke(window, keystroke);
+         }

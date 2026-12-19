@@ -1,0 +1,290 @@
+diff --git a/src/ohos/window.rs b/src/ohos/window.rs
+index 5389a91..7b907e3 100644
+--- a/src/ohos/window.rs
++++ b/src/ohos/window.rs
+@@ -13,22 +13,22 @@ use anyhow::Result;
+ use futures::channel::oneshot;
+ use ohos_accessibility_binding::Provider;
+ use openharmony_ability::{
+-    ArkUiInputEvent, AvoidAreaType, Event, ImeEvent, InputEvent, OpenHarmonyApp, PointerInputData,
+-    XComponentInputEvent,
+     arkui::arkui_input_binding::{UIInputAction, UIInputEvent, UIInputSourceType, UIInputToolType},
+     arkui::component::attribute::{ArkUIAttributeBasic, ArkUICommonAttribute},
+     ime::{
+-        Action as ImeAction, Direction as ImeDirection, EnterKey, IME, ImeResult, InputType,
+-        Rect as ImeCursorRect, TextState,
++        Action as ImeAction, Direction as ImeDirection, EnterKey, ImeResult, InputType,
++        Rect as ImeCursorRect, TextState, IME,
+     },
+     xcomponent::{
+         Action as KeyAction, MouseAction, MouseButton as OhosMouseButton,
+         TouchEvent as OhosTouchEvent, TouchEventData, TouchPointData, TouchPointTool,
+     },
++    ArkUiInputEvent, AvoidAreaType, Event, ImeEvent, InputEvent, OpenHarmonyApp, PointerInputData,
++    XComponentInputEvent,
+ };
+ use openharmony_ability_plugin_menu::{MenuClient, MenuCommandItem, MenuPopupCommandsRequest};
+ use openharmony_ability_plugin_window::{
+-    WindowClient, WindowCloseSubscription, WindowMoveSubscription, on_window_close_requested,
++    on_window_close_requested, WindowClient, WindowCloseSubscription, WindowMoveSubscription,
+ };
+ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+ use rustc_hash::FxHashMap;
+@@ -44,15 +44,16 @@ use super::wgpu_context::WgpuContext;
+ use super::wgpu_renderer::{WgpuRenderer, WgpuSurfaceConfig};
+ use super::{mouse_buttons::MouseButtons, scroll_packet::ScrollPacket};
+ use crate::{
+-    A11yCallbacks, AnyWindowHandle, Bounds, Capslock, Corners, CursorStyle, DevicePixels, Edges,
+-    ForegroundExecutor, FrameRequestSource, GestureTuning, GpuSpecs, KeyDownEvent, Keystroke,
+-    Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+-    NavigationDirection, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput,
+-    PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions,
+-    ResizeEdge, Scene, ScrollDelta, ScrollEvent, ScrollSource, Size, Task, TextInputAction,
+-    TextInputConfiguration, TextInputStateChange, TouchEvent, TouchId, TouchPhase,
++    accesskit, point, px, size, A11yCallbacks, AnyWindowHandle, Bounds, Capslock, Corners,
++    CursorStyle, DevicePixels, Edges, ForegroundExecutor, FrameRequestSource, GestureTuning,
++    GpuSpecs, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent,
++    MouseMoveEvent, MouseUpEvent, NavigationDirection, PinchEvent, Pixels, PlatformAtlas,
++    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
++    PromptLevel,
++    RequestFrameOptions, ResizeEdge, Scene, ScrollDelta, ScrollEvent, ScrollSource, Size, Task,
++    TextInputAction, TextInputConfiguration, TextInputStateChange, TouchEvent, TouchId, TouchPhase,
+     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls,
+-    WindowDecorations, WindowInsets, WindowParams, WindowVisibility, accesskit, point, px, size,
++    WindowDecorations, WindowInsets, WindowParams, WindowVisibility,
+ };
+ 
+ pub(crate) type BackHandler = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
+@@ -79,6 +80,7 @@ pub(crate) struct OhosWindowContext {
+     pub(crate) cursor_visibility: Rc<RefCell<super::cursor_visibility::CursorVisibility>>,
+     pub(crate) cursor_style: Rc<Cell<Option<(i64, CursorStyle)>>>,
+     pub(crate) appearance_override: Rc<Cell<Option<WindowAppearance>>>,
++    pub(crate) hidden_window_ids: Rc<RefCell<Option<Vec<i64>>>>,
+     pub(crate) window_id: i64,
+     pub(crate) fallback_atlas: Option<Arc<WgpuAtlas>>,
+ }
+@@ -98,6 +100,7 @@ pub(crate) struct OhosWindow {
+     scale: RefCell<f32>,
+     appearance: Cell<WindowAppearance>,
+     appearance_override: Rc<Cell<Option<WindowAppearance>>>,
++    hidden_window_ids: Rc<RefCell<Option<Vec<i64>>>>,
+     window_id: i64,
+     title: Rc<RefCell<String>>,
+     title_generation: Rc<Cell<u64>>,
+@@ -174,6 +177,7 @@ pub(crate) struct OhosWindow {
+     touch_tap_candidates: RefCell<HashMap<i32, TouchTapCandidate>>,
+     next_touch_id: Cell<u64>,
+     touch_scroll: Rc<RefCell<TouchScroll>>,
++    pinch_scale: Cell<f32>,
+     long_press_timer: RefCell<Option<(TouchId, Task<()>)>>,
+ }
+ 
+@@ -355,7 +359,14 @@ impl OhosWindow {
+         } else {
+             let weak_window = Rc::downgrade(window);
+             let window = window.borrow();
+-            if !window.closed.get() && !window.released.get() {
++            // A close handler may hide the app (macOS-style close to background)
++            // instead of just vetoing. Do not undo that hide by raising the window.
++            let hiding = window
++                .hidden_window_ids
++                .borrow()
++                .as_ref()
++                .is_some_and(|ids| ids.contains(&window.window_id));
++            if !hiding && !window.closed.get() && !window.released.get() {
+                 if let Some(client) = window.window_client() {
+                     let window_id = window.window_id;
+                     window
+@@ -659,6 +670,7 @@ impl OhosWindow {
+             cursor_visibility,
+             cursor_style,
+             appearance_override,
++            hidden_window_ids,
+             window_id,
+             fallback_atlas,
+         } = context;
+@@ -700,6 +712,7 @@ impl OhosWindow {
+             scale: RefCell::new(scale),
+             appearance: Cell::new(appearance),
+             appearance_override,
++            hidden_window_ids,
+             window_id,
+             title: Rc::new(RefCell::new(
+                 params
+@@ -804,6 +817,7 @@ impl OhosWindow {
+             touch_tap_candidates: RefCell::new(HashMap::new()),
+             next_touch_id: Cell::new(0),
+             touch_scroll: Rc::new(RefCell::new(TouchScroll::default())),
++            pinch_scale: Cell::new(1.0),
+             long_press_timer: RefCell::new(None),
+         })
+     }
+@@ -1891,6 +1905,7 @@ impl OhosWindow {
+             },
+             // Keyboard overlap is represented by visual_viewport_bounds.
+             ime: Edges::default(),
++            // OpenHarmony reports display cutouts, but not their corner radii.
+             corner_radii: Corners::default(),
+         }
+     }
+@@ -3048,7 +3063,7 @@ impl OhosWindow {
+                         .input_handler
+                         .borrow_mut()
+                         .as_mut()
+-                        .is_some_and(PlatformInputHandler::query_accepts_focused_text_input);
++                        .is_some_and(|handler| handler.query_accepts_text_input());
+                     if !has_focused_handler {
+                         // GPUI installs the focused input handler during paint. IME
+                         // edits bypass dispatch_key_event's dirty-frame refresh, so
+@@ -3294,6 +3309,45 @@ impl OhosWindow {
+                 self.update_touch_long_press_timer();
+                 self.request_touch_momentum_frame();
+             }
++            InputEvent::ArkUi(ArkUiInputEvent::Gesture(
++                openharmony_ability::GestureEvent::Pinch(pinch),
++            )) => {
++                if pinch.pointer.source_type == UIInputSourceType::Mouse
++                    || pinch.pointer.tool_type == UIInputToolType::Mouse
++                {
++                    return;
++                }
++                let phase = match pinch.phase {
++                    openharmony_ability::GesturePhase::Start => TouchPhase::Started,
++                    openharmony_ability::GesturePhase::Update => TouchPhase::Moved,
++                    openharmony_ability::GesturePhase::End => TouchPhase::Ended,
++                    openharmony_ability::GesturePhase::Cancel => TouchPhase::Cancelled,
++                };
++                let previous = self.pinch_scale.get();
++                let delta = match phase {
++                    TouchPhase::Started => {
++                        self.pinch_scale.set(pinch.scale.max(f32::EPSILON));
++                        0.0
++                    }
++                    TouchPhase::Moved => {
++                        let delta = pinch.scale - previous;
++                        self.pinch_scale.set(pinch.scale);
++                        delta
++                    }
++                    TouchPhase::Ended | TouchPhase::Cancelled => {
++                        self.pinch_scale.set(1.0);
++                        0.0
++                    }
++                };
++                let position = self.point_from_device_pixels(pinch.center_x, pinch.center_y);
++                self.pointer_position.set(Some(position));
++                self.dispatch_input(PlatformInput::Pinch(PinchEvent {
++                    position,
++                    delta,
++                    modifiers: self.key_state.borrow().modifiers(),
++                    phase,
++                }));
++            }
+             // Raw contacts retain click/long-press and control capture support.
+             // Pan End already contains ArkUI's velocity; Swipe must not launch
+             // a second momentum curve for the same contact.
+@@ -3418,10 +3472,30 @@ impl OhosWindow {
+                 }
+ 
+                 let selection = handler.selected_text_range(true);
++                // Only edit through the handler when there is text to delete in that
++                // direction. A terminal reports an empty document (`Some("")`) with a
++                // caret at 0, so deleting `0..0` would silently drop the key; at the
++                // edge of a real editor the key binding is the same no-op.
+                 let has_editable_text = selection.as_ref().is_some_and(|selection| {
+-                    handler
+-                        .text_for_range(selection.range.clone(), &mut None)
+-                        .is_some()
++                    if selection.range.start != selection.range.end {
++                        return handler
++                            .text_for_range(selection.range.clone(), &mut None)
++                            .is_some_and(|text| !text.is_empty());
++                    }
++                    let caret = if selection.reversed {
++                        selection.range.start
++                    } else {
++                        selection.range.end
++                    };
++                    let probe = if forward {
++                        caret..caret.saturating_add(1)
++                    } else {
++                        caret.saturating_sub(1)..caret
++                    };
++                    !probe.is_empty()
++                        && handler
++                            .text_for_range(probe, &mut None)
++                            .is_some_and(|text| !text.is_empty())
+                 });
+                 if !has_editable_text {
+                     // Terminals expose an IME cursor without editable backing text.
+@@ -3877,6 +3951,10 @@ impl PlatformWindow for OhosWindowHandle {
+         self.with_window(|window| window.insets())
+     }
+ 
++    fn on_display_changed(&self, _callback: Box<dyn FnMut()>) {
++        // The platform refreshes every window when its displays change.
++    }
++
+     fn on_insets_changed(&self, callback: Box<dyn FnMut(WindowInsets)>) {
+         self.with_window(|window| window.on_insets_changed(callback))
+     }
+@@ -4062,10 +4140,6 @@ impl PlatformWindow for OhosWindowHandle {
+         self.with_window(|window| window.on_moved(callback))
+     }
+ 
+-    fn on_display_changed(&self, callback: Box<dyn FnMut()>) {
+-        self.with_window(|window| window.on_display_changed(callback))
+-    }
+-
+     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
+         self.with_window(|window| window.on_should_close(callback))
+     }
+@@ -4090,6 +4164,11 @@ impl PlatformWindow for OhosWindowHandle {
+         self.with_window(|window| window.draw(scene))
+     }
+ 
++    #[cfg(all(feature = "render-to-image", not(feature = "fast")))]
++    fn render_to_image(&self, scene: &Scene) -> Result<image::RgbaImage> {
++        self.with_window(|window| window.render_to_image(scene))
++    }
++
+     fn schedule_frame(&self) {
+         self.with_window(|window| window.schedule_frame())
+     }
+@@ -4171,6 +4250,10 @@ impl PlatformWindow for OhosWindow {
+         *self.bounds.borrow()
+     }
+ 
++    fn on_display_changed(&self, _callback: Box<dyn FnMut()>) {
++        // The platform refreshes every window when its displays change.
++    }
++
+     fn is_maximized(&self) -> bool {
+         self.maximized.get()
+     }
+@@ -4686,10 +4769,6 @@ impl PlatformWindow for OhosWindow {
+         self.callbacks.borrow_mut().moved = Some(callback);
+     }
+ 
+-    fn on_display_changed(&self, callback: Box<dyn FnMut()>) {
+-        self.callbacks.borrow_mut().display_changed = Some(callback);
+-    }
+-
+     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
+         self.callbacks.borrow_mut().should_close = Some(callback);
+     }
+@@ -4757,6 +4836,15 @@ impl PlatformWindow for OhosWindow {
+         }
+     }
+ 
++    #[cfg(all(feature = "render-to-image", not(feature = "fast")))]
++    fn render_to_image(&self, scene: &Scene) -> Result<image::RgbaImage> {
++        self.renderer
++            .borrow_mut()
++            .as_mut()
++            .ok_or_else(|| anyhow::anyhow!("OHOS window renderer is unavailable"))?
++            .render_to_image(scene)
++    }
++
+     fn schedule_frame(&self) {
+         self.frames.request();
+     }

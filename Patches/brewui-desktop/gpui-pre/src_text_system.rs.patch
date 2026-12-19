@@ -1,0 +1,93 @@
+OHOS: align GPUI platform APIs with the OHOS backend
+diff --git a/src/text_system.rs b/src/text_system.rs
+--- a/src/text_system.rs
++++ b/src/text_system.rs
+@@ -232,6 +232,8 @@
+     platform_text_system: Arc<dyn PlatformTextSystem>,
+     font_ids_by_font: RwLock<FxHashMap<Font, CachedFont>>,
+     font_metrics: RwLock<FxHashMap<FontId, FontMetrics>>,
++    // HERDR: cached OpenType tables for terminal cell metrics.
++    font_tables: RwLock<FxHashMap<(FontId, [u8; 4]), Option<Arc<[u8]>>>>,
+     raster_bounds: RwLock<FxHashMap<RenderGlyphParams, Bounds<DevicePixels>>>,
+     wrapper_pool: Mutex<FxHashMap<FontIdWithSize, Vec<CharWidthCache>>>,
+     fallback_font_stack: SmallVec<[Font; 2]>,
+@@ -255,6 +257,7 @@
+         TextSystem {
+             platform_text_system,
+             font_metrics: RwLock::default(),
++            font_tables: RwLock::default(),
+             raster_bounds: RwLock::default(),
+             font_ids_by_font: RwLock::default(),
+             wrapper_pool: Mutex::default(),
+@@ -497,6 +500,24 @@
+         padding_top + ascent
+     }
+ 
++    /// HERDR: Unscaled metrics for terminal cell geometry.
++    pub fn font_metrics(&self, font_id: FontId) -> FontMetrics {
++        self.read_metrics(font_id, |metrics| *metrics)
++    }
++
++    /// HERDR: OpenType data for terminal metrics, without changing UI metrics.
++    pub fn font_table(&self, font_id: FontId, tag: [u8; 4]) -> Option<Arc<[u8]>> {
++        if let Some(table) = self.font_tables.read().get(&(font_id, tag)) {
++            return table.clone();
++        }
++        let table = self
++            .platform_text_system
++            .font_table(font_id, tag)
++            .map(Arc::from);
++        self.font_tables.write().insert((font_id, tag), table.clone());
++        table
++    }
++
+     fn read_metrics<T>(&self, font_id: FontId, read: impl FnOnce(&FontMetrics) -> T) -> T {
+         let lock = self.font_metrics.upgradable_read();
+ 
+@@ -530,6 +551,10 @@
+ 
+     /// Get the rasterized size and location of a specific, rendered glyph.
+     pub(crate) fn raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
++        // HERDR: Foreground variants live in the window's scene, not this persistent cache.
++        if self.glyph_uses_foreground(params) {
++            return self.platform_text_system.glyph_raster_bounds(params);
++        }
+         let raster_bounds = self.raster_bounds.upgradable_read();
+         if let Some(bounds) = raster_bounds.get(params) {
+             Ok(*bounds)
+@@ -544,8 +569,8 @@
+     pub(crate) fn rasterize_glyph(
+         &self,
+         params: &RenderGlyphParams,
++        raster_bounds: Bounds<DevicePixels>,
+     ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+-        let raster_bounds = self.raster_bounds(params)?;
+         self.platform_text_system
+             .rasterize_glyph(params, raster_bounds)
+     }
+@@ -552,4 +577,8 @@
+ 
++    pub(crate) fn glyph_uses_foreground(&self, params: &RenderGlyphParams) -> bool {
++        self.platform_text_system.glyph_uses_foreground(params)
++    }
++
+     /// Returns the dilation level to use for a glyph painted in the given color.
+     pub(crate) fn glyph_dilation_for_color(&self, color: Hsla) -> u8 {
+         self.platform_text_system.glyph_dilation_for_color(color)
+@@ -1116,6 +1145,8 @@
+     pub is_emoji: bool,
+     pub subpixel_rendering: bool,
+     pub dilation: u8,
++    // HERDR: run foreground color for COLRv1 / foreground-tinted color glyphs.
++    pub foreground: [u8; 4],
+ }
+ 
+ impl Eq for RenderGlyphParams {}
+@@ -1130,6 +1161,7 @@
+         self.is_emoji.hash(state);
+         self.subpixel_rendering.hash(state);
+         self.dilation.hash(state);
++        self.foreground.hash(state);
+     }
+ }
+ 

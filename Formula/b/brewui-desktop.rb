@@ -1,21 +1,21 @@
 class BrewuiDesktop < Formula
-  desc "BrewUI Homebrew GUI for HarmonyOS PC, as a pure-ArkTS HAP"
+  desc "BrewUI Homebrew GUI for HarmonyOS PC, built with GPUI"
   homepage "https://github.com/social4hyq/homebrew-core"
-  # Tap-owned ArkTS source under Resources/brewui-desktop/app: install() copies
-  # from the checked-out tap without depending on any external GitHub repository.
+  # Tap-owned GPUI interface and ArkTS shell under Resources/brewui-desktop:
+  # install() copies from the checked-out tap without external GitHub repositories.
   url "https://github.com/social4hyq/homebrew-core/archive/14e87df0dc801e445c30bcc1f9583dc26e816f7e.tar.gz"
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 5
+  revision 6
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "149d7e57e5b6ced65d2780cc0588bf4bb339fa17c6517888b0c1b1587890da99"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "133fb8a8d521f9c2aa17bd4cd199b10f933c7955a1051002abebb382f14ff885"
   end
 
   depends_on "node" => :build
@@ -26,6 +26,43 @@ class BrewuiDesktop < Formula
   depends_on "brew-services"
   depends_on "ohos-app"
 
+  patch_root = Pathname(__dir__).parent.parent
+
+  # GPUI + OHOS platform crates pinned to the Herdr-proven versions. The patches
+  # carry the OHOS input/IME/text/renderer fixes for this crate set.
+  resource "gpui-pre" do
+    url "https://static.crates.io/crates/gpui-pre/gpui-pre-0.3.14.crate"
+    sha256 "ab22c23c1304a0b3f34f64568f59a4ce2abbfab3727273a90c66b37924d31089"
+
+    Dir[(patch_root/"Patches/brewui-desktop/gpui-pre/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  resource "gpui-ohos" do
+    url "https://static.crates.io/crates/gpui-ohos/gpui-ohos-0.0.1-beta.0.crate"
+    sha256 "77231f68750da0ae969c9b6d8054a82376ebcc522d0baff57a4a2bd434f331ce"
+
+    Dir[(patch_root/"Patches/brewui-desktop/gpui-ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  resource "openharmony-ability" do
+    url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.5.crate"
+    sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
+
+    Dir[(patch_root/"Patches/brewui-desktop/openharmony-ability/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
@@ -34,7 +71,6 @@ class BrewuiDesktop < Formula
 
   RESOURCE_FILES = %w[
     Resources/brewui-desktop/app-package.json
-    Resources/brewui-desktop/personalize/prepare.cjs
     Resources/brewui-desktop/app/.gitignore
     Resources/brewui-desktop/app/AppScope/app.json5
     Resources/brewui-desktop/app/AppScope/resources/base/element/string.json
@@ -43,34 +79,22 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/AppScope/resources/base/media/layered_image.json
     Resources/brewui-desktop/app/AppScope/resources/base/media/startIcon.png
     Resources/brewui-desktop/app/README.md
-    Resources/brewui-desktop/app/build-all.sh
     Resources/brewui-desktop/app/build-profile.json5
-    Resources/brewui-desktop/app/build-so.sh
     Resources/brewui-desktop/app/code-linter.json5
     Resources/brewui-desktop/app/entry/.gitignore
     Resources/brewui-desktop/app/entry/build-profile.json5
     Resources/brewui-desktop/app/entry/hvigorfile.ts
     Resources/brewui-desktop/app/entry/obfuscation-rules.txt
     Resources/brewui-desktop/app/entry/oh-package.json5
-    Resources/brewui-desktop/app/entry/src/main/cpp/CMakeLists.txt
+    Resources/brewui-desktop/app/entry/oh-package-lock.json5
     Resources/brewui-desktop/app/entry/src/main/cpp/brewui_bridge.c
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/index.d.ts
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/oh-package.json5
-    Resources/brewui-desktop/app/entry/src/main/ets/components/DesktopAppsPage.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/components/OtherPages.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/components/PackagePages.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/components/PageChrome.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/components/Shell.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewCatalogue.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewDownloads.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewHost.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/data/BrewRunner.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/data/I18n.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entrybackupability/EntryBackupAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/pages/Index.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/theme/Appearance.ets
-    Resources/brewui-desktop/app/entry/src/main/ets/theme/Tokens.ets
+    Resources/brewui-desktop/app/entry/src/main/ets/types/brewui_ui/Index.d.ts
+    Resources/brewui-desktop/app/entry/src/main/ets/types/brewui_ui/oh-package.json5
     Resources/brewui-desktop/app/entry/src/main/module.json5
     Resources/brewui-desktop/app/entry/src/main/resources/base/element/color.json
     Resources/brewui-desktop/app/entry/src/main/resources/base/element/float.json
@@ -91,15 +115,31 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/host/Cargo.lock
     Resources/brewui-desktop/host/Cargo.toml
     Resources/brewui-desktop/host/src/main.rs
+    Resources/brewui-desktop/personalize/prepare.cjs
+    Resources/brewui-desktop/ui/Cargo.lock
+    Resources/brewui-desktop/ui/assets/app-icon.png
+    Resources/brewui-desktop/ui/Cargo.toml
+    Resources/brewui-desktop/ui/build.rs
+    Resources/brewui-desktop/ui/src/app.rs
+    Resources/brewui-desktop/ui/src/host.rs
+    Resources/brewui-desktop/ui/src/lib.rs
+    Resources/brewui-desktop/ui/src/pages.rs
+    Resources/brewui-desktop/ui/src/render.rs
+    Resources/brewui-desktop/ui/src/theme.rs
   ].freeze
 
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    ui_src = buildpath/"brewui-ui-src"
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      next unless file.start_with?("Resources/brewui-desktop/app/")
-
-      dst = buildpath/Pathname(file).relative_path_from(Pathname("Resources/brewui-desktop/app"))
+      if file.start_with?("Resources/brewui-desktop/app/")
+        dst = buildpath/Pathname(file).relative_path_from(Pathname("Resources/brewui-desktop/app"))
+      elsif file.start_with?("Resources/brewui-desktop/ui/")
+        dst = ui_src/Pathname(file).relative_path_from(Pathname("Resources/brewui-desktop/ui"))
+      else
+        next
+      end
       dst.dirname.mkpath
       cp tap_root/file, dst
     end
@@ -167,6 +207,30 @@ class BrewuiDesktop < Formula
            buildpath/"entry/src/main/cpp/brewui_bridge.c",
            "-L#{sysroot}/usr/lib/aarch64-linux-ohos", "-lace_napi.z", "-Wl,-z,global",
            "-o", libs/"libbrewui_bridge.so"
+
+    # Build the GPUI interface as an OHOS cdylib and install the patched crate
+    # sources into its vendor directory.
+    (ui_src/"vendor").mkpath
+    resource("gpui-pre").stage(ui_src/"vendor/gpui-pre")
+    resource("gpui-ohos").stage(ui_src/"vendor/gpui-ohos")
+    resource("openharmony-ability").stage(ui_src/"vendor/openharmony-ability")
+
+    ENV["OHOS_NDK_HOME"] = ndk.to_s
+    stubs = buildpath/"target/ohos-stubs"
+    stubs.mkpath
+    (stubs/"empty.c").write "/* stub */\n"
+    system llvm/"clang", "--target=aarch64-linux-ohos", "--sysroot=#{sysroot}",
+           "-shared", "-fPIC", "-o", stubs/"libgcc_s.so", stubs/"empty.c"
+    ENV.append "RUSTFLAGS", "-L native=#{stubs}", " "
+    ENV.delete("RUSTC_WRAPPER")
+    cd ui_src do
+      system "cargo", "build", "--lib", "--release", "--locked",
+             "--target", "aarch64-unknown-linux-ohos"
+    end
+    cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",
+       libs/"libopenharmony_ability.so"
+    system llvm/"llvm-strip", "--strip-unneeded", libs/"libopenharmony_ability.so"
+    cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs/"libc++_shared.so"
 
     system "node", clt/"ohpm/bin/pm-cli.js", "install"
     system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -250,6 +314,8 @@ class BrewuiDesktop < Formula
     listing = Utils.safe_popen_read("unzip", "-l", hap)
     assert_match "resources/rawfile/brewui-host", listing
     assert_match "libs/arm64-v8a/libbrewui_bridge.so", listing
+    assert_match "libs/arm64-v8a/libopenharmony_ability.so", listing
+    assert_match "libs/arm64-v8a/libc++_shared.so", listing
 
     system "unzip", "-q", "-o", hap, "resources/rawfile/brewui-host", "-d", testpath
     host = testpath/"resources/rawfile/brewui-host"
@@ -269,7 +335,9 @@ class BrewuiDesktop < Formula
     assert_path_exists pkgshare/"module-acl.json"
 
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
-    assert_equal ["ohos.permission.INTERNET"],
+    assert_equal ["ohos.permission.INTERNET", "ohos.permission.SET_WINDOW_TRANSPARENT",
+                  "ohos.permission.READ_PASTEBOARD",
+                  "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
     assert_equal "com.social4hyq.brewui", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")

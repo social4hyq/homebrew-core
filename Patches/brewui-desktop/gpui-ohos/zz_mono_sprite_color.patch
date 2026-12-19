@@ -1,0 +1,19 @@
+OHOS: send Hsla fields to vs_mono_sprite instead of pre-converted RGB
+diff --git a/src/ohos/wgpu_renderer.rs b/src/ohos/wgpu_renderer.rs
+--- a/src/ohos/wgpu_renderer.rs
++++ b/src/ohos/wgpu_renderer.rs
+@@ -264,10 +264,10 @@
+         mask_y: content_mask.bounds.origin.y.0,
+         mask_w: content_mask.bounds.size.width.0,
+         mask_h: content_mask.bounds.size.height.0,
+-        color_r: color.to_rgb().r,
+-        color_g: color.to_rgb().g,
+-        color_b: color.to_rgb().b,
+-        color_a: color.to_rgb().a,
++        color_r: color.h,
++        color_g: color.s,
++        color_b: color.l,
++        color_a: color.a,
+         transform_00: transformation.rotation_scale[0][0],
+         transform_01: transformation.rotation_scale[0][1],
+         transform_10: transformation.rotation_scale[1][0],

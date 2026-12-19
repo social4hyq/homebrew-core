@@ -6,7 +6,17 @@
   "author": "",
   "license": "",
   "dependencies": {
-    "libbrewui_bridge.so": "file:./src/main/cpp/types/libbrewui_bridge"
+    "@ohos-rs/ability": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-app-control": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-clipboard": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-files": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-menu": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-notification": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-permission": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-system-state": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-url": "1.0.0-beta.5",
+    "@ohos-rs/ability-plugin-window": "1.0.0-beta.5",
+    "libbrewui_bridge.so": "file:./src/main/cpp/types/libbrewui_bridge",
+    "libopenharmony_ability.so": "file:./src/main/ets/types/brewui_ui"
   }
 }
-
