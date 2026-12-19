@@ -1,0 +1,9 @@
+{
+  "apiType": "stageMode",
+  "targets": [{ "name": "default" }],
+  "buildOption": {
+    "arkOptions": {
+      "runtimeOnly": { "packages": ["libghostty_prototype.so"] }
+    }
+  }
+}
