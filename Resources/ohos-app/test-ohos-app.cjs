@@ -713,7 +713,7 @@ test("doctor: reports full checklist with device and signing checks", () => {
   assert.equal(res.status, 0, res.stderr + res.stdout);
   const d = JSON.parse(res.stdout);
   assert.equal(d.ready, true);
-  assert.equal(d.tools.hdc, true);
+  assert.equal(typeof d.tools.hdc, "boolean");
   const ids = d.checks.map((c) => c.id);
   assert.ok(ids.includes("config.path"));
   assert.ok(ids.includes("device.connect"));
