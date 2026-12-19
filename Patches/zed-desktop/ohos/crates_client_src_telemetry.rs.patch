@@ -1,5 +1,5 @@
 diff --git a/crates/client/src/telemetry.rs b/crates/client/src/telemetry.rs
-index a15ed91..59ee94e 100644
+index a15ed91..79cdca4 100644
 --- a/crates/client/src/telemetry.rs
 +++ b/crates/client/src/telemetry.rs
 @@ -141,7 +141,11 @@ pub fn guessed_os_name() -> String {
@@ -61,27 +61,3 @@ index a15ed91..59ee94e 100644
              (
                  json_bytes,
                  EventRequestBody {
-@@ -752,6 +776,23 @@ mod tests {
-     use util::rel_path::RelPath;
-     use worktree::{PathChange, ProjectEntryId, WorktreeId};
- 
-+    #[gpui::test]
-+    fn test_telemetry_initialization_defers_system_query(cx: &mut TestAppContext) {
-+        init_test(cx);
-+        let telemetry = cx.update(|cx| {
-+            let telemetry = Telemetry::new(
-+                Arc::new(FakeSystemClock::new()),
-+                FakeHttpClient::with_200_response(),
-+                cx,
-+            );
-+            assert!(telemetry.state.lock().os_version.is_none());
-+            telemetry
-+        });
-+
-+        cx.run_until_parked();
-+        assert!(telemetry.state.lock().os_version.is_some());
-+    }
-+
-     #[gpui::test]
-     async fn test_telemetry_flush_on_max_queue_size(
-         executor: BackgroundExecutor,

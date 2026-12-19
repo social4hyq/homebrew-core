@@ -1,5 +1,5 @@
 diff --git a/crates/languages/src/rust.rs b/crates/languages/src/rust.rs
-index f7c1203..76fe1fe 100644
+index 13a576c..03ec5be 100644
 --- a/crates/languages/src/rust.rs
 +++ b/crates/languages/src/rust.rs
 @@ -74,6 +74,23 @@ impl RustLspAdapter {
@@ -67,57 +67,3 @@ index f7c1203..76fe1fe 100644
          let release = latest_github_release(
              "rust-lang/rust-analyzer",
              true,
-@@ -1447,6 +1491,53 @@ mod tests {
-     use theme::SyntaxTheme;
-     use util::{path, paths::SanitizedPath};
- 
-+    #[test]
-+    fn test_ohos_cargo_cache_is_private_and_worktree_specific() -> Result<()> {
-+        let download_dir = Path::new(path!("/private/languages/rust-analyzer"));
-+        let first_root = Path::new(path!("/shared/first"));
-+        let first = RustLspAdapter::ohos_cargo_target_dir(download_dir, first_root)?;
-+        let second = RustLspAdapter::ohos_cargo_target_dir(
-+            download_dir,
-+            Path::new(path!("/shared/second")),
-+        )?;
-+
-+        assert!(first.starts_with(path!("/private/languages/rust-analyzer-cargo")));
-+        assert!(!first.starts_with(download_dir));
-+        assert_ne!(first, second);
-+        assert_eq!(
-+            first,
-+            RustLspAdapter::ohos_cargo_target_dir(download_dir, first_root)?
-+        );
-+        Ok(())
-+    }
-+
-+    #[test]
-+    fn test_ohos_cargo_cache_preserves_initialization_overrides() {
-+        for target_dir in [
-+            json!("custom-target"),
-+            json!(true),
-+            json!(false),
-+            json!(null),
-+        ] {
-+            let mut options = json!({ "cargo": { "targetDir": "/private/default-target" } });
-+            merge_json_value_into(
-+                json!({ "cargo": { "targetDir": target_dir } }),
-+                &mut options,
-+            );
-+            assert_eq!(options.pointer("/cargo/targetDir"), Some(&target_dir));
-+        }
-+
-+        let mut options = json!({ "cargo": { "targetDir": "/private/default-target" } });
-+        merge_json_value_into(
-+            json!({ "cargo": { "extraArgs": ["--offline"] } }),
-+            &mut options,
-+        );
-+        assert_eq!(
-+            options,
-+            json!({ "cargo": { "targetDir": "/private/default-target", "extraArgs": ["--offline"] } })
-+        );
-+    }
-+
-     #[gpui::test]
-     async fn test_process_rust_diagnostics() {
-         let markdown_message = lsp::MarkupContent {

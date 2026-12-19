@@ -5,6 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
+  revision 1
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -101,6 +102,12 @@ class ZedDesktop < Formula
     sha256 "ed7bee632e3a80c6a8df02cab690fef9781b8ae54754fe4ee7137ace5aa56658"
   end
 
+  # The Zed OHOS port maintains the mksh Unicode patch upstream.
+  resource "mksh-unicode-patch" do
+    url "https://raw.githubusercontent.com/ohos-rs/zed/1304801243a81565ec596c72210ce268b27e70e1/zed-ohos/script/patches/mksh-unicode.patch"
+    sha256 "981f11724326de9d6578a7a121e0ca6787dad39c85dd4b2c06491a34a348667d"
+  end
+
   # Publicly mirrored official CLT; ohos-hap-clt verifies the archive digest.
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
@@ -130,7 +137,6 @@ class ZedDesktop < Formula
     Resources/zed-desktop/app-package.json
     Resources/zed-desktop/assets/zed_icon.png
     Resources/zed-desktop/lockfiles/Cargo.lock
-    Resources/zed-desktop/lockfiles/rustdoc-Cargo.lock
     Resources/zed-desktop/livekit/client-sdk.patch
     Resources/zed-desktop/livekit/client_sdk.har
     Resources/zed-desktop/livekit/libohos_webrtc.so.part1
@@ -157,13 +163,11 @@ class ZedDesktop < Formula
     res = tap_root/"Resources/zed-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
 
-    # These generated lockfiles belong to the independent OHOS workspace.
-    # Preserve the exact resolved dependencies for the locked Cargo builds.
-    %w[zed-ohos/Cargo.lock zed-ohos/script/rustdoc-Cargo.lock].each do |file|
-      destination = buildpath/file
-      odie "upstream added #{file}; review the generated lockfile" if destination.exist?
-      cp res/"lockfiles"/destination.basename, destination
-    end
+    # This generated lockfile belongs to the independent OHOS workspace.
+    # Preserve the exact resolved dependencies for the locked Cargo build.
+    lockfile = buildpath/"zed-ohos/Cargo.lock"
+    odie "upstream added zed-ohos/Cargo.lock; review the generated lockfile" if lockfile.exist?
+    cp res/"lockfiles/Cargo.lock", lockfile
 
     clt = buildpath/"command-line-tools"
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -178,6 +182,11 @@ class ZedDesktop < Formula
     resource("wasmtime-wasi").stage(buildpath/"vendor/wasmtime-wasi")
     node_archive = resource("node-runtime")
     node_archive.fetch
+    mksh_patch = resource("mksh-unicode-patch")
+    mksh_patch.fetch
+    mksh_patch_path = buildpath/"zed-ohos/script/patches/mksh-unicode.patch"
+    mksh_patch_path.dirname.mkpath
+    cp mksh_patch.cached_download, mksh_patch_path
 
     ndk = formula_opt_prefix("ohos-sdk")/"native"
     ENV["OHOS_NDK_HOME"] = formula_opt_prefix("ohos-sdk").to_s
