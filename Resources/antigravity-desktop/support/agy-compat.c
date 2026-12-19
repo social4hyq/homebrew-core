@@ -466,6 +466,43 @@ static void agy_raw_write_trace(const char *line, unsigned long length) {
   agy_raw_syscall(57 /* close */, fd, 0, 0, 0, 0, 0);
 }
 
+static void trace_self_status(unsigned long iteration) {
+  long fd = agy_raw_syscall(56, -100, (long)"/proc/self/status", 0, 0, 0, 0);
+  if (fd < 0) return;
+  char buf[4096];
+  long n = agy_raw_syscall(63, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+  agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+  if (n <= 0) return;
+  buf[n] = 0;
+  char line[384];
+  char *p = line;
+  append_str(&p, "ST pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " iter=");
+  append_dec(&p, iteration);
+  append_str(&p, " ");
+  long i = 0;
+  while (i < n && (unsigned long)(p - line) < sizeof(line) - 80) {
+    long start = i;
+    while (i < n && buf[i] != '\n') i++;
+    long len = i - start;
+    if ((len >= 8 && buf[start] == 'S' && buf[start + 1] == 'e' &&
+         buf[start + 2] == 'c' && buf[start + 3] == 'c' &&
+         buf[start + 4] == 'o' && buf[start + 5] == 'm' && buf[start + 6] == 'p') ||
+        (len >= 12 && buf[start] == 'N' && buf[start + 1] == 'o' &&
+         buf[start + 2] == 'N' && buf[start + 3] == 'e' &&
+         buf[start + 4] == 'w' && buf[start + 5] == 'P')) {
+      for (long k = 0; k < len && (unsigned long)(p - line) < sizeof(line) - 2; k++) {
+        *p++ = buf[start + k];
+      }
+      *p++ = ';';
+    }
+    if (i < n && buf[i] == '\n') i++;
+  }
+  *p++ = '\n';
+  agy_raw_write_trace(line, (unsigned long)(p - line));
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   char line[160];
   char *p = line;
@@ -556,6 +593,7 @@ static void *agy_rearm_thread(void *argument) {
     int result = agy_compat_install_handler();
     if (i % 10 == 0) trace_rearm((int)i, result);
     if (i == 10 || i == 40 || i == 70 || i == 100 || i == 150) {
+      trace_self_status(i);
       trace_thread_masks(i);
     }
     if (i == 30) agy_test_synthetic_signal();

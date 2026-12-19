@@ -180,6 +180,7 @@ function launchHostedAsar() {
   if (cfg.path) process.env.PATH = `${path.join(app.getPath('userData'), 'bin')}:${cfg.path}`;
   process.env.LD_LIBRARY_PATH = inheritedLibraryPath;
   if (inheritedPreload.LD_PRELOAD) process.env.LD_PRELOAD = inheritedPreload.LD_PRELOAD;
+  process.env.GOOGLE_DISABLE_SECCOMP_POLICY = '1';
 
   process.env.CODEIUM_LANGUAGE_SERVER_BIN = engine;
   const binDir = path.join(path.dirname(asarPath), 'bin');
