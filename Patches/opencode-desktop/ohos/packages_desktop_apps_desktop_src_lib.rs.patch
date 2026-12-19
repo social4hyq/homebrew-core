@@ -1,0 +1,17 @@
+diff --git a/packages/desktop/apps/desktop/src/lib.rs b/packages/desktop/apps/desktop/src/lib.rs
+--- a/packages/desktop/apps/desktop/src/lib.rs
++++ b/packages/desktop/apps/desktop/src/lib.rs
+@@ -686,7 +686,13 @@
+         rune::fast_exit(launch::quit_last);
+         // Every window saved at the last quit, each with its own tabs (`windows`).
+         windows::launch();
++        // OHOS: `windows::launch()` only registers the XComponent callback and returns to the
++        // ArkTS UI thread. Keep the process alive so the callback loop can drive the app.
++        #[cfg(target_env = "ohos")]
++        return;
++        #[cfg(not(target_env = "ohos"))]
+         launch::quit_last();
++        #[cfg(not(target_env = "ohos"))]
+         return;
+     }
+     // Non-realtime headless runs intentionally skip live window presentation; signal ready now

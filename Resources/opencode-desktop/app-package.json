@@ -18,15 +18,5 @@
       "path": "bin/opencode",
       "name": "opencode.bin"
     }
-  ],
-  "app_files": [
-    {
-      "source": "embedded/main.cjs",
-      "target": "main.cjs"
-    },
-    {
-      "source": "embedded/backend.cjs",
-      "target": "backend.cjs"
-    }
   ]
 }
