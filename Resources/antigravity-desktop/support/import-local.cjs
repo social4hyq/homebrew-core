@@ -225,26 +225,69 @@ async function extractTarGz(snapshot, wanted, onExtract, prefixDir) {
   }
 }
 
-function prepareRuntime(root, toolsDir) {
-  const runtimeDir = path.join(root, 'glibc');
-  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+function sourceDigest(toolsDir) {
+  const hash = crypto.createHash('sha256');
   for (const name of GLIBC_FILES) {
     const source = path.join(toolsDir, name);
-    if (!fs.existsSync(source)) {
-      if (name === 'ld-linux-aarch64.so.1' || name === 'libc.so.6') {
-        throw new Error(`missing embedded glibc runtime file: ${name}`);
-      }
-      continue;
+    if (!fs.existsSync(source)) continue;
+    hash.update(name);
+    hash.update('\0');
+    hash.update(fs.readFileSync(source));
+  }
+  return hash.digest('hex');
+}
+
+function prepareRuntime(root, toolsDir) {
+  const runtimeDir = path.join(root, 'glibc');
+  const marker = path.join(root, '.glibc-source.sha256');
+  const digest = sourceDigest(toolsDir);
+  let markerOk = false;
+  try {
+    markerOk = fs.readFileSync(marker, 'utf8').trim() === digest;
+  } catch {}
+  const required = ['ld-linux-aarch64.so.1', 'libc.so.6'];
+  const complete = markerOk && GLIBC_FILES.every((name) => {
+    const source = path.join(toolsDir, name);
+    return !fs.existsSync(source) || fs.existsSync(path.join(runtimeDir, name));
+  });
+  if (complete) return runtimeDir;
+
+  for (const name of required) {
+    if (!fs.existsSync(path.join(toolsDir, name))) {
+      throw new Error(`missing embedded glibc runtime file: ${name}`);
     }
-    const destination = path.join(runtimeDir, name);
-    let copy = true;
-    try {
-      if (fs.statSync(source).size === fs.statSync(destination).size) copy = false;
-    } catch {}
-    if (copy) {
+  }
+  const staging = `${runtimeDir}.staging-${process.pid}`;
+  const previous = `${runtimeDir}.old-${process.pid}`;
+  fs.rmSync(staging, { recursive: true, force: true });
+  fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
+  try {
+    for (const name of GLIBC_FILES) {
+      const source = path.join(toolsDir, name);
+      if (!fs.existsSync(source)) continue;
+      const destination = path.join(staging, name);
       fs.copyFileSync(source, destination);
       fs.chmodSync(destination, name === 'ld-linux-aarch64.so.1' ? 0o755 : 0o644);
     }
+    let movedPrevious = false;
+    try {
+      if (fs.existsSync(runtimeDir)) {
+        fs.rmSync(previous, { recursive: true, force: true });
+        fs.renameSync(runtimeDir, previous);
+        movedPrevious = true;
+      }
+      fs.renameSync(staging, runtimeDir);
+    } catch (error) {
+      if (movedPrevious && !fs.existsSync(runtimeDir) && fs.existsSync(previous)) {
+        try { fs.renameSync(previous, runtimeDir); } catch {}
+      }
+      throw error;
+    }
+    try { fs.rmSync(previous, { recursive: true, force: true }); } catch {}
+    fs.writeFileSync(marker, digest + '\n', { mode: 0o600 });
+  } catch (error) {
+    try { fs.rmSync(staging, { recursive: true, force: true }); } catch {}
+    throw error;
   }
   return runtimeDir;
 }

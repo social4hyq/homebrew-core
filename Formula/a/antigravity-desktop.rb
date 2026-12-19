@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 4
+  revision 5
 
   livecheck do
     url :homepage

@@ -2,12 +2,189 @@
  * LD_PRELOAD shim for the imported Antigravity language server (glibc).
  *
  * HarmonyOS HAP seccomp kills the process with SIGSYS for newer Linux
- * syscalls instead of returning ENOSYS. The shim reports ENOSYS to callers
- * that reach the blocked syscalls through libc's syscall() wrapper.
+ * syscalls instead of returning ENOSYS. The pinned engine, glibc and loader
+ * are patched for the syscalls known at this release, and this shim covers
+ * both libc's syscall() wrapper and any remaining direct svc instructions by
+ * turning trapped syscalls into ENOSYS.
  */
 typedef __builtin_va_list va_list;
 
 extern int *__errno_location(void);
+extern int sigaction(int, const void *, void *);
+extern char *getenv(const char *);
+extern int open(const char *, int, ...);
+extern int close(int);
+extern long write(int, const void *, unsigned long);
+extern long read(int, void *, unsigned long);
+extern int unsetenv(const char *);
+
+typedef struct {
+  unsigned long __val[16];
+} agy_sigset_t;
+
+struct agy_sigaction {
+  void (*sa_sigaction)(int, void *, void *);
+  agy_sigset_t sa_mask;
+  int sa_flags;
+  int __pad;
+  void (*sa_restorer)(void);
+};
+
+struct agy_mcontext {
+  unsigned long long fault_address;
+  unsigned long long regs[31];
+  unsigned long long sp;
+  unsigned long long pc;
+  unsigned long long pstate;
+  unsigned char __reserved[4096];
+} __attribute__((aligned(16)));
+
+struct agy_ucontext {
+  unsigned long uc_flags;
+  struct agy_ucontext *uc_link;
+  struct {
+    void *ss_sp;
+    int ss_flags;
+    unsigned long ss_size;
+  } uc_stack;
+  unsigned long uc_sigmask[16];
+  struct agy_mcontext uc_mcontext;
+};
+
+static char agy_trace_path[512];
+
+static int contains_bytes(const char *haystack, unsigned long length,
+                          const char *needle) {
+  unsigned long n = 0;
+  while (needle[n]) n++;
+  if (n == 0 || length < n) return 0;
+  for (unsigned long i = 0; i + n <= length; i++) {
+    unsigned long j = 0;
+    while (j < n && haystack[i + j] == needle[j]) j++;
+    if (j == n) return 1;
+  }
+  return 0;
+}
+
+/* Only install the glibc signal layout when the process really uses glibc. */
+static int uses_glibc_loader(void) {
+  int fd = open("/proc/self/maps", 0);
+  if (fd < 0) return 0;
+  char buf[4096];
+  char tail[32];
+  unsigned long tail_len = 0;
+  int found = 0;
+  for (int chunk = 0; chunk < 16 && !found; chunk++) {
+    long n = read(fd, buf + tail_len, sizeof(buf) - tail_len - 1);
+    if (n <= 0) break;
+    unsigned long total = tail_len + (unsigned long)n;
+    buf[total] = 0;
+    if (contains_bytes(buf, total, "ld-linux-aarch64.so.1")) found = 1;
+    tail_len = total < sizeof(tail) ? total : sizeof(tail);
+    for (unsigned long i = 0; i < tail_len; i++) {
+      tail[i] = buf[total - tail_len + i];
+    }
+    for (unsigned long i = 0; i < tail_len; i++) buf[i] = tail[i];
+  }
+  close(fd);
+  return found;
+}
+
+static void setup_trace_path(void) {
+  char *home = getenv("HOME");
+  if (!home || home[0] != '/') return;
+  const char *suffix = "/.local/share/antigravity-desktop/agy-compat-trace.log";
+  unsigned long i = 0;
+  for (; home[i] && i + 1 < sizeof(agy_trace_path) - 64; i++) {
+    agy_trace_path[i] = home[i];
+  }
+  if (!home[i]) {
+    unsigned long j = 0;
+    while (suffix[j] && i + 1 < sizeof(agy_trace_path)) {
+      agy_trace_path[i++] = suffix[j++];
+    }
+    agy_trace_path[i] = 0;
+  }
+}
+
+static void append_str(char **out, const char *text) {
+  while (*text) *(*out)++ = *text++;
+}
+
+static void append_dec(char **out, unsigned long value) {
+  char digits[24];
+  int count = 0;
+  if (value == 0) {
+    *(*out)++ = '0';
+    return;
+  }
+  while (value) {
+    digits[count++] = (char)('0' + (value % 10));
+    value /= 10;
+  }
+  while (count) *(*out)++ = digits[--count];
+}
+
+static void append_hex(char **out, unsigned long value) {
+  static const char hex[] = "0123456789abcdef";
+  char digits[20];
+  int count = 0;
+  append_str(out, "0x");
+  if (value == 0) {
+    *(*out)++ = '0';
+    return;
+  }
+  while (value) {
+    digits[count++] = hex[value & 15];
+    value >>= 4;
+  }
+  while (count) *(*out)++ = digits[--count];
+}
+
+static void trace_syscall(unsigned long number, unsigned long pc) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
+  if (fd < 0) return;
+  char line[160];
+  char *p = line;
+  append_str(&p, "SIGSYS syscall=");
+  append_dec(&p, number);
+  append_str(&p, " pc=");
+  append_hex(&p, pc);
+  append_str(&p, "\n");
+  write(fd, line, (unsigned long)(p - line));
+  close(fd);
+}
+
+static void agy_sigsys_handler(int signal_number, void *info, void *context) {
+  (void)signal_number;
+  (void)info;
+  struct agy_ucontext *uc = (struct agy_ucontext *)context;
+  unsigned long number = (unsigned long)uc->uc_mcontext.regs[8];
+  trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
+  /* The kernel resumes at the instruction after svc; report ENOSYS. */
+  uc->uc_mcontext.regs[0] = (unsigned long long)-38LL;
+}
+
+static void agy_compat_install_handler(void) {
+  struct agy_sigaction sa;
+  volatile unsigned char *bytes = (volatile unsigned char *)&sa;
+  for (unsigned long i = 0; i < sizeof(sa); i++) bytes[i] = 0;
+  sa.sa_sigaction = agy_sigsys_handler;
+  sa.sa_flags = 4 /* SA_SIGINFO */ | 0x10000000 /* SA_RESTART */ |
+                0x40000000 /* SA_NODEFER */;
+  sigaction(31 /* SIGSYS */, &sa, 0);
+}
+
+__attribute__((constructor)) static void agy_compat_init(void) {
+  if (uses_glibc_loader()) {
+    setup_trace_path();
+    agy_compat_install_handler();
+  }
+  /* OHOS child processes have their own compatible libc; do not inject a
+   * glibc shim into node or other sidecars. */
+  unsetenv("LD_PRELOAD");
+}
 
 static int is_blocked(long number) {
   if (number < 292) return 0;
