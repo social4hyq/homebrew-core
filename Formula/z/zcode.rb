@@ -7,6 +7,7 @@ class Zcode < Formula
       revision: "82a618d43999f50b22115cfba5d602ec2c6b9e8b"
   version "4.2.0"
   license "Apache-2.0"
+  revision 1
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
     strategy :json do |json|
@@ -15,14 +16,12 @@ class Zcode < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.2.0-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a4c819b13d79e5e87db841b737086f82923d368b4909b7611ced0b90aa444717"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-v4.2.0-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1e2ebaec164da5f4677aeff4a886bf596b0d91680f31d813d4665c42c9adb62d"
   end
 
   depends_on "node" => :build
-  depends_on "pnpm" => :build
-  depends_on "python@3.14" => :build
+  depends_on "pnpm@10" => :build
   depends_on "bun"
 
   patch_root = Pathname(__dir__).parent.parent
@@ -50,11 +49,12 @@ class Zcode < Formula
 
     ENV["npm_config_manage_package_manager_versions"] = "false"
     ENV["ELECTRON_SKIP_BINARY_DOWNLOAD"] = "1"
+    pnpm = formula_opt_bin("pnpm@10")/"pnpm"
 
-    system "pnpm", "install", "--frozen-lockfile"
+    system pnpm, "install", "--frozen-lockfile", "--ignore-scripts"
 
     # turbo ships no openharmony binary; run the build steps in order.
-    system "pnpm", "--filter", "@zcode/cli...", "--filter", "@zcode/server",
+    system pnpm, "--filter", "@zcode/cli...", "--filter", "@zcode/server",
            "--filter", "@zcode/web", "--filter", "!@zcode/cli", "build"
     cd "apps/zcode-cli/packages/cli" do
       system "node", "scripts/build.mjs"
