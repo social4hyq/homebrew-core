@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.4"
   sha256 "fa8e899133d9e52571f5feb9e8982fa92151b600947d5c7e4ee49bb0b1d49cf5"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v19.39161.4-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "425ddf1101be5ffee0b130c89c0c8f97dac3482d5e669cde8a96d8ead82474c3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v19.39161.4-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6ae48caac03e0d2dc53dffaff6389dc01b9545f591b14c4f8b180ced34ed7b40"
   end
 
   depends_on "gnu-tar" => :build
@@ -76,6 +76,8 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/app-package.json
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/embed-hap-files.py
+    Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/hybrora-import/import.css
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -93,7 +95,6 @@ class ClaudeCodeDesktop < Formula
     Resources/claude-code-desktop/app/claude-code-platform-patch.cjs
     Resources/claude-code-desktop/app/claude-launch-bridge.cjs
     Resources/claude-code-desktop/app/claude-ohos-config.cjs
-    Resources/claude-code-desktop/app/import-preload.cjs
     Resources/claude-code-desktop/app/import-renderer.js
     Resources/claude-code-desktop/app/import.html
     Resources/claude-code-desktop/app/shell.cjs
@@ -259,6 +260,8 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", app
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app
     # In-app importers run with Electron's Node and these JavaScript modules.
     app_deps = buildpath/"claude-app-deps"
     app_deps.mkpath
@@ -417,6 +420,8 @@ class ClaudeCodeDesktop < Formula
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", test_sources
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", test_sources
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", test_sources
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", test_sources
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", test_sources
     # The close handler test executes the block the formula injects into
     # WebAbility.ets; the staged ArkTS only exists inside the HAP.
