@@ -17,16 +17,16 @@ class CodexDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "bb94ee8552b36f0d32e199d019bc637eb204d66c890579c4523732d0c941f16f"
   end
 
-  depends_on "gnu-tar" => :build
-  depends_on "ohos-hap-clt" => :build
-  depends_on "ohos-sdk-native" => :build
-  depends_on "python@3.15" => :build
-  depends_on "xz" => :test
   depends_on "bzip2" => :build
   depends_on "codex" => :build
+  depends_on "gnu-tar" => :build
   depends_on "node" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
+  depends_on "ohos-hap-clt" => :build
+  depends_on "ohos-sdk-native" => :build
   depends_on "openssl@3" => :build
+  depends_on "python@3.15" => :build
+  depends_on "xz" => :test
+  depends_on "ohos-sdk-toolchains"
   depends_on "unzip"
 
   VERSION_PINS = %w[
@@ -215,19 +215,19 @@ class CodexDesktop < Formula
     embed_spec.write JSON.pretty_generate(
       "files" => [
         { "source" => (libexec/"codex-embedded").to_s, "target" => "libs/arm64-v8a/codex.bin",
-          "mode" => 0o755, "stored" => true, "executable" => true },
+          "mode" => 0755, "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("node")/"node").to_s, "target" => "libs/arm64-v8a/node.bin",
-          "mode" => 0o755, "stored" => true, "executable" => true },
+          "mode" => 0755, "stored" => true, "executable" => true },
         { "source" => (formula_opt_prefix("openssl@3")/"lib/libssl.so.3").to_s,
-          "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0o644 },
+          "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0644 },
         { "source" => (formula_opt_prefix("openssl@3")/"lib/libcrypto.so.3").to_s,
-          "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0o644 },
+          "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0644 },
         { "source" => (formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0.8").to_s,
-          "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0o644 },
+          "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0644 },
       ],
       "trees" => [
         { "source" => (libexec/"node-pty").to_s,
-          "target" => "resources/resfile/resources/app/embedded-node-pty", "mode" => 0o644 },
+          "target" => "resources/resfile/resources/app/embedded-node-pty", "mode" => 0644 },
       ],
     )
     embedded_hap = buildpath/"codex-desktop-embedded-unsigned.hap"

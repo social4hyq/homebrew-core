@@ -19,13 +19,13 @@ class AntigravityDesktop < Formula
 
   depends_on "glibc" => :build
   depends_on "gnu-tar" => :build
-  depends_on "node"
   depends_on "ohos-hap-clt" => :build
-  depends_on "ohos-sdk-toolchains"
   depends_on "ohos-selfsign" => :build
   depends_on "patchelf" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
+  depends_on "node"
+  depends_on "ohos-sdk-toolchains"
 
   VERSION_PINS = %w[
     Resources/antigravity-desktop/support/vendor.json
@@ -195,14 +195,14 @@ class AntigravityDesktop < Formula
     embed_spec.write JSON.pretty_generate(
       "files" => [
         { "source" => (formula_opt_bin("patchelf")/"patchelf").to_s,
-          "target" => "libs/arm64-v8a/patchelf.bin", "mode" => 0o755,
+          "target" => "libs/arm64-v8a/patchelf.bin", "mode" => 0755,
           "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
-          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0o755,
+          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0755,
           "stored" => true, "executable" => true },
       ] + glibc_files.map { |name|
         { "source" => (glibc_lib/name).to_s,
-          "target" => "libs/arm64-v8a/#{name}", "mode" => 0o644 }
+          "target" => "libs/arm64-v8a/#{name}", "mode" => 0644 }
       },
     )
     embedded_hap = buildpath/"antigravity-desktop-embedded-unsigned.hap"
@@ -348,7 +348,8 @@ class AntigravityDesktop < Formula
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
-    system formula_opt_bin("node")/"node", "--check", tap_root/"Resources/antigravity-desktop/support/import-local.cjs"
+    system formula_opt_bin("node")/"node", "--check",
+           tap_root/"Resources/antigravity-desktop/support/import-local.cjs"
     assert_includes (app/"antigravity-bootstrap.cjs").read, "shell.openExternal(pin.url)"
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]

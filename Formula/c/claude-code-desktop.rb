@@ -18,13 +18,13 @@ class ClaudeCodeDesktop < Formula
   end
 
   depends_on "gnu-tar" => :build
-  depends_on "ohos-hap-clt" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-compat-shim" => :build
-  depends_on "ohos-sdk-toolchains"
+  depends_on "ohos-hap-clt" => :build
   depends_on "ohos-selfsign" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
+  depends_on "ohos-sdk-toolchains"
 
   VERSION_PINS = %w[
     Resources/claude-code-desktop/app/vendor.json
@@ -267,7 +267,8 @@ class ClaudeCodeDesktop < Formula
     cd app_deps do
       system "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"
     end
-    system "cp", "-RL", (app_deps/"node_modules").to_s, (app/"node_modules").to_s
+    Dir.glob((app_deps/"node_modules/**/.bin").to_s, File::FNM_DOTMATCH).each { |dir| rm_r dir }
+    cp_r app_deps/"node_modules", app/"node_modules"
 
     # The proprietary CLT is supplied by the CI image, not distributed by the tap.
     # Stage the publicly mirrored CLI into the build tree: no private image.
@@ -306,10 +307,10 @@ class ClaudeCodeDesktop < Formula
     embed_spec.write JSON.pretty_generate(
       "files" => [
         { "source" => (formula_opt_bin("ohos-selfsign")/"selfsign").to_s,
-          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0o755,
+          "target" => "libs/arm64-v8a/selfsign.bin", "mode" => 0755,
           "stored" => true, "executable" => true },
         { "source" => (formula_opt_prefix("ohos-compat-shim")/"lib/libohos_compat.so").to_s,
-          "target" => "libs/arm64-v8a/libohos_compat.so", "mode" => 0o644 },
+          "target" => "libs/arm64-v8a/libohos_compat.so", "mode" => 0644 },
       ],
     )
     embedded_hap = buildpath/"claude-code-desktop-embedded-unsigned.hap"
