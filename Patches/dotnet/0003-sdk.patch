@@ -12,19 +12,6 @@ index 002aa9c24..c8931ef3a 100644
      ">true</_NativeAotSupportedOS>
 
      <!-- Reject unsupported architectures via RID suffix match -->
-diff --git a/src/sdk/src/Layout/Directory.Build.props b/src/sdk/src/Layout/Directory.Build.props
-index b70cc2d98..b55973acd 100644
---- a/src/sdk/src/Layout/Directory.Build.props
-+++ b/src/sdk/src/Layout/Directory.Build.props
-@@ -109,7 +109,7 @@
-   <PropertyGroup>
-     <GenerateSdkBundleOnly Condition="'$(DotNetBuildPass)' == '3' and '$(OS)' == 'Windows_NT'">true</GenerateSdkBundleOnly>
-     <BundleRuntimePacks Condition="'$(BundleRuntimePacks)' == '' and '$(DotNetBuildSourceOnly)' == 'true'">true</BundleRuntimePacks>
--    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and '$(NativeAotSupported)' == 'true'">true</BundleNativeAotCompiler>
-+    <BundleNativeAotCompiler Condition="'$(BundleNativeAotCompiler)' == '' and '$(DotNetBuildSourceOnly)' == 'true' and ('$(NativeAotSupported)' == 'true' or '$(TargetRid)' == 'openharmony-arm64')">true</BundleNativeAotCompiler>
-
-     <!-- Crossgen2 is not bundled by default on platforms where Microsoft provides a package on nuget.org,
-          because it is large (100MB+). -->
 diff --git a/src/sdk/src/Layout/redist/targets/Crossgen.targets b/src/sdk/src/Layout/redist/targets/Crossgen.targets
 index c49840992..8df538bf0 100644
 --- a/src/sdk/src/Layout/redist/targets/Crossgen.targets

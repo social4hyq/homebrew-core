@@ -1,3 +1,15 @@
+diff --git a/repo-projects/Directory.Build.targets b/repo-projects/Directory.Build.targets
+--- a/repo-projects/Directory.Build.targets
++++ b/repo-projects/Directory.Build.targets
+@@ -907,6 +907,8 @@
+     <PropertyGroup>
+       <RepoCleanCommand Condition="'$(BuildOS)' == 'windows'">powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/c','rmdir /s /q \&quot;$(RepoArtifactsDir.TrimEnd('\'))\&quot;' -WindowStyle Hidden"</RepoCleanCommand>
+       <RepoCleanCommand Condition="'$(BuildOS)' != 'windows'">nohup rm -rf "$(RepoArtifactsDir)" &gt; /dev/null 2&gt;&amp;1 &lt;/dev/null &amp;</RepoCleanCommand>
++      <!-- Source-only finalization scans the SDK tree after this target returns. -->
++      <RepoCleanCommand Condition="'$(TargetOS)' == 'openharmony' and '$(RepositoryName)' == 'sdk'">rm -rf "$(RepoArtifactsDir)"</RepoCleanCommand>
+     </PropertyGroup>
+ 
+     <Exec Command="$(RepoCleanCommand)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
 diff --git a/repo-projects/fsharp.proj b/repo-projects/fsharp.proj
 index 21b401017..07dd1652e 100644
 --- a/repo-projects/fsharp.proj

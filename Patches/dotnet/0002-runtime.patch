@@ -10,12 +10,6 @@ index de5379801..03f1a4695 100644
    <PropertyGroup>
      <!--
      For non-SDK projects that import this file and then import Microsoft.Common.targets,
-@@ -191,4 +194,5 @@
-       <Analyzer Remove="@(_targetingPackExcludedAnalyzerReferenceWithProjectName->Metadata('OriginalIdentity'))" />
-     </ItemGroup>
-   </Target>
-+
- </Project>
 diff --git a/src/runtime/eng/Subsets.props b/src/runtime/eng/Subsets.props
 index 5f3862b91..3110d816d 100644
 --- a/src/runtime/eng/Subsets.props
@@ -36,25 +30,6 @@ index 5f3862b91..3110d816d 100644
 
      <SwapNativeForIL Condition="$(_subset.Contains('+bootstrap+'))">true</SwapNativeForIL>
 
-@@ -585,7 +587,7 @@
-     <ProjectToBuild Include="$(CoreClrProjectRoot).nuget\coreclr-packages.proj" Category="clr" />
-   </ItemGroup>
-
--  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and '$(NativeAotSupported)' == 'true'">
-+  <ItemGroup Condition="$(_subset.Contains('+clr.nativeaotlibs+')) and ('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true')">
-     <ProjectToBuild Include="$(CoreClrProjectRoot)nativeaot\**\src\*.csproj" Category="clr" />
-   </ItemGroup>
-
-@@ -656,3 +656,3 @@
-         <_BuildCoreCLRRuntimePack Condition="'$(DotNetBuildSourceOnly)' == 'true'">true</_BuildCoreCLRRuntimePack>
--        <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true'">true</_BuildNativeAOTRuntimePack>
-+        <_BuildNativeAOTRuntimePack Condition="'$(NativeAOTSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true'">true</_BuildNativeAOTRuntimePack>
-         <_BuildHostPack Condition="'$(TargetsMobile)' != 'true' and '$(CoreCLRSupported)' == 'true'">true</_BuildHostPack>
-@@ -663,3 +663,3 @@
-       <ItemGroup>
--        <ProjectToBuild Condition="'$(NativeAotSupported)' == 'true' and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
-+        <ProjectToBuild Condition="('$(NativeAotSupported)' == 'true' or '$(TargetsOpenHarmony)' == 'true') and '$(TargetsMobile)' != 'true' and '$(TargetsLinuxBionic)' != 'true'" Include="$(InstallerProjectRoot)\pkg\projects\nativeaot-packages.proj" Category="packs" />
-         <ProjectToBuild Condition="'$(_BuildCdacPack)' == 'true'" Include="$(InstallerProjectRoot)pkg\projects\cdac-packages.proj" Category="packs" />
 diff --git a/src/runtime/eng/common/native/NativeAotSupported.props b/src/runtime/eng/common/native/NativeAotSupported.props
 index 002aa9c24..c8931ef3a 100644
 --- a/src/runtime/eng/common/native/NativeAotSupported.props
@@ -361,32 +336,6 @@ index 855861a6f..672361fc2 100644
    <!-- Set this after the project body has finalized IsTestProject. Do not propagate the
         resulting value through project references; each referenced project must decide
         independently whether it is a WebAssembly test app that should be published with R2R. -->
-diff --git a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
-index 64e7c5546..70034aaed 100644
---- a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
-+++ b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/runtime.json
-@@ -4624,6 +4624,21 @@
-         "win81",
-         "win8-x86-aot"
-       ]
-+    },
-+    "openharmony": {
-+      "#import": [
-+        "unix"
-+      ]
-+    },
-+    "openharmony-arm64": {
-+      "#import": [
-+        "openharmony"
-+      ]
-+    },
-+    "openharmony-x64": {
-+      "#import": [
-+        "openharmony"
-+      ]
-     }
-   }
- }
 diff --git a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/PortableRuntimeIdentifierGraph.json b/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/PortableRuntimeIdentifierGraph.json
 index 8559a2e..a9ec86c 100644
 --- a/src/runtime/src/libraries/Microsoft.NETCore.Platforms/src/PortableRuntimeIdentifierGraph.json
