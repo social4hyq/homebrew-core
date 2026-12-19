@@ -12,8 +12,9 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.4-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "608916140a194f384dbb24f0fccb1e993b5b7262165294424af5888ac3d34851"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.4-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3082beec9b7a21dafdd076e7ee2f44587d946b17c25a8949859c1e48d88d3e6b"
   end
 
   depends_on "bash" => :build
@@ -29,6 +30,7 @@ class RscodeDesktop < Formula
   depends_on "python@3.15" => :build
   depends_on "ripgrep" => :build
   depends_on "rust" => :build
+  depends_on "sccache" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "sqlite" => :build
   depends_on "unzip" => [:build, :test]
@@ -236,7 +238,11 @@ class RscodeDesktop < Formula
     ENV["CXXFLAGS_aarch64_unknown_linux_ohos"] = cflags
     ENV["SQLITE3_LIB_DIR"] = (formula_opt_prefix("sqlite")/"lib").to_s
     ENV["GHOSTTY_SOURCE_DIR"] = (buildpath/"vendor/ghostty").to_s
-    ENV["ZIG_GLOBAL_CACHE_DIR"] = (buildpath/"zig-global-cache").to_s
+    zig_cache_dir = [ENV.fetch("OHOS_ZIG_CACHE_DIR", ""), "/var/cache/ohos-build/zig"]
+                    .reject(&:empty?)
+                    .map { |path| Pathname(path) }
+                    .find(&:directory?)
+    ENV["ZIG_GLOBAL_CACHE_DIR"] = (zig_cache_dir || (buildpath/"zig-global-cache")).to_s
     ENV["CARGO_TARGET_DIR"] = (buildpath/"target").to_s
     ENV["CARGO_PROFILE_RELEASE_DEBUG"] = "0"
 
@@ -247,6 +253,15 @@ class RscodeDesktop < Formula
            "--sdk", (clt/"sdk/default/openharmony").to_s,
            "--output", (buildpath/"rscode-shell-bin").to_s,
            "--workdir", (buildpath/"shell-build").to_s
+    sccache_dir = [ENV.fetch("OHOS_SCCACHE_DIR", ""), "/var/cache/ohos-build/sccache"]
+                  .reject(&:empty?)
+                  .map { |path| Pathname(path) }
+                  .find(&:directory?)
+    if sccache_dir
+      ENV["SCCACHE_DIR"] = sccache_dir.to_s
+      ENV["SCCACHE_CACHE_SIZE"] = "4G"
+      ENV["RUSTC_WRAPPER"] = (formula_opt_prefix("sccache")/"bin/sccache").to_s
+    end
     retrying do
       cd "native" do
         system "cargo", "build", "--release", "--locked",
@@ -255,6 +270,7 @@ class RscodeDesktop < Formula
                "-p", "app", "--lib", "--target", "aarch64-unknown-linux-ohos"
       end
     end
+    system formula_opt_prefix("sccache")/"bin/sccache", "--show-stats" if sccache_dir
 
     hap = buildpath/"hap"
     cp_r res/"hap", hap
