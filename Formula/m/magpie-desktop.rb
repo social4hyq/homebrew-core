@@ -6,6 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -39,17 +40,18 @@ class MagpieDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/electron-tray-close.test.cjs
+    Resources/_shared/magpie-web/shared-web.cjs
+    Resources/_shared/web-shell/tray.cjs
     Resources/magpie-desktop/app-package.json
     Resources/magpie-desktop/app/active-sessions.cjs
     Resources/magpie-desktop/app/config.json
     Resources/magpie-desktop/app/connect.html
     Resources/magpie-desktop/app/main.cjs
     Resources/magpie-desktop/app/package.json
-    Resources/magpie-desktop/app/shared-web.cjs
-    Resources/magpie-desktop/embedded/main.cjs
-    Resources/magpie-desktop/embedded/status.html
+    Resources/magpie-desktop/embedded/config.json
     Resources/magpie-desktop/personalize/prepare.cjs
-    Resources/magpie-desktop/tests/close-handler.test.cjs
     Resources/magpie-desktop/tests/fake-magpie.cjs
     Resources/magpie-desktop/tests/personalize.test.cjs
     Resources/magpie-desktop/tests/shared-web.test.cjs
@@ -70,15 +72,17 @@ class MagpieDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[active-sessions.cjs main.cjs config.json connect.html shared-web.cjs].each do |name|
+    %w[active-sessions.cjs main.cjs config.json connect.html].each do |name|
       cp res/"app"/name, app/name
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/magpie-web/shared-web.cjs", app
+    cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
     icon = buildpath/"internal/gui/icon-256.png"
-    cp icon, app/"tray-icon.png"
+    cp icon, app/"app-icon.png"
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                            '"bundleName": "com.social4hyq.magpie"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
@@ -123,29 +127,7 @@ class MagpieDesktop < Formula
                     ],
               JSON5
 
-    # windowStageClose hides the ability and returns true, which tells the system
-    # not to close the window, so the window goes to the tray. Returning false let
-    # the system close it right after the hide: the ability's session was destroyed
-    # and the whole app was killed and relaunched. The tray quit calls app.exit()
-    # to bypass this handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
@@ -256,6 +238,7 @@ class MagpieDesktop < Formula
     entry = "resources/resfile/resources/app"
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
+    assert_match "#{entry}/tray.cjs", listing
     assert_match "#{entry}/active-sessions.cjs", listing
     assert_match "#{entry}/quit-confirmation.cjs", listing
     package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
@@ -281,15 +264,15 @@ class MagpieDesktop < Formula
     end
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    system "node", "--check", tap_root/"Resources/magpie-desktop/embedded/main.cjs"
+    system "node", "--check", tap_root/"Resources/magpie-desktop/app/main.cjs"
     package_spec = JSON.parse((tap_root/"Resources/magpie-desktop/app-package.json").read)
     assert_equal "libexec/magpie-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "magpie.bin", package_spec.fetch("cli").first.fetch("name")
     assert_equal "share/magpie-desktop/module-acl.json",
                  package_spec.dig("module_overlay", "path")
     tests = tap_root/"Resources/magpie-desktop/tests"
-    system "node", "--test", tests/"close-handler.test.cjs", tests/"shared-web.test.cjs",
-           tests/"shell-start.test.cjs"
+    system "node", "--test", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
+           tests/"shared-web.test.cjs", tests/"shell-start.test.cjs"
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "MAGPIE_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node", tests/"personalize.test.cjs"
     end
