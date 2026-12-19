@@ -78,6 +78,12 @@ fn openharmony_app(app: OpenHarmonyApp) {
         .map(|text| text.trim().to_string())
         .filter(|text| text.starts_with('/'))
         .or_else(|| std::env::var("HOME").ok().filter(|text| text.starts_with('/')));
+    let dir_is_writable = |dir: &str| {
+        let probe = std::path::Path::new(dir).join(".herdr-write-probe");
+        std::fs::create_dir_all(dir).is_ok()
+            && std::fs::write(&probe, b"").is_ok()
+            && std::fs::remove_file(&probe).is_ok()
+    };
     unsafe {
         let runtime_dir = "/data/storage/el2/base/cache";
         std::env::set_var("TMPDIR", runtime_dir);
@@ -85,9 +91,19 @@ fn openharmony_app(app: OpenHarmonyApp) {
         // the installed hc wrapper to the same socket in the app runtime dir.
         std::env::set_var("XDG_RUNTIME_DIR", runtime_dir);
         std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));
-        let state_dir = format!("{sandbox}/state");
-        let _ = std::fs::create_dir_all(&state_dir);
-        std::env::set_var("XDG_STATE_HOME", state_dir);
+        // Only fall back to the sandbox state dir when the host `~/.local/state`
+        // is missing or unwritable; otherwise CLI tools in terminals (e.g.
+        // opencode) would split state from host-launched services.
+        if std::env::var_os("XDG_STATE_HOME").is_none() {
+            let host_state_writable = host_home
+                .as_deref()
+                .is_some_and(|home| dir_is_writable(&format!("{home}/.local/state")));
+            if !host_state_writable {
+                let state_dir = format!("{sandbox}/state");
+                let _ = std::fs::create_dir_all(&state_dir);
+                std::env::set_var("XDG_STATE_HOME", state_dir);
+            }
+        }
     }
     {
         let mut extra = vec!["/opt/harmonybrew/bin".to_string()];
@@ -105,11 +121,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
     }
     if std::env::var_os("HERDR_APP_HOME").is_none() {
         let mut dir = host_home.map_or_else(|| sandbox.to_string(), |home| format!("{home}/.config/herdr-app"));
-        let probe = std::path::Path::new(&dir).join(".herdr-write-probe");
-        let writable = std::fs::create_dir_all(&dir).is_ok()
-            && std::fs::write(&probe, b"").is_ok()
-            && std::fs::remove_file(&probe).is_ok();
-        if !writable {
+        if !dir_is_writable(&dir) {
             dir = sandbox.to_string();
         }
         unsafe { std::env::set_var("HERDR_APP_HOME", dir) };
