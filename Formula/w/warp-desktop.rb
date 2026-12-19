@@ -8,9 +8,8 @@ class WarpDesktop < Formula
   revision 34
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r36"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6e9f16b44caa74e03ad34d98b2caa776aec60bde1a01ac11171035a79f115b87"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r37"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ded4009e6e53ef538e316bb2c8acc72b99afc0114d81e6abcda6a2f7e2b0ebe1"
   end
 
   depends_on "cmake" => :build
