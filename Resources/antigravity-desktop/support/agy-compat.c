@@ -65,6 +65,7 @@ static char agy_trace_path[512];
 static int agy_stderr_pipe = -1;
 static int agy_stderr_original = -1;
 static int agy_is_engine;
+static volatile int agy_selftest_mode;
 
 
 static long agy_raw_syscall(long number, long a1, long a2, long a3,
@@ -210,6 +211,21 @@ static void append_hex(char **out, unsigned long value) {
   while (count) *(*out)++ = digits[--count];
 }
 
+static void trace_lost(unsigned long iteration) {
+  if (!agy_trace_path[0]) return;
+  int fd = open(agy_trace_path, 0x441, 0600);
+  if (fd < 0) return;
+  char line[128];
+  char *p = line;
+  append_str(&p, "LOST pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " iter=");
+  append_dec(&p, iteration);
+  append_str(&p, "\n");
+  write(fd, line, (unsigned long)(p - line));
+  close(fd);
+}
+
 static void trace_init(int sigaction_result, int env_lib, int env_preload) {
   if (!agy_trace_path[0]) return;
   int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
@@ -218,6 +234,8 @@ static void trace_init(int sigaction_result, int env_lib, int env_preload) {
   char *p = line;
   append_str(&p, "INIT pid=");
   append_dec(&p, agy_getpid());
+  append_str(&p, " engine=");
+  append_dec(&p, (unsigned long)agy_is_engine);
   append_str(&p, " glibc=");
   append_dec(&p, (unsigned long)agy_seen_glibc_loader);
   append_str(&p, " libc_runtime=");
@@ -275,27 +293,56 @@ static void trace_selftest_value(const char *label, long value) {
   close(fd);
 }
 
+static void agy_test_one_syscall(unsigned long number) {
+  int fds[2] = {-1, -1};
+  agy_compat_install_handler();
+  long pr = agy_raw_syscall(59 /* pipe2 */, (long)fds, 0, 0, 0, 0, 0);
+  if (pr != 0) return;
+  long child = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+  if (child == 0) {
+    agy_raw_syscall(57 /* close */, (long)fds[0], 0, 0, 0, 0, 0);
+    register long x8 __asm__("x8") = (long)number;
+    register long x0 __asm__("x0") = 0;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
+    long child_result = x0;
+    agy_raw_syscall(64 /* write */, (long)fds[1], (long)&child_result, 8, 0, 0, 0);
+    agy_raw_syscall(57 /* close */, (long)fds[1], 0, 0, 0, 0, 0);
+    agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
+    for (;;) {}
+  }
+  if (child < 0) {
+    agy_raw_syscall(57, (long)fds[0], 0, 0, 0, 0, 0);
+    agy_raw_syscall(57, (long)fds[1], 0, 0, 0, 0, 0);
+    agy_raw_trace_pair("SCLONE", number, child);
+    return;
+  }
+  agy_raw_syscall(57, (long)fds[1], 0, 0, 0, 0, 0);
+  long result = -9999;
+  long got = agy_raw_syscall(63 /* read */, (long)fds[0], (long)&result, 8, 0, 0, 0);
+  agy_raw_syscall(57, (long)fds[0], 0, 0, 0, 0, 0);
+  if (got != 8) result = -9999;
+  long status = 0;
+  agy_raw_syscall(260 /* wait4 */, child, (long)&status, 0, 0, 0, 0);
+  agy_raw_trace_pair("SR", number, result);
+  if (status != 0) agy_raw_trace_pair("SS", number, status);
+}
+
 static void agy_run_selftest(void) {
   if (!agy_is_engine) return;
-  for (unsigned long number = 292; number <= 500; number++) {
-    long child = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
-    if (child == 0) {
-      register long x8 __asm__("x8") = (long)number;
-      register long x0 __asm__("x0") = 0;
-      __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
-      agy_raw_trace_pair("SE", number, x0);
-      agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
-      for (;;) {}
-    }
-    if (child > 0) {
-      long status = 0;
-      agy_raw_syscall(260 /* wait4 */, child, (long)&status, 0, 0, 0, 0);
-      if (status != 0) agy_raw_trace_pair("SW", number, status);
-    } else {
-      agy_raw_trace_pair("SCLONE", number, child);
-      break;
-    }
-  }
+  agy_selftest_mode = 1;
+  for (unsigned long number = 426; number <= 500; number++) agy_test_one_syscall(number);
+  for (unsigned long number = 372; number <= 425; number++) agy_test_one_syscall(number);
+  for (unsigned long number = 292; number <= 371; number++) agy_test_one_syscall(number);
+  agy_selftest_mode = 0;
+  agy_raw_trace_pair("SDONE", 0, 0);
+}
+
+static void *agy_selftest_thread(void *argument) {
+  (void)argument;
+  struct agy_timespec pause = {0, 800 * 1000 * 1000};
+  nanosleep(&pause, 0);
+  agy_run_selftest();
+  return 0;
 }
 
 static void *agy_stderr_proxy_thread(void *argument) {
@@ -344,7 +391,7 @@ static void agy_sigsys_handler(int signal_number, void *info, void *context) {
   (void)info;
   struct agy_ucontext *uc = (struct agy_ucontext *)context;
   unsigned long number = (unsigned long)uc->uc_mcontext.regs[8];
-  trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
+  if (!agy_selftest_mode) trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
   /* The kernel resumes at the instruction after svc; report ENOSYS. */
   uc->uc_mcontext.regs[0] = (unsigned long long)-38LL;
 }
@@ -361,14 +408,17 @@ static int agy_compat_install_handler(void) {
 
 static void *agy_rearm_thread(void *argument) {
   (void)argument;
-  struct agy_timespec pause = {0, 50 * 1000 * 1000};
+  struct agy_timespec pause = {0, 20 * 1000 * 1000};
   for (unsigned long i = 0;; i++) {
     nanosleep(&pause, 0);
+    struct agy_sigaction current;
+    volatile unsigned char *raw = (volatile unsigned char *)&current;
+    for (unsigned long k = 0; k < sizeof(current); k++) raw[k] = 0;
+    int query = sigaction(31, 0, &current);
+    int ours = query == 0 && current.sa_sigaction == agy_sigsys_handler;
+    if (!ours) trace_lost(i);
     int result = agy_compat_install_handler();
-    if (i == 0 || i == 5 || i == 20 || i == 100 || i == 1000) {
-      trace_rearm((int)i, result);
-    }
-    if (i == 10) agy_run_selftest();
+    if (i % 10 == 0) trace_rearm((int)i, result);
   }
   return 0;
 }
@@ -376,6 +426,10 @@ static void *agy_rearm_thread(void *argument) {
 __attribute__((constructor)) static void agy_compat_init(void) {
   setup_trace_path();
   scan_maps();
+  {
+    unsigned long mask = 1UL << 30; /* SIGSYS */
+    agy_raw_syscall(135 /* rt_sigprocmask */, 1 /* SIG_UNBLOCK */, (long)&mask, 0, 8, 0, 0);
+  }
   int sigaction_result = agy_compat_install_handler();
   char *lib_path = getenv("LD_LIBRARY_PATH");
   char *preload_path = getenv("LD_PRELOAD");
@@ -408,6 +462,8 @@ __attribute__((constructor)) static void agy_compat_init(void) {
     }
     unsigned long thread_id = 0;
     pthread_create(&thread_id, 0, agy_rearm_thread, 0);
+    unsigned long selftest_thread = 0;
+    pthread_create(&selftest_thread, 0, agy_selftest_thread, 0);
   }
   /* OHOS child processes have their own compatible libc; do not inject a
    * glibc shim into node or other sidecars. */
