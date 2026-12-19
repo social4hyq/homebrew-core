@@ -1,7 +1,7 @@
-// Command multica-desktop-bridge lets the sandboxed OpenHarmony desktop app
-// reach the host: it exposes a small, authenticated loopback HTTP API for the
-// few things the desktop daemon manager needs (running the multica CLI for
-// daemon lifecycle, and reading/writing a profile's config files and log).
+// Command multica-desktop-bridge exposes a small, authenticated loopback HTTP
+// API for the OpenHarmony desktop daemon manager: running the bundled multica
+// CLI for daemon lifecycle, and reading/writing a profile's config files and
+// log. The app starts it inside the sandbox with embedded/main.cjs.
 package main
 
 import (
@@ -125,37 +125,6 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(name, path)
-}
-
-// CheckHealth reports whether a bridge answers /health on the given loopback
-// port and can actually run its CLI. It exists so shell scripts need neither
-// curl nor bash's /dev/tcp, which is unreliable on OpenHarmony.
-//
-// A bridge that predates the CLI check answers {"ok":true} without "cli_ok".
-// It cannot vouch for its CLI, so it is reported unhealthy and the launcher
-// replaces it.
-func CheckHealth(port int, timeout time.Duration) error {
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	var body struct {
-		OK    bool  `json:"ok"`
-		CLIOK *bool `json:"cli_ok"`
-	}
-	if resp.StatusCode != http.StatusOK ||
-		json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil || !body.OK {
-		return errors.New("unexpected /health response")
-	}
-	if body.CLIOK == nil {
-		return errors.New("bridge predates the CLI health check")
-	}
-	if !*body.CLIOK {
-		return errors.New("bridge CLI is not usable")
-	}
-	return nil
 }
 
 // NewHandler builds the bridge HTTP handler.
