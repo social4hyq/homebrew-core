@@ -12,7 +12,6 @@ import { AccessibilityPlugin } from '@ohos-rs/ability-plugin-accessibility';
 import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
 import { ClipboardPlugin } from '@ohos-rs/ability-plugin-clipboard';
 import { FilesPlugin } from '@ohos-rs/ability-plugin-files';
-import { MenuPlugin } from '@ohos-rs/ability-plugin-menu';
 import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
 import { PermissionPlugin } from '@ohos-rs/ability-plugin-permission';
 import { ProcessPlugin } from '@ohos-rs/ability-plugin-process';
@@ -150,7 +149,6 @@ export default class EntryAbility extends NativeAbility {
   }
 
   public bridgePlugins = [
-    new LazyPlugin(() => new MenuPlugin({ showMenuBar: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'warp-ohos' })),
     new LazyPlugin(() => new ProcessPlugin()),
     new LazyPlugin(() => new SystemStatePlugin()),

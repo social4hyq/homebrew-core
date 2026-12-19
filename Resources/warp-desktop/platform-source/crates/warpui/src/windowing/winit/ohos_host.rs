@@ -138,12 +138,6 @@ impl OhosHost {
                         }
                     }
                 }
-                super::ohos::OhosSystemAction::MenuClick { id } => {
-                    self.inner.handle_ohos_menu_click(&id);
-                }
-                super::ohos::OhosSystemAction::MenuOpened { window_id } => {
-                    self.inner.handle_ohos_menu_opened(&window_id);
-                }
             }
         }
     }
