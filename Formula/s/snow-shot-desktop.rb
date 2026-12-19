@@ -12,9 +12,9 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r2"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "de759cbe115ff26b7fea60f3c06b7599107c8f9c486a301aff576dd88c629f8b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.0-r3"
+    rebuild 2
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef56cc837b095ba3c38906d93c1c14d5376d7188c1d0a3395a0363fada940ef6"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -38,12 +38,14 @@ class SnowShotDesktop < Formula
   depends_on "libpng" => :build
   depends_on "libtiff" => :build
   depends_on "little-cms2" => :build
+  depends_on "lld@22" => :build
+  depends_on "llvm@22" => :build
   depends_on "lunasvg" => :build
   depends_on "minizip-ng" => :build
   depends_on "ninja" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "ohos-sdk" => :build
+  depends_on "ohos-sdk-native" => :build
   depends_on "openexr" => :build
   depends_on "openjph" => :build
   depends_on "openssl@4" => :build
@@ -141,11 +143,6 @@ class SnowShotDesktop < Formula
     sha256 "0100cea754381ef5839e1565f4f96e328cc3014b75103b4e0d268102e420c29a"
   end
 
-  resource "jthread" do
-    url "https://github.com/josuttis/jthread/archive/0fa8d394254886c555d6faccd0a3de819b7d47f8.tar.gz"
-    sha256 "d3a20e0c1b2758c4545b0a97490afa2986e39c8b4387c3dba2007def742cbeb0"
-  end
-
   # The SDK QtNetwork is built with -no-openssl (no QSslSocket): rebuild that
   # qtbase snapshot with the OpenSSL backend and ship it with its TLS plugin.
   resource "qtbase" do
@@ -215,17 +212,43 @@ class SnowShotDesktop < Formula
     archive.fetch
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
-    ohos_sdk = formula_opt_prefix("ohos-sdk")
+    native_sdk = formula_opt_prefix("ohos-sdk-native")
+    llvm22 = formula_opt_prefix("llvm@22")
+    lld22 = formula_opt_prefix("lld@22")
+    toolchains = formula_opt_prefix("ohos-sdk-toolchains")
     opencv = formula_opt_prefix("snow-shot-opencv")
-    ENV.prepend_path "PATH", ohos_sdk/"native/llvm/bin"
+    ENV.prepend_path "PATH", native_sdk/"llvm/bin"
+    ENV.prepend_path "PATH", lld22/"bin"
+    ENV.prepend_path "PATH", llvm22/"bin"
+    toolchain = buildpath/"ohos-llvm22.toolchain.cmake"
+    toolchain.write <<~CMAKE
+      include("#{native_sdk}/build/cmake/ohos.toolchain.cmake")
+      set(TOOLCHAIN_ROOT_PATH "#{llvm22}")
+      set(TOOLCHAIN_BIN_PATH "#{llvm22}/bin")
+      set(CMAKE_C_COMPILER "#{llvm22}/bin/clang")
+      set(CMAKE_CXX_COMPILER "#{llvm22}/bin/clang++")
+      set(CMAKE_ASM_COMPILER "#{llvm22}/bin/clang")
+      unset(CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN)
+      unset(CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN)
+      unset(CMAKE_ASM_COMPILER_EXTERNAL_TOOLCHAIN)
+      set(CMAKE_AR "#{llvm22}/bin/llvm-ar" CACHE FILEPATH "Archiver" FORCE)
+      set(CMAKE_RANLIB "#{llvm22}/bin/llvm-ranlib" CACHE FILEPATH "Ranlib" FORCE)
+      set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "Disable C++20 module scanning" FORCE)
+      set(CMAKE_CXX_MODULE_STD OFF CACHE BOOL "Disable C++ std module" FORCE)
+    CMAKE
     ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
     ENV["HOS_SDK_HOME"] = (clt/"sdk").to_s
     ENV["OPENSSL_DIR"] = formula_opt_prefix("openssl@4").to_s
     clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
     odie "staged CLT missing clang runtime" if clang_lib.nil?
     ENV["LD_LIBRARY_PATH"] = [
-      "#{qt}/lib", "#{clt}/lib", clang_lib.to_s,
-      "#{opencv}/lib", "#{formula_opt_prefix("zstd")}/lib"
+      "#{qt}/lib",
+      "#{llvm22}/lib/aarch64-linux-ohos",
+      "#{native_sdk}/sysroot/usr/lib/aarch64-linux-ohos",
+      "#{clt}/lib",
+      clang_lib.to_s,
+      "#{opencv}/lib",
+      "#{formula_opt_prefix("zstd")}/lib",
     ].join(":")
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
@@ -234,7 +257,6 @@ class SnowShotDesktop < Formula
     resource("snow-shot-updater").stage buildpath/"snow_shot/rust/snow-shot-updater"
     resource("snow-draw-engine").stage buildpath/"snow-draw-engine"
     resource("snow_draw_qt").stage buildpath/"snow_draw_qt"
-    resource("jthread").stage buildpath/"jthread"
     mkdir_p ocr_crate
     tap_root = Pathname(__FILE__).parent.parent.parent
     res = tap_root/"Resources/snow-shot-desktop"
@@ -303,14 +325,14 @@ class SnowShotDesktop < Formula
 
     # Rebuild QtNetwork with OpenSSL first and keep only its two payload files;
     # this also frees the Qt build tree before the larger application build.
-    qt_tls = build_qt_tls(qt, ohos_sdk)
+    qt_tls = build_qt_tls(qt, native_sdk, toolchain)
 
     zlib_ng = formula_opt_prefix("zlib-ng-compat")
     qt_module_path = buildpath/"cmake/qt-modules"
     vulkan_include = buildpath/"vulkan-headers/include"
     mkdir_p vulkan_include
     %w[vulkan vk_video].each do |name|
-      source = ohos_sdk/"native/sysroot/usr/include"/name
+      source = native_sdk/"sysroot/usr/include"/name
       cp_r source, vulkan_include/name if source.directory?
     end
     mkdir_p qt_module_path
@@ -386,6 +408,7 @@ class SnowShotDesktop < Formula
         "-DCMAKE_CXX_COMPILER_LAUNCHER=#{ccache_bin}",
       ]
     end
+    linker_flags = "-fuse-ld=#{lld22}/bin/ld.lld -L#{llvm22}/lib/aarch64-linux-ohos -L#{qt}/lib -lc++_shared"
     system "cmake", "-B", "build", "-S", ".", "-G", "Ninja",
            *qt_component_args,
            "-DQt6LinguistTools_DIR=#{linguist_cmake}",
@@ -395,7 +418,7 @@ class SnowShotDesktop < Formula
            "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
            "-DQT_INTERNAL_ABSOLUTE_TRANSLATIONS_DIR=#{qt_translation_dir}",
            "-DFETCHCONTENT_SOURCE_DIR_SNOW_MICROTEX_SOURCE=#{microtex_source_dir}",
-           "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{ohos_sdk}/native/build/cmake/ohos.toolchain.cmake",
+           "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{toolchain}",
            "-DOHOS_ARCH=arm64-v8a",
            "-DSNOW_FFMPEG_ROOT=#{formula_opt_prefix("ffmpeg")}",
            "-DVulkanHeaders_DIR=#{qt}/share/vk-shim/lib/cmake/VulkanHeaders",
@@ -426,9 +449,9 @@ class SnowShotDesktop < Formula
            "-DZLIB_LIBRARY=#{zlib_ng}/lib/libz.so",
            "-DPNG_PNG_INCLUDE_DIR=#{formula_opt_prefix("libpng")}/include",
            "-DPNG_LIBRARY=#{formula_opt_prefix("libpng")}/lib/libpng.so",
-           "-DCMAKE_CXX_FLAGS=-march=armv8-a+crc -I#{buildpath}/jthread/source",
-           "-DCMAKE_EXE_LINKER_FLAGS=-L#{qt}/lib -lc++_shared",
-           "-DCMAKE_SHARED_LINKER_FLAGS=-L#{qt}/lib -lc++_shared",
+           "-DCMAKE_CXX_FLAGS=-march=armv8-a+crc",
+           "-DCMAKE_EXE_LINKER_FLAGS=#{linker_flags}",
+           "-DCMAKE_SHARED_LINKER_FLAGS=#{linker_flags}",
            "-DSNOW_SHOT_ENABLE_STRICT_COMPILE=OFF",
            "-DSNOW_APPS_BUILD_SNOW_SHOT=ON",
            "-DSNOW_APPS_BUILD_SNOW_SHOT_MINI=OFF",
@@ -453,18 +476,10 @@ class SnowShotDesktop < Formula
     # descriptor and Unix socket published under the user's data directory.
     mcp_bridge = buildpath/"build/snow_shot/snow-shot-mcp"
     odie "snow-shot-desktop: MCP bridge was not built" unless mcp_bridge.executable?
-    sign_tool = ohos_sdk/"bin/binary-sign-tool"
-    objcopy = ohos_sdk/"native/llvm/bin/llvm-objcopy"
-    odie "snow-shot-desktop: OHOS signing tool is missing" unless sign_tool.executable?
-    odie "snow-shot-desktop: OHOS llvm-objcopy is missing" unless objcopy.executable?
-    system objcopy, "--remove-section=.codesign", mcp_bridge
-    signed_mcp = Pathname("#{mcp_bridge}.signed")
-    system sign_tool, "sign", "-selfSign", "1", "-inFile", mcp_bridge, "-outFile", signed_mcp
-    mv signed_mcp, mcp_bridge
-    chmod 0755, mcp_bridge
+    sign_ohos_binary(mcp_bridge, llvm22, toolchains)
     bin.install mcp_bridge => "snow-shot-mcp"
 
-    package_hap(qt, clt, ohos_sdk, qt_tls)
+    package_hap(qt, clt, native_sdk, qt_tls, toolchain, llvm22, lld22, toolchains)
     unsigned_hap = "hap-proj/entry/build/default/outputs/default/entry-default-unsigned.hap"
     libexec.install unsigned_hap => "snow-shot-desktop-unsigned.hap"
 
@@ -521,7 +536,19 @@ class SnowShotDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
-  def build_qt_tls(qt_sdk, native_sdk)
+  def sign_ohos_binary(binary, llvm22, toolchains)
+    sign_tool = toolchains/"lib/binary-sign-tool"
+    objcopy = llvm22/"bin/llvm-objcopy"
+    odie "snow-shot-desktop: OHOS signing tool is missing" unless sign_tool.executable?
+    odie "snow-shot-desktop: llvm-objcopy is missing" unless objcopy.executable?
+    system objcopy, "--remove-section=.codesign", binary
+    signed = Pathname("#{binary}.signed")
+    system sign_tool, "sign", "-selfSign", "1", "-inFile", binary, "-outFile", signed
+    mv signed, binary
+    chmod 0755, binary
+  end
+
+  def build_qt_tls(qt_sdk, native_sdk, toolchain)
     source = buildpath/"qtbase-source"
     mkdir_p source
     resource("qtbase").stage do
@@ -546,7 +573,7 @@ class SnowShotDesktop < Formula
     end
     sdk_root = buildpath/"qt-ohos-sdk-root"
     mkdir_p sdk_root
-    ln_sf native_sdk/"native", sdk_root/"native"
+    ln_sf native_sdk, sdk_root/"native"
     openssl = formula_opt_prefix("openssl@4")
     build_dir = buildpath/"qtbase-build"
     mkdir_p build_dir
@@ -571,6 +598,7 @@ class SnowShotDesktop < Formula
                "-DOPENSSL_INCLUDE_DIR=#{openssl}/include",
                "-DNODE_ADDON_API_ROOT=#{node_addon_api.parent}",
                "-DNodeAddonApi_INCLUDE_DIR=#{node_addon_api}",
+               "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{toolchain}",
                "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH"
         system "ninja", "-j#{ENV.make_jobs}", "Core", "Network", "QTlsBackendOpenSSLPlugin"
       end
@@ -590,7 +618,7 @@ class SnowShotDesktop < Formula
     [payload/"libQt6Network.so", payload/"libqopensslbackend.so"]
   end
 
-  def package_qt_tls(qt_tls, stage, native_sdk)
+  def package_qt_tls(qt_tls, stage, llvm22, toolchains)
     library, plugin = qt_tls
     patchelf = formula_opt_prefix("patchelf")/"bin/patchelf"
     network = buildpath/"libQt6Network.so.6"
@@ -604,18 +632,8 @@ class SnowShotDesktop < Formula
     system patchelf, "--replace-needed", "libQt6Network.so", "libQt6Network.so.6",
            "--replace-needed", "libQt6Core.so", "libQt6Core.so.6",
            "--force-rpath", "--set-rpath", "$ORIGIN:$ORIGIN/..", tls_plugin
-    sign_tool = native_sdk/"bin/binary-sign-tool"
-    odie "binary-sign-tool is missing from the OHOS SDK" unless sign_tool.executable?
-    # The OHOS compiler already writes a .codesign section; it makes
-    # binary-sign-tool reject the file, so drop it before signing.
-    objcopy = native_sdk/"native/llvm/bin/llvm-objcopy"
-    odie "llvm-objcopy is missing from the OHOS SDK" unless objcopy.executable?
     [network, tls_plugin].each do |binary|
-      system objcopy, "--remove-section=.codesign", binary
-      signed = Pathname("#{binary}.signed")
-      system sign_tool, "sign", "-selfSign", "1", "-inFile", binary, "-outFile", signed
-      mv signed, binary
-      chmod 0755, binary
+      sign_ohos_binary(binary, llvm22, toolchains)
     end
     libs = stage/"entry/libs/arm64-v8a"
     cp network, libs/"libQt6Network.so.6"
@@ -638,7 +656,7 @@ class SnowShotDesktop < Formula
     end
   end
 
-  def build_x265_compat_library(qt_sdk, native_sdk)
+  def build_x265_compat_library(qt_sdk, toolchain, llvm22, lld22, toolchains)
     source_root = buildpath/"x265-compat-source"
     build_root = buildpath/"x265-compat-build"
     lib_dir = buildpath/"x265-compat/lib"
@@ -666,7 +684,7 @@ class SnowShotDesktop < Formula
         "-G", "Ninja",
         "-DCMAKE_MAKE_PROGRAM=#{formula_opt_prefix("ninja")}/bin/ninja",
         "-DCMAKE_TOOLCHAIN_FILE=#{qt_sdk}/lib/cmake/Qt6/qt.toolchain.cmake",
-        "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{native_sdk}/native/build/cmake/ohos.toolchain.cmake",
+        "-DQT_CHAINLOAD_TOOLCHAIN_FILE=#{toolchain}",
         "-DOHOS_ARCH=arm64-v8a",
         "-DCMAKE_BUILD_TYPE=Release"
       ]
@@ -684,12 +702,14 @@ class SnowShotDesktop < Formula
                *cmake_common, "-DMAIN12=ON", *high_bit_depth
         system "cmake", "--build", (build_root/"12bit").to_s, "--parallel"
         cp build_root/"12bit/libx265.a", build_root/"8bit/libx265_main12.a"
+        x265_linker_flags = "-fuse-ld=#{lld22}/bin/ld.lld -L#{llvm22}/lib/aarch64-linux-ohos " \
+                            "-L#{qt_sdk}/lib -lc++_shared"
         system "cmake", "-S", x265_source, "-B", (build_root/"8bit").to_s,
                *cmake_common,
                "-DENABLE_SHARED=ON", "-DENABLE_CLI=OFF",
                "-DLINKED_10BIT=ON", "-DLINKED_12BIT=ON",
                "-DEXTRA_LINK_FLAGS=-L.", "-DEXTRA_LIB=x265_main10.a;x265_main12.a",
-               "-DCMAKE_SHARED_LINKER_FLAGS=-L#{qt_sdk}/lib -lc++_shared"
+               "-DCMAKE_SHARED_LINKER_FLAGS=#{x265_linker_flags}"
         system "cmake", "--build", (build_root/"8bit").to_s, "--parallel"
       end
     end
@@ -703,19 +723,11 @@ class SnowShotDesktop < Formula
     patchelf = formula_opt_prefix("patchelf")/"bin/patchelf"
     system patchelf, "--set-soname", "libx265.so.217",
            "--force-rpath", "--set-rpath", "$ORIGIN", library
-    sign_tool = native_sdk/"bin/binary-sign-tool"
-    objcopy = native_sdk/"native/llvm/bin/llvm-objcopy"
-    if sign_tool.executable? && objcopy.executable?
-      system objcopy, "--remove-section=.codesign", library
-      signed = Pathname("#{library}.signed")
-      system sign_tool, "sign", "-selfSign", "1", "-inFile", library, "-outFile", signed
-      mv signed, library
-      chmod 0755, library
-    end
+    sign_ohos_binary(library, llvm22, toolchains)
     lib_dir
   end
 
-  def package_hap(qt_sdk, command_line_tools, native_sdk, qt_tls)
+  def package_hap(qt_sdk, command_line_tools, native_sdk, qt_tls, toolchain, llvm22, lld22, toolchains)
     sdk_overlay = buildpath/"hap-sdk/default/openharmony"
     mkdir_p sdk_overlay
     (command_line_tools/"sdk/default").children.each do |entry|
@@ -740,7 +752,7 @@ class SnowShotDesktop < Formula
 
         ln_s entry, native_overlay/"llvm"/entry.basename
       end
-      ln_s native_sdk/"native/llvm/bin", native_overlay/"llvm/bin"
+      ln_s native_sdk/"llvm/bin", native_overlay/"llvm/bin"
     end
     ENV["DEVECO_SDK_HOME"] = (buildpath/"hap-sdk").to_s
     ENV["HOS_SDK_HOME"] = (buildpath/"hap-sdk").to_s
@@ -749,7 +761,7 @@ class SnowShotDesktop < Formula
     app_lib = buildpath/"build/snow_shot/libsnow_shot.so"
     runtime_lib_dirs = [app_lib.dirname.to_s]
     if x265_compat_required?
-      runtime_lib_dirs << build_x265_compat_library(qt_sdk, native_sdk).to_s
+      runtime_lib_dirs << build_x265_compat_library(qt_sdk, toolchain, llvm22, lld22, toolchains).to_s
     end
     runtime_lib_dirs += recursive_dependencies.filter_map do |dependency|
       library_directory = dependency.to_formula.opt_lib
@@ -762,7 +774,7 @@ class SnowShotDesktop < Formula
         "harmonyos-package-source-directory": "#{qt_sdk}/src/harmonyos/templates",
         "harmonyos-app-name": "snow-shot",
         "harmonyos-app-bundle-name": "com.social4hyq.snowshot",
-        "ndk-root": "#{native_sdk}/native",
+        "ndk-root": "#{native_sdk}",
         "qtLibsDirectory": "#{qt_sdk}/lib",
         "qtPluginsDirectory": "#{qt_sdk}/plugins",
         "qtLibExecsDirectory": "#{qt_sdk}/libexec",
@@ -821,8 +833,12 @@ class SnowShotDesktop < Formula
     libs = stage/"entry/libs/arm64-v8a"
     cp buildpath/"build/snow_shot/libsnow_shot_image_codec_backend.so", libs
     cp formula_opt_prefix("zlib-ng-compat")/"lib/libz.so.1", libs/"libz.so.1"
+    libcxx = libs/"libc++_shared.so"
+    cp llvm22/"lib/aarch64-linux-ohos/libc++_shared.so", libcxx
+    chmod 0755, libcxx
+    sign_ohos_binary(libcxx, llvm22, toolchains)
     cp buildpath/"build/cargo/aarch64-unknown-linux-ohos/release/libsnow_ocr_inprocess.so", libs
-    package_qt_tls(qt_tls, stage, native_sdk)
+    package_qt_tls(qt_tls, stage, llvm22, toolchains)
     ocr_output = stage/"entry/src/main/resources/rawfile/ocr"
     system "python3", res/"support/scripts/stage-ohos-ocr-assets.py",
            "--source-manifest", buildpath/"snow_shot/packaging/snow-shot-ocr-asset-manifest-arm64.json",
@@ -847,10 +863,10 @@ class SnowShotDesktop < Formula
     hap = stage/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     system "python3", (res/"support/scripts/finalize-ohos-ocr-manifest.py").to_s, hap.to_s
     system "python3", (res/"support/scripts/add-ohos-module-permissions.py").to_s, hap.to_s
-    sdk_lib_dir = native_sdk/"native/sysroot/usr/lib/aarch64-linux-ohos"
+    sdk_lib_dir = native_sdk/"sysroot/usr/lib/aarch64-linux-ohos"
     clt_lib_dir = command_line_tools/"sdk/default/openharmony/native/sysroot/usr/lib/aarch64-linux-ohos"
     system "python3", res/"support/scripts/test-snow-shot-hap-runtime-closure.py",
-           hap, "--readelf", native_sdk/"native/llvm/bin/llvm-readelf",
+           hap, "--readelf", llvm22/"bin/llvm-readelf",
            "--system-lib-dir", sdk_lib_dir, "--system-lib-dir", clt_lib_dir
   end
 
