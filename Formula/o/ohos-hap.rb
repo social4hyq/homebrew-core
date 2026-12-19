@@ -9,7 +9,7 @@ class OhosHap < Formula
   version "1.0.0"
   sha256 "7fdee1bfb7393c151fa09b3714ecc4796e53d9876557e9933c5890319ffb4daa"
   license "MIT"
-  revision 13
+  revision 14
 
   livecheck do
     skip "Version tracks the L0 contract, not the npm package"
@@ -22,7 +22,8 @@ class OhosHap < Formula
 
   depends_on "bash" # auth/profile run bash
   depends_on "node"
-  depends_on "ohos-sdk-toolchains" # hdc / hap-sign-tool / PermissionDefinitions for the vendor toolchain adapter
+  depends_on "ohos-hdc" # host-mode hdc for signature generate device detection
+  depends_on "ohos-sdk-toolchains" # hap-sign-tool / PermissionDefinitions for the vendor toolchain adapter
   depends_on "openjdk@21" # Java hap-sign-tool signs ELF files nested in HNP packages
   depends_on "unzip" # inspect reads module.json from the final signed HAP
 
@@ -113,9 +114,9 @@ class OhosHap < Formula
     chmod 0755, cli_js # invoked directly via its shebang by vendor-auth/profile-refresh
 
     # devecocli's signature generate needs a toolchain laid out the way its
-    # ToolProvider expects. Build a signing-only adapter from ohos-sdk-toolchains:
-    # node/ohpm/hvigor are stubbed (no build here), while hdc / hap-sign-tool /
-    # PermissionDefinitions and the SDK metadata are real.
+    # ToolProvider expects. Build a signing-only adapter from ohos-sdk-toolchains
+    # and ohos-hdc: node/ohpm/hvigor are stubbed (no build here), while hdc /
+    # hap-sign-tool / PermissionDefinitions and the SDK metadata are real.
     toolchain = libexec/"deveco-toolchain"
     node_stub = toolchain/"node/bin/node"
     node_stub.dirname.mkpath
@@ -135,7 +136,7 @@ class OhosHap < Formula
     cp sdk_tools/"oh-uni-package.json", metadata
     sdk_info = JSON.parse(metadata.read)
     (toolchain/"sdk/default/sdk-pkg.json").write JSON.generate("data" => sdk_info)
-    (sdk/"toolchains/hdc").write_env_script sdk_tools/"hdc", {}
+    (sdk/"toolchains/hdc").write_env_script formula_opt_bin("ohos-hdc")/"ohos-hdc", {}
     signer = sdk/"toolchains/lib/hap-sign-tool"
     signer.dirname.mkpath
     signer.write_env_script sdk_tools/"lib/hap-sign-tool", {}
