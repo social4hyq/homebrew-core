@@ -3,11 +3,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HOST_ADDR: &str = "127.0.0.1:19877";
@@ -737,6 +739,8 @@ pub struct CataloguePackage {
     pub version: String,
     pub aliases: Vec<String>,
     pub deps: Vec<String>,
+    #[serde(default)]
+    pub installs_30d: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -786,6 +790,118 @@ pub fn load_catalogue(
             }
         }
     }
+}
+
+#[derive(Serialize, Deserialize)]
+struct CachedDownloads {
+    fetched_at: u64,
+    counts: HashMap<String, u64>,
+}
+
+pub fn load_download_counts(env: &HostEnv, refresh: bool) -> Result<HashMap<String, u64>, String> {
+    let cache_file = env.cache_dir.join("brewui-gpui-downloads-30d.json");
+    let cached = fs::read_to_string(&cache_file)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<CachedDownloads>(&raw).ok());
+    if !refresh
+        && let Some(cached) = &cached
+        && now_millis().saturating_sub(cached.fetched_at) < 60 * 60 * 1000
+    {
+        return Ok(cached.counts.clone());
+    }
+    match fetch_download_counts() {
+        Ok(counts) => {
+            let snapshot = CachedDownloads {
+                fetched_at: now_millis(),
+                counts: counts.clone(),
+            };
+            if let Ok(raw) = serde_json::to_string(&snapshot) {
+                let _ = fs::write(&cache_file, raw);
+            }
+            Ok(counts)
+        }
+        Err(error) => cached.map(|cached| cached.counts).ok_or(error),
+    }
+}
+
+fn fetch_download_counts() -> Result<HashMap<String, u64>, String> {
+    let dates: Vec<String> = (1..=30).map(utc_date_days_ago).collect();
+    let mut counts = HashMap::new();
+    let mut loaded_days = 0;
+    for chunk in dates.chunks(6) {
+        let snapshots = thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|date| scope.spawn(|| fetch_download_day(date)))
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|handle| handle.join().ok().flatten())
+                .collect::<Vec<_>>()
+        });
+        for snapshot in snapshots {
+            loaded_days += 1;
+            for (name, count) in snapshot {
+                *counts.entry(name).or_insert(0) += count;
+            }
+        }
+    }
+    if loaded_days == 0 {
+        Err("无法读取 Harmonybrew 30 天下载统计".to_string())
+    } else {
+        Ok(counts)
+    }
+}
+
+fn fetch_download_day(date: &str) -> Option<HashMap<String, u64>> {
+    let output = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "5",
+            "--max-time",
+            "7",
+            "--max-filesize",
+            "8388608",
+        ])
+        .arg(format!(
+            "https://harmonybrew.atomgit.com/stats/stats-{date}.json"
+        ))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let object = value.as_object()?;
+    Some(
+        object
+            .iter()
+            .filter_map(|(name, value)| value.as_u64().map(|count| (name.clone(), count)))
+            .collect(),
+    )
+}
+
+fn utc_date_days_ago(days_ago: u64) -> String {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .div_euclid(86_400) as i64
+        - days_ago as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    if month <= 2 {
+        year += 1;
+    }
+    format!("{year:04}{month:02}{day:02}")
 }
 
 fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackage>, String> {
@@ -927,6 +1043,7 @@ fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackag
             version,
             aliases,
             deps,
+            installs_30d: 0,
         });
     }
     Ok(packages)

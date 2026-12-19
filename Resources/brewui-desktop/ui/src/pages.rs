@@ -5,9 +5,9 @@ use crate::app::{
 };
 use crate::host::{CataloguePackage, DesktopApp, LivePkg};
 use crate::render::{
-    BtnKind, action_button, format_date, glyph, input_field, kv_row, pill, section_title,
-    skeleton_inspector, skeleton_package_rows, skeleton_plain_rows, skeleton_report_lines,
-    textarea_field,
+    BtnKind, action_button, command_block, format_date, glyph, input_field, kv_row, page_header,
+    pill, section_title, segmented_control, skeleton_inspector, skeleton_package_rows,
+    skeleton_plain_rows, skeleton_report_lines, textarea_field,
 };
 use crate::theme::Palette;
 use gpui::prelude::*;
@@ -25,15 +25,15 @@ fn empty_state(title: &str, detail: &str, p: Palette) -> Div {
         .py(px(32.0))
         .child(
             div()
-                .text_size(px(15.0))
-                .font_weight(FontWeight::BOLD)
+                .text_size(px(17.0))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(title.to_string()),
         )
         .child(
             div()
-                .text_size(px(11.5))
-                .text_color(p.dim)
+                .text_size(px(12.0))
+                .text_color(p.muted)
                 .child(detail.to_string()),
         )
 }
@@ -60,7 +60,7 @@ fn section_card(title: &str, p: Palette) -> Div {
         .gap(px(8.0))
         .p(px(16.0))
         .rounded(px(10.0))
-        .bg(p.panel)
+        .bg(p.elevated)
         .border_1()
         .border_color(p.border)
         .child(
@@ -138,7 +138,7 @@ impl BrewUi {
                 .id("inspector-scroll")
                 .size_full()
                 .overflow_y_scroll()
-                .p(px(16.0))
+                .p(px(24.0))
                 .child(content)
                 .into_any_element(),
         )
@@ -147,31 +147,21 @@ impl BrewUi {
     fn render_installed_main(
         &self,
         this: &Entity<BrewUi>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
         p: &Palette,
     ) -> AnyElement {
         let this = this.clone();
         let p = *p;
         let items = self.filtered_installed();
         let selected = self.installed_selected.clone();
-        let count = items.len();
+        let count = self.packages.len();
         let outdated = self.outdated_count();
         let sort_label = match self.installed_sort {
             1 => "排序：安装时间",
             2 => "排序：有更新优先",
             _ => "排序：名称",
         };
-        let search = input_field(
-            cx,
-            window,
-            InputTarget::InstalledSearch,
-            &self.installed_query,
-            "搜索包名或描述",
-            p,
-            &self.installed_search_focus,
-            Some(px(220.0)),
-        );
         let sort_btn = action_button(
             this.clone(),
             "installed-sort",
@@ -194,21 +184,64 @@ impl BrewUi {
             p,
             |ui, window, cx| ui.refresh_inventory(window, cx),
         );
-        let bar = toolbar(p)
-            .child(search)
-            .child(sort_btn)
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header(
+                "你的软件包",
+                format!("{count} 个软件包 · {outdated} 个可更新"),
+                p,
+            ))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.0))
-                    .text_color(p.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(format!("{count} 个软件包 · {outdated} 个可更新")),
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(segmented_control(
+                        this.clone(),
+                        "installed-scope",
+                        ["全部", "Formulae", "Casks"],
+                        self.installed_scope,
+                        p,
+                        |ui, scope, cx| {
+                            ui.installed_scope = scope;
+                            ui.ensure_selection();
+                            cx.notify();
+                        },
+                    ))
+                    .child(action_button(
+                        this.clone(),
+                        "installed-hide-dependencies",
+                        if self.hide_dependencies {
+                            "✓ 隐藏依赖"
+                        } else {
+                            "隐藏依赖"
+                        },
+                        BtnKind::Secondary,
+                        true,
+                        p,
+                        |ui, _window, cx| {
+                            ui.hide_dependencies = !ui.hide_dependencies;
+                            ui.ensure_selection();
+                            cx.notify();
+                        },
+                    )),
             )
-            .child(refresh);
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(sort_btn)
+                    .child(div().flex_1())
+                    .child(refresh),
+            );
 
         let mut column = div()
             .flex()
@@ -230,7 +263,7 @@ impl BrewUi {
             );
         }
         if self.inventory_loading {
-            column = column.child(skeleton_package_rows(12, 52.0, p));
+            column = column.child(skeleton_package_rows(12, 76.0, p));
         } else if !self.inventory_loaded && self.env_error.is_empty() {
             column = column.child(empty_state("正在等待执行端…", "连接 127.0.0.1:19877", p));
         } else if items.is_empty() {
@@ -240,7 +273,7 @@ impl BrewUi {
                 } else {
                     "没有匹配的软件包"
                 },
-                "可尝试清除搜索条件或刷新数据",
+                "可尝试清除搜索、切换类型或显示依赖软件包",
                 p,
             ));
         } else {
@@ -253,25 +286,24 @@ impl BrewUi {
                         let this_row = this.clone();
                         let mut row = div()
                             .id(("installed-row", ix))
-                            .h(px(52.0))
+                            .h(px(76.0))
                             .w_full()
                             .flex()
                             .items_center()
                             .gap(px(9.0))
-                            .px(px(12.0))
+                            .px(px(16.0))
                             .border_b_1()
                             .border_color(p.border_soft)
                             .cursor_pointer()
                             .when(is_selected, |d| d.bg(p.selected))
                             .when(!is_selected, |d| d.hover(|s| s.bg(p.hover)))
-                            .child(glyph(&pkg.name, &pkg.kind, p))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(1.0))
+                                    .gap(px(3.0))
                                     .child(
                                         div()
                                             .flex()
@@ -293,9 +325,9 @@ impl BrewUi {
                                                 } else {
                                                     "formula"
                                                 },
-                                                if pkg.kind == "cask" { p.info } else { p.muted },
-                                                p.panel_alt,
-                                                None,
+                                                if pkg.kind == "cask" { p.info } else { p.accent },
+                                                p.elevated,
+                                                Some(p.border),
                                             ))
                                             .when(pkg.outdated, |d| {
                                                 d.child(pill(
@@ -305,8 +337,19 @@ impl BrewUi {
                                                     None,
                                                 ))
                                             })
+                                            .when(pkg.deprecated, |d| {
+                                                d.child(pill("已弃用", p.error, p.error_soft, None))
+                                            })
                                             .when(pkg.pinned, |d| {
                                                 d.child(pill("已固定", p.muted, p.panel_alt, None))
+                                            })
+                                            .when(!pkg.outdated && !pkg.deprecated, |d| {
+                                                d.child(
+                                                    div()
+                                                        .text_size(px(12.0))
+                                                        .text_color(p.success)
+                                                        .child("●"),
+                                                )
                                             }),
                                     )
                                     .child(
@@ -321,20 +364,27 @@ impl BrewUi {
                                             } else {
                                                 pkg.desc.clone()
                                             }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .font_family("monospace")
+                                            .text_color(if pkg.outdated { p.accent } else { p.dim })
+                                            .child(if pkg.outdated {
+                                                format!(
+                                                    "{} → {}",
+                                                    pkg.installed_version, pkg.latest_version
+                                                )
+                                            } else {
+                                                pkg.installed_version.clone()
+                                            }),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(11.0))
-                                    .font_family("monospace")
-                                    .text_color(p.muted)
-                                    .child(pkg.installed_version.clone()),
                             );
                         row = row.on_click(move |_, _window, cx| {
                             let key = key.clone();
                             this_row.update(cx, |ui, cx| {
                                 ui.installed_selected = key;
+                                ui.pending_uninstall.clear();
                                 cx.notify();
                             });
                         });
@@ -353,8 +403,8 @@ impl BrewUi {
     fn render_upgrades_main(
         &self,
         this: &Entity<BrewUi>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
         p: &Palette,
     ) -> AnyElement {
         let this = this.clone();
@@ -362,17 +412,6 @@ impl BrewUi {
         let all = self.filtered_upgrades();
         let items = all.clone();
         let selected = self.upgrades_selected.clone();
-        let task_running = self.task_phase.is_running();
-        let search = input_field(
-            cx,
-            window,
-            InputTarget::UpgradesSearch,
-            &self.upgrades_query,
-            "搜索可用升级",
-            p,
-            &self.upgrades_search_focus,
-            Some(px(170.0)),
-        );
         let update_index = action_button(
             this.clone(),
             "upgrades-update",
@@ -423,23 +462,51 @@ impl BrewUi {
             p,
             |ui, window, cx| ui.refresh_inventory(window, cx),
         );
-        let bar = toolbar(p)
-            .child(search)
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header(
+                "可用升级",
+                format!("{} 个软件包可升级到最新版本", self.outdated_count()),
+                p,
+            ))
+            .child(command_block(
+                this.clone(),
+                "upgrades-bulk-command",
+                "brew upgrade".to_string(),
+                "升级所有未固定且有新版本的软件包",
+                p,
+            ))
+            .child(segmented_control(
+                this.clone(),
+                "upgrades-scope",
+                ["全部", "Formulae", "Casks"],
+                self.upgrades_scope,
+                p,
+                |ui, scope, cx| {
+                    ui.upgrades_scope = scope;
+                    ui.ensure_selection();
+                    cx.notify();
+                },
+            ))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.0))
-                    .text_color(p.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(format!("{} 个可用升级", items.len())),
-            )
-            .child(update_index)
-            .child(preview)
-            .child(upgrade_all)
-            .child(refresh);
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(upgrade_all)
+                    .child(preview)
+                    .child(update_index)
+                    .child(div().flex_1())
+                    .child(refresh),
+            );
 
         let mut column = div()
             .flex()
@@ -461,7 +528,7 @@ impl BrewUi {
             );
         }
         if self.inventory_loading {
-            column = column.child(skeleton_package_rows(12, 52.0, p));
+            column = column.child(skeleton_package_rows(12, 76.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.upgrades_query.trim().is_empty() {
@@ -482,25 +549,24 @@ impl BrewUi {
                         let this_row = this.clone();
                         let mut row = div()
                             .id(("upgrade-row", ix))
-                            .h(px(52.0))
+                            .h(px(76.0))
                             .w_full()
                             .flex()
                             .items_center()
                             .gap(px(9.0))
-                            .px(px(12.0))
+                            .px(px(16.0))
                             .border_b_1()
                             .border_color(p.border_soft)
                             .cursor_pointer()
                             .when(is_selected, |d| d.bg(p.selected))
                             .when(!is_selected, |d| d.hover(|s| s.bg(p.hover)))
-                            .child(glyph(&pkg.name, &pkg.kind, p))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(1.0))
+                                    .gap(px(3.0))
                                     .child(
                                         div()
                                             .flex()
@@ -513,6 +579,16 @@ impl BrewUi {
                                                     .text_color(p.text)
                                                     .child(pkg.name.clone()),
                                             )
+                                            .child(pill(
+                                                if pkg.kind == "cask" {
+                                                    "cask"
+                                                } else {
+                                                    "formula"
+                                                },
+                                                if pkg.kind == "cask" { p.info } else { p.accent },
+                                                p.elevated,
+                                                Some(p.border),
+                                            ))
                                             .child(pill("可更新", p.warning, p.warning_soft, None)),
                                     )
                                     .child(
@@ -534,25 +610,12 @@ impl BrewUi {
                                                 }
                                             )),
                                     ),
-                            )
-                            .child(action_button(
-                                this_row.clone(),
-                                SharedString::from(format!("upgrade-one-{ix}")),
-                                "升级",
-                                BtnKind::Secondary,
-                                !task_running,
-                                p,
-                                {
-                                    let pkg = pkg.clone();
-                                    move |ui, window, cx| {
-                                        ui.pkg_action_upgrade(pkg.clone(), window, cx)
-                                    }
-                                },
-                            ));
+                            );
                         row = row.on_click(move |_, _window, cx| {
                             let key = key.clone();
                             this_row.update(cx, |ui, cx| {
                                 ui.upgrades_selected = key;
+                                ui.pending_uninstall.clear();
                                 cx.notify();
                             });
                         });
@@ -774,50 +837,15 @@ impl BrewUi {
     fn render_discover_main(
         &self,
         this: &Entity<BrewUi>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
         p: &Palette,
     ) -> AnyElement {
         let this = this.clone();
         let p = *p;
         let items = self.filtered_discover();
         let selected = self.discover_selected.clone();
-        let search = input_field(
-            cx,
-            window,
-            InputTarget::DiscoverSearch,
-            &self.discover_query,
-            "搜索 Harmonybrew 目录",
-            p,
-            &self.discover_search_focus,
-            Some(px(200.0)),
-        );
-        let formula_btn = action_button(
-            this.clone(),
-            "discover-formula",
-            "Formula",
-            if self.discover_kind == "formula" {
-                BtnKind::Primary
-            } else {
-                BtnKind::Secondary
-            },
-            !self.discover_loading,
-            p,
-            |ui, window, cx| ui.switch_discover_kind("formula", window, cx),
-        );
-        let cask_btn = action_button(
-            this.clone(),
-            "discover-cask",
-            "Cask",
-            if self.discover_kind == "cask" {
-                BtnKind::Primary
-            } else {
-                BtnKind::Secondary
-            },
-            !self.discover_loading,
-            p,
-            |ui, window, cx| ui.switch_discover_kind("cask", window, cx),
-        );
+        let installed_packages = self.packages.clone();
         let refresh = action_button(
             this.clone(),
             "discover-refresh",
@@ -831,22 +859,61 @@ impl BrewUi {
             p,
             |ui, window, cx| ui.refresh_discover(true, window, cx),
         );
-        let bar = toolbar(p)
-            .child(search)
-            .child(formula_btn)
-            .child(cask_btn)
+        let searching = !self.discover_query.trim().is_empty();
+        let heading = if searching {
+            "搜索结果"
+        } else {
+            "热门软件"
+        };
+        let subtitle = if searching {
+            format!(
+                "{} 个软件包匹配“{}”",
+                items.len(),
+                self.discover_query.trim()
+            )
+        } else {
+            "近 30 天安装量较高的 Formula 与 Cask".to_string()
+        };
+        let scope = match self.discover_kind.as_str() {
+            "formula" => 1,
+            "cask" => 2,
+            _ => 0,
+        };
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header(heading, subtitle, p))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.0))
-                    .text_color(p.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(format!("{} 个软件包", items.len())),
-            )
-            .child(refresh);
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(segmented_control(
+                        this.clone(),
+                        "discover-scope",
+                        ["全部", "Formulae", "Casks"],
+                        scope,
+                        p,
+                        |ui, scope, cx| {
+                            ui.switch_discover_kind(
+                                match scope {
+                                    1 => "formula",
+                                    2 => "cask",
+                                    _ => "all",
+                                },
+                                cx,
+                            );
+                        },
+                    ))
+                    .child(div().flex_1())
+                    .child(refresh),
+            );
         let mut column = div()
             .flex()
             .flex_col()
@@ -867,7 +934,7 @@ impl BrewUi {
             );
         }
         if self.discover_loading {
-            column = column.child(skeleton_package_rows(12, 52.0, p));
+            column = column.child(skeleton_package_rows(12, 80.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.discover_query.trim().is_empty() {
@@ -886,27 +953,31 @@ impl BrewUi {
                         let is_selected = pkg.id == selected;
                         let this_row = this.clone();
                         let id = pkg.id.clone();
+                        let is_installed = installed_packages.iter().any(|installed| {
+                            installed.kind == pkg.kind
+                                && (installed.name == pkg.name
+                                    || installed.full_name == pkg.full_name)
+                        });
                         let row = div()
                             .id(("discover-row", ix))
-                            .h(px(52.0))
+                            .h(px(80.0))
                             .w_full()
                             .flex()
                             .items_center()
                             .gap(px(9.0))
-                            .px(px(12.0))
+                            .px(px(16.0))
                             .border_b_1()
                             .border_color(p.border_soft)
                             .cursor_pointer()
                             .when(is_selected, |d| d.bg(p.selected))
                             .when(!is_selected, |d| d.hover(|s| s.bg(p.hover)))
-                            .child(glyph(&pkg.name, &pkg.kind, p))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(1.0))
+                                    .gap(px(3.0))
                                     .child(
                                         div()
                                             .flex()
@@ -922,14 +993,23 @@ impl BrewUi {
                                                     .text_ellipsis()
                                                     .child(pkg.display_name.clone()),
                                             )
-                                            .when(!pkg.version.is_empty(), |d| {
-                                                d.child(
-                                                    div()
-                                                        .text_size(px(10.0))
-                                                        .font_family("monospace")
-                                                        .text_color(p.muted)
-                                                        .child(pkg.version.clone()),
-                                                )
+                                            .child(pill(
+                                                if pkg.kind == "cask" {
+                                                    "cask"
+                                                } else {
+                                                    "formula"
+                                                },
+                                                if pkg.kind == "cask" { p.info } else { p.accent },
+                                                p.elevated,
+                                                Some(p.border),
+                                            ))
+                                            .when(is_installed, |d| {
+                                                d.child(pill(
+                                                    "已安装",
+                                                    p.success,
+                                                    p.success_soft,
+                                                    None,
+                                                ))
                                             }),
                                     )
                                     .child(
@@ -944,15 +1024,21 @@ impl BrewUi {
                                             } else {
                                                 pkg.desc.clone()
                                             }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .font_family("monospace")
+                                            .text_color(p.dim)
+                                            .child(if pkg.installs_30d > 0 && !searching {
+                                                format!(
+                                                    "v{} · 近 30 天 {} 次安装",
+                                                    pkg.version, pkg.installs_30d
+                                                )
+                                            } else {
+                                                format!("v{} · {}", pkg.version, pkg.tap)
+                                            }),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(10.0))
-                                    .font_family("monospace")
-                                    .text_color(p.dim)
-                                    .child(pkg.tap.clone()),
                             );
                         let this_click = this_row.clone();
                         row.on_click(move |_, _window, cx| {
@@ -985,73 +1071,78 @@ impl BrewUi {
         let p = *p;
         let items = self.filtered_services();
         let selected = self.services_selected.clone();
-        let filters = ["全部", "运行中", "已停止"];
-        let mut bar = toolbar(p);
-        for (index, label) in filters.iter().enumerate() {
-            let active = self.services_filter == index;
-            bar = bar.child(action_button(
-                this.clone(),
-                SharedString::from(format!("service-filter-{index}")),
-                *label,
-                if active {
-                    BtnKind::Primary
-                } else {
-                    BtnKind::Secondary
-                },
-                true,
+        let running_count = self
+            .services
+            .iter()
+            .filter(|s| s.status == "started")
+            .count();
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header(
+                "服务",
+                format!("{running_count} 个服务正在运行"),
                 p,
-                move |ui, window, cx| {
-                    ui.services_filter = index;
+            ))
+            .child(command_block(
+                this.clone(),
+                "services-command",
+                "brew services info --all --json".to_string(),
+                "读取当前用户的 Homebrew 服务",
+                p,
+            ))
+            .child(segmented_control(
+                this.clone(),
+                "services-scope",
+                ["全部", "运行中", "已停止"],
+                self.services_filter,
+                p,
+                |ui, scope, cx| {
+                    ui.services_filter = scope;
                     ui.services_selected.clear();
-                    ui.refresh_services(window, cx);
-                },
-            ));
-        }
-        bar = bar
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.0))
-                    .text_color(p.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(format!(
-                        "{} 个服务已启动",
-                        self.services
-                            .iter()
-                            .filter(|s| s.status == "started")
-                            .count()
-                    )),
-            )
-            .child(action_button(
-                this.clone(),
-                "services-cleanup",
-                "清理失效服务",
-                BtnKind::Secondary,
-                !self.task_phase.is_running(),
-                p,
-                |ui, window, cx| {
-                    ui.services_action_error.clear();
-                    ui.run_write(
-                        window,
-                        cx,
-                        "清理失效服务".to_string(),
-                        vec!["brew-services".to_string(), "cleanup".to_string()],
-                        AfterJob::Services,
-                    )
+                    cx.notify();
                 },
             ))
-            .child(action_button(
-                this.clone(),
-                "services-refresh",
-                "刷新",
-                BtnKind::Secondary,
-                true,
-                p,
-                |ui, window, cx| ui.refresh_services(window, cx),
-            ));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(action_button(
+                        this.clone(),
+                        "services-cleanup",
+                        "清理失效服务",
+                        BtnKind::Secondary,
+                        !self.task_phase.is_running(),
+                        p,
+                        |ui, window, cx| {
+                            ui.services_action_error.clear();
+                            ui.run_write(
+                                window,
+                                cx,
+                                "清理失效服务".to_string(),
+                                vec!["brew-services".to_string(), "cleanup".to_string()],
+                                AfterJob::Services,
+                            )
+                        },
+                    ))
+                    .child(div().flex_1())
+                    .child(action_button(
+                        this.clone(),
+                        "services-refresh",
+                        "刷新",
+                        BtnKind::Secondary,
+                        true,
+                        p,
+                        |ui, window, cx| ui.refresh_services(window, cx),
+                    )),
+            );
         let mut column = div()
             .flex()
             .flex_col()
@@ -1084,7 +1175,7 @@ impl BrewUi {
                         let is_selected = service.name == selected;
                         let this_row = this.clone();
                         let status_color = match service.status.as_str() {
-                            "started" => p.accent,
+                            "started" => p.success,
                             "error" => p.error,
                             _ => p.dim,
                         };
@@ -1173,23 +1264,26 @@ impl BrewUi {
             .map(|d| d.findings.clone())
             .unwrap_or_default();
         let selected = self.doctor_selected;
-        let bar = toolbar(p)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.0))
-                    .text_color(p.muted)
-                    .child(if loaded {
-                        if valid {
-                            format!("本次检查报告了 {} 项发现", findings.len())
-                        } else {
-                            "诊断输出不可用".to_string()
-                        }
-                    } else {
-                        "正在检查 Harmonybrew 环境…".to_string()
-                    }),
-            )
+        let subtitle = if loaded {
+            if valid {
+                format!("本次检查报告了 {} 项发现", findings.len())
+            } else {
+                "诊断输出不可用".to_string()
+            }
+        } else {
+            "正在检查 Harmonybrew 环境…".to_string()
+        };
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header("Doctor", subtitle, p))
+            .child(div().flex_1())
             .child(action_button(
                 this.clone(),
                 "doctor-copy",
@@ -1202,8 +1296,8 @@ impl BrewUi {
             .child(action_button(
                 this.clone(),
                 "doctor-run",
-                "运行诊断",
-                BtnKind::Primary,
+                "再次运行",
+                BtnKind::Secondary,
                 loaded && !self.task_phase.is_running(),
                 p,
                 |ui, window, cx| ui.refresh_doctor(window, cx),
@@ -1360,11 +1454,7 @@ impl BrewUi {
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(if self.host_connected {
-                            p.accent
-                        } else {
-                            p.warning
-                        })
+                        .text_color(if self.host_connected { p.muted } else { p.text })
                         .child(host_text),
                 ),
         );
@@ -1774,12 +1864,13 @@ impl BrewUi {
         let Some(pkg) = pkg else {
             return empty_state("选择一个软件包", "查看版本、依赖与操作", p).into_any_element();
         };
-        let mut col = div().flex().flex_col().gap(px(10.0)).w_full();
+        let dependents = self.dependents_of(&pkg);
+        let mut col = div().flex().flex_col().gap(px(20.0)).w_full();
         col = col.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(9.0))
+                .gap(px(12.0))
                 .child(glyph(&pkg.name, &pkg.kind, p))
                 .child(
                     div()
@@ -1790,7 +1881,7 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(16.0))
+                                .text_size(px(22.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .overflow_hidden()
@@ -1805,9 +1896,9 @@ impl BrewUi {
                                 .gap(px(5.0))
                                 .child(pill(
                                     pkg.kind.to_uppercase(),
-                                    if pkg.kind == "cask" { p.info } else { p.muted },
-                                    p.panel_alt,
-                                    None,
+                                    if pkg.kind == "cask" { p.info } else { p.accent },
+                                    p.elevated,
+                                    Some(p.border),
                                 ))
                                 .when(!pkg.tap.is_empty(), |d| {
                                     d.child(
@@ -1829,6 +1920,23 @@ impl BrewUi {
                     .text_color(p.muted)
                     .whitespace_normal()
                     .child(pkg.desc.clone()),
+            );
+        }
+
+        if pkg.outdated && !pkg.pinned && !is_terminal_managed_pkg(&pkg) {
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(section_title("升级", p))
+                    .child(command_block(
+                        this.clone(),
+                        "inspector-upgrade-command",
+                        format!("brew upgrade --{} {}", pkg.kind, pkg.arg()),
+                        "将此软件包升级到最新可用版本",
+                        p,
+                    )),
             );
         }
 
@@ -1918,12 +2026,76 @@ impl BrewUi {
                     "inspector-uninstall",
                     "卸载",
                     BtnKind::Danger,
-                    !running,
+                    !running && dependents.is_empty(),
                     p,
-                    move |ui, window, cx| ui.pkg_action_uninstall(p2.clone(), window, cx),
+                    move |ui, _window, cx| {
+                        ui.pending_uninstall = p2.key();
+                        cx.notify();
+                    },
                 ));
             }
             col = col.child(actions);
+            if !dependents.is_empty() {
+                col = col.child(
+                    div()
+                        .w_full()
+                        .px(px(10.0))
+                        .py(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(p.warning_soft)
+                        .text_size(px(11.0))
+                        .text_color(p.text)
+                        .child(format!(
+                            "有 {} 个已安装软件包依赖它，卸载已被阻止。",
+                            dependents.len()
+                        )),
+                );
+            } else if self.pending_uninstall == pkg.key() {
+                let confirm_pkg = pkg.clone();
+                col = col.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .p(px(10.0))
+                        .rounded(px(6.0))
+                        .bg(p.error_soft)
+                        .child(div().text_size(px(12.0)).text_color(p.text).child(format!(
+                            "确认卸载 {}？此操作会执行 brew uninstall。",
+                            pkg.name
+                        )))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.0))
+                                .child(action_button(
+                                    this.clone(),
+                                    "inspector-uninstall-confirm",
+                                    "确认卸载",
+                                    BtnKind::Danger,
+                                    !running,
+                                    p,
+                                    move |ui, window, cx| {
+                                        ui.pending_uninstall.clear();
+                                        ui.pkg_action_uninstall(confirm_pkg.clone(), window, cx);
+                                    },
+                                ))
+                                .child(action_button(
+                                    this.clone(),
+                                    "inspector-uninstall-cancel",
+                                    "取消",
+                                    BtnKind::Secondary,
+                                    true,
+                                    p,
+                                    |ui, _window, cx| {
+                                        ui.pending_uninstall.clear();
+                                        cx.notify();
+                                    },
+                                )),
+                        ),
+                );
+            }
         }
 
         // Details
@@ -1932,12 +2104,8 @@ impl BrewUi {
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(1.0))
-                .p(px(12.0))
-                .rounded(px(9.0))
-                .bg(p.panel_alt)
-                .border_1()
-                .border_color(p.border_soft)
+                .gap(px(6.0))
+                .child(section_title("详情", p))
                 .child(kv_row(
                     "已安装版本",
                     if pkg.installed_version.is_empty() {
@@ -1958,8 +2126,20 @@ impl BrewUi {
                 ))
                 .when(pkg.kind == "formula", |d| {
                     d.child(kv_row("安装时间", format_date(pkg.install_time), p))
+                        .child(kv_row(
+                            "安装原因",
+                            if pkg.installed_on_request {
+                                "主动安装"
+                            } else {
+                                "作为依赖安装"
+                            },
+                            p,
+                        ))
                 })
-                .when(pkg.poured, |d| d.child(kv_row("来源", "Bottle", p)))
+                .when(!pkg.tap.is_empty(), |d| {
+                    d.child(kv_row("来源", pkg.tap.clone(), p))
+                })
+                .when(pkg.poured, |d| d.child(kv_row("安装方式", "Bottle", p)))
                 .when(pkg.pinned, |d| d.child(kv_row("状态", "已固定版本", p)))
                 .when(pkg.deprecated, |d| d.child(kv_row("状态", "已弃用", p)))
                 .when(!pkg.license.is_empty(), |d| {
@@ -1968,13 +2148,115 @@ impl BrewUi {
                 .when(!pkg.homepage.is_empty(), |d| {
                     d.child(kv_row("主页", pkg.homepage.clone(), p))
                 })
+                .when(pkg.keg_only, |d| d.child(kv_row("Keg-only", "是", p)))
                 .when(!pkg.linked_keg.is_empty(), |d| {
                     d.child(kv_row("链接路径", pkg.linked_keg.clone(), p))
-                })
-                .when(!pkg.deps.is_empty(), |d| {
-                    d.child(kv_row("依赖", pkg.deps.join(", "), p))
                 }),
         );
+
+        let mut dependencies = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(section_title("依赖", p));
+        if pkg.deps.is_empty() {
+            dependencies = dependencies.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.muted)
+                    .child("没有依赖。"),
+            );
+        } else {
+            for dependency in &pkg.deps {
+                let target = self
+                    .packages
+                    .iter()
+                    .find(|candidate| {
+                        candidate.name == *dependency || candidate.full_name == *dependency
+                    })
+                    .map(|candidate| candidate.key());
+                let installed = target.is_some();
+                dependencies = dependencies.child(action_button(
+                    this.clone(),
+                    SharedString::from(format!("dependency-{dependency}")),
+                    format!("•  {}{}", dependency, if installed { "  ›" } else { "" }),
+                    BtnKind::Ghost,
+                    installed,
+                    p,
+                    move |ui, _window, cx| {
+                        if let Some(key) = target.clone() {
+                            ui.page = Page::Installed;
+                            ui.installed_scope = 0;
+                            ui.hide_dependencies = false;
+                            ui.installed_query.clear();
+                            ui.installed_selected = key;
+                            ui.pending_uninstall.clear();
+                            cx.notify();
+                        }
+                    },
+                ));
+            }
+        }
+        col = col.child(dependencies);
+
+        let mut dependent_section = div().w_full().flex().flex_col().gap(px(6.0)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(section_title("被依赖", p))
+                .when(!dependents.is_empty(), |d| {
+                    d.child(pill("阻止卸载", p.on_accent, p.warning, None))
+                }),
+        );
+        if dependents.is_empty() {
+            dependent_section = dependent_section.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.muted)
+                    .child("没有被依赖。"),
+            );
+        } else {
+            for dependent in &dependents {
+                let key = dependent.key();
+                dependent_section = dependent_section.child(action_button(
+                    this.clone(),
+                    SharedString::from(format!("dependent-{}", dependent.key())),
+                    format!("•  {}  ›", dependent.name),
+                    BtnKind::Ghost,
+                    true,
+                    p,
+                    move |ui, _window, cx| {
+                        ui.page = Page::Installed;
+                        ui.installed_scope = 0;
+                        ui.hide_dependencies = false;
+                        ui.installed_query.clear();
+                        ui.installed_selected = key.clone();
+                        ui.pending_uninstall.clear();
+                        cx.notify();
+                    },
+                ));
+            }
+        }
+        col = col.child(dependent_section);
+
+        if !is_terminal_managed_pkg(&pkg) {
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(section_title("卸载", p))
+                    .child(command_block(
+                        this.clone(),
+                        "inspector-uninstall-command",
+                        format!("brew uninstall --{} {}", pkg.kind, pkg.arg()),
+                        "从此设备卸载此软件包",
+                        p,
+                    )),
+            );
+        }
 
         if !pkg.caveats.trim().is_empty() {
             col = col.child(
@@ -2115,7 +2397,7 @@ impl BrewUi {
                                 .min_w_0()
                                 .font_family("monospace")
                                 .text_size(px(10.0))
-                                .text_color(p.text)
+                                .text_color(p.code_default)
                                 .whitespace_normal()
                                 .child(command.clone()),
                         )
@@ -2192,12 +2474,12 @@ impl BrewUi {
         let installed = self.packages.iter().find(|p2| {
             p2.kind == pkg.kind && (p2.name == pkg.name || p2.full_name == pkg.full_name)
         });
-        let mut col = div().flex().flex_col().gap(px(10.0)).w_full();
+        let mut col = div().flex().flex_col().gap(px(20.0)).w_full();
         col = col.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(9.0))
+                .gap(px(12.0))
                 .child(glyph(&pkg.name, &pkg.kind, p))
                 .child(
                     div()
@@ -2208,7 +2490,7 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(16.0))
+                                .text_size(px(22.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(pkg.display_name.clone()),
@@ -2236,12 +2518,8 @@ impl BrewUi {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(1.0))
-            .p(px(12.0))
-            .rounded(px(9.0))
-            .bg(p.panel_alt)
-            .border_1()
-            .border_color(p.border_soft)
+            .gap(px(6.0))
+            .child(section_title("详情", p))
             .child(kv_row(
                 "版本",
                 if pkg.version.is_empty() {
@@ -2277,32 +2555,69 @@ impl BrewUi {
         if !pkg.homepage.is_empty() {
             details = details.child(kv_row("主页", pkg.homepage.clone(), p));
         }
-        if !pkg.deps.is_empty() {
-            details = details.child(kv_row("依赖", pkg.deps.join(", "), p));
+        if pkg.installs_30d > 0 {
+            details = details.child(kv_row(
+                "近 30 天安装",
+                format!("{} 次", pkg.installs_30d),
+                p,
+            ));
         }
         col = col.child(details);
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(action_button(
-                    this,
-                    "discover-install",
-                    if installed.is_some() {
-                        "重新安装"
-                    } else {
-                        "安装"
-                    },
-                    BtnKind::Primary,
-                    !self.task_phase.is_running(),
-                    p,
-                    {
-                        let pkg = pkg.clone();
-                        move |ui, window, cx| ui.pkg_action_install(pkg.clone(), window, cx)
-                    },
-                )),
-        );
+
+        let mut dependencies = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(section_title("依赖", p));
+        if pkg.deps.is_empty() {
+            dependencies = dependencies.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.muted)
+                    .child("没有依赖。"),
+            );
+        } else {
+            for dependency in &pkg.deps {
+                dependencies = dependencies.child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_family("monospace")
+                        .text_color(p.text)
+                        .child(format!("•  {dependency}")),
+                );
+            }
+        }
+        col = col.child(dependencies);
+
+        if installed.is_none() {
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(section_title("安装", p))
+                    .child(command_block(
+                        this.clone(),
+                        "discover-install-command",
+                        format!("brew install --{} {}", pkg.kind, pkg.full_name),
+                        "在此设备安装此软件包",
+                        p,
+                    ))
+                    .child(action_button(
+                        this,
+                        "discover-install",
+                        "安装",
+                        BtnKind::Primary,
+                        !self.task_phase.is_running(),
+                        p,
+                        {
+                            let pkg = pkg.clone();
+                            move |ui, window, cx| ui.pkg_action_install(pkg.clone(), window, cx)
+                        },
+                    )),
+            );
+        }
         col.into_any_element()
     }
 
@@ -2614,7 +2929,7 @@ impl BrewUi {
                         .font_family("monospace")
                         .text_size(px(9.8))
                         .line_height(px(15.0))
-                        .text_color(p.text)
+                        .text_color(p.code_default)
                         .whitespace_normal()
                         .child(if self.service_detail_loading {
                             "正在加载日志…".to_string()

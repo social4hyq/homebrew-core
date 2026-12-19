@@ -5,7 +5,6 @@ use crate::theme::{self, Palette};
 use gpui::prelude::*;
 use gpui::*;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 type ActionCallback = Rc<dyn Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>)>;
@@ -27,11 +26,11 @@ pub(crate) fn pill(
 ) -> Div {
     let mut d = div()
         .px(px(7.0))
-        .h(px(20.0))
+        .h(px(18.0))
         .flex()
         .items_center()
-        .rounded(px(7.0))
-        .text_size(px(10.0))
+        .rounded_full()
+        .text_size(px(9.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -52,8 +51,8 @@ pub(crate) fn action_button(
     cb: impl Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>) + 'static,
 ) -> Stateful<Div> {
     let (bg, fg, border) = match kind {
-        BtnKind::Primary => (p.cta, rgb(0xffffff), p.cta),
-        BtnKind::Secondary => (p.panel_alt, p.accent, rgba(0x00000000)),
+        BtnKind::Primary => (p.cta, p.on_accent, p.cta),
+        BtnKind::Secondary => (p.panel_alt, p.text, p.border),
         BtnKind::Ghost => (rgba(0x00000000), p.muted, rgba(0x00000000)),
         BtnKind::Danger => (p.error_soft, p.error, rgba(0x00000000)),
     };
@@ -65,13 +64,13 @@ pub(crate) fn action_button(
     };
     let mut d = div()
         .id(id)
-        .h(px(29.0))
-        .px(px(11.0))
+        .h(px(28.0))
+        .px(px(10.0))
         .flex()
         .items_center()
         .justify_center()
         .gap(px(5.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if enabled { fg } else { p.dim })
@@ -142,7 +141,7 @@ pub(crate) fn input_field(
     let focus_click = focus.clone();
     let mut d = div()
         .id(id)
-        .h(px(34.0))
+        .h(px(30.0))
         .px(px(10.0))
         .flex()
         .items_center()
@@ -150,7 +149,7 @@ pub(crate) fn input_field(
         .rounded(px(7.0))
         .bg(p.panel_alt)
         .border_1()
-        .border_color(if focused { p.accent } else { rgba(0x00000000) })
+        .border_color(if focused { p.accent } else { p.border })
         .text_size(px(12.5))
         .text_color(color)
         .overflow_hidden()
@@ -203,7 +202,7 @@ pub(crate) fn textarea_field(
         .rounded(px(7.0))
         .bg(p.panel_alt)
         .border_1()
-        .border_color(if focused { p.accent } else { rgba(0x00000000) })
+        .border_color(if focused { p.accent } else { p.border })
         .text_size(px(12.0))
         .font_family("monospace")
         .line_height(px(18.0))
@@ -223,35 +222,144 @@ pub(crate) fn textarea_field(
         .child(display)
 }
 
-pub(crate) fn glyph(name: &str, kind: &str, p: Palette) -> Div {
-    let code = name.chars().next().map(|c| c as u32).unwrap_or(0);
-    let color = if kind == "cask" {
-        p.cask
-    } else {
-        match code % 4 {
-            0 => p.info,
-            1 => p.success,
-            2 => p.warning,
-            _ => p.cask,
-        }
-    };
-    let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
+pub(crate) fn segmented_control(
+    this: Entity<BrewUi>,
+    id: &str,
+    labels: [&'static str; 3],
+    active: usize,
+    p: Palette,
+    on_select: impl Fn(&mut BrewUi, usize, &mut Context<BrewUi>) + 'static,
+) -> Div {
+    let on_select: Rc<dyn Fn(&mut BrewUi, usize, &mut Context<BrewUi>)> = Rc::new(on_select);
+    let mut control = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(2.0))
+        .rounded(px(7.0))
+        .bg(p.panel_alt);
+    for (index, label) in labels.into_iter().enumerate() {
+        let callback = on_select.clone();
+        control = control.child(action_button(
+            this.clone(),
+            SharedString::from(format!("{id}-{index}")),
+            label,
+            if index == active {
+                BtnKind::Primary
+            } else {
+                BtnKind::Ghost
+            },
+            true,
+            p,
+            move |ui, _window, cx| callback(ui, index, cx),
+        ));
+    }
+    control
+}
+
+pub(crate) fn page_header(title: &str, subtitle: String, p: Palette) -> Div {
     div()
-        .w(px(34.0))
-        .h(px(34.0))
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .text_size(px(17.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(p.muted)
+                .child(subtitle),
+        )
+}
+
+pub(crate) fn command_block(
+    this: Entity<BrewUi>,
+    id: &str,
+    command: String,
+    summary: &str,
+    p: Palette,
+) -> Div {
+    let command_copy = command.clone();
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(p.border)
+        .overflow_hidden()
+        .child(
+            div()
+                .w_full()
+                .h(px(30.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .bg(p.panel_alt)
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(p.muted)
+                        .child(">_  终端命令"),
+                )
+                .child(div().flex_1())
+                .child(action_button(
+                    this,
+                    SharedString::from(format!("{id}-copy")),
+                    "复制",
+                    BtnKind::Ghost,
+                    true,
+                    p,
+                    move |ui, _window, cx| ui.copy_text(command_copy.clone(), cx),
+                )),
+        )
+        .child(
+            div()
+                .w_full()
+                .px(px(12.0))
+                .py(px(10.0))
+                .bg(p.panel)
+                .font_family("monospace")
+                .text_size(px(11.0))
+                .text_color(p.text)
+                .whitespace_normal()
+                .child(command),
+        )
+        .child(
+            div()
+                .w_full()
+                .px(px(12.0))
+                .py(px(7.0))
+                .bg(p.panel_alt)
+                .text_size(px(10.0))
+                .text_color(p.muted)
+                .child(summary.to_string()),
+        )
+}
+
+pub(crate) fn glyph(_name: &str, kind: &str, p: Palette) -> Div {
+    let color = if kind == "cask" { p.info } else { p.accent };
+    div()
+        .w(px(44.0))
+        .h(px(44.0))
         .flex()
         .items_center()
         .justify_center()
         .flex_none()
-        .rounded(px(9.0))
-        .bg(p.panel_alt)
+        .rounded(px(10.0))
         .border_1()
-        .border_color(p.border_soft)
-        .font_family("monospace")
-        .text_size(px(12.0))
-        .font_weight(FontWeight::BOLD)
+        .border_color(color)
+        .text_size(px(22.0))
         .text_color(color)
-        .child(initials)
+        .child("▣")
 }
 
 pub(crate) fn kv_row(
@@ -267,7 +375,7 @@ pub(crate) fn kv_row(
         .py(px(3.0))
         .child(
             div()
-                .w(px(92.0))
+                .w(px(100.0))
                 .flex_none()
                 .text_size(px(11.0))
                 .text_color(p.muted)
@@ -558,209 +666,126 @@ impl BrewUi {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(p.sidebar, 0.0),
-                linear_color_stop(p.bg_grad, 1.0),
-            ))
+            .gap(px(4.0))
+            .bg(p.sidebar)
             .border_r_1()
             .border_color(p.border_soft)
-            .p(px(12.0));
+            .px(px(8.0))
+            .py(px(8.0));
 
-        // Official BrewUI brand row: embedded app icon in the top-left tile.
-        const APP_ICON: &[u8] = include_bytes!("../assets/app-icon.png");
-        let icon = img(Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            APP_ICON.to_vec(),
-        )))
-        .w(px(30.0))
-        .h(px(30.0));
-        let logo = div()
-            .w(px(34.0))
-            .h(px(34.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(10.0))
-            .bg(linear_gradient(
-                145.0,
-                linear_color_stop(p.accent_soft, 0.0),
-                linear_color_stop(p.brand_soft, 1.0),
-            ))
-            .border_1()
-            .border_color(p.border_soft)
-            .shadow(vec![
-                BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(12.0)),
-            ])
-            .child(icon);
-        side = side.child(
-            div()
-                .id("sidebar-titlebar-drag")
+        for page in [
+            Page::Installed,
+            Page::Upgrades,
+            Page::Discover,
+            Page::DesktopApps,
+            Page::Services,
+            Page::Doctor,
+            Page::Configuration,
+        ] {
+            let selected = self.page == page;
+            let label = page.title();
+            let icon = match page {
+                Page::Installed => "▣",
+                Page::Upgrades => "↑",
+                Page::Discover => "⌕",
+                Page::DesktopApps => "▦",
+                Page::Services => "≡",
+                Page::Doctor => "✚",
+                Page::Configuration => "⚙",
+            };
+            let mut row = div()
+                .id(SharedString::from(format!("nav-{}", label)))
+                .h(px(36.0))
+                .w_full()
+                .px(px(8.0))
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .px(px(4.0))
-                .pt(px(4.0))
-                .pb(px(12.0))
-                .window_control_area(WindowControlArea::Drag)
-                .child(logo)
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .text_size(px(13.0))
+                .text_color(if selected { p.accent } else { p.text })
+                .when(selected, |d| d.bg(p.selected))
+                .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                 .child(
                     div()
+                        .w(px(20.0))
+                        .flex_none()
                         .flex()
-                        .flex_col()
-                        .gap(px(1.0))
-                        .child(
-                            div()
-                                .text_size(px(18.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(p.text)
-                                .child("BrewUI"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(10.0))
-                                .text_color(p.dim)
-                                .child("Harmonybrew"),
-                        ),
-                ),
-        );
-
-        for group in ["软件包", "系统与运维"] {
-            side = side.child(
-                div()
-                    .px(px(8.0))
-                    .pt(px(8.0))
-                    .pb(px(4.0))
-                    .text_size(px(10.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.dim)
-                    .child(group),
-            );
-            for page in Page::ALL.into_iter().filter(|p| p.group() == group) {
-                let selected = self.page == page;
-                let label = page.title();
-                let icon = match page {
-                    Page::Installed => "▤",
-                    Page::Upgrades => "↑",
-                    Page::Discover => "⌕",
-                    Page::DesktopApps => "▦",
-                    Page::Services => "⚡",
-                    Page::Doctor => "✓",
-                    Page::Configuration => "⚙",
-                };
-                let mut row = div()
-                    .id(SharedString::from(format!("nav-{}", label)))
-                    .h(px(38.0))
-                    .w_full()
-                    .pl(px(6.0))
-                    .pr(px(8.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .rounded(px(9.0))
-                    .cursor_pointer()
-                    .text_size(px(13.0))
-                    .text_color(if selected { p.accent } else { p.muted })
-                    .font_weight(if selected {
-                        FontWeight::MEDIUM
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .when(selected, |d| d.bg(p.selected))
-                    .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
-                    .child(
-                        div()
-                            .w(px(3.0))
-                            .h(px(18.0))
-                            .flex_none()
-                            .rounded_full()
-                            .when(selected, |d| d.bg(p.cta))
-                            .when(!selected, |d| d.bg(rgba(0x00000000))),
-                    )
-                    .child(
-                        div()
-                            .w(px(24.0))
-                            .h(px(24.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(7.0))
-                            .when(selected, |d| {
-                                d.bg(p.panel).shadow(vec![
-                                    BoxShadow::new(px(0.0), px(2.0), p.shadow.into())
-                                        .blur_radius(px(6.0)),
-                                ])
-                            })
-                            .text_size(px(14.0))
-                            .text_color(if selected { p.accent } else { p.dim })
-                            .child(icon),
-                    )
-                    .child(div().flex_1().child(label));
-                if page == Page::Upgrades && self.outdated_count() > 0 {
-                    row = row.child(pill(
-                        self.outdated_count().to_string(),
-                        p.warning,
-                        p.warning_soft,
-                        None,
-                    ));
-                }
-                let this_click = this.clone();
-                row = row.on_click(move |_, window, cx| {
-                    this_click.update(cx, |ui, cx| {
-                        ui.set_page(page, window, cx);
-                    });
-                });
-                side = side.child(row);
+                        .justify_center()
+                        .text_size(px(15.0))
+                        .text_color(if selected { p.accent } else { p.muted })
+                        .child(icon),
+                )
+                .child(div().flex_1().child(label));
+            if page == Page::Upgrades && self.outdated_count() > 0 {
+                row = row.child(pill(
+                    self.outdated_count().to_string(),
+                    p.on_accent,
+                    p.accent,
+                    None,
+                ));
             }
+            let this_click = this.clone();
+            row = row.on_click(move |_, window, cx| {
+                this_click.update(cx, |ui, cx| {
+                    ui.set_page(page, window, cx);
+                });
+            });
+            side = side.child(row);
         }
-
-        side = side.child(div().flex_1());
-
-        let status_color = if self.host_connected {
-            p.success
-        } else {
-            p.warning
-        };
-        side = side.child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(8.0))
-                .py(px(6.0))
-                .rounded(px(7.0))
-                .bg(p.panel_alt)
-                .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(status_color))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(11.0))
-                        .text_color(if self.host_connected {
-                            p.muted
-                        } else {
-                            p.warning
-                        })
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(if self.host_connected {
-                            "执行端已连接"
-                        } else {
-                            "执行端未连接"
-                        }),
-                ),
-        );
-
-        side.into_any_element()
+        side.child(div().flex_1()).into_any_element()
     }
 
-    pub(crate) fn render_topbar(&self, _this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
+    pub(crate) fn render_topbar(
+        &self,
+        _this: &Entity<BrewUi>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> AnyElement {
         let mut right = div().flex().items_center().gap(px(8.0));
         if !self.notice.is_empty() {
             right = right.child(pill(self.notice.clone(), p.accent, p.accent_soft, None));
+        }
+        match self.page {
+            Page::Installed => {
+                right = right.child(input_field(
+                    cx,
+                    window,
+                    InputTarget::InstalledSearch,
+                    &self.installed_query,
+                    self.page.search_placeholder().unwrap_or("搜索"),
+                    *p,
+                    &self.installed_search_focus,
+                    Some(px(250.0)),
+                ));
+            }
+            Page::Upgrades => {
+                right = right.child(input_field(
+                    cx,
+                    window,
+                    InputTarget::UpgradesSearch,
+                    &self.upgrades_query,
+                    self.page.search_placeholder().unwrap_or("搜索"),
+                    *p,
+                    &self.upgrades_search_focus,
+                    Some(px(250.0)),
+                ));
+            }
+            Page::Discover => {
+                right = right.child(input_field(
+                    cx,
+                    window,
+                    InputTarget::DiscoverSearch,
+                    &self.discover_query,
+                    self.page.search_placeholder().unwrap_or("搜索"),
+                    *p,
+                    &self.discover_search_focus,
+                    Some(px(250.0)),
+                ));
+            }
+            _ => {}
         }
         right = right
             .child(div().w(px(1.0)).h(px(18.0)).bg(p.border_soft))
@@ -792,18 +817,14 @@ impl BrewUi {
                     )),
             );
         div()
-            .h(px(64.0))
+            .h(px(52.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .justify_between()
+            .gap(px(16.0))
             .px(px(16.0))
-            .py(px(12.0))
-            .bg(linear_gradient(
-                115.0,
-                linear_color_stop(p.panel, 0.0),
-                linear_color_stop(p.panel_grad, 1.0),
-            ))
+            .bg(p.panel)
             .border_b_1()
             .border_color(p.border_soft)
             .child(
@@ -811,18 +832,18 @@ impl BrewUi {
                     .id("topbar-title-drag")
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(1.0))
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         div()
-                            .text_size(px(21.0))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(self.page.title()),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(10.0))
                             .text_color(p.muted)
                             .child(self.page.subtitle()),
                     ),
@@ -962,11 +983,7 @@ impl BrewUi {
             TaskPhase::Cancelled => "已取消",
             TaskPhase::Idle => "就绪",
         };
-        let toggle_label = if self.console_expanded {
-            "⌄ 控制台"
-        } else {
-            "⌃ 控制台"
-        };
+        let toggle_label = if self.console_expanded { "⌄" } else { "⌃" };
         let toggle = action_button(
             this.clone(),
             "console-toggle",
@@ -1001,12 +1018,8 @@ impl BrewUi {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .px(px(8.0))
-            .bg(linear_gradient(
-                115.0,
-                linear_color_stop(p.panel, 0.0),
-                linear_color_stop(p.panel_grad, 1.0),
-            ))
+            .px(px(16.0))
+            .bg(p.panel)
             .child(toggle)
             .child(status);
         header = header.child(
@@ -1047,9 +1060,8 @@ impl BrewUi {
             .w_full()
             .flex()
             .flex_col()
-            .rounded(px(12.0))
             .bg(p.panel)
-            .border_1()
+            .border_t_1()
             .border_color(p.border)
             .shadow(vec![
                 BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(16.0)),
@@ -1070,14 +1082,16 @@ impl BrewUi {
                     .overflow_y_scroll()
                     .px(px(12.0))
                     .py(px(12.0))
-                    .bg(p.terminal)
+                    .bg(p.panel)
+                    .border_t_1()
+                    .border_color(p.border_soft)
                     .font_family("monospace")
                     .text_size(px(12.0))
                     .line_height(px(18.0))
                     .text_color(if self.console_text.is_empty() {
                         p.muted
                     } else {
-                        p.code_default
+                        p.text
                     })
                     .whitespace_normal()
                     .child(output),
@@ -1116,60 +1130,36 @@ impl Render for BrewUi {
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .bg(linear_gradient(
-                        180.0,
-                        linear_color_stop(p.sidebar, 0.0),
-                        linear_color_stop(p.bg_grad, 1.0),
-                    ))
+                    .bg(p.sidebar)
                     .border_l_1()
                     .border_color(p.border_soft)
                     .child(inspector),
             );
         }
 
-        let page_card = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .rounded(px(16.0))
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.border)
-            .shadow(vec![
-                BoxShadow::new(px(0.0), px(10.0), p.shadow.into()).blur_radius(px(28.0)),
-            ])
-            .overflow_hidden()
-            .child(self.render_topbar(&this, &p))
-            .child(body);
-
         let mut main_col = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .h_full()
-            .bg(p.bg)
-            .p(px(12.0))
-            .gap(px(10.0));
+            .bg(p.panel)
+            .child(self.render_topbar(&this, window, cx, &p));
         if let Some(banner) = banner {
-            main_col = main_col.child(banner);
+            main_col = main_col.child(div().px(px(16.0)).py(px(8.0)).child(banner));
         }
-        main_col = main_col
-            .child(page_card)
-            .child(self.render_console(&this, &p));
+        main_col = main_col.child(body).child(self.render_console(&this, &p));
 
         div()
             .size_full()
             .flex()
-            .bg(linear_gradient(
-                145.0,
-                linear_color_stop(p.bg, 0.0),
-                linear_color_stop(p.bg_grad, 1.0),
-            ))
+            .bg(p.bg)
             .text_color(p.text)
             .text_size(px(13.0))
+            .on_key_down(cx.listener(|this, event, window, cx| {
+                this.on_global_key(event, window, cx);
+            }))
             .overflow_hidden()
             .child(self.render_sidebar(&this, &p))
             .child(main_col)

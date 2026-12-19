@@ -20,16 +20,6 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
-        Page::Installed,
-        Page::Upgrades,
-        Page::DesktopApps,
-        Page::Discover,
-        Page::Services,
-        Page::Doctor,
-        Page::Configuration,
-    ];
-
     pub fn title(self) -> &'static str {
         match self {
             Page::Installed => "已安装",
@@ -54,10 +44,12 @@ impl Page {
         }
     }
 
-    pub fn group(self) -> &'static str {
+    pub fn search_placeholder(self) -> Option<&'static str> {
         match self {
-            Page::Installed | Page::Upgrades | Page::Discover | Page::DesktopApps => "软件包",
-            Page::Services | Page::Doctor | Page::Configuration => "系统与运维",
+            Page::Installed => Some("搜索已安装的软件包"),
+            Page::Upgrades => Some("搜索可用升级"),
+            Page::Discover => Some("搜索 Harmonybrew 软件包"),
+            _ => None,
         }
     }
 }
@@ -127,6 +119,7 @@ pub enum AfterJob {
     Config,
     ConfigTaps,
     InventoryAndTaps,
+    UpgradeRemainingCasks,
     SelfUpgradeSecond,
 }
 
@@ -147,6 +140,12 @@ pub struct BrewUi {
     pub installed_selected: String,
     pub upgrades_selected: String,
     pub installed_sort: usize,
+    pub installed_scope: usize,
+    pub upgrades_scope: usize,
+    pub hide_dependencies: bool,
+    pub pending_uninstall: String,
+    pub pending_upgrade_casks: Vec<String>,
+    pub pending_upgrade_dry_run: bool,
 
     pub discover_kind: String,
     pub discover_query: String,
@@ -240,7 +239,13 @@ impl BrewUi {
             installed_selected: String::new(),
             upgrades_selected: String::new(),
             installed_sort: 0,
-            discover_kind: "formula".to_string(),
+            installed_scope: 0,
+            upgrades_scope: 0,
+            hide_dependencies: false,
+            pending_uninstall: String::new(),
+            pending_upgrade_casks: Vec::new(),
+            pending_upgrade_dry_run: false,
+            discover_kind: "all".to_string(),
             discover_query: String::new(),
             discover_packages: Vec::new(),
             discover_loaded: false,
@@ -391,6 +396,7 @@ impl BrewUi {
 
     pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
+        self.pending_uninstall.clear();
         match page {
             Page::DesktopApps => self.refresh_desktop_apps(window, cx),
             Page::Discover if !self.discover_loaded && !self.discover_loading => {
@@ -701,35 +707,43 @@ impl BrewUi {
         let Some(env) = self.require_env() else {
             return;
         };
-        let kind = self.discover_kind.clone();
         self.discover_loading = true;
         self.discover_error.clear();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let env2 = env.clone();
-            let kind2 = kind.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { host::load_catalogue(&env2, &kind2, refresh) })
+                .spawn(async move {
+                    let formulae = host::load_catalogue(&env, "formula", refresh);
+                    let casks = host::load_catalogue(&env, "cask", refresh);
+                    let mut packages = match (formulae, casks) {
+                        (Ok(mut formulae), Ok(casks)) => {
+                            formulae.extend(casks);
+                            formulae
+                        }
+                        (Ok(packages), Err(_)) | (Err(_), Ok(packages)) => packages,
+                        (Err(error), Err(_)) => return Err(error),
+                    };
+                    if let Ok(counts) = host::load_download_counts(&env, refresh) {
+                        for package in &mut packages {
+                            package.installs_30d = counts
+                                .get(&package.name)
+                                .or_else(|| counts.get(&package.full_name))
+                                .copied()
+                                .unwrap_or(0);
+                        }
+                    }
+                    Ok(packages)
+                })
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
-                if this.discover_kind != kind {
-                    return;
-                }
                 this.discover_loading = false;
                 this.discover_loaded = true;
                 match result {
                     Ok(packages) => {
                         this.discover_packages = packages;
                         this.discover_error.clear();
-                        let ids: Vec<String> = this
-                            .discover_packages
-                            .iter()
-                            .map(|p| p.id.clone())
-                            .collect();
-                        if !ids.contains(&this.discover_selected) {
-                            this.discover_selected = ids.first().cloned().unwrap_or_default();
-                        }
+                        this.ensure_selection();
                     }
                     Err(error) => {
                         this.discover_error = error;
@@ -741,20 +755,14 @@ impl BrewUi {
         .detach();
     }
 
-    pub fn switch_discover_kind(
-        &mut self,
-        kind: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn switch_discover_kind(&mut self, kind: &str, cx: &mut Context<Self>) {
         if self.discover_kind == kind {
             return;
         }
         self.discover_kind = kind.to_string();
-        self.discover_loaded = false;
-        self.discover_packages.clear();
         self.discover_selected.clear();
-        self.refresh_discover(false, window, cx);
+        self.ensure_selection();
+        cx.notify();
     }
 
     pub fn refresh_brew_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -946,6 +954,39 @@ impl BrewUi {
                                 this.refresh_inventory(window, cx);
                                 this.refresh_taps(window, cx);
                             }
+                            AfterJob::UpgradeRemainingCasks => {
+                                let casks = if success {
+                                    std::mem::take(&mut this.pending_upgrade_casks)
+                                } else {
+                                    this.pending_upgrade_casks.clear();
+                                    Vec::new()
+                                };
+                                if !casks.is_empty() {
+                                    let dry_run = this.pending_upgrade_dry_run;
+                                    let mut args = vec!["upgrade".to_string()];
+                                    if dry_run {
+                                        args.push("--dry-run".to_string());
+                                    }
+                                    args.push("--cask".to_string());
+                                    args.extend(casks);
+                                    this.run_write(
+                                        window,
+                                        cx,
+                                        if dry_run {
+                                            "预览 Cask 升级"
+                                        } else {
+                                            "升级 Cask"
+                                        }
+                                        .to_string(),
+                                        args,
+                                        if dry_run {
+                                            AfterJob::None
+                                        } else {
+                                            AfterJob::Inventory
+                                        },
+                                    );
+                                }
+                            }
                             AfterJob::SelfUpgradeSecond => {
                                 if success {
                                     this.run_write(
@@ -999,6 +1040,53 @@ impl BrewUi {
         .detach();
     }
 
+    pub fn on_global_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        if !keystroke.modifiers.control && !keystroke.modifiers.platform {
+            return;
+        }
+        match keystroke.key.as_str() {
+            "f" => {
+                let focus = match self.page {
+                    Page::Installed => Some(&self.installed_search_focus),
+                    Page::Upgrades => Some(&self.upgrades_search_focus),
+                    Page::Discover => Some(&self.discover_search_focus),
+                    _ => None,
+                };
+                if let Some(focus) = focus {
+                    window.focus(focus, cx);
+                }
+            }
+            "r" => {
+                if self.page == Page::Doctor {
+                    self.refresh_doctor(window, cx);
+                } else {
+                    self.refresh_inventory(window, cx);
+                    self.refresh_services(window, cx);
+                    self.refresh_config(window, cx);
+                    self.refresh_taps(window, cx);
+                    if self.discover_loaded {
+                        self.refresh_discover(true, window, cx);
+                    }
+                }
+            }
+            "`" => {
+                self.console_expanded = !self.console_expanded;
+            }
+            "u" if keystroke.modifiers.shift && self.page == Page::Upgrades => {
+                let upgrades = self.filtered_upgrades();
+                self.upgrade_all(upgrades, false, window, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     pub fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.notice = "已复制".to_string();
@@ -1015,6 +1103,23 @@ impl BrewUi {
         let keystroke = &event.keystroke;
         if keystroke.key == "backspace" {
             self.input_mut(target).pop();
+            self.ensure_selection();
+            cx.notify();
+            return;
+        }
+        if keystroke.key == "escape" {
+            match target {
+                InputTarget::InstalledSearch => self.installed_query.clear(),
+                InputTarget::UpgradesSearch => self.upgrades_query.clear(),
+                InputTarget::DiscoverSearch => self.discover_query.clear(),
+                _ => {}
+            }
+            self.ensure_selection();
+            cx.notify();
+            return;
+        }
+        if matches!(keystroke.key.as_str(), "up" | "down") {
+            self.move_package_selection(target, keystroke.key == "down");
             cx.notify();
             return;
         }
@@ -1053,8 +1158,48 @@ impl BrewUi {
             } else {
                 self.input_mut(target).push_str(text);
             }
+            self.ensure_selection();
             cx.notify();
         }
+    }
+
+    fn move_package_selection(&mut self, target: InputTarget, next: bool) {
+        let (ids, selected): (Vec<String>, &mut String) = match target {
+            InputTarget::InstalledSearch => (
+                self.filtered_installed()
+                    .iter()
+                    .map(|pkg| pkg.key())
+                    .collect(),
+                &mut self.installed_selected,
+            ),
+            InputTarget::UpgradesSearch => (
+                self.filtered_upgrades()
+                    .iter()
+                    .map(|pkg| pkg.key())
+                    .collect(),
+                &mut self.upgrades_selected,
+            ),
+            InputTarget::DiscoverSearch => (
+                self.filtered_discover()
+                    .iter()
+                    .map(|pkg| pkg.id.clone())
+                    .collect(),
+                &mut self.discover_selected,
+            ),
+            _ => return,
+        };
+        if ids.is_empty() {
+            selected.clear();
+            return;
+        }
+        let current = ids.iter().position(|id| id == selected);
+        let index = match (current, next) {
+            (Some(index), true) => (index + 1).min(ids.len() - 1),
+            (Some(index), false) => index.saturating_sub(1),
+            (None, true) => 0,
+            (None, false) => ids.len() - 1,
+        };
+        *selected = ids[index].clone();
     }
 
     fn input_mut(&mut self, target: InputTarget) -> &mut String {
@@ -1079,13 +1224,17 @@ impl BrewUi {
         if !upgrade_keys.contains(&self.upgrades_selected) {
             self.upgrades_selected = upgrade_keys.first().cloned().unwrap_or_default();
         }
+        let discover = self.filtered_discover();
+        let discover_ids: Vec<String> = discover.iter().map(|p| p.id.clone()).collect();
+        if !discover_ids.contains(&self.discover_selected) {
+            self.discover_selected = discover_ids.first().cloned().unwrap_or_default();
+        }
     }
 
     pub fn selected_upgrade(&self) -> Option<LivePkg> {
-        self.packages
-            .iter()
+        self.filtered_upgrades()
+            .into_iter()
             .find(|p| p.key() == self.upgrades_selected)
-            .cloned()
             .or_else(|| self.filtered_upgrades().into_iter().next())
     }
 
@@ -1095,10 +1244,12 @@ impl BrewUi {
             .packages
             .iter()
             .filter(|p| {
-                query.is_empty()
-                    || p.name.to_lowercase().contains(&query)
-                    || p.full_name.to_lowercase().contains(&query)
-                    || p.desc.to_lowercase().contains(&query)
+                scope_matches(self.installed_scope, &p.kind)
+                    && (!self.hide_dependencies || p.installed_on_request)
+                    && (query.is_empty()
+                        || p.name.to_lowercase().contains(&query)
+                        || p.full_name.to_lowercase().contains(&query)
+                        || p.desc.to_lowercase().contains(&query))
             })
             .cloned()
             .collect();
@@ -1126,6 +1277,7 @@ impl BrewUi {
             .filter(|p| {
                 p.outdated
                     && !p.pinned
+                    && scope_matches(self.upgrades_scope, &p.kind)
                     && (query.is_empty()
                         || p.arg().to_lowercase().contains(&query)
                         || p.desc.to_lowercase().contains(&query))
@@ -1137,11 +1289,24 @@ impl BrewUi {
     }
 
     pub fn selected_package(&self) -> Option<LivePkg> {
+        self.filtered_installed()
+            .into_iter()
+            .find(|p| p.key() == self.installed_selected)
+            .or_else(|| self.filtered_installed().into_iter().next())
+    }
+
+    pub fn dependents_of(&self, pkg: &LivePkg) -> Vec<LivePkg> {
         self.packages
             .iter()
-            .find(|p| p.key() == self.installed_selected)
+            .filter(|candidate| {
+                candidate.key() != pkg.key()
+                    && candidate
+                        .deps
+                        .iter()
+                        .any(|dependency| dependency == &pkg.name || dependency == &pkg.full_name)
+            })
             .cloned()
-            .or_else(|| self.filtered_installed().into_iter().next())
+            .collect()
     }
 
     pub fn outdated_count(&self) -> usize {
@@ -1191,7 +1356,32 @@ impl BrewUi {
     }
 
     pub fn filtered_discover(&self) -> Vec<CataloguePackage> {
-        host::search_catalogue(&self.discover_packages, &self.discover_query)
+        let searching = !self.discover_query.trim().is_empty();
+        let mut packages = host::search_catalogue(&self.discover_packages, &self.discover_query);
+        packages.retain(|pkg| match self.discover_kind.as_str() {
+            "formula" | "cask" => pkg.kind == self.discover_kind,
+            _ => true,
+        });
+        if searching {
+            packages.truncate(50);
+            return packages;
+        }
+        packages.sort_by(|a, b| {
+            b.installs_30d
+                .cmp(&a.installs_30d)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let formulae = packages
+            .iter()
+            .filter(|pkg| pkg.kind == "formula")
+            .take(25)
+            .cloned();
+        let casks = packages
+            .iter()
+            .filter(|pkg| pkg.kind == "cask")
+            .take(25)
+            .cloned();
+        formulae.chain(casks).collect()
     }
 
     pub fn selected_discover(&self) -> Option<CataloguePackage> {
@@ -1306,6 +1496,8 @@ impl BrewUi {
             .filter(|p| p.kind == "cask")
             .map(|p| p.arg())
             .collect();
+        self.pending_upgrade_casks = casks.clone();
+        self.pending_upgrade_dry_run = dry_run;
         if dry_run {
             if !formulae.is_empty() {
                 let mut args = vec![
@@ -1319,9 +1511,10 @@ impl BrewUi {
                     cx,
                     "预览 Formula 升级".to_string(),
                     args,
-                    AfterJob::None,
+                    AfterJob::UpgradeRemainingCasks,
                 );
             } else if !casks.is_empty() {
+                self.pending_upgrade_casks.clear();
                 let mut args = vec![
                     "upgrade".to_string(),
                     "--dry-run".to_string(),
@@ -1346,9 +1539,10 @@ impl BrewUi {
                 cx,
                 "升级 Formula".to_string(),
                 args,
-                AfterJob::Inventory,
+                AfterJob::UpgradeRemainingCasks,
             );
         } else if !casks.is_empty() {
+            self.pending_upgrade_casks.clear();
             let mut args = vec!["upgrade".to_string(), "--cask".to_string()];
             args.extend(casks);
             self.run_write(
@@ -1482,6 +1676,14 @@ fn capture_window_bounds(window: &Window) -> Option<SavedWindow> {
 fn write_window_bounds(saved: &SavedWindow) {
     if let Ok(json) = serde_json::to_string(saved) {
         let _ = std::fs::write(WINDOW_PREFS_PATH, json);
+    }
+}
+
+fn scope_matches(scope: usize, kind: &str) -> bool {
+    match scope {
+        1 => kind == "formula",
+        2 => kind == "cask",
+        _ => true,
     }
 }
 
