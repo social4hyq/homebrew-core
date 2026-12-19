@@ -64,6 +64,8 @@ struct agy_ucontext {
 static char agy_trace_path[512];
 static int agy_stderr_pipe = -1;
 static int agy_stderr_original = -1;
+static int agy_is_engine;
+
 
 static long agy_raw_syscall(long number, long a1, long a2, long a3,
                             long a4, long a5, long a6) {
@@ -79,6 +81,10 @@ static long agy_raw_syscall(long number, long a1, long a2, long a3,
       : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8)
       : "memory");
   return x0;
+}
+
+static unsigned long agy_getpid(void) {
+  return (unsigned long)agy_raw_syscall(172, 0, 0, 0, 0, 0, 0);
 }
 
 static int contains_bytes(const char *haystack, unsigned long length,
@@ -160,6 +166,34 @@ static void append_dec(char **out, unsigned long value) {
   while (count) *(*out)++ = digits[--count];
 }
 
+static void append_signed(char **out, long value) {
+  if (value < 0) {
+    *(*out)++ = '-';
+    append_dec(out, (unsigned long)(-value));
+  } else {
+    append_dec(out, (unsigned long)value);
+  }
+}
+
+static void agy_raw_trace_pair(const char *label, unsigned long number, long value) {
+  if (!agy_trace_path[0]) return;
+  char line[192];
+  char *p = line;
+  append_str(&p, label);
+  append_str(&p, " pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " n=");
+  append_dec(&p, number);
+  append_str(&p, " v=");
+  append_signed(&p, value);
+  append_str(&p, "\n");
+  long fd = agy_raw_syscall(56 /* openat */, -100, (long)agy_trace_path, 0x441, 0600, 0, 0);
+  if (fd >= 0) {
+    agy_raw_syscall(64 /* write */, fd, (long)line, (long)(p - line), 0, 0, 0);
+    agy_raw_syscall(57 /* close */, fd, 0, 0, 0, 0, 0);
+  }
+}
+
 static void append_hex(char **out, unsigned long value) {
   static const char hex[] = "0123456789abcdef";
   char digits[20];
@@ -182,7 +216,9 @@ static void trace_init(int sigaction_result, int env_lib, int env_preload) {
   if (fd < 0) return;
   char line[256];
   char *p = line;
-  append_str(&p, "INIT glibc=");
+  append_str(&p, "INIT pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " glibc=");
   append_dec(&p, (unsigned long)agy_seen_glibc_loader);
   append_str(&p, " libc_runtime=");
   append_dec(&p, (unsigned long)agy_seen_runtime_libc);
@@ -203,7 +239,9 @@ static void trace_rearm(int iteration, int result) {
   if (fd < 0) return;
   char line[128];
   char *p = line;
-  append_str(&p, "REARM iter=");
+  append_str(&p, "REARM pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " iter=");
   append_dec(&p, (unsigned long)iteration);
   append_str(&p, " sigaction=");
   append_dec(&p, (unsigned long)(long)result);
@@ -238,27 +276,25 @@ static void trace_selftest_value(const char *label, long value) {
 }
 
 static void agy_run_selftest(void) {
-  struct agy_sigaction current;
-  char *raw = (char *)&current;
-  for (unsigned long i = 0; i < sizeof(current); i++) raw[i] = 0;
-  int query = sigaction(31, 0, &current);
-  long ours = query == 0 && current.sa_sigaction == agy_sigsys_handler;
-  trace_selftest_value("SELFTEST current_handler=", ours);
-  long child = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
-  if (child == 0) {
-    register long x8 __asm__("x8") = 436;
-    register long x0 __asm__("x0") = 0;
-    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
-    trace_selftest_value("SELFTEST child_return=", x0);
-    agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
-    for (;;) {}
-  }
-  if (child > 0) {
-    long status = 0;
-    agy_raw_syscall(260 /* wait4 */, child, (long)&status, 0, 0, 0, 0);
-    trace_selftest_value("SELFTEST wait_status=", status);
-  } else {
-    trace_selftest_value("SELFTEST clone_error=", child);
+  if (!agy_is_engine) return;
+  for (unsigned long number = 292; number <= 500; number++) {
+    long child = agy_raw_syscall(220 /* clone */, 17 /* SIGCHLD */, 0, 0, 0, 0, 0);
+    if (child == 0) {
+      register long x8 __asm__("x8") = (long)number;
+      register long x0 __asm__("x0") = 0;
+      __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
+      agy_raw_trace_pair("SE", number, x0);
+      agy_raw_syscall(94 /* exit_group */, 0, 0, 0, 0, 0, 0);
+      for (;;) {}
+    }
+    if (child > 0) {
+      long status = 0;
+      agy_raw_syscall(260 /* wait4 */, child, (long)&status, 0, 0, 0, 0);
+      if (status != 0) agy_raw_trace_pair("SW", number, status);
+    } else {
+      agy_raw_trace_pair("SCLONE", number, child);
+      break;
+    }
   }
 }
 
@@ -272,7 +308,12 @@ static void *agy_stderr_proxy_thread(void *argument) {
     if (agy_trace_path[0]) {
       int fd = open(agy_trace_path, 0x441, 0600);
       if (fd >= 0) {
-        write(fd, "[LS] ", 5);
+        char prefix[48];
+        char *p = prefix;
+        append_str(&p, "[LS pid=");
+        append_dec(&p, agy_getpid());
+        append_str(&p, "] ");
+        write(fd, prefix, (unsigned long)(p - prefix));
         write(fd, buffer, (unsigned long)n);
         close(fd);
       }
@@ -287,7 +328,9 @@ static void trace_syscall(unsigned long number, unsigned long pc) {
   if (fd < 0) return;
   char line[160];
   char *p = line;
-  append_str(&p, "SIGSYS syscall=");
+  append_str(&p, "SIGSYS pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " syscall=");
   append_dec(&p, number);
   append_str(&p, " pc=");
   append_hex(&p, pc);
@@ -338,6 +381,14 @@ __attribute__((constructor)) static void agy_compat_init(void) {
   char *preload_path = getenv("LD_PRELOAD");
   int env_lib = lib_path && contains_bytes(lib_path, bounded_length(lib_path, 4096), "antigravity-desktop");
   int env_preload = preload_path && contains_bytes(preload_path, bounded_length(preload_path, 4096), "libagy_compat");
+  {
+    char exe[256];
+    long n = agy_raw_syscall(78 /* readlinkat */, -100, (long)"/proc/self/exe", (long)exe, sizeof(exe) - 1, 0, 0);
+    if (n > 0) {
+      exe[n] = 0;
+      agy_is_engine = contains_bytes(exe, (unsigned long)n, "antigravity-desktop/");
+    }
+  }
   trace_init(sigaction_result, env_lib, env_preload);
   if (agy_seen_glibc_loader) {
     int fds[2];
