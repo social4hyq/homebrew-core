@@ -369,6 +369,95 @@ static void *agy_stderr_proxy_thread(void *argument) {
   return 0;
 }
 
+static void agy_raw_trace_mask(unsigned long iteration, const char *tid,
+                               const char *mask) {
+  if (!agy_trace_path[0]) return;
+  char line[192];
+  char *p = line;
+  append_str(&p, "TM pid=");
+  append_dec(&p, agy_getpid());
+  append_str(&p, " iter=");
+  append_dec(&p, iteration);
+  append_str(&p, " tid=");
+  append_str(&p, tid);
+  append_str(&p, " blk=");
+  append_str(&p, mask);
+  append_str(&p, "\n");
+  long fd = agy_raw_syscall(56, -100, (long)agy_trace_path, 0x441, 0600, 0, 0);
+  if (fd >= 0) {
+    agy_raw_syscall(64, fd, (long)line, (long)(p - line), 0, 0, 0);
+    agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+  }
+}
+
+static int agy_is_digits(const char *s) {
+  if (!s[0]) return 0;
+  for (unsigned long i = 0; s[i]; i++) {
+    if (s[i] < '0' || s[i] > '9') return 0;
+  }
+  return 1;
+}
+
+static void agy_dump_thread_mask(unsigned long iteration, const char *tid) {
+  char path[96];
+  char *q = path;
+  append_str(&q, "/proc/self/task/");
+  append_str(&q, tid);
+  append_str(&q, "/status");
+  *q = 0;
+  long fd = agy_raw_syscall(56, -100, (long)path, 0, 0, 0, 0);
+  if (fd < 0) return;
+  char buf[4096];
+  long n = agy_raw_syscall(63, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+  agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+  if (n <= 0) return;
+  buf[n] = 0;
+  const char *needle = "SigBlk:";
+  for (long i = 0; i + 7 <= n; i++) {
+    int match = 1;
+    for (int k = 0; k < 7; k++) if (buf[i + k] != needle[k]) { match = 0; break; }
+    if (!match) continue;
+    long j = i + 7;
+    while (j < n && (buf[j] == ' ' || buf[j] == '\t')) j++;
+    char mask[24];
+    int m = 0;
+    while (j < n && m < 23 && ((buf[j] >= '0' && buf[j] <= '9') ||
+                               (buf[j] >= 'a' && buf[j] <= 'f') ||
+                               (buf[j] >= 'A' && buf[j] <= 'F'))) {
+      mask[m++] = buf[j++];
+    }
+    mask[m] = 0;
+    agy_raw_trace_mask(iteration, tid, mask);
+    return;
+  }
+}
+
+typedef struct {
+  unsigned long long ino;
+  long long off;
+  unsigned short reclen;
+  unsigned char type;
+  char name[];
+} agy_dirent64;
+
+static void trace_thread_masks(unsigned long iteration) {
+  long fd = agy_raw_syscall(56, -100, (long)"/proc/self/task", 0, 0, 0, 0);
+  if (fd < 0) return;
+  char buf[4096];
+  for (;;) {
+    long n = agy_raw_syscall(61 /* getdents64 */, fd, (long)buf, sizeof(buf), 0, 0, 0);
+    if (n <= 0) break;
+    long off = 0;
+    while (off < n) {
+      agy_dirent64 *entry = (agy_dirent64 *)(buf + off);
+      if (entry->reclen == 0) break;
+      if (agy_is_digits(entry->name)) agy_dump_thread_mask(iteration, entry->name);
+      off += entry->reclen;
+    }
+  }
+  agy_raw_syscall(57, fd, 0, 0, 0, 0, 0);
+}
+
 static void trace_syscall(unsigned long number, unsigned long pc) {
   if (!agy_trace_path[0]) return;
   int fd = open(agy_trace_path, 0x441 /* O_WRONLY|O_CREAT|O_APPEND */, 0600);
@@ -391,7 +480,7 @@ static void agy_sigsys_handler(int signal_number, void *info, void *context) {
   (void)info;
   struct agy_ucontext *uc = (struct agy_ucontext *)context;
   unsigned long number = (unsigned long)uc->uc_mcontext.regs[8];
-  if (!agy_selftest_mode) trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
+  trace_syscall(number, (unsigned long)uc->uc_mcontext.pc);
   /* The kernel resumes at the instruction after svc; report ENOSYS. */
   uc->uc_mcontext.regs[0] = (unsigned long long)-38LL;
 }
@@ -419,6 +508,9 @@ static void *agy_rearm_thread(void *argument) {
     if (!ours) trace_lost(i);
     int result = agy_compat_install_handler();
     if (i % 10 == 0) trace_rearm((int)i, result);
+    if (i == 10 || i == 40 || i == 70 || i == 100 || i == 150) {
+      trace_thread_masks(i);
+    }
   }
   return 0;
 }
@@ -462,8 +554,6 @@ __attribute__((constructor)) static void agy_compat_init(void) {
     }
     unsigned long thread_id = 0;
     pthread_create(&thread_id, 0, agy_rearm_thread, 0);
-    unsigned long selftest_thread = 0;
-    pthread_create(&selftest_thread, 0, agy_selftest_thread, 0);
   }
   /* OHOS child processes have their own compatible libc; do not inject a
    * glibc shim into node or other sidecars. */
