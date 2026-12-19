@@ -1,15 +1,15 @@
 # BrewUI — Homebrew GUI for HarmonyOS PC
 
-基于 [BrewUI](https://github.com/Homebrew/BrewUI) 功能与体验对齐的鸿蒙原生 Homebrew 包管理 GUI。界面使用 Rust 与 GPUI 重写（`Resources/brewui-desktop/ui`），界面遵循官方 BrewUI 的 light/dark 配色与布局风格（浅色 `#F3F5F8` / 深色 `#0B0F17`、侧栏导航、圆角内容卡片、380px Inspector、底部控制台），并在左上角展示应用图标；HAP 只保留薄 ArkTS 壳（仅 `DefaultXComponent`）与内嵌 Rust `brewui-host` 宿主执行桥，不再包含 ArkUI 业务界面。
+基于 [BrewUI](https://github.com/Homebrew/BrewUI) 功能与体验对齐的鸿蒙原生 Homebrew 包管理 GUI。界面使用 Rust 与 GPUI 实现（`Resources/brewui-desktop/ui`），采用官方 BrewUI 的浅色/深色资源色板、琥珀色品牌色、无分组侧栏、三栏列表与详情布局和底部控制台；HAP 只保留薄 ArkTS 壳（仅 `DefaultXComponent`）与内嵌 Rust `brewui-host` 宿主执行桥，不包含 ArkUI 业务界面。
 
 ## 架构
-- **GPUI 界面**：Rust cdylib `libbrewui_ui.so` 通过 `gpui-ohos` + `openharmony-ability` 在 XComponent 中渲染，复用 Herdr 验证过的 OHOS GPUI 平台补丁（输入/IME/文本/渲染/窗口），并修正了 monochrome sprite 颜色编码问题；界面采用官方 BrewUI 风格色板、圆角卡片、右侧 Inspector 和可折叠底部控制台。
+- **GPUI 界面**：Rust cdylib `libbrewui_ui.so` 通过 `gpui-ohos` + `openharmony-ability` 在 XComponent 中渲染，复用 Herdr 验证过的 OHOS GPUI 平台补丁（输入/IME/文本/渲染/窗口），并修正了 monochrome sprite 颜色编码问题；界面采用官方 BrewUI 设计令牌、右侧详情栏和可折叠底部控制台。
 - **ArkTS 壳（无 ArkUI 业务界面）**：`EntryAbility` 继承 `NativeAbility`，负责配置权限、启动内嵌 `brewui-host`、写入宿主 token/路径环境；`pages/Index.ets` 只挂载 `DefaultXComponent`，全部界面由 GPUI 绘制。
 - **宿主桥**：纯 Rust 的 `brewui-host`（不依赖 Python 运行时）以 rawfile 打进 HAP，监听 `127.0.0.1:19877`，使用随机配对令牌鉴权。
 
 ## 页面与能力
-- **已安装 / 升级**：统一管理 Formula 与 Cask，支持搜索、排序、详情 Inspector、升级/卸载/重装/固定、汇总升级与 `--dry-run` 预览。
-- **发现**：通过宿主所在宿主机的 `curl` 拉取 Harmonybrew 目录（formula/cask），支持本地缓存、搜索与安装。
+- **已安装 / 升级**：统一管理 Formula 与 Cask，支持搜索、全部/Formulae/Casks 本地筛选、隐藏依赖、排序、安装状态与详情、升级/确认卸载/重装/固定、Formula 和 Cask 两阶段汇总升级及 `--dry-run` 预览。详情页提供命令复制、依赖跳转、被依赖关系与卸载保护。
+- **发现**：通过宿主机的 `curl` 拉取 Harmonybrew 目录和近 30 天下载统计，支持缓存、热门软件、限 50 条搜索、类型筛选、安装状态与安装。
 - **已交付桌面应用**：读取已交付桌面应用 descriptor，展示交付版本与 `ohos-app install` 终端部署命令，支持复制命令与 `ohos-app doctor` 环境诊断。
 - **服务 / Doctor / 配置**：查询并控制用户级 `brew-services`、展示 `brew doctor --json` 诊断与修复建议、管理 Tap/信任/`brew.env`、清理缓存、导出 Brewfile 与查看环境报告。
 - **底部控制台**：流式展示宿主任务输出，支持取消、复制与收起/展开。

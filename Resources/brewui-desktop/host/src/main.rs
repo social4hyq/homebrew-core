@@ -1,8 +1,8 @@
 //! BrewUI host bridge.
 //!
 //! Runs allowlisted Homebrew and ohos-app operations for the HarmonyOS HAP,
-//! exposing the same local HTTP API on 127.0.0.1:19877 that the ArkTS UI
-//! expects. Pure Rust std: no Python or third-party crates are needed at
+//! exposing the local HTTP API on 127.0.0.1:19877 used by the GPUI UI.
+//! Pure Rust std: no Python or third-party crates are needed at
 //! runtime.
 
 use std::collections::{BTreeMap, HashMap};

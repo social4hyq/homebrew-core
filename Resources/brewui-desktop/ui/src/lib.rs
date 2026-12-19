@@ -98,7 +98,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
                 title: Some("BrewUI".into()),
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(1080.0), px(720.0))),
+            window_min_size: Some(size(px(1000.0), px(680.0))),
             app_id: Some("brewui-desktop".into()),
             // Draw our own titlebar and window controls inside GPUI instead of
             // relying on the ArkUI shell's native window decoration.
@@ -116,7 +116,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
 }
 
 fn initial_window_bounds(cx: &App) -> WindowBounds {
-    let default_size = size(px(1320.0), px(860.0));
+    let default_size = size(px(1100.0), px(760.0));
     let saved = std::fs::read_to_string(app::WINDOW_PREFS_PATH)
         .ok()
         .and_then(|raw| serde_json::from_str::<app::SavedWindow>(&raw).ok());
