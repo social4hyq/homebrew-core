@@ -7,6 +7,7 @@ class Zcode < Formula
       revision: "82a618d43999f50b22115cfba5d602ec2c6b9e8b"
   version "4.2.0"
   license "Apache-2.0"
+  revision 1
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
     strategy :json do |json|
@@ -21,8 +22,7 @@ class Zcode < Formula
   end
 
   depends_on "node" => :build
-  depends_on "pnpm" => :build
-  depends_on "python@3.14" => :build
+  depends_on "pnpm@10" => :build
   depends_on "bun"
 
   patch_root = Pathname(__dir__).parent.parent
@@ -50,11 +50,12 @@ class Zcode < Formula
 
     ENV["npm_config_manage_package_manager_versions"] = "false"
     ENV["ELECTRON_SKIP_BINARY_DOWNLOAD"] = "1"
+    pnpm = formula_opt_bin("pnpm@10")/"pnpm"
 
-    system "pnpm", "install", "--frozen-lockfile"
+    system pnpm, "install", "--frozen-lockfile", "--ignore-scripts"
 
     # turbo ships no openharmony binary; run the build steps in order.
-    system "pnpm", "--filter", "@zcode/cli...", "--filter", "@zcode/server",
+    system pnpm, "--filter", "@zcode/cli...", "--filter", "@zcode/server",
            "--filter", "@zcode/web", "--filter", "!@zcode/cli", "build"
     cd "apps/zcode-cli/packages/cli" do
       system "node", "scripts/build.mjs"
