@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 27
+  revision 28
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r33"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a6b70c7058eda1d5f44ba41dfb1914575cb8be6c330f43a935ebc39514c53644"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r34"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a8d86e02ddb8459036e760071743da28819a073e590aa5c9bc0f0a78cbd11225"
   end
 
   depends_on "node" => [:build, :test]
@@ -384,6 +384,10 @@ class HerdrAppDesktop < Formula
                     "Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs").read
     assert_match 'std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));',
                  entry_source
+    # Keep host ~/.local/state when writable so CLI tools in Herdr terminals
+    # share state with host-launched services.
+    assert_match "dir_is_writable", entry_source
+    assert_match "host_state_writable", entry_source
     # A late text edit must not consume Enter; only an actual EnterEvent or a
     # committed candidate may.
     queue_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
