@@ -12,8 +12,9 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.4-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "608916140a194f384dbb24f0fccb1e993b5b7262165294424af5888ac3d34851"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.4-r2"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3082beec9b7a21dafdd076e7ee2f44587d946b17c25a8949859c1e48d88d3e6b"
   end
 
   depends_on "bash" => :build
