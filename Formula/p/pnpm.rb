@@ -15,6 +15,11 @@ class Pnpm < Formula
     end
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/pnpm-v12.29.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ad63b03e98fd127ac122384ec4094a7c56e4cd4e6c41a704479a1f173854beea"
+  end
+
   # OpenHarmony: aws-lc-sys in pnpm's dependency tree builds via cmake and
   # probes system libs, so these have to be declared explicitly here.
   depends_on "cmake" => :build if OS.ohos?
