@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 39
+  revision 40
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r41"
@@ -25,13 +25,14 @@ class ObsidianDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/hybrora-import/import.css
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
     Resources/obsidian-desktop/README.md
     Resources/obsidian-desktop/app-package.json
     Resources/obsidian-desktop/app/bootstrap.cjs
-    Resources/obsidian-desktop/app/import-preload.cjs
     Resources/obsidian-desktop/app/import-renderer.js
     Resources/obsidian-desktop/app/import.html
     Resources/obsidian-desktop/app/node_modules/@electron/remote/LICENSE
@@ -95,12 +96,14 @@ class ObsidianDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    app_files = %w[bootstrap.cjs import-preload.cjs import-renderer.js import.html package.json shell.cjs vendor.json]
+    app_files = %w[bootstrap.cjs import-renderer.js import.html package.json shell.cjs vendor.json]
     app_files.each do |name|
       cp res/"app"/name, app/name
     end
     cp_r res/"app/node_modules", app/"node_modules"
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app/"system-theme.cjs"
+    cp tap_root/"Resources/_shared/hybrora-import/import.css", app/"import.css"
+    cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app/"import-preload.cjs"
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.hybrora.obs"'
