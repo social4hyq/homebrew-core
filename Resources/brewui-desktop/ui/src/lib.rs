@@ -9,6 +9,7 @@ mod l10n;
 mod layout;
 mod pages;
 mod render;
+mod save_path;
 mod terminal;
 mod theme;
 

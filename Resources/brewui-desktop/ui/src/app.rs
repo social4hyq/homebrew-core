@@ -11,6 +11,7 @@ use crate::host::{
 use crate::l10n;
 pub use crate::l10n::LanguagePreference;
 use crate::layout::{PanelKind, clamp_width, resized_width};
+use crate::save_path::{default_save_path, valid_save_path};
 use crate::terminal::{AnsiSpan, TerminalBuffer};
 use crate::theme::{self, Palette};
 use gpui::*;
@@ -133,6 +134,12 @@ impl ThemeMode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SaveKind {
+    ConsoleLog,
+    Brewfile,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputTarget {
     InstalledSearch,
     UpgradesSearch,
@@ -141,6 +148,7 @@ pub enum InputTarget {
     Tap,
     Trust,
     BrewEnv,
+    SavePath,
 }
 
 impl InputTarget {
@@ -153,6 +161,7 @@ impl InputTarget {
             InputTarget::Tap => 4,
             InputTarget::Trust => 5,
             InputTarget::BrewEnv => 6,
+            InputTarget::SavePath => 7,
         }
     }
 }
@@ -298,8 +307,12 @@ pub struct BrewUi {
     pub tap_focus: FocusHandle,
     pub trust_focus: FocusHandle,
     pub env_focus: FocusHandle,
-    pub input_edits: [TextEditState; 7],
-    pub input_undo: [EditHistory; 7],
+    pub save_dialog: Option<SaveKind>,
+    pub save_path: String,
+    pub save_error: String,
+    pub save_focus: FocusHandle,
+    pub input_edits: [TextEditState; 8],
+    pub input_undo: [EditHistory; 8],
     pub input_drag: Option<InputTarget>,
 }
 
@@ -445,7 +458,11 @@ impl BrewUi {
             tap_focus: cx.focus_handle(),
             trust_focus: cx.focus_handle(),
             env_focus: cx.focus_handle(),
-            input_edits: [TextEditState::default(); 7],
+            save_dialog: None,
+            save_path: String::new(),
+            save_error: String::new(),
+            save_focus: cx.focus_handle(),
+            input_edits: [TextEditState::default(); 8],
             input_undo: std::array::from_fn(|_| EditHistory::default()),
             input_drag: None,
         }
@@ -720,7 +737,111 @@ impl BrewUi {
         cx.notify();
     }
 
-    pub fn export_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_save_dialog(
+        &mut self,
+        kind: SaveKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let filename = match kind {
+            SaveKind::ConsoleLog => format!(
+                "console-{}.log",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            ),
+            SaveKind::Brewfile => "Brewfile".to_string(),
+        };
+        self.save_path = default_save_path(&env.home, &filename);
+        self.save_error.clear();
+        self.save_dialog = Some(kind);
+        let mut edit = TextEditState::default();
+        edit.click(&self.save_path, self.save_path.len(), false);
+        self.input_edits[InputTarget::SavePath.index()] = edit;
+        window.focus(&self.save_focus, cx);
+        cx.notify();
+    }
+
+    pub fn cancel_save_dialog(&mut self, cx: &mut Context<Self>) {
+        self.save_dialog = None;
+        self.save_error.clear();
+        cx.notify();
+    }
+
+    pub fn submit_save_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.save_dialog else {
+            return;
+        };
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let path = self.save_path.trim().to_string();
+        if !valid_save_path(&env.home, &path) {
+            self.save_error = l10n::text(
+                "请输入用户目录内的绝对文件路径",
+                "Enter an absolute file path inside your home folder",
+            )
+            .to_string();
+            window.focus(&self.save_focus, cx);
+            cx.notify();
+            return;
+        }
+        self.save_dialog = None;
+        self.save_error.clear();
+        match kind {
+            SaveKind::ConsoleLog => self.export_console_to(&path, window, cx),
+            SaveKind::Brewfile => self.prepare_and_export_brewfile(path, window, cx),
+        }
+    }
+
+    fn prepare_and_export_brewfile(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn({
+                    let env = env.clone();
+                    let path = path.clone();
+                    async move { host::prepare_save_path(&env, &path) }
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(_) => this.run_write(
+                    window,
+                    cx,
+                    l10n::text("导出 Brewfile", "Export Brewfile").to_string(),
+                    vec![
+                        "bundle".to_string(),
+                        "dump".to_string(),
+                        format!("--file={path}"),
+                        "--force".to_string(),
+                    ],
+                    AfterJob::None,
+                ),
+                Err(error) => {
+                    this.notice = format!(
+                        "{}: {error}",
+                        l10n::text("无法创建保存目录", "Could not create save folder")
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn export_console_to(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.console_exporting || self.console_text.is_empty() {
             return;
         }
@@ -733,13 +854,14 @@ impl BrewUi {
             .map(|job| job.label.clone())
             .unwrap_or_else(|| "console".to_string());
         let output = self.console_text.clone();
+        let path = path.to_string();
         self.console_exporting = true;
         self.notice = l10n::text("正在导出…", "Exporting…").to_string();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { host::export_console(&env, &label, &output) })
+                .spawn(async move { host::export_console(&env, &label, &output, Some(&path)) })
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
                 this.console_exporting = false;
@@ -1641,13 +1763,7 @@ impl BrewUi {
         self.command_palette_shortcuts = false;
         match action {
             CommandAction::Refresh => self.refresh_all(window, cx),
-            CommandAction::Brewfile => self.run_write(
-                window,
-                cx,
-                "导出 Brewfile".to_string(),
-                args(&["bundle", "dump", "--file=Brewfile", "--force"]),
-                AfterJob::None,
-            ),
+            CommandAction::Brewfile => self.open_save_dialog(SaveKind::Brewfile, window, cx),
             CommandAction::CleanupPreview => self.run_write(
                 window,
                 cx,
@@ -1686,6 +1802,12 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        if self.save_dialog.is_some() && keystroke.key == "escape" {
+            self.cancel_save_dialog(cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if !self.command_palette_open && keystroke.key == "tab" {
             if keystroke.modifiers.shift {
                 window.focus_prev(cx);
@@ -1924,6 +2046,7 @@ impl BrewUi {
                         }
                     }
                     InputTarget::BrewEnv => edit.insert(self.input_mut(target), "\n"),
+                    InputTarget::SavePath => self.submit_save_dialog(window, cx),
                     _ => {}
                 }
                 cx.notify();
@@ -2012,6 +2135,7 @@ impl BrewUi {
             InputTarget::Tap => &self.tap_input,
             InputTarget::Trust => &self.trust_input,
             InputTarget::BrewEnv => &self.brew_env_content,
+            InputTarget::SavePath => &self.save_path,
         }
     }
 
@@ -2024,6 +2148,7 @@ impl BrewUi {
             InputTarget::Tap => &mut self.tap_input,
             InputTarget::Trust => &mut self.trust_input,
             InputTarget::BrewEnv => &mut self.brew_env_content,
+            InputTarget::SavePath => &mut self.save_path,
         }
     }
 

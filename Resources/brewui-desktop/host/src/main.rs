@@ -228,18 +228,56 @@ fn valid_variant(target: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-fn valid_bundle_file(argument: &str) -> bool {
+fn valid_bundle_file(argument: &str, home: &Path) -> bool {
     let value = match argument.strip_prefix("--file=") {
         Some(v) => v,
         None => return false,
     };
-    if value.is_empty() || value.len() > 121 {
+    if value.is_empty() {
+        return false;
+    }
+    if Path::new(value).is_absolute() {
+        return export_target_path(home, value).is_ok();
+    }
+    if value.len() > 121 {
         return false;
     }
     let mut chars = value.bytes();
     let first = chars.next().unwrap();
     first.is_ascii_alphanumeric()
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+}
+
+fn export_target_path(home: &Path, requested: &str) -> io::Result<PathBuf> {
+    if requested.is_empty()
+        || requested.len() > 4096
+        || requested.contains('\0')
+        || !Path::new(requested).is_absolute()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "export path must be absolute",
+        ));
+    }
+    let path = Path::new(requested);
+    let relative = path.strip_prefix(home).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "export path must be inside the user home",
+        )
+    })?;
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+        || path.file_name().is_none()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid export path",
+        ));
+    }
+    Ok(path.to_path_buf())
 }
 
 fn is_read_command(arguments: &[String]) -> bool {
@@ -252,7 +290,7 @@ fn is_read_command(arguments: &[String]) -> bool {
     })
 }
 
-fn classify_brew_command(arguments: &[String]) -> Result<JobKind, String> {
+fn classify_brew_command(arguments: &[String], home: &Path) -> Result<JobKind, String> {
     if arguments.is_empty() {
         return Err("Unsupported Homebrew operation".into());
     }
@@ -283,7 +321,7 @@ fn classify_brew_command(arguments: &[String]) -> Result<JobKind, String> {
         if rest.len() == 2
             && rest.contains(&"--force")
             && files.len() == 1
-            && valid_bundle_file(files[0])
+            && valid_bundle_file(files[0], home)
         {
             return Ok(JobKind::Write);
         }
@@ -454,7 +492,7 @@ fn resolve_command(
         let kind = classify_brew_services(arguments)?;
         return Ok((paths.brew_services.clone(), arguments[1..].to_vec(), kind));
     }
-    let kind = classify_brew_command(arguments)?;
+    let kind = classify_brew_command(arguments, &paths.home)?;
     Ok((paths.brew.clone(), arguments.to_vec(), kind))
 }
 
@@ -1678,6 +1716,37 @@ fn write_console_export(home: &Path, label: &str, content: &str) -> io::Result<P
         .unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "could not write console export")))
 }
 
+fn handle_prepare_save_path(
+    state: &ServerState,
+    stream: &mut TcpStream,
+    body: &[u8],
+) -> Result<(), ApiError> {
+    if body.is_empty() || body.len() > 8192 {
+        return Err(ApiError::Bad("Invalid request length".into()));
+    }
+    let text =
+        std::str::from_utf8(body).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let parsed =
+        JsonParser::parse(text).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let requested = parsed
+        .get("path")
+        .and_then(Json::as_str)
+        .ok_or_else(|| ApiError::Bad("Invalid save path".into()))?;
+    let path = export_target_path(&state.paths.home, requested)
+        .map_err(|error| ApiError::Bad(format!("Invalid save path: {error}")))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| ApiError::Bad("Invalid save path".into()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| ApiError::Bad(format!("Could not create save directory: {error}")))?;
+    let reply = Json::Obj(vec![(
+        "path".into(),
+        Json::Str(path.to_string_lossy().to_string()),
+    )]);
+    send_json(stream, 200, &reply.to_compact());
+    Ok(())
+}
+
 fn handle_console_export(
     state: &ServerState,
     stream: &mut TcpStream,
@@ -1698,8 +1767,25 @@ fn handle_console_export(
         .get("content")
         .and_then(Json::as_str)
         .ok_or_else(|| ApiError::Bad("Invalid console output".into()))?;
-    let path = write_console_export(&state.paths.home, label, content)
-        .map_err(|error| ApiError::Bad(format!("Could not write console export: {error}")))?;
+    let path = match parsed.get("path").and_then(Json::as_str) {
+        Some(requested) => {
+            let target = export_target_path(&state.paths.home, requested)
+                .map_err(|error| ApiError::Bad(format!("Invalid console export path: {error}")))?;
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    ApiError::Bad(format!(
+                        "Could not create console export directory: {error}"
+                    ))
+                })?;
+            }
+            fs::write(&target, content).map_err(|error| {
+                ApiError::Bad(format!("Could not write console export: {error}"))
+            })?;
+            target
+        }
+        None => write_console_export(&state.paths.home, label, content)
+            .map_err(|error| ApiError::Bad(format!("Could not write console export: {error}")))?,
+    };
     let reply = Json::Obj(vec![
         ("path".into(), Json::Str(path.to_string_lossy().to_string())),
         ("saved".into(), Json::Bool(true)),
@@ -1850,6 +1936,9 @@ fn handle_request(
     }
     if (path == "/brew-env" || path.starts_with("/brew-env?")) && matches!(method, "GET" | "POST") {
         return handle_brew_env(state, stream, method, body);
+    }
+    if method == "POST" && path == "/prepare-save-path" {
+        return handle_prepare_save_path(state, stream, body);
     }
     if method == "POST" && path == "/console-export" {
         return handle_console_export(state, stream, body);
@@ -2057,7 +2146,7 @@ fn main() {
         return;
     }
     unsafe {
-        umask(0o077);
+        umask(0o002);
     }
     let paths = HostPaths::from_env();
     let token = match env::var("BREWUI_HOST_TOKEN") {
@@ -2163,6 +2252,12 @@ mod tests {
             &["link", "openssl@3"][..],
             &["unlink", "openssl@3"][..],
             &["bundle", "dump", "--file=Brewfile", "--force"][..],
+            &[
+                "bundle",
+                "dump",
+                "--file=/home/test/Downloads/BrewUI/Brewfile",
+                "--force",
+            ][..],
         ] {
             let (_, _, kind) = resolve_command(&paths, &args(command)).unwrap();
             assert_eq!(kind, JobKind::Write, "{command:?}");
@@ -2464,6 +2559,13 @@ mod tests {
             console_export_stem("../升级 opencode/desktop"),
             "opencode-desktop"
         );
+        let explicit = root.join("Notes/export.log");
+        assert_eq!(
+            export_target_path(&root, explicit.to_str().unwrap()).unwrap(),
+            explicit
+        );
+        assert!(export_target_path(&root, "/tmp/export.log").is_err());
+        assert!(export_target_path(&root, root.join("../escape.log").to_str().unwrap()).is_err());
         assert_eq!(first.parent().unwrap(), root.join("Downloads/BrewUI"));
         assert_ne!(first, second);
         assert_eq!(fs::read_to_string(first).unwrap(), "first\n");
