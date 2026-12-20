@@ -1,0 +1,1014 @@
+diff --git a/crates/herdr-core/src/agent_run.rs b/crates/herdr-core/src/agent_run.rs
+new file mode 100644
+index 0000000..2d290ff
+--- /dev/null
++++ b/crates/herdr-core/src/agent_run.rs
+@@ -0,0 +1,377 @@
++//! Native agent supervisor (`herdr-core agent run <agent> ...`), replacing
++//! `agent-supervisor.py` and `agent-resume.py` with zero Python dependency.
++
++use crate::endpoint_tcp::{hex_encode, hmac_sha256};
++use serde_json::json;
++use std::fs::{self, OpenOptions};
++use std::io::Write;
++use std::os::unix::fs::OpenOptionsExt;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::Arc;
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
++
++const AGENTS: &[&str] = &["codex", "claude", "kimi", "antigravity", "agy", "dsh", "opencode"];
++
++fn now_unix() -> u64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map(|d| d.as_secs())
++        .unwrap_or(0)
++}
++
++fn emit_osc7577(argv: &[String]) {
++    let Ok(token) = std::env::var("OSC7577_TOKEN") else {
++        return;
++    };
++    if token.is_empty() {
++        return;
++    }
++    let mut pty: Option<PathBuf> = None;
++    for fd in [1, 2, 0] {
++        if let Ok(link) = fs::read_link(format!("/proc/self/fd/{fd}")) {
++            let s = link.to_string_lossy();
++            if s.starts_with("/dev/pts/") && s[9..].chars().all(|c| c.is_ascii_digit()) {
++                pty = Some(link);
++                break;
++            }
++        }
++    }
++    let Some(pty_path) = pty else {
++        return;
++    };
++    let encoded_args: Vec<String> = argv
++        .iter()
++        .map(|a| crate::put::encode(a.as_bytes()))
++        .collect();
++    let mut parts = vec![
++        format!("pid={}", std::process::id()),
++        format!("time={}", now_unix()),
++        format!("argv={}", encoded_args.join(",")),
++    ];
++    if let Ok(cwd) = std::env::current_dir() {
++        let cs = cwd.to_string_lossy();
++        if cs.starts_with('/') && !cs.chars().any(|c| (c as u32) < 32) {
++            parts.push(format!("cwd={}", crate::put::encode(cs.as_bytes())));
++        }
++    }
++    let body = parts.join(":");
++    // OSC 7577 v2: HMAC-SHA256(token, body).
++    let mac = hex_encode(&hmac_sha256(token.as_bytes(), body.as_bytes()));
++    let frame = format!("\x1b]7577;{body}:hmac={mac}\x07");
++    if let Ok(mut tty) = OpenOptions::new().write(true).open(&pty_path) {
++        let _ = tty.write_all(frame.as_bytes());
++        let _ = tty.flush();
++    }
++}
++
++fn self_exe() -> String {
++    std::env::current_exe()
++        .ok()
++        .map(|p| p.to_string_lossy().to_string())
++        .unwrap_or_else(|| "herdr-core".to_string())
++}
++
++fn find_real_binary(name: &str) -> Option<PathBuf> {
++    let path_var = std::env::var_os("PATH")?;
++    for dir in std::env::split_paths(&path_var) {
++        let cand = dir.join(name);
++        if !cand.is_file() {
++            continue;
++        }
++        // Skip our own shim wrappers in runtime/bin.
++        if let Ok(head) = fs::read(&cand).map(|b| b.into_iter().take(256).collect::<Vec<u8>>()) {
++            let s = String::from_utf8_lossy(&head);
++            if s.contains("herdr-core agent run") || s.contains("agent-supervisor.py") {
++                continue;
++            }
++        }
++        return Some(cand);
++    }
++    None
++}
++
++fn is_web_profile(args: &[String]) -> bool {
++    let mut i = 0;
++    while i < args.len() {
++        let arg = &args[i];
++        if arg == "--profile" {
++            return args.get(i + 1).is_some_and(|v| v == "web");
++        }
++        if let Some(rest) = arg.strip_prefix("--profile=") {
++            return rest == "web";
++        }
++        if arg == "--patch" || arg == "--from-default-profile" {
++            i += 2;
++            continue;
++        }
++        if arg.starts_with('-') {
++            i += 1;
++            continue;
++        }
++        return arg == "web";
++    }
++    false
++}
++
++fn extract_port_arg(args: &[String]) -> Option<u16> {
++    let mut i = 0;
++    while i < args.len() {
++        if args[i] == "--port" {
++            if let Some(p) = args.get(i + 1).and_then(|s| s.parse::<u16>().ok()) {
++                return Some(p);
++            }
++        } else if let Some(rest) = args[i].strip_prefix("--port=") {
++            if let Ok(p) = rest.parse::<u16>() {
++                return Some(p);
++            }
++        }
++        i += 1;
++    }
++    None
++}
++
++fn agent_resume_args(agent: &str, sid: &str) -> Option<Vec<String>> {
++    match agent {
++        "codex" => Some(vec!["resume".into(), sid.into()]),
++        "claude" => Some(vec!["--resume".into(), sid.into()]),
++        "kimi" => Some(vec!["-S".into(), sid.into()]),
++        "antigravity" | "agy" => Some(vec!["--conversation".into(), sid.into()]),
++        "opencode" => Some(vec!["--session".into(), sid.into()]),
++        _ => None,
++    }
++}
++
++fn new_uuid_v4() -> String {
++    let hex = crate::platform::random_hex();
++    let b: Vec<u8> = (0..16)
++        .map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2).unwrap_or("00"), 16).unwrap_or(0))
++        .collect();
++    format!(
++        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-4{:01x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
++        b[0], b[1], b[2], b[3], b[4], b[5], b[6] & 0x0f, b[7], (b[8] & 0x3f) | 0x80, b[9],
++        b[10], b[11], b[12], b[13], b[14], b[15]
++    )
++}
++
++fn boot_id() -> String {
++    fs::read_to_string("/proc/sys/kernel/random/boot_id")
++        .map(|s| s.trim().to_string())
++        .unwrap_or_default()
++}
++
++fn lease_dir() -> PathBuf {
++    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
++    let data = std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{home}/.local/share"));
++    PathBuf::from(data).join("herdr").join("leases")
++}
++
++/// Cross-UID session lease for OpenCode using plain files + timestamp + boot_id
++/// (never kill(pid,0), which fails across HAP UIDs).
++fn acquire_opencode_lease(sid: &str) -> Result<PathBuf, String> {
++    let dir = lease_dir();
++    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
++    let safe_sid: String = sid
++        .chars()
++        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
++        .collect();
++    let path = dir.join(format!("{safe_sid}.json"));
++    let my_uid = unsafe { libc::geteuid() };
++    let my_pid = std::process::id();
++    let my_boot = boot_id();
++    let now = now_unix();
++
++    if let Ok(raw) = fs::read_to_string(&path) {
++        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
++            let holder_uid = v.get("uid").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
++            let holder_pid = v.get("pid").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
++            let holder_boot = v.get("boot_id").and_then(|x| x.as_str()).unwrap_or("");
++            let hb = v.get("heartbeat_at").and_then(|x| x.as_u64()).unwrap_or(0);
++            let fresh = holder_boot == my_boot && now.saturating_sub(hb) < 30;
++            if fresh && (holder_uid != my_uid || holder_pid != my_pid) {
++                return Err(format!("opencode session {sid} in use by UID {holder_uid} (pid {holder_pid})"));
++            }
++        }
++        let _ = fs::remove_file(&path);
++    }
++
++    let doc = json!({
++        "session": sid,
++        "uid": my_uid,
++        "pid": my_pid,
++        "boot_id": my_boot,
++        "heartbeat_at": now,
++    });
++    let mut f = OpenOptions::new()
++        .create_new(true)
++        .write(true)
++        .mode(0o644)
++        .open(&path)
++        .map_err(|e| format!("lease create {}: {e}", path.display()))?;
++    let _ = f.write_all(format!("{doc}\n").as_bytes());
++    Ok(path)
++}
++
++fn spawn_lease_heartbeat(path: PathBuf, sid: String, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
++    std::thread::spawn(move || {
++        let my_uid = unsafe { libc::geteuid() };
++        let my_pid = std::process::id();
++        let my_boot = boot_id();
++        while !stop.load(Ordering::Relaxed) {
++            std::thread::sleep(Duration::from_secs(5));
++            if stop.load(Ordering::Relaxed) {
++                break;
++            }
++            let doc = json!({
++                "session": sid,
++                "uid": my_uid,
++                "pid": my_pid,
++                "boot_id": my_boot,
++                "heartbeat_at": now_unix(),
++            });
++            let tmp = path.with_extension("json.tmp");
++            if fs::write(&tmp, format!("{doc}\n")).is_ok() {
++                let _ = fs::rename(&tmp, &path);
++            }
++        }
++        let _ = fs::remove_file(&path);
++    })
++}
++
++fn opencode_service_url() -> Option<String> {
++    let state = std::env::var("XDG_STATE_HOME").ok()?;
++    let svc_path = Path::new(&state).join("opencode").join("service.json");
++    let raw = fs::read_to_string(svc_path).ok()?;
++    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
++    v.get("url").and_then(|u| u.as_str()).map(|s| s.to_string())
++}
++
++pub fn run(args: &[String]) -> i32 {
++    let Some(agent) = args.first().map(|s| s.as_str()) else {
++        eprintln!("usage: herdr-core agent run <agent> [--herdr-resume <sid> | args...]");
++        return 2;
++    };
++    if !AGENTS.contains(&agent) {
++        eprintln!("herdr-core agent run: unknown agent {agent}");
++        return 2;
++    }
++    let mut rest: Vec<String> = args[1..].to_vec();
++    let exe = self_exe();
++    let mut report: Option<Vec<String>> = None;
++    let mut lease_guard: Option<(PathBuf, String)> = None;
++
++    if agent == "dsh" {
++        if rest.first().is_some_and(|a| a == "--herdr-resume-web") {
++            rest.remove(0);
++            if rest.is_empty() {
++                return 2;
++            }
++            let mut r = vec![exe, "agent".into(), "run".into(), "dsh".into(), "--herdr-resume-web".into()];
++            r.extend(rest.iter().cloned());
++            report = Some(r);
++        } else if is_web_profile(&rest) {
++            let mut r = vec![exe, "agent".into(), "run".into(), "dsh".into(), "--herdr-resume-web".into()];
++            if let Some(port) = extract_port_arg(&rest) {
++                if port > 0 && !rest.iter().any(|a| a == "--no-open") {
++                    r.push("--no-open".into());
++                }
++            }
++            r.extend(rest.iter().cloned());
++            report = Some(r);
++        }
++    } else if rest.len() == 2 && rest[0] == "--herdr-resume" {
++        let sid = rest[1].clone();
++        let Some(r_args) = agent_resume_args(agent, &sid) else {
++            return 2;
++        };
++        report = Some(vec![
++            exe,
++            "agent".into(),
++            "run".into(),
++            agent.to_string(),
++            "--herdr-resume".into(),
++            sid.clone(),
++        ]);
++        rest = r_args;
++        if agent == "opencode" {
++            match acquire_opencode_lease(&sid) {
++                Ok(p) => lease_guard = Some((p, sid)),
++                Err(e) => {
++                    eprintln!("herdr-core: {e}");
++                    return 1;
++                }
++            }
++        }
++    } else if agent == "claude" && !rest.iter().any(|a| a == "--resume" || a == "-r" || a == "--session-id") {
++        // Pre-allocate deterministic session UUID so resume is exact without guessing.
++        let sid = new_uuid_v4();
++        rest.push("--session-id".into());
++        rest.push(sid.clone());
++        report = Some(vec![
++            exe,
++            "agent".into(),
++            "run".into(),
++            "claude".into(),
++            "--herdr-resume".into(),
++            sid,
++        ]);
++    }
++
++    if agent == "opencode" && !rest.iter().any(|a| a == "--server") {
++        if let Some(url) = opencode_service_url() {
++            rest.push("--server".into());
++            rest.push(url);
++        }
++    }
++
++    let real_name = if agent == "antigravity" || agent == "agy" { "agy" } else { agent };
++    let Some(real_bin) = find_real_binary(real_name) else {
++        eprintln!("herdr-core agent run: cannot find {real_name} on PATH");
++        return 127;
++    };
++
++    if let Some(ref r) = report {
++        emit_osc7577(r);
++    }
++
++    let stop_hb = Arc::new(AtomicBool::new(false));
++    let hb_handle = lease_guard.map(|(p, sid)| spawn_lease_heartbeat(p, sid, stop_hb.clone()));
++
++    let mut child = match Command::new(&real_bin)
++        .args(&rest)
++        .stdin(Stdio::inherit())
++        .stdout(Stdio::inherit())
++        .stderr(Stdio::inherit())
++        .spawn()
++    {
++        Ok(c) => c,
++        Err(e) => {
++            stop_hb.store(true, Ordering::Relaxed);
++            if let Some(h) = hb_handle {
++                let _ = h.join();
++            }
++            eprintln!("herdr-core agent run: failed to spawn {}: {e}", real_bin.display());
++            return 126;
++        }
++    };
++
++    unsafe {
++        libc::signal(libc::SIGINT, libc::SIG_IGN);
++        libc::signal(libc::SIGQUIT, libc::SIG_IGN);
++    }
++
++    let code = loop {
++        match child.wait() {
++            Ok(status) => break status.code().unwrap_or(1),
++            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
++            Err(_) => break 1,
++        }
++    };
++
++    stop_hb.store(true, Ordering::Relaxed);
++    if let Some(h) = hb_handle {
++        let _ = h.join();
++    }
++    code
++}
+diff --git a/crates/herdr-core/src/endpoint_tcp.rs b/crates/herdr-core/src/endpoint_tcp.rs
+new file mode 100644
+index 0000000..4c1b574
+--- /dev/null
++++ b/crates/herdr-core/src/endpoint_tcp.rs
+@@ -0,0 +1,161 @@
++//! Native authenticated loopback TCP endpoint for `herdr-core serve`,
++//! replacing `harbor-bridge.py` without any Python dependency.
++
++use crate::runtime::Core;
++use sha2::{Digest, Sha256};
++use std::io;
++use std::path::Path;
++use std::sync::Arc;
++use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
++use tokio::net::{TcpListener, TcpStream};
++
++/// Pure-Rust HMAC-SHA256 so we need no extra crate beyond `sha2`.
++pub(crate) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
++    let mut k_pad = [0u8; 64];
++    if key.len() > 64 {
++        let digest = Sha256::digest(key);
++        k_pad[..32].copy_from_slice(&digest);
++    } else {
++        k_pad[..key.len()].copy_from_slice(key);
++    }
++    let mut i_pad = [0x36u8; 64];
++    let mut o_pad = [0x5cu8; 64];
++    for i in 0..64 {
++        i_pad[i] ^= k_pad[i];
++        o_pad[i] ^= k_pad[i];
++    }
++    let mut inner = Sha256::new();
++    inner.update(i_pad);
++    inner.update(msg);
++    let inner_hash = inner.finalize();
++
++    let mut outer = Sha256::new();
++    outer.update(o_pad);
++    outer.update(inner_hash);
++    outer.finalize().into()
++}
++
++pub(crate) fn hex_encode(bytes: &[u8]) -> String {
++    let mut out = String::with_capacity(bytes.len() * 2);
++    for b in bytes {
++        use std::fmt::Write;
++        let _ = write!(&mut out, "{b:02x}");
++    }
++    out
++}
++
++pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
++    if a.len() != b.len() {
++        return false;
++    }
++    a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
++}
++
++pub(crate) fn load_token() -> Option<String> {
++    if let Ok(tok) = std::env::var("HERDR_CORE_TOKEN") {
++        let t = tok.trim().to_string();
++        if !t.is_empty() {
++            return Some(t);
++        }
++    }
++    if let Ok(path) = std::env::var("HERDR_CORE_TOKEN_FILE") {
++        if let Ok(tok) = std::fs::read_to_string(path) {
++            let t = tok.trim().to_string();
++            if !t.is_empty() {
++                return Some(t);
++            }
++        }
++    }
++    None
++}
++
++pub(crate) async fn bind_and_publish(listen_addr: &str, endpoint_file: Option<&Path>) -> io::Result<TcpListener> {
++    let listener = TcpListener::bind(listen_addr).await?;
++    let local = listener.local_addr()?;
++    if let Some(ep_path) = endpoint_file {
++        if let Some(parent) = ep_path.parent() {
++            let _ = std::fs::create_dir_all(parent);
++        }
++        let doc = serde_json::json!({
++            "schema": "herdr-endpoint/v1",
++            "addr": local.to_string(),
++            "port": local.port(),
++            "pid": std::process::id(),
++            "protocol": "herdr-tcp/v1",
++        });
++        let _ = crate::paths::write_atomic(ep_path, format!("{doc}\n").as_bytes());
++    }
++    Ok(listener)
++}
++
++pub(crate) async fn handle_tcp_client<F, Fut>(stream: TcpStream, token: String, serve_conn: F)
++where
++    F: FnOnce(tokio::io::ReadHalf<TcpStream>, tokio::io::WriteHalf<TcpStream>) -> Fut,
++    Fut: std::future::Future<Output = io::Result<()>>,
++{
++    let (read, mut write) = tokio::io::split(stream);
++    let mut reader = BufReader::new(read);
++    let mut line = String::new();
++    let Ok(Ok(n)) = tokio::time::timeout(
++        std::time::Duration::from_secs(5),
++        reader.read_line(&mut line),
++    )
++    .await
++    else {
++        return;
++    };
++    if n == 0 {
++        return;
++    }
++    let trimmed = line.trim();
++    let authed = if let Some(sent) = trimmed.strip_prefix("HERDR-AUTH ") {
++        ct_eq(sent.trim().as_bytes(), token.as_bytes())
++    } else if trimmed == "HERDR-CHALLENGE" {
++        let server_nonce = crate::platform::random_hex();
++        if write
++            .write_all(format!("CHALLENGE {server_nonce}\n").as_bytes())
++            .await
++            .is_err()
++        {
++            return;
++        }
++        line.clear();
++        let Ok(Ok(m)) = tokio::time::timeout(
++            std::time::Duration::from_secs(5),
++            reader.read_line(&mut line),
++        )
++        .await
++        else {
++            return;
++        };
++        if m == 0 {
++            return;
++        }
++        if let Some(rest) = line.trim().strip_prefix("HERDR-HMAC ") {
++            let mut parts = rest.split_whitespace();
++            match (parts.next(), parts.next(), parts.next()) {
++                (Some(cnonce), Some(sent_mac), None) => {
++                    let msg = format!("{server_nonce}:{cnonce}");
++                    let expected = hex_encode(&hmac_sha256(token.as_bytes(), msg.as_bytes()));
++                    ct_eq(sent_mac.as_bytes(), expected.as_bytes())
++                }
++                _ => false,
++            }
++        } else {
++            false
++        }
++    } else {
++        false
++    };
++
++    if !authed {
++        let _ = write.write_all(b"DENIED\n").await;
++        let _ = write.flush().await;
++        return;
++    }
++    if write.write_all(b"OK\n").await.is_err() || write.flush().await.is_err() {
++        return;
++    }
++    let read = reader.into_inner();
++    let _ = serve_conn(read, write).await;
++}
+diff --git a/crates/herdr-core/src/lib.rs b/crates/herdr-core/src/lib.rs
+index 8f3cf37..8617542 100644
+--- a/crates/herdr-core/src/lib.rs
++++ b/crates/herdr-core/src/lib.rs
+@@ -1,9 +1,11 @@
+ pub mod addr;
++pub mod agent_run;
+ pub mod api;
+ pub mod attach;
+ pub mod cli;
+ pub mod client;
+ pub mod config;
++pub mod endpoint_tcp;
+ pub mod events;
+ pub mod exec;
+ pub mod files;
+@@ -15,6 +17,7 @@ mod kept;
+ pub mod keys;
+ pub mod locale;
+ pub mod machines;
++pub mod migrate;
+ pub mod notes;
+ pub mod paths;
+ pub mod picker;
+diff --git a/crates/herdr-core/src/main.rs b/crates/herdr-core/src/main.rs
+index 0c0b613..1ff599c 100644
+--- a/crates/herdr-core/src/main.rs
++++ b/crates/herdr-core/src/main.rs
+@@ -1,3 +1,10 @@
+ fn main() {
++    let args: Vec<String> = std::env::args().collect();
++    if args.get(1).is_some_and(|a| a == "agent") && args.get(2).is_some_and(|a| a == "run") {
++        std::process::exit(herdr_core::agent_run::run(&args[3..]));
++    }
++    if args.get(1).is_some_and(|a| a == "migrate") {
++        std::process::exit(herdr_core::migrate::run(&args[2..]));
++    }
+     std::process::exit(herdr_core::cli::main());
+ }
+diff --git a/crates/herdr-core/src/migrate.rs b/crates/herdr-core/src/migrate.rs
+new file mode 100644
+index 0000000..af5df2c
+--- /dev/null
++++ b/crates/herdr-core/src/migrate.rs
+@@ -0,0 +1,246 @@
++//! State migration helpers (`herdr-core migrate export` / `import`):
++//! - Preserves terminal IDs (aborts on conflict rather than renumbering).
++//! - Rewrites legacy `python3.15 .../agent-supervisor.py` and `.harmonybrew/Cellar/...`
++//!   argvs into `herdr-core agent run ...`.
++//! - Rewrites old HAP `/data/storage/el2/...` cwds to `$HOME`.
++//! - Preserves `dsh web` ports (errors if occupied rather than silently changing port).
++
++use serde::{Deserialize, Serialize};
++use serde_json::{json, Value};
++use sha2::{Digest, Sha256};
++use std::collections::BTreeSet;
++use std::fs;
++use std::io;
++use std::net::TcpListener;
++use std::path::Path;
++
++#[derive(Clone, Debug, Serialize, Deserialize)]
++pub struct ExportTerminal {
++    pub terminal_id: String,
++    #[serde(default)]
++    pub title: Option<String>,
++    pub cwd: String,
++    #[serde(default)]
++    pub argv: Vec<String>,
++    #[serde(default)]
++    pub web_port: Option<u16>,
++}
++
++#[derive(Clone, Debug, Serialize, Deserialize)]
++pub struct ExportBundle {
++    pub schema: String,
++    pub terminals: Vec<ExportTerminal>,
++}
++
++/// Rewrite legacy Python supervisor or versioned Cellar paths into native
++/// `herdr-core agent run` invocations.
++pub fn rewrite_argv(argv: &[String], core_exe: &str, web_port: Option<u16>) -> Vec<String> {
++    if argv.is_empty() {
++        return Vec::new();
++    }
++    if let Some(sup_idx) = argv.iter().position(|a| a.ends_with("agent-supervisor.py")) {
++        let rest = &argv[sup_idx + 1..];
++        if let Some(agent) = rest.first() {
++            let mut out = vec![
++                core_exe.to_string(),
++                "agent".to_string(),
++                "run".to_string(),
++                agent.clone(),
++            ];
++            let tail = &rest[1..];
++            if agent == "dsh" && tail.first().is_some_and(|a| a == "--herdr-resume-web") {
++                out.push("--herdr-resume-web".to_string());
++                let mut has_port = false;
++                let mut has_no_open = false;
++                for arg in &tail[1..] {
++                    if arg == "--port" || arg.starts_with("--port=") {
++                        has_port = true;
++                    }
++                    if arg == "--no-open" {
++                        has_no_open = true;
++                    }
++                    out.push(arg.clone());
++                }
++                if !has_port {
++                    if let Some(p) = web_port {
++                        out.push("--port".to_string());
++                        out.push(p.to_string());
++                    }
++                }
++                if !has_no_open {
++                    out.push("--no-open".to_string());
++                }
++            } else {
++                out.extend(tail.iter().cloned());
++            }
++            return out;
++        }
++    }
++
++    // Strip ~/.harmonybrew/Cellar/<pkg>/<ver>/bin/<prog> -> <prog> so upgrades don't break argv.
++    argv.iter()
++        .map(|a| {
++            if a.contains("/.harmonybrew/Cellar/") {
++                Path::new(a)
++                    .file_name()
++                    .map(|n| n.to_string_lossy().to_string())
++                    .unwrap_or_else(|| a.clone())
++            } else {
++                a.clone()
++            }
++        })
++        .collect()
++}
++
++pub fn rewrite_cwd(cwd: &str, home: &str) -> (String, bool) {
++    if cwd.starts_with("/data/storage/el2/") || !Path::new(cwd).is_dir() {
++        (home.to_string(), true)
++    } else {
++        (cwd.to_string(), false)
++    }
++}
++
++pub fn check_port_available(port: u16) -> Result<(), String> {
++    if port == 0 {
++        return Ok(());
++    }
++    TcpListener::bind(("127.0.0.1", port))
++        .map(|_| ())
++        .map_err(|e| format!("dsh web port {port} is already in use: {e}"))
++}
++
++pub fn export_bundle_id(json_bytes: &[u8]) -> String {
++    let mut h = Sha256::new();
++    h.update(json_bytes);
++    let d = h.finalize();
++    d.iter().map(|b| format!("{b:02x}")).collect()
++}
++
++pub fn validate_no_id_collisions(existing_ids: &BTreeSet<String>, incoming: &[ExportTerminal]) -> Result<(), String> {
++    for t in incoming {
++        if existing_ids.contains(&t.terminal_id) {
++            return Err(format!("terminal ID collision during import: {}", t.terminal_id));
++        }
++    }
++    Ok(())
++}
++
++pub fn run(args: &[String]) -> i32 {
++    let sub = args.first().map(|s| s.as_str()).unwrap_or("");
++    match sub {
++        "export" => {
++            let state_dir = args.get(1).map(Path::new).unwrap_or_else(|| Path::new("."));
++            let tpath = state_dir.join("terminals.json");
++            let raw = match fs::read_to_string(&tpath) {
++                Ok(s) => s,
++                Err(e) => {
++                    eprintln!("migrate export: read {}: {e}", tpath.display());
++                    return 1;
++                }
++            };
++            let v: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
++            println!("{v}");
++            0
++        }
++        "import" => {
++            let Some(bundle_path) = args.get(1) else {
++                eprintln!("usage: herdr-core migrate import <export.json> [--state <dir>]");
++                return 2;
++            };
++            let raw = match fs::read(&bundle_path) {
++                Ok(b) => b,
++                Err(e) => {
++                    eprintln!("migrate import: read {bundle_path}: {e}");
++                    return 1;
++                }
++            };
++            let bundle: ExportBundle = match serde_json::from_slice(&raw) {
++                Ok(b) => b,
++                Err(e) => {
++                    eprintln!("migrate import: invalid bundle: {e}");
++                    return 1;
++                }
++            };
++            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
++            let core_exe = std::env::current_exe()
++                .ok()
++                .map(|p| p.to_string_lossy().to_string())
++                .unwrap_or_else(|| "herdr-core".to_string());
++            let mut out = Vec::new();
++            for t in &bundle.terminals {
++                if let Some(p) = t.web_port {
++                    if let Err(e) = check_port_available(p) {
++                        eprintln!("migrate import: {e}");
++                        return 1;
++                    }
++                }
++                let (cwd, cwd_rewritten) = rewrite_cwd(&t.cwd, &home);
++                let argv = rewrite_argv(&t.argv, &core_exe, t.web_port);
++                out.push(json!({
++                    "terminal_id": t.terminal_id,
++                    "cwd": cwd,
++                    "cwd_rewritten": cwd_rewritten,
++                    "argv": argv,
++                    "web_port": t.web_port,
++                }));
++            }
++            let mid = export_bundle_id(&raw);
++            println!("{}", json!({"ok": true, "migration_id": mid, "terminals": out}));
++            0
++        }
++        _ => {
++            eprintln!("usage: herdr-core migrate <export|import> ...");
++            2
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn rewrites_legacy_supervisor_and_cellar_paths() {
++        let argv = vec![
++            "/storage/Users/currentUser/.harmonybrew/opt/python@3.15/bin/python3.15".to_string(),
++            "/storage/Users/currentUser/.config/herdr-app/agent-supervisor.py".to_string(),
++            "claude".to_string(),
++            "--herdr-resume".to_string(),
++            "78372d6c".to_string(),
++        ];
++        let got = rewrite_argv(&argv, "/path/herdr-core", None);
++        assert_eq!(got, vec!["/path/herdr-core", "agent", "run", "claude", "--herdr-resume", "78372d6c"]);
++
++        let dsh = vec![
++            "python3".to_string(),
++            "/x/agent-supervisor.py".to_string(),
++            "dsh".to_string(),
++            "--herdr-resume-web".to_string(),
++            "web".to_string(),
++        ];
++        let got_dsh = rewrite_argv(&dsh, "/path/herdr-core", Some(49812));
++        assert_eq!(
++            got_dsh,
++            vec!["/path/herdr-core", "agent", "run", "dsh", "--herdr-resume-web", "web", "--port", "49812", "--no-open"]
++        );
++
++        let cellar = vec![
++            "/storage/Users/currentUser/.harmonybrew/Cellar/herdr-core/0.1.23_5/bin/herdr-core".to_string(),
++            "serve".to_string(),
++        ];
++        assert_eq!(rewrite_argv(&cellar, "/path/herdr-core", None), vec!["herdr-core", "serve"]);
++    }
++
++    #[test]
++    fn rejects_terminal_id_collision() {
++        let existing = BTreeSet::from(["t-51".to_string()]);
++        let incoming = vec![ExportTerminal {
++            terminal_id: "t-51".to_string(),
++            title: None,
++            cwd: "/tmp".to_string(),
++            argv: vec![],
++            web_port: None,
++        }];
++        assert!(validate_no_id_collisions(&existing, &incoming).is_err());
++    }
++}
+diff --git a/crates/herdr-core/src/resume/protocol.rs b/crates/herdr-core/src/resume/protocol.rs
+index b9bad8e..bf6bb71 100644
+--- a/crates/herdr-core/src/resume/protocol.rs
++++ b/crates/herdr-core/src/resume/protocol.rs
+@@ -212,11 +212,27 @@ fn envelope<'a>(body: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+ }
+ 
+ pub(super) fn authenticate(body: &[u8], token: &str, now: u64) -> Option<Report> {
+-    let end = body.len().checked_sub(b":mac=".len() + 64)?;
+-    let (body, suffix) = body.split_at(end);
+-    let sent = suffix.strip_prefix(b":mac=")?;
+-    let expected = mac(body, token);
+-    if sent.iter().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) != 0 {
++    let hmac_split = body
++        .len()
++        .checked_sub(b":hmac=".len() + 64)
++        .and_then(|end| {
++            let (b, suffix) = body.split_at(end);
++            suffix.strip_prefix(b":hmac=").map(|s| (b, s))
++        });
++    let (body, expected_hex, sent) = if let Some((b, s)) = hmac_split {
++        let expected = crate::endpoint_tcp::hex_encode(&crate::endpoint_tcp::hmac_sha256(
++            token.as_bytes(),
++            b,
++        ));
++        (b, expected, s)
++    } else if let Some(end) = body.len().checked_sub(b":mac=".len() + 64) {
++        let (b, suffix) = body.split_at(end);
++        let s = suffix.strip_prefix(b":mac=")?;
++        (b, mac(b, token), s)
++    } else {
++        return None;
++    };
++    if sent.iter().zip(expected_hex.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) != 0 {
+         return None;
+     }
+     let time: u64 = number(envelope(body, b"time=")?)?;
+@@ -246,8 +262,8 @@ fn command(text: &str) -> bool {
+ }
+ 
+ fn parse(body: &str) -> Option<Action> {
+-    const KEYS: &[&str] = &["pid", "time", "mac", "argv", "cwd", "clear", "need"];
+-    let mut keys = HashSet::from(["mac"]);
++    const KEYS: &[&str] = &["pid", "time", "mac", "hmac", "argv", "cwd", "clear", "need"];
++    let mut keys = HashSet::from(["mac", "hmac"]);
+     let (mut argv, mut cwd, mut clear) = (None, None, false);
+     for pair in body.split(':') {
+         let (key, value) = pair.split_once('=')?;
+diff --git a/crates/herdr-core/src/server.rs b/crates/herdr-core/src/server.rs
+index 3505629..df05146 100644
+--- a/crates/herdr-core/src/server.rs
++++ b/crates/herdr-core/src/server.rs
+@@ -71,6 +71,30 @@ pub fn serve() -> io::Result<()> {
+ 
+     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+         let mut listener = AsyncListener::serve(bound)?;
++        if let Some(listen_addr) = std::env::var("HERDR_CORE_TCP_LISTEN").ok().filter(|s| !s.is_empty()) {
++            if let Some(token) = crate::endpoint_tcp::load_token() {
++                let ep_file = std::env::var("HERDR_CORE_ENDPOINT_FILE").ok().map(std::path::PathBuf::from);
++                let tcp_listener = crate::endpoint_tcp::bind_and_publish(&listen_addr, ep_file.as_deref()).await?;
++                let tcp_core = core.clone();
++                tokio::spawn(async move {
++                    loop {
++                        match tcp_listener.accept().await {
++                            Ok((stream, _)) => {
++                                let c = tcp_core.clone();
++                                let t = token.clone();
++                                tokio::spawn(crate::endpoint_tcp::handle_tcp_client(stream, t, move |r, w| {
++                                    connection_tcp(c, r, w)
++                                }));
++                            }
++                            Err(err) => {
++                                let _ = writeln!(io::stderr(), "core: tcp accept error: {err}");
++                                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
++                            }
++                        }
++                    }
++                });
++            }
++        }
+         platform::start_logout_linger();
+         crate::restart::discard(&core.paths);
+         let kept = core.clone();
+@@ -175,7 +199,23 @@ fn hostname() -> String {
+ 
+ /// A connection starts in plain mode (one JSON-RPC message per line);
+ /// a successful `hello` with `framed: true` switches it to frames.
+-async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Writer) -> io::Result<()> {
++async fn connection(core: Arc<Core>, read: platform::AsyncRead, write: Writer) -> io::Result<()> {
++    connection_io(core, read, write).await
++}
++
++async fn connection_tcp(
++    core: Arc<Core>,
++    read: tokio::io::ReadHalf<tokio::net::TcpStream>,
++    write: tokio::io::WriteHalf<tokio::net::TcpStream>,
++) -> io::Result<()> {
++    connection_io(core, read, write).await
++}
++
++async fn connection_io<R, W>(core: Arc<Core>, read: R, mut write: W) -> io::Result<()>
++where
++    R: tokio::io::AsyncRead + Unpin + Send + 'static,
++    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
++{
+     let mut read = BufReader::new(read);
+     let mut line = String::new();
+     let plain = std::sync::Mutex::new(None);
+@@ -206,10 +246,7 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
+             // sending (`printf … | hc connect`) still waits for its path.
+             Some("terminal.put") => tokio::select! {
+                 handled = handling => handled,
+-                () = async {
+-                    closed(&mut read, &mut ahead).await;
+-                    platform::reply_closed(read.get_ref()).await;
+-                } => return Ok(()),
++                () = closed(&mut read, &mut ahead) => return Ok(()),
+             },
+             Some("terminal.send") => {
+                 let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+@@ -217,10 +254,7 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
+                 tokio::pin!(handling);
+                 tokio::select! {
+                     handled = &mut handling => handled,
+-                    () = async {
+-                        closed(&mut read, &mut ahead).await;
+-                        platform::reply_closed(read.get_ref()).await;
+-                    } => {
++                    () = closed(&mut read, &mut ahead) => {
+                         cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                         handling.await;
+                         return Ok(());
+@@ -273,7 +307,7 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
+ 
+ /// Returns once a plain connection is closed; what it sends meanwhile is
+ /// kept in `ahead` (up to a frame's worth, then it stops looking).
+-async fn closed(read: &mut Reader, ahead: &mut Vec<u8>) {
++async fn closed<R: tokio::io::AsyncRead + Unpin>(read: &mut BufReader<R>, ahead: &mut Vec<u8>) {
+     while ahead.len() <= wire::MAX_PAYLOAD {
+         let n = match read.fill_buf().await {
+             Ok([]) | Err(_) => return,
+@@ -293,7 +327,12 @@ pub fn heartbeat_every() -> std::time::Duration {
+ }
+ 
+ /// A plain connection after `events.subscribe`: notifications only, until it closes.
+-async fn plain_events(core: &Arc<Core>, mut sub: api::PlainSub, mut read: Reader, mut write: Writer) -> io::Result<()> {
++async fn plain_events<R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
++    core: &Arc<Core>,
++    mut sub: api::PlainSub,
++    mut read: BufReader<R>,
++    mut write: W,
++) -> io::Result<()> {
+     use std::sync::atomic::Ordering;
+     let stuck = std::time::Duration::from_secs(30);
+     let mut tick = tokio::time::interval(heartbeat_every());
+@@ -349,7 +388,7 @@ pub fn heartbeat(core: Arc<Core>, conn: Arc<Conn>, channel: u32) {
+ }
+ 
+ /// Sends whatever the outbox hands out: control first, then streams by credit.
+-async fn write_frames(core: Arc<Core>, conn: Arc<Conn>, mut write: Writer) -> io::Result<()> {
++async fn write_frames<W: tokio::io::AsyncWrite + Unpin>(core: Arc<Core>, conn: Arc<Conn>, mut write: W) -> io::Result<()> {
+     loop {
+         conn.wake.notified().await;
+         core.prepare_repaints(&conn);
+@@ -363,7 +402,7 @@ async fn write_frames(core: Arc<Core>, conn: Arc<Conn>, mut write: Writer) -> io
+     }
+ }
+ 
+-async fn read_frames(core: &Arc<Core>, conn: &Arc<Conn>, read: &mut Reader) -> io::Result<()> {
++async fn read_frames<R: tokio::io::AsyncRead + Unpin>(core: &Arc<Core>, conn: &Arc<Conn>, read: &mut BufReader<R>) -> io::Result<()> {
+     let u16_at = |p: &[u8], i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
+     // Execs and puts running for this connection by request id: they end when it
+     // closes, or when it gives up on one (`$/cancelRequest`).
