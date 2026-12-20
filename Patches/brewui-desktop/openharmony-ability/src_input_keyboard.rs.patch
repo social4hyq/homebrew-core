@@ -1,0 +1,98 @@
+OHOS: map injected key codes safely for GPUI shortcuts
+diff --git a/src/input/keyboard.rs b/src/input/keyboard.rs
+--- a/src/input/keyboard.rs
++++ b/src/input/keyboard.rs
+@@ -10,6 +10,45 @@
+     Arc,
+ };
+ 
++#[cfg(feature = "keyboard")]
++pub(crate) fn key_code_from_raw(code: i32) -> KeyCode {
++    let native = match code {
++        3 => 2081,
++        19..=21 | 23 => code + 1993,
++        24..=39 | 42..=54 => code + 1988,
++        55 => 2043,
++        56 => 2044,
++        57..=60 => code + 1988,
++        61 => 2049,
++        62 => 2050,
++        66 => 2054,
++        67 => 2055,
++        68..=76 => code + 1988,
++        77 => 2065,
++        81 => 2066,
++        82 => 2067,
++        92 => 2068,
++        93 => 2069,
++        111 => 2070,
++        112 => 2071,
++        113 => 2072,
++        114 => 2073,
++        115 => 2074,
++        116 => 2075,
++        117 => 2076,
++        118 => 2077,
++        122 => 2081,
++        123 => 2082,
++        124 => 2083,
++        131..=163 => code + 1959,
++        -1 | 0..=2 | 10..=18 | 22 | 40 | 41 | 2000..=2122 | 2210 | 2600..=2632
++        | 2634..=2727 | 2730 | 2731 | 2800..=2809 | 2811..=2834 | 2836..=2839 | 2841..=2847
++        | 3001 | 3100..=3109 => code,
++        _ => return KeyCode::Unknown,
++    };
++    KeyCode::from(native as u32)
++}
++
+ /// Selects one keyboard stream; the same physical key is never delivered twice.
+ #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+ pub enum KeyboardInputDelivery {
+@@ -51,6 +90,32 @@
+     }
+ }
+ 
++#[cfg(all(test, feature = "keyboard"))]
++mod raw_key_tests {
++    use super::{KeyCode, key_code_from_raw};
++
++    #[test]
++    fn android_injected_keys_are_mapped_without_panicking() {
++        assert_eq!(key_code_from_raw(111), KeyCode::Escape);
++        assert_eq!(key_code_from_raw(113), KeyCode::CtrlLeft);
++        assert_eq!(key_code_from_raw(50), KeyCode::V);
++        assert_eq!(key_code_from_raw(52), KeyCode::X);
++        assert_eq!(key_code_from_raw(39), KeyCode::K);
++        assert_eq!(key_code_from_raw(122), KeyCode::MoveHome);
++        assert_eq!(key_code_from_raw(123), KeyCode::MoveEnd);
++    }
++
++    #[test]
++    fn native_keys_are_preserved_and_unknown_values_are_ignored() {
++        assert_eq!(key_code_from_raw(2017), KeyCode::A);
++        assert_eq!(key_code_from_raw(2070), KeyCode::Escape);
++        assert_eq!(key_code_from_raw(2038), KeyCode::V);
++        for code in [999, 1999, 2123, 2633, 9999] {
++            assert_eq!(key_code_from_raw(code), KeyCode::Unknown);
++        }
++    }
++}
++
+ /// An owned snapshot. Native input pointers never outlive their callback.
+ #[cfg(feature = "keyboard")]
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -113,7 +178,7 @@
+             pressed.get(..length).map(|codes| {
+                 codes
+                     .iter()
+-                    .map(|code| KeyCode::from(*code as u32))
++                    .map(|code| key_code_from_raw(*code))
+                     .collect::<Vec<_>>()
+             })
+         });
+@@ -120,4 +185,4 @@
+-        let code = KeyCode::from(event.key_code_raw() as u32);
++        let code = key_code_from_raw(event.key_code_raw());
+         if let Some(pressed) = pressed_keys.as_mut() {
+             match action {
+                 Action::Up => pressed.retain(|pressed| *pressed != code),

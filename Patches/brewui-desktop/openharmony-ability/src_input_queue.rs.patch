@@ -36,7 +36,7 @@ diff --git a/src/input/queue.rs b/src/input/queue.rs
 +fn is_enter(code: i32) -> bool {
 +    use ohos_xcomponent_binding::KeyCode;
 +    matches!(
-+        KeyCode::from(code as u32),
++        super::keyboard::key_code_from_raw(code),
 +        KeyCode::DpadCenter | KeyCode::Enter | KeyCode::NumpadEnter
 +    )
 +}

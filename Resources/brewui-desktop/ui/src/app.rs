@@ -2,6 +2,7 @@
 
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
+use crate::edit::TextEditState;
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
@@ -105,6 +106,20 @@ pub enum InputTarget {
     Tap,
     Trust,
     BrewEnv,
+}
+
+impl InputTarget {
+    fn index(self) -> usize {
+        match self {
+            InputTarget::InstalledSearch => 0,
+            InputTarget::UpgradesSearch => 1,
+            InputTarget::DiscoverSearch => 2,
+            InputTarget::DesktopSearch => 3,
+            InputTarget::Tap => 4,
+            InputTarget::Trust => 5,
+            InputTarget::BrewEnv => 6,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -233,6 +248,8 @@ pub struct BrewUi {
     pub tap_focus: FocusHandle,
     pub trust_focus: FocusHandle,
     pub env_focus: FocusHandle,
+    pub input_edits: [TextEditState; 7],
+    pub input_drag: Option<InputTarget>,
 }
 
 impl BrewUi {
@@ -355,6 +372,8 @@ impl BrewUi {
             tap_focus: cx.focus_handle(),
             trust_focus: cx.focus_handle(),
             env_focus: cx.focus_handle(),
+            input_edits: [TextEditState::default(); 7],
+            input_drag: None,
         }
     }
 
@@ -446,6 +465,7 @@ impl BrewUi {
 
     pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
+        self.input_drag = None;
         self.pending_uninstall.clear();
         self.pending_desktop_uninstall.clear();
         match page {
@@ -1520,6 +1540,40 @@ impl BrewUi {
         cx.notify();
     }
 
+    pub fn input_edit(&self, target: InputTarget) -> TextEditState {
+        self.input_edits[target.index()].synced(self.input(target))
+    }
+
+    pub fn click_input(
+        &mut self,
+        target: InputTarget,
+        index: usize,
+        select: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.input_drag = Some(target);
+        let value = self.input(target).to_string();
+        let mut edit = self.input_edit(target);
+        edit.click(&value, index, select);
+        self.input_edits[target.index()] = edit;
+        cx.notify();
+    }
+
+    pub fn drag_input(&mut self, target: InputTarget, index: usize, cx: &mut Context<Self>) {
+        if self.input_drag != Some(target) {
+            return;
+        }
+        let value = self.input(target).to_string();
+        let mut edit = self.input_edit(target);
+        edit.click(&value, index, true);
+        self.input_edits[target.index()] = edit;
+        cx.notify();
+    }
+
+    pub fn finish_input_drag(&mut self) {
+        self.input_drag = None;
+    }
+
     pub fn on_input_key(
         &mut self,
         target: InputTarget,
@@ -1528,79 +1582,110 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
-        if keystroke.key == "backspace" {
-            self.input_mut(target).pop();
-            self.ensure_selection();
-            cx.notify();
-            return;
-        }
-        if keystroke.key == "escape" {
-            match target {
-                InputTarget::InstalledSearch => self.installed_query.clear(),
-                InputTarget::UpgradesSearch => self.upgrades_query.clear(),
-                InputTarget::DiscoverSearch => self.discover_query.clear(),
-                InputTarget::DesktopSearch => self.desktop_query.clear(),
-                _ => {}
-            }
-            self.ensure_selection();
-            cx.notify();
-            return;
-        }
-        if matches!(keystroke.key.as_str(), "up" | "down") {
-            self.move_package_selection(target, keystroke.key == "down");
-            cx.notify();
-            return;
-        }
-        if keystroke.key == "enter" {
-            match target {
-                InputTarget::Tap => {
-                    let tap = self.tap_input.trim().to_string();
-                    if valid_tap(&tap) && !self.task_phase.is_running() {
-                        self.tap_input.clear();
-                        self.run_write(
-                            window,
-                            cx,
-                            format!("添加 Tap {tap}"),
-                            vec!["tap".to_string(), tap],
-                            AfterJob::ConfigTaps,
-                        );
+        let value = self.input(target).to_string();
+        let mut edit = self.input_edit(target);
+        let multiline = target == InputTarget::BrewEnv;
+        let select = keystroke.modifiers.shift;
+
+        if keystroke.modifiers.control || keystroke.modifiers.platform {
+            match keystroke.key.as_str() {
+                "a" => edit.select_all(&value),
+                "c" => {
+                    if let Some(selected) = edit.selected_text(&value) {
+                        cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
+                        self.notice = "已复制".to_string();
                     }
                 }
-                InputTarget::BrewEnv => {
-                    self.brew_env_content.push('\n');
+                "x" => {
+                    let selected = edit.take_selection(self.input_mut(target));
+                    if !selected.is_empty() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(selected));
+                        self.notice = "已剪切".to_string();
+                    }
                 }
-                InputTarget::Trust => {}
+                "v" => {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        let text = if multiline {
+                            text.replace("\r\n", "\n").replace('\r', "\n")
+                        } else {
+                            text.replace(['\r', '\n'], " ")
+                        };
+                        edit.insert(self.input_mut(target), &text);
+                    }
+                }
+                "home" => edit.move_document(&value, false, select),
+                "end" => edit.move_document(&value, true, select),
                 _ => {}
             }
-            cx.notify();
-            return;
-        }
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            if keystroke.key == "v"
-                && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-            {
-                let text = if target == InputTarget::BrewEnv {
-                    text.replace("\r\n", "\n").replace('\r', "\n")
-                } else {
-                    text.replace(['\r', '\n'], " ")
-                };
-                self.input_mut(target).push_str(&text);
-                self.ensure_selection();
-                cx.notify();
-            }
-            return;
-        }
-        if let Some(text) = &keystroke.key_char
-            && !text.is_empty()
-        {
-            if target == InputTarget::BrewEnv && (keystroke.key == "tab" || text == "\t") {
-                self.brew_env_content.push_str("  ");
-            } else {
-                self.input_mut(target).push_str(text);
-            }
+            self.input_edits[target.index()] = edit;
             self.ensure_selection();
+            window.prevent_default();
+            cx.stop_propagation();
             cx.notify();
+            return;
         }
+
+        match keystroke.key.as_str() {
+            "left" => edit.move_left(&value, select),
+            "right" => edit.move_right(&value, select),
+            "home" => edit.move_line(&value, false, select),
+            "end" => edit.move_line(&value, true, select),
+            "up" | "down" if multiline => {
+                edit.move_vertical(&value, keystroke.key == "down", select)
+            }
+            "up" | "down" => {
+                self.move_package_selection(target, keystroke.key == "down");
+                cx.notify();
+                return;
+            }
+            "backspace" => edit.delete(self.input_mut(target), false),
+            "delete" => edit.delete(self.input_mut(target), true),
+            "tab" if multiline => edit.insert(self.input_mut(target), "  "),
+            "enter" => {
+                match target {
+                    InputTarget::Tap => {
+                        let tap = self.tap_input.trim().to_string();
+                        if valid_tap(&tap) && !self.task_phase.is_running() {
+                            self.tap_input.clear();
+                            self.input_edits[target.index()] = TextEditState::default();
+                            self.run_write(
+                                window,
+                                cx,
+                                format!("添加 Tap {tap}"),
+                                vec!["tap".to_string(), tap],
+                                AfterJob::ConfigTaps,
+                            );
+                        }
+                    }
+                    InputTarget::BrewEnv => edit.insert(self.input_mut(target), "\n"),
+                    _ => {}
+                }
+                cx.notify();
+                return;
+            }
+            "escape" => {
+                if matches!(
+                    target,
+                    InputTarget::InstalledSearch
+                        | InputTarget::UpgradesSearch
+                        | InputTarget::DiscoverSearch
+                        | InputTarget::DesktopSearch
+                ) {
+                    edit.select_all(&value);
+                    edit.take_selection(self.input_mut(target));
+                }
+            }
+            _ => {
+                if let Some(text) = &keystroke.key_char
+                    && !text.is_empty()
+                {
+                    edit.insert(self.input_mut(target), text);
+                }
+            }
+        }
+        self.input_edits[target.index()] = edit;
+        self.ensure_selection();
+        cx.notify();
     }
 
     fn move_package_selection(&mut self, target: InputTarget, next: bool) {
@@ -1647,6 +1732,18 @@ impl BrewUi {
             (None, false) => ids.len() - 1,
         };
         *selected = ids[index].clone();
+    }
+
+    fn input(&self, target: InputTarget) -> &str {
+        match target {
+            InputTarget::InstalledSearch => &self.installed_query,
+            InputTarget::UpgradesSearch => &self.upgrades_query,
+            InputTarget::DiscoverSearch => &self.discover_query,
+            InputTarget::DesktopSearch => &self.desktop_query,
+            InputTarget::Tap => &self.tap_input,
+            InputTarget::Trust => &self.trust_input,
+            InputTarget::BrewEnv => &self.brew_env_content,
+        }
     }
 
     fn input_mut(&mut self, target: InputTarget) -> &mut String {

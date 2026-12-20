@@ -2,6 +2,7 @@
 
 mod app;
 mod console;
+mod edit;
 mod host;
 mod pages;
 mod render;
