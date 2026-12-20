@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 30
+  revision 31
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -445,6 +445,7 @@ class HerdrAppDesktop < Formula
     assert_match "OHOS window buttons use flat", tabs_test_patch
     assert_match "OHOS tab bar hosts an application menu button", tabs_test_patch
     assert_match "app menu switches sections on hover", tabs_test_patch
+    assert_match "app menu shows terminal shortcuts", tabs_test_patch
     # The OHOS app menu is hosted by the GPUI tab bar: the native menu row is
     # hidden and the menu button opens the Herdr-themed popup mod.
     assert_match "new MenuPlugin({ showMenuBar: false })", ability_source
