@@ -154,7 +154,7 @@ index 94a50a2..8d4c214 100644
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
-@@ -293,3 +393,79 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+@@ -293,3 +393,81 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
    expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
    expect(sheet.picked).toEqual(["tab-11"]);
  });
@@ -219,7 +219,9 @@ index 94a50a2..8d4c214 100644
 +  const menu = appMenu([
 +    { section: "global", keys: "ctrl-shift-p", action: "app.palette" },
 +    { section: "global", keys: "ctrl-shift-t", action: "tab.new" },
++    { section: "terminal", keys: "ctrl-insert", action: "terminal.copy" },
 +    { section: "terminal", keys: "ctrl-shift-c", action: "terminal.copy" },
++    { section: "terminal", keys: "shift-insert", action: "terminal.paste" },
 +    { section: "terminal", keys: "ctrl-shift-v", action: "terminal.paste" },
 +    { section: "terminal", keys: "ctrl-shift-f", action: "terminal.search" },
 +  ]);
