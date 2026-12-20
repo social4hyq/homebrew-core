@@ -4,6 +4,7 @@ use crate::app::{
     AfterJob, BrewUi, InputTarget, Page, doctor_fix_args, valid_tap, valid_trust, version_text,
 };
 use crate::host::{CataloguePackage, DesktopApp, LivePkg};
+use crate::l10n;
 use crate::render::{
     BtnKind, action_button, command_block, format_date, glyph, input_field, kv_row, page_header,
     pill, section_title, segmented_control, skeleton_inspector, skeleton_package_rows,
@@ -74,12 +75,12 @@ fn section_card(title: &str, p: Palette) -> Div {
 
 fn status_text(status: &str) -> &'static str {
     match status {
-        "started" => "运行中",
-        "disabled" => "已禁用",
-        "error" => "异常",
-        "not-found" => "服务定义丢失",
-        "stopped" => "已停止",
-        _ => "未启动",
+        "started" => l10n::text("运行中", "Running"),
+        "disabled" => l10n::text("已禁用", "Disabled"),
+        "error" => l10n::text("异常", "Error"),
+        "not-found" => l10n::text("服务定义丢失", "Service definition missing"),
+        "stopped" => l10n::text("已停止", "Stopped"),
+        _ => l10n::text("未启动", "Not started"),
     }
 }
 
@@ -93,7 +94,7 @@ fn is_terminal_managed_pkg(pkg: &LivePkg) -> bool {
 
 fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str, Rgba, Rgba) {
     if loading && app.state == "unknown" {
-        return ("查询中…", p.info, p.info_soft);
+        return (l10n::text("查询中…", "Querying…"), p.info, p.info_soft);
     }
     let (fg, bg) = match app.state.as_str() {
         "installed" => (p.success, p.success_soft),
@@ -108,28 +109,56 @@ fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str,
 
 fn desktop_version_summary(app: &DesktopApp, loading: bool) -> String {
     let delivered = format!(
-        "交付 {}",
+        "{} {}",
+        l10n::text("交付", "Delivered"),
         version_text(&app.delivered_version, app.delivered_code)
     );
     match app.installed {
         Some(true) if !app.device_version.is_empty() || app.device_code > 0 => format!(
-            "{delivered} · 设备 {}",
+            "{delivered} · {} {}",
+            l10n::text("设备", "Device"),
             version_text(&app.device_version, app.device_code)
         ),
-        Some(true) => format!("{delivered} · 设备已安装"),
-        Some(false) => format!("{delivered} · 设备未安装"),
-        None if !app.error_detail.is_empty() => format!("{delivered} · 查询失败"),
-        None if loading => format!("{delivered} · 正在查询设备…"),
-        None => format!("{delivered} · 设备状态未知"),
+        Some(true) => format!(
+            "{delivered} · {}",
+            l10n::text("设备已安装", "Installed on device")
+        ),
+        Some(false) => format!(
+            "{delivered} · {}",
+            l10n::text("设备未安装", "Not installed on device")
+        ),
+        None if !app.error_detail.is_empty() => {
+            format!("{delivered} · {}", l10n::text("查询失败", "Query failed"))
+        }
+        None if loading => format!(
+            "{delivered} · {}",
+            l10n::text("正在查询设备…", "Querying device…")
+        ),
+        None => format!(
+            "{delivered} · {}",
+            l10n::text("设备状态未知", "Device status unknown")
+        ),
     }
 }
 
 fn desktop_reason_text(app: &DesktopApp) -> String {
     match app.reason.as_str() {
-        "version_changed" => "设备上的版本与交付 HAP 不一致".to_string(),
-        "device_newer" => "设备版本较新，请先升级本机 formula".to_string(),
-        "artifact_changed" => "交付 HAP 内容与上次部署记录不一致".to_string(),
-        "not_installed" => "设备上尚未安装".to_string(),
+        "version_changed" => l10n::text(
+            "设备上的版本与交付 HAP 不一致",
+            "The device version does not match the delivered HAP",
+        )
+        .to_string(),
+        "device_newer" => l10n::text(
+            "设备版本较新，请先升级本机 formula",
+            "The device has a newer version. Upgrade the local formula first",
+        )
+        .to_string(),
+        "artifact_changed" => l10n::text(
+            "交付 HAP 内容与上次部署记录不一致",
+            "The delivered HAP differs from the last deployment",
+        )
+        .to_string(),
+        "not_installed" => l10n::text("设备上尚未安装", "Not installed on the device").to_string(),
         "" => "—".to_string(),
         other => other.to_string(),
     }
@@ -202,9 +231,9 @@ impl BrewUi {
         let count = self.packages.len();
         let outdated = self.outdated_count();
         let sort_label = match self.installed_sort {
-            1 => "排序：安装时间",
-            2 => "排序：有更新优先",
-            _ => "排序：名称",
+            1 => l10n::text("排序：安装时间", "Sort: Installed Date"),
+            2 => l10n::text("排序：有更新优先", "Sort: Outdated First"),
+            _ => l10n::text("排序：名称", "Sort: Name"),
         };
         let sort_btn = action_button(
             this.clone(),
@@ -222,7 +251,7 @@ impl BrewUi {
         let refresh = action_button(
             this.clone(),
             "installed-refresh",
-            "刷新",
+            l10n::text("刷新", "Refresh"),
             BtnKind::Secondary,
             !self.inventory_loading,
             p,
@@ -238,8 +267,12 @@ impl BrewUi {
             .border_b_1()
             .border_color(p.border_soft)
             .child(page_header(
-                "你的软件包",
-                format!("{count} 个软件包 · {outdated} 个可更新"),
+                l10n::text("你的软件包", "Your Packages"),
+                format!(
+                    "{count} {} · {outdated} {}",
+                    l10n::text("个软件包", "packages"),
+                    l10n::text("个可更新", "outdated")
+                ),
                 p,
             ))
             .child(
@@ -250,7 +283,7 @@ impl BrewUi {
                     .child(segmented_control(
                         this.clone(),
                         "installed-scope",
-                        ["全部", "Formulae", "Casks"],
+                        [l10n::text("全部", "All"), "Formulae", "Casks"],
                         self.installed_scope,
                         p,
                         |ui, scope, cx| {
@@ -263,9 +296,9 @@ impl BrewUi {
                         this.clone(),
                         "installed-hide-dependencies",
                         if self.hide_dependencies {
-                            "✓ 隐藏依赖"
+                            l10n::text("✓ 隐藏依赖", "✓ Hide Dependencies")
                         } else {
-                            "隐藏依赖"
+                            l10n::text("隐藏依赖", "Hide Dependencies")
                         },
                         BtnKind::Secondary,
                         true,
@@ -309,15 +342,22 @@ impl BrewUi {
         if self.inventory_loading {
             column = column.child(skeleton_package_rows(12, 76.0, p));
         } else if !self.inventory_loaded && self.env_error.is_empty() {
-            column = column.child(empty_state("正在等待执行端…", "连接 127.0.0.1:19877", p));
+            column = column.child(empty_state(
+                l10n::text("正在等待执行端…", "Waiting for host…"),
+                l10n::text("连接 127.0.0.1:19877", "Connecting to 127.0.0.1:19877"),
+                p,
+            ));
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.installed_query.trim().is_empty() {
-                    "没有已安装的软件包"
+                    l10n::text("没有已安装的软件包", "No installed packages")
                 } else {
-                    "没有匹配的软件包"
+                    l10n::text("没有匹配的软件包", "No matching packages")
                 },
-                "可尝试清除搜索、切换类型或显示依赖软件包",
+                l10n::text(
+                    "可尝试清除搜索、切换类型或显示依赖软件包",
+                    "Try clearing the search, changing the type or showing dependencies",
+                ),
                 p,
             ));
         } else {
@@ -459,7 +499,7 @@ impl BrewUi {
         let update_index = action_button(
             this.clone(),
             "upgrades-update",
-            "更新索引",
+            l10n::text("更新索引", "Update Index"),
             BtnKind::Secondary,
             !self.task_phase.is_running(),
             p,
@@ -467,7 +507,7 @@ impl BrewUi {
                 ui.run_write(
                     window,
                     cx,
-                    "更新软件源索引".to_string(),
+                    l10n::text("更新软件源索引", "Update Package Index").to_string(),
                     vec!["update".to_string()],
                     AfterJob::InventoryAndTaps,
                 )
@@ -477,7 +517,7 @@ impl BrewUi {
         let preview = action_button(
             this.clone(),
             "upgrades-preview",
-            "预览升级",
+            l10n::text("预览升级", "Preview Upgrades"),
             BtnKind::Secondary,
             !self.task_phase.is_running() && !all.is_empty(),
             p,
@@ -488,9 +528,9 @@ impl BrewUi {
             this.clone(),
             "upgrades-all",
             if self.upgrades_query.trim().is_empty() {
-                "全部升级"
+                l10n::text("全部升级", "Upgrade All")
             } else {
-                "升级搜索结果"
+                l10n::text("升级搜索结果", "Upgrade Results")
             },
             BtnKind::Primary,
             !self.task_phase.is_running() && !all.is_empty(),
@@ -500,7 +540,7 @@ impl BrewUi {
         let refresh = action_button(
             this.clone(),
             "upgrades-refresh",
-            "刷新",
+            l10n::text("刷新", "Refresh"),
             BtnKind::Secondary,
             !self.inventory_loading,
             p,
@@ -516,21 +556,28 @@ impl BrewUi {
             .border_b_1()
             .border_color(p.border_soft)
             .child(page_header(
-                "可用升级",
-                format!("{} 个软件包可升级到最新版本", self.outdated_count()),
+                l10n::text("可用升级", "Available Upgrades"),
+                format!(
+                    "{} {}",
+                    self.outdated_count(),
+                    l10n::text("个软件包可升级到最新版本", "packages can be upgraded")
+                ),
                 p,
             ))
             .child(command_block(
                 this.clone(),
                 "upgrades-bulk-command",
                 "brew upgrade".to_string(),
-                "升级所有未固定且有新版本的软件包",
+                l10n::text(
+                    "升级所有未固定且有新版本的软件包",
+                    "Upgrade every unpinned package with a newer version",
+                ),
                 p,
             ))
             .child(segmented_control(
                 this.clone(),
                 "upgrades-scope",
-                ["全部", "Formulae", "Casks"],
+                [l10n::text("全部", "All"), "Formulae", "Casks"],
                 self.upgrades_scope,
                 p,
                 |ui, scope, cx| {
@@ -576,11 +623,11 @@ impl BrewUi {
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.upgrades_query.trim().is_empty() {
-                    "所有软件包都是最新的"
+                    l10n::text("所有软件包都是最新的", "Everything is up to date")
                 } else {
-                    "没有匹配的可用升级"
+                    l10n::text("没有匹配的可用升级", "No matching upgrades")
                 },
-                "可更新索引后刷新",
+                l10n::text("可更新索引后刷新", "Update the index and refresh"),
                 p,
             ));
         } else {
@@ -702,9 +749,9 @@ impl BrewUi {
             this.clone(),
             "desktop-refresh",
             if self.desktop_loading || state_loading {
-                "加载中…"
+                l10n::text("加载中…", "Loading…")
             } else {
-                "刷新"
+                l10n::text("刷新", "Refresh")
             },
             BtnKind::Secondary,
             !self.desktop_loading && !state_loading && !task_running,
@@ -712,16 +759,27 @@ impl BrewUi {
             |ui, window, cx| ui.refresh_desktop_apps(window, cx),
         );
         let summary = if self.desktop_loading {
-            "正在读取已交付桌面应用…".to_string()
+            l10n::text("正在读取已交付桌面应用…", "Loading delivered desktop apps…").to_string()
         } else if state_loading {
-            format!("{} 个已交付 · 正在查询设备状态…", apps.len())
+            format!(
+                "{} · {}",
+                format!("{} {}", apps.len(), l10n::text("个已交付", "delivered")),
+                l10n::text("正在查询设备状态…", "querying device status…")
+            )
         } else {
             format!(
-                "{} 个已交付 · {} 已安装 · {} 待安装/更新 · 当前显示 {}",
-                self.desktop_apps.len(),
+                "{} · {} {} · {} {} · {} {}",
+                format!(
+                    "{} {}",
+                    self.desktop_apps.len(),
+                    l10n::text("个已交付", "delivered")
+                ),
                 installed,
+                l10n::text("已安装", "installed"),
                 pending,
-                apps.len()
+                l10n::text("待安装/更新", "pending"),
+                apps.len(),
+                l10n::text("当前显示", "shown")
             )
         };
         let bar = toolbar(p)
@@ -742,7 +800,11 @@ impl BrewUi {
             .child(segmented_control(
                 this.clone(),
                 "desktop-scope",
-                ["全部", "已安装", "待处理"],
+                [
+                    l10n::text("全部", "All"),
+                    l10n::text("已安装", "Installed"),
+                    l10n::text("待处理", "Pending"),
+                ],
                 self.desktop_scope,
                 p,
                 |ui, scope, cx| {
@@ -766,13 +828,19 @@ impl BrewUi {
                 div()
                     .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
-                    .child("以下为已通过 Homebrew 交付的桌面应用，已同步设备上的实际安装状态与版本。"),
+                    .child(l10n::text(
+                        "以下为已通过 Homebrew 交付的桌面应用，已同步设备上的实际安装状态与版本。",
+                        "Desktop apps delivered by Homebrew, with live installation status and versions from the device.",
+                    )),
             )
             .child(
                 div()
                     .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
-                    .child("可直接安装或更新到设备；首次调试授权、华为账号登录或签名修复可在终端用 ohos-app doctor 查看。"),
+                    .child(l10n::text(
+                        "可直接安装或更新到设备；首次调试授权、华为账号登录或签名修复可在终端用 ohos-app doctor 查看。",
+                        "Install or update directly on the device; run ohos-app doctor for signing or account setup.",
+                    )),
             );
         let mut column = div()
             .flex()
@@ -985,9 +1053,9 @@ impl BrewUi {
             this.clone(),
             "discover-refresh",
             if self.discover_loading {
-                "加载中…"
+                l10n::text("加载中…", "Loading…")
             } else {
-                "刷新"
+                l10n::text("刷新", "Refresh")
             },
             BtnKind::Secondary,
             !self.discover_loading,
@@ -996,18 +1064,23 @@ impl BrewUi {
         );
         let searching = !self.discover_query.trim().is_empty();
         let heading = if searching {
-            "搜索结果"
+            l10n::text("搜索结果", "Search Results")
         } else {
-            "热门软件"
+            l10n::text("热门软件", "Popular Packages")
         };
         let subtitle = if searching {
             format!(
-                "{} 个软件包匹配“{}”",
+                "{} {} “{}”",
                 items.len(),
+                l10n::text("个软件包匹配", "packages match"),
                 self.discover_query.trim()
             )
         } else {
-            "近 30 天安装量较高的 Formula 与 Cask".to_string()
+            l10n::text(
+                "近 30 天安装量较高的 Formula 与 Cask",
+                "Formulae and casks with the most installs in the last 30 days",
+            )
+            .to_string()
         };
         let scope = match self.discover_kind.as_str() {
             "formula" => 1,
@@ -1032,7 +1105,7 @@ impl BrewUi {
                     .child(segmented_control(
                         this.clone(),
                         "discover-scope",
-                        ["全部", "Formulae", "Casks"],
+                        [l10n::text("全部", "All"), "Formulae", "Casks"],
                         scope,
                         p,
                         |ui, scope, cx| {
@@ -1073,11 +1146,11 @@ impl BrewUi {
         } else if items.is_empty() {
             column = column.child(empty_state(
                 if self.discover_query.trim().is_empty() {
-                    "目录为空"
+                    l10n::text("目录为空", "The catalogue is empty")
                 } else {
-                    "没有匹配的软件包"
+                    l10n::text("没有匹配的软件包", "No matching packages")
                 },
-                "点击刷新重新拉取目录",
+                l10n::text("点击刷新重新拉取目录", "Refresh to reload the catalogue"),
                 p,
             ));
         } else {
@@ -1221,21 +1294,32 @@ impl BrewUi {
             .border_b_1()
             .border_color(p.border_soft)
             .child(page_header(
-                "服务",
-                format!("{running_count} 个服务正在运行"),
+                l10n::text("服务", "Services"),
+                format!(
+                    "{} {}",
+                    running_count,
+                    l10n::text("个服务正在运行", "services running")
+                ),
                 p,
             ))
             .child(command_block(
                 this.clone(),
                 "services-command",
                 "brew services info --all --json".to_string(),
-                "读取当前用户的 Homebrew 服务",
+                l10n::text(
+                    "读取当前用户的 Homebrew 服务",
+                    "Read Homebrew services for the current user",
+                ),
                 p,
             ))
             .child(segmented_control(
                 this.clone(),
                 "services-scope",
-                ["全部", "运行中", "已停止"],
+                [
+                    l10n::text("全部", "All"),
+                    l10n::text("运行中", "Running"),
+                    l10n::text("已停止", "Stopped"),
+                ],
                 self.services_filter,
                 p,
                 |ui, scope, cx| {
@@ -1252,7 +1336,7 @@ impl BrewUi {
                     .child(action_button(
                         this.clone(),
                         "services-cleanup",
-                        "清理失效服务",
+                        l10n::text("清理失效服务", "Clean Up Services"),
                         BtnKind::Secondary,
                         !self.task_phase.is_running(),
                         p,
@@ -1261,7 +1345,7 @@ impl BrewUi {
                             ui.run_write(
                                 window,
                                 cx,
-                                "清理失效服务".to_string(),
+                                l10n::text("清理失效服务", "Clean Up Services").to_string(),
                                 vec!["brew-services".to_string(), "cleanup".to_string()],
                                 AfterJob::Services,
                             )
@@ -1271,7 +1355,7 @@ impl BrewUi {
                     .child(action_button(
                         this.clone(),
                         "services-refresh",
-                        "刷新",
+                        l10n::text("刷新", "Refresh"),
                         BtnKind::Secondary,
                         true,
                         p,
@@ -1406,12 +1490,16 @@ impl BrewUi {
         let selected = self.doctor_selected;
         let subtitle = if loaded {
             if valid {
-                format!("本次检查报告了 {} 项发现", findings.len())
+                format!(
+                    "{} {}",
+                    findings.len(),
+                    l10n::text("项诊断发现", "diagnostic findings")
+                )
             } else {
-                "诊断输出不可用".to_string()
+                l10n::text("诊断输出不可用", "Diagnostic output unavailable").to_string()
             }
         } else {
-            "正在检查 Harmonybrew 环境…".to_string()
+            l10n::text("正在检查 Harmonybrew 环境…", "Checking Harmonybrew…").to_string()
         };
         let bar = div()
             .flex_none()
@@ -1427,7 +1515,7 @@ impl BrewUi {
             .child(action_button(
                 this.clone(),
                 "doctor-copy",
-                "复制输出",
+                l10n::text("复制输出", "Copy Output"),
                 BtnKind::Secondary,
                 loaded && !raw.is_empty(),
                 p,
@@ -1436,7 +1524,7 @@ impl BrewUi {
             .child(action_button(
                 this.clone(),
                 "doctor-run",
-                "再次运行",
+                l10n::text("再次运行", "Run Again"),
                 BtnKind::Secondary,
                 loaded && !self.task_phase.is_running(),
                 p,
@@ -1470,8 +1558,11 @@ impl BrewUi {
             );
         } else if findings.is_empty() {
             column = column.child(empty_state(
-                "系统环境健康",
-                "brew doctor 未发现任何警告或配置问题",
+                l10n::text("系统环境健康", "Environment Healthy"),
+                l10n::text(
+                    "brew doctor 未发现任何警告或配置问题",
+                    "brew doctor found no warnings or configuration issues",
+                ),
                 p,
             ));
         } else {
@@ -1562,9 +1653,15 @@ impl BrewUi {
 
         // Host banner
         let host_text = if self.host_connected {
-            "BrewUI 正在通过本机执行端（127.0.0.1:19877）运行 Harmonybrew。"
+            l10n::text(
+                "BrewUI 正在通过本机执行端（127.0.0.1:19877）运行 Harmonybrew。",
+                "BrewUI is managing Harmonybrew through the local host (127.0.0.1:19877).",
+            )
         } else {
-            "无法连接本机执行端，请检查宿主进程。"
+            l10n::text(
+                "无法连接本机执行端，请检查宿主进程。",
+                "Cannot connect to the local host. Check the host process.",
+            )
         };
         content = content.child(
             div()
@@ -1600,7 +1697,28 @@ impl BrewUi {
         );
 
         // Appearance
-        let mut appearance = section_card("外观主题", p);
+        let mut appearance = section_card(l10n::text("外观主题", "Appearance"), p);
+        let mut language_row = div().flex().items_center().gap(px(6.0));
+        for preference in [
+            crate::app::LanguagePreference::System,
+            crate::app::LanguagePreference::Chinese,
+            crate::app::LanguagePreference::English,
+        ] {
+            let active = l10n::preference() == preference;
+            language_row = language_row.child(action_button(
+                this.clone(),
+                SharedString::from(format!("language-{}", preference.as_str())),
+                preference.label(),
+                if active {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Secondary
+                },
+                true,
+                p,
+                move |ui, _window, cx| ui.set_language(preference, cx),
+            ));
+        }
         let mut theme_row = div().flex().items_center().gap(px(6.0));
         for mode in [
             crate::app::ThemeMode::System,
@@ -1622,7 +1740,7 @@ impl BrewUi {
                 move |ui, _window, cx| ui.change_theme(mode, cx),
             ));
         }
-        appearance = appearance.child(theme_row);
+        appearance = appearance.child(language_row).child(theme_row);
         let font_row = div()
             .flex()
             .flex_wrap()
@@ -1632,7 +1750,7 @@ impl BrewUi {
                 div()
                     .text_size(theme::scaled(12.0))
                     .text_color(p.text)
-                    .child("界面字体"),
+                    .child(l10n::text("界面字体", "Interface Font")),
             )
             .child(action_button(
                 this.clone(),
@@ -1670,7 +1788,7 @@ impl BrewUi {
             .child(action_button(
                 this.clone(),
                 "font-reset",
-                "重置",
+                l10n::text("重置", "Reset"),
                 BtnKind::Ghost,
                 (self.font_scale - 1.0).abs() > 0.01,
                 p,
@@ -1680,7 +1798,10 @@ impl BrewUi {
                 div()
                     .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
-                    .child("快捷键：Ctrl/Cmd +、-、0"),
+                    .child(l10n::text(
+                        "快捷键：Ctrl/Cmd +、-、0",
+                        "Shortcuts: Ctrl/Cmd +, -, 0",
+                    )),
             );
         let console_preferences = div()
             .flex()
@@ -1691,9 +1812,15 @@ impl BrewUi {
                 this.clone(),
                 "console-auto-expand",
                 if self.console_auto_expand {
-                    "任务开始时自动展开控制台：开启"
+                    l10n::text(
+                        "任务开始时自动展开控制台：开启",
+                        "Auto-show console on task start: On",
+                    )
                 } else {
-                    "任务开始时自动展开控制台：关闭"
+                    l10n::text(
+                        "任务开始时自动展开控制台：关闭",
+                        "Auto-show console on task start: Off",
+                    )
                 },
                 if self.console_auto_expand {
                     BtnKind::Primary
@@ -1708,18 +1835,24 @@ impl BrewUi {
                 div()
                     .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
-                    .child("Ctrl/Cmd + ` 随时展开或收起；手动收起后不会被当前任务再次打开"),
+                    .child(l10n::text(
+                        "Ctrl/Cmd + ` 随时展开或收起；手动收起后不会被当前任务再次打开",
+                        "Ctrl/Cmd ` toggles the console; a manually hidden console stays closed for the current task",
+                    )),
             );
         appearance = appearance.child(font_row).child(console_preferences);
         content = content.child(appearance);
 
         // Taps
-        let mut taps = section_card("Tap 软件源管理", p);
+        let mut taps = section_card(l10n::text("Tap 软件源管理", "Tap Sources"), p);
         taps = taps.child(
             div()
                 .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
-                .child("管理已订阅的第三方 Homebrew Tap 仓库。"),
+                .child(l10n::text(
+                    "管理已订阅的第三方 Homebrew Tap 仓库。",
+                    "Manage subscribed third-party Homebrew tap repositories.",
+                )),
         );
         let tap_input = input_field(
             cx,
@@ -1727,7 +1860,10 @@ impl BrewUi {
             InputTarget::Tap,
             &self.tap_input,
             self.input_edit(InputTarget::Tap),
-            "添加 Tap（例如 user/repo）",
+            l10n::text(
+                "添加 Tap（例如 user/repo）",
+                "Add Tap (for example user/repo)",
+            ),
             p,
             &self.tap_focus,
             None,
@@ -1742,7 +1878,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "tap-add",
-                    "添加 Tap",
+                    l10n::text("添加 Tap", "Add Tap"),
                     BtnKind::Primary,
                     tap_valid,
                     p,
@@ -1815,12 +1951,15 @@ impl BrewUi {
         content = content.child(taps);
 
         // Trust
-        let mut trust = section_card("Tap 信任", p);
+        let mut trust = section_card(l10n::text("Tap 信任", "Tap Trust"), p);
         trust = trust.child(
             div()
                 .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
-                .child("配置本机执行端的信任规则，可指定整个 tap 或单个 formula。"),
+                .child(l10n::text(
+                    "配置本机执行端的信任规则，可指定整个 tap 或单个 formula。",
+                    "Configure host trust rules for an entire tap or a single formula.",
+                )),
         );
         let trust_input = input_field(
             cx,
@@ -1828,7 +1967,7 @@ impl BrewUi {
             InputTarget::Trust,
             &self.trust_input,
             self.input_edit(InputTarget::Trust),
-            "用户/tap[/formula]",
+            l10n::text("用户/tap[/formula]", "user/tap[/formula]"),
             p,
             &self.trust_focus,
             None,
@@ -1843,7 +1982,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "trust-add",
-                    "信任",
+                    l10n::text("信任", "Trust"),
                     BtnKind::Primary,
                     trust_valid,
                     p,
@@ -1852,7 +1991,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "trust-remove",
-                    "撤销信任",
+                    l10n::text("撤销信任", "Untrust"),
                     BtnKind::Secondary,
                     trust_valid,
                     p,
@@ -1862,7 +2001,10 @@ impl BrewUi {
         content = content.child(trust);
 
         // brew.env
-        let mut env_card = section_card("环境变量（brew.env）", p);
+        let mut env_card = section_card(
+            l10n::text("环境变量（brew.env）", "Environment (brew.env)"),
+            p,
+        );
         env_card = env_card.child(
             div()
                 .flex()
@@ -1877,7 +2019,8 @@ impl BrewUi {
                         .font_family("monospace")
                         .text_color(p.dim)
                         .child(if self.brew_env_path.is_empty() {
-                            "应用私有配置目录".to_string()
+                            l10n::text("应用私有配置目录", "App-private configuration directory")
+                                .to_string()
                         } else {
                             self.brew_env_path.clone()
                         }),
@@ -1886,9 +2029,9 @@ impl BrewUi {
                     this.clone(),
                     "brew-env-save",
                     if self.brew_env_saving {
-                        "保存中…"
+                        l10n::text("保存中…", "Saving…")
                     } else {
-                        "保存 brew.env"
+                        l10n::text("保存 brew.env", "Save brew.env")
                     },
                     BtnKind::Primary,
                     !self.brew_env_saving,
@@ -1920,7 +2063,7 @@ impl BrewUi {
         content = content.child(env_card);
 
         // Cleanup
-        let mut cleanup = section_card("磁盘与缓存清理", p);
+        let mut cleanup = section_card(l10n::text("磁盘与缓存清理", "Disk and Cache Cleanup"), p);
         cleanup = cleanup.child(
             div()
                 .flex()
@@ -1929,7 +2072,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "cleanup-preview",
-                    "清理预览",
+                    l10n::text("清理预览", "Preview Cleanup"),
                     BtnKind::Secondary,
                     !self.task_phase.is_running(),
                     p,
@@ -1946,7 +2089,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "cleanup-run",
-                    "清理旧版本与缓存",
+                    l10n::text("清理旧版本与缓存", "Clean Old Versions and Caches"),
                     BtnKind::Secondary,
                     !self.task_phase.is_running(),
                     p,
@@ -1963,7 +2106,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "cleanup-all",
-                    "清理旧版本与全部缓存",
+                    l10n::text("清理旧版本与全部缓存", "Clean Old Versions and All Caches"),
                     BtnKind::Secondary,
                     !self.task_phase.is_running(),
                     p,
@@ -2006,7 +2149,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "config-refresh",
-                    "刷新",
+                    l10n::text("刷新", "Refresh"),
                     BtnKind::Secondary,
                     true,
                     p,
@@ -2093,7 +2236,15 @@ impl BrewUi {
         let p = *p;
         let this = cx.entity();
         let Some(pkg) = pkg else {
-            return empty_state("选择一个软件包", "查看版本、依赖与操作", p).into_any_element();
+            return empty_state(
+                l10n::text("选择一个软件包", "Select a Package"),
+                l10n::text(
+                    "查看版本、依赖与操作",
+                    "View versions, dependencies and actions",
+                ),
+                p,
+            )
+            .into_any_element();
         };
         let dependents = self.dependents_of(&pkg);
         let mut col = div().flex().flex_col().gap(px(20.0)).w_full();
@@ -2214,7 +2365,10 @@ impl BrewUi {
                 div()
                     .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
-                    .child("BrewUI 自身由终端部署管理；可在终端用 ohos-app 更新。"),
+                    .child(l10n::text(
+                        "BrewUI 自身由终端部署管理；可在终端用 ohos-app 更新。",
+                        "BrewUI itself is deployed from the terminal with ohos-app.",
+                    )),
             );
         } else {
             let mut actions = div().flex().flex_wrap().gap(px(6.0));
@@ -2235,7 +2389,7 @@ impl BrewUi {
                 actions = actions.child(action_button(
                     this.clone(),
                     "inspector-reinstall",
-                    "重装",
+                    l10n::text("重装", "Reinstall"),
                     BtnKind::Secondary,
                     !running,
                     p,
@@ -2245,7 +2399,11 @@ impl BrewUi {
                 actions = actions.child(action_button(
                     this.clone(),
                     "inspector-pin",
-                    if pkg.pinned { "取消固定" } else { "固定" },
+                    if pkg.pinned {
+                        l10n::text("取消固定", "Unpin")
+                    } else {
+                        l10n::text("固定", "Pin")
+                    },
                     BtnKind::Secondary,
                     !running,
                     p,
@@ -2255,7 +2413,7 @@ impl BrewUi {
                 actions = actions.child(action_button(
                     this.clone(),
                     "inspector-uninstall",
-                    "卸载",
+                    l10n::text("卸载", "Uninstall"),
                     BtnKind::Danger,
                     !running && dependents.is_empty(),
                     p,
@@ -2277,8 +2435,13 @@ impl BrewUi {
                         .text_size(theme::scaled(11.0))
                         .text_color(p.text)
                         .child(format!(
-                            "有 {} 个已安装软件包依赖它，卸载已被阻止。",
-                            dependents.len()
+                            "{} {} {}",
+                            l10n::text("有", ""),
+                            dependents.len(),
+                            l10n::text(
+                                "个已安装软件包依赖它，卸载已被阻止。",
+                                "installed packages depend on it, so uninstall is blocked.",
+                            )
                         )),
                 );
             } else if self.pending_uninstall == pkg.key() {
@@ -2297,8 +2460,13 @@ impl BrewUi {
                                 .text_size(theme::scaled(12.0))
                                 .text_color(p.text)
                                 .child(format!(
-                                    "确认卸载 {}？此操作会执行 brew uninstall。",
-                                    pkg.name
+                                    "{} {}? {}",
+                                    l10n::text("确认卸载", "Uninstall"),
+                                    pkg.name,
+                                    l10n::text(
+                                        "此操作会执行 brew uninstall。",
+                                        "This runs brew uninstall.",
+                                    )
                                 )),
                         )
                         .child(
@@ -2308,7 +2476,7 @@ impl BrewUi {
                                 .child(action_button(
                                     this.clone(),
                                     "inspector-uninstall-confirm",
-                                    "确认卸载",
+                                    l10n::text("确认卸载", "Confirm Uninstall"),
                                     BtnKind::Danger,
                                     !running,
                                     p,
@@ -2320,7 +2488,7 @@ impl BrewUi {
                                 .child(action_button(
                                     this.clone(),
                                     "inspector-uninstall-cancel",
-                                    "取消",
+                                    l10n::text("取消", "Cancel"),
                                     BtnKind::Secondary,
                                     true,
                                     p,
@@ -2341,9 +2509,9 @@ impl BrewUi {
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(section_title("详情", p))
+                .child(section_title(l10n::text("详情", "Details"), p))
                 .child(kv_row(
-                    "已安装版本",
+                    l10n::text("已安装版本", "Installed Version"),
                     if pkg.installed_version.is_empty() {
                         "—".to_string()
                     } else {
@@ -2352,7 +2520,7 @@ impl BrewUi {
                     p,
                 ))
                 .child(kv_row(
-                    "最新版本",
+                    l10n::text("最新版本", "Latest Version"),
                     if pkg.latest_version.is_empty() {
                         "—".to_string()
                     } else {
@@ -2361,32 +2529,68 @@ impl BrewUi {
                     p,
                 ))
                 .when(pkg.kind == "formula", |d| {
-                    d.child(kv_row("安装时间", format_date(pkg.install_time), p))
-                        .child(kv_row(
-                            "安装原因",
-                            if pkg.installed_on_request {
-                                "主动安装"
-                            } else {
-                                "作为依赖安装"
-                            },
-                            p,
-                        ))
+                    d.child(kv_row(
+                        l10n::text("安装时间", "Installed"),
+                        format_date(pkg.install_time),
+                        p,
+                    ))
+                    .child(kv_row(
+                        l10n::text("安装原因", "Reason"),
+                        if pkg.installed_on_request {
+                            l10n::text("主动安装", "Installed on request")
+                        } else {
+                            l10n::text("作为依赖安装", "Installed as a dependency")
+                        },
+                        p,
+                    ))
                 })
                 .when(!pkg.tap.is_empty(), |d| {
-                    d.child(kv_row("来源", pkg.tap.clone(), p))
+                    d.child(kv_row(l10n::text("来源", "Source"), pkg.tap.clone(), p))
                 })
-                .when(pkg.poured, |d| d.child(kv_row("安装方式", "Bottle", p)))
-                .when(pkg.pinned, |d| d.child(kv_row("状态", "已固定版本", p)))
-                .when(pkg.deprecated, |d| d.child(kv_row("状态", "已弃用", p)))
+                .when(pkg.poured, |d| {
+                    d.child(kv_row(
+                        l10n::text("安装方式", "Install Method"),
+                        "Bottle",
+                        p,
+                    ))
+                })
+                .when(pkg.pinned, |d| {
+                    d.child(kv_row(
+                        l10n::text("状态", "Status"),
+                        l10n::text("已固定版本", "Pinned"),
+                        p,
+                    ))
+                })
+                .when(pkg.deprecated, |d| {
+                    d.child(kv_row(
+                        l10n::text("状态", "Status"),
+                        l10n::text("已弃用", "Deprecated"),
+                        p,
+                    ))
+                })
                 .when(!pkg.license.is_empty(), |d| {
-                    d.child(kv_row("许可证", pkg.license.clone(), p))
+                    d.child(kv_row(
+                        l10n::text("许可证", "License"),
+                        pkg.license.clone(),
+                        p,
+                    ))
                 })
                 .when(!pkg.homepage.is_empty(), |d| {
-                    d.child(kv_row("主页", pkg.homepage.clone(), p))
+                    d.child(kv_row(
+                        l10n::text("主页", "Homepage"),
+                        pkg.homepage.clone(),
+                        p,
+                    ))
                 })
-                .when(pkg.keg_only, |d| d.child(kv_row("Keg-only", "是", p)))
+                .when(pkg.keg_only, |d| {
+                    d.child(kv_row("Keg-only", l10n::text("是", "Yes"), p))
+                })
                 .when(!pkg.linked_keg.is_empty(), |d| {
-                    d.child(kv_row("链接路径", pkg.linked_keg.clone(), p))
+                    d.child(kv_row(
+                        l10n::text("链接路径", "Linked Path"),
+                        pkg.linked_keg.clone(),
+                        p,
+                    ))
                 }),
         );
 

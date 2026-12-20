@@ -8,6 +8,8 @@ use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
 };
+use crate::l10n;
+pub use crate::l10n::LanguagePreference;
 use crate::layout::{PanelKind, clamp_width, resized_width};
 use crate::terminal::{AnsiSpan, TerminalBuffer};
 use crate::theme::{self, Palette};
@@ -37,34 +39,63 @@ pub enum Page {
 impl Page {
     pub fn title(self) -> &'static str {
         match self {
-            Page::Installed => "已安装",
-            Page::Upgrades => "升级",
-            Page::DesktopApps => "已交付桌面应用",
-            Page::Discover => "发现",
-            Page::Services => "服务",
-            Page::Doctor => "Doctor 诊断",
-            Page::Configuration => "配置",
+            Page::Installed => l10n::text("已安装", "Installed"),
+            Page::Upgrades => l10n::text("升级", "Upgrades"),
+            Page::DesktopApps => l10n::text("已交付桌面应用", "Desktop Apps"),
+            Page::Discover => l10n::text("发现", "Discover"),
+            Page::Services => l10n::text("服务", "Services"),
+            Page::Doctor => l10n::text("Doctor 诊断", "Doctor"),
+            Page::Configuration => l10n::text("配置", "Settings"),
         }
     }
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Page::Installed => "已安装的 formula 与 cask",
-            Page::Upgrades => "可用更新与版本预览",
-            Page::DesktopApps => "通过 Homebrew 交付的 OHOS 桌面应用",
-            Page::Discover => "浏览 Harmonybrew 软件源目录",
-            Page::Services => "查看并管理 brew-services 后台服务",
-            Page::Doctor => "实时 Harmonybrew 环境诊断",
-            Page::Configuration => "外观、Tap 源、brew.env、清理与环境报告",
+            Page::Installed => {
+                l10n::text("已安装的 formula 与 cask", "Installed formulae and casks")
+            }
+            Page::Upgrades => l10n::text(
+                "可用更新与版本预览",
+                "Available upgrades and version previews",
+            ),
+            Page::DesktopApps => l10n::text(
+                "通过 Homebrew 交付的 OHOS 桌面应用",
+                "OHOS desktop apps delivered by Homebrew",
+            ),
+            Page::Discover => l10n::text(
+                "浏览 Harmonybrew 软件源目录",
+                "Browse the Harmonybrew catalogue",
+            ),
+            Page::Services => l10n::text(
+                "查看并管理 brew-services 后台服务",
+                "Manage brew-services background services",
+            ),
+            Page::Doctor => l10n::text(
+                "实时 Harmonybrew 环境诊断",
+                "Live Harmonybrew environment diagnostics",
+            ),
+            Page::Configuration => l10n::text(
+                "外观、Tap 源、brew.env、清理与环境报告",
+                "Appearance, taps, brew.env, cleanup and environment reports",
+            ),
         }
     }
 
     pub fn search_placeholder(self) -> Option<&'static str> {
         match self {
-            Page::Installed => Some("搜索已安装的软件包"),
-            Page::Upgrades => Some("搜索可用升级"),
-            Page::Discover => Some("搜索 Harmonybrew 软件包"),
-            Page::DesktopApps => Some("搜索桌面应用、应用 ID 或包名"),
+            Page::Installed => Some(l10n::text(
+                "搜索已安装的软件包",
+                "Search installed packages",
+            )),
+            Page::Upgrades => Some(l10n::text("搜索可用升级", "Search available upgrades")),
+            Page::Discover => Some(l10n::text(
+                "搜索 Harmonybrew 软件包",
+                "Search Harmonybrew packages",
+            )),
+            Page::DesktopApps => Some(l10n::text(
+                "搜索桌面应用、应用 ID 或包名",
+                "Search desktop apps, app IDs or packages",
+            )),
             _ => None,
         }
     }
@@ -94,9 +125,9 @@ impl ThemeMode {
     }
     pub fn label(self) -> &'static str {
         match self {
-            ThemeMode::System => "跟随系统",
-            ThemeMode::Light => "浅色",
-            ThemeMode::Dark => "深色",
+            ThemeMode::System => l10n::text("跟随系统", "System"),
+            ThemeMode::Light => l10n::text("浅色", "Light"),
+            ThemeMode::Dark => l10n::text("深色", "Dark"),
         }
     }
 }
@@ -273,6 +304,7 @@ pub struct BrewUi {
 
 impl BrewUi {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        l10n::initialize();
         let theme_mode =
             std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/brewui-theme")
                 .ok()
@@ -375,7 +407,11 @@ impl BrewUi {
             brew_env_status: String::new(),
             brew_env_saving: false,
             brew_env_loading: false,
-            console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
+            console_text: l10n::text(
+                "$ brew …\n→ 正在连接执行端…",
+                "$ brew …\n→ Connecting to host…",
+            )
+            .to_string(),
             console_spans: Vec::new(),
             console_history: ConsoleHistory::default(),
             console_expanded: false,
@@ -517,6 +553,11 @@ impl BrewUi {
             }
             _ => {}
         }
+        cx.notify();
+    }
+
+    pub fn set_language(&mut self, preference: LanguagePreference, cx: &mut Context<Self>) {
+        l10n::set_preference(preference);
         cx.notify();
     }
 
@@ -691,7 +732,7 @@ impl BrewUi {
             .unwrap_or_else(|| "console".to_string());
         let output = self.console_text.clone();
         self.console_exporting = true;
-        self.notice = "正在导出…".to_string();
+        self.notice = l10n::text("正在导出…", "Exporting…").to_string();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -701,8 +742,8 @@ impl BrewUi {
             let _ = this.update_in(cx, |this, _window, cx| {
                 this.console_exporting = false;
                 this.notice = match result {
-                    Ok(path) => format!("已导出到 {path}"),
-                    Err(error) => format!("导出失败：{error}"),
+                    Ok(path) => format!("{}: {path}", l10n::text("已导出到", "Exported to")),
+                    Err(error) => format!("{}: {error}", l10n::text("导出失败", "Export failed")),
                 };
                 cx.notify();
             });
@@ -750,8 +791,10 @@ impl BrewUi {
             start_width,
         });
         self.notice = match panel {
-            PanelKind::Sidebar => "正在调整侧栏宽度".to_string(),
-            PanelKind::Inspector => "正在调整详情栏宽度".to_string(),
+            PanelKind::Sidebar => l10n::text("正在调整侧栏宽度", "Resizing sidebar").to_string(),
+            PanelKind::Inspector => {
+                l10n::text("正在调整详情栏宽度", "Resizing inspector").to_string()
+            }
         };
         cx.notify();
     }
@@ -772,7 +815,7 @@ impl BrewUi {
         let Some(resize) = self.panel_resize.take() else {
             return;
         };
-        self.notice = "布局已保存".to_string();
+        self.notice = l10n::text("布局已保存", "Layout saved").to_string();
         let (path, width) = match resize.panel {
             PanelKind::Sidebar => (SIDEBAR_WIDTH_PATH, self.sidebar_width),
             PanelKind::Inspector => (INSPECTOR_WIDTH_PATH, self.inspector_width),
@@ -1415,11 +1458,20 @@ impl BrewUi {
                     let cancelled = status.cancelled;
                     let success = code == 0 && !cancelled;
                     let final_text = if cancelled {
-                        format!("$ {command_line}\n{output}\n已取消")
+                        format!(
+                            "$ {command_line}\n{output}\n{}",
+                            l10n::text("已取消", "Cancelled")
+                        )
                     } else if code == 0 {
-                        format!("$ {command_line}\n{output}\n✓ 完成 (exit 0)")
+                        format!(
+                            "$ {command_line}\n{output}\n✓ {} (exit 0)",
+                            l10n::text("完成", "Completed")
+                        )
                     } else {
-                        format!("$ {command_line}\n{output}\n✕ 失败 (exit {code})")
+                        format!(
+                            "$ {command_line}\n{output}\n✕ {} (exit {code})",
+                            l10n::text("失败", "Failed")
+                        )
                     };
                     let label_for_chain = command_line.clone();
                     let _ = this.update_in(cx, |this, window, cx| {
@@ -1705,7 +1757,7 @@ impl BrewUi {
 
     pub fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.notice = "已复制".to_string();
+        self.notice = l10n::text("已复制", "Copied").to_string();
         cx.notify();
     }
 
@@ -1766,14 +1818,14 @@ impl BrewUi {
                 "c" => {
                     if let Some(selected) = edit.selected_text(&value) {
                         cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
-                        self.notice = "已复制".to_string();
+                        self.notice = l10n::text("已复制", "Copied").to_string();
                     }
                 }
                 "x" => {
                     let selected = edit.take_selection(self.input_mut(target));
                     if !selected.is_empty() {
                         cx.write_to_clipboard(ClipboardItem::new_string(selected));
-                        self.notice = "已剪切".to_string();
+                        self.notice = l10n::text("已剪切", "Cut").to_string();
                     }
                 }
                 "v" => {

@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 20
+  revision 21
 
   livecheck do
     skip "Source lives in this tap"
@@ -126,6 +126,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/edit.rs
     Resources/brewui-desktop/ui/src/host.rs
     Resources/brewui-desktop/ui/src/layout.rs
+    Resources/brewui-desktop/ui/src/l10n.rs
     Resources/brewui-desktop/ui/src/lib.rs
     Resources/brewui-desktop/ui/src/pages.rs
     Resources/brewui-desktop/ui/src/render.rs
