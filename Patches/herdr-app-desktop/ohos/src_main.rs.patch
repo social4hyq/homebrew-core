@@ -21,7 +21,7 @@ diff --git a/src/main.rs b/src/main.rs
  mod spawn;
  mod sprites;
  mod telemetry;
-@@ -41,6 +47,12 @@
+@@ -41,6 +47,14 @@
  mod win32_keys;
  mod window;
  mod wsl;
@@ -31,6 +31,8 @@ diff --git a/src/main.rs b/src/main.rs
 +mod ohos_exec;
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +mod ohos_menus;
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++mod provider_client;
  
  use gpui::*;
  

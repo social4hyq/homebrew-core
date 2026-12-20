@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 36
+  revision 37
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r42"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "89ea76a2f1881195233bf3361197f18306374574332803e53859ad283c793b79"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r44"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "66b609cf8ff06e2d132a885b116f8e28a14bc59180a9cee5c76b6de4294d3314"
   end
 
   depends_on "node" => [:build, :test]
@@ -109,6 +109,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_exec.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_menus.rs
+    Resources/herdr-app-desktop/platform-source/src/provider_client.rs
     Resources/herdr-app-desktop/platform-source/src/sound_ohos.rs
     Resources/herdr-app-desktop/app-package.json
     Resources/herdr-app-desktop/hap/AppScope/app.json5

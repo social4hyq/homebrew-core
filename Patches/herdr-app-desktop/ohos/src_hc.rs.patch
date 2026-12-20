@@ -26,7 +26,7 @@ diff --git a/src/hc.rs b/src/hc.rs
          let mut child = crate::core_bin::command()
              .arg("connect")
              .stdin(Stdio::piped())
-@@ -421,6 +430,71 @@
+@@ -421,6 +430,96 @@
              bail!("core refused hello: {err}");
          }
  
@@ -48,13 +48,38 @@ diff --git a/src/hc.rs b/src/hc.rs
 +        let mut reader = BufReader::new(stream.try_clone()?);
 +        let mut stdin = stream;
 +        if let Some(token) = bridge_auth::token(&crate::mods::app_dir()) {
-+            stdin.write_all(bridge_auth::auth_line(&token).as_bytes())?;
++            stdin.write_all(b"HERDR-CHALLENGE\n")?;
 +            stdin.flush()?;
 +            let mut reply = String::new();
-+            reader.read_line(&mut reply).context("the core bridge did not answer the token")?;
-+            match bridge_auth::classify(&reply) {
-+                Reply::Accepted => {}
-+                other => bail!("{}", bridge_auth::explain(&other)),
++            reader.read_line(&mut reply).context("the core bridge did not answer the challenge")?;
++            if let Some(chal) = reply.trim().strip_prefix("CHALLENGE ") {
++                let cnonce = format!("{:016x}", std::time::SystemTime::now()
++                    .duration_since(std::time::UNIX_EPOCH)
++                    .map(|d| d.as_nanos())
++                    .unwrap_or(1));
++                stdin.write_all(bridge_auth::hmac_line(&token, chal.trim(), &cnonce).as_bytes())?;
++                stdin.flush()?;
++                reply.clear();
++                reader.read_line(&mut reply).context("the core bridge did not answer the HMAC")?;
++                match bridge_auth::classify(&reply) {
++                    Reply::Accepted => {}
++                    other => bail!("{}", bridge_auth::explain(&other)),
++                }
++            } else {
++                // Fallback for legacy bridges that only speak HERDR-AUTH.
++                match bridge_auth::classify(&reply) {
++                    Reply::Accepted => {}
++                    _ => {
++                        stdin.write_all(bridge_auth::auth_line(&token).as_bytes())?;
++                        stdin.flush()?;
++                        reply.clear();
++                        reader.read_line(&mut reply).context("the core bridge did not answer the token")?;
++                        match bridge_auth::classify(&reply) {
++                            Reply::Accepted => {}
++                            other => bail!("{}", bridge_auth::explain(&other)),
++                        }
++                    }
++                }
 +            }
 +        }
 +        Self::finish_bridge(reader, stdin)
