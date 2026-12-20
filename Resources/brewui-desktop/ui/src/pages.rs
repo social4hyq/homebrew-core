@@ -684,15 +684,20 @@ impl BrewUi {
     ) -> AnyElement {
         let this = this.clone();
         let p = *p;
-        let apps = self.desktop_apps.clone();
+        let apps = self.filtered_desktop();
         let selected = self.desktop_selected.clone();
         let task_running = self.task_phase.is_running();
         let state_loading = self.desktop_state_loading;
-        let pending = apps
+        let pending = self
+            .desktop_apps
             .iter()
             .filter(|app| matches!(app.state.as_str(), "not_installed" | "update_available"))
             .count();
-        let installed = apps.iter().filter(|app| app.state == "installed").count();
+        let installed = self
+            .desktop_apps
+            .iter()
+            .filter(|app| app.installed == Some(true))
+            .count();
         let refresh = action_button(
             this.clone(),
             "desktop-refresh",
@@ -712,10 +717,11 @@ impl BrewUi {
             format!("{} 个已交付 · 正在查询设备状态…", apps.len())
         } else {
             format!(
-                "{} 个已交付 · {} 已安装 · {} 待安装/更新",
-                apps.len(),
+                "{} 个已交付 · {} 已安装 · {} 待安装/更新 · 当前显示 {}",
+                self.desktop_apps.len(),
                 installed,
-                pending
+                pending,
+                apps.len()
             )
         };
         let bar = toolbar(p)
@@ -733,6 +739,18 @@ impl BrewUi {
                     .text_ellipsis()
                     .child(summary),
             )
+            .child(segmented_control(
+                this.clone(),
+                "desktop-scope",
+                ["全部", "已安装", "待处理"],
+                self.desktop_scope,
+                p,
+                |ui, scope, cx| {
+                    ui.desktop_scope = scope;
+                    ui.ensure_selection();
+                    cx.notify();
+                },
+            ))
             .child(refresh);
         let note = div()
             .flex_none()
@@ -780,8 +798,16 @@ impl BrewUi {
             column = column.child(skeleton_package_rows(10, 60.0, p));
         } else if apps.is_empty() {
             column = column.child(empty_state(
-                "没有已交付的桌面应用",
-                "检查 Homebrew prefix 下的 descriptor",
+                if self.desktop_apps.is_empty() {
+                    "没有已交付的桌面应用"
+                } else {
+                    "没有匹配的桌面应用"
+                },
+                if self.desktop_apps.is_empty() {
+                    "检查 Homebrew prefix 下的 descriptor"
+                } else {
+                    "调整搜索文字或状态筛选"
+                },
                 p,
             ));
         } else {
@@ -856,7 +882,10 @@ impl BrewUi {
                                 SharedString::from(format!("desktop-install-{ix}")),
                                 app.action_label(),
                                 action_kind,
-                                !task_running && !state_loading && app.state != "device_newer",
+                                !task_running
+                                    && !state_loading
+                                    && app.installed.is_some()
+                                    && app.state != "device_newer",
                                 p,
                                 move |ui, window, cx| {
                                     ui.install_desktop(app_for_action.clone(), window, cx)
@@ -872,6 +901,39 @@ impl BrewUi {
                                 true,
                                 p,
                                 move |ui, _window, cx| ui.copy_text(command_copy.clone(), cx),
+                            ));
+                        }
+                        if app.installed == Some(true)
+                            && !matches!(
+                                app.name.as_str(),
+                                "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
+                            )
+                        {
+                            let lifecycle_action = if app.running == Some(true) {
+                                "stop"
+                            } else {
+                                "start"
+                            };
+                            let app_for_action = app.clone();
+                            row = row.child(action_button(
+                                this_row.clone(),
+                                SharedString::from(format!("desktop-lifecycle-{ix}")),
+                                if app.running == Some(true) {
+                                    "停止"
+                                } else {
+                                    "启动"
+                                },
+                                BtnKind::Secondary,
+                                !task_running && !state_loading && app.running.is_some(),
+                                p,
+                                move |ui, window, cx| {
+                                    ui.run_desktop_action(
+                                        app_for_action.clone(),
+                                        lifecycle_action.to_string(),
+                                        window,
+                                        cx,
+                                    )
+                                },
                             ));
                         }
                         row = row.child(action_button(
@@ -2501,8 +2563,15 @@ impl BrewUi {
             Some(false) => "未运行",
             None => "未知",
         };
-        let action_enabled =
-            app.can_install && !task_running && !state_loading && app.state != "device_newer";
+        let action_enabled = app.can_install
+            && app.installed.is_some()
+            && !task_running
+            && !state_loading
+            && app.state != "device_newer";
+        let self_managed = matches!(
+            app.name.as_str(),
+            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
+        );
         let action_label = match app.state.as_str() {
             "update_available" => "更新到设备",
             "device_newer" => "设备版本较新",
@@ -2604,7 +2673,7 @@ impl BrewUi {
                     ),
             );
         }
-        let mut actions = div().flex().items_center().gap(px(6.0));
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(6.0));
         if app.can_install {
             let app_for_install = app.clone();
             actions = actions.child(action_button(
@@ -2624,6 +2693,34 @@ impl BrewUi {
                     .child("此应用由终端部署管理"),
             );
         }
+        if app.installed == Some(true) && !self_managed {
+            let lifecycle_action = if app.running == Some(true) {
+                "stop"
+            } else {
+                "start"
+            };
+            let app_for_lifecycle = app.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-lifecycle",
+                if app.running == Some(true) {
+                    "停止应用"
+                } else {
+                    "启动应用"
+                },
+                BtnKind::Secondary,
+                !task_running && !state_loading && app.running.is_some(),
+                p,
+                move |ui, window, cx| {
+                    ui.run_desktop_action(
+                        app_for_lifecycle.clone(),
+                        lifecycle_action.to_string(),
+                        window,
+                        cx,
+                    )
+                },
+            ));
+        }
         let doctor_id = app.id.clone();
         actions = actions.child(action_button(
             this.clone(),
@@ -2635,6 +2732,46 @@ impl BrewUi {
             move |ui, window, cx| ui.diagnose_desktop(doctor_id.clone(), window, cx),
         ));
         col = col.child(actions);
+        if app.installed == Some(true) && !self_managed {
+            let pending = self.pending_desktop_uninstall == app.id;
+            let app_for_uninstall = app.clone();
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(action_button(
+                        this.clone(),
+                        "desktop-inspector-uninstall",
+                        if pending {
+                            "确认从设备卸载"
+                        } else {
+                            "从设备卸载"
+                        },
+                        BtnKind::Danger,
+                        !task_running && !state_loading,
+                        p,
+                        move |ui, window, cx| {
+                            ui.confirm_desktop_uninstall(app_for_uninstall.clone(), window, cx)
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(theme::scaled(10.0))
+                            .text_color(if pending { p.error } else { p.muted })
+                            .whitespace_normal()
+                            .child(if pending {
+                                "再次点击确认。仅移除设备中的应用，保留 Homebrew 软件包和用户数据。"
+                            } else {
+                                "仅移除设备中的应用，保留 Homebrew 软件包和用户数据，可随后重新安装。"
+                            }),
+                    ),
+            );
+        }
         col = col.child(
             div()
                 .flex()

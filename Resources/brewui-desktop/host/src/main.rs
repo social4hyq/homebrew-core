@@ -180,6 +180,24 @@ fn valid_desktop_id(target: &str) -> bool {
             .ends_with("-desktop")
 }
 
+fn valid_desktop_lifecycle_id(paths: &HostPaths, target: &str) -> bool {
+    if valid_desktop_id(target) {
+        return true;
+    }
+    if !valid_package(target) || !matches!(target.split('/').count(), 1 | 3) {
+        return false;
+    }
+    let short = target.split('/').next_back().unwrap_or("");
+    paths
+        .prefix
+        .join("opt")
+        .join(short)
+        .join("share")
+        .join(short)
+        .join("ohos/app.json")
+        .is_file()
+}
+
 fn desktop_direct_install_allowed(id: &str) -> bool {
     valid_desktop_id(id) && id.split('/').next_back() != Some("harbor-desktop")
 }
@@ -335,7 +353,7 @@ fn classify_brew_command(arguments: &[String]) -> Result<JobKind, String> {
     Err("Unsupported Homebrew operation".into())
 }
 
-fn classify_ohos_app(arguments: &[String]) -> Result<JobKind, String> {
+fn classify_ohos_app(paths: &HostPaths, arguments: &[String]) -> Result<JobKind, String> {
     if arguments.len() < 2 || arguments[0] != "ohos-app" {
         return Err("Unsupported ohos-app operation".into());
     }
@@ -345,7 +363,7 @@ fn classify_ohos_app(arguments: &[String]) -> Result<JobKind, String> {
         if rest.is_empty() || rest == ["--json"] {
             return Ok(JobKind::Read);
         }
-        if valid_desktop_id(&rest[0])
+        if valid_desktop_lifecycle_id(paths, &rest[0])
             && (rest.len() == 1 || (rest.len() == 2 && rest[1] == "--json"))
         {
             return Ok(JobKind::Read);
@@ -357,20 +375,28 @@ fn classify_ohos_app(arguments: &[String]) -> Result<JobKind, String> {
         if rest.is_empty() || rest == ["--json"] {
             return Ok(JobKind::Read);
         }
-        if valid_desktop_id(&rest[0])
+        if valid_desktop_lifecycle_id(paths, &rest[0])
             && (rest.len() == 1 || (rest.len() == 2 && rest[1] == "--json"))
         {
             return Ok(JobKind::Read);
         }
         return Err("Unsupported ohos-app operation".into());
     }
-    if command == "install" {
-        if rest.is_empty() || !valid_desktop_id(&rest[0]) {
+    if matches!(command, "start" | "stop" | "uninstall") {
+        let valid_flags =
+            rest.len() == 1 || (command != "uninstall" && rest.len() == 2 && rest[1] == "--json");
+        if rest.is_empty() || !valid_flags || !valid_desktop_lifecycle_id(paths, &rest[0]) {
             return Err("Unsupported ohos-app operation".into());
         }
         let short = rest[0].split('/').next_back().unwrap_or("");
-        if short == "harbor-desktop" {
-            return Err("Deploy the Harbor HAP from the Harmonybrew terminal".into());
+        if command != "start" && is_self_managed(short) {
+            return Err("Manage this application from the Harmonybrew terminal".into());
+        }
+        return Ok(JobKind::Write);
+    }
+    if command == "install" {
+        if rest.is_empty() || !desktop_direct_install_allowed(&rest[0]) {
+            return Err("Unsupported ohos-app operation".into());
         }
         let mut index = 1;
         while index < rest.len() {
@@ -421,7 +447,7 @@ fn resolve_command(
         return Err("Unsupported Homebrew operation".into());
     }
     if arguments[0] == "ohos-app" {
-        let kind = classify_ohos_app(arguments)?;
+        let kind = classify_ohos_app(paths, arguments)?;
         return Ok((paths.ohos_app.clone(), arguments[1..].to_vec(), kind));
     }
     if arguments[0] == "brew-services" {
@@ -1878,7 +1904,7 @@ fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
 
 fn usage() -> String {
     "Run BrewUI's fixed Homebrew and ohos-app operations for the embedded HAP host.\n\n\
-Allowlisted Homebrew package operations and the desktop HAP deployment subset\nof ohos-app (state / install) share one job model.\n\n\
+Allowlisted Homebrew package operations and the desktop HAP deployment subset\nof ohos-app (state / install / start / stop / uninstall) share one job model.\n\n\
 Usage: brewui-host [OPTIONS]\n\nOptions:\n  -h, --help  show this help\n\n\
 Environment:\n  BREWUI_HOST_TOKEN  optional 64-hex pairing token supplied by the HAP\n  BREWUI_HOST_PORT   optional localhost port override\n"
         .to_string()
@@ -2155,6 +2181,15 @@ mod tests {
             ])
         );
         assert_eq!(kind, JobKind::Write);
+        for command in [
+            &["ohos-app", "start", "demo-desktop", "--json"][..],
+            &["ohos-app", "stop", "demo-desktop", "--json"][..],
+            &["ohos-app", "uninstall", "demo-desktop"][..],
+        ] {
+            let (_, argv, kind) = resolve_command(&paths, &args(command)).unwrap();
+            assert_eq!(argv, args(&command[1..]));
+            assert_eq!(kind, JobKind::Write);
+        }
     }
 
     #[test]
@@ -2184,7 +2219,9 @@ mod tests {
             ][..],
             &["ohos-app", "install", "demo-desktop", "--variant", "../etc"][..],
             &["ohos-app", "install", "harbor-desktop"][..],
-            &["ohos-app", "uninstall", "demo-desktop"][..],
+            &["ohos-app", "uninstall", "demo-desktop", "--purge"][..],
+            &["ohos-app", "stop", "brewui-desktop"][..],
+            &["ohos-app", "uninstall", "brewui-desktop"][..],
         ] {
             assert!(
                 resolve_command(&paths, &args(command)).is_err(),
@@ -2263,6 +2300,13 @@ mod tests {
             brew_services: PathBuf::from("/unused"),
         };
         let reply = desktop_apps_reply(&paths);
+        let nonstandard_dir = paths
+            .prefix
+            .join("opt/avalonia-openharmony/share/avalonia-openharmony/ohos");
+        fs::create_dir_all(&nonstandard_dir).unwrap();
+        fs::write(nonstandard_dir.join("app.json"), "{}").unwrap();
+        assert!(valid_desktop_lifecycle_id(&paths, "avalonia-openharmony"));
+        assert!(!valid_desktop_lifecycle_id(&paths, "wget"));
         let parsed = JsonParser::parse(&reply).unwrap();
         assert_eq!(
             parsed.get("pending").and_then(|v| match v {
