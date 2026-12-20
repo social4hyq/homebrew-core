@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 10
+  revision 11
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "007577577ea7a19fb33d22bc71f5beaae3d64a9653bbed0a6b60000361b54c74"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ed8c964862c1a3626032a7ffcd6d02f9848f2702ac6faf835c6d3aa745f2d984"
   end
 
   depends_on "rust" => :build
@@ -24,8 +24,10 @@ class OhosSystemd < Formula
     Resources/ohos-systemd/Cargo.lock
     Resources/ohos-systemd/src/common.rs
     Resources/ohos-systemd/src/daemon.rs
+    Resources/ohos-systemd/src/diag.rs
     Resources/ohos-systemd/src/journalctl.rs
     Resources/ohos-systemd/src/main.rs
+    Resources/ohos-systemd/src/provider.rs
     Resources/ohos-systemd/src/systemctl.rs
   ].freeze
 
@@ -42,10 +44,10 @@ class OhosSystemd < Formula
     cd staged do
       system "cargo", "install", *std_cargo_args
     end
-    %w[systemctl journalctl systemd-userd].each do |cmd|
-      cp bin/"ohos-systemd", bin/cmd
-      chmod 0755, bin/cmd
-    end
+    chmod 0755, bin/"ohos-systemd"
+    bin.install_symlink bin/"ohos-systemd" => "systemctl"
+    bin.install_symlink bin/"ohos-systemd" => "journalctl"
+    bin.install_symlink bin/"ohos-systemd" => "systemd-userd"
   end
 
   def caveats
@@ -171,7 +173,8 @@ class OhosSystemd < Formula
       sleep 0.5
       assert_equal "active", shell_output("#{bin}/systemctl --user is-active echo-timer").strip
       assert_match "timer-target-running", shell_output("#{bin}/journalctl --user -u echo-timer -n 10")
-      assert_match "TimerUnit=echo-timer.service", shell_output("#{bin}/systemctl --user show echo-timer.timer -p TimerUnit")
+      assert_match "TimerUnit=echo-timer.service",
+                   shell_output("#{bin}/systemctl --user show echo-timer.timer -p TimerUnit")
       system bin/"systemctl", "--user", "stop", "echo-timer.timer"
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-timer.timer", 3).strip
       system bin/"systemctl", "--user", "stop", "echo-timer"
