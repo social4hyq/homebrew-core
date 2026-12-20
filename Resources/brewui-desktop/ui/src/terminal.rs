@@ -1,6 +1,42 @@
 const MAX_ROWS: usize = 2_000;
 const MAX_COLUMN: usize = 4_096;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AnsiColor {
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct AnsiStyle {
+    pub(crate) color: AnsiColor,
+    pub(crate) bold: bool,
+    pub(crate) dim: bool,
+}
+
+impl Default for AnsiStyle {
+    fn default() -> Self {
+        Self {
+            color: AnsiColor::Default,
+            bold: false,
+            dim: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct AnsiSpan {
+    pub(crate) text: String,
+    pub(crate) style: AnsiStyle,
+}
+
+#[derive(Clone)]
+struct Cell {
+    character: char,
+    style: AnsiStyle,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ParseState {
     Text,
@@ -11,11 +47,12 @@ enum ParseState {
 }
 
 pub(crate) struct TerminalBuffer {
-    rows: Vec<Vec<char>>,
+    rows: Vec<Vec<Cell>>,
     row: usize,
     column: usize,
     state: ParseState,
     sequence: String,
+    style: AnsiStyle,
     revised_rows: std::collections::HashSet<usize>,
     column_before_cr: Option<usize>,
 }
@@ -28,6 +65,7 @@ impl TerminalBuffer {
             column: 0,
             state: ParseState::Text,
             sequence: String::new(),
+            style: AnsiStyle::default(),
             revised_rows: std::collections::HashSet::new(),
             column_before_cr: None,
         }
@@ -59,9 +97,34 @@ impl TerminalBuffer {
     pub(crate) fn text(&self) -> String {
         self.rows
             .iter()
-            .map(|row| row.iter().collect::<String>())
+            .map(|row| row.iter().map(|cell| cell.character).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    pub(crate) fn spans(&self) -> Vec<AnsiSpan> {
+        let mut spans = Vec::new();
+        let mut text = String::new();
+        let mut style = AnsiStyle::default();
+        for (row_index, row) in self.rows.iter().enumerate() {
+            for cell in row {
+                if cell.style != style && !text.is_empty() {
+                    spans.push(AnsiSpan {
+                        text: std::mem::take(&mut text),
+                        style,
+                    });
+                }
+                style = cell.style;
+                text.push(cell.character);
+            }
+            if row_index + 1 < self.rows.len() {
+                text.push('\n');
+            }
+        }
+        if !text.is_empty() {
+            spans.push(AnsiSpan { text, style });
+        }
+        spans
     }
 
     fn consume_text(&mut self, character: char) {
@@ -143,7 +206,46 @@ impl TerminalBuffer {
                 self.column = 0;
                 self.revised_rows.clear();
             }
+            'm' => self.apply_sgr(&parameters),
             _ => {}
+        }
+    }
+
+    fn apply_sgr(&mut self, parameters: &[Option<usize>]) {
+        let mut index = 0;
+        while index < parameters.len() {
+            match parameters[index] {
+                None | Some(0) => self.style = AnsiStyle::default(),
+                Some(1) => self.style.bold = true,
+                Some(2) => self.style.dim = true,
+                Some(22) => {
+                    self.style.bold = false;
+                    self.style.dim = false;
+                }
+                Some(30..=37) => {
+                    self.style.color = AnsiColor::Indexed((parameters[index].unwrap() - 30) as u8)
+                }
+                Some(38) => {
+                    if parameters.get(index + 1) == Some(&Some(2)) {
+                        let red = parameters.get(index + 2).copied().flatten().unwrap_or(0) as u8;
+                        let green = parameters.get(index + 3).copied().flatten().unwrap_or(0) as u8;
+                        let blue = parameters.get(index + 4).copied().flatten().unwrap_or(0) as u8;
+                        self.style.color = AnsiColor::Rgb(red, green, blue);
+                        index += 4;
+                    } else if parameters.get(index + 1) == Some(&Some(5)) {
+                        let color = parameters.get(index + 2).copied().flatten().unwrap_or(0) as u8;
+                        self.style.color = AnsiColor::Indexed(color);
+                        index += 2;
+                    }
+                }
+                Some(39) => self.style.color = AnsiColor::Default,
+                Some(90..=97) => {
+                    self.style.color =
+                        AnsiColor::Indexed((parameters[index].unwrap() - 90 + 8) as u8)
+                }
+                _ => {}
+            }
+            index += 1;
         }
     }
 
@@ -187,7 +289,12 @@ impl TerminalBuffer {
             }
             1 => {
                 let end = (self.column + 1).min(row.len());
-                row[..end].fill(' ');
+                for cell in &mut row[..end] {
+                    *cell = Cell {
+                        character: ' ',
+                        style: self.style,
+                    };
+                }
             }
             2 => row.clear(),
             _ => {}
@@ -198,14 +305,18 @@ impl TerminalBuffer {
         if self.column >= MAX_COLUMN {
             return;
         }
+        let cell = Cell {
+            character,
+            style: self.style,
+        };
         let row = &mut self.rows[self.row];
         if self.column > row.len() {
-            row.resize(self.column, ' ');
+            row.resize(self.column, cell.clone());
         }
         if self.column < row.len() {
-            row[self.column] = character;
+            row[self.column] = cell;
         } else {
-            row.push(character);
+            row.push(cell);
         }
         self.column += 1;
     }
@@ -213,7 +324,7 @@ impl TerminalBuffer {
 
 #[cfg(test)]
 mod tests {
-    use super::TerminalBuffer;
+    use super::{AnsiColor, TerminalBuffer};
 
     #[test]
     fn strips_styling_and_private_modes() {
@@ -269,5 +380,36 @@ mod tests {
         let mut buffer = TerminalBuffer::new();
         buffer.push_str("name\tvalue\nnext");
         assert_eq!(buffer.text(), "name    value\nnext");
+    }
+
+    #[test]
+    fn sgr_colors_and_weights_are_preserved() {
+        let mut buffer = TerminalBuffer::new();
+        buffer.push_str("\u{1b}[32m==>\u{1b}[0m plain \u{1b}[1;34mbrew\u{1b}[22m done");
+        let spans = buffer.spans();
+        assert_eq!(spans[0].text, "==>");
+        assert_eq!(spans[0].style.color, AnsiColor::Indexed(2));
+        assert!(spans.iter().any(|span| span.text == "brew"
+            && span.style.bold
+            && span.style.color == AnsiColor::Indexed(4)));
+        assert!(!spans.last().unwrap().style.bold);
+        assert_eq!(spans.last().unwrap().style.color, AnsiColor::Indexed(4));
+    }
+
+    #[test]
+    fn extended_rgb_colors_are_preserved() {
+        let mut buffer = TerminalBuffer::new();
+        buffer.push_str("\u{1b}[38;2;1;2;3mrgb");
+        let spans = buffer.spans();
+        assert_eq!(spans[0].style.color, AnsiColor::Rgb(1, 2, 3));
+    }
+
+    #[test]
+    fn dim_text_is_preserved() {
+        let mut buffer = TerminalBuffer::new();
+        buffer.push_str("\u{1b}[2mdim\u{1b}[22mnormal");
+        let spans = buffer.spans();
+        assert!(spans[0].style.dim);
+        assert!(!spans[1].style.dim);
     }
 }

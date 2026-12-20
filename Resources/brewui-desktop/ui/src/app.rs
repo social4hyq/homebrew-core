@@ -6,7 +6,7 @@ use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
 };
-use crate::terminal::TerminalBuffer;
+use crate::terminal::{AnsiSpan, TerminalBuffer};
 use crate::theme::{self, Palette};
 use gpui::*;
 use std::time::Duration;
@@ -205,6 +205,7 @@ pub struct BrewUi {
     pub brew_env_loading: bool,
 
     pub console_text: String,
+    pub console_spans: Vec<AnsiSpan>,
     pub console_history: ConsoleHistory,
     pub console_expanded: bool,
     pub console_auto_expand: bool,
@@ -325,6 +326,7 @@ impl BrewUi {
             brew_env_saving: false,
             brew_env_loading: false,
             console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
+            console_spans: Vec::new(),
             console_history: ConsoleHistory::default(),
             console_expanded: false,
             console_auto_expand,
@@ -495,6 +497,11 @@ impl BrewUi {
             .selected()
             .map(|job| job.output.clone())
             .unwrap_or_default();
+        self.console_spans = self
+            .console_history
+            .selected()
+            .map(|job| job.spans.clone())
+            .unwrap_or_default();
     }
 
     fn start_console_job(&mut self, id: String, label: String, command: String) {
@@ -510,6 +517,13 @@ impl BrewUi {
 
     fn update_console_job(&mut self, id: &str, output: String, phase: TaskPhase) {
         self.console_history.update(id, output, phase);
+        if self.console_history.selected == id {
+            self.sync_console_output();
+        }
+    }
+
+    fn update_console_spans(&mut self, id: &str, spans: Vec<AnsiSpan>) {
+        self.console_history.update_spans(id, spans);
         if self.console_history.selected == id {
             self.sync_console_output();
         }
@@ -1214,6 +1228,7 @@ impl BrewUi {
                     terminal = TerminalBuffer::new();
                     terminal.push_str(&status.output);
                 }
+                let spans = terminal.spans();
                 let output = terminal.text();
                 let rendered = format!("$ {command_line}\n{output}");
                 if rendered != last_rendered {
@@ -1221,6 +1236,7 @@ impl BrewUi {
                     let rendered_for_update = rendered;
                     let _ = this.update_in(cx, |this, _window, cx| {
                         this.update_console_job(&job_id, rendered_for_update, TaskPhase::Running);
+                        this.update_console_spans(&job_id, spans.clone());
                         this.scroll_console_if_following();
                         cx.notify();
                     });
@@ -1245,6 +1261,7 @@ impl BrewUi {
                             TaskPhase::Failed
                         };
                         this.update_console_job(&job_id, final_text, this.task_phase);
+                        this.update_console_spans(&job_id, spans.clone());
                         this.scroll_console_if_following();
                         this.write_job = None;
                         match after {

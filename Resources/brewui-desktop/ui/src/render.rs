@@ -1,6 +1,7 @@
 //! Shell rendering: sidebar, top bar, banner, console and shared widgets.
 
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
+use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
 use gpui::prelude::*;
 use gpui::*;
@@ -16,6 +17,55 @@ pub(crate) enum BtnKind {
     Secondary,
     Ghost,
     Danger,
+}
+
+fn console_color(color: AnsiColor, p: &Palette) -> Rgba {
+    match color {
+        AnsiColor::Default => p.text,
+        AnsiColor::Indexed(0) => p.dim,
+        AnsiColor::Indexed(1 | 9) => p.error,
+        AnsiColor::Indexed(2 | 10) => p.success,
+        AnsiColor::Indexed(3 | 11) => p.warning,
+        AnsiColor::Indexed(4 | 12) => p.info,
+        AnsiColor::Indexed(5 | 13) => p.accent,
+        AnsiColor::Indexed(6 | 14) => p.info,
+        AnsiColor::Indexed(7) => p.text,
+        AnsiColor::Indexed(8) => p.muted,
+        AnsiColor::Indexed(15) => p.text,
+        AnsiColor::Indexed(index) => {
+            let hue = (f32::from(index) * 47.0) % 360.0;
+            hsla(hue / 360.0, 0.65, 0.55, 1.0).into()
+        }
+        AnsiColor::Rgb(red, green, blue) => Rgba {
+            r: f32::from(red) / 255.0,
+            g: f32::from(green) / 255.0,
+            b: f32::from(blue) / 255.0,
+            a: 1.0,
+        },
+    }
+}
+
+fn console_highlights(
+    spans: &[AnsiSpan],
+    p: &Palette,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let mut offset = 0;
+    spans
+        .iter()
+        .map(|span| {
+            let mut style = HighlightStyle {
+                font_weight: span.style.bold.then_some(FontWeight::SEMIBOLD),
+                fade_out: span.style.dim.then_some(0.45),
+                ..Default::default()
+            };
+            if span.style.color != AnsiColor::Default {
+                style.color = Some(console_color(span.style.color, p).into());
+            }
+            let start = offset;
+            offset += span.text.len();
+            (start..offset, style)
+        })
+        .collect()
 }
 
 pub(crate) fn pill(
@@ -1025,7 +1075,12 @@ impl BrewUi {
         )
     }
 
-    pub(crate) fn render_console(&self, this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
+    pub(crate) fn render_console(
+        &self,
+        this: &Entity<BrewUi>,
+        window: &Window,
+        p: &Palette,
+    ) -> AnyElement {
         let selected_phase = self
             .console_history
             .selected()
@@ -1261,6 +1316,16 @@ impl BrewUi {
             } else {
                 self.console_text.clone()
             };
+            let content = if self.console_spans.is_empty() {
+                output.into_any_element()
+            } else {
+                StyledText::new(output)
+                    .with_default_highlights(
+                        &window.text_style(),
+                        console_highlights(&self.console_spans, p),
+                    )
+                    .into_any_element()
+            };
             console = console.child(
                 div()
                     .id("console-output")
@@ -1282,7 +1347,7 @@ impl BrewUi {
                         p.text
                     })
                     .whitespace_normal()
-                    .child(output),
+                    .child(content),
             );
         }
         console.into_any_element()
@@ -1338,7 +1403,9 @@ impl Render for BrewUi {
         if let Some(banner) = banner {
             main_col = main_col.child(div().px(px(16.0)).py(px(8.0)).child(banner));
         }
-        main_col = main_col.child(body).child(self.render_console(&this, &p));
+        main_col = main_col
+            .child(body)
+            .child(self.render_console(&this, window, &p));
 
         div()
             .size_full()

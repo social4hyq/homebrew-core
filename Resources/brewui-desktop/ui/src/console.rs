@@ -13,11 +13,14 @@ impl TaskPhase {
     }
 }
 
+use crate::terminal::AnsiSpan;
+
 #[derive(Clone, Debug)]
 pub struct ConsoleJob {
     pub id: String,
     pub label: String,
     pub output: String,
+    pub spans: Vec<AnsiSpan>,
     pub phase: TaskPhase,
 }
 
@@ -35,6 +38,7 @@ impl ConsoleHistory {
             id: id.clone(),
             label,
             output,
+            spans: Vec::new(),
             phase: TaskPhase::Running,
         };
         if let Some(existing) = self.jobs.iter_mut().find(|job| job.id == id) {
@@ -56,6 +60,12 @@ impl ConsoleHistory {
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
             job.output = output;
             job.phase = phase;
+        }
+    }
+
+    pub fn update_spans(&mut self, id: &str, spans: Vec<AnsiSpan>) {
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
+            job.spans = spans;
         }
     }
 
