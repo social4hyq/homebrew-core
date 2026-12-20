@@ -5,6 +5,8 @@ use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
 use gpui::prelude::*;
 use gpui::*;
+use std::collections::BTreeSet;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -47,25 +49,51 @@ fn console_color(color: AnsiColor, p: &Palette) -> Rgba {
 
 fn console_highlights(
     spans: &[AnsiSpan],
+    selection: Option<Range<usize>>,
+    text_len: usize,
     p: &Palette,
-) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut boundaries = BTreeSet::from([0, text_len]);
     let mut offset = 0;
-    spans
-        .iter()
-        .map(|span| {
-            let mut style = HighlightStyle {
+    for span in spans {
+        boundaries.insert(offset);
+        offset += span.text.len();
+        boundaries.insert(offset.min(text_len));
+    }
+    if let Some(selection) = &selection {
+        boundaries.insert(selection.start);
+        boundaries.insert(selection.end);
+    }
+    let boundaries: Vec<usize> = boundaries.into_iter().collect();
+    let mut highlights = Vec::with_capacity(boundaries.len().saturating_sub(1));
+    let mut span_index = 0;
+    let mut span_start = 0;
+    for bounds in boundaries.windows(2) {
+        let range = bounds[0]..bounds[1];
+        while span_index < spans.len() && range.start >= span_start + spans[span_index].text.len() {
+            span_start += spans[span_index].text.len();
+            span_index += 1;
+        }
+        let mut style = spans
+            .get(span_index)
+            .filter(|span| range.start < span_start + span.text.len())
+            .map(|span| HighlightStyle {
                 font_weight: span.style.bold.then_some(FontWeight::SEMIBOLD),
                 fade_out: span.style.dim.then_some(0.45),
+                color: (span.style.color != AnsiColor::Default)
+                    .then(|| console_color(span.style.color, p).into()),
                 ..Default::default()
-            };
-            if span.style.color != AnsiColor::Default {
-                style.color = Some(console_color(span.style.color, p).into());
-            }
-            let start = offset;
-            offset += span.text.len();
-            (start..offset, style)
-        })
-        .collect()
+            })
+            .unwrap_or_default();
+        if selection
+            .as_ref()
+            .is_some_and(|selection| selection.contains(&range.start))
+        {
+            style.background_color = Some(p.selected.into());
+        }
+        highlights.push((range, style));
+    }
+    highlights
 }
 
 pub(crate) fn pill(
@@ -1176,7 +1204,6 @@ impl BrewUi {
             ));
         }
         if self.console_expanded {
-            let text_for_copy = self.console_text.clone();
             header = header
                 .child(action_button(
                     this.clone(),
@@ -1198,7 +1225,19 @@ impl BrewUi {
                     BtnKind::Secondary,
                     !self.console_text.is_empty(),
                     *p,
-                    move |ui, _window, cx| ui.copy_text(text_for_copy.clone(), cx),
+                    move |ui, _window, cx| ui.copy_console_selection(cx),
+                ))
+                .child(action_button(
+                    this.clone(),
+                    "console-select-all",
+                    "全选",
+                    BtnKind::Secondary,
+                    !self.console_text.is_empty(),
+                    *p,
+                    move |ui, window, cx| {
+                        window.focus(&ui.console_focus.clone(), cx);
+                        ui.select_all_console(cx);
+                    },
                 ))
                 .child(action_button(
                     this.clone(),
@@ -1316,19 +1355,34 @@ impl BrewUi {
             } else {
                 self.console_text.clone()
             };
-            let content = if self.console_spans.is_empty() {
-                output.into_any_element()
-            } else {
-                StyledText::new(output)
-                    .with_default_highlights(
-                        &window.text_style(),
-                        console_highlights(&self.console_spans, p),
-                    )
-                    .into_any_element()
-            };
+            let selection = self.console_selection().map(|selection| selection.range());
+            let this_down = this.clone();
+            let this_move = this.clone();
+            let text = StyledText::new(output).with_default_highlights(
+                &window.text_style(),
+                console_highlights(&self.console_spans, selection, self.console_text.len(), p),
+            );
+            let text_layout = text.layout().clone();
+            let down_layout = text_layout.clone();
+            let content = InteractiveText::new("console-interactive-text", text).into_any_element();
             console = console.child(
                 div()
                     .id("console-output")
+                    .track_focus(&self.console_focus)
+                    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                        let anchor = down_layout
+                            .index_for_position(event.position)
+                            .unwrap_or_else(|index| index);
+                        this_down.update(cx, |ui, cx| {
+                            ui.start_console_selection(anchor, window, cx);
+                        });
+                    })
+                    .on_mouse_move(move |event, _window, cx| {
+                        let head = text_layout
+                            .index_for_position(event.position)
+                            .unwrap_or_else(|index| index);
+                        this_move.update(cx, |ui, cx| ui.update_console_selection(head, cx));
+                    })
                     .h(px(self.console_height))
                     .w_full()
                     .overflow_y_scroll()
@@ -1423,6 +1477,7 @@ impl Render for BrewUi {
                 MouseButton::Left,
                 cx.listener(|this, _event, _window, cx| {
                     this.finish_console_resize(cx);
+                    this.finish_console_selection();
                 }),
             )
             .overflow_hidden()

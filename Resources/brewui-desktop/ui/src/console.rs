@@ -14,6 +14,39 @@ impl TaskPhase {
 }
 
 use crate::terminal::AnsiSpan;
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextSelection {
+    anchor: usize,
+    head: usize,
+}
+
+impl TextSelection {
+    pub fn new(anchor: usize, head: usize, text: &str) -> Option<Self> {
+        let selection = Self {
+            anchor: clamp_boundary(text, anchor),
+            head: clamp_boundary(text, head),
+        };
+        (selection.anchor != selection.head).then_some(selection)
+    }
+
+    pub fn clamped_to(self, text: &str) -> Option<Self> {
+        Self::new(self.anchor, self.head, text)
+    }
+
+    pub fn range(self) -> Range<usize> {
+        self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+}
+
+fn clamp_boundary(text: &str, index: usize) -> usize {
+    let mut index = index.min(text.len());
+    while !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
 
 #[derive(Clone, Debug)]
 pub struct ConsoleJob {
@@ -21,6 +54,7 @@ pub struct ConsoleJob {
     pub label: String,
     pub output: String,
     pub spans: Vec<AnsiSpan>,
+    pub selection: Option<TextSelection>,
     pub phase: TaskPhase,
 }
 
@@ -39,6 +73,7 @@ impl ConsoleHistory {
             label,
             output,
             spans: Vec::new(),
+            selection: None,
             phase: TaskPhase::Running,
         };
         if let Some(existing) = self.jobs.iter_mut().find(|job| job.id == id) {
@@ -58,6 +93,9 @@ impl ConsoleHistory {
 
     pub fn update(&mut self, id: &str, output: String, phase: TaskPhase) {
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
+            job.selection = job.selection.and_then(|selection| {
+                TextSelection::new(selection.anchor, selection.head, &output)
+            });
             job.output = output;
             job.phase = phase;
         }
@@ -71,6 +109,19 @@ impl ConsoleHistory {
 
     pub fn selected(&self) -> Option<&ConsoleJob> {
         self.jobs.iter().find(|job| job.id == self.selected)
+    }
+
+    pub fn select_text(&mut self, anchor: usize, head: usize) {
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == self.selected) {
+            job.selection = TextSelection::new(anchor, head, &job.output);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn selected_text(&self) -> Option<&str> {
+        let job = self.selected()?;
+        let range = job.selection?.range();
+        job.output.get(range)
     }
 
     pub fn select(&mut self, id: &str) -> Option<&ConsoleJob> {
@@ -149,6 +200,34 @@ mod tests {
         history.dismiss("one");
         assert_eq!(history.jobs.len(), 1);
         assert_eq!(history.selected, "two");
+    }
+
+    #[test]
+    fn selections_support_reversed_dragging_and_utf8_text() {
+        let mut history = ConsoleHistory::default();
+        history.start("one".into(), "first".into(), "one".into());
+        history.update("one", "下载 鸿蒙 complete".into(), TaskPhase::Running);
+        history.select_text(13, 3);
+        assert_eq!(history.selected_text(), Some("载 鸿蒙"));
+        history.select_text(8, 11);
+        assert_eq!(history.selected_text(), Some("鸿"));
+        history.select_text(4, 4);
+        assert_eq!(history.selected_text(), None);
+    }
+
+    #[test]
+    fn output_updates_clamp_selection_without_touching_other_jobs() {
+        let mut history = ConsoleHistory::default();
+        history.start("one".into(), "first".into(), "one".into());
+        history.update("one", "abcdef".into(), TaskPhase::Running);
+        history.select_text(2, 6);
+        history.start("two".into(), "second".into(), "two".into());
+        history.update("two", "second output".into(), TaskPhase::Running);
+        history.select_text(0, 6);
+        history.update("two", "xy".into(), TaskPhase::Running);
+        assert_eq!(history.selected_text(), Some("xy"));
+        history.select("one");
+        assert_eq!(history.selected_text(), Some("cdef"));
     }
 
     #[test]
