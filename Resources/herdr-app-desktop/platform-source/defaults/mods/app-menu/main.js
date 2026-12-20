@@ -55,7 +55,8 @@ function formatShortcut(keys, mac) {
 function shortcut(item) {
   const value = item.args && typeof item.args === "object" ? Object.values(item.args)[0] : undefined;
   const action = value === undefined ? item.cmd : `${item.cmd}:${value}`;
-  const k = keys().find(b => b.section === "global" && b.action === action);
+  const k = keys().find(b => b.section === "global" && b.action === action)
+    ?? keys().find(b => b.section === "terminal" && b.action === action);
   return formatShortcut(k?.keys, window()?.platform === "macos");
 }
 
