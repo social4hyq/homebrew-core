@@ -1,11 +1,10 @@
 class CodexDesktop < Formula
   desc "Hybrora GPT compatibility shell for user-imported ChatGPT Desktop"
   homepage "https://learn.chatgpt.com/docs/linux/linux-app"
-  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1215.40051_arm64.deb"
-  version "26.1215.40051"
-  sha256 "993b81fc16820678bbb1361089cf37de50f87344ec46d5c218a064b490b16b26"
+  url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1215.41732_arm64.deb"
+  version "26.1215.41732"
+  sha256 "aba6d3a47e8504842e1a7ffa415648bc511c50ae81ec0b784f1fbec8d42a1c93"
   license :cannot_represent # OpenAI service and software terms
-  revision 4
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
