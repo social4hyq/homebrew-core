@@ -1741,7 +1741,11 @@ impl BrewUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !app.can_install || self.task_phase.is_running() || self.desktop_state_loading {
+        if !app.can_install
+            || app.state == "device_newer"
+            || self.task_phase.is_running()
+            || self.desktop_state_loading
+        {
             return;
         }
         let label = format!("{} {}", app.action_label(), app.name);
