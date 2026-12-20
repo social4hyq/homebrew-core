@@ -1684,6 +1684,17 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        if !self.command_palette_open && keystroke.key == "tab" {
+            if keystroke.modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.command_palette_open {
             match keystroke.key.as_str() {
                 "escape" => self.close_command_palette(window, cx),
