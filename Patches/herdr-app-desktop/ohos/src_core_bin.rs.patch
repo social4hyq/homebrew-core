@@ -87,13 +87,16 @@ index a0ce378..e7a58bd 100644
      let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
      if crate::wsl::active().is_some() {
          return crate::wsl::install_core(&releases);
-@@ -269,7 +327,18 @@ pub fn install() -> Result<PathBuf, String> {
+@@ -269,7 +327,21 @@ pub fn install() -> Result<PathBuf, String> {
  /// terminals kept). Ok: the version it runs now. Err: what it said, e.g.
  /// "belongs to Homebrew: brew upgrade herdr-core".
  pub fn update() -> Result<String, String> {
 -    update_to(None)
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +    {
++        if crate::ohos_entry::harbor::enabled() {
++            return Err("Run `brew upgrade herdr-core`, then `brew-services restart herdr-core`.".into());
++        }
 +        let bin = install()?;
 +        use_core(bin.clone());
 +        // The old custom core choice must not send the next start back to Setup.

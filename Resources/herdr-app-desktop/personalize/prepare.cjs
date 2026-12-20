@@ -20,6 +20,9 @@ if (typeof home !== 'string' || !path.isAbsolute(home)) {
 const appDir = path.join(request.output_tree, 'resources', 'resfile', 'resources', 'app');
 fs.mkdirSync(appDir, { recursive: true, mode: 0o700 });
 fs.writeFileSync(path.join(appDir, 'host-home'), `${home}\n`);
+if (request.variant !== 'basic') {
+  fs.writeFileSync(path.join(appDir, 'harbor-core'), '1\n');
+}
 
 // Install the shared OSC 7577 resume reporter and route the existing Herdr
 // agent hook scripts through it. The previous TUI integration is kept as a

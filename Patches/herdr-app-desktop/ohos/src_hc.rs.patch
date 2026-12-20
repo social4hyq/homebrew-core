@@ -10,17 +10,23 @@ diff --git a/src/hc.rs b/src/hc.rs
      /// Closes when the connection to the core drops.
      lost: async_channel::Receiver<()>,
  }
-@@ -367,6 +367,9 @@
+@@ -367,6 +367,15 @@
  impl Core {
      /// Connects to the user's core (starting it if needed) and switches to framed mode.
      pub fn connect() -> Result<Arc<Core>> {
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if crate::ohos_entry::harbor::enabled() {
++            return crate::ohos_entry::harbor::connect().map_err(|error| {
++                ConnectError(crate::ohos_exec::unreachable_message(&error)).into()
++            });
++        }
 +        if let Some(endpoint) = std::env::var_os("HERDR_CORE_TCP") {
 +            return Self::connect_bridge(&endpoint.to_string_lossy());
 +        }
          let mut child = crate::core_bin::command()
              .arg("connect")
              .stdin(Stdio::piped())
-@@ -421,6 +424,56 @@
+@@ -421,6 +430,71 @@
              bail!("core refused hello: {err}");
          }
  
@@ -51,20 +57,35 @@ diff --git a/src/hc.rs b/src/hc.rs
 +                other => bail!("{}", bridge_auth::explain(&other)),
 +            }
 +        }
++        Self::finish_bridge(reader, stdin)
++    }
++
++    pub(crate) fn finish_bridge(mut reader: BufReader<std::net::TcpStream>, mut stdin: std::net::TcpStream) -> Result<Arc<Core>> {
 +        stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"hello\",\"params\":{\"framed\":true}}\n")?;
 +        stdin.flush()?;
 +        let mut line = String::new();
 +        reader.read_line(&mut line).context("the core bridge did not answer hello")?;
 +        if line.trim() == "DENIED" {
 +            // No token was sent, and this bridge wants one.
-+            bail!("{}", bridge_auth::explain(&Reply::Refused));
++            bail!("{}", crate::bridge_auth::explain(&crate::bridge_auth::Reply::Refused));
 +        }
 +        let hello: Value = serde_json::from_str(&line).context("bad hello reply from core bridge")?;
 +        if let Some(err) = hello.get("error") {
 +            bail!("core refused hello: {err}");
 +        }
 +        stdin.set_read_timeout(None).ok();
-+        Self::finish_connect(hello, reader, stdin, None)
++        stdin.set_write_timeout(None).ok();
++        struct BridgeWriter(std::net::TcpStream);
++        impl Write for BridgeWriter {
++            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> { self.0.write(data) }
++            fn flush(&mut self) -> std::io::Result<()> { self.0.flush() }
++        }
++        impl Drop for BridgeWriter {
++            fn drop(&mut self) {
++                let _ = self.0.shutdown(std::net::Shutdown::Both);
++            }
++        }
++        Self::finish_connect(hello, reader, BridgeWriter(stdin), None)
 +    }
 +
 +    /// Shared tail of both transports: writer/reader threads over the connection.

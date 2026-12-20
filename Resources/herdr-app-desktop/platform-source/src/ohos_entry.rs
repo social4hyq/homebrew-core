@@ -7,6 +7,11 @@
 use gpui::Application;
 use openharmony_ability::OpenHarmonyApp;
 
+#[path = "harbor.rs"]
+pub(crate) mod harbor;
+
+const SANDBOX: &str = "/data/storage/el2/base/haps/entry/files/herdr-app";
+
 thread_local! {
     static APPLICATION: std::cell::RefCell<Option<gpui::ApplicationHandle>> = const { std::cell::RefCell::new(None) };
 }
@@ -182,12 +187,15 @@ fn openharmony_app(app: OpenHarmonyApp) {
     // The installer writes the host home to `host-home` in the app's files
     // directory; point every Herdr config/mod path at its `.config/herdr-app`.
     // A missing or unwritable host folder keeps the app's own files directory.
-    let sandbox = "/data/storage/el2/base/haps/entry/files/herdr-app";
+    let sandbox = SANDBOX;
     let host_home = std::fs::read_to_string(format!("{sandbox}/host-home"))
         .ok()
         .map(|text| text.trim().to_string())
         .filter(|text| text.starts_with('/'))
         .or_else(|| std::env::var("HOME").ok().filter(|text| text.starts_with('/')));
+    if std::path::Path::new(sandbox).join("harbor-core").is_file() {
+        harbor::configure(host_home.as_deref());
+    }
     let dir_is_writable = |dir: &str| {
         let probe = std::path::Path::new(dir).join(".herdr-write-probe");
         std::fs::create_dir_all(dir).is_ok()
@@ -256,10 +264,9 @@ fn openharmony_app(app: OpenHarmonyApp) {
 
     let fresh = !crate::settings::path().exists();
     let person = crate::settings::load_person();
-    // Connect directly to `hc` on the host (weak-sandbox ACL / Developer ID allows spawning host binaries).
+    // An ACL installation connects to Harbor. Standalone HAPs can still start their bundled core.
     let connecting = std::thread::Builder::new().name("hc-connect".into()).spawn(|| {
-        let connect_found = |bin| {
-            crate::core_bin::use_core(bin);
+        let connect = || {
             match crate::hc::Core::connect() {
                 Ok(core) => crate::hc::check(&core.hello).map(|()| core).map_err(crate::setup::Need::Fix),
                 Err(error) => {
@@ -267,6 +274,13 @@ fn openharmony_app(app: OpenHarmonyApp) {
                     Err(crate::setup::Need::connection(error))
                 }
             }
+        };
+        if harbor::enabled() {
+            return connect();
+        }
+        let connect_found = |bin| {
+            crate::core_bin::use_core(bin);
+            connect()
         };
         let choices = crate::settings::load_connection_choices().unwrap_or_default();
         match crate::core_bin::find(choices.core.as_deref()) {

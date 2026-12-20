@@ -45,6 +45,7 @@ fs.writeFileSync(claudeConfig, JSON.stringify({
 const outputTree = path.join(tmp, 'output');
 const request = {
   protocol_version: 1,
+  variant: 'acl',
   config_root: path.join(tmp, 'config'),
   output_tree: outputTree,
   host: {
@@ -68,6 +69,7 @@ const run = spawnSync(node, [personalizer, '--protocol', '1', '--request', reque
 assert.equal(run.status, 0, run.stderr + run.stdout);
 
 assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'host-home'), 'utf8'), `${home}\n`);
+assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'harbor-core'), 'utf8'), '1\n');
 assert.equal(fs.existsSync(path.join(home, '.zshrc')), false, 'personalization must not modify shell config');
 
 const reporter = path.join(home, '.config', 'herdr-app', 'agent-resume.py');

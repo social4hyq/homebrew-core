@@ -199,7 +199,7 @@ diff --git a/src/window.rs b/src/window.rs
              other => {
                  tracing::warn!("command {other:?} is listed but not handled");
                  return;
-@@ -4210,6 +4295,24 @@
+@@ -4210,6 +4295,29 @@
  
      // ---- overlays ----------------------------------------------------------
  
@@ -214,8 +214,13 @@ diff --git a/src/window.rs b/src/window.rs
 +            return false;
 +        }
 +        let title = if active == 1 { "1 agent or program is still running".into() } else { format!("{active} agents or programs are still running") };
++        let detail = if crate::ohos_entry::harbor::enabled() {
++            "Terminals and agents keep running in Harbor."
++        } else {
++            "Quitting stops them for now; kept agents start again the next time Herdr opens."
++        };
 +        let spec = json!({ "mod": "confirm", "kind": "dialog", "width": 420, "height": 170,
-+            "props": { "title": title, "detail": "Quitting stops them for now; kept agents start again the next time Herdr opens.",
++            "props": { "title": title, "detail": detail,
 +                "command": { "name": command, "args": { "confirmed": true } } } });
 +        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
 +        false
