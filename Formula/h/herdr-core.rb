@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 2
+  revision 3
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "79e3c4ca10d52e8c715e2952e40014113335b4e7e8428f62f0bd2eb69a724bf3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d14fabd203bb975c364d30de29057200463920b27d26ef528dda5265868ee777"
   end
 
   depends_on "rust" => :build
@@ -56,12 +56,25 @@ class HerdrCore < Formula
     file "Patches/herdr-core/0004-client-io-without-epoll-edge.patch"
   end
 
+  # A holder in Harbor hands supervision back to the service manager.
+  patch do
+    file "Patches/herdr-core/0005-harbor-holder-supervision.patch"
+  end
+
+  RESOURCE_FILES = %w[
+    Resources/herdr-core/herdr-core-service
+  ].freeze
+
   def install
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     system "cargo", "install", *std_cargo_args(path: "crates/herdr-core")
-    # `hc` and the HAP bridge are both host processes: the bridge service is
-    # started from the shell (brew services or herdr-bridge), so it inherits
-    # the same TMPDIR and the two only need to derive the same socket path.
+    libexec.mkpath
+    RESOURCE_FILES.each { |file| cp tap_root/file, libexec }
+    chmod 0755, libexec/"herdr-core-service"
+
     # An unset TMPDIR, or one under $HOME (that user-storage mount refuses
     # socket nodes), falls back to /tmp. The core creates the directory and
     # binds the socket itself.
@@ -80,15 +93,30 @@ class HerdrCore < Formula
     chmod 0755, bin/"hc"
   end
 
+  service do
+    run [opt_libexec/"herdr-core-service", "/data/storage/el2/base/files/herdr-core-service",
+         "/data/storage/el2/base/cache/herdr-core-service"]
+    keep_alive true
+    restart_delay 1
+  end
+
   def caveats
     <<~EOS
       The core binds its socket under $TMPDIR; set HC_SOCKET to override it.
       `hc server stop` ends terminals kept alive by the core.
+
+      To run a dedicated core with the Harbor desktop service manager:
+        brew-services start herdr-core
+
+      Restart the managed core with `brew-services restart herdr-core`.
+      The holder keeps live terminals available while the core is stopped.
     EOS
   end
 
   test do
     assert_match version.to_s, shell_output("#{bin}/hc --version")
+    assert_predicate libexec/"herdr-core-service", :executable?
+    assert_match "ExecStart=\"#{opt_libexec}/herdr-core-service\"", service.to_systemd_unit
 
     ENV["HOME"] = (testpath/"home").to_s
     ENV["XDG_STATE_HOME"] = (testpath/"state").to_s
