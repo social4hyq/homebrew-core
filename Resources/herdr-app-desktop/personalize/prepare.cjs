@@ -53,7 +53,7 @@ function inspectWrapper(file) {
     fs.closeSync(fd);
   }
 }
-for (const [name, agent] of [['codex', 'codex'], ['claude', 'claude'], ['kimi', 'kimi'], ['agy', 'antigravity']]) {
+for (const [name, agent] of [['codex', 'codex'], ['claude', 'claude'], ['kimi', 'kimi'], ['agy', 'antigravity'], ['dsh', 'dsh']]) {
   const wrapper = path.join(wrapperDir, name);
   const { exists, ours } = inspectWrapper(wrapper);
   // Leave a user's or upstream's own command alone; it stays first on PATH.
