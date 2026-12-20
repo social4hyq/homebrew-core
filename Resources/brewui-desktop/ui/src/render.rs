@@ -132,6 +132,7 @@ pub(crate) fn action_button(
     p: Palette,
     cb: impl Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>) + 'static,
 ) -> Stateful<Div> {
+    let label = label.into();
     let (bg, fg, border) = match kind {
         BtnKind::Primary => (p.cta, p.on_accent, p.cta),
         BtnKind::Secondary => (p.panel_alt, p.text, p.border),
@@ -146,6 +147,8 @@ pub(crate) fn action_button(
     };
     let mut d = div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .h(theme::scaled(28.0))
         .px(px(10.0))
         .flex()
@@ -160,7 +163,7 @@ pub(crate) fn action_button(
         .border_1()
         .border_color(if enabled { border } else { rgba(0x00000000) })
         .whitespace_nowrap()
-        .child(label.into());
+        .child(label);
     if enabled {
         d = d
             .when(kind == BtnKind::Primary, |d| {
@@ -173,7 +176,9 @@ pub(crate) fn action_button(
                     BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(10.0)),
                 ])
             })
-            .cursor_pointer();
+            .cursor_pointer()
+            .focusable()
+            .focus_visible(move |style| style.border_color(p.accent).bg(hover_bg));
         if kind == BtnKind::Primary {
             d = d.hover(move |s| s.opacity(0.9));
         } else {
@@ -285,6 +290,13 @@ pub(crate) fn input_field(
         value.to_string()
     };
     let color = if value.is_empty() { p.dim } else { p.text };
+    let role = match target {
+        InputTarget::InstalledSearch
+        | InputTarget::UpgradesSearch
+        | InputTarget::DiscoverSearch
+        | InputTarget::DesktopSearch => Role::SearchInput,
+        _ => Role::TextInput,
+    };
     let id = match target {
         InputTarget::InstalledSearch => "installed-search",
         InputTarget::UpgradesSearch => "upgrades-search",
@@ -297,6 +309,10 @@ pub(crate) fn input_field(
     let focus_click = focus.clone();
     let mut d = div()
         .id(id)
+        .role(role)
+        .aria_label(placeholder)
+        .aria_placeholder(placeholder)
+        .aria_value(value)
         .h(theme::scaled(30.0))
         .px(px(10.0))
         .flex()
@@ -359,6 +375,10 @@ pub(crate) fn textarea_field(
     let focus_click = focus.clone();
     div()
         .id("brew-env-input")
+        .role(Role::MultilineTextInput)
+        .aria_label(placeholder)
+        .aria_placeholder(placeholder)
+        .aria_value(value)
         .h(px(110.0))
         .w_full()
         .px(px(10.0))
@@ -527,6 +547,11 @@ fn panel_resize_handle(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .role(Role::Splitter)
+        .aria_label(match panel {
+            PanelKind::Sidebar => l10n::text("调整侧栏宽度", "Resize sidebar"),
+            PanelKind::Inspector => l10n::text("调整详情栏宽度", "Resize inspector"),
+        })
         .w(px(7.0))
         .h_full()
         .flex_none()
@@ -805,6 +830,14 @@ fn titlebar_button(
     let on_click: TitlebarAction = Rc::new(on_click);
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(match id {
+            "win-min" => l10n::text("最小化窗口", "Minimize window"),
+            "win-max" => l10n::text("最大化或还原窗口", "Maximize or restore window"),
+            "win-close" => l10n::text("关闭窗口", "Close window"),
+            _ => label,
+        })
+        .focusable()
         .w(px(34.0))
         .h(theme::scaled(28.0))
         .flex()
@@ -857,6 +890,9 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 impl BrewUi {
     pub(crate) fn render_sidebar(&self, this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
         let mut side = div()
+            .id("main-navigation")
+            .role(Role::Navigation)
+            .aria_label(l10n::text("主导航", "Main navigation"))
             .w(px(self.sidebar_width))
             .h_full()
             .flex_none()
@@ -927,6 +963,11 @@ impl BrewUi {
             };
             let mut row = div()
                 .id(SharedString::from(format!("nav-{}", label)))
+                .role(Role::Tab)
+                .aria_label(label)
+                .aria_selected(selected)
+                .focusable()
+                .focus_visible(move |style| style.bg(p.hover).border_color(p.accent))
                 .h(px(36.0))
                 .w_full()
                 .px(px(8.0))
@@ -1270,6 +1311,9 @@ impl BrewUi {
             TaskPhase::Idle => l10n::text("就绪", "Ready"),
         };
         let status = div()
+            .id("console-status")
+            .role(Role::Status)
+            .aria_label(phase_label)
             .flex_none()
             .flex()
             .items_center()
@@ -1393,19 +1437,22 @@ impl BrewUi {
                     |ui, _window, cx| ui.clear_console(cx),
                 ));
         }
-        header = header.child(action_button(
-            this.clone(),
-            "console-toggle",
-            if self.console_expanded {
-                l10n::text("收起控制台 ⌄", "Hide Console ⌄")
-            } else {
-                l10n::text("展开控制台 ⌃", "Show Console ⌃")
-            },
-            BtnKind::Ghost,
-            true,
-            *p,
-            |ui, _window, cx| ui.toggle_console(cx),
-        ));
+        header = header.child(
+            action_button(
+                this.clone(),
+                "console-toggle",
+                if self.console_expanded {
+                    l10n::text("收起控制台 ⌄", "Hide Console ⌄")
+                } else {
+                    l10n::text("展开控制台 ⌃", "Show Console ⌃")
+                },
+                BtnKind::Ghost,
+                true,
+                *p,
+                |ui, _window, cx| ui.toggle_console(cx),
+            )
+            .aria_expanded(self.console_expanded),
+        );
 
         let mut console = div()
             .flex_none()
@@ -1423,6 +1470,8 @@ impl BrewUi {
         if self.console_expanded && !self.console_history.jobs.is_empty() {
             let mut tabs = div()
                 .id("console-job-tabs")
+                .role(Role::TabList)
+                .aria_label(l10n::text("任务历史", "Task history"))
                 .h(px(34.0))
                 .flex_none()
                 .flex()
@@ -1444,19 +1493,23 @@ impl BrewUi {
                     TaskPhase::Idle => "·",
                 };
                 let id = job.id.clone();
-                tabs = tabs.child(action_button(
-                    this.clone(),
-                    SharedString::from(format!("console-job-{index}")),
-                    format!("{status} {}", job.label),
-                    if selected {
-                        BtnKind::Secondary
-                    } else {
-                        BtnKind::Ghost
-                    },
-                    true,
-                    *p,
-                    move |ui, _window, cx| ui.select_console_job(id.clone(), cx),
-                ));
+                tabs = tabs.child(
+                    action_button(
+                        this.clone(),
+                        SharedString::from(format!("console-job-{index}")),
+                        format!("{status} {}", job.label),
+                        if selected {
+                            BtnKind::Secondary
+                        } else {
+                            BtnKind::Ghost
+                        },
+                        true,
+                        *p,
+                        move |ui, _window, cx| ui.select_console_job(id.clone(), cx),
+                    )
+                    .role(Role::Tab)
+                    .aria_selected(selected),
+                );
                 if !job.phase.is_running() {
                     let dismiss_id = job.id.clone();
                     tabs = tabs.child(action_button(
@@ -1477,6 +1530,8 @@ impl BrewUi {
             console = console.child(
                 div()
                     .id("console-resize-handle")
+                    .role(Role::Splitter)
+                    .aria_label(l10n::text("调整控制台高度", "Resize console"))
                     .h(px(8.0))
                     .w_full()
                     .flex()
@@ -1501,6 +1556,7 @@ impl BrewUi {
                 self.console_text.clone()
             };
             let selection = self.console_selection().map(|selection| selection.range());
+            let output_for_a11y = output.clone();
             let this_down = this.clone();
             let this_move = this.clone();
             let text = StyledText::new(output).with_default_highlights(
@@ -1513,6 +1569,9 @@ impl BrewUi {
             console = console.child(
                 div()
                     .id("console-output")
+                    .role(Role::Terminal)
+                    .aria_label(l10n::text("控制台输出", "Console output"))
+                    .aria_value(output_for_a11y)
                     .track_focus(&self.console_focus)
                     .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                         let anchor = down_layout
@@ -1780,6 +1839,7 @@ impl Render for BrewUi {
 
         let mut root = div()
             .size_full()
+            .tab_group()
             .track_focus(&self.root_focus)
             .flex()
             .bg(p.bg)
