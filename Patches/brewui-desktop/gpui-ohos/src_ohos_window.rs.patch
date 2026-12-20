@@ -1,5 +1,5 @@
---- gpui-ohos-0.0.1-beta.0/src/ohos/window.rs	2026-12-20 22:52:47.236418593 +0800
-+++ patched/src/ohos/window.rs	2026-12-20 22:52:47.272420312 +0800
+--- gpui-ohos-0.0.1-beta.0/src/ohos/window.rs	2006-07-24 09:21:28.000000000 +0800
++++ patched/src/ohos/window.rs	2026-12-20 23:17:54.088421562 +0800
 @@ -13,8 +13,6 @@
  use futures::channel::oneshot;
  use ohos_accessibility_binding::Provider;
@@ -54,7 +54,7 @@
 -    WindowDecorations, WindowInsets, WindowParams, WindowVisibility, accesskit, point, px, size,
 +    WindowDecorations, WindowInsets, WindowParams, WindowVisibility,
  };
- 
+
  pub(crate) type BackHandler = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
 @@ -79,6 +80,7 @@
      pub(crate) cursor_visibility: Rc<RefCell<super::cursor_visibility::CursorVisibility>>,
@@ -79,7 +79,7 @@
 +    pinch_scale: Cell<f32>,
      long_press_timer: RefCell<Option<(TouchId, Task<()>)>>,
  }
- 
+
 @@ -355,7 +359,14 @@
          } else {
              let weak_window = Rc::downgrade(window);
@@ -147,15 +147,34 @@
                      if !has_focused_handler {
                          // GPUI installs the focused input handler during paint. IME
                          // edits bypass dispatch_key_event's dirty-frame refresh, so
-@@ -3145,6 +3157,7 @@
-                         // Starting a move anyway lets its queued position overwrite maximize.
-                         if result.propagate
-                             && !result.default_prevented
-+                            && click_count == 1
+@@ -3133,18 +3145,14 @@
+                         let mut held = self.pressed_mouse_button.get();
+                         held.press(button);
+                         self.pressed_mouse_button.set(held);
+-                        let result =
+-                            self.dispatch_input(PlatformInput::MouseDown(MouseDownEvent {
+-                                button,
+-                                position,
+-                                modifiers: self.key_state.borrow().modifiers(),
+-                                click_count,
+-                                first_mouse: false,
+-                            }));
+-                        // Title-bar controls can consume presses inside the parent's drag area.
+-                        // Starting a move anyway lets its queued position overwrite maximize.
+-                        if result.propagate
+-                            && !result.default_prevented
++                        let _ = self.dispatch_input(PlatformInput::MouseDown(MouseDownEvent {
++                            button,
++                            position,
++                            modifiers: self.key_state.borrow().modifiers(),
++                            click_count,
++                            first_mouse: false,
++                        }));
++                        if click_count == 1
                              && button == MouseButton::Left
                              && matches!(self.hit_window_control(), Some(WindowControlArea::Drag))
                          {
-@@ -3294,6 +3307,45 @@
+@@ -3294,6 +3302,45 @@
                  self.update_touch_long_press_timer();
                  self.request_touch_momentum_frame();
              }
@@ -201,9 +220,9 @@
              // Raw contacts retain click/long-press and control capture support.
              // Pan End already contains ArkUI's velocity; Swipe must not launch
              // a second momentum curve for the same contact.
-@@ -3418,10 +3470,30 @@
+@@ -3418,10 +3465,30 @@
                  }
- 
+
                  let selection = handler.selected_text_range(true);
 +                // Only edit through the handler when there is text to delete in that
 +                // direction. A terminal reports an empty document (`Some("")`) with a
@@ -235,10 +254,10 @@
                  });
                  if !has_editable_text {
                      // Terminals expose an IME cursor without editable backing text.
-@@ -3877,6 +3949,10 @@
+@@ -3877,6 +3944,10 @@
          self.with_window(|window| window.insets())
      }
- 
+
 +    fn on_display_changed(&self, _callback: Box<dyn FnMut()>) {
 +        // The platform refreshes every window when its displays change.
 +    }
@@ -246,10 +265,10 @@
      fn on_insets_changed(&self, callback: Box<dyn FnMut(WindowInsets)>) {
          self.with_window(|window| window.on_insets_changed(callback))
      }
-@@ -4062,10 +4138,6 @@
+@@ -4062,10 +4133,6 @@
          self.with_window(|window| window.on_moved(callback))
      }
- 
+
 -    fn on_display_changed(&self, callback: Box<dyn FnMut()>) {
 -        self.with_window(|window| window.on_display_changed(callback))
 -    }
@@ -257,10 +276,10 @@
      fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
          self.with_window(|window| window.on_should_close(callback))
      }
-@@ -4090,6 +4162,11 @@
+@@ -4090,6 +4157,11 @@
          self.with_window(|window| window.draw(scene))
      }
- 
+
 +    #[cfg(all(feature = "render-to-image", not(feature = "fast")))]
 +    fn render_to_image(&self, scene: &Scene) -> Result<image::RgbaImage> {
 +        self.with_window(|window| window.render_to_image(scene))
@@ -269,10 +288,10 @@
      fn schedule_frame(&self) {
          self.with_window(|window| window.schedule_frame())
      }
-@@ -4171,6 +4248,10 @@
+@@ -4171,6 +4243,10 @@
          *self.bounds.borrow()
      }
- 
+
 +    fn on_display_changed(&self, _callback: Box<dyn FnMut()>) {
 +        // The platform refreshes every window when its displays change.
 +    }
@@ -280,10 +299,10 @@
      fn is_maximized(&self) -> bool {
          self.maximized.get()
      }
-@@ -4686,10 +4767,6 @@
+@@ -4686,10 +4762,6 @@
          self.callbacks.borrow_mut().moved = Some(callback);
      }
- 
+
 -    fn on_display_changed(&self, callback: Box<dyn FnMut()>) {
 -        self.callbacks.borrow_mut().display_changed = Some(callback);
 -    }
@@ -291,10 +310,10 @@
      fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
          self.callbacks.borrow_mut().should_close = Some(callback);
      }
-@@ -4757,6 +4834,15 @@
+@@ -4757,6 +4829,15 @@
          }
      }
- 
+
 +    #[cfg(all(feature = "render-to-image", not(feature = "fast")))]
 +    fn render_to_image(&self, scene: &Scene) -> Result<image::RgbaImage> {
 +        self.renderer
@@ -307,7 +326,7 @@
      fn schedule_frame(&self) {
          self.frames.request();
      }
-@@ -4899,11 +4985,6 @@
+@@ -4899,11 +4980,6 @@
              return;
          }
          self.begin_manipulation(None);

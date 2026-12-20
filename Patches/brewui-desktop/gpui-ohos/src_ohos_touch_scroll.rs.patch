@@ -1,17 +1,20 @@
-diff --git a/src/ohos/touch_scroll.rs b/src/ohos/touch_scroll.rs
-index 5a40136..fd96195 100644
---- a/src/ohos/touch_scroll.rs
-+++ b/src/ohos/touch_scroll.rs
-@@ -7,9 +7,9 @@
- use std::time::{Duration, Instant};
- 
- use gpui::{
--    DispatchEventResult, GestureTuning, LongPressEvent, Modifiers, MouseButton, MouseDownEvent,
--    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
--    ScrollSource, TouchEvent, TouchId, TouchPhase, point, px,
-+    point, px, DispatchEventResult, GestureTuning, LongPressEvent, Modifiers, MouseButton,
-+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
-+    ScrollEvent, ScrollSource, TouchEvent, TouchId, TouchPhase,
- };
- 
- const MAX_FLING_SPEED: f32 = 8000.;
+--- gpui-ohos-0.0.1-beta.0/src/ohos/touch_scroll.rs	2006-07-24 09:21:28.000000000 +0800
++++ patched/src/ohos/touch_scroll.rs	2026-12-20 23:17:54.148419843 +0800
+@@ -290,7 +290,7 @@
+         };
+         // The press must reach title-bar controls before a native move starts,
+         // so their ordinary stop-propagation/default handling still applies.
+-        let result = emit(PlatformInput::MouseDown(MouseDownEvent {
++        let _ = emit(PlatformInput::MouseDown(MouseDownEvent {
+             button: MouseButton::Left,
+             position: contact.start,
+             modifiers: Modifiers::default(),
+@@ -297,7 +297,7 @@
+             click_count,
+             first_mouse: false,
+         }));
+-        result.propagate && !result.default_prevented
++        click_count == 1
+     }
+
+     pub(crate) fn cancel_window_control_click(&mut self) {
