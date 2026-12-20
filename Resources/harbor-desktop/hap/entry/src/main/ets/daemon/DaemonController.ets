@@ -101,6 +101,11 @@ export class DaemonController {
     return pid;
   }
 
+  runProvider(args: string[]): string {
+    const fullArgs: string[] = ['provider', ...args];
+    return systemdBridge.runCapture(this.runtimePath, JSON.stringify(fullArgs) as string, this.buildEnvJson(), 10000);
+  }
+
   errorText(): string {
     return this.lastError;
   }
@@ -133,6 +138,9 @@ export class DaemonController {
     env['XDG_RUNTIME_DIR'] = HOME + '/.local/state';
     env['OHOS_SYSTEMD_OWNER'] = 'hap';
     env['LANG'] = 'C.UTF-8';
+    env['HARBOR_PROVIDER_PRIVATE'] = '/data/storage/el2/base/files/providers';
+    env['HARBOR_PROVIDER_EXEC_ROOT'] = HOME + '/.local/share/harbor/providers';
+    env['HARBOR_PROVIDER_SHARED'] = HOME + '/.config/harbor';
     return JSON.stringify(env) as string;
   }
 
