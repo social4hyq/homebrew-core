@@ -1,7 +1,7 @@
 //! BrewUI GPUI application state and actions.
 
-use crate::console::ConsoleHistory;
 pub use crate::console::TaskPhase;
+use crate::console::{ConsoleHistory, TextSelection};
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
@@ -210,6 +210,9 @@ pub struct BrewUi {
     pub console_expanded: bool,
     pub console_auto_expand: bool,
     pub console_scroll: ScrollHandle,
+    pub console_focus: FocusHandle,
+    pub console_selection_anchor: Option<usize>,
+    pub console_selection: Option<TextSelection>,
     pub console_exporting: bool,
     pub console_height: f32,
     pub console_resize: Option<ConsoleResize>,
@@ -331,6 +334,9 @@ impl BrewUi {
             console_expanded: false,
             console_auto_expand,
             console_scroll: ScrollHandle::new(),
+            console_focus: cx.focus_handle(),
+            console_selection_anchor: None,
+            console_selection: None,
             console_exporting: false,
             console_height,
             console_resize: None,
@@ -485,6 +491,7 @@ impl BrewUi {
 
     pub fn toggle_console(&mut self, cx: &mut Context<Self>) {
         self.console_expanded = !self.console_expanded;
+        self.console_selection_anchor = None;
         if self.console_expanded {
             self.console_scroll.scroll_to_bottom();
         }
@@ -492,6 +499,7 @@ impl BrewUi {
     }
 
     fn sync_console_output(&mut self) {
+        self.console_selection = None;
         self.console_text = self
             .console_history
             .selected()
@@ -529,7 +537,66 @@ impl BrewUi {
         }
     }
 
+    fn set_console_selection(&mut self, anchor: usize, head: usize) {
+        self.console_selection = None;
+        if self.console_history.selected().is_some() {
+            self.console_history.select_text(anchor, head);
+        } else {
+            self.console_selection = TextSelection::new(anchor, head, &self.console_text);
+        }
+    }
+
+    pub fn console_selection(&self) -> Option<TextSelection> {
+        let selection = if let Some(job) = self.console_history.selected() {
+            job.selection
+        } else {
+            self.console_selection
+        };
+        selection.and_then(|selection| selection.clamped_to(&self.console_text))
+    }
+
+    pub fn start_console_selection(
+        &mut self,
+        anchor: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.console_focus, cx);
+        self.console_selection_anchor = Some(anchor);
+        self.set_console_selection(anchor, anchor);
+        cx.notify();
+    }
+
+    pub fn update_console_selection(&mut self, head: usize, cx: &mut Context<Self>) {
+        if let Some(anchor) = self.console_selection_anchor {
+            self.set_console_selection(anchor, head);
+            cx.notify();
+        }
+    }
+
+    pub fn finish_console_selection(&mut self) {
+        self.console_selection_anchor = None;
+    }
+
+    pub fn select_all_console(&mut self, cx: &mut Context<Self>) {
+        self.console_selection_anchor = None;
+        self.set_console_selection(0, self.console_text.len());
+        cx.notify();
+    }
+
+    pub fn copy_console_selection(&mut self, cx: &mut Context<Self>) {
+        let text = self
+            .console_selection()
+            .and_then(|selection| self.console_text.get(selection.range()))
+            .unwrap_or(&self.console_text)
+            .to_string();
+        if !text.is_empty() {
+            self.copy_text(text, cx);
+        }
+    }
+
     pub fn select_console_job(&mut self, id: String, cx: &mut Context<Self>) {
+        self.console_selection_anchor = None;
         if self.console_history.select(&id).is_some() {
             self.sync_console_output();
             self.console_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1390,6 +1457,12 @@ impl BrewUi {
             return;
         }
         match keystroke.key.as_str() {
+            "a" if self.console_expanded && self.console_focus.is_focused(window) => {
+                self.select_all_console(cx);
+            }
+            "c" if self.console_expanded && self.console_focus.is_focused(window) => {
+                self.copy_console_selection(cx);
+            }
             "f" => {
                 let focus = match self.page {
                     Page::Installed => Some(&self.installed_search_focus),
