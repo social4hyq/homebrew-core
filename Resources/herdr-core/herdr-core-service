@@ -43,7 +43,7 @@ if [ -d "$source" ] && [ ! -f "$state/.harbor-imported" ]; then
       cp -- "$file" "$staging/screens/"
     done
   fi
-  : >"$staging/.harbor-imported"
+  printf 'pending\n' >"$staging/.harbor-imported"
   mv -T -- "$staging" "$state"
   trap - EXIT
 fi

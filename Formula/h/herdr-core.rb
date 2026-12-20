@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 3
+  revision 4
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d14fabd203bb975c364d30de29057200463920b27d26ef528dda5265868ee777"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "265c3c4898ab8555a52e9e84def8d94e42ab1b1abc0b2232b5955bbdaec16496"
   end
 
   depends_on "rust" => :build
@@ -59,6 +59,10 @@ class HerdrCore < Formula
   # A holder in Harbor hands supervision back to the service manager.
   patch do
     file "Patches/herdr-core/0005-harbor-holder-supervision.patch"
+  end
+
+  patch do
+    file "Patches/herdr-core/0006-harbor-import-resume-state.patch"
   end
 
   RESOURCE_FILES = %w[
