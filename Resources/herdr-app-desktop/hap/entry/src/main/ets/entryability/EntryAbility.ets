@@ -154,12 +154,48 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
+  private dispatchPendingProviderWant(): void {
+    const reqPath = `${this.context.filesDir}/herdr-app/provider/pending-want.json`;
+    let attempts = 0;
+    const poll = (): void => {
+      attempts += 1;
+      try {
+        if (fs.accessSync(reqPath)) {
+          const raw = fs.readTextSync(reqPath);
+          this.removeIfPresent(reqPath);
+          const req = JSON.parse(raw) as Record<string, string>;
+          const want: Want = {
+            bundleName: req["harbor_bundle"] || "com.social4hyq.harbor",
+            abilityName: "EntryAbility",
+            action: req["action"],
+            parameters: {
+              "provider_id": req["provider_id"] || "",
+              "pubkey": req["pubkey"] || "",
+              "hide": true,
+            },
+          };
+          this.context.startAbility(want).catch(() => {
+            // Harbor not installed or busy; Rust falls back to local core if needed.
+          });
+          return;
+        }
+      } catch (ignored) {
+        // Not ready yet.
+      }
+      if (attempts < 50) {
+        setTimeout(poll, 200);
+      }
+    };
+    setTimeout(poll, 100);
+  }
+
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
     this.publishHostHome();
     this.publishResourceDir();
+    this.dispatchPendingProviderWant();
     super.onCreate(want, launchParam);
   }
 }
