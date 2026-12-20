@@ -91,6 +91,48 @@ fn is_terminal_managed_pkg(pkg: &LivePkg) -> bool {
     pkg.is_self_managed()
 }
 
+fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str, Rgba, Rgba) {
+    if loading && app.state == "unknown" {
+        return ("查询中…", p.info, p.info_soft);
+    }
+    let (fg, bg) = match app.state.as_str() {
+        "installed" => (p.success, p.success_soft),
+        "update_available" => (p.warning, p.warning_soft),
+        "not_installed" => (p.info, p.info_soft),
+        _ if !app.error_detail.is_empty() => (p.error, p.error_soft),
+        _ => (p.warning, p.warning_soft),
+    };
+    (app.status_label(), fg, bg)
+}
+
+fn desktop_version_summary(app: &DesktopApp, loading: bool) -> String {
+    let delivered = format!(
+        "交付 {}",
+        version_text(&app.delivered_version, app.delivered_code)
+    );
+    match app.installed {
+        Some(true) if !app.device_version.is_empty() || app.device_code > 0 => format!(
+            "{delivered} · 设备 {}",
+            version_text(&app.device_version, app.device_code)
+        ),
+        Some(true) => format!("{delivered} · 设备已安装"),
+        Some(false) => format!("{delivered} · 设备未安装"),
+        None if !app.error_detail.is_empty() => format!("{delivered} · 查询失败"),
+        None if loading => format!("{delivered} · 正在查询设备…"),
+        None => format!("{delivered} · 设备状态未知"),
+    }
+}
+
+fn desktop_reason_text(app: &DesktopApp) -> String {
+    match app.reason.as_str() {
+        "version_changed" => "设备上的版本与交付 HAP 不一致".to_string(),
+        "artifact_changed" => "交付 HAP 内容与上次部署记录不一致".to_string(),
+        "not_installed" => "设备上尚未安装".to_string(),
+        "" => "—".to_string(),
+        other => other.to_string(),
+    }
+}
+
 impl BrewUi {
     pub(crate) fn render_page_main(
         &self,
@@ -642,15 +684,38 @@ impl BrewUi {
         let p = *p;
         let apps = self.desktop_apps.clone();
         let selected = self.desktop_selected.clone();
+        let task_running = self.task_phase.is_running();
+        let state_loading = self.desktop_state_loading;
+        let pending = apps
+            .iter()
+            .filter(|app| matches!(app.state.as_str(), "not_installed" | "update_available"))
+            .count();
+        let installed = apps.iter().filter(|app| app.state == "installed").count();
         let refresh = action_button(
             this.clone(),
             "desktop-refresh",
-            "刷新",
+            if self.desktop_loading || state_loading {
+                "加载中…"
+            } else {
+                "刷新"
+            },
             BtnKind::Secondary,
-            !self.desktop_loading,
+            !self.desktop_loading && !state_loading && !task_running,
             p,
             |ui, window, cx| ui.refresh_desktop_apps(window, cx),
         );
+        let summary = if self.desktop_loading {
+            "正在读取已交付桌面应用…".to_string()
+        } else if state_loading {
+            format!("{} 个已交付 · 正在查询设备状态…", apps.len())
+        } else {
+            format!(
+                "{} 个已交付 · {} 已安装 · {} 待安装/更新",
+                apps.len(),
+                installed,
+                pending
+            )
+        };
         let bar = toolbar(p)
             .child(
                 div()
@@ -664,7 +729,7 @@ impl BrewUi {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(format!("{} 个已交付桌面应用", apps.len())),
+                    .child(summary),
             )
             .child(refresh);
         let note = div()
@@ -681,13 +746,13 @@ impl BrewUi {
                 div()
                     .text_size(px(11.0))
                     .text_color(p.muted)
-                    .child("以下为已通过 Homebrew 交付的桌面应用；是否已安装或需要更新需在终端用 ohos-app state 查询。"),
+                    .child("以下为已通过 Homebrew 交付的桌面应用，已同步设备上的实际安装状态与版本。"),
             )
             .child(
                 div()
                     .text_size(px(10.0))
                     .text_color(p.dim)
-                    .child("设备部署需要终端 hdc/UDID 与 debug 证书，请复制命令在终端执行。"),
+                    .child("可直接安装或更新到设备；首次调试授权、华为账号登录或签名修复可在终端用 ohos-app doctor 查看。"),
             );
         let mut column = div()
             .flex()
@@ -718,7 +783,6 @@ impl BrewUi {
                 p,
             ));
         } else {
-            let task_running = self.task_phase.is_running();
             let list = uniform_list("desktop-list", apps.len(), move |range, _window, _cx| {
                 range
                     .map(|ix| {
@@ -726,7 +790,15 @@ impl BrewUi {
                         let is_selected = app.id == selected;
                         let this_row = this.clone();
                         let command = format!("ohos-app install {} --ensure-acl", app.name);
-                        let row = div()
+                        let (badge, badge_fg, badge_bg) = desktop_badge(&app, state_loading, &p);
+                        let summary = desktop_version_summary(&app, state_loading);
+                        let action_kind =
+                            if matches!(app.state.as_str(), "not_installed" | "update_available") {
+                                BtnKind::Primary
+                            } else {
+                                BtnKind::Secondary
+                            };
+                        let mut row = div()
                             .id(("desktop-row", ix))
                             .h(px(60.0))
                             .w_full()
@@ -762,12 +834,7 @@ impl BrewUi {
                                                     .text_ellipsis()
                                                     .child(app.name.clone()),
                                             )
-                                            .child(pill(
-                                                "终端查询/部署",
-                                                p.info,
-                                                p.info_soft,
-                                                None,
-                                            )),
+                                            .child(pill(badge, badge_fg, badge_bg, None)),
                                     )
                                     .child(
                                         div()
@@ -777,42 +844,46 @@ impl BrewUi {
                                             .overflow_hidden()
                                             .whitespace_nowrap()
                                             .text_ellipsis()
-                                            .child(format!(
-                                                "交付 {} · {}",
-                                                version_text(
-                                                    &app.delivered_version,
-                                                    app.delivered_code
-                                                ),
-                                                command
-                                            )),
+                                            .child(summary),
                                     ),
-                            )
-                            .child(action_button(
+                            );
+                        if app.can_install {
+                            let app_for_action = app.clone();
+                            row = row.child(action_button(
+                                this_row.clone(),
+                                SharedString::from(format!("desktop-install-{ix}")),
+                                app.action_label(),
+                                action_kind,
+                                !task_running && !state_loading,
+                                p,
+                                move |ui, window, cx| {
+                                    ui.install_desktop(app_for_action.clone(), window, cx)
+                                },
+                            ));
+                        } else {
+                            let command_copy = command.clone();
+                            row = row.child(action_button(
                                 this_row.clone(),
                                 SharedString::from(format!("desktop-copy-{ix}")),
                                 "复制",
                                 BtnKind::Secondary,
                                 true,
                                 p,
-                                {
-                                    let command = command.clone();
-                                    move |ui, _window, cx| ui.copy_text(command.clone(), cx)
-                                },
-                            ))
-                            .child(action_button(
-                                this_row.clone(),
-                                SharedString::from(format!("desktop-doctor-{ix}")),
-                                "诊断",
-                                BtnKind::Secondary,
-                                !task_running,
-                                p,
-                                {
-                                    let id = app.id.clone();
-                                    move |ui, window, cx| {
-                                        ui.diagnose_desktop(id.clone(), window, cx)
-                                    }
-                                },
+                                move |ui, _window, cx| ui.copy_text(command_copy.clone(), cx),
                             ));
+                        }
+                        row = row.child(action_button(
+                            this_row.clone(),
+                            SharedString::from(format!("desktop-doctor-{ix}")),
+                            "诊断",
+                            BtnKind::Secondary,
+                            !task_running,
+                            p,
+                            {
+                                let id = app.id.clone();
+                                move |ui, window, cx| ui.diagnose_desktop(id.clone(), window, cx)
+                            },
+                        ));
                         let id = app.id.clone();
                         let this_click = this_row.clone();
                         row.on_click(move |_, _window, cx| {
@@ -2312,9 +2383,35 @@ impl BrewUi {
         let p = *p;
         let this = cx.entity();
         let Some(app) = app else {
-            return empty_state("选择一个桌面应用", "查看交付版本与部署命令", p).into_any_element();
+            return empty_state("选择一个桌面应用", "查看设备状态与安装操作", p).into_any_element();
         };
         let command = format!("ohos-app install {} --ensure-acl", app.name);
+        let task_running = self.task_phase.is_running();
+        let state_loading = self.desktop_state_loading;
+        let (badge, badge_fg, badge_bg) = desktop_badge(&app, state_loading, &p);
+        let device_version = match app.installed {
+            Some(true) => version_text(&app.device_version, app.device_code),
+            Some(false) => "设备未安装".to_string(),
+            None if !app.error_detail.is_empty() => "查询失败".to_string(),
+            None if state_loading => "查询中…".to_string(),
+            None => "未知".to_string(),
+        };
+        let running = match app.running {
+            Some(true) => "运行中",
+            Some(false) => "未运行",
+            None => "未知",
+        };
+        let action_enabled = app.can_install && !task_running && !state_loading;
+        let action_label = match app.state.as_str() {
+            "update_available" => "更新到设备",
+            "installed" => "重新安装",
+            _ => "安装到设备",
+        };
+        let action_kind = if matches!(app.state.as_str(), "not_installed" | "update_available") {
+            BtnKind::Primary
+        } else {
+            BtnKind::Secondary
+        };
         let mut col = div().flex().flex_col().gap(px(10.0)).w_full();
         col = col.child(
             div()
@@ -2331,10 +2428,14 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
                                 .text_size(px(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child(app.name.clone()),
+                                .child(app.name.clone())
+                                .child(pill(badge, badge_fg, badge_bg, None)),
                         )
                         .child(
                             div()
@@ -2345,40 +2446,106 @@ impl BrewUi {
                         ),
                 ),
         );
-        col = col.child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(1.0))
-                .p(px(12.0))
-                .rounded(px(9.0))
-                .bg(p.panel_alt)
-                .border_1()
-                .border_color(p.border_soft)
-                .child(kv_row("应用 ID", app.id.clone(), p))
-                .child(kv_row(
-                    "交付版本",
-                    version_text(&app.delivered_version, app.delivered_code),
-                    p,
-                ))
-                .child(kv_row(
-                    "默认变体",
-                    if app.variant.is_empty() {
-                        "basic".to_string()
-                    } else {
-                        app.variant.clone()
-                    },
-                    p,
-                ))
-                .child(kv_row("设备状态", "需在终端用 ohos-app state 查询", p)),
-        );
+        let mut info = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .p(px(12.0))
+            .rounded(px(9.0))
+            .bg(p.panel_alt)
+            .border_1()
+            .border_color(p.border_soft)
+            .child(kv_row("应用 ID", app.id.clone(), p))
+            .child(kv_row("安装状态", badge, p))
+            .child(kv_row("设备版本", device_version, p))
+            .child(kv_row("运行状态", running, p))
+            .child(kv_row(
+                "交付版本",
+                version_text(&app.delivered_version, app.delivered_code),
+                p,
+            ))
+            .child(kv_row(
+                "默认变体",
+                if app.variant.is_empty() {
+                    "basic".to_string()
+                } else {
+                    app.variant.clone()
+                },
+                p,
+            ));
+        if !app.reason.is_empty() {
+            info = info.child(kv_row("状态说明", desktop_reason_text(&app), p));
+        }
+        col = col.child(info);
+        if !app.error_detail.is_empty() {
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .p(px(12.0))
+                    .rounded(px(9.0))
+                    .bg(p.error_soft)
+                    .border_1()
+                    .border_color(p.error)
+                    .child(section_title("设备查询错误", p))
+                    .child(
+                        div()
+                            .font_family("monospace")
+                            .text_size(px(10.0))
+                            .line_height(px(16.0))
+                            .text_color(p.error)
+                            .whitespace_normal()
+                            .child(app.error_detail.clone()),
+                    ),
+            );
+        }
+        let mut actions = div().flex().items_center().gap(px(6.0));
+        if app.can_install {
+            let app_for_install = app.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-install",
+                action_label,
+                action_kind,
+                action_enabled,
+                p,
+                move |ui, window, cx| ui.install_desktop(app_for_install.clone(), window, cx),
+            ));
+        } else {
+            actions = actions.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(p.muted)
+                    .child("此应用由终端部署管理"),
+            );
+        }
+        let doctor_id = app.id.clone();
+        actions = actions.child(action_button(
+            this.clone(),
+            "desktop-inspector-doctor",
+            "环境诊断",
+            BtnKind::Secondary,
+            !task_running,
+            p,
+            move |ui, window, cx| ui.diagnose_desktop(doctor_id.clone(), window, cx),
+        ));
+        col = col.child(actions);
         col = col.child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(5.0))
-                .child(section_title("终端部署命令", p))
+                .child(section_title(
+                    if app.can_install {
+                        "终端命令（备选）"
+                    } else {
+                        "终端部署命令"
+                    },
+                    p,
+                ))
                 .child(
                     div()
                         .w_full()
@@ -2414,24 +2581,6 @@ impl BrewUi {
                             },
                         )),
                 ),
-        );
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(action_button(
-                    this.clone(),
-                    "desktop-inspector-doctor",
-                    "环境诊断",
-                    BtnKind::Secondary,
-                    !self.task_phase.is_running(),
-                    p,
-                    {
-                        let id = app.id.clone();
-                        move |ui, window, cx| ui.diagnose_desktop(id.clone(), window, cx)
-                    },
-                )),
         );
         if self.desktop_diagnosis_target == app.id && !self.desktop_diagnosis.is_empty() {
             col = col.child(

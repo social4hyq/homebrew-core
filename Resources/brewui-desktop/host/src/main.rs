@@ -180,6 +180,10 @@ fn valid_desktop_id(target: &str) -> bool {
             .ends_with("-desktop")
 }
 
+fn desktop_direct_install_allowed(id: &str) -> bool {
+    valid_desktop_id(id) && id.split('/').next_back() != Some("harbor-desktop")
+}
+
 fn valid_service_name(target: &str) -> bool {
     if target.is_empty() || target.len() > 128 {
         return false;
@@ -1637,6 +1641,7 @@ fn desktop_apps_reply(paths: &HostPaths) -> String {
                 ("version_name".into(), Json::Str(version_name)),
                 ("version_code".into(), Json::Num(version_code)),
             ]);
+            let can_install = desktop_direct_install_allowed(&id);
             let app = Json::Obj(vec![
                 ("id".into(), Json::Str(id.clone())),
                 ("bundle_id".into(), Json::Str(bundle_id)),
@@ -1645,7 +1650,8 @@ fn desktop_apps_reply(paths: &HostPaths) -> String {
                 ("device".into(), Json::Null),
                 ("running".into(), Json::Null),
                 ("variant".into(), Json::Str(variant)),
-                ("state".into(), Json::Str("terminal".into())),
+                ("state".into(), Json::Str("unknown".into())),
+                ("can_install".into(), Json::Bool(can_install)),
                 ("error".into(), Json::Null),
             ]);
             apps.push((id, app));
@@ -2203,6 +2209,13 @@ mod tests {
             r#"{"schema_version":1,"id":"social4hyq/core/demo-desktop","artifact":{"bundle_id":"com.example.demo","version_name":"1.2.3","version_code":10203},"variants":{"default":"acl","definitions":{}}}"#,
         )
         .unwrap();
+        let harbor_dir = prefix.join("opt/harbor-desktop/share/harbor-desktop/ohos");
+        fs::create_dir_all(&harbor_dir).unwrap();
+        fs::write(
+            harbor_dir.join("app.json"),
+            r#"{"schema_version":1,"id":"social4hyq/core/harbor-desktop","artifact":{"bundle_id":"com.example.harbor","version_name":"0.1.0","version_code":1000},"variants":{"default":"acl","definitions":{}}}"#,
+        )
+        .unwrap();
         let paths = HostPaths {
             home,
             prefix,
@@ -2220,18 +2233,24 @@ mod tests {
             Some("0")
         );
         let apps = parsed.get("apps").and_then(Json::as_array).unwrap();
-        assert_eq!(apps.len(), 1);
+        assert_eq!(apps.len(), 2);
+        let demo = apps
+            .iter()
+            .find(|app| {
+                app.get("id").and_then(Json::as_str) == Some("social4hyq/core/demo-desktop")
+            })
+            .unwrap();
+        let harbor = apps
+            .iter()
+            .find(|app| {
+                app.get("id").and_then(Json::as_str) == Some("social4hyq/core/harbor-desktop")
+            })
+            .unwrap();
+        assert_eq!(demo.get("state").and_then(Json::as_str), Some("unknown"));
+        assert_eq!(demo.get("can_install"), Some(&Json::Bool(true)));
+        assert_eq!(harbor.get("can_install"), Some(&Json::Bool(false)));
         assert_eq!(
-            apps[0].get("id").and_then(Json::as_str),
-            Some("social4hyq/core/demo-desktop")
-        );
-        assert_eq!(
-            apps[0].get("state").and_then(Json::as_str),
-            Some("terminal")
-        );
-        assert_eq!(
-            apps[0]
-                .get("delivered")
+            demo.get("delivered")
                 .and_then(|v| v.get("version_name"))
                 .and_then(Json::as_str),
             Some("1.2.3")

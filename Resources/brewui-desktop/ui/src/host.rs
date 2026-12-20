@@ -236,6 +236,12 @@ pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
             continue;
         }
         let delivered = app.get("delivered");
+        let device = app.get("device");
+        let state = str_of(app, "state");
+        let can_install = app
+            .get("can_install")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| short_name(&id) != "harbor-desktop");
         out.push(DesktopApp {
             id: id.clone(),
             name: short_name(&id),
@@ -244,14 +250,22 @@ pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
                 .map(|v| str_of(v, "version_name"))
                 .unwrap_or_default(),
             delivered_code: delivered
-                .map(|v| match v.get("version_code") {
-                    Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
-                    Some(Value::String(s)) => s.parse::<i64>().unwrap_or(0),
-                    _ => 0,
-                })
+                .map(|v| json_i64(v.get("version_code")))
                 .unwrap_or(0),
             variant: str_of(app, "variant"),
-            state: str_of(app, "state"),
+            can_install,
+            installed: app.get("installed").and_then(Value::as_bool),
+            device_version: device
+                .map(|v| str_of(v, "version_name"))
+                .unwrap_or_default(),
+            device_code: device.map(|v| json_i64(v.get("version_code"))).unwrap_or(0),
+            running: app.get("running").and_then(Value::as_bool),
+            state: if state.is_empty() {
+                "unknown".to_string()
+            } else {
+                state
+            },
+            reason: str_of(app, "reason"),
             error_detail: app
                 .get("error")
                 .and_then(|e| e.get("detail"))
@@ -261,6 +275,73 @@ pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
         });
     }
     Ok(out)
+}
+
+pub fn parse_desktop_state(text: &str) -> Result<Vec<DesktopState>, String> {
+    let value = parse_json_output(text, "设备状态")?;
+    let apps = value
+        .get("apps")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "设备状态缺少 apps 列表".to_string())?;
+    let mut out = Vec::new();
+    for app in apps {
+        let id = str_of(app, "id");
+        if id.is_empty() {
+            continue;
+        }
+        let delivered = app.get("delivered");
+        let device = app.get("device");
+        let state = str_of(app, "state");
+        out.push(DesktopState {
+            id,
+            bundle_id: str_of(app, "bundle_id"),
+            delivered_version: delivered
+                .map(|v| str_of(v, "version_name"))
+                .unwrap_or_default(),
+            delivered_code: delivered
+                .map(|v| json_i64(v.get("version_code")))
+                .unwrap_or(0),
+            variant: str_of(app, "variant"),
+            installed: app.get("installed").and_then(Value::as_bool),
+            device_version: device
+                .map(|v| str_of(v, "version_name"))
+                .unwrap_or_default(),
+            device_code: device.map(|v| json_i64(v.get("version_code"))).unwrap_or(0),
+            running: app.get("running").and_then(Value::as_bool),
+            state: if state.is_empty() {
+                "unknown".to_string()
+            } else {
+                state
+            },
+            reason: str_of(app, "reason"),
+            error_detail: app
+                .get("error")
+                .and_then(|e| e.get("detail"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        });
+    }
+    Ok(out)
+}
+
+fn parse_json_output(text: &str, label: &str) -> Result<Value, String> {
+    let cleaned = strip_ansi(text);
+    let trimmed = cleaned.trim();
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            for line in trimmed.lines().rev() {
+                let line = line.trim();
+                if line.starts_with('{')
+                    && let Ok(value) = serde_json::from_str::<Value>(line)
+                {
+                    return Ok(value);
+                }
+            }
+            Err(format!("{label}格式无效：{error}"))
+        }
+    }
 }
 
 pub fn query_brew_env(env: &HostEnv) -> Result<BrewEnvData, String> {
@@ -405,7 +486,7 @@ pub struct BrewEnvData {
     pub content: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct DesktopApp {
     pub id: String,
     pub name: String,
@@ -413,7 +494,70 @@ pub struct DesktopApp {
     pub delivered_version: String,
     pub delivered_code: i64,
     pub variant: String,
+    pub can_install: bool,
+    pub installed: Option<bool>,
+    pub device_version: String,
+    pub device_code: i64,
+    pub running: Option<bool>,
     pub state: String,
+    pub reason: String,
+    pub error_detail: String,
+}
+
+impl DesktopApp {
+    pub fn apply_state(&mut self, state: &DesktopState) {
+        if !state.bundle_id.is_empty() {
+            self.bundle_id = state.bundle_id.clone();
+        }
+        if !state.delivered_version.is_empty() {
+            self.delivered_version = state.delivered_version.clone();
+            self.delivered_code = state.delivered_code;
+        }
+        if !state.variant.is_empty() {
+            self.variant = state.variant.clone();
+        }
+        self.installed = state.installed;
+        self.device_version = state.device_version.clone();
+        self.device_code = state.device_code;
+        self.running = state.running;
+        self.state = state.state.clone();
+        self.reason = state.reason.clone();
+        self.error_detail = state.error_detail.clone();
+    }
+
+    pub fn status_label(&self) -> &'static str {
+        match self.state.as_str() {
+            "installed" if self.running == Some(true) => "运行中",
+            "installed" => "已安装",
+            "update_available" => "可更新",
+            "not_installed" => "未安装",
+            _ if !self.error_detail.is_empty() => "查询失败",
+            _ => "状态未知",
+        }
+    }
+
+    pub fn action_label(&self) -> &'static str {
+        match self.state.as_str() {
+            "update_available" => "更新",
+            "installed" => "重装",
+            _ => "安装",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DesktopState {
+    pub id: String,
+    pub bundle_id: String,
+    pub delivered_version: String,
+    pub delivered_code: i64,
+    pub variant: String,
+    pub installed: Option<bool>,
+    pub device_version: String,
+    pub device_code: i64,
+    pub running: Option<bool>,
+    pub state: String,
+    pub reason: String,
     pub error_detail: String,
 }
 
@@ -1114,6 +1258,14 @@ fn str_of(value: &Value, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
+}
+
+fn json_i64(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Number(number)) => number.as_i64().unwrap_or(0),
+        Some(Value::String(text)) => text.parse::<i64>().unwrap_or(0),
+        _ => 0,
+    }
 }
 
 fn string_array(value: Option<&Value>) -> Vec<String> {
