@@ -1,10 +1,9 @@
 class Magpie < Formula
   desc "Pick the model each AI coding agent on your machine uses"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6726.tar.gz"
-  sha256 "a60efade95172eb596de2f806ff1b66ce5e989d0a52b20ab1f6635f798b42728"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6852.tar.gz"
+  sha256 "7cbe84906d0be129071dd6d037790a983bf262acb78f0b3c9c8d1c0c11083cab"
   license "MIT"
-  revision 2
 
   livecheck do
     url :stable
