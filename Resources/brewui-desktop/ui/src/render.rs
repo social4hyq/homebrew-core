@@ -1143,13 +1143,12 @@ impl BrewUi {
                     .flex_col()
                     .gap(px(1.0))
                     .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                        if event.click_count == 2 {
-                            window.zoom_window();
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|ui, event, window, cx| {
+                            ui.on_titlebar_mouse_down(event, window, cx);
+                        }),
+                    )
                     .child(
                         div()
                             .text_size(theme::scaled(15.0))
@@ -1171,13 +1170,12 @@ impl BrewUi {
                     .min_w_0()
                     .h_full()
                     .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                        if event.click_count == 2 {
-                            window.zoom_window();
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|ui, event, window, cx| {
+                            ui.on_titlebar_mouse_down(event, window, cx);
+                        }),
+                    ),
             )
             .child(right)
             .into_any_element()

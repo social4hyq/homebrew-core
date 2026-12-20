@@ -18,7 +18,7 @@ use crate::save_path::{default_save_path, valid_save_path};
 use crate::terminal::{AnsiSpan, TerminalBuffer};
 use crate::theme::{self, Palette};
 use gpui::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-font-scale";
 const CONSOLE_AUTO_EXPAND_PATH: &str =
@@ -309,6 +309,7 @@ pub struct BrewUi {
     pub window_bounds_observer: Option<Subscription>,
     pub window_save_task: Option<Task<()>>,
     pub last_saved_bounds: Option<SavedWindow>,
+    pub last_titlebar_click: Option<(Instant, Point<Pixels>)>,
     pub installed_search_focus: FocusHandle,
     pub upgrades_search_focus: FocusHandle,
     pub discover_search_focus: FocusHandle,
@@ -461,6 +462,7 @@ impl BrewUi {
             window_bounds_observer: None,
             window_save_task: None,
             last_saved_bounds: None,
+            last_titlebar_click: None,
             installed_search_focus: cx.focus_handle(),
             upgrades_search_focus: cx.focus_handle(),
             discover_search_focus: cx.focus_handle(),
@@ -491,6 +493,28 @@ impl BrewUi {
             theme::dark()
         } else {
             theme::light()
+        }
+    }
+
+    pub fn on_titlebar_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        let is_double_click = event.click_count >= 2
+            || self.last_titlebar_click.is_some_and(|(at, position)| {
+                now.duration_since(at) <= Duration::from_millis(500)
+                    && (event.position - position).magnitude() <= f64::from(px(8.0))
+            });
+        if is_double_click {
+            self.last_titlebar_click = None;
+            window.zoom_window();
+            window.prevent_default();
+            cx.stop_propagation();
+        } else {
+            self.last_titlebar_click = Some((now, event.position));
         }
     }
 
