@@ -93,6 +93,11 @@ class OhosGlobalMouseBackend final : public GlobalMouseBackend {
             onEvent(*result.event);
     }
 
+    bool shortcutKeyDown(quint32) const override {
+        // The OHOS monitor only tracks modifiers; physical key state is unavailable here.
+        return false;
+    }
+
     GlobalMousePermissionState permissionState() const override {
         QMutexLocker lock(&mutex);
         return permission;

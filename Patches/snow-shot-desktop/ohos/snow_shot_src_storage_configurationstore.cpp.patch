@@ -1,0 +1,13 @@
+OHOS: use iterator-based algorithms for Qt shortcut containers.
+
+--- a/snow_shot/src/storage/configurationstore.cpp
++++ b/snow_shot/src/storage/configurationstore.cpp
+@@ -156,7 +156,7 @@
+                 break;
+             const auto resolved = shortcuts::resolveShortcut(binding);
+             if (!resolved.valid() ||
+-                std::ranges::any_of(assigned, [&resolved, &key](const auto& existing) {
++                std::any_of(assigned.cbegin(), assigned.cend(), [&resolved, &key](const auto& existing) {
+                     return existing.second == resolved &&
+                            (key == existing.first ||
+                             shortcuts::localShortcutKeysMayConflict(key, existing.first));
