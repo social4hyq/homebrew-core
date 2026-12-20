@@ -5,7 +5,7 @@
 ## 架构
 - **GPUI 界面**：Rust cdylib `libbrewui_ui.so` 通过 `gpui-ohos` + `openharmony-ability` 在 XComponent 中渲染，复用 Herdr 验证过的 OHOS GPUI 平台补丁（输入/IME/文本/渲染/窗口），并修正了 monochrome sprite 颜色编码问题；界面采用官方 BrewUI 设计令牌、右侧详情栏和可折叠底部控制台。
 - **ArkTS 壳（无 ArkUI 业务界面）**：`EntryAbility` 继承 `NativeAbility`，负责配置权限、启动内嵌 `brewui-host`、写入宿主 token/路径环境；`pages/Index.ets` 只挂载 `DefaultXComponent`，全部界面由 GPUI 绘制。
-- **宿主桥**：纯 Rust 的 `brewui-host`（不依赖 Python 运行时）以 rawfile 打进 HAP，监听 `127.0.0.1:19877`，使用随机配对令牌鉴权。
+- **宿主桥**：纯 Rust 的 `brewui-host`（不依赖 Python 运行时）以 rawfile 打进 HAP，监听 `127.0.0.1:19877`，使用随机配对令牌鉴权。`brew test` 还会编译并运行不依赖 GPUI 的确定性模型测试，覆盖命令导航、任务历史、ANSI 与进度、文本编辑、面板尺寸和语言选择。
 
 ## 页面与能力
 - **已安装 / 升级**：统一管理 Formula 与 Cask，支持搜索、全部/Formulae/Casks 本地筛选、隐藏依赖、排序、安装状态与详情、升级/确认卸载/重装/固定、Formula 和 Cask 两阶段汇总升级及 `--dry-run` 预览。详情页提供命令复制、依赖跳转、被依赖关系与卸载保护。
