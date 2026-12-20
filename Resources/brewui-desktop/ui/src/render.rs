@@ -305,6 +305,7 @@ pub(crate) fn input_field(
         InputTarget::Tap => "tap-input",
         InputTarget::Trust => "trust-input",
         InputTarget::BrewEnv => "brew-env-input",
+        InputTarget::SavePath => "save-path-input",
     };
     let focus_click = focus.clone();
     let mut d = div()
@@ -1401,7 +1402,9 @@ impl BrewUi {
                     BtnKind::Secondary,
                     !self.console_exporting && !self.console_text.is_empty(),
                     *p,
-                    |ui, window, cx| ui.export_console(window, cx),
+                    |ui, window, cx| {
+                        ui.open_save_dialog(crate::app::SaveKind::ConsoleLog, window, cx)
+                    },
                 ))
                 .child(action_button(
                     this.clone(),
@@ -1609,6 +1612,114 @@ impl BrewUi {
             );
         }
         console.into_any_element()
+    }
+
+    fn render_save_dialog(
+        &self,
+        this: &Entity<BrewUi>,
+        window: &Window,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> Option<AnyElement> {
+        let kind = self.save_dialog?;
+        let (title, subtitle) = match kind {
+            crate::app::SaveKind::ConsoleLog => (
+                l10n::text("导出控制台日志", "Export Console Log"),
+                l10n::text(
+                    "选择用户目录内的保存位置，宿主会创建所需目录。",
+                    "Choose a path inside your home folder; missing folders are created.",
+                ),
+            ),
+            crate::app::SaveKind::Brewfile => (
+                l10n::text("保存 Brewfile", "Save Brewfile"),
+                l10n::text(
+                    "选择用户目录内的目标文件，先前的文件会被覆盖。",
+                    "Choose a destination inside your home folder; an existing file will be replaced.",
+                ),
+            ),
+        };
+        let input = input_field(
+            cx,
+            window,
+            InputTarget::SavePath,
+            &self.save_path,
+            self.input_edit(InputTarget::SavePath),
+            l10n::text("保存路径", "Destination path"),
+            *p,
+            &self.save_focus,
+            None,
+        );
+        let mut panel = div()
+            .id("save-dialog-panel")
+            .w(px(520.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(16.0))
+            .rounded(px(12.0))
+            .bg(p.elevated)
+            .border_1()
+            .border_color(p.border)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(12.0), p.shadow.into()).blur_radius(px(32.0)),
+            ])
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            })
+            .child(page_header(title, subtitle.to_string(), *p))
+            .child(input);
+        if !self.save_error.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.error)
+                    .child(self.save_error.clone()),
+            );
+        }
+        panel = panel.child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(8.0))
+                .child(action_button(
+                    this.clone(),
+                    "save-dialog-cancel",
+                    l10n::text("取消", "Cancel"),
+                    BtnKind::Secondary,
+                    true,
+                    *p,
+                    |ui, _window, cx| ui.cancel_save_dialog(cx),
+                ))
+                .child(action_button(
+                    this.clone(),
+                    "save-dialog-confirm",
+                    l10n::text("保存", "Save"),
+                    BtnKind::Primary,
+                    !self.save_path.trim().is_empty(),
+                    *p,
+                    |ui, window, cx| ui.submit_save_dialog(window, cx),
+                )),
+        );
+        let this_close = this.clone();
+        Some(
+            div()
+                .id("save-dialog-overlay")
+                .absolute()
+                .size_full()
+                .bg(rgba(0x00000055))
+                .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                    this_close.update(cx, |ui, cx| ui.cancel_save_dialog(cx));
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(panel),
+                )
+                .into_any_element(),
+        )
     }
 
     fn render_command_palette(&self, this: &Entity<BrewUi>, p: &Palette) -> Option<AnyElement> {
@@ -1836,6 +1947,7 @@ impl Render for BrewUi {
             .child(body)
             .child(self.render_console(&this, window, &p));
         let command_palette = self.render_command_palette(&this, &p);
+        let save_dialog = self.render_save_dialog(&this, window, cx, &p);
 
         let mut root = div()
             .size_full()
@@ -1872,6 +1984,9 @@ impl Render for BrewUi {
             .child(main_col);
         if let Some(command_palette) = command_palette {
             root = root.child(command_palette);
+        }
+        if let Some(save_dialog) = save_dialog {
+            root = root.child(save_dialog);
         }
         root
     }

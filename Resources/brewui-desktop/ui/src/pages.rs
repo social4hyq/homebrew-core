@@ -2167,18 +2167,7 @@ impl BrewUi {
                     !self.task_phase.is_running(),
                     p,
                     |ui, window, cx| {
-                        ui.run_write(
-                            window,
-                            cx,
-                            "导出 Brewfile".to_string(),
-                            vec![
-                                "bundle".to_string(),
-                                "dump".to_string(),
-                                "--file=Brewfile".to_string(),
-                                "--force".to_string(),
-                            ],
-                            AfterJob::None,
-                        )
+                        ui.open_save_dialog(crate::app::SaveKind::Brewfile, window, cx)
                     },
                 )),
         );

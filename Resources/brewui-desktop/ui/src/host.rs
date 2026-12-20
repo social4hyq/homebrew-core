@@ -399,10 +399,28 @@ pub fn cancel_job(env: &HostEnv, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn export_console(env: &HostEnv, label: &str, output: &str) -> Result<String, String> {
+pub fn prepare_save_path(env: &HostEnv, path: &str) -> Result<String, String> {
+    let body = serde_json::json!({ "path": path }).to_string();
+    let text = request(env, "POST", "/prepare-save-path", Some(&body))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("保存路径响应格式无效：{e}"))?;
+    value
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| "保存路径响应缺少路径".to_string())
+}
+
+pub fn export_console(
+    env: &HostEnv,
+    label: &str,
+    output: &str,
+    path: Option<&str>,
+) -> Result<String, String> {
     let body = serde_json::json!({
         "label": label,
         "content": output,
+        "path": path,
     })
     .to_string();
     let text = request(env, "POST", "/console-export", Some(&body))?;
