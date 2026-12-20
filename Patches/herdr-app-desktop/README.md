@@ -10,6 +10,7 @@ Each directory applies to a different source tree staged by the formula:
 | `ghostty/` | ghostty commit `291fd050b9e9c293c8adb6a140742649b7e42d3a`, staged as `vendor/ghostty` |
 | `openharmony-ability/` | `openharmony-ability` 1.0.0-beta.5 crate, staged as `vendor/openharmony-ability` |
 | `gpui-ohos/` | `gpui-ohos` 0.0.1-beta.0 crate, staged as `vendor/gpui-ohos` |
+| `openharmony-ability-plugin-clipboard/` | `openharmony-ability-plugin-clipboard` 1.0.0-beta.5 crate, staged as `vendor/openharmony-ability-plugin-clipboard` |
 | `ohos/` | herdr-app itself |
 
 Apply a directory to a clean checkout in filename order:

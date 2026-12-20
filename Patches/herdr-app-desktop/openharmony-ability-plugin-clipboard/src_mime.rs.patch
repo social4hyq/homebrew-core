@@ -1,0 +1,53 @@
+diff --git a/src/mime.rs b/src/mime.rs
+--- a/src/mime.rs
++++ b/src/mime.rs
+@@ -77,6 +77,9 @@
+ ];
+ 
+ pub fn native_type(mime: &str) -> &str {
++    if mime == "text/uri" {
++        return "general.file-uri";
++    }
+     FORMATS
+         .iter()
+         .find_map(|(candidate, native)| (*candidate == mime).then_some(*native))
+@@ -84,6 +87,11 @@
+ }
+ 
+ pub fn mime_type(native: &str) -> &str {
++    // Legacy pasteboard files (Files app) publish URIs as "text/uri",
++    // while UDMF names the same data "general.file-uri".
++    if native == "text/uri" {
++        return "text/uri-list";
++    }
+     FORMATS
+         .iter()
+         .find_map(|(mime, candidate)| (*candidate == native).then_some(*mime))
+@@ -246,6 +254,27 @@
+     }
+ 
+     #[test]
++    fn legacy_text_uri_reads_as_file_uri_list() {
++        assert_eq!(native_type("text/uri"), "general.file-uri");
++        assert_eq!(mime_type("text/uri"), "text/uri-list");
++        let entry = read_entry(
++            "text/uri",
++            || Err(ClipboardError::Native("not text".into())),
++            || Err(ClipboardError::Native("not html".into())),
++            |format| {
++                assert_eq!(format, "text/uri");
++                Ok(b"file://docs/storage/Users/currentUser/Documents/a.txt".to_vec())
++            },
++        )
++        .unwrap();
++        assert_eq!(entry.format, "text/uri-list");
++        assert_eq!(
++            entry.bytes,
++            b"file://docs/storage/Users/currentUser/Documents/a.txt"
++        );
++    }
++
++    #[test]
+     fn exact_binary_multiple_images_and_nul_survive() {
+         let input = vec![
+             entry("image/png", b"\x89PNG\r\n\x1a\n\xff\0"),
