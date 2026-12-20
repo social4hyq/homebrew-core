@@ -1125,6 +1125,19 @@ impl BrewUi {
             header = header
                 .child(action_button(
                     this.clone(),
+                    "console-export",
+                    if self.console_exporting {
+                        "导出中…"
+                    } else {
+                        "导出"
+                    },
+                    BtnKind::Secondary,
+                    !self.console_exporting && !self.console_text.is_empty(),
+                    *p,
+                    |ui, window, cx| ui.export_console(window, cx),
+                ))
+                .child(action_button(
+                    this.clone(),
                     "console-copy",
                     "复制",
                     BtnKind::Secondary,
@@ -1225,6 +1238,24 @@ impl BrewUi {
             console = console.child(tabs);
         }
         if self.console_expanded {
+            let this_resize = this.clone();
+            console = console.child(
+                div()
+                    .id("console-resize-handle")
+                    .h(px(8.0))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .bg(p.panel)
+                    .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+                        this_resize.update(cx, |ui, cx| {
+                            ui.start_console_resize(f32::from(event.position.y), cx)
+                        });
+                    })
+                    .child(div().w(px(36.0)).h(px(3.0)).rounded_full().bg(p.border)),
+            );
             let output = if self.console_text.is_empty() {
                 "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。".to_string()
             } else {
@@ -1233,7 +1264,7 @@ impl BrewUi {
             console = console.child(
                 div()
                     .id("console-output")
-                    .h(px(theme::CONSOLE_OUTPUT_HEIGHT))
+                    .h(px(self.console_height))
                     .w_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.console_scroll)
@@ -1318,6 +1349,15 @@ impl Render for BrewUi {
             .on_key_down(cx.listener(|this, event, window, cx| {
                 this.on_global_key(event, window, cx);
             }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                this.update_console_resize(f32::from(event.position.y), cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    this.finish_console_resize(cx);
+                }),
+            )
             .overflow_hidden()
             .child(self.render_sidebar(&this, &p))
             .child(main_col)

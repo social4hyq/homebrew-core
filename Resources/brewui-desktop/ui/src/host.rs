@@ -399,6 +399,21 @@ pub fn cancel_job(env: &HostEnv, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn export_console(env: &HostEnv, label: &str, output: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "label": label,
+        "content": output,
+    })
+    .to_string();
+    let text = request(env, "POST", "/console-export", Some(&body))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("导出响应格式无效：{e}"))?;
+    value
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| "导出响应缺少文件路径".to_string())
+}
+
 pub fn wait_for_host(env: &HostEnv) -> Result<(), String> {
     for _ in 0..6 {
         if ready(env) {
