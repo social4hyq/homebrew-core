@@ -1,0 +1,403 @@
+#[derive(Clone, Debug, Default)]
+pub struct DesktopApp {
+    pub id: String,
+    pub name: String,
+    pub desc: String,
+    pub tap: String,
+    pub license: String,
+    pub homepage: String,
+    pub deps: Vec<String>,
+    pub caveats: String,
+    pub catalogue_version: String,
+    pub formula_version: String,
+    pub formula_installed: bool,
+    pub formula_outdated: bool,
+    pub formula_deprecated: bool,
+    pub bundle_id: String,
+    pub delivered_version: String,
+    pub delivered_code: i64,
+    pub variant: String,
+    pub can_install: bool,
+    pub installed: Option<bool>,
+    pub device_version: String,
+    pub device_code: i64,
+    pub running: Option<bool>,
+    pub state: String,
+    pub reason: String,
+    pub error_detail: String,
+}
+
+impl DesktopApp {
+    pub fn apply_delivery(&mut self, delivery: &DesktopApp) {
+        if !delivery.bundle_id.is_empty() {
+            self.bundle_id = delivery.bundle_id.clone();
+        }
+        self.delivered_version = delivery.delivered_version.clone();
+        self.delivered_code = delivery.delivered_code;
+        if !delivery.variant.is_empty() {
+            self.variant = delivery.variant.clone();
+        }
+        self.can_install = delivery.can_install;
+        self.formula_installed = true;
+        if self.formula_version.is_empty() {
+            self.formula_version = delivery.delivered_version.clone();
+        }
+        if self.catalogue_version.is_empty() {
+            self.catalogue_version = delivery.delivered_version.clone();
+        }
+    }
+
+    pub fn apply_state(&mut self, state: &DesktopState) {
+        if !state.bundle_id.is_empty() {
+            self.bundle_id = state.bundle_id.clone();
+        }
+        if !state.delivered_version.is_empty() {
+            self.delivered_version = state.delivered_version.clone();
+            self.delivered_code = state.delivered_code;
+        }
+        if !state.variant.is_empty() {
+            self.variant = state.variant.clone();
+        }
+        self.formula_installed = true;
+        self.installed = state.installed;
+        self.device_version = state.device_version.clone();
+        self.device_code = state.device_code;
+        self.running = state.running;
+        self.state = state.state.clone();
+        self.reason = state.reason.clone();
+        self.error_detail = state.error_detail.clone();
+    }
+
+    pub fn is_self_managed(&self) -> bool {
+        matches!(
+            self.name.as_str(),
+            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
+        )
+    }
+
+    pub fn has_update(&self) -> bool {
+        self.formula_outdated || self.state == "update_available"
+    }
+
+    pub fn needs_install(&self) -> bool {
+        !self.formula_installed || self.installed == Some(false) || self.state == "not_installed"
+    }
+
+    pub fn primary_action(&self) -> Option<DesktopPrimaryAction> {
+        if self.is_self_managed() {
+            return (self.installed == Some(true) && self.running == Some(false))
+                .then_some(DesktopPrimaryAction::Start);
+        }
+        if self.state == "device_newer" {
+            return (self.formula_outdated && self.can_install)
+                .then_some(DesktopPrimaryAction::UpdateFormula);
+        }
+        if self.formula_installed && self.has_update() && self.can_install {
+            return Some(DesktopPrimaryAction::Update);
+        }
+        if self.installed == Some(true) {
+            return (self.running == Some(false)).then_some(DesktopPrimaryAction::Start);
+        }
+        if !self.formula_installed {
+            return self.can_install.then_some(DesktopPrimaryAction::Install);
+        }
+        if self.installed == Some(false) || self.state == "not_installed" {
+            return self
+                .can_install
+                .then_some(DesktopPrimaryAction::InstallDevice);
+        }
+        None
+    }
+
+    pub fn primary_steps(&self) -> Vec<DesktopTaskStep> {
+        match self.primary_action() {
+            Some(DesktopPrimaryAction::Install) => {
+                vec![DesktopTaskStep::InstallFormula, DesktopTaskStep::Deploy]
+            }
+            Some(DesktopPrimaryAction::InstallDevice) => vec![DesktopTaskStep::Deploy],
+            Some(DesktopPrimaryAction::Update) => {
+                let mut steps = Vec::new();
+                if self.formula_outdated {
+                    steps.push(DesktopTaskStep::UpgradeFormula);
+                }
+                steps.push(DesktopTaskStep::Deploy);
+                steps
+            }
+            Some(DesktopPrimaryAction::UpdateFormula) => vec![DesktopTaskStep::UpgradeFormula],
+            Some(DesktopPrimaryAction::Start) => vec![DesktopTaskStep::Start],
+            None => Vec::new(),
+        }
+    }
+
+    pub fn complete_uninstall_steps(&self) -> Vec<DesktopTaskStep> {
+        if self.is_self_managed() || self.installed.is_none() {
+            return Vec::new();
+        }
+        let mut steps = Vec::new();
+        if self.installed == Some(true) {
+            steps.push(DesktopTaskStep::UninstallDevice);
+        }
+        if self.formula_installed {
+            steps.push(DesktopTaskStep::UninstallFormula);
+        }
+        steps
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DesktopState {
+    pub id: String,
+    pub bundle_id: String,
+    pub delivered_version: String,
+    pub delivered_code: i64,
+    pub variant: String,
+    pub installed: Option<bool>,
+    pub device_version: String,
+    pub device_code: i64,
+    pub running: Option<bool>,
+    pub state: String,
+    pub reason: String,
+    pub error_detail: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopPrimaryAction {
+    Install,
+    InstallDevice,
+    Update,
+    UpdateFormula,
+    Start,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopTaskStep {
+    InstallFormula,
+    UpgradeFormula,
+    Deploy,
+    Start,
+    UninstallDevice,
+    UninstallFormula,
+}
+
+pub fn merge_desktop_inventory(
+    catalogue: Vec<DesktopApp>,
+    delivered: Vec<DesktopApp>,
+) -> Vec<DesktopApp> {
+    let mut apps = catalogue;
+    for delivery in delivered {
+        if let Some(app) = apps.iter_mut().find(|app| app.id == delivery.id) {
+            app.apply_delivery(&delivery);
+        } else {
+            let mut app = DesktopApp {
+                id: delivery.id.clone(),
+                name: delivery.name.clone(),
+                ..DesktopApp::default()
+            };
+            app.apply_delivery(&delivery);
+            apps.push(app);
+        }
+    }
+    apps.sort_by(|left, right| left.name.cmp(&right.name));
+    apps
+}
+
+pub fn next_desktop_steps(
+    success: bool,
+    steps: Vec<DesktopTaskStep>,
+) -> Option<Vec<DesktopTaskStep>> {
+    (success && !steps.is_empty()).then_some(steps)
+}
+
+pub fn filtered_desktop_apps(apps: &[DesktopApp], query: &str, scope: usize) -> Vec<DesktopApp> {
+    let query = query.trim().to_lowercase();
+    let mut filtered: Vec<DesktopApp> = apps
+        .iter()
+        .filter(|app| {
+            let scope_matches = match scope {
+                1 => app.needs_install(),
+                2 => app.installed == Some(true),
+                3 => app.has_update(),
+                _ => true,
+            };
+            scope_matches
+                && (query.is_empty()
+                    || app.name.to_lowercase().contains(&query)
+                    || app.id.to_lowercase().contains(&query)
+                    || app.bundle_id.to_lowercase().contains(&query)
+                    || app.desc.to_lowercase().contains(&query)
+                    || app.tap.to_lowercase().contains(&query))
+        })
+        .cloned()
+        .collect();
+    filtered.sort_by(|left, right| left.name.cmp(&right.name));
+    filtered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(id: &str) -> DesktopApp {
+        DesktopApp {
+            id: id.to_string(),
+            name: id.rsplit('/').next().unwrap_or(id).to_string(),
+            can_install: true,
+            ..DesktopApp::default()
+        }
+    }
+
+    #[test]
+    fn install_and_update_steps_are_recoverable() {
+        let mut available = app("social4hyq/core/demo-desktop");
+        assert_eq!(
+            available.primary_steps(),
+            vec![DesktopTaskStep::InstallFormula, DesktopTaskStep::Deploy]
+        );
+        available.formula_installed = true;
+        available.installed = Some(false);
+        available.state = "not_installed".into();
+        assert_eq!(available.primary_steps(), vec![DesktopTaskStep::Deploy]);
+        available.formula_outdated = true;
+        assert_eq!(
+            available.primary_steps(),
+            vec![DesktopTaskStep::UpgradeFormula, DesktopTaskStep::Deploy]
+        );
+        available.formula_outdated = false;
+        available.state = "update_available".into();
+        available.installed = Some(true);
+        assert_eq!(available.primary_steps(), vec![DesktopTaskStep::Deploy]);
+    }
+
+    #[test]
+    fn failed_steps_stop_the_sequence_and_refresh_actual_state() {
+        let remaining = vec![DesktopTaskStep::UninstallFormula];
+        assert_eq!(next_desktop_steps(true, remaining.clone()), Some(remaining));
+        assert_eq!(
+            next_desktop_steps(false, vec![DesktopTaskStep::UninstallFormula]),
+            None
+        );
+        assert_eq!(next_desktop_steps(true, Vec::new()), None);
+    }
+
+    #[test]
+    fn device_newer_never_schedules_a_downgrade() {
+        let mut newer = app("social4hyq/core/demo-desktop");
+        newer.formula_installed = true;
+        newer.installed = Some(true);
+        newer.state = "device_newer".into();
+        assert_eq!(newer.primary_action(), None);
+        newer.formula_outdated = true;
+        assert_eq!(newer.primary_steps(), vec![DesktopTaskStep::UpgradeFormula]);
+    }
+
+    #[test]
+    fn start_and_complete_uninstall_follow_device_state() {
+        let mut installed = app("social4hyq/core/demo-desktop");
+        installed.formula_installed = true;
+        installed.installed = Some(true);
+        installed.running = Some(false);
+        assert_eq!(installed.primary_steps(), vec![DesktopTaskStep::Start]);
+        assert_eq!(
+            installed.complete_uninstall_steps(),
+            vec![
+                DesktopTaskStep::UninstallDevice,
+                DesktopTaskStep::UninstallFormula,
+            ]
+        );
+        installed.installed = Some(false);
+        assert_eq!(
+            installed.complete_uninstall_steps(),
+            vec![DesktopTaskStep::UninstallFormula]
+        );
+        installed.installed = None;
+        assert!(installed.complete_uninstall_steps().is_empty());
+    }
+
+    #[test]
+    fn terminal_managed_apps_do_not_offer_direct_installation() {
+        let mut harbor = app("social4hyq/core/harbor-desktop");
+        harbor.can_install = false;
+        assert_eq!(harbor.primary_action(), None);
+        harbor.formula_installed = true;
+        harbor.installed = Some(false);
+        assert_eq!(harbor.primary_action(), None);
+    }
+
+    #[test]
+    fn self_managed_apps_only_offer_start() {
+        let mut brewui = app("social4hyq/core/brewui-desktop");
+        brewui.formula_installed = true;
+        brewui.formula_outdated = true;
+        brewui.installed = Some(true);
+        brewui.running = Some(true);
+        assert_eq!(brewui.primary_action(), None);
+        assert!(brewui.complete_uninstall_steps().is_empty());
+        brewui.running = Some(false);
+        assert_eq!(brewui.primary_action(), Some(DesktopPrimaryAction::Start));
+    }
+
+    #[test]
+    fn catalogue_delivery_and_state_remain_separate() {
+        let mut catalogue = app("social4hyq/core/avalonia-openharmony");
+        catalogue.desc = "Counter sample".into();
+        catalogue.catalogue_version = "12.2.2".into();
+        let mut delivery = app("social4hyq/core/avalonia-openharmony");
+        delivery.delivered_version = "12.2.2".into();
+        delivery.bundle_id = "org.avalonia.openharmony.upstreamcounter".into();
+        delivery.variant = "basic".into();
+        let mut merged = merge_desktop_inventory(vec![catalogue], vec![delivery]);
+        assert_eq!(merged.len(), 1);
+        assert!(merged[0].formula_installed);
+        assert_eq!(merged[0].desc, "Counter sample");
+        assert_eq!(
+            merged[0].bundle_id,
+            "org.avalonia.openharmony.upstreamcounter"
+        );
+        assert_eq!(merged[0].installed, None);
+        let id = merged[0].id.clone();
+        merged[0].apply_state(&DesktopState {
+            id,
+            installed: Some(false),
+            state: "not_installed".into(),
+            ..DesktopState::default()
+        });
+        assert_eq!(merged[0].installed, Some(false));
+        assert_eq!(merged[0].catalogue_version, "12.2.2");
+    }
+
+    #[test]
+    fn delivered_only_apps_survive_missing_catalogue_metadata() {
+        let mut delivery = app("social4hyq/core/legacy-app");
+        delivery.delivered_version = "1.0.0".into();
+        let merged = merge_desktop_inventory(Vec::new(), vec![delivery]);
+        assert_eq!(merged.len(), 1);
+        assert!(merged[0].formula_installed);
+        assert_eq!(merged[0].catalogue_version, "1.0.0");
+    }
+
+    #[test]
+    fn filters_cover_discovery_installation_and_updates() {
+        let mut available = app("social4hyq/core/available-desktop");
+        available.desc = "Useful editor".into();
+        let mut delivered = app("social4hyq/core/delivered-desktop");
+        delivered.formula_installed = true;
+        delivered.installed = Some(false);
+        delivered.state = "not_installed".into();
+        let mut installed = app("social4hyq/core/installed-desktop");
+        installed.formula_installed = true;
+        installed.installed = Some(true);
+        installed.running = Some(true);
+        let mut outdated = app("social4hyq/core/outdated-desktop");
+        outdated.formula_installed = true;
+        outdated.formula_outdated = true;
+        outdated.installed = Some(true);
+        let apps = vec![available, delivered, installed, outdated];
+        assert_eq!(filtered_desktop_apps(&apps, "", 0).len(), 4);
+        assert_eq!(filtered_desktop_apps(&apps, "", 1).len(), 2);
+        assert_eq!(filtered_desktop_apps(&apps, "", 2).len(), 2);
+        assert_eq!(filtered_desktop_apps(&apps, "", 3).len(), 1);
+        let found = filtered_desktop_apps(&apps, "editor", 0);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "available-desktop");
+    }
+}

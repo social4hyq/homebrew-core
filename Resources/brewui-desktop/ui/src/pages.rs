@@ -3,6 +3,7 @@
 use crate::app::{
     AfterJob, BrewUi, InputTarget, Page, doctor_fix_args, valid_tap, valid_trust, version_text,
 };
+use crate::desktop::DesktopPrimaryAction;
 use crate::host::{CataloguePackage, DesktopApp, LivePkg};
 use crate::l10n;
 use crate::render::{
@@ -37,20 +38,6 @@ fn empty_state(title: &str, detail: &str, p: Palette) -> Div {
                 .text_color(p.muted)
                 .child(detail.to_string()),
         )
-}
-
-fn toolbar(p: Palette) -> Div {
-    div()
-        .flex_none()
-        .h(px(44.0))
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(16.0))
-        .bg(p.panel)
-        .border_b_1()
-        .border_color(p.border_soft)
 }
 
 fn section_card(title: &str, p: Palette) -> Div {
@@ -93,51 +80,85 @@ fn is_terminal_managed_pkg(pkg: &LivePkg) -> bool {
 }
 
 fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str, Rgba, Rgba) {
-    if loading && app.state == "unknown" {
-        return (l10n::text("查询中…", "Querying…"), p.info, p.info_soft);
+    if app.has_update() {
+        return (
+            l10n::text("可更新", "Update available"),
+            p.warning,
+            p.warning_soft,
+        );
     }
-    let (fg, bg) = match app.state.as_str() {
-        "installed" => (p.success, p.success_soft),
-        "update_available" => (p.warning, p.warning_soft),
-        "device_newer" => (p.warning, p.warning_soft),
-        "not_installed" => (p.info, p.info_soft),
-        _ if !app.error_detail.is_empty() => (p.error, p.error_soft),
-        _ => (p.warning, p.warning_soft),
-    };
-    (app.status_label(), fg, bg)
+    if app.state == "device_newer" {
+        return (
+            l10n::text("设备版本较新", "Newer on device"),
+            p.warning,
+            p.warning_soft,
+        );
+    }
+    if app.running == Some(true) {
+        return (l10n::text("运行中", "Running"), p.success, p.success_soft);
+    }
+    if app.installed == Some(true) {
+        return (l10n::text("已安装", "Installed"), p.success, p.success_soft);
+    }
+    if !app.error_detail.is_empty() {
+        return (
+            l10n::text("查询失败", "Query failed"),
+            p.error,
+            p.error_soft,
+        );
+    }
+    if app.formula_installed {
+        if app.installed == Some(false) || app.state == "not_installed" {
+            return (l10n::text("已交付", "Delivered"), p.info, p.info_soft);
+        }
+        if loading {
+            return (l10n::text("查询中…", "Querying…"), p.info, p.info_soft);
+        }
+        return (l10n::text("状态未知", "Unknown"), p.warning, p.warning_soft);
+    }
+    (l10n::text("可安装", "Available"), p.info, p.info_soft)
 }
 
 fn desktop_version_summary(app: &DesktopApp, loading: bool) -> String {
-    let delivered = format!(
-        "{} {}",
-        l10n::text("交付", "Delivered"),
-        version_text(&app.delivered_version, app.delivered_code)
-    );
-    match app.installed {
-        Some(true) if !app.device_version.is_empty() || app.device_code > 0 => format!(
-            "{delivered} · {} {}",
-            l10n::text("设备", "Device"),
-            version_text(&app.device_version, app.device_code)
-        ),
-        Some(true) => format!(
-            "{delivered} · {}",
-            l10n::text("设备已安装", "Installed on device")
-        ),
-        Some(false) => format!(
-            "{delivered} · {}",
-            l10n::text("设备未安装", "Not installed on device")
-        ),
-        None if !app.error_detail.is_empty() => {
-            format!("{delivered} · {}", l10n::text("查询失败", "Query failed"))
-        }
-        None if loading => format!(
-            "{delivered} · {}",
-            l10n::text("正在查询设备…", "Querying device…")
-        ),
-        None => format!(
-            "{delivered} · {}",
-            l10n::text("设备状态未知", "Device status unknown")
-        ),
+    if !app.formula_installed {
+        return format!(
+            "{} {}",
+            l10n::text("目录版本", "Catalogue"),
+            if app.catalogue_version.is_empty() {
+                "—"
+            } else {
+                &app.catalogue_version
+            }
+        );
+    }
+    let formula = if app.formula_version.is_empty() {
+        &app.delivered_version
+    } else {
+        &app.formula_version
+    };
+    let device = match app.installed {
+        Some(true) if !app.device_version.is_empty() => app.device_version.clone(),
+        Some(true) => l10n::text("已安装", "Installed").to_string(),
+        Some(false) => l10n::text("未安装", "Not installed").to_string(),
+        None if !app.error_detail.is_empty() => l10n::text("查询失败", "Query failed").to_string(),
+        None if loading => l10n::text("查询中…", "Querying…").to_string(),
+        None => l10n::text("状态未知", "Unknown").to_string(),
+    };
+    format!(
+        "Formula {} · {} {}",
+        if formula.is_empty() { "—" } else { formula },
+        l10n::text("设备", "Device"),
+        device
+    )
+}
+
+fn desktop_primary_label(action: DesktopPrimaryAction) -> &'static str {
+    match action {
+        DesktopPrimaryAction::Install => l10n::text("安装", "Install"),
+        DesktopPrimaryAction::InstallDevice => l10n::text("安装到设备", "Install on device"),
+        DesktopPrimaryAction::Update => l10n::text("更新", "Update"),
+        DesktopPrimaryAction::UpdateFormula => l10n::text("升级 Formula", "Upgrade formula"),
+        DesktopPrimaryAction::Start => l10n::text("启动", "Open"),
     }
 }
 
@@ -735,10 +756,11 @@ impl BrewUi {
         let selected = self.desktop_selected.clone();
         let task_running = self.task_phase.is_running();
         let state_loading = self.desktop_state_loading;
-        let pending = self
+        let desktop_loading = self.desktop_loading;
+        let updates = self
             .desktop_apps
             .iter()
-            .filter(|app| matches!(app.state.as_str(), "not_installed" | "update_available"))
+            .filter(|app| app.has_update())
             .count();
         let installed = self
             .desktop_apps
@@ -756,92 +778,99 @@ impl BrewUi {
             BtnKind::Secondary,
             !self.desktop_loading && !state_loading && !task_running,
             p,
-            |ui, window, cx| ui.refresh_desktop_apps(window, cx),
+            |ui, window, cx| ui.reload_desktop_apps(window, cx),
+        );
+        let update_index = action_button(
+            this.clone(),
+            "desktop-update-index",
+            l10n::text("更新目录", "Update catalogue"),
+            BtnKind::Secondary,
+            !self.desktop_loading && !task_running,
+            p,
+            |ui, window, cx| {
+                ui.run_write(
+                    window,
+                    cx,
+                    l10n::text("更新桌面应用目录", "Update desktop catalogue").to_string(),
+                    vec!["update".to_string(), "--quiet".to_string()],
+                    AfterJob::DesktopCatalogue,
+                )
+            },
         );
         let summary = if self.desktop_loading {
-            l10n::text("正在读取已交付桌面应用…", "Loading delivered desktop apps…").to_string()
-        } else if state_loading {
-            format!(
-                "{} · {}",
-                format!("{} {}", apps.len(), l10n::text("个已交付", "delivered")),
-                l10n::text("正在查询设备状态…", "querying device status…")
-            )
+            l10n::text("正在读取桌面应用目录…", "Loading desktop catalogue…").to_string()
         } else {
             format!(
-                "{} · {} {} · {} {} · {} {}",
-                format!(
-                    "{} {}",
-                    self.desktop_apps.len(),
-                    l10n::text("个已交付", "delivered")
-                ),
+                "{} {} · {} {} · {} {} · {} {}{}",
+                self.desktop_apps.len(),
+                l10n::text("个应用", "apps"),
                 installed,
                 l10n::text("已安装", "installed"),
-                pending,
-                l10n::text("待安装/更新", "pending"),
+                updates,
+                l10n::text("可更新", "updates"),
                 apps.len(),
-                l10n::text("当前显示", "shown")
+                l10n::text("当前显示", "shown"),
+                if state_loading {
+                    l10n::text(" · 正在查询设备", " · querying device")
+                } else {
+                    ""
+                }
             )
         };
-        let bar = toolbar(p)
+        let bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(page_header(
+                l10n::text("桌面应用", "Desktop Apps"),
+                summary,
+                p,
+            ))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::scaled(11.0))
-                    .text_color(p.muted)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(summary),
-            )
-            .child(segmented_control(
-                this.clone(),
-                "desktop-scope",
-                [
-                    l10n::text("全部", "All"),
-                    l10n::text("已安装", "Installed"),
-                    l10n::text("待处理", "Pending"),
-                ],
-                self.desktop_scope,
-                p,
-                |ui, scope, cx| {
-                    ui.desktop_scope = scope;
-                    ui.ensure_selection();
-                    cx.notify();
-                },
-            ))
-            .child(refresh);
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(segmented_control(
+                        this.clone(),
+                        "desktop-scope",
+                        [
+                            l10n::text("全部", "All"),
+                            l10n::text("待安装", "To install"),
+                            l10n::text("已安装", "Installed"),
+                            l10n::text("可更新", "Updates"),
+                        ],
+                        self.desktop_scope,
+                        p,
+                        |ui, scope, cx| {
+                            ui.desktop_scope = scope;
+                            ui.ensure_selection();
+                            cx.notify();
+                        },
+                    ))
+                    .child(div().flex_1())
+                    .child(update_index)
+                    .child(refresh),
+            );
         let note = div()
             .flex_none()
             .px(px(14.0))
             .py(px(7.0))
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
             .border_b_1()
             .border_color(p.border_soft)
             .bg(p.panel)
-            .child(
-                div()
-                    .text_size(theme::scaled(11.0))
-                    .text_color(p.muted)
-                    .child(l10n::text(
-                        "以下为已通过 Homebrew 交付的桌面应用，已同步设备上的实际安装状态与版本。",
-                        "Desktop apps delivered by Homebrew, with live installation status and versions from the device.",
-                    )),
-            )
-            .child(
-                div()
-                    .text_size(theme::scaled(10.0))
-                    .text_color(p.dim)
-                    .child(l10n::text(
-                        "可直接安装或更新到设备；首次调试授权、华为账号登录或签名修复可在终端用 ohos-app doctor 查看。",
-                        "Install or update directly on the device; run ohos-app doctor for signing or account setup.",
-                    )),
-            );
+            .text_size(theme::scaled(10.0))
+            .text_color(p.dim)
+            .child(l10n::text(
+                "安装会先交付 Formula，再部署 HAP；Formula 与设备版本分别显示。",
+                "Installation delivers the formula and then deploys the HAP; formula and device versions are shown separately.",
+            ));
         let mut column = div()
             .flex()
             .flex_col()
@@ -863,18 +892,24 @@ impl BrewUi {
             );
         }
         if self.desktop_loading {
-            column = column.child(skeleton_package_rows(10, 60.0, p));
+            column = column.child(skeleton_package_rows(10, 82.0, p));
         } else if apps.is_empty() {
             column = column.child(empty_state(
                 if self.desktop_apps.is_empty() {
-                    "没有已交付的桌面应用"
+                    l10n::text("没有可发现的桌面应用", "No desktop apps found")
                 } else {
-                    "没有匹配的桌面应用"
+                    l10n::text("没有匹配的桌面应用", "No matching desktop apps")
                 },
                 if self.desktop_apps.is_empty() {
-                    "检查 Homebrew prefix 下的 descriptor"
+                    l10n::text(
+                        "添加含 OHOS Formula 的 tap，然后更新目录",
+                        "Add a tap with OHOS formulae, then update the catalogue",
+                    )
                 } else {
-                    "调整搜索文字或状态筛选"
+                    l10n::text(
+                        "调整搜索文字或状态筛选",
+                        "Adjust the search text or status filter",
+                    )
                 },
                 p,
             ));
@@ -885,18 +920,12 @@ impl BrewUi {
                         let app = apps[ix].clone();
                         let is_selected = app.id == selected;
                         let this_row = this.clone();
-                        let command = format!("ohos-app install {} --ensure-acl", app.name);
                         let (badge, badge_fg, badge_bg) = desktop_badge(&app, state_loading, &p);
                         let summary = desktop_version_summary(&app, state_loading);
-                        let action_kind =
-                            if matches!(app.state.as_str(), "not_installed" | "update_available") {
-                                BtnKind::Primary
-                            } else {
-                                BtnKind::Secondary
-                            };
+                        let action = app.primary_action();
                         let mut row = div()
                             .id(("desktop-row", ix))
-                            .h(px(60.0))
+                            .h(px(82.0))
                             .w_full()
                             .flex()
                             .items_center()
@@ -930,98 +959,66 @@ impl BrewUi {
                                                     .text_ellipsis()
                                                     .child(app.name.clone()),
                                             )
-                                            .child(pill(badge, badge_fg, badge_bg, None)),
+                                            .child(pill(badge, badge_fg, badge_bg, None))
+                                            .when(app.formula_deprecated, |d| {
+                                                d.child(pill(
+                                                    l10n::text("已弃用", "Deprecated"),
+                                                    p.error,
+                                                    p.error_soft,
+                                                    None,
+                                                ))
+                                            }),
                                     )
                                     .child(
                                         div()
                                             .text_size(theme::scaled(11.0))
-                                            .font_family("monospace")
                                             .text_color(p.muted)
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .child(if app.desc.is_empty() {
+                                                app.id.clone()
+                                            } else {
+                                                app.desc.clone()
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(theme::scaled(10.0))
+                                            .font_family("monospace")
+                                            .text_color(p.dim)
                                             .overflow_hidden()
                                             .whitespace_nowrap()
                                             .text_ellipsis()
                                             .child(summary),
                                     ),
                             );
-                        if app.can_install {
+                        if let Some(action) = action {
                             let app_for_action = app.clone();
-                            row = row.child(action_button(
-                                this_row.clone(),
-                                SharedString::from(format!("desktop-install-{ix}")),
-                                app.action_label(),
-                                action_kind,
-                                !task_running
-                                    && !state_loading
-                                    && app.installed.is_some()
-                                    && app.state != "device_newer",
-                                p,
-                                move |ui, window, cx| {
-                                    ui.install_desktop(app_for_action.clone(), window, cx)
-                                },
-                            ));
-                        } else {
-                            let command_copy = command.clone();
-                            row = row.child(action_button(
-                                this_row.clone(),
-                                SharedString::from(format!("desktop-copy-{ix}")),
-                                "复制",
-                                BtnKind::Secondary,
-                                true,
-                                p,
-                                move |ui, _window, cx| ui.copy_text(command_copy.clone(), cx),
-                            ));
-                        }
-                        if app.installed == Some(true)
-                            && !matches!(
-                                app.name.as_str(),
-                                "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
-                            )
-                        {
-                            let lifecycle_action = if app.running == Some(true) {
-                                "stop"
-                            } else {
-                                "start"
+                            let kind = match action {
+                                DesktopPrimaryAction::Start
+                                | DesktopPrimaryAction::UpdateFormula => BtnKind::Secondary,
+                                _ => BtnKind::Primary,
                             };
-                            let app_for_action = app.clone();
                             row = row.child(action_button(
                                 this_row.clone(),
-                                SharedString::from(format!("desktop-lifecycle-{ix}")),
-                                if app.running == Some(true) {
-                                    "停止"
-                                } else {
-                                    "启动"
-                                },
-                                BtnKind::Secondary,
-                                !task_running && !state_loading && app.running.is_some(),
+                                SharedString::from(format!("desktop-primary-{ix}")),
+                                desktop_primary_label(action),
+                                kind,
+                                !task_running && !state_loading && !desktop_loading,
                                 p,
                                 move |ui, window, cx| {
-                                    ui.run_desktop_action(
-                                        app_for_action.clone(),
-                                        lifecycle_action.to_string(),
-                                        window,
-                                        cx,
-                                    )
+                                    ui.run_desktop_primary(app_for_action.clone(), window, cx)
                                 },
                             ));
                         }
-                        row = row.child(action_button(
-                            this_row.clone(),
-                            SharedString::from(format!("desktop-doctor-{ix}")),
-                            "诊断",
-                            BtnKind::Secondary,
-                            !task_running,
-                            p,
-                            {
-                                let id = app.id.clone();
-                                move |ui, window, cx| ui.diagnose_desktop(id.clone(), window, cx)
-                            },
-                        ));
                         let id = app.id.clone();
                         let this_click = this_row.clone();
                         row.on_click(move |_, _window, cx| {
                             let id = id.clone();
                             this_click.update(cx, |ui, cx| {
                                 ui.desktop_selected = id;
+                                ui.pending_desktop_uninstall.clear();
                                 cx.notify();
                             });
                         })
@@ -2741,50 +2738,51 @@ impl BrewUi {
         let p = *p;
         let this = cx.entity();
         let Some(app) = app else {
-            return empty_state("选择一个桌面应用", "查看设备状态与安装操作", p).into_any_element();
+            return empty_state(
+                l10n::text("选择一个桌面应用", "Select a desktop app"),
+                l10n::text(
+                    "查看 Formula、设备状态与安装操作",
+                    "View formula, device status and installation actions",
+                ),
+                p,
+            )
+            .into_any_element();
         };
-        let command = format!("ohos-app install {} --ensure-acl", app.name);
         let task_running = self.task_phase.is_running();
         let state_loading = self.desktop_state_loading;
+        let self_managed = app.is_self_managed();
+        let primary = app.primary_action();
         let (badge, badge_fg, badge_bg) = desktop_badge(&app, state_loading, &p);
+        let command = if app.formula_installed {
+            format!("ohos-app install {} --ensure-acl", app.id)
+        } else {
+            format!(
+                "brew install --formula {} && ohos-app install {} --ensure-acl",
+                app.id, app.id
+            )
+        };
         let device_version = match app.installed {
             Some(true) => version_text(&app.device_version, app.device_code),
-            Some(false) => "设备未安装".to_string(),
-            None if !app.error_detail.is_empty() => "查询失败".to_string(),
-            None if state_loading => "查询中…".to_string(),
-            None => "未知".to_string(),
+            Some(false) => l10n::text("设备未安装", "Not installed on device").to_string(),
+            None if !app.formula_installed => "—".to_string(),
+            None if !app.error_detail.is_empty() => {
+                l10n::text("查询失败", "Query failed").to_string()
+            }
+            None if state_loading => l10n::text("查询中…", "Querying…").to_string(),
+            None => l10n::text("未知", "Unknown").to_string(),
         };
         let running = match app.running {
-            Some(true) => "运行中",
-            Some(false) => "未运行",
-            None => "未知",
+            Some(true) => l10n::text("运行中", "Running"),
+            Some(false) => l10n::text("未运行", "Not running"),
+            None if app.installed != Some(true) => "—",
+            None => l10n::text("未知", "Unknown"),
         };
-        let action_enabled = app.can_install
-            && app.installed.is_some()
-            && !task_running
-            && !state_loading
-            && app.state != "device_newer";
-        let self_managed = matches!(
-            app.name.as_str(),
-            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
-        );
-        let action_label = match app.state.as_str() {
-            "update_available" => "更新到设备",
-            "device_newer" => "设备版本较新",
-            "installed" => "重新安装",
-            _ => "安装到设备",
-        };
-        let action_kind = if matches!(app.state.as_str(), "not_installed" | "update_available") {
-            BtnKind::Primary
-        } else {
-            BtnKind::Secondary
-        };
-        let mut col = div().flex().flex_col().gap(px(10.0)).w_full();
+        let mut col = div().flex().flex_col().gap(px(12.0)).w_full();
         col = col.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(9.0))
+                .gap(px(10.0))
                 .child(glyph(&app.name, "formula", p))
                 .child(
                     div()
@@ -2792,13 +2790,14 @@ impl BrewUi {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(2.0))
+                        .gap(px(3.0))
                         .child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .gap(px(6.0))
-                                .text_size(theme::scaled(16.0))
+                                .text_size(theme::scaled(18.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(app.name.clone())
@@ -2809,10 +2808,21 @@ impl BrewUi {
                                 .text_size(theme::scaled(10.0))
                                 .font_family("monospace")
                                 .text_color(p.dim)
-                                .child(app.bundle_id.clone()),
+                                .child(app.id.clone()),
                         ),
                 ),
         );
+        if !app.desc.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(theme::scaled(11.0))
+                    .line_height(px(17.0))
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(app.desc.clone()),
+            );
+        }
+
         let mut info = div()
             .w_full()
             .flex()
@@ -2823,111 +2833,163 @@ impl BrewUi {
             .bg(p.panel_alt)
             .border_1()
             .border_color(p.border_soft)
-            .child(kv_row("应用 ID", app.id.clone(), p))
-            .child(kv_row("安装状态", badge, p))
-            .child(kv_row("设备版本", device_version, p))
-            .child(kv_row("运行状态", running, p))
+            .child(kv_row(l10n::text("状态", "Status"), badge, p))
             .child(kv_row(
-                "交付版本",
-                version_text(&app.delivered_version, app.delivered_code),
+                l10n::text("目录版本", "Catalogue version"),
+                if app.catalogue_version.is_empty() {
+                    "—".to_string()
+                } else {
+                    app.catalogue_version.clone()
+                },
                 p,
             ))
             .child(kv_row(
-                "默认变体",
-                if app.variant.is_empty() {
-                    "basic".to_string()
+                l10n::text("已装 Formula", "Installed formula"),
+                if app.formula_version.is_empty() {
+                    l10n::text("未安装", "Not installed").to_string()
                 } else {
-                    app.variant.clone()
+                    app.formula_version.clone()
+                },
+                p,
+            ))
+            .child(kv_row(
+                l10n::text("交付 HAP", "Delivered HAP"),
+                if app.delivered_version.is_empty() && app.delivered_code == 0 {
+                    "—".to_string()
+                } else {
+                    version_text(&app.delivered_version, app.delivered_code)
+                },
+                p,
+            ))
+            .child(kv_row(
+                l10n::text("设备版本", "Device version"),
+                device_version,
+                p,
+            ))
+            .child(kv_row(l10n::text("运行状态", "Running state"), running, p))
+            .child(kv_row(
+                l10n::text("来源", "Source"),
+                if app.tap.is_empty() {
+                    "—".to_string()
+                } else {
+                    app.tap.clone()
                 },
                 p,
             ));
+        if !app.bundle_id.is_empty() {
+            info = info.child(kv_row("Bundle ID", app.bundle_id.clone(), p));
+        }
+        if !app.variant.is_empty() {
+            info = info.child(kv_row(
+                l10n::text("默认变体", "Default variant"),
+                app.variant.clone(),
+                p,
+            ));
+        }
+        if !app.license.is_empty() {
+            info = info.child(kv_row(
+                l10n::text("许可证", "License"),
+                app.license.clone(),
+                p,
+            ));
+        }
+        if !app.deps.is_empty() {
+            info = info.child(kv_row(
+                l10n::text("依赖", "Dependencies"),
+                app.deps.join(", "),
+                p,
+            ));
+        }
         if !app.reason.is_empty() {
-            info = info.child(kv_row("状态说明", desktop_reason_text(&app), p));
+            info = info.child(kv_row(
+                l10n::text("状态说明", "Status detail"),
+                desktop_reason_text(&app),
+                p,
+            ));
         }
         col = col.child(info);
-        if !app.error_detail.is_empty() {
-            col = col.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .p(px(12.0))
-                    .rounded(px(9.0))
-                    .bg(p.error_soft)
-                    .border_1()
-                    .border_color(p.error)
-                    .child(section_title("设备查询错误", p))
-                    .child(
-                        div()
-                            .font_family("monospace")
-                            .text_size(theme::scaled(10.0))
-                            .line_height(px(16.0))
-                            .text_color(p.error)
-                            .whitespace_normal()
-                            .child(app.error_detail.clone()),
-                    ),
-            );
-        }
+
         let mut actions = div().flex().flex_wrap().items_center().gap(px(6.0));
-        if app.can_install {
-            let app_for_install = app.clone();
+        if let Some(action) = primary {
+            let app_for_action = app.clone();
             actions = actions.child(action_button(
                 this.clone(),
-                "desktop-inspector-install",
-                action_label,
-                action_kind,
-                action_enabled,
-                p,
-                move |ui, window, cx| ui.install_desktop(app_for_install.clone(), window, cx),
-            ));
-        } else {
-            actions = actions.child(
-                div()
-                    .text_size(theme::scaled(10.0))
-                    .text_color(p.muted)
-                    .child("此应用由终端部署管理"),
-            );
-        }
-        if app.installed == Some(true) && !self_managed {
-            let lifecycle_action = if app.running == Some(true) {
-                "stop"
-            } else {
-                "start"
-            };
-            let app_for_lifecycle = app.clone();
-            actions = actions.child(action_button(
-                this.clone(),
-                "desktop-inspector-lifecycle",
-                if app.running == Some(true) {
-                    "停止应用"
+                "desktop-inspector-primary",
+                desktop_primary_label(action),
+                if action == DesktopPrimaryAction::Start {
+                    BtnKind::Secondary
                 } else {
-                    "启动应用"
+                    BtnKind::Primary
                 },
+                !task_running && !state_loading && !self.desktop_loading,
+                p,
+                move |ui, window, cx| ui.run_desktop_primary(app_for_action.clone(), window, cx),
+            ));
+        }
+        if app.formula_installed
+            && app.can_install
+            && app.installed.is_some()
+            && !matches!(
+                primary,
+                Some(DesktopPrimaryAction::InstallDevice | DesktopPrimaryAction::Update)
+            )
+        {
+            let app_for_deploy = app.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-redeploy",
+                l10n::text("重新部署", "Redeploy"),
                 BtnKind::Secondary,
-                !task_running && !state_loading && app.running.is_some(),
+                !task_running
+                    && !state_loading
+                    && !self.desktop_loading
+                    && app.state != "device_newer",
+                p,
+                move |ui, window, cx| ui.install_desktop(app_for_deploy.clone(), window, cx),
+            ));
+        }
+        if app.installed == Some(true) && app.running == Some(true) && !self_managed {
+            let app_for_stop = app.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-stop",
+                l10n::text("停止应用", "Stop app"),
+                BtnKind::Secondary,
+                !task_running && !state_loading && !self.desktop_loading,
                 p,
                 move |ui, window, cx| {
-                    ui.run_desktop_action(
-                        app_for_lifecycle.clone(),
-                        lifecycle_action.to_string(),
-                        window,
-                        cx,
-                    )
+                    ui.run_desktop_action(app_for_stop.clone(), "stop".to_string(), window, cx)
                 },
             ));
         }
-        let doctor_id = app.id.clone();
-        actions = actions.child(action_button(
-            this.clone(),
-            "desktop-inspector-doctor",
-            "环境诊断",
-            BtnKind::Secondary,
-            !task_running,
-            p,
-            move |ui, window, cx| ui.diagnose_desktop(doctor_id.clone(), window, cx),
-        ));
+        if app.formula_installed {
+            let doctor_id = app.id.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-doctor",
+                l10n::text("环境诊断", "Diagnostics"),
+                BtnKind::Secondary,
+                !task_running,
+                p,
+                move |ui, window, cx| ui.diagnose_desktop(doctor_id.clone(), window, cx),
+            ));
+        }
+        if app.homepage.starts_with("http://") || app.homepage.starts_with("https://") {
+            let homepage = app.homepage.clone();
+            actions = actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-homepage",
+                l10n::text("打开主页", "Homepage"),
+                BtnKind::Ghost,
+                true,
+                p,
+                move |_ui, _window, cx| {
+                    cx.open_url(&homepage);
+                },
+            ));
+        }
         col = col.child(actions);
+
         if app.installed == Some(true) && !self_managed {
             let pending = self.pending_desktop_uninstall == app.id;
             let app_for_uninstall = app.clone();
@@ -2942,12 +3004,12 @@ impl BrewUi {
                         this.clone(),
                         "desktop-inspector-uninstall",
                         if pending {
-                            "确认从设备卸载"
+                            l10n::text("确认从设备卸载", "Confirm device uninstall")
                         } else {
-                            "从设备卸载"
+                            l10n::text("从设备卸载", "Uninstall from device")
                         },
                         BtnKind::Danger,
-                        !task_running && !state_loading,
+                        !task_running && !state_loading && !self.desktop_loading,
                         p,
                         move |ui, window, cx| {
                             ui.confirm_desktop_uninstall(app_for_uninstall.clone(), window, cx)
@@ -2960,63 +3022,104 @@ impl BrewUi {
                             .text_size(theme::scaled(10.0))
                             .text_color(if pending { p.error } else { p.muted })
                             .whitespace_normal()
-                            .child(if pending {
-                                "再次点击确认。仅移除设备中的应用，保留 Homebrew 软件包和用户数据。"
-                            } else {
-                                "仅移除设备中的应用，保留 Homebrew 软件包和用户数据，可随后重新安装。"
-                            }),
+                            .child(l10n::text(
+                                "保留 Formula 和用户数据，可随后重新部署。再次点击按钮确认。",
+                                "Keeps the formula and user data for redeployment. Click the button again to confirm.",
+                            )),
                     ),
             );
         }
-        col = col.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(5.0))
-                .child(section_title(
-                    if app.can_install {
-                        "终端命令（备选）"
-                    } else {
-                        "终端部署命令"
-                    },
-                    p,
-                ))
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .px(px(8.0))
-                        .py(px(6.0))
-                        .rounded(px(9.0))
-                        .bg(p.terminal)
-                        .border_1()
-                        .border_color(p.border_soft)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_family("monospace")
-                                .text_size(theme::scaled(10.0))
-                                .text_color(p.code_default)
-                                .whitespace_normal()
-                                .child(command.clone()),
-                        )
-                        .child(action_button(
-                            this.clone(),
-                            "desktop-inspector-copy",
-                            "复制",
-                            BtnKind::Secondary,
-                            true,
-                            p,
-                            {
-                                let command = command.clone();
-                                move |ui, _window, cx| ui.copy_text(command.clone(), cx)
-                            },
-                        )),
-                ),
-        );
+        if app.formula_installed && !self_managed && app.installed.is_some() {
+            let complete_key = format!("complete:{}", app.id);
+            let pending = self.pending_desktop_uninstall == complete_key;
+            let app_for_uninstall = app.clone();
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(action_button(
+                        this.clone(),
+                        "desktop-inspector-complete-uninstall",
+                        if pending {
+                            l10n::text("确认完全卸载", "Confirm complete uninstall")
+                        } else {
+                            l10n::text("完全卸载", "Uninstall completely")
+                        },
+                        BtnKind::Danger,
+                        !task_running && !state_loading && !self.desktop_loading,
+                        p,
+                        move |ui, window, cx| {
+                            ui.confirm_desktop_complete_uninstall(
+                                app_for_uninstall.clone(),
+                                window,
+                                cx,
+                            )
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(theme::scaled(10.0))
+                            .text_color(if pending { p.error } else { p.muted })
+                            .whitespace_normal()
+                            .child(l10n::text(
+                                "依次移除设备应用和 Formula，保留用户数据。再次点击按钮确认。",
+                                "Removes the device app and formula while preserving user data. Click again to confirm.",
+                            )),
+                    ),
+            );
+        }
+
+        col = col.child(command_block(
+            this.clone(),
+            "desktop-inspector-command",
+            command,
+            l10n::text(
+                "等效的终端安装命令",
+                "Equivalent terminal installation command",
+            ),
+            p,
+        ));
+        if !app.caveats.trim().is_empty() {
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .p(px(12.0))
+                    .rounded(px(9.0))
+                    .bg(p.warning_soft)
+                    .child(section_title("Caveats", p))
+                    .child(
+                        div()
+                            .font_family("monospace")
+                            .text_size(theme::scaled(10.0))
+                            .line_height(px(16.0))
+                            .text_color(p.warning)
+                            .whitespace_normal()
+                            .child(app.caveats.clone()),
+                    ),
+            );
+        }
+        if !app.error_detail.is_empty() {
+            col = col.child(
+                div()
+                    .w_full()
+                    .p(px(12.0))
+                    .rounded(px(9.0))
+                    .bg(p.error_soft)
+                    .font_family("monospace")
+                    .text_size(theme::scaled(10.0))
+                    .text_color(p.error)
+                    .whitespace_normal()
+                    .child(app.error_detail.clone()),
+            );
+        }
         if self.desktop_diagnosis_target == app.id && !self.desktop_diagnosis.is_empty() {
             col = col.child(
                 div()
@@ -3027,9 +3130,7 @@ impl BrewUi {
                     .p(px(12.0))
                     .rounded(px(9.0))
                     .bg(p.panel_alt)
-                    .border_1()
-                    .border_color(p.border_soft)
-                    .child(section_title("环境诊断", p))
+                    .child(section_title(l10n::text("环境诊断", "Diagnostics"), p))
                     .child(
                         div()
                             .font_family("monospace")

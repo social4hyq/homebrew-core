@@ -3,6 +3,9 @@
 use crate::commands::{CommandAction, next_command_index};
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
+use crate::desktop::{
+    DesktopTaskStep, filtered_desktop_apps, merge_desktop_inventory, next_desktop_steps,
+};
 use crate::edit::{EditHistory, TextEditState};
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
@@ -42,7 +45,7 @@ impl Page {
         match self {
             Page::Installed => l10n::text("已安装", "Installed"),
             Page::Upgrades => l10n::text("升级", "Upgrades"),
-            Page::DesktopApps => l10n::text("已交付桌面应用", "Desktop Apps"),
+            Page::DesktopApps => l10n::text("桌面应用", "Desktop Apps"),
             Page::Discover => l10n::text("发现", "Discover"),
             Page::Services => l10n::text("服务", "Services"),
             Page::Doctor => l10n::text("Doctor 诊断", "Doctor"),
@@ -60,8 +63,8 @@ impl Page {
                 "Available upgrades and version previews",
             ),
             Page::DesktopApps => l10n::text(
-                "通过 Homebrew 交付的 OHOS 桌面应用",
-                "OHOS desktop apps delivered by Homebrew",
+                "发现、安装和管理 OHOS 桌面应用",
+                "Discover, install and manage OHOS desktop apps",
             ),
             Page::Discover => l10n::text(
                 "浏览 Harmonybrew 软件源目录",
@@ -177,7 +180,12 @@ pub enum AfterJob {
     InventoryAndTaps,
     UpgradeRemainingCasks,
     SelfUpgradeSecond,
+    DesktopCatalogue,
     DesktopApp(String),
+    DesktopSequence {
+        id: String,
+        steps: Vec<DesktopTaskStep>,
+    },
 }
 
 pub struct ConsoleResize {
@@ -1207,6 +1215,14 @@ impl BrewUi {
     }
 
     pub fn refresh_desktop_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_desktop_apps(false, window, cx);
+    }
+
+    pub fn reload_desktop_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_desktop_apps(true, window, cx);
+    }
+
+    fn load_desktop_apps(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.desktop_loading {
             return;
         }
@@ -1220,16 +1236,25 @@ impl BrewUi {
             let env2 = env.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { host::query_desktop_apps(&env2) })
+                .spawn(async move {
+                    let snapshot = host::query_desktop_apps(&env2)?;
+                    match host::load_desktop_catalogue(&env2, &snapshot.formula_ids, refresh) {
+                        Ok(catalogue) => {
+                            Ok((merge_desktop_inventory(catalogue, snapshot.apps), None))
+                        }
+                        Err(error) => Ok((snapshot.apps, Some(error))),
+                    }
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.desktop_loaded = true;
                 this.desktop_loading = false;
                 match result {
-                    Ok(mut apps) => {
+                    Ok((mut apps, warning)) => {
                         for app in &mut apps {
-                            if let Some(previous) =
-                                this.desktop_apps.iter().find(|old| old.id == app.id)
+                            if app.formula_installed
+                                && let Some(previous) =
+                                    this.desktop_apps.iter().find(|old| old.id == app.id)
                             {
                                 app.installed = previous.installed;
                                 app.device_version = previous.device_version.clone();
@@ -1241,12 +1266,8 @@ impl BrewUi {
                             }
                         }
                         this.desktop_apps = apps;
-                        this.desktop_error.clear();
-                        let ids: Vec<String> =
-                            this.desktop_apps.iter().map(|a| a.id.clone()).collect();
-                        if !ids.contains(&this.desktop_selected) {
-                            this.desktop_selected = ids.first().cloned().unwrap_or_default();
-                        }
+                        this.desktop_error = warning.unwrap_or_default();
+                        this.ensure_selection();
                         if !this.desktop_apps.is_empty() {
                             this.refresh_desktop_state(window, cx);
                         }
@@ -1682,12 +1703,35 @@ impl BrewUi {
                                     );
                                 }
                             }
+                            AfterJob::DesktopCatalogue => {
+                                this.reload_desktop_apps(window, cx);
+                                this.refresh_inventory(window, cx);
+                                this.refresh_taps(window, cx);
+                            }
                             AfterJob::DesktopApp(id) => {
                                 if success {
                                     this.refresh_desktop_app(id, window, cx);
                                 } else {
-                                    this.desktop_error =
-                                        "桌面应用操作未成功完成，详情见控制台。".to_string();
+                                    this.desktop_error = l10n::text(
+                                        "桌面应用操作未成功完成，详情见控制台。",
+                                        "The desktop app operation failed. See the console for details.",
+                                    )
+                                    .to_string();
+                                }
+                            }
+                            AfterJob::DesktopSequence { id, steps } => {
+                                if let Some(steps) = next_desktop_steps(success, steps) {
+                                    this.run_desktop_steps(id, steps, window, cx);
+                                } else {
+                                    if !success {
+                                        this.notice = l10n::text(
+                                            "操作未完整完成，已刷新实际状态；可从当前阶段重试。",
+                                            "The operation did not complete. Actual state was refreshed; retry from the current stage.",
+                                        )
+                                        .to_string();
+                                    }
+                                    this.reload_desktop_apps(window, cx);
+                                    this.refresh_inventory(window, cx);
                                 }
                             }
                             AfterJob::None => {}
@@ -2299,24 +2343,7 @@ impl BrewUi {
     }
 
     pub fn filtered_desktop(&self) -> Vec<DesktopApp> {
-        let query = self.desktop_query.trim().to_lowercase();
-        self.desktop_apps
-            .iter()
-            .filter(|app| {
-                let scope_matches = match self.desktop_scope {
-                    1 => app.installed == Some(true),
-                    2 => matches!(app.state.as_str(), "not_installed" | "update_available"),
-                    3 => app.running == Some(true),
-                    _ => true,
-                };
-                scope_matches
-                    && (query.is_empty()
-                        || app.name.to_lowercase().contains(&query)
-                        || app.id.to_lowercase().contains(&query)
-                        || app.bundle_id.to_lowercase().contains(&query))
-            })
-            .cloned()
-            .collect()
+        filtered_desktop_apps(&self.desktop_apps, &self.desktop_query, self.desktop_scope)
     }
 
     pub fn filtered_discover(&self) -> Vec<CataloguePackage> {
@@ -2593,8 +2620,10 @@ impl BrewUi {
             app.name.as_str(),
             "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
         );
-        if app.installed != Some(true)
+        if !app.formula_installed
+            || app.installed != Some(true)
             || self.task_phase.is_running()
+            || self.desktop_loading
             || self.desktop_state_loading
             || (self_managed && action != "start")
         {
@@ -2641,6 +2670,100 @@ impl BrewUi {
         self.run_desktop_action(app, "uninstall".to_string(), window, cx);
     }
 
+    pub fn run_desktop_primary(
+        &mut self,
+        app: DesktopApp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.task_phase.is_running() || self.desktop_loading || self.desktop_state_loading {
+            return;
+        }
+        let steps = app.primary_steps();
+        if steps.is_empty() {
+            return;
+        }
+        self.pending_desktop_uninstall.clear();
+        self.desktop_error.clear();
+        self.run_desktop_steps(app.id, steps, window, cx);
+    }
+
+    fn run_desktop_steps(
+        &mut self,
+        id: String,
+        steps: Vec<DesktopTaskStep>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((step, remaining)) = steps.split_first() else {
+            self.reload_desktop_apps(window, cx);
+            self.refresh_inventory(window, cx);
+            return;
+        };
+        let name = host::short_name(&id);
+        let (verb, command_args) = match step {
+            DesktopTaskStep::InstallFormula => (
+                l10n::text("安装 Formula", "Install formula"),
+                vec!["install".to_string(), "--formula".to_string(), id.clone()],
+            ),
+            DesktopTaskStep::UpgradeFormula => (
+                l10n::text("升级 Formula", "Upgrade formula"),
+                vec!["upgrade".to_string(), "--formula".to_string(), id.clone()],
+            ),
+            DesktopTaskStep::Deploy => (
+                l10n::text("部署到设备", "Deploy to device"),
+                args(&["ohos-app", "install", id.as_str(), "--json"]),
+            ),
+            DesktopTaskStep::Start => (
+                l10n::text("启动", "Open"),
+                args(&["ohos-app", "start", id.as_str(), "--json"]),
+            ),
+            DesktopTaskStep::UninstallDevice => (
+                l10n::text("从设备卸载", "Uninstall from device"),
+                args(&["ohos-app", "uninstall", id.as_str()]),
+            ),
+            DesktopTaskStep::UninstallFormula => (
+                l10n::text("卸载 Formula", "Uninstall formula"),
+                vec!["uninstall".to_string(), "--formula".to_string(), id.clone()],
+            ),
+        };
+        self.run_write(
+            window,
+            cx,
+            format!("{verb} {name}"),
+            command_args,
+            AfterJob::DesktopSequence {
+                id,
+                steps: remaining.to_vec(),
+            },
+        );
+    }
+
+    pub fn confirm_desktop_complete_uninstall(
+        &mut self,
+        app: DesktopApp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.desktop_loading {
+            return;
+        }
+        let key = format!("complete:{}", app.id);
+        if self.pending_desktop_uninstall != key {
+            self.pending_desktop_uninstall = key;
+            cx.notify();
+            return;
+        }
+        let steps = app.complete_uninstall_steps();
+        self.pending_desktop_uninstall.clear();
+        if steps.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.desktop_error.clear();
+        self.run_desktop_steps(app.id, steps, window, cx);
+    }
+
     pub fn install_desktop(
         &mut self,
         app: DesktopApp,
@@ -2648,14 +2771,16 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         if !app.can_install
+            || !app.formula_installed
             || app.installed.is_none()
             || app.state == "device_newer"
             || self.task_phase.is_running()
+            || self.desktop_loading
             || self.desktop_state_loading
         {
             return;
         }
-        let label = format!("{} {}", app.action_label(), app.name);
+        let label = format!("{} {}", l10n::text("重新部署", "Redeploy"), app.name);
         let command_args = args(&["ohos-app", "install", app.id.as_str(), "--json"]);
         self.run_write(
             window,
