@@ -4,6 +4,7 @@ mod app;
 mod host;
 mod pages;
 mod render;
+mod terminal;
 mod theme;
 
 use app::BrewUi;

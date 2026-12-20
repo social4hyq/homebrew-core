@@ -1,6 +1,19 @@
 //! BrewUI design tokens, mirrored from the official light and dark palettes.
 
-use gpui::{Rgba, rgb, rgba};
+use gpui::{Pixels, Rgba, px, rgb, rgba};
+use std::cell::Cell;
+
+thread_local! {
+    static FONT_SCALE: Cell<f32> = const { Cell::new(1.0) };
+}
+
+pub fn set_font_scale(scale: f32) {
+    FONT_SCALE.with(|value| value.set(scale));
+}
+
+pub fn scaled(value: f32) -> Pixels {
+    px(value * FONT_SCALE.with(Cell::get))
+}
 
 #[derive(Clone, Copy)]
 pub struct Palette {
