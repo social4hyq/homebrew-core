@@ -63,6 +63,45 @@ fn kill_group(pid: i32, signal: i32) {
     }
 }
 
+fn proc_starttime(pid: i32) -> Option<u64> {
+    if pid <= 1 { return None; }
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let state = rest.split_whitespace().next()?;
+    if state == "Z" || state == "X" { return None; }
+    rest.split_whitespace().nth(19)?.parse().ok()
+}
+
+fn unit_record_path(paths: &Paths, name: &str) -> std::path::PathBuf {
+    paths.state_dir.join("units").join(format!("{name}.json"))
+}
+
+fn write_unit_record(paths: &Paths, name: &str, pid: i32) {
+    let Some(start) = proc_starttime(pid) else { return };
+    let path = unit_record_path(paths, name);
+    if let Some(parent) = path.parent() { ensure_shared_dir(parent); }
+    let tmp = path.with_extension("json.tmp");
+    let body = json!({"pid": pid, "starttime": start, "name": name}).to_string();
+    if fs::write(&tmp, body).is_ok() {
+        let _ = fs::rename(&tmp, &path);
+        ensure_shared_file_mode(&path);
+    }
+}
+
+fn read_unit_record(paths: &Paths, name: &str) -> Option<(i32, u64)> {
+    let text = fs::read_to_string(unit_record_path(paths, name)).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    Some((value.get("pid")?.as_i64()? as i32, value.get("starttime")?.as_u64()?))
+}
+
+fn remove_unit_record(paths: &Paths, name: &str) {
+    let _ = fs::remove_file(unit_record_path(paths, name));
+}
+
+fn keep_units_on_exit() -> bool {
+    std::env::var("OHOS_SYSTEMD_KEEP_UNITS").map(|v| v == "1").unwrap_or(false)
+}
+
 fn wait_timeout(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
     let deadline = Instant::now() + timeout;
     loop {
@@ -108,9 +147,13 @@ struct UnitState {
     manual_stop: bool,
     restart_at: Option<Instant>,
     timer_next: Option<Instant>,
+    adopted: Option<u64>,
 }
 
 impl UnitState {
+    fn running(&self) -> bool {
+        self.child.is_some() || self.adopted.is_some()
+    }
     fn new(spec: UnitSpec) -> Self {
         Self {
             spec,
@@ -124,6 +167,7 @@ impl UnitState {
             manual_stop: false,
             restart_at: None,
             timer_next: None,
+            adopted: None,
         }
     }
 
@@ -199,7 +243,27 @@ impl Supervisor {
         };
         supervisor.reload_environment();
         supervisor.reload_units();
+        supervisor.adopt_existing();
         supervisor
+    }
+
+    fn adopt_existing(&mut self) {
+        let names: Vec<String> = self.states.keys().cloned().collect();
+        for name in names {
+            let Some((pid, start)) = read_unit_record(&self.paths, &name) else { continue };
+            if proc_starttime(pid) != Some(start) {
+                remove_unit_record(&self.paths, &name);
+                continue;
+            }
+            if let Some(state) = self.states.get_mut(&name) {
+                state.pid = pid;
+                state.adopted = Some(start);
+                state.started_at = Some(Instant::now());
+                state.active_state = "active".to_string();
+                state.sub_state = "running".to_string();
+                eprintln!("systemd-userd: adopted {name} pid={pid}");
+            }
+        }
     }
 
     fn reload_environment(&mut self) {
@@ -377,7 +441,9 @@ impl Supervisor {
             state.exit_code = None;
             state.manual_stop = false;
             state.restart_at = None;
+            state.adopted = None;
         }
+        write_unit_record(&self.paths, name, pid);
         Ok(())
     }
 
@@ -437,7 +503,7 @@ impl Supervisor {
         if state.spec.kind == "timer" {
             return self.start_timer(&name);
         }
-        let already_running = state.child.is_some();
+        let already_running = state.running();
         let requires = state.spec.requires.clone();
         if already_running {
             if let Some(state) = self.states.get_mut(&name) {
@@ -478,7 +544,7 @@ impl Supervisor {
         }
         state.manual_stop = true;
         state.restart_at = None;
-        if state.child.is_none() {
+        if !state.running() {
             state.active_state = "inactive".to_string();
             state.sub_state = "dead".to_string();
             state.pid = 0;
@@ -504,6 +570,21 @@ impl Supervisor {
             }
         }
 
+        let adopted = self.states.get(&name).map(|s| s.adopted.is_some()).unwrap_or(false);
+        if adopted {
+            kill_group(pid, libc::SIGTERM);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while proc_starttime(pid).is_some() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+            if proc_starttime(pid).is_some() {
+                kill_group(pid, libc::SIGKILL);
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while proc_starttime(pid).is_some() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
         let mut child = self.states.get_mut(&name).and_then(|state| state.child.take());
         if let Some(child_ref) = child.as_mut() {
             let already_done = matches!(child_ref.try_wait(), Ok(Some(_)));
@@ -518,10 +599,12 @@ impl Supervisor {
         drop(child);
         if let Some(state) = self.states.get_mut(&name) {
             state.child = None;
+            state.adopted = None;
             state.pid = 0;
             state.active_state = "inactive".to_string();
             state.sub_state = "dead".to_string();
         }
+        remove_unit_record(&self.paths, &name);
         json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
     }
 
@@ -538,7 +621,7 @@ impl Supervisor {
         let Some(state) = self.states.get(&name) else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
-        if state.child.is_some() {
+        if state.running() {
             kill_group(state.pid, libc::SIGHUP);
             return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
         }
@@ -610,10 +693,13 @@ impl Supervisor {
 
     fn stop_all(&mut self) {
         self.stopping = true;
+        if keep_units_on_exit() {
+            return;
+        }
         let names: Vec<String> = self
             .states
             .iter()
-            .filter(|(_, state)| state.child.is_some())
+            .filter(|(_, state)| state.running())
             .map(|(name, _)| name.clone())
             .collect();
         for name in names {
@@ -659,21 +745,26 @@ impl Supervisor {
             }
             let mut needs_restart = false;
             if let Some(state) = self.states.get_mut(&name) {
-                let mut exited: Option<ExitStatus> = None;
+                let mut exited: Option<i32> = None;
                 if let Some(child) = state.child.as_mut() {
                     match child.try_wait() {
                         Ok(Some(status)) => {
-                            exited = Some(status);
+                            exited = Some(exit_code_of(status));
                         }
                         Ok(None) => {}
                         Err(_) => {}
                     }
+                } else if let Some(start) = state.adopted {
+                    if proc_starttime(state.pid) != Some(start) {
+                        exited = Some(1);
+                    }
                 }
-                if let Some(status) = exited {
+                if let Some(rc) = exited {
                     state.child = None;
+                    state.adopted = None;
+                    remove_unit_record(&self.paths, &name);
                     state.pid = 0;
-                    state.exit_code = Some(exit_code_of(status));
-                    let rc = state.exit_code.unwrap_or(0);
+                    state.exit_code = Some(rc);
                     let uptime = state
                         .started_at
                         .map(|started| started.elapsed().as_secs_f64())
@@ -716,7 +807,7 @@ impl Supervisor {
                 if !needs_restart
                     && !state.manual_stop
                     && !self.stopping
-                    && state.child.is_none()
+                    && !state.running()
                 {
                     if let Some(at) = state.restart_at {
                         if Instant::now() >= at {
@@ -792,6 +883,68 @@ impl Supervisor {
             "enable" => (self.enable_unit(unit_arg), false),
             "disable" => (self.disable_unit(unit_arg), false),
             "start-enabled" => (self.start_enabled(), false),
+            "provider-kick" => {
+                let id = req.get("provider_id").and_then(|v| v.as_str()).unwrap_or("");
+                let pp = crate::provider::ProviderPaths::from_paths(&self.paths);
+                match crate::provider::scan_provider(&pp, id) {
+                    Ok(Some(info)) => {
+                        self.reload_units();
+                        let mut started = Vec::new();
+                        if let Some(units) = info.get("start_units").and_then(|v| v.as_array()) {
+                            for u in units {
+                                if let Some(uname) = u.as_str() {
+                                    started.push(json!({"unit": uname, "result": self.restart_unit(uname)}));
+                                }
+                            }
+                        }
+                        (json!({"ok": true, "provider": info, "started": started}), false)
+                    }
+                    Ok(None) => (json!({"ok": true, "provider_id": id, "changed": false}), false),
+                    Err(e) => (self.error_response(&e, 1), false),
+                }
+            }
+            "provider-rollback" => {
+                let id = req.get("provider_id").and_then(|v| v.as_str()).unwrap_or("");
+                let pp = crate::provider::ProviderPaths::from_paths(&self.paths);
+                match crate::provider::rollback_provider(&pp, id) {
+                    Ok(info) => {
+                        self.reload_units();
+                        let mut started = Vec::new();
+                        if let Some(units) = info.get("start_units").and_then(|v| v.as_array()) {
+                            for u in units {
+                                if let Some(uname) = u.as_str() {
+                                    started.push(json!({"unit": uname, "result": self.restart_unit(uname)}));
+                                }
+                            }
+                        }
+                        (json!({"ok": true, "provider": info, "started": started}), false)
+                    }
+                    Err(e) => (self.error_response(&e, 1), false),
+                }
+            }
+            "provider-disable" => {
+                let id = req.get("provider_id").and_then(|v| v.as_str()).unwrap_or("");
+                let pp = crate::provider::ProviderPaths::from_paths(&self.paths);
+                let unames = crate::provider::provider_unit_names(&pp, id);
+                for uname in &unames {
+                    let _ = self.stop_unit(uname);
+                    let _ = self.disable_unit(uname);
+                }
+                (json!({"ok": true, "provider_id": id, "stopped": unames}), false)
+            }
+            "provider-uninstall" => {
+                let id = req.get("provider_id").and_then(|v| v.as_str()).unwrap_or("");
+                let purge = req.get("purge").and_then(|v| v.as_bool()).unwrap_or(false);
+                let pp = crate::provider::ProviderPaths::from_paths(&self.paths);
+                let unames = crate::provider::provider_unit_names(&pp, id);
+                for uname in &unames {
+                    let _ = self.stop_unit(uname);
+                    let _ = self.disable_unit(uname);
+                }
+                let _ = crate::provider::cleanup_provider_files(&pp, id, purge);
+                self.reload_units();
+                (json!({"ok": true, "provider_id": id, "uninstalled": unames, "purge": purge}), false)
+            }
             "is-enabled" => {
                 let name = normalize_unit_name(unit_arg);
                 self.ensure_unit(&name);
@@ -867,7 +1020,7 @@ impl Supervisor {
 fn bind_abstract(name: &str) -> Result<UnixListener, String> {
     let bytes = name.as_bytes();
     unsafe {
-        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
         if fd < 0 {
             return Err(format!("socket: {}", std::io::Error::last_os_error()));
         }
@@ -908,13 +1061,32 @@ fn bind_abstract(name: &str) -> Result<UnixListener, String> {
 }
 
 fn monitor_loop(supervisor: Arc<Mutex<Supervisor>>, stop: Arc<AtomicBool>) {
+    let mut ticks: u64 = 0;
     while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(50));
+        ticks = ticks.wrapping_add(1);
         let mut guard = match supervisor.lock() {
             Ok(value) => value,
             Err(_) => break,
         };
         guard.poll_children();
+        if ticks % 600 == 0 {
+            let pp = crate::provider::ProviderPaths::from_paths(&guard.paths);
+            for item in crate::provider::list_providers(&pp) {
+                if let Some(id) = item.get("provider_id").and_then(|v| v.as_str()) {
+                    if let Ok(Some(info)) = crate::provider::scan_provider(&pp, id) {
+                        guard.reload_units();
+                        if let Some(units) = info.get("start_units").and_then(|v| v.as_array()) {
+                            for u in units {
+                                if let Some(uname) = u.as_str() {
+                                    let _ = guard.restart_unit(uname);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -949,6 +1121,7 @@ pub fn main(argv: &[String]) -> i32 {
     ensure_shared_file_mode(&paths.daemon_owner);
 
     unsafe {
+        libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
         libc::signal(
             libc::SIGTERM,
             handle_stop_signal as *const () as usize as libc::sighandler_t,

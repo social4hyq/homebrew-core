@@ -1,6 +1,8 @@
 mod common;
 mod daemon;
+mod diag;
 mod journalctl;
+mod provider;
 mod systemctl;
 
 use std::env;
@@ -24,6 +26,8 @@ fn main() {
     } else if let Some(first) = args.get(1).map(|value| value.as_str()) {
         match first {
             "daemon" | "systemd-userd" => daemon::main(&args[2..]),
+            "diag" => diag::main(&args[2..]),
+            "provider" => provider::main(&args[2..]),
             "systemctl" => systemctl::main(&args[2..]),
             "journalctl" => journalctl::main(&args[2..]),
             "--version" | "-V" => {
