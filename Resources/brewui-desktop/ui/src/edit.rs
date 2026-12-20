@@ -172,6 +172,54 @@ impl TextEditState {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EditSnapshot {
+    text: String,
+    state: TextEditState,
+}
+
+#[derive(Default)]
+pub struct EditHistory {
+    undo: Vec<EditSnapshot>,
+    redo: Vec<EditSnapshot>,
+}
+
+impl EditHistory {
+    pub fn record(&mut self, text: String, state: TextEditState) {
+        self.undo.push(EditSnapshot { text, state });
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    pub fn undo(
+        &mut self,
+        current_text: String,
+        current_state: TextEditState,
+    ) -> Option<(String, TextEditState)> {
+        let snapshot = self.undo.pop()?;
+        self.redo.push(EditSnapshot {
+            text: current_text,
+            state: current_state,
+        });
+        Some((snapshot.text, snapshot.state))
+    }
+
+    pub fn redo(
+        &mut self,
+        current_text: String,
+        current_state: TextEditState,
+    ) -> Option<(String, TextEditState)> {
+        let snapshot = self.redo.pop()?;
+        self.undo.push(EditSnapshot {
+            text: current_text,
+            state: current_state,
+        });
+        Some((snapshot.text, snapshot.state))
+    }
+}
+
 fn clamp_boundary(text: &str, index: usize) -> usize {
     let mut index = index.min(text.len());
     while !text.is_char_boundary(index) {
@@ -182,7 +230,7 @@ fn clamp_boundary(text: &str, index: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::TextEditState;
+    use super::{EditHistory, TextEditState};
 
     #[test]
     fn utf8_cursor_movement_and_deletion_use_character_boundaries() {
@@ -247,6 +295,39 @@ mod tests {
         edit.move_document(text, false, false);
         edit.move_line(text, true, false);
         assert_eq!(edit.cursor, 3);
+    }
+
+    #[test]
+    fn undo_and_redo_restore_text_and_cursor_state() {
+        let mut history = EditHistory::default();
+        let mut text = String::new();
+        let mut edit = TextEditState::default();
+        for character in ["a", "鸿", "b"] {
+            let previous_text = text.clone();
+            let previous_edit = edit;
+            edit.insert(&mut text, character);
+            history.record(previous_text, previous_edit);
+        }
+        assert_eq!(text, "a鸿b");
+        let (text, edit) = history.undo(text, edit).unwrap();
+        assert_eq!(text, "a鸿");
+        assert_eq!(edit.cursor, 4);
+        let (text, edit) = history.undo(text, edit).unwrap();
+        assert_eq!(text, "a");
+        let (text, edit) = history.redo(text, edit).unwrap();
+        assert_eq!(text, "a鸿");
+        assert_eq!(edit.cursor, 4);
+    }
+
+    #[test]
+    fn recording_after_undo_clears_redo() {
+        let mut history = EditHistory::default();
+        history.record("old".into(), TextEditState::default());
+        let (_, state) = history
+            .undo("new".into(), TextEditState::default())
+            .unwrap();
+        history.record("other".into(), state);
+        assert!(history.redo("current".into(), state).is_none());
     }
 
     #[test]

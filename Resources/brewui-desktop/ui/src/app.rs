@@ -3,7 +3,7 @@
 use crate::commands::{CommandAction, next_command_index};
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
-use crate::edit::TextEditState;
+use crate::edit::{EditHistory, TextEditState};
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
@@ -299,6 +299,7 @@ pub struct BrewUi {
     pub trust_focus: FocusHandle,
     pub env_focus: FocusHandle,
     pub input_edits: [TextEditState; 7],
+    pub input_undo: [EditHistory; 7],
     pub input_drag: Option<InputTarget>,
 }
 
@@ -445,6 +446,7 @@ impl BrewUi {
             trust_focus: cx.focus_handle(),
             env_focus: cx.focus_handle(),
             input_edits: [TextEditState::default(); 7],
+            input_undo: std::array::from_fn(|_| EditHistory::default()),
             input_drag: None,
         }
     }
@@ -1822,9 +1824,29 @@ impl BrewUi {
         if keystroke.modifiers.control || keystroke.modifiers.platform {
             let handled = matches!(
                 keystroke.key.as_str(),
-                "a" | "c" | "x" | "v" | "home" | "end" | "k"
+                "a" | "c" | "x" | "v" | "home" | "end" | "k" | "z" | "y"
             );
+            let before = value.clone();
+            let before_edit = edit;
             match keystroke.key.as_str() {
+                "z" if !select => {
+                    if let Some((text, state)) =
+                        self.input_undo[target.index()].undo(value.clone(), edit)
+                    {
+                        *self.input_mut(target) = text;
+                        edit = state;
+                        self.notice = l10n::text("已撤销", "Undone").to_string();
+                    }
+                }
+                "z" | "y" => {
+                    if let Some((text, state)) =
+                        self.input_undo[target.index()].redo(value.clone(), edit)
+                    {
+                        *self.input_mut(target) = text;
+                        edit = state;
+                        self.notice = l10n::text("已重做", "Redone").to_string();
+                    }
+                }
                 "a" => edit.select_all(&value),
                 "c" => {
                     if let Some(selected) = edit.selected_text(&value) {
@@ -1854,6 +1876,9 @@ impl BrewUi {
                 "k" => self.open_command_palette(false, window, cx),
                 _ => {}
             }
+            if !matches!(keystroke.key.as_str(), "z" | "y") && self.input(target) != before {
+                self.input_undo[target.index()].record(before, before_edit);
+            }
             self.input_edits[target.index()] = edit;
             self.ensure_selection();
             if handled {
@@ -1864,6 +1889,8 @@ impl BrewUi {
             return;
         }
 
+        let before = value.clone();
+        let before_edit = edit;
         match keystroke.key.as_str() {
             "left" => edit.move_left(&value, select),
             "right" => edit.move_right(&value, select),
@@ -1921,6 +1948,9 @@ impl BrewUi {
                     edit.insert(self.input_mut(target), text);
                 }
             }
+        }
+        if self.input(target) != before {
+            self.input_undo[target.index()].record(before, before_edit);
         }
         self.input_edits[target.index()] = edit;
         self.ensure_selection();
