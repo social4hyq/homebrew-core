@@ -363,6 +363,41 @@ function ensureDeviceConnected(devBin) {
   if (deviceList(devBin).length === 0) return;
 }
 
+function isTransientDeviceQueryError(error) {
+  if (!error) return false;
+  if (error.code === "DEVICE_UNAUTHORIZED") return true;
+  return /unauthor|DAEMON_UNAUTH|授权|unrecognized bm dump output/i.test(String(error.detail || ""));
+}
+
+// A freshly started host-side hdc server can see the target before the device
+// finishes authorizing its new key (the handshake may take a few seconds).
+// Wait for a bounded window so a cold `state` refresh does not report unknown.
+function waitForDeviceReady(devBin, requested) {
+  const rawBudget = process.env.OHOS_APP_DEVICE_WAIT_MS;
+  const parsedBudget = rawBudget === undefined || rawBudget === "" ? 8000 : Number(rawBudget);
+  const budgetMs = Number.isFinite(parsedBudget) ? parsedBudget : 8000;
+  if (budgetMs <= 0) return false;
+  const parsedDelay = Number(process.env.OHOS_APP_DEVICE_RETRY_DELAY_MS);
+  const delayMs = Number.isFinite(parsedDelay) ? Math.max(10, parsedDelay) : 400;
+  const deadline = Date.now() + budgetMs;
+  for (;;) {
+    const args = ["diagnose", "--json"];
+    if (requested) args.push("--device", requested);
+    const result = spawnSync(devBin, args, { encoding: "utf8", timeout: 30000 });
+    let diag = null;
+    try { diag = JSON.parse((result.stdout || "").trim().split("\n").pop()); } catch {}
+    if (result.status === 0 && diag && diag.ok === true) return true;
+    const code = String((diag && diag.code) || "");
+    const text = `${(diag && diag.summary) || ""} ${(diag && diag.detail) || ""}`;
+    const waitable = /^(?:DEVICE_UNAUTHORIZED|DEVICE_AUTHORIZATION_PENDING|HDC_LOCAL_CONNECT_FAILED|HDC_LOCAL_CONNECT_TIMEOUT|HDC_TIMEOUT)$/.test(code) ||
+      /unauthor|授权/i.test(text);
+    if (!waitable || (diag && diag.retryable === false)) return false;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return false;
+    sleep(Math.min(delayMs, remaining));
+  }
+}
+
 function selectDevice(devBin, requested) {
   if (requested) return requested;
   const devices = deviceList(devBin);
@@ -912,7 +947,19 @@ function cmdState(o) {
   const entries = requested ? [loadDescriptor(shortToId(requested))]
     : enumerateDescriptors().map(readDescriptorEntry);
   const ledger = entries.length ? loadDeploymentLedger() : {};
-  const apps = entries.map(({ doc, dir }) => deploymentState(doc, dir, devBin, o.device, ledger[doc.id]));
+  if (entries.length > 0) ensureDeviceConnected(devBin);
+  let warmed = false;
+  const apps = [];
+  for (const { doc, dir } of entries) {
+    let app = deploymentState(doc, dir, devBin, o.device, ledger[doc.id]);
+    if (!warmed && app.installed === null && isTransientDeviceQueryError(app.error)) {
+      warmed = true;
+      if (waitForDeviceReady(devBin, o.device)) {
+        app = deploymentState(doc, dir, devBin, o.device, ledger[doc.id]);
+      }
+    }
+    apps.push(app);
+  }
   const pending = apps.filter((a) => a.state === "not_installed" || a.state === "update_available").length;
   out({ protocol_version: 1, command: "state", apps, pending });
 }
