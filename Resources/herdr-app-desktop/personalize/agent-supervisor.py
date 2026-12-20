@@ -12,7 +12,24 @@ import subprocess
 import sys
 import time
 
-AGENTS = ('codex', 'claude', 'kimi', 'antigravity', 'agy')
+AGENTS = ('codex', 'claude', 'kimi', 'antigravity', 'agy', 'dsh')
+
+def is_web_profile(args):
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == '--profile':
+            return i + 1 < len(args) and args[i + 1] == 'web'
+        if arg.startswith('--profile='):
+            return arg.split('=', 1)[1] == 'web'
+        if arg in ('--patch', '--from-default-profile'):
+            i += 2
+            continue
+        if arg.startswith('-'):
+            i += 1
+            continue
+        return arg == 'web'
+    return False
 
 def agent_resume_args(agent, sid):
     if agent == 'codex':
@@ -42,7 +59,7 @@ def find_real_binary(agent):
         return candidate
     return None
 
-def emit_report(agent, sid):
+def emit_report(argv):
     token = os.environ.get('OSC7577_TOKEN')
     if not token:
         return
@@ -57,7 +74,6 @@ def emit_report(agent, sid):
             pass
     if not pty:
         return
-    argv = [sys.executable, os.path.realpath(__file__), agent, '--herdr-resume', sid]
     parts = [
         f'pid={os.getpid()}',
         f'time={int(time.time())}',
@@ -81,19 +97,29 @@ def main():
         return 2
     agent = args[0]
     rest = args[1:]
-    sid = None
-    if len(rest) == 2 and rest[0] == '--herdr-resume':
+    report = None
+    if agent == 'dsh':
+        if rest and rest[0] == '--herdr-resume-web':
+            rest = rest[1:]
+            if not rest:
+                return 2
+            report = [sys.executable, os.path.realpath(__file__), 'dsh', '--herdr-resume-web', *rest]
+        elif is_web_profile(rest):
+            report = [sys.executable, os.path.realpath(__file__), 'dsh', '--herdr-resume-web', *rest]
+    elif len(rest) == 2 and rest[0] == '--herdr-resume':
         sid = rest[1]
         resume = agent_resume_args(agent, sid)
         if resume is None:
             return 2
-        emit_report(agent, sid)
+        report = [sys.executable, os.path.realpath(__file__), agent, '--herdr-resume', sid]
         rest = resume
     real_name = 'agy' if agent in ('antigravity', 'agy') else agent
     real = find_real_binary(real_name)
     if real is None:
         sys.stderr.write(f'agent-supervisor: cannot find {real_name} on PATH\n')
         return 127
+    if report is not None:
+        emit_report(report)
     try:
         child = subprocess.Popen([real, *rest])
     except OSError as error:

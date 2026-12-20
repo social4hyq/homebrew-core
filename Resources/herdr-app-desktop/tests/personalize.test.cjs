@@ -74,7 +74,7 @@ const reporter = path.join(home, '.config', 'herdr-app', 'agent-resume.py');
 const supervisor = path.join(home, '.config', 'herdr-app', 'agent-supervisor.py');
 assert.ok(fs.existsSync(reporter), 'personalization installs the shared resume reporter');
 assert.ok(fs.existsSync(supervisor), 'personalization installs the agent supervisor');
-for (const name of ['codex', 'claude', 'kimi', 'agy']) {
+for (const name of ['codex', 'claude', 'kimi', 'agy', 'dsh']) {
   const wrapper = path.join(home, 'usr', 'local', 'bin', name);
   assert.match(fs.readFileSync(wrapper, 'utf8'), /herdr-app-agent-wrapper/);
   assert.match(fs.readFileSync(wrapper, 'utf8'), /agent-supervisor\.py/);
