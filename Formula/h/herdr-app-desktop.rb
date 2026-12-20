@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 32
+  revision 33
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r38"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "52394e96a7743bb0013672e620eb8b099d0a9df6b64ccb90f917616e5fd0f09a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r39"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7dd9c3aad1da900fac375d5dd6f2c69c27202f2dee505815a7138edff68db01e"
   end
 
   depends_on "node" => [:build, :test]
@@ -502,6 +502,9 @@ class HerdrAppDesktop < Formula
     window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                     "Patches/herdr-app-desktop/ohos/src_window.rs.patch").read
     assert_match "show_system_notification", window_patch
+    # Popups restore a focused input, and the Edit menu routes copy/paste to it.
+    assert_match "previous_focus: Option<FocusHandle>", window_patch
+    assert_match "dispatch_edit(&ShellAction::new(name.to_owned())", window_patch
     settings_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_settings.rs.patch").read
     assert_match "pub notifications: bool", settings_patch
