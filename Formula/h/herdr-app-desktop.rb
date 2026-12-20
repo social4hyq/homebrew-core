@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 29
+  revision 32
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r35"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "22f038911867fbd484636164fee7aa12e4e60d1ae548db6d414c7d8b767741db"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r38"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "52394e96a7743bb0013672e620eb8b099d0a9df6b64ccb90f917616e5fd0f09a"
   end
 
   depends_on "node" => [:build, :test]
@@ -58,6 +58,19 @@ class HerdrAppDesktop < Formula
     sha256 "77231f68750da0ae969c9b6d8054a82376ebcc522d0baff57a4a2bd434f331ce"
 
     Dir[(patch_root/"Patches/herdr-app-desktop/gpui-ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  # The clipboard plugin only recognizes UDMF general.file-uri; Files app
+  # publishes legacy text/uri records, so vendor it to read those as file URIs.
+  resource "openharmony-ability-plugin-clipboard" do
+    url "https://static.crates.io/crates/openharmony-ability-plugin-clipboard/openharmony-ability-plugin-clipboard-1.0.0-beta.5.crate"
+    sha256 "4fe85fd55b752976b979461953c313e554eacd17a0d19115fde2cd5e603ec008"
+
+    Dir[(patch_root/"Patches/herdr-app-desktop/openharmony-ability-plugin-clipboard/*.patch").to_s].each do |path|
       patch do
         file Pathname(path).relative_path_from(patch_root).to_s
       end
@@ -174,6 +187,7 @@ class HerdrAppDesktop < Formula
 
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("openharmony-ability").stage(buildpath/"vendor/openharmony-ability")
+    resource("openharmony-ability-plugin-clipboard").stage(buildpath/"vendor/openharmony-ability-plugin-clipboard")
     resource("gpui-ohos").stage(buildpath/"vendor/gpui-ohos")
     quickjs = buildpath/"vendor/quickjs-jit-src/96593cd"
     resource("quickjs-jit").stage(quickjs)
@@ -384,10 +398,30 @@ class HerdrAppDesktop < Formula
                     "Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs").read
     assert_match 'std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));',
                  entry_source
-    # Keep host ~/.local/state when writable so CLI tools in Herdr terminals
-    # share state with host-launched services.
-    assert_match "dir_is_writable", entry_source
-    assert_match "host_state_writable", entry_source
+    # herdr-core needs a private state folder for OSC 7577 resume; keep it in
+    # the app sandbox while passing the host state folder to terminal programs.
+    assert_match 'std::env::set_var("XDG_STATE_HOME", &private_state);', entry_source
+    assert_match "HERDR_APP_HOST_STATE_HOME", entry_source
+    assert_match "migrate_core_state", entry_source
+    assert_match "configured_user_shell", entry_source
+    hc_source_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Patches/herdr-app-desktop/ohos/src_hc.rs.patch").read
+    assert_match 'env["XDG_STATE_HOME"] = json!(state)', hc_source_patch
+    window_source_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                           "Patches/herdr-app-desktop/ohos/src_window.rs.patch").read
+    assert_match 'cfg!(all(target_os = "linux", target_env = "ohos"))', window_source_patch
+    programs_source_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                             "Patches/herdr-app-desktop/ohos/src_programs.rs.patch").read
+    assert_match 'cfg!(all(target_os = "linux", target_env = "ohos"))', programs_source_patch
+    # Files app copies files as legacy text/uri clipboard records; read them as
+    # file URIs and paste every copied file path.
+    clipboard_plugin_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                              "Patches/herdr-app-desktop/openharmony-ability-plugin-clipboard/src_mime.rs.patch").read
+    assert_match 'if mime == "text/uri"', clipboard_plugin_patch
+    assert_match 'return "general.file-uri";', clipboard_plugin_patch
+    clipboard_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Patches/herdr-app-desktop/gpui-ohos/src_ohos_clipboard.rs.patch").read
+    assert_match "copied_paths", clipboard_patch
     # A late text edit must not consume Enter; only an actual EnterEvent or a
     # committed candidate may.
     queue_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
@@ -411,6 +445,7 @@ class HerdrAppDesktop < Formula
     assert_match "OHOS window buttons use flat", tabs_test_patch
     assert_match "OHOS tab bar hosts an application menu button", tabs_test_patch
     assert_match "app menu switches sections on hover", tabs_test_patch
+    assert_match "app menu shows terminal shortcuts", tabs_test_patch
     # The OHOS app menu is hosted by the GPUI tab bar: the native menu row is
     # hidden and the menu button opens the Herdr-themed popup mod.
     assert_match "new MenuPlugin({ showMenuBar: false })", ability_source
@@ -472,7 +507,7 @@ class HerdrAppDesktop < Formula
     assert_match "pub notifications: bool", settings_patch
     # OHOS closes to the background like macOS; Quit exits after confirming busy
     # agents, and held close requests hide instead of raising the window again.
-    assert_match "Quitting will not stop them", window_patch
+    assert_match "Quitting stops them for now; kept agents start again", window_patch
     assert_match "cx.hide();", window_patch
     ohos_window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                          "Patches/herdr-app-desktop/gpui-ohos/src_ohos_window.rs.patch").read
@@ -503,6 +538,6 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_atlas.rs.patch").read
     assert_match "AtlasTextureKind::Polychrome => wgpu::TextureFormat::Rgba8Unorm", atlas_patch
     assert_match "pixel.swap(0, 2)", atlas_patch
-    assert_includes library, "herdr-core keeps them running".b
+    assert_includes library, "kept agents start again".b
   end
 end

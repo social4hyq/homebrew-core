@@ -1,0 +1,102 @@
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -357,7 +357,13 @@
+     fn project_record(&self, entries: Vec<Entry>) -> Result<Option<ClipboardRecord>> {
+         let value = |mime: &str| entries.iter().find(|entry| entry.format == mime);
+         let mut record = ClipboardRecord::default();
+-        if let Some(text) = value("text/plain") {
++        // Files copied from Files app arrive as URI records; a record that
++        // also carries a plain-text representation must still paste as files.
++        if let Some(uri) = value("text/uri-list") {
++            let uri = utf8(uri.bytes.clone(), "text/uri-list")?;
++            validate_uri(&uri)?;
++            record.uri = Some(uri);
++        } else if let Some(text) = value("text/plain") {
+             record.text = Some(utf8(text.bytes.clone(), "text/plain")?);
+             if let Some(metadata) = self
+                 .metadata_mime_type
+@@ -371,10 +377,6 @@
+             .find(|entry| entry.format.starts_with("image/"))
+         {
+             record.encoded_image = Some(image.bytes.clone());
+-        } else if let Some(uri) = value("text/uri-list") {
+-            let uri = utf8(uri.bytes.clone(), "text/uri-list")?;
+-            validate_uri(&uri)?;
+-            record.uri = Some(uri);
+         } else {
+             return Ok(None);
+         }
+@@ -476,29 +478,52 @@
+     for record in records {
+         let mut entries = Vec::new();
+         for format in record.types().map_err(native_error)? {
+-            if requested
+-                .is_some_and(|mimes| !mimes.iter().any(|mime| mime::native_type(mime) == format))
+-            {
++            if requested.is_some_and(|mimes| {
++                !mimes.iter().any(|mime| {
++                    mime::native_type(mime) == mime::native_type(&format)
++                })
++            }) {
+                 continue;
+             }
+-            if let Some(entry) = mime::read_entry(
+-                &format,
+-                || {
+-                    record
+-                        .plain_text()
+-                        .map_err(native_error)?
+-                        .get_content()
+-                        .map_err(native_error)
+-                },
+-                || {
+-                    record
+-                        .html()
+-                        .map_err(native_error)?
+-                        .get_html()
+-                        .map_err(native_error)
+-                },
+-                |format| record.general_entry(format).map_err(native_error),
++            // File copies use the typed UDS file-URI record (and Files app
++            // tags it as legacy text/uri), not a general byte entry.
++            let uri_entry = if matches!(
++                format.as_str(),
++                "general.file-uri" | "text/uri" | "text/uri-list"
+             ) {
++                record
++                    .file_uri()
++                    .ok()
++                    .and_then(|uri| uri.file_uri().ok())
++                    .filter(|uri| !uri.is_empty())
++                    .map(|uri| mime::Entry {
++                        format: "text/uri-list".into(),
++                        bytes: uri.into_bytes(),
++                    })
++            } else {
++                None
++            };
++            let entry = uri_entry.or_else(|| {
++                mime::read_entry(
++                    &format,
++                    || {
++                        record
++                            .plain_text()
++                            .map_err(native_error)?
++                            .get_content()
++                            .map_err(native_error)
++                    },
++                    || {
++                        record
++                            .html()
++                            .map_err(native_error)?
++                            .get_html()
++                            .map_err(native_error)
++                    },
++                    |format| record.general_entry(format).map_err(native_error),
++                )
++            });
++            if let Some(entry) = entry {
+                 entries.push(entry);
+             }
+         }

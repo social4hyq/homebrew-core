@@ -1,8 +1,7 @@
 diff --git a/src/hc.rs b/src/hc.rs
-index 6f55ef4..2a8ef1d 100644
 --- a/src/hc.rs
 +++ b/src/hc.rs
-@@ -304,7 +304,7 @@ pub struct Core {
+@@ -306,7 +306,7 @@
      writer: mpsc::Sender<Vec<u8>>,
      routes: Arc<Mutex<Routes>>,
      next_id: AtomicU64,
@@ -11,8 +10,7 @@ index 6f55ef4..2a8ef1d 100644
      /// Closes when the connection to the core drops.
      lost: async_channel::Receiver<()>,
  }
-@@ -363,7 +363,10 @@ fn read_hello(stdin: &mut impl Write, stdout: &mut impl BufRead) -> Result<Value
- 
+@@ -367,6 +367,9 @@
  impl Core {
      /// Connects to the user's core (starting it if needed) and switches to framed mode.
      pub fn connect() -> Result<Arc<Core>> {
@@ -22,7 +20,7 @@ index 6f55ef4..2a8ef1d 100644
          let mut child = crate::core_bin::command()
              .arg("connect")
              .stdin(Stdio::piped())
-@@ -418,6 +427,56 @@ impl Core {
+@@ -421,6 +424,56 @@
              bail!("core refused hello: {err}");
          }
  
@@ -79,7 +77,23 @@ index 6f55ef4..2a8ef1d 100644
          let (writer, frames) = mpsc::channel::<Vec<u8>>();
          std::thread::Builder::new().name("hc-writer".into()).spawn(move || {
              while let Ok(frame) = frames.recv() {
-@@ -611,8 +670,10 @@ impl Core {
+@@ -528,7 +581,14 @@
+     /// Starts a program in a new core terminal and returns its address (`tN`).
+     /// Starts a terminal, here or on another machine (`on`: its name in `hc machine ls`).
+     pub fn run(&self, argv: Vec<String>, cwd: Option<String>, labels: Value, on: Option<&str>, size: Option<(u16, u16)>, display: Value) -> Result<String> {
+-        let env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
++        let mut env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
++        // The core keeps its resume state in the HAP's private sandbox on OHOS;
++        // programs it starts still get the host's state folder (opencode etc.).
++        if let Ok(state) = std::env::var("HERDR_APP_HOST_STATE_HOME") {
++            if !state.is_empty() {
++                env["XDG_STATE_HOME"] = json!(state);
++            }
++        }
+         let mut params = json!({"argv": argv, "cwd": cwd, "env": env, "labels": labels, "on": on, "keep": true, "display": display});
+         // Released cores ignore unknown parameters, including when forwarding to another machine.
+         if let Some((cols, rows)) = size {
+@@ -649,8 +709,10 @@
  impl Drop for Core {
      fn drop(&mut self) {
          if let Ok(mut child) = self.child.lock() {
@@ -92,7 +106,7 @@ index 6f55ef4..2a8ef1d 100644
          }
      }
  }
-@@ -631,7 +692,7 @@ pub fn offline() -> Arc<Core> {
+@@ -669,7 +731,7 @@
          writer,
          routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
          next_id: AtomicU64::new(1),
@@ -101,7 +115,7 @@ index 6f55ef4..2a8ef1d 100644
          lost,
      })
  }
-@@ -785,7 +846,7 @@ mod tests {
+@@ -823,7 +885,7 @@
              writer,
              routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
              next_id: AtomicU64::new(1),
@@ -110,7 +124,7 @@ index 6f55ef4..2a8ef1d 100644
              lost,
          };
          let start = std::time::Instant::now();
-@@ -801,7 +862,7 @@ mod tests {
+@@ -839,7 +901,7 @@
          let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
          let core = Core {
              hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),
@@ -119,7 +133,7 @@ index 6f55ef4..2a8ef1d 100644
          };
          let routes = core.routes.clone();
          let display = json!({"fg": "#25272c", "bg": "#ffffff", "cursor": "#25272c", "cell": [9, 18]});
-@@ -826,7 +887,7 @@ mod tests {
+@@ -904,7 +966,7 @@
          let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
          let core = Core {
              hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),

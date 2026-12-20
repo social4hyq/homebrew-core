@@ -1,8 +1,7 @@
 diff --git a/src/terminal.rs b/src/terminal.rs
-index 68ff93d..74dcda5 100644
 --- a/src/terminal.rs
 +++ b/src/terminal.rs
-@@ -111,8 +111,9 @@ pub enum TerminalEvent {
+@@ -111,8 +111,9 @@
      Ended,
      /// Right-click where the program doesn't take the mouse: the pane menu.
      ContextMenu(Point<Pixels>),
@@ -14,7 +13,7 @@ index 68ff93d..74dcda5 100644
  }
  
  /// Rows of scrollback history as Ghostty's scrollbar reports them. `from_bottom`
-@@ -181,6 +182,10 @@ struct Grid {
+@@ -181,6 +182,10 @@
      /// The cursor's cell in window coordinates, from the last paint: where the
      /// input method puts its candidate window.
      cursor_at: Option<Bounds<Pixels>>,
@@ -25,7 +24,7 @@ index 68ff93d..74dcda5 100644
      /// The scroll thumb's grabbable lane from the last paint, in window
      /// coordinates (wider than the few px drawn).
      thumb: Option<Bounds<Pixels>>,
-@@ -438,6 +443,7 @@ impl TerminalView {
+@@ -438,6 +443,7 @@
                  link_spans: Vec::new(),
                  marked: None,
                  cursor_at: None,
@@ -33,7 +32,7 @@ index 68ff93d..74dcda5 100644
                  thumb: None,
                  track: None,
                  painted: Vec::new(),
-@@ -957,11 +963,11 @@ impl TerminalView {
+@@ -957,7 +963,7 @@
                                  continue;
                              }
                          };
@@ -42,12 +41,13 @@ index 68ff93d..74dcda5 100644
                          if copies {
                              let _ = std::fs::remove_file(p);
                          }
+@@ -964,4 +970,4 @@
 -                        match out.map_err(|e| e.to_string()).and_then(|o| put_answer(&o.stdout, &o.stderr)) {
 +                        match out.and_then(|(stdout, stderr)| put_answer(&stdout, &stderr)) {
                              Ok(path) => there.push(path),
                              Err(why) => refused.push((name(), why)),
                          }
-@@ -978,7 +984,7 @@ impl TerminalView {
+@@ -978,7 +984,7 @@
                      this.paste_paths(there);
                  }
                  if let Some((title, body)) = refusal_notice(&refused) {
@@ -56,7 +56,7 @@ index 68ff93d..74dcda5 100644
                  }
              });
          })
-@@ -988,14 +994,61 @@ impl TerminalView {
+@@ -988,8 +994,40 @@
      /// Text as a paste; copied files (Finder, a clipboard manager's image) as
      /// if dropped; an image alone (a screenshot) as Ctrl+V pastes it.
      pub fn paste(&mut self, cx: &mut Context<Self>) {
@@ -99,6 +99,7 @@ index 68ff93d..74dcda5 100644
              self.dropped(paths, cx);
          } else if let Some(text) = item.text() {
              let bytes = self.grid.borrow().vt.paste_bytes(&text);
+@@ -996,6 +1034,21 @@
              self.send(&bytes);
 -        } else if item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))) {
 -            self.paste_image(cx);
@@ -122,7 +123,7 @@ index 68ff93d..74dcda5 100644
          }
      }
  
-@@ -1457,6 +1510,9 @@ impl TerminalView {
+@@ -1457,6 +1510,9 @@
              LinkTarget::External(click) if !click.handlers.is_empty() => cx.emit(TerminalEvent::Link(click)),
              LinkTarget::External(click) => {
                  if let Some(target) = click.native {
@@ -132,8 +133,24 @@ index 68ff93d..74dcda5 100644
                      links::open(&target);
                  }
              }
-@@ -1784,6 +1840,29 @@ fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
-     })
+@@ -1778,12 +1834,41 @@
+ /// Files on the clipboard: their text is only the bare path, which an agent
+ /// reads as words, not as an image to attach.
+ fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
+-    item.entries().iter().find_map(|e| match e {
+-        ClipboardEntry::ExternalPaths(p) if !p.paths().is_empty() => Some(p.paths().to_vec()),
+-        _ => None,
+-    })
++    let paths: Vec<std::path::PathBuf> = item
++        .entries()
++        .iter()
++        .filter_map(|e| match e {
++            ClipboardEntry::ExternalPaths(p) if !p.paths().is_empty() => Some(p.paths().iter().cloned()),
++            _ => None,
++        })
++        .flatten()
++        .collect();
++    (!paths.is_empty()).then_some(paths)
  }
  
 +/// Sends one local file to the terminal's machine with `hc put --json`.
@@ -162,7 +179,7 @@ index 68ff93d..74dcda5 100644
  /// The clipboard's image saved to a file of its own, for its path to be pasted.
  /// `hc put --json`'s answer: the path there, or why it refused (on stderr).
  fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
-@@ -3168,6 +3247,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
+@@ -3168,6 +3253,15 @@
      {
          let mut g = grid.borrow_mut();
          g.cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(visual_column(x, y), y as usize), cell));
@@ -178,3 +195,18 @@ index 68ff93d..74dcda5 100644
          // As in Herdr, hide on the alternate screen and below five columns.
          g.thumb = None;
          g.track = None;
+@@ -5933,6 +6027,14 @@
+         };
+         assert_eq!(super::copied_files(&item), Some(vec![shot]));
+         assert_eq!(super::copied_files(&ClipboardItem::new_string("hello".into())), None);
++        let other = std::path::PathBuf::from("/Users/me/Documents/notes.txt");
++        let many = ClipboardItem {
++            entries: vec![
++                ClipboardEntry::ExternalPaths(ExternalPaths(smallvec::smallvec![shot.clone()])),
++                ClipboardEntry::ExternalPaths(ExternalPaths(smallvec::smallvec![other.clone()])),
++            ],
++        };
++        assert_eq!(super::copied_files(&many), Some(vec![shot, other]));
+     }
+ 
+     /// A key as the OS hands it over: "shift-;" with what it typed (":"), as
