@@ -30,14 +30,14 @@ diff --git a/crates/herdr-core/src/resume.rs b/crates/herdr-core/src/resume.rs
 +        terminal.holder = None;
 +        terminal.pid = None;
 +        terminal.scope = None;
-+        let Some(exported) = terminal.resume.take().filter(|resume| resume.token.is_empty()) else {
++        let Some(exported) = terminal.resume.as_mut().filter(|resume| resume.token.is_empty()) else {
 +            continue;
 +        };
 +        let Some(mut local) = Resume::new(state) else {
 +            return Err(io::Error::other("cannot issue a resume token for imported state"));
 +        };
-+        local.words = exported.words;
-+        terminal.resume = Some(local);
++        local.words = std::mem::take(&mut exported.words);
++        *exported = local;
 +    }
 +    let registry = serde_json::to_vec(registry)?;
 +    crate::paths::write_atomic(&state.join("terminals.json"), &registry)?;
