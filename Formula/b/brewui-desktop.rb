@@ -14,8 +14,8 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r34"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fd40f7a5c0d64183ab3a4f1ba5b8bb62ccfd201f203f05113e1079e4c7c0acc2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r35"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2ca852b26d547953f900a25b60c9d0c68191dfe1d94e63a922b9fb390bea2611"
   end
 
   depends_on "node" => :build
