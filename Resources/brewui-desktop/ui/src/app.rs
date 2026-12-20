@@ -1,5 +1,6 @@
 //! BrewUI GPUI application state and actions.
 
+use crate::commands::{CommandAction, next_command_index};
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
 use crate::edit::TextEditState;
@@ -237,6 +238,12 @@ pub struct BrewUi {
 
     pub dismissed_upgrade: String,
     pub notice: String,
+    pub command_palette_open: bool,
+    pub command_palette_shortcuts: bool,
+    pub command_palette_index: usize,
+    pub command_palette_focus: FocusHandle,
+    pub command_palette_previous_focus: Option<FocusHandle>,
+    pub root_focus: FocusHandle,
 
     pub window_bounds_observer: Option<Subscription>,
     pub window_save_task: Option<Task<()>>,
@@ -362,6 +369,12 @@ impl BrewUi {
             write_job: None,
             dismissed_upgrade: String::new(),
             notice: String::new(),
+            command_palette_open: false,
+            command_palette_shortcuts: false,
+            command_palette_index: 0,
+            command_palette_focus: cx.focus_handle(),
+            command_palette_previous_focus: None,
+            root_focus: cx.focus_handle(),
             window_bounds_observer: None,
             window_save_task: None,
             last_saved_bounds: None,
@@ -1466,6 +1479,82 @@ impl BrewUi {
         .detach();
     }
 
+    pub fn open_command_palette(
+        &mut self,
+        shortcuts: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.command_palette_open {
+            self.command_palette_previous_focus = window.focused(cx);
+        }
+        window.focus(&self.command_palette_focus, cx);
+        self.command_palette_open = true;
+        self.command_palette_shortcuts = shortcuts;
+        self.command_palette_index = 0;
+        cx.notify();
+    }
+
+    pub fn close_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.command_palette_previous_focus.take() {
+            window.focus(&focus, cx);
+        }
+        self.command_palette_open = false;
+        self.command_palette_shortcuts = false;
+        cx.notify();
+    }
+
+    pub fn run_command(
+        &mut self,
+        action: CommandAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(focus) = self.command_palette_previous_focus.take() {
+            window.focus(&focus, cx);
+        }
+        self.command_palette_open = false;
+        self.command_palette_shortcuts = false;
+        match action {
+            CommandAction::Refresh => self.refresh_all(window, cx),
+            CommandAction::Brewfile => self.run_write(
+                window,
+                cx,
+                "导出 Brewfile".to_string(),
+                args(&["bundle", "dump", "--file=Brewfile", "--force"]),
+                AfterJob::None,
+            ),
+            CommandAction::CleanupPreview => self.run_write(
+                window,
+                cx,
+                "清理预览".to_string(),
+                args(&["cleanup", "--dry-run"]),
+                AfterJob::None,
+            ),
+            CommandAction::Documentation => cx.open_url("https://docs.brew.sh"),
+            CommandAction::Feedback => cx.open_url(
+                "https://github.com/social4hyq/homebrew-core/issues/new?title=BrewUI%20反馈",
+            ),
+            CommandAction::Shortcuts => self.open_command_palette(true, window, cx),
+            CommandAction::Console => self.toggle_console(cx),
+        }
+        cx.notify();
+    }
+
+    fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Doctor {
+            self.refresh_doctor(window, cx);
+        } else {
+            self.refresh_inventory(window, cx);
+            self.refresh_services(window, cx);
+            self.refresh_config(window, cx);
+            self.refresh_taps(window, cx);
+            if self.discover_loaded {
+                self.refresh_discover(true, window, cx);
+            }
+        }
+    }
+
     pub fn on_global_key(
         &mut self,
         event: &KeyDownEvent,
@@ -1473,6 +1562,27 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        if self.command_palette_open {
+            match keystroke.key.as_str() {
+                "escape" => self.close_command_palette(window, cx),
+                "up" if !self.command_palette_shortcuts => {
+                    self.command_palette_index = next_command_index(self.command_palette_index, -1);
+                    cx.notify();
+                }
+                "down" if !self.command_palette_shortcuts => {
+                    self.command_palette_index = next_command_index(self.command_palette_index, 1);
+                    cx.notify();
+                }
+                "enter" if !self.command_palette_shortcuts => {
+                    let action = CommandAction::ALL[self.command_palette_index];
+                    self.run_command(action, window, cx);
+                }
+                _ => {}
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if !keystroke.modifiers.control && !keystroke.modifiers.platform {
             return;
         }
@@ -1495,19 +1605,8 @@ impl BrewUi {
                     window.focus(focus, cx);
                 }
             }
-            "r" => {
-                if self.page == Page::Doctor {
-                    self.refresh_doctor(window, cx);
-                } else {
-                    self.refresh_inventory(window, cx);
-                    self.refresh_services(window, cx);
-                    self.refresh_config(window, cx);
-                    self.refresh_taps(window, cx);
-                    if self.discover_loaded {
-                        self.refresh_discover(true, window, cx);
-                    }
-                }
-            }
+            "r" => self.refresh_all(window, cx),
+            "k" => self.open_command_palette(false, window, cx),
             "`" => self.toggle_console(cx),
             "-" => {
                 let scale = self.font_scale;
@@ -1588,6 +1687,10 @@ impl BrewUi {
         let select = keystroke.modifiers.shift;
 
         if keystroke.modifiers.control || keystroke.modifiers.platform {
+            let handled = matches!(
+                keystroke.key.as_str(),
+                "a" | "c" | "x" | "v" | "home" | "end" | "k"
+            );
             match keystroke.key.as_str() {
                 "a" => edit.select_all(&value),
                 "c" => {
@@ -1615,12 +1718,15 @@ impl BrewUi {
                 }
                 "home" => edit.move_document(&value, false, select),
                 "end" => edit.move_document(&value, true, select),
+                "k" => self.open_command_palette(false, window, cx),
                 _ => {}
             }
             self.input_edits[target.index()] = edit;
             self.ensure_selection();
-            window.prevent_default();
-            cx.stop_propagation();
+            if handled {
+                window.prevent_default();
+                cx.stop_propagation();
+            }
             cx.notify();
             return;
         }

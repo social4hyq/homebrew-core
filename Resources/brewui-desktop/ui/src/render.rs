@@ -1,6 +1,7 @@
 //! Shell rendering: sidebar, top bar, banner, console and shared widgets.
 
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
+use crate::commands::CommandAction;
 use crate::edit::TextEditState;
 use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
@@ -1011,6 +1012,15 @@ impl BrewUi {
             _ => {}
         }
         right = right
+            .child(action_button(
+                _this.clone(),
+                "command-palette-open",
+                "命令",
+                BtnKind::Ghost,
+                true,
+                *p,
+                |ui, window, cx| ui.open_command_palette(false, window, cx),
+            ))
             .child(div().w(px(1.0)).h(px(18.0)).bg(p.border_soft))
             .child(
                 div()
@@ -1502,6 +1512,125 @@ impl BrewUi {
         }
         console.into_any_element()
     }
+
+    fn render_command_palette(&self, this: &Entity<BrewUi>, p: &Palette) -> Option<AnyElement> {
+        if !self.command_palette_open {
+            return None;
+        }
+        let mut panel = div()
+            .id("command-palette-panel")
+            .track_focus(&self.command_palette_focus)
+            .w(px(480.0))
+            .max_h(px(580.0))
+            .flex()
+            .flex_col()
+            .gap(px(7.0))
+            .p(px(16.0))
+            .rounded(px(12.0))
+            .bg(p.elevated)
+            .border_1()
+            .border_color(p.border)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(12.0), p.shadow.into()).blur_radius(px(32.0)),
+            ])
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            });
+        if self.command_palette_shortcuts {
+            panel = panel.child(page_header(
+                "键盘快捷键",
+                "所有页面均可通过键盘完成主要操作".to_string(),
+                *p,
+            ));
+            for (shortcut, description) in [
+                ("Ctrl/Cmd K", "打开命令面板"),
+                ("Ctrl/Cmd R", "刷新全部数据"),
+                ("Ctrl/Cmd F", "聚焦当前页面搜索框"),
+                ("Ctrl/Cmd `", "展开或收起控制台"),
+                ("Ctrl/Cmd + / - / 0", "放大、缩小、恢复字体"),
+                ("Ctrl/Cmd 1…7", "切换页面"),
+                ("Ctrl/Cmd A / C / X / V", "全选、复制、剪切、粘贴"),
+                ("方向键 / Home / End", "移动光标；按住 Shift 扩展选区"),
+                ("Esc / Enter / ↑ / ↓", "关闭面板、执行命令、选择命令"),
+            ] {
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .w(px(180.0))
+                                .flex_none()
+                                .font_family("monospace")
+                                .text_size(theme::scaled(11.0))
+                                .text_color(p.accent)
+                                .child(shortcut),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(theme::scaled(11.5))
+                                .text_color(p.text)
+                                .child(description),
+                        ),
+                );
+            }
+        } else {
+            panel = panel.child(page_header(
+                "命令面板",
+                "刷新、Brewfile、清理、文档、反馈与快捷键".to_string(),
+                *p,
+            ));
+            for (index, action) in CommandAction::ALL.into_iter().enumerate() {
+                let label = if action.shortcut().is_empty() {
+                    action.label().to_string()
+                } else {
+                    format!("{}  ·  {}", action.label(), action.shortcut())
+                };
+                panel = panel.child(action_button(
+                    this.clone(),
+                    SharedString::from(format!("command-action-{index}")),
+                    label,
+                    if index == self.command_palette_index {
+                        BtnKind::Secondary
+                    } else {
+                        BtnKind::Ghost
+                    },
+                    true,
+                    *p,
+                    move |ui, window, cx| ui.run_command(action, window, cx),
+                ));
+            }
+            panel = panel.child(
+                div()
+                    .pt(px(5.0))
+                    .text_size(theme::scaled(10.0))
+                    .text_color(p.dim)
+                    .child("↑↓ 选择 · Enter 执行 · Esc 关闭"),
+            );
+        }
+        let this_close = this.clone();
+        Some(
+            div()
+                .id("command-palette-overlay")
+                .absolute()
+                .size_full()
+                .bg(rgba(0x00000055))
+                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                    this_close.update(cx, |ui, cx| ui.close_command_palette(window, cx));
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(panel),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for BrewUi {
@@ -1510,6 +1639,10 @@ impl Render for BrewUi {
         self.observe_window_bounds(window, cx);
         if !self.started {
             self.startup(window, cx);
+        }
+        if window.focused(cx).is_none() {
+            let focus = self.root_focus.clone();
+            window.focus(&focus, cx);
         }
         let p = self.palette(window);
         let this = cx.entity();
@@ -1556,9 +1689,11 @@ impl Render for BrewUi {
         main_col = main_col
             .child(body)
             .child(self.render_console(&this, window, &p));
+        let command_palette = self.render_command_palette(&this, &p);
 
-        div()
+        let mut root = div()
             .size_full()
+            .track_focus(&self.root_focus)
             .flex()
             .bg(p.bg)
             .text_color(p.text)
@@ -1579,6 +1714,10 @@ impl Render for BrewUi {
             )
             .overflow_hidden()
             .child(self.render_sidebar(&this, &p))
-            .child(main_col)
+            .child(main_col);
+        if let Some(command_palette) = command_palette {
+            root = root.child(command_palette);
+        }
+        root
     }
 }
