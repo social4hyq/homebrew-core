@@ -56,6 +56,7 @@ impl Page {
             Page::Installed => Some("搜索已安装的软件包"),
             Page::Upgrades => Some("搜索可用升级"),
             Page::Discover => Some("搜索 Harmonybrew 软件包"),
+            Page::DesktopApps => Some("搜索桌面应用、应用 ID 或包名"),
             _ => None,
         }
     }
@@ -112,6 +113,7 @@ pub enum InputTarget {
     InstalledSearch,
     UpgradesSearch,
     DiscoverSearch,
+    DesktopSearch,
     Tap,
     Trust,
     BrewEnv,
@@ -170,6 +172,9 @@ pub struct BrewUi {
     pub desktop_state_loading: bool,
     pub desktop_error: String,
     pub desktop_selected: String,
+    pub desktop_query: String,
+    pub desktop_scope: usize,
+    pub pending_desktop_uninstall: String,
     pub desktop_diagnosis: String,
     pub desktop_diagnosis_target: String,
 
@@ -223,6 +228,7 @@ pub struct BrewUi {
     pub installed_search_focus: FocusHandle,
     pub upgrades_search_focus: FocusHandle,
     pub discover_search_focus: FocusHandle,
+    pub desktop_search_focus: FocusHandle,
     pub tap_focus: FocusHandle,
     pub trust_focus: FocusHandle,
     pub env_focus: FocusHandle,
@@ -280,6 +286,9 @@ impl BrewUi {
             desktop_state_loading: false,
             desktop_error: String::new(),
             desktop_selected: String::new(),
+            desktop_query: String::new(),
+            desktop_scope: 0,
+            pending_desktop_uninstall: String::new(),
             desktop_diagnosis: String::new(),
             desktop_diagnosis_target: String::new(),
             services: Vec::new(),
@@ -327,6 +336,7 @@ impl BrewUi {
             installed_search_focus: cx.focus_handle(),
             upgrades_search_focus: cx.focus_handle(),
             discover_search_focus: cx.focus_handle(),
+            desktop_search_focus: cx.focus_handle(),
             tap_focus: cx.focus_handle(),
             trust_focus: cx.focus_handle(),
             env_focus: cx.focus_handle(),
@@ -422,6 +432,7 @@ impl BrewUi {
     pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
         self.pending_uninstall.clear();
+        self.pending_desktop_uninstall.clear();
         match page {
             Page::DesktopApps if !self.desktop_loaded && !self.desktop_loading => {
                 self.refresh_desktop_apps(window, cx)
@@ -1193,7 +1204,7 @@ impl BrewUi {
                                     this.refresh_desktop_app(id, window, cx);
                                 } else {
                                     this.desktop_error =
-                                        "桌面应用部署未成功完成，详情见控制台。".to_string();
+                                        "桌面应用操作未成功完成，详情见控制台。".to_string();
                                 }
                             }
                             AfterJob::None => {}
@@ -1247,6 +1258,7 @@ impl BrewUi {
                     Page::Installed => Some(&self.installed_search_focus),
                     Page::Upgrades => Some(&self.upgrades_search_focus),
                     Page::Discover => Some(&self.discover_search_focus),
+                    Page::DesktopApps => Some(&self.desktop_search_focus),
                     _ => None,
                 };
                 if let Some(focus) = focus {
@@ -1317,6 +1329,7 @@ impl BrewUi {
                 InputTarget::InstalledSearch => self.installed_query.clear(),
                 InputTarget::UpgradesSearch => self.upgrades_query.clear(),
                 InputTarget::DiscoverSearch => self.discover_query.clear(),
+                InputTarget::DesktopSearch => self.desktop_query.clear(),
                 _ => {}
             }
             self.ensure_selection();
@@ -1403,6 +1416,13 @@ impl BrewUi {
                     .collect(),
                 &mut self.discover_selected,
             ),
+            InputTarget::DesktopSearch => (
+                self.filtered_desktop()
+                    .iter()
+                    .map(|app| app.id.clone())
+                    .collect(),
+                &mut self.desktop_selected,
+            ),
             _ => return,
         };
         if ids.is_empty() {
@@ -1424,6 +1444,7 @@ impl BrewUi {
             InputTarget::InstalledSearch => &mut self.installed_query,
             InputTarget::UpgradesSearch => &mut self.upgrades_query,
             InputTarget::DiscoverSearch => &mut self.discover_query,
+            InputTarget::DesktopSearch => &mut self.desktop_query,
             InputTarget::Tap => &mut self.tap_input,
             InputTarget::Trust => &mut self.trust_input,
             InputTarget::BrewEnv => &mut self.brew_env_content,
@@ -1445,6 +1466,11 @@ impl BrewUi {
         let discover_ids: Vec<String> = discover.iter().map(|p| p.id.clone()).collect();
         if !discover_ids.contains(&self.discover_selected) {
             self.discover_selected = discover_ids.first().cloned().unwrap_or_default();
+        }
+        let desktop = self.filtered_desktop();
+        let desktop_ids: Vec<String> = desktop.iter().map(|app| app.id.clone()).collect();
+        if !desktop_ids.contains(&self.desktop_selected) {
+            self.desktop_selected = desktop_ids.first().cloned().unwrap_or_default();
         }
     }
 
@@ -1565,11 +1591,31 @@ impl BrewUi {
     }
 
     pub fn selected_desktop(&self) -> Option<DesktopApp> {
+        self.filtered_desktop()
+            .into_iter()
+            .find(|app| app.id == self.desktop_selected)
+            .or_else(|| self.filtered_desktop().into_iter().next())
+    }
+
+    pub fn filtered_desktop(&self) -> Vec<DesktopApp> {
+        let query = self.desktop_query.trim().to_lowercase();
         self.desktop_apps
             .iter()
-            .find(|a| a.id == self.desktop_selected)
+            .filter(|app| {
+                let scope_matches = match self.desktop_scope {
+                    1 => app.installed == Some(true),
+                    2 => matches!(app.state.as_str(), "not_installed" | "update_available"),
+                    3 => app.running == Some(true),
+                    _ => true,
+                };
+                scope_matches
+                    && (query.is_empty()
+                        || app.name.to_lowercase().contains(&query)
+                        || app.id.to_lowercase().contains(&query)
+                        || app.bundle_id.to_lowercase().contains(&query))
+            })
             .cloned()
-            .or_else(|| self.desktop_apps.first().cloned())
+            .collect()
     }
 
     pub fn filtered_discover(&self) -> Vec<CataloguePackage> {
@@ -1835,6 +1881,65 @@ impl BrewUi {
         .detach();
     }
 
+    pub fn run_desktop_action(
+        &mut self,
+        app: DesktopApp,
+        action: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let self_managed = matches!(
+            app.name.as_str(),
+            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
+        );
+        if app.installed != Some(true)
+            || self.task_phase.is_running()
+            || self.desktop_state_loading
+            || (self_managed && action != "start")
+        {
+            return;
+        }
+        match action.as_str() {
+            "start" if app.running == Some(true) => return,
+            "stop" if app.running != Some(true) => return,
+            "start" | "stop" | "uninstall" => {}
+            _ => return,
+        }
+        let verb = match action.as_str() {
+            "start" => "启动",
+            "stop" => "停止",
+            _ => "从设备卸载",
+        };
+        let label = format!("{verb} {}", app.name);
+        let mut command_args = vec!["ohos-app".to_string(), action.clone(), app.id.clone()];
+        if action != "uninstall" {
+            command_args.push("--json".to_string());
+        }
+        self.pending_desktop_uninstall.clear();
+        self.desktop_error.clear();
+        self.run_write(
+            window,
+            cx,
+            label,
+            command_args,
+            AfterJob::DesktopApp(app.id),
+        );
+    }
+
+    pub fn confirm_desktop_uninstall(
+        &mut self,
+        app: DesktopApp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pending_desktop_uninstall != app.id {
+            self.pending_desktop_uninstall = app.id;
+            cx.notify();
+            return;
+        }
+        self.run_desktop_action(app, "uninstall".to_string(), window, cx);
+    }
+
     pub fn install_desktop(
         &mut self,
         app: DesktopApp,
@@ -1842,6 +1947,7 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         if !app.can_install
+            || app.installed.is_none()
             || app.state == "device_newer"
             || self.task_phase.is_running()
             || self.desktop_state_loading

@@ -134,6 +134,7 @@ pub(crate) fn input_field(
         InputTarget::InstalledSearch => "installed-search",
         InputTarget::UpgradesSearch => "upgrades-search",
         InputTarget::DiscoverSearch => "discover-search",
+        InputTarget::DesktopSearch => "desktop-search",
         InputTarget::Tap => "tap-input",
         InputTarget::Trust => "trust-input",
         InputTarget::BrewEnv => "brew-env-input",
@@ -770,6 +771,18 @@ impl BrewUi {
                     self.page.search_placeholder().unwrap_or("搜索"),
                     *p,
                     &self.upgrades_search_focus,
+                    Some(px(250.0)),
+                ));
+            }
+            Page::DesktopApps => {
+                right = right.child(input_field(
+                    cx,
+                    window,
+                    InputTarget::DesktopSearch,
+                    &self.desktop_query,
+                    self.page.search_placeholder().unwrap_or("搜索"),
+                    *p,
+                    &self.desktop_search_focus,
                     Some(px(250.0)),
                 ));
             }
