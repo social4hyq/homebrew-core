@@ -891,6 +891,18 @@ impl BrewUi {
                     .child(self.desktop_error.clone()),
             );
         }
+        if !self.desktop_catalogue_error.is_empty() {
+            column = column.child(
+                div()
+                    .flex_none()
+                    .px(px(14.0))
+                    .py(px(6.0))
+                    .bg(p.warning_soft)
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.warning)
+                    .child(self.desktop_catalogue_error.clone()),
+            );
+        }
         if self.desktop_loading {
             column = column.child(skeleton_package_rows(10, 82.0, p));
         } else if apps.is_empty() {
