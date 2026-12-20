@@ -191,6 +191,9 @@ if(cmd==="query"){
     process.exit(1);
   }
   if(mode==="stale"){ console.log(JSON.stringify({...base,installed:true,version_name:"0.9",version_code:1,running:false})); process.exit(0); }
+  if(mode==="newer"){ console.log(JSON.stringify({...base,installed:true,version_name:"2.0",version_code:2,running:true})); process.exit(0); }
+  if(mode==="newer-code"){ console.log(JSON.stringify({...base,installed:true,version_name:"0.9",version_code:2,running:true})); process.exit(0); }
+  if(mode==="newer-name"){ console.log(JSON.stringify({...base,installed:true,version_name:"1.1",version_code:1,running:true})); process.exit(0); }
   console.log(JSON.stringify({...base,installed:true,version_name:"1.0",version_code:1,running:true}));
   process.exit(0);
 }
@@ -258,6 +261,35 @@ test("state: an older on-device version is update_available", () => {
   assert.equal(report.apps[0].artifact_matched, null);
   assert.deepEqual(report.apps[0].device, { version_name: "0.9", version_code: 1 });
   assert.equal(report.pending, 1);
+});
+
+test("state: a newer on-device version is device_newer and not pending", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "newer" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].installed, true);
+  assert.equal(report.apps[0].state, "device_newer");
+  assert.equal(report.apps[0].reason, "device_newer");
+  assert.deepEqual(report.apps[0].device, { version_name: "2.0", version_code: 2 });
+  assert.equal(report.pending, 0);
+});
+
+test("state: version_code orders builds before version_name", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "newer-code" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].state, "device_newer");
+  assert.equal(report.apps[0].reason, "device_newer");
+  assert.equal(report.pending, 0);
+});
+
+test("state: equal version_code falls back to version_name ordering", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "newer-name" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].state, "device_newer");
+  assert.equal(report.apps[0].reason, "device_newer");
+  assert.equal(report.pending, 0);
 });
 
 test("state: a failed device query is unknown and never counts as pending", () => {
@@ -1052,6 +1084,38 @@ test("sync: dry-run flags an outdated app for update", () => {
   assert.equal(report.apps[0].reason, "version_changed");
   assert.equal(report.apps[0].artifact_matched, true);
   assert.equal(report.pending, 1);
+});
+
+test("sync: dry-run skips an app whose device build is newer", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["sync", "demo-desktop", "--dry-run", "--json"], { ...env, FAKE_QUERY_MODE: "newer" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(report.pending, 0);
+  assert.equal(report.apps[0].state, "device_newer");
+  assert.equal(report.apps[0].action, "skip");
+  assert.equal(report.apps[0].reason, "device_newer");
+  assert.doesNotMatch(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /(^|\n)install /);
+
+  const human = run(["sync", "demo-desktop", "--dry-run"], { ...env, FAKE_QUERY_MODE: "newer" });
+  assert.equal(human.status, 0, human.stderr + human.stdout);
+  assert.match(human.stdout, /==> 0 pending, 0 up to date, 1 device newer/);
+  assert.match(human.stdout, /==> Device newer \(skipped\): demo-desktop/);
+  assert.match(human.stdout, /Upgrade the local formula for device-newer apps/);
+  assert.doesNotMatch(human.stdout, /Would (install|update)/);
+});
+
+test("sync: skips an app whose device build is newer without installing", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const res = run(["sync", "demo-desktop", "--json"], { ...env, FAKE_QUERY_MODE: "newer" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const summary = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(summary.installed, 0);
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.pending, 0);
+  assert.equal(summary.apps[0].state, "device_newer");
+  assert.equal(summary.apps[0].action, "skip");
+  assert.doesNotMatch(fs.readFileSync(env.FAKE_DEV_LOG, "utf8"), /(^|\n)install /);
 });
 
 test("sync: reinstalls same-version HAP when the delivered artifact changes", () => {

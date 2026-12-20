@@ -42,7 +42,7 @@ ohos-app logs <id> [--device SEL]
 
 descriptor 从 `$HOMEBREW_PREFIX/opt/*/share/*/ohos/app.json` 发现，没有中央注册表。`uninstall` 默认保留设备数据，`--purge` 只清设备沙箱数据。
 
-桌面 formula 经 `brew upgrade` 更新后，运行 `ohos-app sync` 即可部署需要更新的 HAP，可先用 `ohos-app sync --dry-run` 查看计划。设备版本与交付 HAP 的版本名或版本码不同时，更新原因为 `version_changed`。两项版本都相同、但交付 HAP 的 SHA-256 与上次部署记录不同时，更新原因为 `artifact_changed`，包括只递增 formula `revision` 就交付了新 HAP 的情况。
+桌面 formula 经 `brew upgrade` 更新后，运行 `ohos-app sync` 即可部署需要更新的 HAP，可先用 `ohos-app sync --dry-run` 查看计划。设备版本低于交付 HAP 时，更新原因为 `version_changed`；设备版本高于交付 HAP 时状态为 `device_newer`，不计入待更新，`sync` 会跳过并提示先升级本机 formula，避免降级安装被 `bm install` 拒绝。两项版本都相同、但交付 HAP 的 SHA-256 与上次部署记录不同时，更新原因为 `artifact_changed`，包括只递增 formula `revision` 就交付了新 HAP 的情况。
 
 部署账本位于 `$XDG_CONFIG_HOME/ohos-app/deployed.json`，未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/ohos-app/deployed.json`。JSON 以完整 formula ID 为键，安装成功后记录 descriptor 的 `artifact_sha256`、HAP 的 `bundle_id`、`version_name`、`version_code`、所选 `variant` 和 ISO 8601 时间戳 `installed_at`。卸载成功后删除对应条目。账本记录每个 formula 最近一次由 `ohos-app` 确认的部署，供同一配置目录下的命令使用。旧安装没有记录时只按版本比较，`state` 和 `sync --json` 的 `artifact_matched` 为 `null`。
 

@@ -911,6 +911,42 @@ function deviceQuery(devBin, bundle, device) {
 // actually runs. The device version is compared with the delivered HAP's own
 // module.json identity, NOT the descriptor's formula version — a HAP's
 // versionName/versionCode is independent of the formula version.
+function compareVersionNames(left, right) {
+  const parse = (value) => {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parts = trimmed.split(".");
+    if (parts.some((part) => !/^\d+$/.test(part))) return null;
+    return parts.map((part) => Number(part));
+  };
+  const a = parse(left);
+  const b = parse(right);
+  if (!a || !b) return 0;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+// Order the on-device build against the delivered HAP: 1 when the device is
+// newer, -1 when it is older or differs ambiguously, 0 when identical.
+// versionCode is authoritative; versionName only breaks ties or orders builds
+// whose versionCode is missing.
+function compareDeploymentVersion(device, delivered) {
+  const deviceCode = Number.isInteger(device.version_code) ? device.version_code : null;
+  const deliveredCode = Number.isInteger(delivered.version_code) ? delivered.version_code : null;
+  if (deviceCode !== null && deliveredCode !== null && deviceCode !== deliveredCode) {
+    return deviceCode > deliveredCode ? 1 : -1;
+  }
+  const byName = compareVersionNames(device.version_name, delivered.version_name);
+  if (byName !== 0) return byName;
+  if (deviceCode !== deliveredCode || device.version_name !== delivered.version_name) return -1;
+  return 0;
+}
+
 function deploymentState(doc, dir, devBin, device, deployed) {
   const bundle = doc.artifact.bundle_id;
   const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
@@ -927,10 +963,17 @@ function deploymentState(doc, dir, devBin, device, deployed) {
   } else if (query.installed === true) {
     state = "installed";
     if (delivered && deviceVersion.version_code !== null) {
-      if (deviceVersion.version_code !== delivered.version_code ||
-          deviceVersion.version_name !== delivered.version_name) reason = "version_changed";
-      else if (artifactMatched === false) reason = "artifact_changed";
-      if (reason) state = "update_available";
+      const order = compareDeploymentVersion(deviceVersion, delivered);
+      if (order > 0) {
+        state = "device_newer";
+        reason = "device_newer";
+      } else if (order < 0) {
+        state = "update_available";
+        reason = "version_changed";
+      } else if (artifactMatched === false) {
+        state = "update_available";
+        reason = "artifact_changed";
+      }
     }
   }
   return { id: doc.id, bundle_id: bundle,
@@ -1025,6 +1068,8 @@ function cmdSync(o) {
 
   const pending = apps.filter((app) => app.action === "install").length;
   const pendingApps = apps.filter((app) => app.action === "install");
+  const newerApps = apps.filter((app) => app.state === "device_newer");
+  const upToDate = apps.filter((app) => app.action === "skip" && app.state !== "device_newer").length;
   const short = (id) => id.split("/").pop();
   const detail = (app) => {
     if (app.reason === "artifact_changed") return " (artifact_changed)";
@@ -1032,6 +1077,11 @@ function cmdSync(o) {
       const from = app.device?.version_name || "?";
       const to = app.delivered?.version_name || "?";
       return ` (${from} -> ${to}, version_changed)`;
+    }
+    if (app.reason === "device_newer") {
+      const delivered = app.delivered?.version_name || "?";
+      const installed = app.device?.version_name || "?";
+      return ` (${installed} on device, delivered ${delivered}, device_newer)`;
     }
     if (app.state === "not_installed") return " (not installed)";
     return "";
@@ -1041,9 +1091,16 @@ function cmdSync(o) {
     const noun = apps.length === 1 ? "app" : "apps";
     if (o.dry_run) {
       progress(`==> Syncing ${apps.length} installed desktop ${noun} (dry run)`);
-      progress(`==> ${pending} pending, ${apps.length - pending} up to date`);
+      progress(`==> ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
       if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
-      if (pending === 0) progress("==> Everything is up to date");
+      if (newerApps.length > 0) {
+        progress(`==> Device newer (skipped): ${newerApps.map((app) => short(app.id)).join(", ")}`);
+      }
+      if (pending === 0) {
+        progress(newerApps.length > 0
+          ? "==> Upgrade the local formula for device-newer apps"
+          : "==> Everything is up to date");
+      }
       let index = 0;
       for (const app of apps) {
         if (app.action !== "install") continue;
@@ -1051,15 +1108,20 @@ function cmdSync(o) {
         const verb = app.state === "update_available" ? "Would update" : "Would install";
         progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
       }
-      progress(`==> Dry run: ${pending} pending, ${apps.length - pending} up to date`);
+      progress(`==> Dry run: ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
       return;
     }
 
     progress(`==> Syncing ${apps.length} installed desktop ${noun}`);
-    progress(`==> ${pending} pending, ${apps.length - pending} up to date`);
+    progress(`==> ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
     if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
+    if (newerApps.length > 0) {
+      progress(`==> Device newer (skipped): ${newerApps.map((app) => short(app.id)).join(", ")}`);
+    }
     if (pending === 0) {
-      progress("==> Everything is up to date");
+      progress(newerApps.length > 0
+        ? "==> Upgrade the local formula for device-newer apps"
+        : "==> Everything is up to date");
     } else {
       let index = 0;
       for (const app of apps) {
