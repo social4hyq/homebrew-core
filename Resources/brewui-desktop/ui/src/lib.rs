@@ -3,6 +3,7 @@
 mod app;
 mod commands;
 mod console;
+mod desktop;
 mod edit;
 mod host;
 mod l10n;

@@ -1,9 +1,10 @@
 #![allow(dead_code)]
 //! Host bridge client and data parsing for the GPUI interface.
 
+pub use crate::desktop::{DesktopApp, DesktopState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -220,7 +221,12 @@ pub fn query_service_log(env: &HostEnv, name: &str) -> Result<BrewServiceLog, St
     })
 }
 
-pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
+pub struct DesktopSnapshot {
+    pub apps: Vec<DesktopApp>,
+    pub formula_ids: Vec<String>,
+}
+
+pub fn query_desktop_apps(env: &HostEnv) -> Result<DesktopSnapshot, String> {
     let text = request(env, "GET", "/desktop-apps", None)?;
     let value: Value =
         serde_json::from_str(&text).map_err(|e| format!("桌面应用状态格式无效：{e}"))?;
@@ -272,9 +278,24 @@ pub fn query_desktop_apps(env: &HostEnv) -> Result<Vec<DesktopApp>, String> {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            ..DesktopApp::default()
         });
     }
-    Ok(out)
+    let formula_ids = value
+        .get("formula_ids")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_else(|| out.iter().map(|app| app.id.clone()).collect());
+    Ok(DesktopSnapshot {
+        apps: out,
+        formula_ids,
+    })
 }
 
 pub fn parse_desktop_state(text: &str) -> Result<Vec<DesktopState>, String> {
@@ -517,83 +538,6 @@ pub struct BrewServiceLog {
 pub struct BrewEnvData {
     pub path: String,
     pub content: String,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DesktopApp {
-    pub id: String,
-    pub name: String,
-    pub bundle_id: String,
-    pub delivered_version: String,
-    pub delivered_code: i64,
-    pub variant: String,
-    pub can_install: bool,
-    pub installed: Option<bool>,
-    pub device_version: String,
-    pub device_code: i64,
-    pub running: Option<bool>,
-    pub state: String,
-    pub reason: String,
-    pub error_detail: String,
-}
-
-impl DesktopApp {
-    pub fn apply_state(&mut self, state: &DesktopState) {
-        if !state.bundle_id.is_empty() {
-            self.bundle_id = state.bundle_id.clone();
-        }
-        if !state.delivered_version.is_empty() {
-            self.delivered_version = state.delivered_version.clone();
-            self.delivered_code = state.delivered_code;
-        }
-        if !state.variant.is_empty() {
-            self.variant = state.variant.clone();
-        }
-        self.installed = state.installed;
-        self.device_version = state.device_version.clone();
-        self.device_code = state.device_code;
-        self.running = state.running;
-        self.state = state.state.clone();
-        self.reason = state.reason.clone();
-        self.error_detail = state.error_detail.clone();
-    }
-
-    pub fn status_label(&self) -> &'static str {
-        match self.state.as_str() {
-            "installed" if self.running == Some(true) => "运行中",
-            "installed" => "已安装",
-            "update_available" => "可更新",
-            "device_newer" => "设备版本较新",
-            "not_installed" => "未安装",
-            _ if !self.error_detail.is_empty() => "查询失败",
-            _ => "状态未知",
-        }
-    }
-
-    pub fn action_label(&self) -> &'static str {
-        match self.state.as_str() {
-            "update_available" => "更新",
-            "device_newer" => "设备版本较新",
-            "installed" => "重装",
-            _ => "安装",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DesktopState {
-    pub id: String,
-    pub bundle_id: String,
-    pub delivered_version: String,
-    pub delivered_code: i64,
-    pub variant: String,
-    pub installed: Option<bool>,
-    pub device_version: String,
-    pub device_code: i64,
-    pub running: Option<bool>,
-    pub state: String,
-    pub reason: String,
-    pub error_detail: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -894,6 +838,141 @@ pub fn parse_taps(text: &str) -> Vec<String> {
         .filter(|line| line.contains('/'))
         .map(str::to_string)
         .collect()
+}
+
+pub fn parse_desktop_catalogue(
+    json: &str,
+    formula_ids: &[String],
+) -> Result<Vec<DesktopApp>, String> {
+    let value: Value =
+        serde_json::from_str(json).map_err(|error| format!("桌面应用目录解析失败：{error}"))?;
+    let formula_ids: BTreeSet<&str> = formula_ids.iter().map(String::as_str).collect();
+    let mut apps = Vec::new();
+    for formula in value
+        .get("formulae")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = str_of(formula, "name");
+        let mut id = str_of(formula, "full_name");
+        if id.is_empty() {
+            id = name.clone();
+        }
+        if name.is_empty() || !formula_ids.contains(id.as_str()) {
+            continue;
+        }
+        let installed = formula
+            .get("installed")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first());
+        let stable = formula
+            .get("versions")
+            .and_then(|versions| versions.get("stable"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let revision = formula.get("revision").and_then(Value::as_i64).unwrap_or(0);
+        let catalogue_version = if revision > 0 && !stable.is_empty() {
+            format!("{stable}_{revision}")
+        } else {
+            stable.to_string()
+        };
+        apps.push(DesktopApp {
+            id,
+            name: name.clone(),
+            desc: str_of(formula, "desc"),
+            tap: str_of(formula, "tap"),
+            license: str_of(formula, "license"),
+            homepage: str_of(formula, "homepage"),
+            deps: string_array(formula.get("dependencies")),
+            caveats: str_of(formula, "caveats"),
+            catalogue_version,
+            formula_version: installed
+                .map(|item| str_of(item, "version"))
+                .unwrap_or_default(),
+            formula_installed: installed.is_some(),
+            formula_outdated: formula
+                .get("outdated")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            formula_deprecated: formula
+                .get("deprecated")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                || formula
+                    .get("disabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            can_install: name != "harbor-desktop",
+            state: if installed.is_some() {
+                "unknown".to_string()
+            } else {
+                "unavailable".to_string()
+            },
+            ..DesktopApp::default()
+        });
+    }
+    Ok(apps)
+}
+
+fn cached_desktop_catalogue(
+    cache_file: &Path,
+    formula_ids: &[String],
+    max_age: Option<Duration>,
+) -> Option<Vec<DesktopApp>> {
+    if let Some(max_age) = max_age {
+        let modified = fs::metadata(cache_file)
+            .and_then(|meta| meta.modified())
+            .ok()?;
+        if SystemTime::now().duration_since(modified).ok()? > max_age {
+            return None;
+        }
+    }
+    let raw = fs::read_to_string(cache_file).ok()?;
+    parse_desktop_catalogue(&raw, formula_ids).ok()
+}
+
+pub fn load_desktop_catalogue(
+    env: &HostEnv,
+    formula_ids: &[String],
+    refresh: bool,
+) -> Result<Vec<DesktopApp>, String> {
+    let cache_file = env.cache_dir.join("brewui-gpui-desktop-formulae.json");
+    if !refresh
+        && let Some(apps) =
+            cached_desktop_catalogue(&cache_file, formula_ids, Some(Duration::from_secs(5 * 60)))
+    {
+        return Ok(apps);
+    }
+    let result = run_job_blocking(
+        env,
+        &["info".into(), "--json=v2".into(), "--formula".into()],
+        |_| {},
+    );
+    match result {
+        Ok(job) if job.exit_code == Some(0) => {
+            let apps = parse_desktop_catalogue(&job.output, formula_ids)?;
+            let _ = fs::write(&cache_file, &job.output);
+            Ok(apps)
+        }
+        Ok(job) => {
+            if let Some(apps) = cached_desktop_catalogue(&cache_file, formula_ids, None) {
+                return Ok(apps);
+            }
+            let detail = job.output.trim();
+            Err(if detail.is_empty() {
+                "无法读取桌面 Formula 目录".to_string()
+            } else {
+                detail.to_string()
+            })
+        }
+        Err(error) => {
+            if let Some(apps) = cached_desktop_catalogue(&cache_file, formula_ids, None) {
+                return Ok(apps);
+            }
+            Err(error)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1321,4 +1400,67 @@ fn now_millis() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_catalogue_reads_uninstalled_and_outdated_formulae() {
+        let ids = vec![
+            "social4hyq/core/available-desktop".to_string(),
+            "social4hyq/core/avalonia-openharmony".to_string(),
+        ];
+        let raw = r#"{
+          "formulae": [
+            {
+              "name": "available-desktop",
+              "full_name": "social4hyq/core/available-desktop",
+              "tap": "social4hyq/core",
+              "desc": "Available app",
+              "license": "MIT",
+              "homepage": "https://example.com",
+              "versions": {"stable": "1.2.0"},
+              "revision": 2,
+              "installed": [],
+              "outdated": false,
+              "deprecated": false,
+              "dependencies": ["ohos-app"]
+            },
+            {
+              "name": "avalonia-openharmony",
+              "full_name": "social4hyq/core/avalonia-openharmony",
+              "tap": "social4hyq/core",
+              "desc": "Counter sample",
+              "versions": {"stable": "12.2.2"},
+              "revision": 0,
+              "installed": [{"version": "12.2.1"}],
+              "outdated": true,
+              "deprecated": false,
+              "dependencies": []
+            },
+            {
+              "name": "wget",
+              "full_name": "homebrew/core/wget",
+              "versions": {"stable": "1.0"},
+              "installed": []
+            }
+          ]
+        }"#;
+        let apps = parse_desktop_catalogue(raw, &ids).unwrap();
+        assert_eq!(apps.len(), 2);
+        assert!(!apps[0].formula_installed);
+        assert_eq!(apps[0].catalogue_version, "1.2.0_2");
+        assert_eq!(apps[0].state, "unavailable");
+        assert!(apps[1].formula_installed);
+        assert!(apps[1].formula_outdated);
+        assert_eq!(apps[1].formula_version, "12.2.1");
+        assert_eq!(apps[1].catalogue_version, "12.2.2");
+    }
+
+    #[test]
+    fn desktop_catalogue_rejects_invalid_json() {
+        assert!(parse_desktop_catalogue("not json", &[]).is_err());
+    }
 }

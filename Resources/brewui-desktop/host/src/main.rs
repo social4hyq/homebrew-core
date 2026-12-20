@@ -5,7 +5,7 @@
 //! Pure Rust std: no Python or third-party crates are needed at
 //! runtime.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::ffi::CStr;
 use std::fs::{self, File, OpenOptions};
@@ -23,11 +23,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PORT: u16 = 19877;
 const MAX_JOBS: usize = 24;
-const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
+const MAX_OUTPUT: u64 = 32 * 1024 * 1024;
 const WRITE_OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 
 const READ_COMMANDS: &[&[&str]] = &[
     &["info", "--installed", "--json=v2"],
+    &["info", "--json=v2", "--formula"],
     &["doctor", "--json"],
     &["config"],
     &["tap"],
@@ -198,8 +199,8 @@ fn valid_desktop_lifecycle_id(paths: &HostPaths, target: &str) -> bool {
         .is_file()
 }
 
-fn desktop_direct_install_allowed(id: &str) -> bool {
-    valid_desktop_id(id) && id.split('/').next_back() != Some("harbor-desktop")
+fn desktop_direct_install_allowed(paths: &HostPaths, id: &str) -> bool {
+    valid_desktop_lifecycle_id(paths, id) && id.split('/').next_back() != Some("harbor-desktop")
 }
 
 fn valid_service_name(target: &str) -> bool {
@@ -433,7 +434,7 @@ fn classify_ohos_app(paths: &HostPaths, arguments: &[String]) -> Result<JobKind,
         return Ok(JobKind::Write);
     }
     if command == "install" {
-        if rest.is_empty() || !desktop_direct_install_allowed(&rest[0]) {
+        if rest.is_empty() || !desktop_direct_install_allowed(paths, &rest[0]) {
             return Err("Unsupported ohos-app operation".into());
         }
         let mut index = 1;
@@ -1822,7 +1823,66 @@ fn brew_env_path(home: &Path) -> PathBuf {
     brew_user_config_home(home).join("brew.env")
 }
 
+fn scan_desktop_formula_dir(directory: &Path, tap: &str, ids: &mut BTreeSet<String>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            scan_desktop_formula_dir(&path, tap, ids);
+            continue;
+        }
+        if !file_type.is_file() || path.extension().and_then(|value| value.to_str()) != Some("rb") {
+            continue;
+        }
+        let Ok(source) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if !source.contains("pkgshare") || !source.contains("ohos/app.json") {
+            continue;
+        }
+        let Some(formula) = path.file_stem().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        let id = format!("{tap}/{formula}");
+        if valid_package(&id) {
+            ids.insert(id);
+        }
+    }
+}
+
+fn desktop_formula_ids(paths: &HostPaths) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let taps_dir = paths.prefix.join("Homebrew/Library/Taps");
+    let Ok(users) = fs::read_dir(taps_dir) else {
+        return ids;
+    };
+    for user in users.flatten() {
+        let Ok(repositories) = fs::read_dir(user.path()) else {
+            continue;
+        };
+        let user_name = user.file_name().to_string_lossy().to_ascii_lowercase();
+        for repository in repositories.flatten() {
+            let repository_name = repository
+                .file_name()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            let Some(tap_name) = repository_name.strip_prefix("homebrew-") else {
+                continue;
+            };
+            let tap = format!("{user_name}/{tap_name}");
+            scan_desktop_formula_dir(&repository.path().join("Formula"), &tap, &mut ids);
+        }
+    }
+    ids
+}
+
 fn desktop_apps_reply(paths: &HostPaths) -> String {
+    let mut formula_ids = desktop_formula_ids(paths);
     let mut apps: Vec<(String, Json)> = Vec::new();
     let opt_dir = paths.prefix.join("opt");
     if let Ok(entries) = fs::read_dir(&opt_dir) {
@@ -1876,7 +1936,7 @@ fn desktop_apps_reply(paths: &HostPaths) -> String {
                 ("version_name".into(), Json::Str(version_name)),
                 ("version_code".into(), Json::Num(version_code)),
             ]);
-            let can_install = desktop_direct_install_allowed(&id);
+            let can_install = desktop_direct_install_allowed(paths, &id);
             let app = Json::Obj(vec![
                 ("id".into(), Json::Str(id.clone())),
                 ("bundle_id".into(), Json::Str(bundle_id)),
@@ -1892,12 +1952,17 @@ fn desktop_apps_reply(paths: &HostPaths) -> String {
             apps.push((id, app));
         }
     }
+    formula_ids.extend(apps.iter().map(|(id, _)| id.clone()));
     apps.sort_by(|left, right| left.0.cmp(&right.0));
     let reply = Json::Obj(vec![
         ("pending".into(), Json::Num("0".into())),
         (
             "apps".into(),
             Json::Arr(apps.into_iter().map(|(_, app)| app).collect()),
+        ),
+        (
+            "formula_ids".into(),
+            Json::Arr(formula_ids.into_iter().map(Json::Str).collect()),
         ),
     ]);
     reply.to_compact()
@@ -2216,6 +2281,7 @@ mod tests {
     fn read_commands_are_read_jobs() {
         for command in [
             &["info", "--installed", "--json=v2"][..],
+            &["info", "--json=v2", "--formula"][..],
             &["doctor", "--json"][..],
             &["config"][..],
             &["tap"][..],
@@ -2491,6 +2557,32 @@ mod tests {
             r#"{"schema_version":1,"id":"social4hyq/core/harbor-desktop","artifact":{"bundle_id":"com.example.harbor","version_name":"0.1.0","version_code":1000},"variants":{"default":"acl","definitions":{}}}"#,
         )
         .unwrap();
+        let formula_root = prefix.join("Homebrew/Library/Taps/social4hyq/homebrew-core/Formula");
+        fs::create_dir_all(formula_root.join("d")).unwrap();
+        fs::create_dir_all(formula_root.join("a")).unwrap();
+        fs::create_dir_all(formula_root.join("o")).unwrap();
+        fs::create_dir_all(formula_root.join("w")).unwrap();
+        fs::write(
+            formula_root.join("d/demo-desktop.rb"),
+            "(pkgshare/\"ohos/app.json\").write descriptor",
+        )
+        .unwrap();
+        fs::write(
+            formula_root.join("a/available-desktop.rb"),
+            "(pkgshare / \"ohos/app.json\").write descriptor",
+        )
+        .unwrap();
+        fs::write(
+            formula_root.join("a/avalonia-openharmony.rb"),
+            "(pkgshare/\"ohos/app.json\").write descriptor",
+        )
+        .unwrap();
+        fs::write(
+            formula_root.join("o/ohos-app.rb"),
+            "ohos-app install demo-desktop",
+        )
+        .unwrap();
+        fs::write(formula_root.join("w/wget.rb"), "desc \"Downloader\"").unwrap();
         let paths = HostPaths {
             home,
             prefix,
@@ -2536,6 +2628,22 @@ mod tests {
                 .and_then(|v| v.get("version_name"))
                 .and_then(Json::as_str),
             Some("1.2.3")
+        );
+        let formula_ids: Vec<&str> = parsed
+            .get("formula_ids")
+            .and_then(Json::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Json::as_str)
+            .collect();
+        assert_eq!(
+            formula_ids,
+            vec![
+                "social4hyq/core/available-desktop",
+                "social4hyq/core/avalonia-openharmony",
+                "social4hyq/core/demo-desktop",
+                "social4hyq/core/harbor-desktop",
+            ]
         );
         let _ = fs::remove_dir_all(&root);
     }

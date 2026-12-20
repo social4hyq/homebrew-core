@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 25
+  revision 26
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r26"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fbe1023a84231adb5d88482ca8a106038e57c46b408b1ce46bc9fea5b613473c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r27"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "62e0c792dc619226967c6c823832e5b3e0e71527b71cc5a0bf17c8d644050808"
   end
 
   depends_on "node" => :build
@@ -123,6 +123,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/app.rs
     Resources/brewui-desktop/ui/src/commands.rs
     Resources/brewui-desktop/ui/src/console.rs
+    Resources/brewui-desktop/ui/src/desktop.rs
     Resources/brewui-desktop/ui/src/edit.rs
     Resources/brewui-desktop/ui/src/host.rs
     Resources/brewui-desktop/ui/src/layout.rs
@@ -236,7 +237,7 @@ class BrewuiDesktop < Formula
              "--target", "aarch64-unknown-linux-ohos"
     end
     (pkgshare/"tests/src").mkpath
-    %w[commands console edit layout l10n model_tests save_path terminal].each do |name|
+    %w[commands console desktop edit layout l10n model_tests save_path terminal].each do |name|
       cp ui_src/"src/#{name}.rs", pkgshare/"tests/src/#{name}.rs"
     end
     cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",

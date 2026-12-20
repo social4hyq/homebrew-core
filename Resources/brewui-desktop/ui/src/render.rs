@@ -417,10 +417,10 @@ pub(crate) fn textarea_field(
         ))
 }
 
-pub(crate) fn segmented_control(
+pub(crate) fn segmented_control<const N: usize>(
     this: Entity<BrewUi>,
     id: &str,
-    labels: [&'static str; 3],
+    labels: [&'static str; N],
     active: usize,
     p: Palette,
     on_select: impl Fn(&mut BrewUi, usize, &mut Context<BrewUi>) + 'static,
