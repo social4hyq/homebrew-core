@@ -2,7 +2,7 @@
 
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
-    DoctorFinding, DoctorResult, HostEnv, LivePkg,
+    DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
 };
 use crate::theme::{self, Palette};
 use gpui::*;
@@ -110,7 +110,7 @@ pub enum InputTarget {
     BrewEnv,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum AfterJob {
     None,
     Inventory,
@@ -121,6 +121,7 @@ pub enum AfterJob {
     InventoryAndTaps,
     UpgradeRemainingCasks,
     SelfUpgradeSecond,
+    DesktopApp(String),
 }
 
 pub struct BrewUi {
@@ -158,6 +159,7 @@ pub struct BrewUi {
     pub desktop_apps: Vec<DesktopApp>,
     pub desktop_loaded: bool,
     pub desktop_loading: bool,
+    pub desktop_state_loading: bool,
     pub desktop_error: String,
     pub desktop_selected: String,
     pub desktop_diagnosis: String,
@@ -255,6 +257,7 @@ impl BrewUi {
             desktop_apps: Vec::new(),
             desktop_loaded: false,
             desktop_loading: false,
+            desktop_state_loading: false,
             desktop_error: String::new(),
             desktop_selected: String::new(),
             desktop_diagnosis: String::new(),
@@ -398,7 +401,9 @@ impl BrewUi {
         self.page = page;
         self.pending_uninstall.clear();
         match page {
-            Page::DesktopApps => self.refresh_desktop_apps(window, cx),
+            Page::DesktopApps if !self.desktop_loaded && !self.desktop_loading => {
+                self.refresh_desktop_apps(window, cx)
+            }
             Page::Discover if !self.discover_loaded && !self.discover_loading => {
                 self.refresh_discover(false, window, cx)
             }
@@ -671,10 +676,14 @@ impl BrewUi {
     }
 
     pub fn refresh_desktop_apps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desktop_loading {
+            return;
+        }
         let Some(env) = self.require_env() else {
             return;
         };
         self.desktop_loading = true;
+        self.desktop_error.clear();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
@@ -682,17 +691,33 @@ impl BrewUi {
                 .background_executor()
                 .spawn(async move { host::query_desktop_apps(&env2) })
                 .await;
-            let _ = this.update_in(cx, |this, _window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.desktop_loaded = true;
                 this.desktop_loading = false;
                 match result {
-                    Ok(apps) => {
+                    Ok(mut apps) => {
+                        for app in &mut apps {
+                            if let Some(previous) =
+                                this.desktop_apps.iter().find(|old| old.id == app.id)
+                            {
+                                app.installed = previous.installed;
+                                app.device_version = previous.device_version.clone();
+                                app.device_code = previous.device_code;
+                                app.running = previous.running;
+                                app.state = previous.state.clone();
+                                app.reason = previous.reason.clone();
+                                app.error_detail = previous.error_detail.clone();
+                            }
+                        }
                         this.desktop_apps = apps;
                         this.desktop_error.clear();
                         let ids: Vec<String> =
                             this.desktop_apps.iter().map(|a| a.id.clone()).collect();
                         if !ids.contains(&this.desktop_selected) {
                             this.desktop_selected = ids.first().cloned().unwrap_or_default();
+                        }
+                        if !this.desktop_apps.is_empty() {
+                            this.refresh_desktop_state(window, cx);
                         }
                     }
                     Err(error) => this.desktop_error = error,
@@ -701,6 +726,93 @@ impl BrewUi {
             });
         })
         .detach();
+    }
+
+    pub fn refresh_desktop_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desktop_state_loading {
+            return;
+        }
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        self.desktop_state_loading = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let command = args(&["ohos-app", "state", "--json"]);
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::run_job_blocking(&env2, &command, |_| {}) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.desktop_state_loading = false;
+                this.apply_desktop_state_result(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_desktop_app(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.desktop_state_loading {
+            return;
+        }
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        self.desktop_state_loading = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let env2 = env.clone();
+            let id2 = id.clone();
+            let command = args(&["ohos-app", "state", id2.as_str(), "--json"]);
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::run_job_blocking(&env2, &command, |_| {}) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.desktop_state_loading = false;
+                this.apply_desktop_state_result(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_desktop_state_result(&mut self, result: Result<host::JobStatus, String>) {
+        match result {
+            Ok(job) if job.exit_code == Some(0) => match host::parse_desktop_state(&job.output) {
+                Ok(states) => {
+                    self.merge_desktop_states(&states);
+                    self.desktop_error.clear();
+                }
+                Err(error) => self.desktop_error = format!("设备状态解析失败：{error}"),
+            },
+            Ok(job) => {
+                let detail = job
+                    .output
+                    .trim()
+                    .lines()
+                    .last()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                self.desktop_error = if detail.is_empty() {
+                    format!("查询设备状态失败（退出码 {}）", job.exit_code.unwrap_or(-1))
+                } else {
+                    format!("查询设备状态失败：{detail}")
+                };
+            }
+            Err(error) => self.desktop_error = format!("查询设备状态失败：{error}"),
+        }
+    }
+
+    fn merge_desktop_states(&mut self, states: &[DesktopState]) {
+        for state in states {
+            if let Some(app) = self.desktop_apps.iter_mut().find(|app| app.id == state.id) {
+                app.apply_state(state);
+            }
+        }
     }
 
     pub fn refresh_discover(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1003,6 +1115,14 @@ impl BrewUi {
                                         ]),
                                         AfterJob::None,
                                     );
+                                }
+                            }
+                            AfterJob::DesktopApp(id) => {
+                                if success {
+                                    this.refresh_desktop_app(id, window, cx);
+                                } else {
+                                    this.desktop_error =
+                                        "桌面应用部署未成功完成，详情见控制台。".to_string();
                                 }
                             }
                             AfterJob::None => {}
@@ -1613,6 +1733,26 @@ impl BrewUi {
             });
         })
         .detach();
+    }
+
+    pub fn install_desktop(
+        &mut self,
+        app: DesktopApp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !app.can_install || self.task_phase.is_running() || self.desktop_state_loading {
+            return;
+        }
+        let label = format!("{} {}", app.action_label(), app.name);
+        let command_args = args(&["ohos-app", "install", app.id.as_str(), "--json"]);
+        self.run_write(
+            window,
+            cx,
+            label,
+            command_args,
+            AfterJob::DesktopApp(app.id),
+        );
     }
 
     pub fn doctor_fix(&mut self, command: String, window: &mut Window, cx: &mut Context<Self>) {
