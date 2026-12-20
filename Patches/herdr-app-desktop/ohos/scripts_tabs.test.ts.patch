@@ -154,18 +154,18 @@ index 94a50a2..8d4c214 100644
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
-@@ -293,3 +393,59 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+@@ -293,3 +393,81 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
    expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
    expect(sheet.picked).toEqual(["tab-11"]);
  });
 +
 +const appMenuSource = await readFile(new URL("../defaults/mods/app-menu/main.js", import.meta.url), "utf8");
-+function appMenu() {
++function appMenu(bound: { section: string; keys: string; action: string }[] = []) {
 +  const runs: { command: string; args?: Record<string, unknown> }[] = [];
 +  const tokens = Object.fromEntries(["popover", "border", "foreground", "selected", "hover", "muted", "dim", "accent"].map(k => [k, k]));
 +  const globals = {
 +    View: class {}, div: element, svg: element, h_flex: element, v_flex: element,
-+    theme: () => tokens, keys: () => [], window: () => ({ platform: "ohos" }),
++    theme: () => tokens, keys: () => bound, window: () => ({ platform: "ohos" }),
 +    shared: () => "main", layouts: () => ["main", "terminals"], props: () => ({ overlay: "app-menu" }),
 +    closeOverlay() {}, run: (command: string, args?: Record<string, unknown>) => runs.push({ command, args }),
 +  };
@@ -213,4 +213,26 @@ index 94a50a2..8d4c214 100644
 +  expect(edit.findById("app-menu-item-0")).toBeDefined();
 +  expect(edit.findById("app-menu-item-2")).toBeUndefined(); // divider between Paste and Find
 +  expect(edit.findById("app-menu-item-3")).toBeDefined();
++});
++
++test("app menu shows terminal shortcuts from the terminal key section", () => {
++  const menu = appMenu([
++    { section: "global", keys: "ctrl-shift-p", action: "app.palette" },
++    { section: "global", keys: "ctrl-shift-t", action: "tab.new" },
++    { section: "terminal", keys: "ctrl-insert", action: "terminal.copy" },
++    { section: "terminal", keys: "ctrl-shift-c", action: "terminal.copy" },
++    { section: "terminal", keys: "shift-insert", action: "terminal.paste" },
++    { section: "terminal", keys: "ctrl-shift-v", action: "terminal.paste" },
++    { section: "terminal", keys: "ctrl-shift-f", action: "terminal.search" },
++  ]);
++  let current = menu.render();
++  const press = (key: string) => (current.calls.on_key_down[0] as Handler)({ key }, menu.cx);
++  press("down");
++  press("down"); // Herdr -> File -> Edit
++  press("right");
++  current = menu.render();
++  const text = (node: Element | undefined): string => node?.nodes.map(n => typeof n === "string" ? n : text(n as Element)).join("") ?? "";
++  expect(text(current.findById("app-menu-item-0"))).toContain("Ctrl ⇧ C");
++  expect(text(current.findById("app-menu-item-1"))).toContain("Ctrl ⇧ V");
++  expect(text(current.findById("app-menu-item-3"))).toContain("Ctrl ⇧ F");
 +});

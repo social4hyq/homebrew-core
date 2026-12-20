@@ -1,0 +1,14 @@
+OHOS: use the vendored clipboard plugin with legacy text/uri support
+
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6143,8 +6143,6 @@
+ [[package]]
+ name = "openharmony-ability-plugin-clipboard"
+ version = "1.0.0-beta.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4fe85fd55b752976b979461953c313e554eacd17a0d19115fde2cd5e603ec008"
+ dependencies = [
+  "napi-derive-ohos",
+  "napi-ohos",
