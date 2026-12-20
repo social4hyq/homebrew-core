@@ -6,6 +6,11 @@ class AtomgitCli < Formula
   license "MulanPSL-2.0"
   head "https://atomgit.com/hust-open-atom-club/atomgit-cli.git", branch: "main"
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/atomgit-cli-v0.7.5-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f24466ca5034c1c7ec67e6fdee1f204f1c8e6c337281377c1161429a2c3f479a"
+  end
+
   depends_on "go" => :build
 
   deny_network_access!
