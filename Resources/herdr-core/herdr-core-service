@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+umask 077
+
+export XDG_STATE_HOME="$1"
+export XDG_RUNTIME_DIR="$2"
+export TMPDIR="$XDG_RUNTIME_DIR"
+export HC_SESSION=default
+export HC_SOCKET="$XDG_RUNTIME_DIR/core.sock"
+export HERDR_CORE_MANAGED=1
+
+export PATH="$HOME/usr/local/bin:$HOME/.local/bin:$PATH"
+if [ -z "${SHELL:-}" ]; then
+  SHELL=/bin/sh
+  if [ -x /usr/bin/zsh ]; then
+    SHELL=/usr/bin/zsh
+  fi
+fi
+export SHELL
+
+# The desktop app publishes the previous core's state by renaming a complete
+# snapshot into this directory. Copy it into Harbor's private storage before
+# starting the core, preserving the original state if copying fails.
+source="$HOME/.local/state/herdr-core/harbor-import"
+state="$XDG_STATE_HOME/herdr-core/$HC_SESSION"
+if [ -d "$source" ] && [ ! -f "$state/.harbor-imported" ]; then
+  if [ -e "$state" ]; then
+    printf '%s\n' 'herdr-core: service already has state; pending desktop import was preserved' >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$state")"
+  staging=$(mktemp -d "$(dirname "$state")/import.XXXXXXXX")
+  trap 'rm -rf -- "$staging"' EXIT
+  for file in "$source"/*.json; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    cp -- "$file" "$staging/"
+  done
+  [ -s "$staging/terminals.json" ] || [ -s "$staging/docs.json" ] || exit 1
+  if [ -d "$source/screens" ] && [ ! -L "$source/screens" ]; then
+    mkdir "$staging/screens"
+    for file in "$source/screens"/*.snap; do
+      [ -f "$file" ] && [ ! -L "$file" ] || continue
+      cp -- "$file" "$staging/screens/"
+    done
+  fi
+  : >"$staging/.harbor-imported"
+  mv -T -- "$staging" "$state"
+  trap - EXIT
+fi
+if [ -d "$source" ] && [ -f "$state/.harbor-imported" ]; then
+  rm -rf -- "$source"
+fi
+
+exec "$(dirname "$0")/../bin/herdr-core" serve

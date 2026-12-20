@@ -1,0 +1,20 @@
+diff --git a/crates/herdr-core/src/holder.rs b/crates/herdr-core/src/holder.rs
+--- a/crates/herdr-core/src/holder.rs
++++ b/crates/herdr-core/src/holder.rs
+@@ -457,5 +457,6 @@ impl Holder {
+     /// Starts a core when the last one crashed and none came back in time.
+     fn supervise(&self) {
++        let managed = std::env::var_os("HERDR_CORE_MANAGED").is_some();
+         loop {
+             std::thread::sleep(self.grace.min(Duration::from_millis(100)));
+             let mut st = self.lock();
+@@ -466,6 +467,9 @@ impl Holder {
+             if st.terms.is_empty() {
+                 self.exit();
+             }
++            if managed {
++                continue;
++            }
+             let now = Instant::now();
+             st.restarts.retain(|t| now.duration_since(*t) < Duration::from_secs(300));
+             let backoff = self.grace * 2u32.pow(st.restarts.len().min(6) as u32);
