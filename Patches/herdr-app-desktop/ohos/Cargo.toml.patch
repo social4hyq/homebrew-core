@@ -50,16 +50,18 @@ index 685f119..baabb3c 100644
  [target.'cfg(unix)'.dependencies]
  libc = "0.2"
  
-@@ -77,6 +94,8 @@ winresource = "0.1"
+@@ -77,6 +94,10 @@ winresource = "0.1"
  
  # herdr-shell's LLRT modules must share its quickjs-jit VM.
  [patch.crates-io]
 +# OHOS: match IME post-key callbacks to their own key; fast typing duplicated characters (HERDR-OHOS:).
 +openharmony-ability = { path = "vendor/openharmony-ability" }
++# OHOS: read legacy text/uri clipboard files as file URIs.
++openharmony-ability-plugin-clipboard = { path = "vendor/openharmony-ability-plugin-clipboard" }
  # HERDR: production frame capture without test-support dependencies.
  gpui-pre = { path = "vendor/gpui-pre" }
  gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
-@@ -96,6 +115,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+@@ -96,6 +117,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
  # threw it away, ~40% of the main thread with a mod of many small
  # object-returning functions (longbridge/quickjs-jit#38, HERDR:).
  [patch."https://github.com/longbridge/quickjs-jit"]
@@ -70,7 +72,7 @@ index 685f119..baabb3c 100644
  quickjs-jit-runtime = { path = "vendor/quickjs-jit-runtime" }
  
  # With --target (CI builds Intel Macs on Apple Silicon), stripping a macOS
-@@ -110,3 +133,6 @@ opt-level = 2
+@@ -110,3 +135,6 @@ opt-level = 2
  # Workspace members are excluded from `"*"`; keep the mod runtime optimized in dev/sandbox builds.
  [profile.dev.package.herdr-shell]
  opt-level = 2

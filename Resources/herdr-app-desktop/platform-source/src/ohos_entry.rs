@@ -59,6 +59,116 @@ mod panic_log {
     }
 }
 
+/// The first entry of `shell = [...]` in the core's config.toml, if one is set.
+fn parse_core_shell(text: &str) -> Option<String> {
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or_default().trim();
+        let Some(rest) = line.strip_prefix("shell") else { continue };
+        let rest = rest.trim_start();
+        let Some(value) = rest.strip_prefix('=') else { continue };
+        let value = value.trim();
+        let first = value.find(['"', '\''])?;
+        let quote = value.as_bytes()[first] as char;
+        let tail = &value[first + 1..];
+        let end = tail.find(quote)?;
+        let shell = tail[..end].trim();
+        if !shell.is_empty() {
+            return Some(shell.to_string());
+        }
+    }
+    None
+}
+
+/// The shell people configured for Herdr terminals, else their login shell.
+/// The HAP starts with the system `/bin/sh`, which isn't a person's shell and
+/// doesn't read their zsh profile; agents started from the menu must use the
+/// same shell as terminals so their environment is loaded.
+fn configured_user_shell(host_home: Option<&str>) -> String {
+    let mut configs = Vec::new();
+    if let Some(home) = host_home {
+        configs.push(format!("{home}/.config/herdr-core/config.toml"));
+    }
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        if !xdg.is_empty() {
+            configs.push(format!("{xdg}/herdr-core/config.toml"));
+        }
+    }
+    for path in configs {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if let Some(shell) = parse_core_shell(&text) {
+                if std::path::Path::new(&shell).is_file() {
+                    return shell;
+                }
+            }
+        }
+    }
+    let inherited = std::env::var("SHELL").ok().filter(|s| !s.is_empty() && std::path::Path::new(s).is_file());
+    if let Some(shell) = inherited.clone().filter(|s| s != "/bin/sh" && s != "/usr/bin/sh") {
+        return shell;
+    }
+    for shell in ["/usr/bin/zsh", "/bin/zsh", "/usr/bin/bash", "/bin/bash"] {
+        if std::path::Path::new(shell).is_file() {
+            return shell.to_string();
+        }
+    }
+    inherited.unwrap_or_else(|| "/bin/sh".into())
+}
+
+/// Copies the previous shared core state into the app's private state folder
+/// once, so kept terminals created before the move are recovered too.
+fn migrate_core_state(private_state: &str, host_home: Option<&str>) {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(home) = host_home else { return };
+    let legacy = std::path::Path::new(home).join(".local/state/herdr-core/default");
+    let target = std::path::Path::new(private_state).join("herdr-core/default");
+    let marker = std::path::Path::new(private_state).join(".core-state-v2");
+    if marker.exists() {
+        return;
+    }
+    if legacy.join("terminals.json").is_file() {
+        let _ = std::fs::create_dir_all(&target);
+        let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700));
+        // Older app builds may have left a private state tree from before the
+        // shared-state era; the shared tree is the active one being upgraded.
+        if let Ok(entries) = std::fs::read_dir(&target) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with("resume-") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+        let copy = |name: &str, mode: u32| {
+            let src = legacy.join(name);
+            if src.is_file() {
+                let dst = target.join(name);
+                if std::fs::copy(&src, &dst).is_ok() {
+                    let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(mode));
+                }
+            }
+        };
+        for name in ["terminals.json", "docs.json", "core.json"] {
+            copy(name, 0o600);
+        }
+        let src_screens = legacy.join("screens");
+        if let Ok(entries) = std::fs::read_dir(&src_screens) {
+            let dst_screens = target.join("screens");
+            let _ = std::fs::create_dir_all(&dst_screens);
+            let _ = std::fs::set_permissions(&dst_screens, std::fs::Permissions::from_mode(0o700));
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if std::path::Path::new(&name).extension().is_some_and(|ext| ext == std::ffi::OsStr::new("snap")) {
+                    let dst = dst_screens.join(&name);
+                    if std::fs::copy(entry.path(), &dst).is_ok() {
+                        let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o600));
+                    }
+                }
+            }
+        }
+    }
+    let _ = std::fs::write(&marker, b"1");
+}
+
 #[openharmony_ability_derive::ability]
 fn openharmony_app(app: OpenHarmonyApp) {
     sigsys::install();
@@ -84,6 +194,17 @@ fn openharmony_app(app: OpenHarmonyApp) {
             && std::fs::write(&probe, b"").is_ok()
             && std::fs::remove_file(&probe).is_ok()
     };
+    let host_state = host_home.as_deref().and_then(|home| {
+        let dir = format!("{home}/.local/state");
+        dir_is_writable(&dir).then_some(dir)
+    });
+    let private_state = format!("{sandbox}/state");
+    let _ = std::fs::create_dir_all(&private_state);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&private_state, std::fs::Permissions::from_mode(0o700));
+    }
+    migrate_core_state(&private_state, host_home.as_deref());
     unsafe {
         let runtime_dir = "/data/storage/el2/base/cache";
         std::env::set_var("TMPDIR", runtime_dir);
@@ -91,20 +212,22 @@ fn openharmony_app(app: OpenHarmonyApp) {
         // the installed hc wrapper to the same socket in the app runtime dir.
         std::env::set_var("XDG_RUNTIME_DIR", runtime_dir);
         std::env::set_var("HC_SOCKET", format!("{runtime_dir}/herdr-core/default.sock"));
-        // Only fall back to the sandbox state dir when the host `~/.local/state`
-        // is missing or unwritable; otherwise CLI tools in terminals (e.g.
-        // opencode) would split state from host-launched services.
-        if std::env::var_os("XDG_STATE_HOME").is_none() {
-            let host_state_writable = host_home
-                .as_deref()
-                .is_some_and(|home| dir_is_writable(&format!("{home}/.local/state")));
-            if !host_state_writable {
-                let state_dir = format!("{sandbox}/state");
-                let _ = std::fs::create_dir_all(&state_dir);
-                std::env::set_var("XDG_STATE_HOME", state_dir);
-            }
+        // herdr-core requires its state folder to be private (0700, owned by
+        // this process) to keep OSC 7577 resume data. HarmonyOS shared home
+        // folders can't satisfy that, so keep the core's state in the app's
+        // persistent sandbox and hand terminals the host state path instead
+        // (CLI tools like opencode still share state with host services).
+        std::env::set_var("XDG_STATE_HOME", &private_state);
+        if let Some(host_state) = &host_state {
+            std::env::set_var("HERDR_APP_HOST_STATE_HOME", host_state);
+        } else {
+            std::env::remove_var("HERDR_APP_HOST_STATE_HOME");
         }
     }
+    // The HAP starts with the system /bin/sh; use the shell configured for
+    // Herdr terminals (or the user's zsh) so agents load the same environment.
+    let shell = configured_user_shell(host_home.as_deref());
+    unsafe { std::env::set_var("SHELL", shell) };
     {
         let mut extra = vec!["/opt/harmonybrew/bin".to_string()];
         if let Some(home) = &host_home {

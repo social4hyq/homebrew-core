@@ -1,0 +1,12 @@
+diff --git a/src/programs.rs b/src/programs.rs
+--- a/src/programs.rs
++++ b/src/programs.rs
+@@ -115,7 +115,7 @@
+ 
+ fn installed_here(shell: &str, commands: &[String]) -> Result<Vec<String>, String> {
+     let limit = std::time::Duration::from_secs(30);
+-    let mode = if cfg!(target_os = "macos") || crate::wsl::active().is_some() { "-lic" } else { "-ic" };
++    let mode = if cfg!(target_os = "macos") || cfg!(all(target_os = "linux", target_env = "ohos")) || crate::wsl::active().is_some() { "-lic" } else { "-ic" };
+     let line = installed_line(commands, base(shell) == "fish");
+     installed_result(commands, crate::mods::run_blocking(shell, &[mode.into(), line], None, limit)).or_else(|err| {
+         // A shell that can't run the check (nushell): sh searches the runtime PATH,

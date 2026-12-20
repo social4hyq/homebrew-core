@@ -1,8 +1,61 @@
 diff --git a/src/ohos/clipboard.rs b/src/ohos/clipboard.rs
-index 3ff9dd0..4461acc 100644
 --- a/src/ohos/clipboard.rs
 +++ b/src/ohos/clipboard.rs
-@@ -344,6 +344,12 @@ fn read_error(error: ClipboardError) -> ClipboardReadError {
+@@ -172,6 +172,7 @@
+                     .await;
+                 let result = result.and_then(|(records, revision)| {
+                     let mut entries = Vec::with_capacity(records.len());
++                    let mut copied_paths = Vec::new();
+                     for record in records {
+                         if let Some(text) = record.text {
+                             entries.push(ClipboardEntry::String(ClipboardString {
+@@ -190,16 +191,37 @@
+                                 })?;
+                             entries.push(ClipboardEntry::Image(Image::from_bytes(format, bytes)));
+                         } else if let Some(uri) = record.uri {
+-                            let path =
+-                                ohos_fileuri_binding::get_path_from_uri(&uri).map_err(|error| {
+-                                    log::warn!("Unsupported OHOS clipboard URI {uri}: {error}");
+-                                    ClipboardReadError::UnsupportedContent
+-                                })?;
+-                            entries.push(ClipboardEntry::ExternalPaths(ExternalPaths(
+-                                smallvec::smallvec![PathBuf::from(path)],
+-                            )));
++                            // Files copied in Files app come one URI per record
++                            // ("text/uri"); a link list may hold several lines.
++                            for line in uri.lines().map(str::trim) {
++                                if line.is_empty() || line.starts_with('#') {
++                                    continue;
++                                }
++                                let path = if line.starts_with("file://") {
++                                    match ohos_fileuri_binding::get_path_from_uri(line) {
++                                        Ok(path) => path,
++                                        Err(error) => {
++                                            log::warn!(
++                                                "Unsupported OHOS clipboard URI {line}: {error}"
++                                            );
++                                            continue;
++                                        }
++                                    }
++                                } else if line.starts_with('/') {
++                                    line.to_string()
++                                } else {
++                                    log::warn!("Unsupported OHOS clipboard URI {line}");
++                                    continue;
++                                };
++                                copied_paths.push(PathBuf::from(path));
++                            }
+                         }
+                     }
++                    if !copied_paths.is_empty() {
++                        entries.push(ClipboardEntry::ExternalPaths(ExternalPaths(
++                            copied_paths.into_iter().collect(),
++                        )));
++                    }
+                     let item = (!entries.is_empty()).then_some(ClipboardItem { entries });
+                     if clipboard.operation.get() == operation {
+                         *clipboard.cache.borrow_mut() =
+@@ -344,6 +366,12 @@
      log::warn!("Failed to read OHOS clipboard: {error}");
      match error {
          ClipboardError::AuthorizationRequired => ClipboardReadError::Denied(error.to_string()),
