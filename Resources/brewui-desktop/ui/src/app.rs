@@ -14,6 +14,7 @@ use std::time::Duration;
 const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-font-scale";
 const CONSOLE_AUTO_EXPAND_PATH: &str =
     "/data/storage/el2/base/haps/entry/files/brewui-console-auto-expand";
+const CONSOLE_HEIGHT_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-console-height";
 const MIN_FONT_SCALE: f32 = 0.8;
 const MAX_FONT_SCALE: f32 = 1.5;
 
@@ -120,6 +121,11 @@ pub enum AfterJob {
     DesktopApp(String),
 }
 
+pub struct ConsoleResize {
+    pub start_y: f32,
+    pub start_height: f32,
+}
+
 pub struct BrewUi {
     pub env: Option<HostEnv>,
     pub env_error: String,
@@ -203,6 +209,9 @@ pub struct BrewUi {
     pub console_expanded: bool,
     pub console_auto_expand: bool,
     pub console_scroll: ScrollHandle,
+    pub console_exporting: bool,
+    pub console_height: f32,
+    pub console_resize: Option<ConsoleResize>,
     pub task_phase: TaskPhase,
     pub task_label: String,
     pub write_job: Option<String>,
@@ -238,6 +247,12 @@ impl BrewUi {
         let console_auto_expand = std::fs::read_to_string(CONSOLE_AUTO_EXPAND_PATH)
             .map(|text| !matches!(text.trim(), "0" | "false" | "off"))
             .unwrap_or(true);
+        let console_height = std::fs::read_to_string(CONSOLE_HEIGHT_PATH)
+            .ok()
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .filter(|height| height.is_finite())
+            .unwrap_or(theme::CONSOLE_OUTPUT_HEIGHT)
+            .clamp(160.0, 500.0);
         Self {
             env: None,
             env_error: String::new(),
@@ -314,6 +329,9 @@ impl BrewUi {
             console_expanded: false,
             console_auto_expand,
             console_scroll: ScrollHandle::new(),
+            console_exporting: false,
+            console_height,
+            console_resize: None,
             task_phase: TaskPhase::Idle,
             task_label: String::new(),
             write_job: None,
@@ -520,6 +538,63 @@ impl BrewUi {
         self.sync_console_output();
         self.console_scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
+    }
+
+    pub fn export_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.console_exporting || self.console_text.is_empty() {
+            return;
+        }
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let label = self
+            .console_history
+            .selected()
+            .map(|job| job.label.clone())
+            .unwrap_or_else(|| "console".to_string());
+        let output = self.console_text.clone();
+        self.console_exporting = true;
+        self.notice = "正在导出…".to_string();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::export_console(&env, &label, &output) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.console_exporting = false;
+                this.notice = match result {
+                    Ok(path) => format!("已导出到 {path}"),
+                    Err(error) => format!("导出失败：{error}"),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn start_console_resize(&mut self, position_y: f32, cx: &mut Context<Self>) {
+        self.console_resize = Some(ConsoleResize {
+            start_y: position_y,
+            start_height: self.console_height,
+        });
+        cx.notify();
+    }
+
+    pub fn update_console_resize(&mut self, position_y: f32, cx: &mut Context<Self>) {
+        let Some(resize) = &self.console_resize else {
+            return;
+        };
+        self.console_height =
+            (resize.start_height + resize.start_y - position_y).clamp(160.0, 500.0);
+        cx.notify();
+    }
+
+    pub fn finish_console_resize(&mut self, cx: &mut Context<Self>) {
+        if self.console_resize.take().is_some() {
+            let _ = std::fs::write(CONSOLE_HEIGHT_PATH, format!("{:.0}", self.console_height));
+            cx.notify();
+        }
     }
 
     fn scroll_console_if_following(&self) {

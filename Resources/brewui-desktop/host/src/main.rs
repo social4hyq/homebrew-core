@@ -1607,6 +1607,107 @@ fn handle_brew_env(
     Ok(())
 }
 
+fn console_export_stem(label: &str) -> String {
+    let mut stem = String::new();
+    let mut separator = false;
+    for character in label.chars() {
+        if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+            stem.push(character.to_ascii_lowercase());
+            separator = false;
+        } else if !stem.is_empty() && !separator {
+            stem.push('-');
+            separator = true;
+        }
+    }
+    let stem = stem.trim_matches(['-', '_']).to_string();
+    let stem = if stem.is_empty() {
+        "console".to_string()
+    } else {
+        stem
+    };
+    stem.chars().take(48).collect()
+}
+
+fn write_export_file(
+    directory: &Path,
+    stem: &str,
+    timestamp: u64,
+    content: &str,
+) -> io::Result<PathBuf> {
+    fs::create_dir_all(directory)?;
+    for sequence in 0..100u8 {
+        let suffix = if sequence == 0 {
+            String::new()
+        } else {
+            format!("-{sequence}")
+        };
+        let path = directory.join(format!("{stem}-{timestamp}{suffix}.log"));
+        if !path.exists() {
+            fs::write(&path, content)?;
+            return Ok(path);
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate console export filename",
+    ))
+}
+
+fn write_console_export(home: &Path, label: &str, content: &str) -> io::Result<PathBuf> {
+    let stem = console_export_stem(label);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let state_export = env::var_os("HOMEBREW_XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/state/brewui"));
+    let directories = [
+        home.join("Downloads/BrewUI"),
+        home.join(".harmonybrew/exports"),
+        state_export.join("exports"),
+    ];
+    let mut last_error = None;
+    for directory in directories {
+        match write_export_file(&directory, &stem, timestamp, content) {
+            Ok(path) => return Ok(path),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error
+        .unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "could not write console export")))
+}
+
+fn handle_console_export(
+    state: &ServerState,
+    stream: &mut TcpStream,
+    body: &[u8],
+) -> Result<(), ApiError> {
+    if body.is_empty() || body.len() > 4 * 1024 * 1024 {
+        return Err(ApiError::Bad("Invalid request length".into()));
+    }
+    let text =
+        std::str::from_utf8(body).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let parsed =
+        JsonParser::parse(text).map_err(|_| ApiError::Bad("Invalid request body".into()))?;
+    let label = parsed
+        .get("label")
+        .and_then(Json::as_str)
+        .ok_or_else(|| ApiError::Bad("Invalid console label".into()))?;
+    let content = parsed
+        .get("content")
+        .and_then(Json::as_str)
+        .ok_or_else(|| ApiError::Bad("Invalid console output".into()))?;
+    let path = write_console_export(&state.paths.home, label, content)
+        .map_err(|error| ApiError::Bad(format!("Could not write console export: {error}")))?;
+    let reply = Json::Obj(vec![
+        ("path".into(), Json::Str(path.to_string_lossy().to_string())),
+        ("saved".into(), Json::Bool(true)),
+    ]);
+    send_json(stream, 200, &reply.to_compact());
+    Ok(())
+}
+
 fn brew_user_config_home_from(
     home: &Path,
     xdg_config_home: Option<&str>,
@@ -1749,6 +1850,9 @@ fn handle_request(
     }
     if (path == "/brew-env" || path.starts_with("/brew-env?")) && matches!(method, "GET" | "POST") {
         return handle_brew_env(state, stream, method, body);
+    }
+    if method == "POST" && path == "/console-export" {
+        return handle_console_export(state, stream, body);
     }
     if method == "POST" && path == "/jobs" {
         if body.is_empty() || body.len() > 64 * 1024 {
@@ -2349,6 +2453,22 @@ mod tests {
         );
         assert!(validate_token("short").is_err());
         assert!(validate_token("z".repeat(64).as_str()).is_err());
+    }
+
+    #[test]
+    fn console_export_is_sanitized_and_written() {
+        let root = make_temp_dir("brewui-console-export-test-").unwrap();
+        let first = write_console_export(&root, "../升级 opencode/desktop", "first\n").unwrap();
+        let second = write_console_export(&root, "../升级 opencode/desktop", "second\n").unwrap();
+        assert_eq!(
+            console_export_stem("../升级 opencode/desktop"),
+            "opencode-desktop"
+        );
+        assert_eq!(first.parent().unwrap(), root.join("Downloads/BrewUI"));
+        assert_ne!(first, second);
+        assert_eq!(fs::read_to_string(first).unwrap(), "first\n");
+        assert_eq!(fs::read_to_string(second).unwrap(), "second\n");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
