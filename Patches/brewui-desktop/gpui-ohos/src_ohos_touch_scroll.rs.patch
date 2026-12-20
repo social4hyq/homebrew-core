@@ -1,5 +1,5 @@
 --- gpui-ohos-0.0.1-beta.0/src/ohos/touch_scroll.rs	2006-07-24 09:21:28.000000000 +0800
-+++ patched/src/ohos/touch_scroll.rs	2026-12-20 23:17:54.148419843 +0800
++++ patched/src/ohos/touch_scroll.rs	2026-12-20 23:41:22.471242813 +0800
 @@ -290,7 +290,7 @@
          };
          // The press must reach title-bar controls before a native move starts,
