@@ -1,5 +1,5 @@
 --- gpui-ohos-0.0.1-beta.0/src/ohos/window.rs	2006-07-24 09:21:28.000000000 +0800
-+++ patched/src/ohos/window.rs	2026-12-20 23:17:54.088421562 +0800
++++ patched/src/ohos/window.rs	2026-12-20 23:42:34.155241250 +0800
 @@ -13,8 +13,6 @@
  use futures::channel::oneshot;
  use ohos_accessibility_binding::Provider;
@@ -72,7 +72,15 @@
      window_id: i64,
      title: Rc<RefCell<String>>,
      title_generation: Rc<Cell<u64>>,
-@@ -174,6 +177,7 @@
+@@ -155,6 +158,7 @@
+     ime_retry_pending: Cell<bool>,
+     pointer_position: Cell<Option<Point<Pixels>>>,
+     pointer_screen_position: Cell<Option<(i64, i64)>>,
++    window_move_origin: Cell<Option<(i64, i64)>>,
+     pressed_mouse_button: Cell<MouseButtons>,
+     mouse_click: RefCell<Option<MouseClickState>>,
+     native_pointer_id: Cell<Option<i32>>,
+@@ -174,6 +178,7 @@
      touch_tap_candidates: RefCell<HashMap<i32, TouchTapCandidate>>,
      next_touch_id: Cell<u64>,
      touch_scroll: Rc<RefCell<TouchScroll>>,
@@ -80,7 +88,7 @@
      long_press_timer: RefCell<Option<(TouchId, Task<()>)>>,
  }
 
-@@ -355,7 +359,14 @@
+@@ -355,7 +360,14 @@
          } else {
              let weak_window = Rc::downgrade(window);
              let window = window.borrow();
@@ -96,7 +104,7 @@
                  if let Some(client) = window.window_client() {
                      let window_id = window.window_id;
                      window
-@@ -659,6 +670,7 @@
+@@ -659,6 +671,7 @@
              cursor_visibility,
              cursor_style,
              appearance_override,
@@ -104,7 +112,7 @@
              window_id,
              fallback_atlas,
          } = context;
-@@ -700,6 +712,7 @@
+@@ -700,6 +713,7 @@
              scale: RefCell::new(scale),
              appearance: Cell::new(appearance),
              appearance_override,
@@ -112,7 +120,15 @@
              window_id,
              title: Rc::new(RefCell::new(
                  params
-@@ -804,6 +817,7 @@
+@@ -785,6 +799,7 @@
+             ime_retry_pending: Cell::new(false),
+             pointer_position: Cell::new(None),
+             pointer_screen_position: Cell::new(None),
++            window_move_origin: Cell::new(None),
+             pressed_mouse_button: Cell::new(MouseButtons::default()),
+             mouse_click: RefCell::new(None),
+             native_pointer_id: Cell::new(None),
+@@ -804,6 +819,7 @@
              touch_tap_candidates: RefCell::new(HashMap::new()),
              next_touch_id: Cell::new(0),
              touch_scroll: Rc::new(RefCell::new(TouchScroll::default())),
@@ -120,7 +136,28 @@
              long_press_timer: RefCell::new(None),
          })
      }
-@@ -1891,6 +1905,7 @@
+@@ -1128,6 +1144,7 @@
+             self.active_touches.borrow_mut().remove(&raw_id);
+             if self.primary_touch.get() == Some(raw_id) {
+                 self.primary_touch.set(None);
++                self.window_move_origin.set(None);
+                 self.manipulation.set(None);
+                 if let Some(subscription) = self.move_subscription.borrow().as_ref() {
+                     subscription.cancel();
+@@ -1163,8 +1180,11 @@
+                 .borrow_mut()
+                 .capture_window_control(id, now, |input| self.dispatch_input(input))
+         {
+-            self.start_window_move();
++            self.window_move_origin.set(self.pointer_screen_position.get());
+         }
++        if phase == TouchPhase::Moved {
++            self.try_start_window_move();
++        }
+         self.update_touch_long_press_timer();
+         self.request_touch_momentum_frame();
+         if should_reopen_keyboard && tap_allowed {
+@@ -1891,6 +1911,7 @@
              },
              // Keyboard overlap is represented by visual_viewport_bounds.
              ime: Edges::default(),
@@ -128,17 +165,37 @@
              corner_radii: Corners::default(),
          }
      }
-@@ -2031,9 +2046,6 @@
-         {
-             self.touch_scroll.borrow_mut().cancel_window_control_click();
-         }
--        if session.edge.is_none() {
--            return;
--        }
-         let minimum = self
-             .min_size
-             .map(|size| {
-@@ -3048,7 +3060,7 @@
+@@ -1957,6 +1978,7 @@
+
+     fn cancel_mouse_input(&self) {
+         if self.primary_touch.get().is_none() {
++            self.window_move_origin.set(None);
+             self.manipulation.set(None);
+             if let Some(subscription) = self.move_subscription.borrow().as_ref() {
+                 subscription.cancel();
+@@ -2020,6 +2042,21 @@
+             }));
+     }
+
++    fn try_start_window_move(&self) {
++        let Some(origin) = self.window_move_origin.get() else {
++            return;
++        };
++        let Some(pointer) = self.pointer_screen_position.get() else {
++            return;
++        };
++        let distance = (pointer.0.saturating_sub(origin.0) as f64)
++            .hypot(pointer.1.saturating_sub(origin.1) as f64);
++        if distance > f64::from(GestureTuning::default().touch_slop * self.scale_factor()) {
++            self.window_move_origin.set(None);
++            self.start_window_move();
++        }
++    }
++
+     fn update_manipulation(&self, pointer: (i64, i64)) {
+         let Some(session) = self.manipulation.get() else {
+             return;
+@@ -3048,7 +3085,7 @@
                          .input_handler
                          .borrow_mut()
                          .as_mut()
@@ -147,7 +204,16 @@
                      if !has_focused_handler {
                          // GPUI installs the focused input handler during paint. IME
                          // edits bypass dispatch_key_event's dirty-frame refresh, so
-@@ -3133,18 +3145,14 @@
+@@ -3087,7 +3124,7 @@
+                 self.schedule_ime_text_update();
+             }
+             InputEvent::XComponent(XComponentInputEvent::Mouse(mouse_event)) => {
+-                if mouse_event.action == MouseAction::Press
++                if matches!(mouse_event.action, MouseAction::Press | MouseAction::Move)
+                     && mouse_event.screen_x.is_finite()
+                     && mouse_event.screen_y.is_finite()
+                 {
+@@ -3133,18 +3170,14 @@
                          let mut held = self.pressed_mouse_button.get();
                          held.press(button);
                          self.pressed_mouse_button.set(held);
@@ -174,7 +240,27 @@
                              && button == MouseButton::Left
                              && matches!(self.hit_window_control(), Some(WindowControlArea::Drag))
                          {
-@@ -3294,6 +3302,45 @@
+@@ -3151,4 +3184,5 @@
+-                            self.start_window_move();
++                            self.window_move_origin
++                                .set(self.pointer_screen_position.get());
+                         }
+                     }
+                     MouseAction::Release => {
+@@ -3155,3 +3189,4 @@
++                        self.window_move_origin.set(None);
+                         self.manipulation.set(None);
+                         if let Some(subscription) = self.move_subscription.borrow().as_ref() {
+                             subscription.cancel();
+@@ -3188,6 +3223,7 @@
+                     }
+                     MouseAction::Move => {
+                         self.restore_cursor_after_move();
++                        self.try_start_window_move();
+                         if self.manipulation.get().is_some() {
+                             return;
+                         }
+@@ -3294,6 +3330,45 @@
                  self.update_touch_long_press_timer();
                  self.request_touch_momentum_frame();
              }
@@ -220,7 +306,7 @@
              // Raw contacts retain click/long-press and control capture support.
              // Pan End already contains ArkUI's velocity; Swipe must not launch
              // a second momentum curve for the same contact.
-@@ -3418,10 +3465,30 @@
+@@ -3418,10 +3493,30 @@
                  }
 
                  let selection = handler.selected_text_range(true);
@@ -254,7 +340,7 @@
                  });
                  if !has_editable_text {
                      // Terminals expose an IME cursor without editable backing text.
-@@ -3877,6 +3944,10 @@
+@@ -3877,6 +3972,10 @@
          self.with_window(|window| window.insets())
      }
 
@@ -265,7 +351,7 @@
      fn on_insets_changed(&self, callback: Box<dyn FnMut(WindowInsets)>) {
          self.with_window(|window| window.on_insets_changed(callback))
      }
-@@ -4062,10 +4133,6 @@
+@@ -4062,10 +4161,6 @@
          self.with_window(|window| window.on_moved(callback))
      }
 
@@ -276,7 +362,7 @@
      fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
          self.with_window(|window| window.on_should_close(callback))
      }
-@@ -4090,6 +4157,11 @@
+@@ -4090,6 +4185,11 @@
          self.with_window(|window| window.draw(scene))
      }
 
@@ -288,7 +374,7 @@
      fn schedule_frame(&self) {
          self.with_window(|window| window.schedule_frame())
      }
-@@ -4171,6 +4243,10 @@
+@@ -4171,6 +4271,10 @@
          *self.bounds.borrow()
      }
 
@@ -299,7 +385,7 @@
      fn is_maximized(&self) -> bool {
          self.maximized.get()
      }
-@@ -4686,10 +4762,6 @@
+@@ -4686,10 +4790,6 @@
          self.callbacks.borrow_mut().moved = Some(callback);
      }
 
@@ -310,7 +396,7 @@
      fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
          self.callbacks.borrow_mut().should_close = Some(callback);
      }
-@@ -4757,6 +4829,15 @@
+@@ -4757,6 +4857,15 @@
          }
      }
 
@@ -326,15 +412,3 @@
      fn schedule_frame(&self) {
          self.frames.request();
      }
-@@ -4899,11 +4980,6 @@
-             return;
-         }
-         self.begin_manipulation(None);
--        if self.manipulation.get().is_some() {
--            if let Some(subscription) = self.move_subscription.borrow().as_ref() {
--                subscription.request();
--            }
--        }
-     }
-
-     fn can_start_external_drag(&self) -> bool {

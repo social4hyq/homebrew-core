@@ -1170,7 +1170,14 @@ impl BrewUi {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .window_control_area(WindowControlArea::Drag),
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                        if event.click_count == 2 {
+                            window.zoom_window();
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    }),
             )
             .child(right)
             .into_any_element()
