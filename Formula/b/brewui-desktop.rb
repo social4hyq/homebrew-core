@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 22
+  revision 23
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "07545d216588d0a3409f171b6d6f440c0257d085a3bc7ad6d64463f3b33a82ed"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b6e57461e06a22b01db8ad88ea7ac2d5658c8c5f46b1ab29c705bbcb8aa223c0"
   end
 
   depends_on "node" => :build
@@ -128,6 +128,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/layout.rs
     Resources/brewui-desktop/ui/src/l10n.rs
     Resources/brewui-desktop/ui/src/lib.rs
+    Resources/brewui-desktop/ui/src/model_tests.rs
     Resources/brewui-desktop/ui/src/pages.rs
     Resources/brewui-desktop/ui/src/render.rs
     Resources/brewui-desktop/ui/src/terminal.rs
@@ -233,6 +234,10 @@ class BrewuiDesktop < Formula
       system "cargo", "build", "--lib", "--release", "--locked",
              "--target", "aarch64-unknown-linux-ohos"
     end
+    (pkgshare/"tests/src").mkpath
+    %w[commands console edit layout l10n model_tests terminal].each do |name|
+      cp ui_src/"src/#{name}.rs", pkgshare/"tests/src/#{name}.rs"
+    end
     cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",
        libs/"libopenharmony_ability.so"
     system llvm/"llvm-strip", "--strip-unneeded", libs/"libopenharmony_ability.so"
@@ -329,6 +334,11 @@ class BrewuiDesktop < Formula
     host_help = shell_output("#{host} --help")
     assert_match "BREWUI_HOST_TOKEN", host_help
     assert_match "Allowlisted Homebrew", host_help
+
+    model_tests = testpath/"brewui-model-tests"
+    system "rustc", "--edition", "2024", "--test",
+           pkgshare/"tests/src/model_tests.rs", "-o", model_tests
+    system model_tests
 
     # Descriptor schema, id, digest and ACL variant must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
