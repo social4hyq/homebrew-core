@@ -1,7 +1,8 @@
 diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
+index 7ad844f..6cd7b63 100644
 --- a/src/ohos/platform.rs
 +++ b/src/ohos/platform.rs
-@@ -1800,7 +1800,7 @@
+@@ -1800,7 +1800,7 @@ impl PlatformGestures for OhosGestures {
              tap: true,
              long_press: true,
              pan: true,
@@ -10,7 +11,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
          }
      }
  
-@@ -2236,6 +2236,7 @@
+@@ -2236,6 +2236,7 @@ impl Platform for OhosPlatform {
                  cursor_visibility: self.cursor_visibility.clone(),
                  cursor_style: self.cursor_style.clone(),
                  appearance_override: self.appearance_override.clone(),
@@ -18,7 +19,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
                  window_id,
                  fallback_atlas,
              })?;
-@@ -2399,9 +2400,9 @@
+@@ -2399,9 +2400,9 @@ impl Platform for OhosPlatform {
              .detach();
      }
  
@@ -30,7 +31,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
          };
          let tag = tag.to_owned();
          self.background_executor
-@@ -2413,6 +2414,7 @@
+@@ -2413,6 +2414,7 @@ impl Platform for OhosPlatform {
                  }
              })
              .detach();
@@ -38,3 +39,99 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
      }
  
      fn on_system_notification_response(
+@@ -2552,15 +2554,35 @@ impl Platform for OhosPlatform {
+         let Some(app) = self.app.borrow().clone() else {
+             return;
+         };
+-        let Some(path) = path.to_str() else {
++        let Some(path_str) = path.to_str() else {
+             warn!("Cannot open a non-UTF-8 path on OHOS");
+             return;
+         };
+-        let uri = match ohos_fileuri_binding::get_uri_from_path(path) {
+-            Ok(uri) => uri,
+-            Err(error) => {
+-                warn!("Cannot make OHOS file URI for {path}: {error}");
+-                return;
++        let uri = if let Some(public_uri) = public_doc_uri(path_str) {
++            public_uri
++        } else if is_sandbox_path(path_str) {
++            match ohos_fileuri_binding::get_uri_from_path(path_str) {
++                Ok(uri) => uri,
++                Err(error) => {
++                    warn!("Cannot make OHOS file URI for {path_str}: {error}");
++                    return;
++                }
++            }
++        } else {
++            // Host paths outside the app sandbox and public virtual dirs (e.g.
++            // /storage/Users/currentUser/HarmonyPC/...) produce an unreadable
++            // file://<bundle>/<host-path> URI from get_uri_from_path. Stage a
++            // copy into the app's sandbox cache so FLAG_AUTH_READ_URI_PERMISSION
++            // grants the receiving app read access.
++            let target = stage_host_file_for_open(path, app.base_path().as_deref())
++                .unwrap_or_else(|| path.to_path_buf());
++            let target_str = target.to_str().unwrap_or(path_str);
++            match ohos_fileuri_binding::get_uri_from_path(target_str) {
++                Ok(uri) => uri,
++                Err(error) => {
++                    warn!("Cannot make OHOS file URI for {target_str}: {error}");
++                    return;
++                }
+             }
+         };
+         self.background_executor
+@@ -2804,3 +2826,53 @@ impl Platform for OhosPlatform {
+ 
+     fn write_to_primary(&self, _item: ClipboardItem) {}
+ }
++
++fn is_sandbox_path(path: &str) -> bool {
++    let lower = path.to_ascii_lowercase();
++    lower.starts_with("/data/storage/") || lower.starts_with("/data/app/")
++}
++
++fn public_doc_uri(path: &str) -> Option<String> {
++    let trimmed = path.trim_end_matches('/');
++    let lower = trimmed.to_ascii_lowercase();
++    let prefixes = [
++        "/storage/media/100/local/files/",
++        "/storage/users/currentuser/files/",
++        "/storage/users/currentuser/",
++    ];
++    let base = prefixes.iter().find(|p| lower.starts_with(**p))?;
++    let rest = &trimmed[base.len()..];
++    let (top, sub) = rest.split_once('/').unwrap_or((rest, ""));
++    let virtual_top = match top.to_ascii_lowercase().as_str() {
++        "docs" | "documents" => "Documents",
++        "desktop" => "Desktop",
++        "download" => "Download",
++        "pictures" => "Images",
++        "music" | "audio" | "audios" => "Music",
++        "videos" => "Videos",
++        _ => return None,
++    };
++    if sub.is_empty() {
++        Some(format!("file://docs/storage/Users/currentUser/{virtual_top}"))
++    } else {
++        Some(format!("file://docs/storage/Users/currentUser/{virtual_top}/{sub}"))
++    }
++}
++
++fn stage_host_file_for_open(path: &Path, base_path: Option<&str>) -> Option<PathBuf> {
++    if !path.is_file() {
++        return None;
++    }
++    let file_name = path.file_name()?;
++    let cache_root = base_path
++        .map(|base| PathBuf::from(base).join("cache"))
++        .unwrap_or_else(|| PathBuf::from("/data/storage/el2/base/cache"));
++    let mut hasher = Sha256::new();
++    hasher.update(path.as_os_str().as_encoded_bytes());
++    let digest = format!("{:x}", hasher.finalize());
++    let dest_dir = cache_root.join("open-with-system").join(&digest[..16]);
++    std::fs::create_dir_all(&dest_dir).ok()?;
++    let dest = dest_dir.join(file_name);
++    std::fs::copy(path, &dest).ok()?;
++    Some(dest)
++}
