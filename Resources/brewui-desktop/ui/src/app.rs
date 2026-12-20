@@ -1,5 +1,7 @@
 //! BrewUI GPUI application state and actions.
 
+use crate::console::ConsoleHistory;
+pub use crate::console::TaskPhase;
 use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
@@ -90,21 +92,6 @@ impl ThemeMode {
             ThemeMode::Light => "浅色",
             ThemeMode::Dark => "深色",
         }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TaskPhase {
-    Idle,
-    Running,
-    Done,
-    Failed,
-    Cancelled,
-}
-
-impl TaskPhase {
-    pub fn is_running(self) -> bool {
-        self == TaskPhase::Running
     }
 }
 
@@ -212,6 +199,7 @@ pub struct BrewUi {
     pub brew_env_loading: bool,
 
     pub console_text: String,
+    pub console_history: ConsoleHistory,
     pub console_expanded: bool,
     pub console_auto_expand: bool,
     pub console_scroll: ScrollHandle,
@@ -322,6 +310,7 @@ impl BrewUi {
             brew_env_saving: false,
             brew_env_loading: false,
             console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
+            console_history: ConsoleHistory::default(),
             console_expanded: false,
             console_auto_expand,
             console_scroll: ScrollHandle::new(),
@@ -482,13 +471,53 @@ impl BrewUi {
         cx.notify();
     }
 
-    pub fn clear_console(&mut self, cx: &mut Context<Self>) {
-        if self.task_phase.is_running() {
-            return;
+    fn sync_console_output(&mut self) {
+        self.console_text = self
+            .console_history
+            .selected()
+            .map(|job| job.output.clone())
+            .unwrap_or_default();
+    }
+
+    fn start_console_job(&mut self, id: String, label: String, command: String) {
+        self.console_history.start(id, label, command);
+        self.sync_console_output();
+    }
+
+    fn start_local_console_job(&mut self, label: String, command: String) -> String {
+        let id = self.console_history.start_local(label, command);
+        self.sync_console_output();
+        id
+    }
+
+    fn update_console_job(&mut self, id: &str, output: String, phase: TaskPhase) {
+        self.console_history.update(id, output, phase);
+        if self.console_history.selected == id {
+            self.sync_console_output();
         }
-        self.console_text.clear();
-        self.task_label.clear();
-        self.task_phase = TaskPhase::Idle;
+    }
+
+    pub fn select_console_job(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.console_history.select(&id).is_some() {
+            self.sync_console_output();
+            self.console_scroll.set_offset(point(px(0.0), px(0.0)));
+            cx.notify();
+        }
+    }
+
+    pub fn dismiss_console_job(&mut self, id: String, cx: &mut Context<Self>) {
+        self.console_history.dismiss(&id);
+        self.sync_console_output();
+        cx.notify();
+    }
+
+    pub fn clear_console(&mut self, cx: &mut Context<Self>) {
+        self.console_history.clear_completed();
+        if !self.task_phase.is_running() {
+            self.task_label.clear();
+            self.task_phase = TaskPhase::Idle;
+        }
+        self.sync_console_output();
         self.console_scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
@@ -1031,6 +1060,7 @@ impl BrewUi {
         let command_line = display_command(&command_args);
         self.task_phase = TaskPhase::Running;
         self.task_label = label;
+        let job_label = self.task_label.clone();
         self.write_job = None;
         if self.console_auto_expand {
             self.console_expanded = true;
@@ -1050,7 +1080,13 @@ impl BrewUi {
                 Err(error) => {
                     let _ = this.update_in(cx, |this, _window, cx| {
                         this.task_phase = TaskPhase::Failed;
-                        this.console_text = format!("$ {command_line}\n✕ {error}");
+                        let local_id =
+                            this.start_local_console_job(job_label.clone(), command_line.clone());
+                        this.update_console_job(
+                            &local_id,
+                            format!("$ {command_line}\n✕ {error}"),
+                            TaskPhase::Failed,
+                        );
                         this.write_job = None;
                         cx.notify();
                     });
@@ -1059,7 +1095,12 @@ impl BrewUi {
             };
             let job_for_state = job_id.clone();
             let _ = this.update_in(cx, |this, _window, cx| {
-                this.write_job = Some(job_for_state);
+                this.write_job = Some(job_for_state.clone());
+                this.start_console_job(
+                    job_for_state,
+                    this.task_label.clone(),
+                    command_line.clone(),
+                );
                 cx.notify();
             });
             let mut offset = 0u64;
@@ -1077,7 +1118,11 @@ impl BrewUi {
                     Err(error) => {
                         let _ = this.update_in(cx, |this, _window, cx| {
                             this.task_phase = TaskPhase::Failed;
-                            this.console_text = format!("$ {command_line}\n✕ {error}");
+                            this.update_console_job(
+                                &job_id,
+                                format!("$ {command_line}\n✕ {error}"),
+                                TaskPhase::Failed,
+                            );
                             this.write_job = None;
                             cx.notify();
                         });
@@ -1100,7 +1145,7 @@ impl BrewUi {
                     last_rendered = rendered.clone();
                     let rendered_for_update = rendered;
                     let _ = this.update_in(cx, |this, _window, cx| {
-                        this.console_text = rendered_for_update;
+                        this.update_console_job(&job_id, rendered_for_update, TaskPhase::Running);
                         this.scroll_console_if_following();
                         cx.notify();
                     });
@@ -1124,7 +1169,7 @@ impl BrewUi {
                         } else {
                             TaskPhase::Failed
                         };
-                        this.console_text = final_text;
+                        this.update_console_job(&job_id, final_text, this.task_phase);
                         this.scroll_console_if_following();
                         this.write_job = None;
                         match after {
