@@ -9,7 +9,7 @@ use crate::render::{
     pill, section_title, segmented_control, skeleton_inspector, skeleton_package_rows,
     skeleton_plain_rows, skeleton_report_lines, textarea_field,
 };
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 use gpui::prelude::*;
 use gpui::*;
 
@@ -25,14 +25,14 @@ fn empty_state(title: &str, detail: &str, p: Palette) -> Div {
         .py(px(32.0))
         .child(
             div()
-                .text_size(px(17.0))
+                .text_size(theme::scaled(17.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(title.to_string()),
         )
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(theme::scaled(12.0))
                 .text_color(p.muted)
                 .child(detail.to_string()),
         )
@@ -65,7 +65,7 @@ fn section_card(title: &str, p: Palette) -> Div {
         .border_color(p.border)
         .child(
             div()
-                .text_size(px(15.0))
+                .text_size(theme::scaled(15.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(p.text)
                 .child(title.to_string()),
@@ -301,7 +301,7 @@ impl BrewUi {
                     .px(px(14.0))
                     .py(px(6.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(error.clone()),
             );
@@ -355,7 +355,7 @@ impl BrewUi {
                                             .gap(px(5.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(13.0))
+                                                    .text_size(theme::scaled(13.0))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(p.text)
                                                     .overflow_hidden()
@@ -390,7 +390,7 @@ impl BrewUi {
                                             .when(!pkg.outdated && !pkg.deprecated, |d| {
                                                 d.child(
                                                     div()
-                                                        .text_size(px(12.0))
+                                                        .text_size(theme::scaled(12.0))
                                                         .text_color(p.success)
                                                         .child("●"),
                                                 )
@@ -398,7 +398,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(theme::scaled(11.0))
                                             .text_color(p.muted)
                                             .overflow_hidden()
                                             .whitespace_nowrap()
@@ -411,7 +411,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_size(theme::scaled(10.0))
                                             .font_family("monospace")
                                             .text_color(if pkg.outdated { p.accent } else { p.dim })
                                             .child(if pkg.outdated {
@@ -566,7 +566,7 @@ impl BrewUi {
                     .px(px(14.0))
                     .py(px(6.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(error.clone()),
             );
@@ -618,7 +618,7 @@ impl BrewUi {
                                             .gap(px(6.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(13.0))
+                                                    .text_size(theme::scaled(13.0))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(p.text)
                                                     .child(pkg.name.clone()),
@@ -637,7 +637,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(theme::scaled(11.0))
                                             .font_family("monospace")
                                             .text_color(p.muted)
                                             .child(format!(
@@ -723,7 +723,7 @@ impl BrewUi {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -746,13 +746,13 @@ impl BrewUi {
             .bg(p.panel)
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .child("以下为已通过 Homebrew 交付的桌面应用，已同步设备上的实际安装状态与版本。"),
             )
             .child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
                     .child("可直接安装或更新到设备；首次调试授权、华为账号登录或签名修复可在终端用 ohos-app doctor 查看。"),
             );
@@ -771,7 +771,7 @@ impl BrewUi {
                     .px(px(14.0))
                     .py(px(6.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(self.desktop_error.clone()),
             );
@@ -828,7 +828,7 @@ impl BrewUi {
                                             .gap(px(6.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(13.0))
+                                                    .text_size(theme::scaled(13.0))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(p.text)
                                                     .overflow_hidden()
@@ -840,7 +840,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(theme::scaled(11.0))
                                             .font_family("monospace")
                                             .text_color(p.muted)
                                             .overflow_hidden()
@@ -1001,7 +1001,7 @@ impl BrewUi {
                     .px(px(14.0))
                     .py(px(6.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(self.discover_error.clone()),
             );
@@ -1058,7 +1058,7 @@ impl BrewUi {
                                             .gap(px(6.0))
                                             .child(
                                                 div()
-                                                    .text_size(px(13.0))
+                                                    .text_size(theme::scaled(13.0))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(p.text)
                                                     .overflow_hidden()
@@ -1087,7 +1087,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(theme::scaled(11.0))
                                             .text_color(p.muted)
                                             .overflow_hidden()
                                             .whitespace_nowrap()
@@ -1100,7 +1100,7 @@ impl BrewUi {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_size(theme::scaled(10.0))
                                             .font_family("monospace")
                                             .text_color(p.dim)
                                             .child(if pkg.installs_30d > 0 && !searching {
@@ -1230,7 +1230,7 @@ impl BrewUi {
                     .px(px(14.0))
                     .py(px(6.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(self.services_error.clone()),
             );
@@ -1276,14 +1276,14 @@ impl BrewUi {
                                     .gap(px(1.0))
                                     .child(
                                         div()
-                                            .text_size(px(13.0))
+                                            .text_size(theme::scaled(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
                                             .child(service.name.clone()),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_size(theme::scaled(10.0))
                                             .font_family("monospace")
                                             .text_color(p.muted)
                                             .child(if service.pid > 0 {
@@ -1297,7 +1297,12 @@ impl BrewUi {
                                             }),
                                     ),
                             )
-                            .child(div().text_size(px(10.0)).text_color(p.dim).child("›"))
+                            .child(
+                                div()
+                                    .text_size(theme::scaled(10.0))
+                                    .text_color(p.dim)
+                                    .child("›"),
+                            )
                             .on_click(move |_, window, cx| {
                                 let name = name_click.clone();
                                 this_row.update(cx, |ui, cx| {
@@ -1393,7 +1398,7 @@ impl BrewUi {
                     .overflow_y_scroll()
                     .p(px(14.0))
                     .font_family("monospace")
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child(if raw.trim().is_empty() {
                         self.doctor_error.clone()
@@ -1440,7 +1445,7 @@ impl BrewUi {
                                     .when(!finding.affects.is_empty(), |d| {
                                         d.child(
                                             div()
-                                                .text_size(px(10.0))
+                                                .text_size(theme::scaled(10.0))
                                                 .font_family("monospace")
                                                 .text_color(p.dim)
                                                 .child(finding.affects.join(", ")),
@@ -1449,7 +1454,7 @@ impl BrewUi {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(theme::scaled(11.0))
                                     .text_color(p.text)
                                     .overflow_hidden()
                                     .whitespace_nowrap()
@@ -1526,7 +1531,7 @@ impl BrewUi {
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(theme::scaled(11.0))
                         .text_color(if self.host_connected { p.muted } else { p.text })
                         .child(host_text),
                 ),
@@ -1556,13 +1561,101 @@ impl BrewUi {
             ));
         }
         appearance = appearance.child(theme_row);
+        let font_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(theme::scaled(12.0))
+                    .text_color(p.text)
+                    .child("界面字体"),
+            )
+            .child(action_button(
+                this.clone(),
+                "font-decrease",
+                "−",
+                BtnKind::Secondary,
+                self.font_scale > 0.81,
+                p,
+                |ui, _window, cx| {
+                    let scale = ui.font_scale;
+                    ui.set_font_scale(scale - 0.1, cx);
+                },
+            ))
+            .child(
+                div()
+                    .w(px(52.0))
+                    .text_align(TextAlign::Center)
+                    .text_size(theme::scaled(12.0))
+                    .font_family("monospace")
+                    .text_color(p.muted)
+                    .child(format!("{:.0}%", self.font_scale * 100.0)),
+            )
+            .child(action_button(
+                this.clone(),
+                "font-increase",
+                "+",
+                BtnKind::Secondary,
+                self.font_scale < 1.49,
+                p,
+                |ui, _window, cx| {
+                    let scale = ui.font_scale;
+                    ui.set_font_scale(scale + 0.1, cx);
+                },
+            ))
+            .child(action_button(
+                this.clone(),
+                "font-reset",
+                "重置",
+                BtnKind::Ghost,
+                (self.font_scale - 1.0).abs() > 0.01,
+                p,
+                |ui, _window, cx| ui.set_font_scale(1.0, cx),
+            ))
+            .child(
+                div()
+                    .text_size(theme::scaled(10.0))
+                    .text_color(p.dim)
+                    .child("快捷键：Ctrl/Cmd +、-、0"),
+            );
+        let console_preferences = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(action_button(
+                this.clone(),
+                "console-auto-expand",
+                if self.console_auto_expand {
+                    "任务开始时自动展开控制台：开启"
+                } else {
+                    "任务开始时自动展开控制台：关闭"
+                },
+                if self.console_auto_expand {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Secondary
+                },
+                true,
+                p,
+                |ui, _window, cx| ui.toggle_console_auto_expand(cx),
+            ))
+            .child(
+                div()
+                    .text_size(theme::scaled(10.0))
+                    .text_color(p.dim)
+                    .child("Ctrl/Cmd + ` 随时展开或收起；手动收起后不会被当前任务再次打开"),
+            );
+        appearance = appearance.child(font_row).child(console_preferences);
         content = content.child(appearance);
 
         // Taps
         let mut taps = section_card("Tap 软件源管理", p);
         taps = taps.child(
             div()
-                .text_size(px(11.0))
+                .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
                 .child("管理已订阅的第三方 Homebrew Tap 仓库。"),
         );
@@ -1629,7 +1722,7 @@ impl BrewUi {
                     .bg(p.panel_alt)
                     .border_1()
                     .border_color(p.border_soft)
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .font_family("monospace")
                     .text_color(p.text)
                     .child(name.clone());
@@ -1662,7 +1755,7 @@ impl BrewUi {
         let mut trust = section_card("Tap 信任", p);
         trust = trust.child(
             div()
-                .text_size(px(11.0))
+                .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
                 .child("配置本机执行端的信任规则，可指定整个 tap 或单个 formula。"),
         );
@@ -1716,7 +1809,7 @@ impl BrewUi {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(10.0))
+                        .text_size(theme::scaled(10.0))
                         .font_family("monospace")
                         .text_color(p.dim)
                         .child(if self.brew_env_path.is_empty() {
@@ -1750,7 +1843,7 @@ impl BrewUi {
         if !self.brew_env_status.is_empty() {
             env_card = env_card.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .text_color(if self.brew_env_status.starts_with("已保存") {
                         p.accent
                     } else {
@@ -1822,7 +1915,7 @@ impl BrewUi {
         );
         cleanup = cleanup.child(
             div()
-                .text_size(px(10.0))
+                .text_size(theme::scaled(10.0))
                 .text_color(p.dim)
                 .child("清理命令的输出会显示在底部控制台中。"),
         );
@@ -1884,7 +1977,7 @@ impl BrewUi {
         if !self.config_error.is_empty() {
             config_card = config_card.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .text_color(p.error)
                     .child(self.config_error.clone()),
             );
@@ -1894,7 +1987,7 @@ impl BrewUi {
         } else if self.config.is_empty() && self.config_error.is_empty() {
             config_card = config_card.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.dim)
                     .child("没有可显示的配置项"),
             );
@@ -1954,7 +2047,7 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(22.0))
+                                .text_size(theme::scaled(22.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .overflow_hidden()
@@ -1976,7 +2069,7 @@ impl BrewUi {
                                 .when(!pkg.tap.is_empty(), |d| {
                                     d.child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_size(theme::scaled(10.0))
                                             .font_family("monospace")
                                             .text_color(p.dim)
                                             .child(pkg.tap.clone()),
@@ -1988,7 +2081,7 @@ impl BrewUi {
         if !pkg.desc.is_empty() {
             col = col.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .line_height(px(17.0))
                     .text_color(p.muted)
                     .whitespace_normal()
@@ -2034,7 +2127,7 @@ impl BrewUi {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(10.0))
+                            .text_size(theme::scaled(10.0))
                             .font_family("monospace")
                             .text_color(p.muted)
                             .overflow_hidden()
@@ -2054,7 +2147,7 @@ impl BrewUi {
             );
             col = col.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
                     .child("BrewUI 自身由终端部署管理；可在终端用 ohos-app 更新。"),
             );
@@ -2116,7 +2209,7 @@ impl BrewUi {
                         .py(px(8.0))
                         .rounded(px(6.0))
                         .bg(p.warning_soft)
-                        .text_size(px(11.0))
+                        .text_size(theme::scaled(11.0))
                         .text_color(p.text)
                         .child(format!(
                             "有 {} 个已安装软件包依赖它，卸载已被阻止。",
@@ -2134,10 +2227,15 @@ impl BrewUi {
                         .p(px(10.0))
                         .rounded(px(6.0))
                         .bg(p.error_soft)
-                        .child(div().text_size(px(12.0)).text_color(p.text).child(format!(
-                            "确认卸载 {}？此操作会执行 brew uninstall。",
-                            pkg.name
-                        )))
+                        .child(
+                            div()
+                                .text_size(theme::scaled(12.0))
+                                .text_color(p.text)
+                                .child(format!(
+                                    "确认卸载 {}？此操作会执行 brew uninstall。",
+                                    pkg.name
+                                )),
+                        )
                         .child(
                             div()
                                 .flex()
@@ -2236,7 +2334,7 @@ impl BrewUi {
         if pkg.deps.is_empty() {
             dependencies = dependencies.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .child("没有依赖。"),
             );
@@ -2286,7 +2384,7 @@ impl BrewUi {
         if dependents.is_empty() {
             dependent_section = dependent_section.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .child("没有被依赖。"),
             );
@@ -2347,7 +2445,7 @@ impl BrewUi {
                     .child(
                         div()
                             .font_family("monospace")
-                            .text_size(px(10.0))
+                            .text_size(theme::scaled(10.0))
                             .line_height(px(16.0))
                             .text_color(p.warning)
                             .whitespace_normal()
@@ -2435,7 +2533,7 @@ impl BrewUi {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.0))
-                                .text_size(px(16.0))
+                                .text_size(theme::scaled(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(app.name.clone())
@@ -2443,7 +2541,7 @@ impl BrewUi {
                         )
                         .child(
                             div()
-                                .text_size(px(10.0))
+                                .text_size(theme::scaled(10.0))
                                 .font_family("monospace")
                                 .text_color(p.dim)
                                 .child(app.bundle_id.clone()),
@@ -2498,7 +2596,7 @@ impl BrewUi {
                     .child(
                         div()
                             .font_family("monospace")
-                            .text_size(px(10.0))
+                            .text_size(theme::scaled(10.0))
                             .line_height(px(16.0))
                             .text_color(p.error)
                             .whitespace_normal()
@@ -2521,7 +2619,7 @@ impl BrewUi {
         } else {
             actions = actions.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(theme::scaled(10.0))
                     .text_color(p.muted)
                     .child("此应用由终端部署管理"),
             );
@@ -2567,7 +2665,7 @@ impl BrewUi {
                                 .flex_1()
                                 .min_w_0()
                                 .font_family("monospace")
-                                .text_size(px(10.0))
+                                .text_size(theme::scaled(10.0))
                                 .text_color(p.code_default)
                                 .whitespace_normal()
                                 .child(command.clone()),
@@ -2602,7 +2700,7 @@ impl BrewUi {
                     .child(
                         div()
                             .font_family("monospace")
-                            .text_size(px(10.0))
+                            .text_size(theme::scaled(10.0))
                             .line_height(px(16.0))
                             .text_color(p.text)
                             .whitespace_normal()
@@ -2643,7 +2741,7 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(22.0))
+                                .text_size(theme::scaled(22.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(pkg.display_name.clone()),
@@ -2651,7 +2749,7 @@ impl BrewUi {
                         .child(
                             div()
                                 .font_family("monospace")
-                                .text_size(px(10.0))
+                                .text_size(theme::scaled(10.0))
                                 .text_color(p.dim)
                                 .child(pkg.full_name.clone()),
                         ),
@@ -2660,7 +2758,7 @@ impl BrewUi {
         if !pkg.desc.is_empty() {
             col = col.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .line_height(px(17.0))
                     .text_color(p.muted)
                     .whitespace_normal()
@@ -2726,7 +2824,7 @@ impl BrewUi {
         if pkg.deps.is_empty() {
             dependencies = dependencies.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .child("没有依赖。"),
             );
@@ -2734,7 +2832,7 @@ impl BrewUi {
             for dependency in &pkg.deps {
                 dependencies = dependencies.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(theme::scaled(11.0))
                         .font_family("monospace")
                         .text_color(p.text)
                         .child(format!("•  {dependency}")),
@@ -2796,7 +2894,7 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(16.0))
+                                .text_size(theme::scaled(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(service.name.clone()),
@@ -2824,7 +2922,7 @@ impl BrewUi {
                                     d.child(
                                         div()
                                             .font_family("monospace")
-                                            .text_size(px(10.0))
+                                            .text_size(theme::scaled(10.0))
                                             .text_color(p.dim)
                                             .child(format!("PID {}", service.pid)),
                                     )
@@ -2840,7 +2938,7 @@ impl BrewUi {
                     .py(px(5.0))
                     .rounded(px(9.0))
                     .bg(p.error_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.error)
                     .child(self.services_action_error.clone()),
             );
@@ -2858,7 +2956,7 @@ impl BrewUi {
                     .py(px(5.0))
                     .rounded(px(9.0))
                     .bg(p.panel_alt)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.muted)
                     .child(
                         "BrewUI 与 Harbor 宿主服务由终端托管，请在终端使用 brew-services 管理。",
@@ -2872,7 +2970,7 @@ impl BrewUi {
                     .py(px(5.0))
                     .rounded(px(9.0))
                     .bg(p.warning_soft)
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .text_color(p.warning)
                     .child("仅当前用户拥有的用户级服务可在此管理；系统或其他用户的服务保持只读。"),
             );
@@ -3080,7 +3178,7 @@ impl BrewUi {
                         .border_1()
                         .border_color(p.border_soft)
                         .font_family("monospace")
-                        .text_size(px(9.8))
+                        .text_size(theme::scaled(9.8))
                         .line_height(px(15.0))
                         .text_color(p.code_default)
                         .whitespace_normal()
@@ -3126,7 +3224,7 @@ impl BrewUi {
         let first_line = finding.text.trim().lines().next().unwrap_or("").to_string();
         col = col.child(
             div()
-                .text_size(px(13.0))
+                .text_size(theme::scaled(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .whitespace_normal()
@@ -3136,7 +3234,7 @@ impl BrewUi {
         if !rest.is_empty() {
             col = col.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .line_height(px(17.0))
                     .text_color(p.muted)
                     .whitespace_normal()
@@ -3161,7 +3259,7 @@ impl BrewUi {
                     .child(section_title("修复建议", p))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(theme::scaled(11.0))
                             .line_height(px(16.0))
                             .text_color(p.text)
                             .whitespace_normal()
@@ -3196,7 +3294,7 @@ impl BrewUi {
                                     .flex_1()
                                     .min_w_0()
                                     .font_family("monospace")
-                                    .text_size(px(9.8))
+                                    .text_size(theme::scaled(9.8))
                                     .text_color(p.text)
                                     .whitespace_normal()
                                     .child(command.clone()),
@@ -3249,7 +3347,7 @@ impl BrewUi {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(10.0))
+                                .text_size(theme::scaled(10.0))
                                 .text_color(p.info)
                                 .whitespace_normal()
                                 .child(link.clone()),

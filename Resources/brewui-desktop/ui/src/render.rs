@@ -30,7 +30,7 @@ pub(crate) fn pill(
         .flex()
         .items_center()
         .rounded_full()
-        .text_size(px(9.5))
+        .text_size(theme::scaled(9.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -64,14 +64,14 @@ pub(crate) fn action_button(
     };
     let mut d = div()
         .id(id)
-        .h(px(28.0))
+        .h(theme::scaled(28.0))
         .px(px(10.0))
         .flex()
         .items_center()
         .justify_center()
         .gap(px(5.0))
         .rounded(px(6.0))
-        .text_size(px(12.0))
+        .text_size(theme::scaled(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if enabled { fg } else { p.dim })
         .bg(if enabled { bg } else { p.panel_alt })
@@ -141,7 +141,7 @@ pub(crate) fn input_field(
     let focus_click = focus.clone();
     let mut d = div()
         .id(id)
-        .h(px(30.0))
+        .h(theme::scaled(30.0))
         .px(px(10.0))
         .flex()
         .items_center()
@@ -150,7 +150,7 @@ pub(crate) fn input_field(
         .bg(p.panel_alt)
         .border_1()
         .border_color(if focused { p.accent } else { p.border })
-        .text_size(px(12.5))
+        .text_size(theme::scaled(12.5))
         .text_color(color)
         .overflow_hidden()
         .whitespace_nowrap()
@@ -203,9 +203,9 @@ pub(crate) fn textarea_field(
         .bg(p.panel_alt)
         .border_1()
         .border_color(if focused { p.accent } else { p.border })
-        .text_size(px(12.0))
+        .text_size(theme::scaled(12.0))
         .font_family("monospace")
-        .line_height(px(18.0))
+        .line_height(theme::scaled(18.0))
         .text_color(color)
         .overflow_hidden()
         .track_focus(focus)
@@ -266,14 +266,14 @@ pub(crate) fn page_header(title: &str, subtitle: String, p: Palette) -> Div {
         .gap(px(4.0))
         .child(
             div()
-                .text_size(px(17.0))
+                .text_size(theme::scaled(17.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(title.to_string()),
         )
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(theme::scaled(12.0))
                 .text_color(p.muted)
                 .child(subtitle),
         )
@@ -298,7 +298,7 @@ pub(crate) fn command_block(
         .child(
             div()
                 .w_full()
-                .h(px(30.0))
+                .h(theme::scaled(30.0))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -306,7 +306,7 @@ pub(crate) fn command_block(
                 .bg(p.panel_alt)
                 .child(
                     div()
-                        .text_size(px(10.0))
+                        .text_size(theme::scaled(10.0))
                         .text_color(p.muted)
                         .child(">_  终端命令"),
                 )
@@ -328,7 +328,7 @@ pub(crate) fn command_block(
                 .py(px(10.0))
                 .bg(p.panel)
                 .font_family("monospace")
-                .text_size(px(11.0))
+                .text_size(theme::scaled(11.0))
                 .text_color(p.text)
                 .whitespace_normal()
                 .child(command),
@@ -339,7 +339,7 @@ pub(crate) fn command_block(
                 .px(px(12.0))
                 .py(px(7.0))
                 .bg(p.panel_alt)
-                .text_size(px(10.0))
+                .text_size(theme::scaled(10.0))
                 .text_color(p.muted)
                 .child(summary.to_string()),
         )
@@ -357,7 +357,7 @@ pub(crate) fn glyph(_name: &str, kind: &str, p: Palette) -> Div {
         .rounded(px(10.0))
         .border_1()
         .border_color(color)
-        .text_size(px(22.0))
+        .text_size(theme::scaled(22.0))
         .text_color(color)
         .child("▣")
 }
@@ -377,7 +377,7 @@ pub(crate) fn kv_row(
             div()
                 .w(px(100.0))
                 .flex_none()
-                .text_size(px(11.0))
+                .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
                 .child(label.into()),
         )
@@ -385,7 +385,7 @@ pub(crate) fn kv_row(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(11.5))
+                .text_size(theme::scaled(11.5))
                 .text_color(p.text)
                 .whitespace_normal()
                 .child(value.into()),
@@ -394,7 +394,7 @@ pub(crate) fn kv_row(
 
 pub(crate) fn section_title(title: impl Into<SharedString>, p: Palette) -> Div {
     div()
-        .text_size(px(12.0))
+        .text_size(theme::scaled(12.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text)
         .child(title.into())
@@ -610,12 +610,12 @@ fn titlebar_button(
     div()
         .id(id)
         .w(px(34.0))
-        .h(px(28.0))
+        .h(theme::scaled(28.0))
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(7.0))
-        .text_size(px(15.0))
+        .text_size(theme::scaled(15.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.muted)
         .cursor_pointer()
@@ -703,7 +703,7 @@ impl BrewUi {
                 .gap(px(8.0))
                 .rounded(px(6.0))
                 .cursor_pointer()
-                .text_size(px(13.0))
+                .text_size(theme::scaled(13.0))
                 .text_color(if selected { p.accent } else { p.text })
                 .when(selected, |d| d.bg(p.selected))
                 .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
@@ -713,7 +713,7 @@ impl BrewUi {
                         .flex_none()
                         .flex()
                         .justify_center()
-                        .text_size(px(15.0))
+                        .text_size(theme::scaled(15.0))
                         .text_color(if selected { p.accent } else { p.muted })
                         .child(icon),
                 )
@@ -836,14 +836,14 @@ impl BrewUi {
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         div()
-                            .text_size(px(15.0))
+                            .text_size(theme::scaled(15.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(self.page.title()),
                     )
                     .child(
                         div()
-                            .text_size(px(10.0))
+                            .text_size(theme::scaled(10.0))
                             .text_color(p.muted)
                             .child(self.page.subtitle()),
                     ),
@@ -925,13 +925,13 @@ impl BrewUi {
                 .child(
                     div()
                         .w(px(28.0))
-                        .h(px(28.0))
+                        .h(theme::scaled(28.0))
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded(px(7.0))
                         .bg(p.panel)
-                        .text_size(px(14.0))
+                        .text_size(theme::scaled(14.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(p.accent)
                         .child("↑"),
@@ -945,14 +945,14 @@ impl BrewUi {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(theme::scaled(13.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(p.text)
                                 .child(format!("BrewUI 有可用更新 · {version}")),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(theme::scaled(11.0))
                                 .font_family("monospace")
                                 .text_color(p.muted)
                                 .overflow_hidden()
@@ -983,20 +983,8 @@ impl BrewUi {
             TaskPhase::Cancelled => "已取消",
             TaskPhase::Idle => "就绪",
         };
-        let toggle_label = if self.console_expanded { "⌄" } else { "⌃" };
-        let toggle = action_button(
-            this.clone(),
-            "console-toggle",
-            toggle_label,
-            BtnKind::Ghost,
-            true,
-            *p,
-            |ui, _window, cx| {
-                ui.console_expanded = !ui.console_expanded;
-                cx.notify();
-            },
-        );
         let status = div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(5.0))
@@ -1007,32 +995,52 @@ impl BrewUi {
             .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(phase_color))
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(theme::scaled(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.muted)
                     .child(phase_label),
             );
+        let task_label = if self.task_label.is_empty() {
+            "Homebrew 控制台".to_string()
+        } else {
+            self.task_label.clone()
+        };
+        let mut summary = div()
+            .id("console-summary")
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(status)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family("monospace")
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.dim)
+                    .child(task_label),
+            );
+        if !self.console_expanded {
+            let this_click = this.clone();
+            summary = summary.cursor_pointer().on_click(move |_, _window, cx| {
+                this_click.update(cx, |ui, cx| ui.toggle_console(cx));
+            });
+        }
+
         let mut header = div()
-            .h(px(theme::CONSOLE_HEADER_HEIGHT))
+            .h(theme::scaled(theme::CONSOLE_HEADER_HEIGHT))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(8.0))
             .px(px(16.0))
             .bg(p.panel)
-            .child(toggle)
-            .child(status);
-        header = header.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(px(11.0))
-                .text_color(p.dim)
-                .child(self.task_label.clone()),
-        );
+            .child(summary);
         if self.task_phase.is_running() {
             header = header.child(action_button(
                 this.clone(),
@@ -1044,15 +1052,40 @@ impl BrewUi {
                 |ui, window, cx| ui.cancel_write(window, cx),
             ));
         }
-        let text_for_copy = self.console_text.clone();
+        if self.console_expanded {
+            let text_for_copy = self.console_text.clone();
+            header = header
+                .child(action_button(
+                    this.clone(),
+                    "console-copy",
+                    "复制",
+                    BtnKind::Secondary,
+                    !self.console_text.is_empty(),
+                    *p,
+                    move |ui, _window, cx| ui.copy_text(text_for_copy.clone(), cx),
+                ))
+                .child(action_button(
+                    this.clone(),
+                    "console-clear",
+                    "清空",
+                    BtnKind::Secondary,
+                    !self.task_phase.is_running() && !self.console_text.is_empty(),
+                    *p,
+                    |ui, _window, cx| ui.clear_console(cx),
+                ));
+        }
         header = header.child(action_button(
             this.clone(),
-            "console-copy",
-            "复制",
-            BtnKind::Secondary,
-            !self.console_text.is_empty(),
+            "console-toggle",
+            if self.console_expanded {
+                "收起控制台 ⌄"
+            } else {
+                "展开控制台 ⌃"
+            },
+            BtnKind::Ghost,
+            true,
             *p,
-            move |ui, _window, cx| ui.copy_text(text_for_copy.clone(), cx),
+            |ui, _window, cx| ui.toggle_console(cx),
         ));
 
         let mut console = div()
@@ -1070,7 +1103,7 @@ impl BrewUi {
             .child(header);
         if self.console_expanded {
             let output = if self.console_text.is_empty() {
-                "暂无输出".to_string()
+                "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。".to_string()
             } else {
                 self.console_text.clone()
             };
@@ -1080,14 +1113,15 @@ impl BrewUi {
                     .h(px(theme::CONSOLE_OUTPUT_HEIGHT))
                     .w_full()
                     .overflow_y_scroll()
+                    .track_scroll(&self.console_scroll)
                     .px(px(12.0))
                     .py(px(12.0))
-                    .bg(p.panel)
+                    .bg(p.elevated)
                     .border_t_1()
                     .border_color(p.border_soft)
                     .font_family("monospace")
-                    .text_size(px(12.0))
-                    .line_height(px(18.0))
+                    .text_size(theme::scaled(12.0))
+                    .line_height(theme::scaled(18.0))
                     .text_color(if self.console_text.is_empty() {
                         p.muted
                     } else {
@@ -1103,6 +1137,7 @@ impl BrewUi {
 
 impl Render for BrewUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        theme::set_font_scale(self.font_scale);
         self.observe_window_bounds(window, cx);
         if !self.started {
             self.startup(window, cx);
@@ -1156,7 +1191,7 @@ impl Render for BrewUi {
             .flex()
             .bg(p.bg)
             .text_color(p.text)
-            .text_size(px(13.0))
+            .text_size(theme::scaled(13.0))
             .on_key_down(cx.listener(|this, event, window, cx| {
                 this.on_global_key(event, window, cx);
             }))

@@ -4,9 +4,16 @@ use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
 };
+use crate::terminal::TerminalBuffer;
 use crate::theme::{self, Palette};
 use gpui::*;
 use std::time::Duration;
+
+const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-font-scale";
+const CONSOLE_AUTO_EXPAND_PATH: &str =
+    "/data/storage/el2/base/haps/entry/files/brewui-console-auto-expand";
+const MIN_FONT_SCALE: f32 = 0.8;
+const MAX_FONT_SCALE: f32 = 1.5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -131,6 +138,7 @@ pub struct BrewUi {
     pub started: bool,
     pub page: Page,
     pub theme_mode: ThemeMode,
+    pub font_scale: f32,
 
     pub packages: Vec<LivePkg>,
     pub inventory_loaded: bool,
@@ -200,6 +208,8 @@ pub struct BrewUi {
 
     pub console_text: String,
     pub console_expanded: bool,
+    pub console_auto_expand: bool,
+    pub console_scroll: ScrollHandle,
     pub task_phase: TaskPhase,
     pub task_label: String,
     pub write_job: Option<String>,
@@ -225,6 +235,15 @@ impl BrewUi {
                 .ok()
                 .map(|text| ThemeMode::from_str(&text))
                 .unwrap_or(ThemeMode::System);
+        let font_scale = std::fs::read_to_string(FONT_SCALE_PATH)
+            .ok()
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .filter(|scale| scale.is_finite())
+            .unwrap_or(1.0)
+            .clamp(MIN_FONT_SCALE, MAX_FONT_SCALE);
+        let console_auto_expand = std::fs::read_to_string(CONSOLE_AUTO_EXPAND_PATH)
+            .map(|text| !matches!(text.trim(), "0" | "false" | "off"))
+            .unwrap_or(true);
         Self {
             env: None,
             env_error: String::new(),
@@ -232,6 +251,7 @@ impl BrewUi {
             started: false,
             page: Page::Installed,
             theme_mode,
+            font_scale,
             packages: Vec::new(),
             inventory_loaded: false,
             inventory_loading: false,
@@ -294,6 +314,8 @@ impl BrewUi {
             brew_env_loading: false,
             console_text: "$ brew …\n→ 正在连接执行端…".to_string(),
             console_expanded: false,
+            console_auto_expand,
+            console_scroll: ScrollHandle::new(),
             task_phase: TaskPhase::Idle,
             task_label: String::new(),
             write_job: None,
@@ -423,6 +445,49 @@ impl BrewUi {
             mode.as_str(),
         );
         cx.notify();
+    }
+
+    pub fn set_font_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let scale = ((scale * 10.0).round() / 10.0).clamp(MIN_FONT_SCALE, MAX_FONT_SCALE);
+        self.font_scale = scale;
+        let _ = std::fs::write(FONT_SCALE_PATH, format!("{scale:.1}"));
+        cx.notify();
+    }
+
+    pub fn toggle_console_auto_expand(&mut self, cx: &mut Context<Self>) {
+        self.console_auto_expand = !self.console_auto_expand;
+        let _ = std::fs::write(
+            CONSOLE_AUTO_EXPAND_PATH,
+            if self.console_auto_expand { "1" } else { "0" },
+        );
+        cx.notify();
+    }
+
+    pub fn toggle_console(&mut self, cx: &mut Context<Self>) {
+        self.console_expanded = !self.console_expanded;
+        if self.console_expanded {
+            self.console_scroll.scroll_to_bottom();
+        }
+        cx.notify();
+    }
+
+    pub fn clear_console(&mut self, cx: &mut Context<Self>) {
+        if self.task_phase.is_running() {
+            return;
+        }
+        self.console_text.clear();
+        self.task_label.clear();
+        self.task_phase = TaskPhase::Idle;
+        self.console_scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    fn scroll_console_if_following(&self) {
+        let at_bottom =
+            self.console_scroll.offset().y + self.console_scroll.max_offset().y <= px(4.0);
+        if at_bottom {
+            self.console_scroll.scroll_to_bottom();
+        }
     }
 
     fn require_env(&self) -> Option<HostEnv> {
@@ -956,7 +1021,10 @@ impl BrewUi {
         self.task_phase = TaskPhase::Running;
         self.task_label = label;
         self.write_job = None;
-        self.console_expanded = true;
+        if self.console_auto_expand {
+            self.console_expanded = true;
+        }
+        self.console_scroll.scroll_to_bottom();
         self.console_text = format!("$ {command_line}\n→ 执行中…");
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -984,7 +1052,7 @@ impl BrewUi {
                 cx.notify();
             });
             let mut offset = 0u64;
-            let mut full = String::new();
+            let mut terminal = TerminalBuffer::new();
             let mut last_rendered = String::new();
             loop {
                 let env_poll = env.clone();
@@ -1006,21 +1074,23 @@ impl BrewUi {
                     }
                 };
                 if let Some(next) = status.offset {
-                    if next >= offset {
-                        full.push_str(&status.output);
-                    } else {
-                        full = status.output.clone();
+                    if next < offset {
+                        terminal = TerminalBuffer::new();
                     }
+                    terminal.push_str(&status.output);
                     offset = next;
                 } else {
-                    full = status.output.clone();
+                    terminal = TerminalBuffer::new();
+                    terminal.push_str(&status.output);
                 }
-                let rendered = format!("$ {command_line}\n{full}");
+                let output = terminal.text();
+                let rendered = format!("$ {command_line}\n{output}");
                 if rendered != last_rendered {
                     last_rendered = rendered.clone();
                     let rendered_for_update = rendered;
                     let _ = this.update_in(cx, |this, _window, cx| {
                         this.console_text = rendered_for_update;
+                        this.scroll_console_if_following();
                         cx.notify();
                     });
                 }
@@ -1028,11 +1098,11 @@ impl BrewUi {
                     let cancelled = status.cancelled;
                     let success = code == 0 && !cancelled;
                     let final_text = if cancelled {
-                        format!("$ {command_line}\n{full}\n已取消")
+                        format!("$ {command_line}\n{output}\n已取消")
                     } else if code == 0 {
-                        format!("$ {command_line}\n{full}\n✓ 完成 (exit 0)")
+                        format!("$ {command_line}\n{output}\n✓ 完成 (exit 0)")
                     } else {
-                        format!("$ {command_line}\n{full}\n✕ 失败 (exit {code})")
+                        format!("$ {command_line}\n{output}\n✕ 失败 (exit {code})")
                     };
                     let label_for_chain = command_line.clone();
                     let _ = this.update_in(cx, |this, window, cx| {
@@ -1044,6 +1114,7 @@ impl BrewUi {
                             TaskPhase::Failed
                         };
                         this.console_text = final_text;
+                        this.scroll_console_if_following();
                         this.write_job = None;
                         match after {
                             AfterJob::Inventory => this.refresh_inventory(window, cx),
@@ -1195,9 +1266,23 @@ impl BrewUi {
                     }
                 }
             }
-            "`" => {
-                self.console_expanded = !self.console_expanded;
+            "`" => self.toggle_console(cx),
+            "-" => {
+                let scale = self.font_scale;
+                self.set_font_scale(scale - 0.1, cx);
             }
+            "=" | "+" => {
+                let scale = self.font_scale;
+                self.set_font_scale(scale + 0.1, cx);
+            }
+            "0" => self.set_font_scale(1.0, cx),
+            "1" => self.set_page(Page::Installed, window, cx),
+            "2" => self.set_page(Page::Upgrades, window, cx),
+            "3" => self.set_page(Page::Discover, window, cx),
+            "4" => self.set_page(Page::DesktopApps, window, cx),
+            "5" => self.set_page(Page::Services, window, cx),
+            "6" => self.set_page(Page::Doctor, window, cx),
+            "7" => self.set_page(Page::Configuration, window, cx),
             "u" if keystroke.modifiers.shift && self.page == Page::Upgrades => {
                 let upgrades = self.filtered_upgrades();
                 self.upgrade_all(upgrades, false, window, cx);
@@ -1268,6 +1353,18 @@ impl BrewUi {
             return;
         }
         if keystroke.modifiers.control || keystroke.modifiers.platform {
+            if keystroke.key == "v"
+                && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+            {
+                let text = if target == InputTarget::BrewEnv {
+                    text.replace("\r\n", "\n").replace('\r', "\n")
+                } else {
+                    text.replace(['\r', '\n'], " ")
+                };
+                self.input_mut(target).push_str(&text);
+                self.ensure_selection();
+                cx.notify();
+            }
             return;
         }
         if let Some(text) = &keystroke.key_char
@@ -1694,7 +1791,10 @@ impl BrewUi {
             return;
         };
         let id_for_job = id.clone();
-        self.console_expanded = true;
+        if self.console_auto_expand {
+            self.console_expanded = true;
+        }
+        self.console_scroll.scroll_to_bottom();
         self.console_text = format!("$ ohos-app doctor {id} --json\n→ 执行中…");
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
