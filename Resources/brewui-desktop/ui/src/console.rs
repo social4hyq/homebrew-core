@@ -18,6 +18,7 @@ pub fn compact_console_layout(viewport_width: f32) -> bool {
 }
 
 use crate::terminal::AnsiSpan;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,25 @@ fn clamp_boundary(text: &str, index: usize) -> usize {
         index -= 1;
     }
     index
+}
+
+pub fn highlight_boundaries(
+    spans: &[AnsiSpan],
+    selection: Option<&Range<usize>>,
+    text: &str,
+) -> Vec<usize> {
+    let mut boundaries = BTreeSet::from([0, clamp_boundary(text, text.len())]);
+    let mut offset = 0usize;
+    for span in spans {
+        boundaries.insert(clamp_boundary(text, offset));
+        offset = offset.saturating_add(span.text.len());
+        boundaries.insert(clamp_boundary(text, offset));
+    }
+    if let Some(selection) = selection {
+        boundaries.insert(clamp_boundary(text, selection.start));
+        boundaries.insert(clamp_boundary(text, selection.end));
+    }
+    boundaries.into_iter().collect()
 }
 
 #[derive(Clone, Debug)]
@@ -249,5 +269,30 @@ mod tests {
         let second = history.start_local("second".into(), "two".into());
         assert_ne!(first, second);
         assert_eq!(history.jobs.len(), 2);
+    }
+
+    #[test]
+    fn highlight_boundaries_stay_on_utf8_char_boundaries() {
+        use super::highlight_boundaries;
+        use crate::terminal::{AnsiSpan, AnsiStyle};
+
+        let text = "$ 升级\n中文进度";
+        let spans = vec![AnsiSpan {
+            text: "进度".into(),
+            style: AnsiStyle::default(),
+        }];
+        let boundaries = highlight_boundaries(&spans, None, text);
+        assert_eq!(boundaries.first(), Some(&0));
+        assert_eq!(boundaries.last(), Some(&text.len()));
+        assert!(boundaries.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(boundaries.iter().all(|&index| text.is_char_boundary(index)));
+
+        let selection = 2..7;
+        let with_selection = highlight_boundaries(&spans, Some(&selection), text);
+        assert!(
+            with_selection
+                .iter()
+                .all(|&index| text.is_char_boundary(index))
+        );
     }
 }

@@ -15,14 +15,15 @@ use crate::l10n;
 pub use crate::l10n::LanguagePreference;
 use crate::layout::{PanelKind, clamp_width, resized_width};
 use crate::save_path::{default_save_path, valid_save_path};
-use crate::terminal::{AnsiSpan, TerminalBuffer};
+use crate::terminal::{AnsiSpan, TerminalBuffer, prepend_plain_span};
 use crate::theme::{self, Palette};
 use gpui::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-font-scale";
 const CONSOLE_AUTO_EXPAND_PATH: &str =
     "/data/storage/el2/base/haps/entry/files/brewui-console-auto-expand";
+const CONSOLE_COLOR_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-console-color";
 const CONSOLE_HEIGHT_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-console-height";
 const SIDEBAR_WIDTH_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-sidebar-width";
 const INSPECTOR_WIDTH_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-inspector-width";
@@ -286,6 +287,7 @@ pub struct BrewUi {
     pub console_history: ConsoleHistory,
     pub console_expanded: bool,
     pub console_auto_expand: bool,
+    pub console_color: bool,
     pub console_scroll: ScrollHandle,
     pub console_focus: FocusHandle,
     pub console_selection_anchor: Option<usize>,
@@ -309,7 +311,6 @@ pub struct BrewUi {
     pub window_bounds_observer: Option<Subscription>,
     pub window_save_task: Option<Task<()>>,
     pub last_saved_bounds: Option<SavedWindow>,
-    pub last_titlebar_click: Option<(Instant, Point<Pixels>)>,
     pub titlebar_drag_from: Option<Point<Pixels>>,
     pub installed_search_focus: FocusHandle,
     pub upgrades_search_focus: FocusHandle,
@@ -344,6 +345,9 @@ impl BrewUi {
         let console_auto_expand = std::fs::read_to_string(CONSOLE_AUTO_EXPAND_PATH)
             .map(|text| !matches!(text.trim(), "0" | "false" | "off"))
             .unwrap_or(true);
+        let console_color = std::fs::read_to_string(CONSOLE_COLOR_PATH)
+            .map(|text| matches!(text.trim(), "1" | "true" | "on"))
+            .unwrap_or(false);
         let console_height = std::fs::read_to_string(CONSOLE_HEIGHT_PATH)
             .ok()
             .and_then(|text| text.trim().parse::<f32>().ok())
@@ -442,6 +446,7 @@ impl BrewUi {
             console_history: ConsoleHistory::default(),
             console_expanded: false,
             console_auto_expand,
+            console_color,
             console_scroll: ScrollHandle::new(),
             console_focus: cx.focus_handle(),
             console_selection_anchor: None,
@@ -463,7 +468,6 @@ impl BrewUi {
             window_bounds_observer: None,
             window_save_task: None,
             last_saved_bounds: None,
-            last_titlebar_click: None,
             titlebar_drag_from: None,
             installed_search_focus: cx.focus_handle(),
             upgrades_search_focus: cx.focus_handle(),
@@ -504,20 +508,12 @@ impl BrewUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let now = Instant::now();
-        let is_double_click = event.click_count >= 2
-            || self.last_titlebar_click.is_some_and(|(at, position)| {
-                now.duration_since(at) <= Duration::from_millis(500)
-                    && (event.position - position).magnitude() <= f64::from(px(8.0))
-            });
-        if is_double_click {
-            self.last_titlebar_click = None;
+        if event.click_count == 2 {
             self.titlebar_drag_from = None;
             window.zoom_window();
             window.prevent_default();
             cx.stop_propagation();
         } else {
-            self.last_titlebar_click = Some((now, event.position));
             self.titlebar_drag_from = Some(event.position);
         }
     }
@@ -646,6 +642,15 @@ impl BrewUi {
         let scale = ((scale * 10.0).round() / 10.0).clamp(MIN_FONT_SCALE, MAX_FONT_SCALE);
         self.font_scale = scale;
         let _ = std::fs::write(FONT_SCALE_PATH, format!("{scale:.1}"));
+        cx.notify();
+    }
+
+    pub fn toggle_console_color(&mut self, cx: &mut Context<Self>) {
+        self.console_color = !self.console_color;
+        let _ = std::fs::write(
+            CONSOLE_COLOR_PATH,
+            if self.console_color { "1" } else { "0" },
+        );
         cx.notify();
     }
 
@@ -1632,9 +1637,10 @@ impl BrewUi {
                     terminal = TerminalBuffer::new();
                     terminal.push_str(&status.output);
                 }
-                let spans = terminal.spans();
                 let output = terminal.text();
-                let rendered = format!("$ {command_line}\n{output}");
+                let prefix = format!("$ {command_line}\n");
+                let spans = prepend_plain_span(&prefix, terminal.spans());
+                let rendered = format!("{prefix}{output}");
                 if rendered != last_rendered {
                     last_rendered = rendered.clone();
                     let rendered_for_update = rendered;

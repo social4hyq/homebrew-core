@@ -31,6 +31,19 @@ pub(crate) struct AnsiSpan {
     pub(crate) style: AnsiStyle,
 }
 
+pub(crate) fn prepend_plain_span(prefix: &str, mut spans: Vec<AnsiSpan>) -> Vec<AnsiSpan> {
+    if !prefix.is_empty() {
+        spans.insert(
+            0,
+            AnsiSpan {
+                text: prefix.to_string(),
+                style: AnsiStyle::default(),
+            },
+        );
+    }
+    spans
+}
+
 #[derive(Clone)]
 struct Cell {
     character: char,
@@ -411,5 +424,16 @@ mod tests {
         let spans = buffer.spans();
         assert!(spans[0].style.dim);
         assert!(!spans[1].style.dim);
+    }
+
+    #[test]
+    fn plain_prefix_keeps_spans_aligned_with_rendered_text() {
+        let mut buffer = TerminalBuffer::new();
+        buffer.push_str("中文\n\u{1b}[32m完成\u{1b}[0m");
+        let prefix = "$ brew upgrade\n";
+        let spans = super::prepend_plain_span(prefix, buffer.spans());
+        let joined: String = spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(joined, format!("{prefix}{}", buffer.text()));
+        assert_eq!(spans[0].style, crate::terminal::AnsiStyle::default());
     }
 }

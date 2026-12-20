@@ -2,7 +2,7 @@
 
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
 use crate::commands::CommandAction;
-use crate::console::compact_console_layout;
+use crate::console::{compact_console_layout, highlight_boundaries};
 use crate::edit::TextEditState;
 use crate::l10n;
 use crate::layout::PanelKind;
@@ -10,7 +10,6 @@ use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
 use gpui::prelude::*;
 use gpui::*;
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -55,21 +54,11 @@ fn console_color(color: AnsiColor, p: &Palette) -> Rgba {
 fn console_highlights(
     spans: &[AnsiSpan],
     selection: Option<Range<usize>>,
-    text_len: usize,
+    text: &str,
+    colored: bool,
     p: &Palette,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut boundaries = BTreeSet::from([0, text_len]);
-    let mut offset = 0;
-    for span in spans {
-        boundaries.insert(offset);
-        offset += span.text.len();
-        boundaries.insert(offset.min(text_len));
-    }
-    if let Some(selection) = &selection {
-        boundaries.insert(selection.start);
-        boundaries.insert(selection.end);
-    }
-    let boundaries: Vec<usize> = boundaries.into_iter().collect();
+    let boundaries = highlight_boundaries(spans, selection.as_ref(), text);
     let mut highlights = Vec::with_capacity(boundaries.len().saturating_sub(1));
     let mut span_index = 0;
     let mut span_start = 0;
@@ -83,9 +72,9 @@ fn console_highlights(
             .get(span_index)
             .filter(|span| range.start < span_start + span.text.len())
             .map(|span| HighlightStyle {
-                font_weight: span.style.bold.then_some(FontWeight::SEMIBOLD),
-                fade_out: span.style.dim.then_some(0.45),
-                color: (span.style.color != AnsiColor::Default)
+                font_weight: (colored && span.style.bold).then_some(FontWeight::SEMIBOLD),
+                fade_out: (colored && span.style.dim).then_some(0.45),
+                color: (colored && span.style.color != AnsiColor::Default)
                     .then(|| console_color(span.style.color, p).into()),
                 ..Default::default()
             })
@@ -1569,10 +1558,15 @@ impl BrewUi {
             let output_for_a11y = output.clone();
             let this_down = this.clone();
             let this_move = this.clone();
-            let text = StyledText::new(output).with_default_highlights(
-                &window.text_style(),
-                console_highlights(&self.console_spans, selection, self.console_text.len(), p),
+            let highlights = console_highlights(
+                &self.console_spans,
+                selection,
+                &output_for_a11y,
+                self.console_color,
+                p,
             );
+            let text =
+                StyledText::new(output).with_default_highlights(&window.text_style(), highlights);
             let text_layout = text.layout().clone();
             let down_layout = text_layout.clone();
             let content = InteractiveText::new("console-interactive-text", text).into_any_element();

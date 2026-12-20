@@ -1819,6 +1819,23 @@ impl BrewUi {
             .gap(px(8.0))
             .child(action_button(
                 this.clone(),
+                "console-color",
+                if self.console_color {
+                    l10n::text("控制台 ANSI 配色：开启", "Console ANSI colors: On")
+                } else {
+                    l10n::text("控制台 ANSI 配色：关闭", "Console ANSI colors: Off")
+                },
+                if self.console_color {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Secondary
+                },
+                true,
+                p,
+                |ui, _window, cx| ui.toggle_console_color(cx),
+            ))
+            .child(action_button(
+                this.clone(),
                 "console-auto-expand",
                 if self.console_auto_expand {
                     l10n::text(
