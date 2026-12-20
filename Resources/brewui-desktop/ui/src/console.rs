@@ -13,6 +13,10 @@ impl TaskPhase {
     }
 }
 
+pub fn compact_console_layout(viewport_width: f32) -> bool {
+    viewport_width < 1280.0
+}
+
 use crate::terminal::AnsiSpan;
 use std::ops::Range;
 
@@ -160,7 +164,7 @@ impl ConsoleHistory {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConsoleHistory, TaskPhase};
+    use super::{ConsoleHistory, TaskPhase, compact_console_layout};
 
     #[test]
     fn selecting_a_job_keeps_its_output_while_another_job_updates() {
@@ -228,6 +232,14 @@ mod tests {
         assert_eq!(history.selected_text(), Some("xy"));
         history.select("one");
         assert_eq!(history.selected_text(), Some("cdef"));
+    }
+
+    #[test]
+    fn console_layout_compacts_only_narrow_windows() {
+        assert!(compact_console_layout(1000.0));
+        assert!(compact_console_layout(1279.0));
+        assert!(!compact_console_layout(1280.0));
+        assert!(!compact_console_layout(3120.0));
     }
 
     #[test]
