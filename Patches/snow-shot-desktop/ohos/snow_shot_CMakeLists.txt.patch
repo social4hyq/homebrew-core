@@ -78,7 +78,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      set(SNOW_SHOT_IMAGE_CODEC_BACKEND_STATIC ON CACHE INTERNAL
          "Link the Snow Shot image codec backend statically." FORCE)
      set(_SNOW_SHOT_IMAGE_CODEC_BACKEND_TYPE STATIC)
-@@ -1083,6 +1132,7 @@
+@@ -1129,6 +1178,7 @@
      src/presentation/services/globalshortcutbackend.cpp
      src/presentation/services/globalshortcutmanager.cpp
      src/platform/focusedfullscreenwindow.cpp
@@ -86,7 +86,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  )
  if(WIN32)
      list(APPEND SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES
-@@ -1095,6 +1145,12 @@
+@@ -1141,6 +1191,12 @@
      list(APPEND SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES
          src/platform/macos/globalshortcutbackend.cpp
          src/platform/macos/focusedfullscreenwindow.mm)
@@ -99,7 +99,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  endif()
  list(APPEND SNOW_SHOT_SETTINGS_SOURCES ${SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES})
  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/presentation/components/screenshothistorypagewidget.cpp"
-@@ -1329,7 +1385,17 @@
+@@ -1375,7 +1431,17 @@
          "${SNOW_SHOT_APPKIT_FRAMEWORK}"
          "${SNOW_SHOT_CORE_GRAPHICS_FRAMEWORK}")
  endif()
@@ -117,7 +117,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  snow_enable_unity_build(snow_shot_settings)
  set_source_files_properties(
      src/presentation/styles/thememanager.cpp
-@@ -2329,6 +2395,24 @@
+@@ -2387,6 +2453,24 @@
      snow_shot_image_codec
      MINIZIP::minizip-ng
  )
@@ -141,8 +141,8 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
 +endif()
  include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SnowShotUpdates.cmake")
  if(WIN32)
-     target_link_libraries(snow_shot PRIVATE ole32 oleaut32 shell32 uuid)
-@@ -2554,6 +2638,11 @@
+     target_link_libraries(snow_shot PRIVATE dwmapi ole32 oleaut32 shell32 uuid)
+@@ -2612,6 +2696,11 @@
          ${SNOW_SHOT_GLOBAL_SHORTCUT_SOURCES}
          src/presentation/capture/screenshotglobalmousedrag.cpp)
      target_link_libraries(snow-shot-global-mouse-tests PRIVATE snow_shot_global_mouse Qt6::Widgets)
@@ -154,7 +154,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      if(APPLE)
          target_link_libraries(snow-shot-global-mouse-tests PRIVATE
              "${SNOW_SHOT_CARBON_FRAMEWORK}"
-@@ -2573,6 +2662,7 @@
+@@ -2631,6 +2720,7 @@
      set_tests_properties(snow-shot-global-mouse-tests PROPERTIES
          LABELS "unit" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
      snow_shot_import_offscreen_platform(snow-shot-global-mouse-tests)
@@ -162,7 +162,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      if(WIN32)
          target_sources(snow-shot-global-mouse-tests PRIVATE tests/global_mouse_native_input_tests.cpp)
          add_test(NAME snow-shot-global-mouse-native-smoke-tests
-@@ -4026,6 +4116,26 @@
+@@ -4088,6 +4178,26 @@
              "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
      )
  
@@ -189,7 +189,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      add_executable(snow-shot-window-element-api-tests
          tests/window_element_api_tests.cpp
          include/snow_shot/presentation/screenshotselectorcoordinator.h
-@@ -6323,9 +6433,14 @@
+@@ -6387,9 +6497,14 @@
          snow_shot_image_codec
          Qt6::Gui
      )
@@ -205,7 +205,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      )
      set_tests_properties(snow-shot-screenshot-image-file-service-tests PROPERTIES
          RUN_SERIAL TRUE
-@@ -6332,6 +6447,7 @@
+@@ -6396,6 +6511,7 @@
          ENVIRONMENT_MODIFICATION
              "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
      )
@@ -213,7 +213,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  
      add_executable(snow-shot-recognition-file-export-tests
          tests/screenshot_recognition_file_export_tests.cpp
-@@ -8073,6 +8189,12 @@
+@@ -8138,6 +8254,12 @@
          src/presentation/recording/recordingaudiogainpopover.cpp
          src/presentation/recording/recordingaudiogainpopover.h
      )
@@ -226,7 +226,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      snow_shot_link_macos_window_platform(snow-shot-screen-recording-shortcut-tests)
      target_compile_definitions(snow-shot-screen-recording-shortcut-tests PRIVATE
          SNOW_SHOT_TEST_HOOKS=1
-@@ -9405,7 +9527,7 @@
+@@ -9468,7 +9590,7 @@
      target_link_libraries(snow-shot-screen-recording-controller-tests PRIVATE
          adqt_icon_core ant_design_icons_qt ant_design_qt snow_draw_qt
          snow_shot_storage snow_shot_image_codec snow_shot_window_shortcuts snow_shot_settings
@@ -235,7 +235,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      if(APPLE)
          target_sources(snow-shot-screen-recording-controller-tests PRIVATE
              src/platform/macos/windowcaptureexclusion.mm
-@@ -11524,6 +11646,14 @@
+@@ -11594,6 +11716,14 @@
      "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-ui-selector-c/include"
      "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-stitch-images-c/include"
  )
@@ -250,7 +250,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  target_precompile_headers(snow_shot PRIVATE
      <algorithm>
      <memory>
-@@ -11562,8 +11692,11 @@
+@@ -11632,8 +11762,11 @@
  
  target_compile_definitions(snow_shot PRIVATE
      $<$<CONFIG:Release>:QT_NO_DEBUG_OUTPUT>
@@ -263,7 +263,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  if(SNOW_SHOT_ENABLE_MCP)
      add_dependencies(snow_shot snow_shot_mcp)
      add_custom_command(TARGET snow_shot POST_BUILD
-@@ -11961,14 +12094,16 @@
+@@ -12021,14 +12154,16 @@
  
  foreach(_ocr_process_host_target IN ITEMS snow_shot snow-shot-ocr-recognition-service-tests)
      if(TARGET ${_ocr_process_host_target})
@@ -288,7 +288,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
          # Packaged installers ship the verified OCR payload (or, for the online
          # variant, its trusted manifest) next to the executable. Development
          # builds must stage the same payload explicitly, otherwise the managed
-@@ -12287,9 +12422,11 @@
+@@ -12346,9 +12481,11 @@
      LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
  )
@@ -303,7 +303,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  if(SNOW_SHOT_ENABLE_MCP)
      install(PROGRAMS "$<TARGET_FILE:snow_shot_mcp>"
          DESTINATION ${CMAKE_INSTALL_BINDIR}
-@@ -12302,11 +12439,18 @@
+@@ -12361,11 +12498,18 @@
      )
  endif()
  if(NOT SNOW_SHOT_IMAGE_CODEC_BACKEND_STATIC)
@@ -327,7 +327,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
      if(WIN32)
          install(RUNTIME_DEPENDENCY_SET snow_shot_image_runtime_dependencies
              DIRECTORIES
-@@ -13571,6 +13715,8 @@
+@@ -13624,6 +13768,8 @@
      target_link_libraries(snow_shot_history_pin PRIVATE "-framework AppKit")
  elseif(WIN32)
      target_link_libraries(snow_shot_history_pin PRIVATE user32)
@@ -336,7 +336,7 @@ OHOS: adapt snow_shot/CMakeLists.txt to support the OHOS build.
  endif()
  target_link_libraries(snow_shot_settings PRIVATE snow_shot_history_pin snow_shot_clipboard_placement)
  
-@@ -14920,6 +15066,11 @@
+@@ -14978,6 +15124,11 @@
      target_link_libraries(snow_shot_live_window PRIVATE "-framework AppKit"
          "-framework ApplicationServices" "-framework QuartzCore" "-framework CoreVideo"
          "-framework IOSurface")
