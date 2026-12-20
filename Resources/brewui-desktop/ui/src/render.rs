@@ -1464,8 +1464,33 @@ impl BrewUi {
             .shadow(vec![
                 BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(16.0)),
             ])
-            .overflow_hidden()
-            .child(header);
+            .overflow_hidden();
+        if self.console_expanded {
+            let this_resize = this.clone();
+            let resize_hover = p.panel_alt;
+            console = console.child(
+                div()
+                    .id("console-resize-handle")
+                    .role(Role::Splitter)
+                    .aria_label(l10n::text("调整控制台高度", "Resize console"))
+                    .h(px(8.0))
+                    .w_full()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .bg(p.panel)
+                    .hover(move |style| style.bg(resize_hover))
+                    .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+                        this_resize.update(cx, |ui, cx| {
+                            ui.start_console_resize(f32::from(event.position.y), cx)
+                        });
+                    })
+                    .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(p.border)),
+            );
+        }
+        console = console.child(header);
         if self.console_expanded && !self.console_history.jobs.is_empty() {
             let mut tabs = div()
                 .id("console-job-tabs")
@@ -1525,26 +1550,6 @@ impl BrewUi {
             console = console.child(tabs);
         }
         if self.console_expanded {
-            let this_resize = this.clone();
-            console = console.child(
-                div()
-                    .id("console-resize-handle")
-                    .role(Role::Splitter)
-                    .aria_label(l10n::text("调整控制台高度", "Resize console"))
-                    .h(px(8.0))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor(CursorStyle::ResizeUpDown)
-                    .bg(p.panel)
-                    .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                        this_resize.update(cx, |ui, cx| {
-                            ui.start_console_resize(f32::from(event.position.y), cx)
-                        });
-                    })
-                    .child(div().w(px(36.0)).h(px(3.0)).rounded_full().bg(p.border)),
-            );
             let output = if self.console_text.is_empty() {
                 l10n::text(
                     "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。",
