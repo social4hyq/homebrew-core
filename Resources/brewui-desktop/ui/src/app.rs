@@ -240,6 +240,7 @@ pub struct BrewUi {
     pub desktop_loading: bool,
     pub desktop_state_loading: bool,
     pub desktop_error: String,
+    pub desktop_catalogue_error: String,
     pub desktop_selected: String,
     pub desktop_query: String,
     pub desktop_scope: usize,
@@ -393,6 +394,7 @@ impl BrewUi {
             desktop_loading: false,
             desktop_state_loading: false,
             desktop_error: String::new(),
+            desktop_catalogue_error: String::new(),
             desktop_selected: String::new(),
             desktop_query: String::new(),
             desktop_scope: 0,
@@ -1231,6 +1233,7 @@ impl BrewUi {
         };
         self.desktop_loading = true;
         self.desktop_error.clear();
+        self.desktop_catalogue_error.clear();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
@@ -1266,7 +1269,7 @@ impl BrewUi {
                             }
                         }
                         this.desktop_apps = apps;
-                        this.desktop_error = warning.unwrap_or_default();
+                        this.desktop_catalogue_error = warning.unwrap_or_default();
                         this.ensure_selection();
                         if !this.desktop_apps.is_empty() {
                             this.refresh_desktop_state(window, cx);

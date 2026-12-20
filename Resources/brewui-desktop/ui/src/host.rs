@@ -937,7 +937,7 @@ pub fn load_desktop_catalogue(
     formula_ids: &[String],
     refresh: bool,
 ) -> Result<Vec<DesktopApp>, String> {
-    let cache_file = env.cache_dir.join("brewui-gpui-desktop-formulae.json");
+    let cache_file = env.cache_dir.join("brewui-gpui-desktop-formulae-v2.json");
     if !refresh
         && let Some(apps) =
             cached_desktop_catalogue(&cache_file, formula_ids, Some(Duration::from_secs(5 * 60)))

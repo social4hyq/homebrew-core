@@ -657,6 +657,13 @@ fn configured_command(
     let mut command = Command::new(executable);
     command.args(arguments);
     apply_brew_env(&mut command, paths, interactive);
+    if arguments.len() == 3
+        && arguments[0] == "info"
+        && arguments[1] == "--json=v2"
+        && arguments[2] == "--formula"
+    {
+        command.env("HOMEBREW_NO_REQUIRE_TAP_TRUST", "1");
+    }
     command.process_group(0);
     unsafe {
         command.pre_exec(|| {
@@ -2293,6 +2300,31 @@ mod tests {
             assert_eq!(executable, paths.brew);
             assert_eq!(argv, args(command));
             assert_eq!(kind, JobKind::Read);
+        }
+    }
+
+    #[test]
+    fn trust_bypass_is_limited_to_desktop_catalogue_reads() {
+        let paths = HostPaths::for_tests();
+        let read = configured_command(
+            &paths,
+            &paths.brew,
+            &args(&["info", "--json=v2", "--formula"]),
+            false,
+        );
+        let trust = read
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy() == "HOMEBREW_NO_REQUIRE_TAP_TRUST")
+            .map(|(_, value)| value.unwrap().to_string_lossy().to_string());
+        assert_eq!(trust.as_deref(), Some("1"));
+        for (arguments, interactive) in [
+            (args(&["info", "--installed", "--json=v2"]), false),
+            (args(&["install", "--formula", "demo-desktop"]), true),
+        ] {
+            let command = configured_command(&paths, &paths.brew, &arguments, interactive);
+            assert!(command
+                .get_envs()
+                .all(|(key, _)| key.to_string_lossy() != "HOMEBREW_NO_REQUIRE_TAP_TRUST"));
         }
     }
 
