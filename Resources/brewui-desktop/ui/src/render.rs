@@ -1,6 +1,7 @@
 //! Shell rendering: sidebar, top bar, banner, console and shared widgets.
 
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
+use crate::edit::TextEditState;
 use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
 use gpui::prelude::*;
@@ -190,12 +191,85 @@ pub(crate) fn action_button(
     d
 }
 
+fn editor_text(
+    cx: &mut Context<BrewUi>,
+    id: &'static str,
+    target: InputTarget,
+    display: String,
+    edit: TextEditState,
+    focused: bool,
+    caret_height: Pixels,
+    window: &Window,
+    p: Palette,
+) -> Div {
+    let highlights = edit
+        .selection_range(&display)
+        .map(|range| {
+            (
+                range,
+                HighlightStyle {
+                    background_color: Some(p.selected.into()),
+                    ..Default::default()
+                },
+            )
+        })
+        .into_iter()
+        .collect::<Vec<_>>();
+    let text = StyledText::new(display).with_default_highlights(&window.text_style(), highlights);
+    let text_layout = text.layout().clone();
+    let down_layout = text_layout.clone();
+    let move_layout = text_layout.clone();
+    let mut editor = div()
+        .relative()
+        .w_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                let index = down_layout
+                    .index_for_position(event.position)
+                    .unwrap_or_else(|index| index);
+                this.click_input(target, index, event.modifiers.shift, cx);
+            }),
+        )
+        .on_mouse_move(
+            cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {
+                let index = move_layout
+                    .index_for_position(event.position)
+                    .unwrap_or_else(|index| index);
+                this.drag_input(target, index, cx);
+            }),
+        )
+        .child(InteractiveText::new(
+            SharedString::from(format!("{id}-text")),
+            text,
+        ));
+    if focused {
+        editor = editor.child(
+            canvas(
+                move |_, _, _| {},
+                move |_, _, window, _| {
+                    if let Some(origin) = text_layout.position_for_index(edit.cursor) {
+                        window.paint_quad(fill(
+                            Bounds::new(origin, size(px(1.0), caret_height)),
+                            p.accent,
+                        ));
+                    }
+                },
+            )
+            .absolute()
+            .size_full(),
+        );
+    }
+    editor
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn input_field(
     cx: &mut Context<BrewUi>,
     window: &Window,
     target: InputTarget,
     value: &str,
+    edit: TextEditState,
     placeholder: &str,
     p: Palette,
     focus: &FocusHandle,
@@ -244,10 +318,17 @@ pub(crate) fn input_field(
                 cx.notify();
             }),
         )
-        .child(display);
-    if focused {
-        d = d.child(div().w(px(1.0)).h(px(15.0)).bg(p.accent));
-    }
+        .child(editor_text(
+            cx,
+            id,
+            target,
+            display,
+            edit,
+            focused,
+            theme::scaled(15.0),
+            window,
+            p,
+        ));
     if let Some(width) = width {
         d = d.w(width);
     } else {
@@ -260,6 +341,7 @@ pub(crate) fn textarea_field(
     cx: &mut Context<BrewUi>,
     window: &Window,
     value: &str,
+    edit: TextEditState,
     placeholder: &str,
     p: Palette,
     focus: &FocusHandle,
@@ -298,7 +380,17 @@ pub(crate) fn textarea_field(
                 cx.notify();
             }),
         )
-        .child(display)
+        .child(editor_text(
+            cx,
+            "brew-env-input",
+            InputTarget::BrewEnv,
+            display,
+            edit,
+            focused,
+            theme::scaled(18.0),
+            window,
+            p,
+        ))
 }
 
 pub(crate) fn segmented_control(
@@ -870,6 +962,7 @@ impl BrewUi {
                     window,
                     InputTarget::InstalledSearch,
                     &self.installed_query,
+                    self.input_edit(InputTarget::InstalledSearch),
                     self.page.search_placeholder().unwrap_or("搜索"),
                     *p,
                     &self.installed_search_focus,
@@ -882,6 +975,7 @@ impl BrewUi {
                     window,
                     InputTarget::UpgradesSearch,
                     &self.upgrades_query,
+                    self.input_edit(InputTarget::UpgradesSearch),
                     self.page.search_placeholder().unwrap_or("搜索"),
                     *p,
                     &self.upgrades_search_focus,
@@ -894,6 +988,7 @@ impl BrewUi {
                     window,
                     InputTarget::DesktopSearch,
                     &self.desktop_query,
+                    self.input_edit(InputTarget::DesktopSearch),
                     self.page.search_placeholder().unwrap_or("搜索"),
                     *p,
                     &self.desktop_search_focus,
@@ -906,6 +1001,7 @@ impl BrewUi {
                     window,
                     InputTarget::DiscoverSearch,
                     &self.discover_query,
+                    self.input_edit(InputTarget::DiscoverSearch),
                     self.page.search_placeholder().unwrap_or("搜索"),
                     *p,
                     &self.discover_search_focus,
@@ -1478,6 +1574,7 @@ impl Render for BrewUi {
                 cx.listener(|this, _event, _window, cx| {
                     this.finish_console_resize(cx);
                     this.finish_console_selection();
+                    this.finish_input_drag();
                 }),
             )
             .overflow_hidden()
