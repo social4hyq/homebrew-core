@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d14fabd203bb975c364d30de29057200463920b27d26ef528dda5265868ee777"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "265c3c4898ab8555a52e9e84def8d94e42ab1b1abc0b2232b5955bbdaec16496"
   end
 
   depends_on "rust" => :build
