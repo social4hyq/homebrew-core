@@ -8,6 +8,7 @@ use crate::host::{
     self, BrewService, BrewServiceInfo, BrewServiceLog, CataloguePackage, ConfigItem, DesktopApp,
     DesktopState, DoctorFinding, DoctorResult, HostEnv, LivePkg,
 };
+use crate::layout::{PanelKind, clamp_width, resized_width};
 use crate::terminal::{AnsiSpan, TerminalBuffer};
 use crate::theme::{self, Palette};
 use gpui::*;
@@ -17,6 +18,8 @@ const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-fo
 const CONSOLE_AUTO_EXPAND_PATH: &str =
     "/data/storage/el2/base/haps/entry/files/brewui-console-auto-expand";
 const CONSOLE_HEIGHT_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-console-height";
+const SIDEBAR_WIDTH_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-sidebar-width";
+const INSPECTOR_WIDTH_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-inspector-width";
 const MIN_FONT_SCALE: f32 = 0.8;
 const MAX_FONT_SCALE: f32 = 1.5;
 
@@ -142,6 +145,12 @@ pub struct ConsoleResize {
     pub start_height: f32,
 }
 
+pub struct PanelResize {
+    pub panel: PanelKind,
+    pub start_x: f32,
+    pub start_width: f32,
+}
+
 pub struct BrewUi {
     pub env: Option<HostEnv>,
     pub env_error: String,
@@ -150,6 +159,9 @@ pub struct BrewUi {
     pub page: Page,
     pub theme_mode: ThemeMode,
     pub font_scale: f32,
+    pub sidebar_width: f32,
+    pub inspector_width: f32,
+    pub panel_resize: Option<PanelResize>,
 
     pub packages: Vec<LivePkg>,
     pub inventory_loaded: bool,
@@ -289,6 +301,17 @@ impl BrewUi {
             page: Page::Installed,
             theme_mode,
             font_scale,
+            sidebar_width: read_panel_width(
+                SIDEBAR_WIDTH_PATH,
+                theme::SIDEBAR_WIDTH,
+                PanelKind::Sidebar,
+            ),
+            inspector_width: read_panel_width(
+                INSPECTOR_WIDTH_PATH,
+                theme::INSPECTOR_WIDTH,
+                PanelKind::Inspector,
+            ),
+            panel_resize: None,
             packages: Vec::new(),
             inventory_loaded: false,
             inventory_loading: false,
@@ -709,6 +732,53 @@ impl BrewUi {
             let _ = std::fs::write(CONSOLE_HEIGHT_PATH, format!("{:.0}", self.console_height));
             cx.notify();
         }
+    }
+
+    pub fn start_panel_resize(
+        &mut self,
+        panel: PanelKind,
+        position_x: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let start_width = match panel {
+            PanelKind::Sidebar => self.sidebar_width,
+            PanelKind::Inspector => self.inspector_width,
+        };
+        self.panel_resize = Some(PanelResize {
+            panel,
+            start_x: position_x,
+            start_width,
+        });
+        self.notice = match panel {
+            PanelKind::Sidebar => "正在调整侧栏宽度".to_string(),
+            PanelKind::Inspector => "正在调整详情栏宽度".to_string(),
+        };
+        cx.notify();
+    }
+
+    pub fn update_panel_resize(&mut self, position_x: f32, cx: &mut Context<Self>) {
+        let Some(resize) = &self.panel_resize else {
+            return;
+        };
+        let width = resized_width(resize.panel, resize.start_width, resize.start_x, position_x);
+        match resize.panel {
+            PanelKind::Sidebar => self.sidebar_width = width,
+            PanelKind::Inspector => self.inspector_width = width,
+        }
+        cx.notify();
+    }
+
+    pub fn finish_panel_resize(&mut self, cx: &mut Context<Self>) {
+        let Some(resize) = self.panel_resize.take() else {
+            return;
+        };
+        self.notice = "布局已保存".to_string();
+        let (path, width) = match resize.panel {
+            PanelKind::Sidebar => (SIDEBAR_WIDTH_PATH, self.sidebar_width),
+            PanelKind::Inspector => (INSPECTOR_WIDTH_PATH, self.inspector_width),
+        };
+        let _ = std::fs::write(path, format!("{width:.0}"));
+        cx.notify();
     }
 
     fn scroll_console_if_following(&self) {
@@ -2417,6 +2487,15 @@ pub struct SavedWindow {
 }
 
 pub const WINDOW_PREFS_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-window.json";
+
+fn read_panel_width(path: &str, default: f32, panel: PanelKind) -> f32 {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse::<f32>().ok())
+        .filter(|width| width.is_finite())
+        .map(|width| clamp_width(panel, width))
+        .unwrap_or(default)
+}
 
 fn capture_window_bounds(window: &Window) -> Option<SavedWindow> {
     let (state, bounds) = match window.inner_window_bounds() {

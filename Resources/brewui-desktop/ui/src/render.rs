@@ -3,6 +3,7 @@
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
 use crate::commands::CommandAction;
 use crate::edit::TextEditState;
+use crate::layout::PanelKind;
 use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
 use gpui::prelude::*;
@@ -517,6 +518,28 @@ pub(crate) fn command_block(
         )
 }
 
+fn panel_resize_handle(
+    this: Entity<BrewUi>,
+    id: &'static str,
+    panel: PanelKind,
+    p: Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(7.0))
+        .h_full()
+        .flex_none()
+        .flex()
+        .justify_center()
+        .cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+            this.update(cx, |ui, cx| {
+                ui.start_panel_resize(panel, f32::from(event.position.x), cx);
+            });
+        })
+        .child(div().w(px(1.0)).h_full().bg(p.border_soft))
+}
+
 pub(crate) fn glyph(_name: &str, kind: &str, p: Palette) -> Div {
     let color = if kind == "cask" { p.info } else { p.accent };
     div()
@@ -833,7 +856,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 impl BrewUi {
     pub(crate) fn render_sidebar(&self, this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
         let mut side = div()
-            .w(px(theme::SIDEBAR_WIDTH))
+            .w(px(self.sidebar_width))
             .h_full()
             .flex_none()
             .flex()
@@ -1660,18 +1683,25 @@ impl Render for BrewUi {
                 .child(main_view),
         );
         if let Some(inspector) = inspector {
-            body = body.child(
-                div()
-                    .w(px(theme::INSPECTOR_WIDTH))
-                    .h_full()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .bg(p.sidebar)
-                    .border_l_1()
-                    .border_color(p.border_soft)
-                    .child(inspector),
-            );
+            body = body
+                .child(panel_resize_handle(
+                    this.clone(),
+                    "inspector-resize-handle",
+                    PanelKind::Inspector,
+                    p,
+                ))
+                .child(
+                    div()
+                        .w(px(self.inspector_width))
+                        .h_full()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .bg(p.sidebar)
+                        .border_l_1()
+                        .border_color(p.border_soft)
+                        .child(inspector),
+                );
         }
 
         let mut main_col = div()
@@ -1703,17 +1733,25 @@ impl Render for BrewUi {
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
                 this.update_console_resize(f32::from(event.position.y), cx);
+                this.update_panel_resize(f32::from(event.position.x), cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _event, _window, cx| {
                     this.finish_console_resize(cx);
+                    this.finish_panel_resize(cx);
                     this.finish_console_selection();
                     this.finish_input_drag();
                 }),
             )
             .overflow_hidden()
             .child(self.render_sidebar(&this, &p))
+            .child(panel_resize_handle(
+                this.clone(),
+                "sidebar-resize-handle",
+                PanelKind::Sidebar,
+                p,
+            ))
             .child(main_col);
         if let Some(command_palette) = command_palette {
             root = root.child(command_palette);

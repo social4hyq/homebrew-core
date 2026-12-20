@@ -5,6 +5,7 @@ mod commands;
 mod console;
 mod edit;
 mod host;
+mod layout;
 mod pages;
 mod render;
 mod terminal;
