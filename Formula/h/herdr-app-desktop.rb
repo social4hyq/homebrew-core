@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 32
+  revision 33
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -502,6 +502,9 @@ class HerdrAppDesktop < Formula
     window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                     "Patches/herdr-app-desktop/ohos/src_window.rs.patch").read
     assert_match "show_system_notification", window_patch
+    # Popups restore a focused input, and the Edit menu routes copy/paste to it.
+    assert_match "previous_focus: Option<FocusHandle>", window_patch
+    assert_match "dispatch_edit(&ShellAction::new(name.to_owned())", window_patch
     settings_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_settings.rs.patch").read
     assert_match "pub notifications: bool", settings_patch
