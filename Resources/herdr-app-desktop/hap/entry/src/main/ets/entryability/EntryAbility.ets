@@ -84,10 +84,14 @@ export default class EntryAbility extends NativeAbility {
   private publishHostHome(): void {
     const dir = `${this.context.filesDir}/herdr-app`;
     const content = this.bakedFile("host-home");
-    if (!content || !this.writeSandboxFile(dir, "host-home", content)) {
-      return;
+    if (content && this.writeSandboxFile(dir, "host-home", content)) {
+      this.migrateSandboxConfig(dir);
     }
-    this.migrateSandboxConfig(dir);
+    if (content && this.bakedFile("harbor-core")) {
+      this.writeSandboxFile(dir, "harbor-core", "1");
+    } else {
+      this.removeIfPresent(`${dir}/harbor-core`);
+    }
   }
 
   private publishResourceDir(): void {
@@ -120,7 +124,7 @@ export default class EntryAbility extends NativeAbility {
       if (initialized) {
         return;
       }
-      const skip = ["bridge.conf", "host-home", "data", "frame", "telemetry", "window.json",
+      const skip = ["bridge.conf", "harbor-core", "host-home", "data", "frame", "telemetry", "window.json",
         "windows.json", "herdr-app.sock", "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
       for (const name of fs.listFileSync(dir)) {
         if (skip.includes(name)) {

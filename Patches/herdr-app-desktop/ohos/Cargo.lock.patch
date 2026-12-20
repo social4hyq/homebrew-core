@@ -525,8 +525,9 @@ index b5a168f..44c9ff1 100644
   "gpui-pre",
   "gpui-pre-linux",
   "gpui-pre-macos",
-@@ -3643,10 +3579,17 @@ dependencies = [
+@@ -3643,10 +3579,18 @@ dependencies = [
   "herdr-shell",
++ "hmac 0.12.1",
   "image",
   "libc",
 + "log",

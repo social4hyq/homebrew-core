@@ -27,7 +27,11 @@ pub(crate) fn endpoint() -> String {
 /// What the setup page says when the bridge cannot be reached. There is no installing a core from
 /// inside a HAP, so this is always a "start the bridge, then Retry" page, never "Install it for me".
 pub(crate) fn unreachable_message(error: &anyhow::Error) -> String {
-    format!("Herdr reaches herdr-core through herdr-bridge on the host ({}). Run `herdr-bridge start` there, then press Retry.\n\n{error:#}", endpoint())
+    if crate::ohos_entry::harbor::enabled() {
+        format!("{error:#}\n\nOpen Harbor and run `brew-services start herdr-core` and `brew-services start herdr-app-desktop`, then press Retry.")
+    } else {
+        format!("Herdr cannot connect to herdr-core ({}).\n\n{error:#}", endpoint())
+    }
 }
 
 fn core(fresh: bool) -> Result<Arc<Core>, String> {

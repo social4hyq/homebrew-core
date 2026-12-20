@@ -26,7 +26,7 @@ index 685f119..baabb3c 100644
  herdr-shell = { path = "crates/herdr-shell" }
  gpui-base = { path = "vendor/gpui-kit/crates/base" }
  anyhow = "1"
-@@ -54,9 +58,22 @@ skrifa = "=0.44.0"
+@@ -54,9 +58,23 @@ skrifa = "=0.44.0"
  swash = "=0.2.10"
  tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd"] }
  
@@ -37,6 +37,7 @@ index 685f119..baabb3c 100644
  
 +[target.'cfg(all(target_os = "linux", target_env = "ohos"))'.dependencies]
 +gpui_ohos = { package = "gpui-ohos", path = "vendor/gpui-ohos", default-features = false, features = ["gles", "api-26", "render-to-image"] }
++hmac = "0.12"
 +openharmony-ability = "1.0.0-beta.5"
 +openharmony-ability-derive = "1.0.0-beta.5"
 +napi-ohos = "=1.2.0"

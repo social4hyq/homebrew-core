@@ -179,6 +179,22 @@ diff --git a/src/terminal.rs b/src/terminal.rs
  /// The clipboard's image saved to a file of its own, for its path to be pasted.
  /// `hc put --json`'s answer: the path there, or why it refused (on stderr).
  fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
+@@ -1825,6 +1888,14 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
+     };
+     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+-    let path = std::env::temp_dir().join(format!("herdr-paste-{stamp}.{ext}"));
++    let directory = std::env::temp_dir();
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    let directory = if crate::ohos_entry::harbor::enabled() {
++        // The core's hc put reads the image from Harbor's sandbox.
++        let shared = crate::mods::app_dir().join("data/herdr-paste");
++        std::fs::create_dir_all(&shared).ok()?;
++        shared
++    } else { directory };
++    let path = directory.join(format!("herdr-paste-{stamp}.{ext}"));
+     std::fs::write(&path, bytes).ok()?;
+     Some(path)
+ }
 @@ -3168,6 +3253,15 @@
      {
          let mut g = grid.borrow_mut();

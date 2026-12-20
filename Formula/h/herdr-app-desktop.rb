@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 35
+  revision 36
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,19 +13,20 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r41"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3ddebb1bcb3b299df6023c16ad6735690680b7bf214c1a5639ed27110053a125"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r42"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "89ea76a2f1881195233bf3361197f18306374574332803e53859ad283c793b79"
   end
 
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "rust" => :build
-  depends_on "social4hyq/core/herdr-core" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
+  depends_on "brew-services"
   depends_on "ohos-sdk-toolchains"
   depends_on "python@3.15"
+  depends_on "social4hyq/core/herdr-core"
 
   patch_root = Pathname(__dir__).parent.parent
 
@@ -104,6 +105,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs
     Resources/herdr-app-desktop/platform-source/src/bridge_auth.rs
     Resources/herdr-app-desktop/platform-source/src/doc_control.rs
+    Resources/herdr-app-desktop/platform-source/src/harbor.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_exec.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_menus.rs
@@ -139,6 +141,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/tests/personalize.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
     Resources/herdr-app-desktop/scripts/herdr-app-control.py
+    Resources/herdr-app-desktop/scripts/harbor-bridge.py
   ].freeze
 
   # zig and ohpm fetch packages over the network; retry on transient 5xx.
@@ -264,6 +267,7 @@ class HerdrAppDesktop < Formula
                     "herdr-app-desktop-unsigned.hap"
     cp res/"scripts/herdr-app", libexec/"herdr-app.sh"
     cp res/"scripts/herdr-app-control.py", libexec/"herdr-app-control.py"
+    cp res/"scripts/harbor-bridge.py", libexec/"harbor-bridge.py"
     cp buildpath/"src/SKILL.md", libexec/"SKILL.md"
     chmod 0755, [libexec/"herdr-app.sh", libexec/"herdr-app-control.py"]
     (bin/"herdr-app").write_env_script libexec/"herdr-app.sh",
@@ -321,9 +325,22 @@ class HerdrAppDesktop < Formula
 
   def caveats
     <<~EOS
-      Install the HAP on a connected device:
+      With Harbor running on this PC, upgrade the core and open the installed
+      HAP so it can export any existing terminal state:
+        brew upgrade herdr-core
         ohos-app install herdr-app-desktop --ensure-acl
+        ohos-app start herdr-app-desktop
+
+      Start the services and press Retry if the app is waiting for the core:
+        brew-services start herdr-core
+        brew-services start herdr-app-desktop
     EOS
+  end
+
+  service do
+    run [HOMEBREW_PREFIX/"opt/python@3.15/bin/python3", opt_libexec/"harbor-bridge.py",
+         "/data/storage/el2/base/cache/herdr-core-service/core.sock"]
+    keep_alive true
   end
 
   test do
@@ -359,8 +376,8 @@ class HerdrAppDesktop < Formula
              Pathname(__FILE__).expand_path.dirname.parent.parent/
              "Resources/herdr-app-desktop/tests/personalize.test.cjs"
     end
-    refute_path_exists bin/"herdr-bridge"
-    refute_path_exists prefix/"sh.brew.herdr-app-desktop.service"
+    assert_path_exists libexec/"harbor-bridge.py"
+    assert_match "#{opt_libexec}/harbor-bridge.py", service.to_systemd_unit
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")
@@ -520,7 +537,7 @@ class HerdrAppDesktop < Formula
     assert_match "pub notifications: bool", settings_patch
     # OHOS closes to the background like macOS; Quit exits after confirming busy
     # agents, and held close requests hide instead of raising the window again.
-    assert_match "Quitting stops them for now; kept agents start again", window_patch
+    assert_match "Terminals and agents keep running in Harbor", window_patch
     assert_match "cx.hide();", window_patch
     ohos_window_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                          "Patches/herdr-app-desktop/gpui-ohos/src_ohos_window.rs.patch").read
@@ -551,6 +568,6 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_atlas.rs.patch").read
     assert_match "AtlasTextureKind::Polychrome => wgpu::TextureFormat::Rgba8Unorm", atlas_patch
     assert_match "pixel.swap(0, 2)", atlas_patch
-    assert_includes library, "kept agents start again".b
+    assert_includes library, "Terminals and agents keep running in Harbor".b
   end
 end
