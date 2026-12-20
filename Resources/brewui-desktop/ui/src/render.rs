@@ -1142,7 +1142,6 @@ impl BrewUi {
                     .flex()
                     .flex_col()
                     .gap(px(1.0))
-                    .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|ui, event, window, cx| {
@@ -1169,7 +1168,6 @@ impl BrewUi {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|ui, event, window, cx| {
@@ -1970,7 +1968,8 @@ impl Render for BrewUi {
             .on_key_down(cx.listener(|this, event, window, cx| {
                 this.on_global_key(event, window, cx);
             }))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_titlebar(event, window);
                 this.update_console_resize(f32::from(event.position.y), cx);
                 this.update_panel_resize(f32::from(event.position.x), cx);
             }))
@@ -1981,6 +1980,7 @@ impl Render for BrewUi {
                     this.finish_panel_resize(cx);
                     this.finish_console_selection();
                     this.finish_input_drag();
+                    this.titlebar_drag_from = None;
                 }),
             )
             .overflow_hidden()
