@@ -123,6 +123,18 @@ const logf=process.env.FAKE_DEV_LOG||"/dev/null";
 fs.appendFileSync(logf, process.argv.slice(2).join(" ")+"\\n");
 const cmd=process.argv[2];
 if(cmd==="diagnose") {
+  const counter=process.env.FAKE_DIAGNOSE_COUNTER;
+  const left=Number(process.env.FAKE_DIAGNOSE_UNAUTHORIZED_COUNT||0);
+  if(counter && left>0) {
+    const seen=fs.existsSync(counter)?Number(fs.readFileSync(counter,"utf8")||0):0;
+    if(seen<left) {
+      fs.writeFileSync(counter,String(seen+1));
+      console.log(JSON.stringify({protocol_version:1,command:"diagnose",status:"action_required",ok:false,code:"DEVICE_UNAUTHORIZED",
+        summary:"设备等待调试授权",detail:"The device unauthorized.",targets:["device-1"],target_kind:"local",device:null,
+        retryable:true,fix:{kind:"manual",steps:["在设备上允许调试"]}}));
+      process.exit(1);
+    }
+  }
   const code=process.env.FAKE_DIAGNOSE_CODE;
   const ok=!code;
   console.log(JSON.stringify({protocol_version:1,command:"diagnose",status:ok?"ok":"action_required",ok,code:code||null,
@@ -162,6 +174,17 @@ if(cmd==="query"){
   const b=process.argv[process.argv.indexOf("--bundle-id")+1];
   const mode=process.env.FAKE_QUERY_MODE||"installed";
   const base={protocol_version:1,command:"query",bundle_id:b,version_name:null,version_code:null,running:null};
+  const counter=process.env.FAKE_QUERY_COUNTER;
+  const left=Number(process.env.FAKE_QUERY_UNAUTHORIZED_COUNT||0);
+  if(counter && left>0) {
+    const seen=fs.existsSync(counter)?Number(fs.readFileSync(counter,"utf8")||0):0;
+    if(seen<left) {
+      fs.writeFileSync(counter,String(seen+1));
+      console.log(JSON.stringify({...base,installed:null,error:{code:"ERR_BACKEND_UNAVAILABLE",
+        detail:"unrecognized bm dump output: [E000002]:The device unauthorized."}}));
+      process.exit(1);
+    }
+  }
   if(mode==="absent"){ console.log(JSON.stringify({...base,installed:false,running:false})); process.exit(0); }
   if(mode==="unknown"){
     console.log(JSON.stringify({...base,installed:null,error:{code:"ERR_BACKEND_UNAVAILABLE",detail:"no device"}}));
@@ -245,6 +268,51 @@ test("state: a failed device query is unknown and never counts as pending", () =
   assert.equal(report.apps[0].state, "unknown");
   assert.equal(report.apps[0].error.code, "ERR_BACKEND_UNAVAILABLE");
   assert.equal(report.pending, 0);
+});
+
+test("state: waits for a cold hdc authorization and retries the query", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const queryCounter = path.join(tmp, "query-auth-count");
+  const diagnoseCounter = path.join(tmp, "diagnose-auth-count");
+  const res = run(["state", "demo-desktop"], {
+    ...env,
+    FAKE_QUERY_UNAUTHORIZED_COUNT: "1",
+    FAKE_QUERY_COUNTER: queryCounter,
+    FAKE_DIAGNOSE_UNAUTHORIZED_COUNT: "1",
+    FAKE_DIAGNOSE_COUNTER: diagnoseCounter,
+    OHOS_APP_DEVICE_WAIT_MS: "2000",
+    OHOS_APP_DEVICE_RETRY_DELAY_MS: "10",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].installed, true);
+  assert.equal(report.apps[0].state, "installed");
+  assert.equal(report.pending, 0);
+  const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
+  assert.match(devlog, /diagnose --json/);
+  assert.equal((devlog.match(/query --bundle-id com\.example\.app/g) || []).length, 2);
+});
+
+test("state: stops waiting when the authorization budget expires", () => {
+  fs.writeFileSync(env.FAKE_DEV_LOG, "");
+  const queryCounter = path.join(tmp, "query-auth-exhaust");
+  const diagnoseCounter = path.join(tmp, "diagnose-auth-exhaust");
+  const res = run(["state", "demo-desktop"], {
+    ...env,
+    FAKE_QUERY_UNAUTHORIZED_COUNT: "100",
+    FAKE_QUERY_COUNTER: queryCounter,
+    FAKE_DIAGNOSE_UNAUTHORIZED_COUNT: "100",
+    FAKE_DIAGNOSE_COUNTER: diagnoseCounter,
+    OHOS_APP_DEVICE_WAIT_MS: "60",
+    OHOS_APP_DEVICE_RETRY_DELAY_MS: "10",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.apps[0].installed, null);
+  assert.equal(report.apps[0].state, "unknown");
+  assert.equal(report.pending, 0);
+  const devlog = fs.readFileSync(env.FAKE_DEV_LOG, "utf8");
+  assert.match(devlog, /diagnose --json/);
 });
 
 test("state: compares against the HAP manifest, not the descriptor version", () => {
