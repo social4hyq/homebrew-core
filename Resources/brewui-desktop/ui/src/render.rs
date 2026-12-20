@@ -672,7 +672,43 @@ impl BrewUi {
             .border_r_1()
             .border_color(p.border_soft)
             .px(px(8.0))
-            .py(px(8.0));
+            .py(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(8.0))
+                    .py(px(8.0))
+                    .mb(px(6.0))
+                    .child(
+                        img(std::sync::Arc::new(Image::from_bytes(
+                            ImageFormat::Png,
+                            include_bytes!("../assets/app-icon.png").to_vec(),
+                        )))
+                        .w(px(32.0))
+                        .h(px(32.0)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(
+                                div()
+                                    .text_size(theme::scaled(18.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child("BrewUI"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(theme::scaled(9.0))
+                                    .text_color(p.muted)
+                                    .child("Homebrew for HarmonyOS"),
+                            ),
+                    ),
+            );
 
         for page in [
             Page::Installed,
@@ -843,10 +879,18 @@ impl BrewUi {
             .child(
                 div()
                     .id("topbar-title-drag")
+                    .flex_1()
                     .flex()
                     .flex_col()
                     .gap(px(1.0))
                     .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                        if event.click_count == 2 {
+                            window.zoom_window();
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(
                         div()
                             .text_size(theme::scaled(15.0))
