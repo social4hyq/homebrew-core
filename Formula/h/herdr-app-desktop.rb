@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 33
+  revision 34
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -133,6 +133,8 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/hvigorfile.ts
     Resources/herdr-app-desktop/hap/oh-package-lock.json5
     Resources/herdr-app-desktop/hap/oh-package.json5
+    Resources/herdr-app-desktop/personalize/agent-resume.py
+    Resources/herdr-app-desktop/personalize/agent-supervisor.py
     Resources/herdr-app-desktop/personalize/prepare.cjs
     Resources/herdr-app-desktop/tests/personalize.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
@@ -312,6 +314,8 @@ class HerdrAppDesktop < Formula
     }
     (pkgshare/"ohos/personalize").mkpath
     cp res/"personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
+    cp res/"personalize/agent-resume.py", pkgshare/"ohos/personalize/agent-resume.py"
+    cp res/"personalize/agent-supervisor.py", pkgshare/"ohos/personalize/agent-supervisor.py"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -339,11 +343,17 @@ class HerdrAppDesktop < Formula
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    assert_path_exists pkgshare/"ohos/personalize/agent-resume.py"
+    assert_path_exists pkgshare/"ohos/personalize/agent-supervisor.py"
     personalizer_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                            "Resources/herdr-app-desktop/personalize/prepare.cjs").read
     refute_match "spawnSync", personalizer_source
     refute_match "zshrc", personalizer_source
     refute_match "harborBin", personalizer_source
+    reporter_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                       "Resources/herdr-app-desktop/personalize/agent-resume.py").read
+    assert_match "OSC7577_TOKEN", reporter_source
+    assert_match "HC_TERMINAL_ID", reporter_source
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "HERDR_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              Pathname(__FILE__).expand_path.dirname.parent.parent/
