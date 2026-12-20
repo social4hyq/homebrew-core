@@ -2,6 +2,7 @@
 
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
 use crate::commands::CommandAction;
+use crate::console::compact_console_layout;
 use crate::edit::TextEditState;
 use crate::l10n;
 use crate::layout::PanelKind;
@@ -1292,6 +1293,7 @@ impl BrewUi {
         window: &Window,
         p: &Palette,
     ) -> AnyElement {
+        let compact = compact_console_layout(f32::from(window.viewport_size().width));
         let selected_phase = self
             .console_history
             .selected()
@@ -1414,8 +1416,9 @@ impl BrewUi {
                     !self.console_text.is_empty(),
                     *p,
                     move |ui, _window, cx| ui.copy_console_selection(cx),
-                ))
-                .child(action_button(
+                ));
+            if !compact {
+                header = header.child(action_button(
                     this.clone(),
                     "console-select-all",
                     l10n::text("全选", "Select All"),
@@ -1426,19 +1429,20 @@ impl BrewUi {
                         window.focus(&ui.console_focus.clone(), cx);
                         ui.select_all_console(cx);
                     },
-                ))
-                .child(action_button(
-                    this.clone(),
-                    "console-clear",
-                    l10n::text("清空", "Clear"),
-                    BtnKind::Secondary,
-                    self.console_history
-                        .jobs
-                        .iter()
-                        .any(|job| !job.phase.is_running()),
-                    *p,
-                    |ui, _window, cx| ui.clear_console(cx),
                 ));
+            }
+            header = header.child(action_button(
+                this.clone(),
+                "console-clear",
+                l10n::text("清空", "Clear"),
+                BtnKind::Secondary,
+                self.console_history
+                    .jobs
+                    .iter()
+                    .any(|job| !job.phase.is_running()),
+                *p,
+                |ui, _window, cx| ui.clear_console(cx),
+            ));
         }
         header = header.child(
             action_button(
@@ -1592,6 +1596,7 @@ impl BrewUi {
                     })
                     .h(px(self.console_height))
                     .w_full()
+                    .min_w_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.console_scroll)
                     .px(px(12.0))
