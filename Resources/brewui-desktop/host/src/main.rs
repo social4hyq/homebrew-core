@@ -1538,13 +1538,7 @@ fn handle_brew_env(
     method: &str,
     body: &[u8],
 ) -> Result<(), ApiError> {
-    let env_path = env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state.paths.home.join(".config"))
-        .join("homebrew")
-        .join("brew.env");
+    let env_path = brew_env_path(&state.paths.home);
     if method == "GET" {
         let content = fs::read_to_string(&env_path).unwrap_or_default();
         let reply = Json::Obj(vec![
@@ -1585,6 +1579,34 @@ fn handle_brew_env(
     ]);
     send_json(stream, 200, &reply.to_compact());
     Ok(())
+}
+
+fn brew_user_config_home_from(
+    home: &Path,
+    xdg_config_home: Option<&str>,
+    homebrew_xdg_config_home: Option<&str>,
+) -> PathBuf {
+    if let Some(path) = xdg_config_home.filter(|value| !value.is_empty()) {
+        return Path::new(path).join("homebrew");
+    }
+    if let Some(path) = homebrew_xdg_config_home.filter(|value| !value.is_empty()) {
+        return Path::new(path).join("homebrew");
+    }
+    home.join(".homebrew")
+}
+
+fn brew_user_config_home(home: &Path) -> PathBuf {
+    let xdg_config_home = env::var("XDG_CONFIG_HOME").ok();
+    let homebrew_xdg_config_home = env::var("HOMEBREW_XDG_CONFIG_HOME").ok();
+    brew_user_config_home_from(
+        home,
+        xdg_config_home.as_deref(),
+        homebrew_xdg_config_home.as_deref(),
+    )
+}
+
+fn brew_env_path(home: &Path) -> PathBuf {
+    brew_user_config_home(home).join("brew.env")
 }
 
 fn desktop_apps_reply(paths: &HostPaths) -> String {
@@ -2195,6 +2217,23 @@ mod tests {
             Json::Arr(vec![Json::Str("a\"b\\n".into())]),
         )]);
         assert!(JsonParser::parse(&pretty.to_compact()).is_ok());
+    }
+
+    #[test]
+    fn brew_env_path_matches_homebrew_precedence() {
+        let home = Path::new("/home/test");
+        assert_eq!(
+            brew_user_config_home_from(home, Some("/xdg"), Some("/homebrew-xdg")).join("brew.env"),
+            PathBuf::from("/xdg/homebrew/brew.env")
+        );
+        assert_eq!(
+            brew_user_config_home_from(home, Some(""), Some("/homebrew-xdg")).join("brew.env"),
+            PathBuf::from("/homebrew-xdg/homebrew/brew.env")
+        );
+        assert_eq!(
+            brew_user_config_home_from(home, None, Some("")).join("brew.env"),
+            PathBuf::from("/home/test/.homebrew/brew.env")
+        );
     }
 
     #[test]

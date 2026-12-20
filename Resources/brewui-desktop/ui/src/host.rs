@@ -530,6 +530,7 @@ impl DesktopApp {
             "installed" if self.running == Some(true) => "运行中",
             "installed" => "已安装",
             "update_available" => "可更新",
+            "device_newer" => "设备版本较新",
             "not_installed" => "未安装",
             _ if !self.error_detail.is_empty() => "查询失败",
             _ => "状态未知",
@@ -539,6 +540,7 @@ impl DesktopApp {
     pub fn action_label(&self) -> &'static str {
         match self.state.as_str() {
             "update_available" => "更新",
+            "device_newer" => "设备版本较新",
             "installed" => "重装",
             _ => "安装",
         }

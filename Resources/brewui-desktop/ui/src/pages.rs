@@ -98,6 +98,7 @@ fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str,
     let (fg, bg) = match app.state.as_str() {
         "installed" => (p.success, p.success_soft),
         "update_available" => (p.warning, p.warning_soft),
+        "device_newer" => (p.warning, p.warning_soft),
         "not_installed" => (p.info, p.info_soft),
         _ if !app.error_detail.is_empty() => (p.error, p.error_soft),
         _ => (p.warning, p.warning_soft),
@@ -126,6 +127,7 @@ fn desktop_version_summary(app: &DesktopApp, loading: bool) -> String {
 fn desktop_reason_text(app: &DesktopApp) -> String {
     match app.reason.as_str() {
         "version_changed" => "设备上的版本与交付 HAP 不一致".to_string(),
+        "device_newer" => "设备版本较新，请先升级本机 formula".to_string(),
         "artifact_changed" => "交付 HAP 内容与上次部署记录不一致".to_string(),
         "not_installed" => "设备上尚未安装".to_string(),
         "" => "—".to_string(),
@@ -854,7 +856,7 @@ impl BrewUi {
                                 SharedString::from(format!("desktop-install-{ix}")),
                                 app.action_label(),
                                 action_kind,
-                                !task_running && !state_loading,
+                                !task_running && !state_loading && app.state != "device_newer",
                                 p,
                                 move |ui, window, cx| {
                                     ui.install_desktop(app_for_action.clone(), window, cx)
@@ -1718,7 +1720,7 @@ impl BrewUi {
                         .font_family("monospace")
                         .text_color(p.dim)
                         .child(if self.brew_env_path.is_empty() {
-                            "~/.config/homebrew/brew.env".to_string()
+                            "应用私有配置目录".to_string()
                         } else {
                             self.brew_env_path.clone()
                         }),
@@ -2401,9 +2403,11 @@ impl BrewUi {
             Some(false) => "未运行",
             None => "未知",
         };
-        let action_enabled = app.can_install && !task_running && !state_loading;
+        let action_enabled =
+            app.can_install && !task_running && !state_loading && app.state != "device_newer";
         let action_label = match app.state.as_str() {
             "update_available" => "更新到设备",
+            "device_newer" => "设备版本较新",
             "installed" => "重新安装",
             _ => "安装到设备",
         };
