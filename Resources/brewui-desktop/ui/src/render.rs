@@ -1026,14 +1026,19 @@ impl BrewUi {
     }
 
     pub(crate) fn render_console(&self, this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
-        let phase_color = match self.task_phase {
+        let selected_phase = self
+            .console_history
+            .selected()
+            .map(|job| job.phase)
+            .unwrap_or(self.task_phase);
+        let phase_color = match selected_phase {
             TaskPhase::Running => p.brand,
             TaskPhase::Done => p.success,
             TaskPhase::Failed => p.error,
             TaskPhase::Cancelled => p.dim,
             TaskPhase::Idle => p.dim,
         };
-        let phase_label = match self.task_phase {
+        let phase_label = match selected_phase {
             TaskPhase::Running => "正在运行",
             TaskPhase::Done => "已完成",
             TaskPhase::Failed => "执行失败",
@@ -1057,11 +1062,17 @@ impl BrewUi {
                     .text_color(p.muted)
                     .child(phase_label),
             );
-        let task_label = if self.task_label.is_empty() {
-            "Homebrew 控制台".to_string()
-        } else {
-            self.task_label.clone()
-        };
+        let task_label = self
+            .console_history
+            .selected()
+            .map(|job| job.label.clone())
+            .unwrap_or_else(|| {
+                if self.task_label.is_empty() {
+                    "Homebrew 控制台".to_string()
+                } else {
+                    self.task_label.clone()
+                }
+            });
         let mut summary = div()
             .id("console-summary")
             .flex_1()
@@ -1126,7 +1137,10 @@ impl BrewUi {
                     "console-clear",
                     "清空",
                     BtnKind::Secondary,
-                    !self.task_phase.is_running() && !self.console_text.is_empty(),
+                    self.console_history
+                        .jobs
+                        .iter()
+                        .any(|job| !job.phase.is_running()),
                     *p,
                     |ui, _window, cx| ui.clear_console(cx),
                 ));
@@ -1158,6 +1172,58 @@ impl BrewUi {
             ])
             .overflow_hidden()
             .child(header);
+        if self.console_expanded && !self.console_history.jobs.is_empty() {
+            let mut tabs = div()
+                .id("console-job-tabs")
+                .h(px(34.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .overflow_x_scroll()
+                .px(px(12.0))
+                .py(px(4.0))
+                .bg(p.panel)
+                .border_b_1()
+                .border_color(p.border_soft);
+            for (index, job) in self.console_history.jobs.iter().enumerate() {
+                let selected = self.console_history.selected == job.id;
+                let status = match job.phase {
+                    TaskPhase::Running => "●",
+                    TaskPhase::Done => "✓",
+                    TaskPhase::Failed => "×",
+                    TaskPhase::Cancelled => "■",
+                    TaskPhase::Idle => "·",
+                };
+                let id = job.id.clone();
+                tabs = tabs.child(action_button(
+                    this.clone(),
+                    SharedString::from(format!("console-job-{index}")),
+                    format!("{status} {}", job.label),
+                    if selected {
+                        BtnKind::Secondary
+                    } else {
+                        BtnKind::Ghost
+                    },
+                    true,
+                    *p,
+                    move |ui, _window, cx| ui.select_console_job(id.clone(), cx),
+                ));
+                if !job.phase.is_running() {
+                    let dismiss_id = job.id.clone();
+                    tabs = tabs.child(action_button(
+                        this.clone(),
+                        SharedString::from(format!("console-job-dismiss-{index}")),
+                        "×",
+                        BtnKind::Ghost,
+                        true,
+                        *p,
+                        move |ui, _window, cx| ui.dismiss_console_job(dismiss_id.clone(), cx),
+                    ));
+                }
+            }
+            console = console.child(tabs);
+        }
         if self.console_expanded {
             let output = if self.console_text.is_empty() {
                 "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。".to_string()

@@ -1,6 +1,7 @@
 //! BrewUI GPUI interface for HarmonyOS PC.
 
 mod app;
+mod console;
 mod host;
 mod pages;
 mod render;
