@@ -3,6 +3,7 @@
 use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
 use crate::commands::CommandAction;
 use crate::edit::TextEditState;
+use crate::l10n;
 use crate::layout::PanelKind;
 use crate::terminal::{AnsiColor, AnsiSpan};
 use crate::theme::{self, Palette};
@@ -481,13 +482,13 @@ pub(crate) fn command_block(
                     div()
                         .text_size(theme::scaled(10.0))
                         .text_color(p.muted)
-                        .child(">_  终端命令"),
+                        .child(l10n::text(">_  终端命令", ">_  Terminal Command")),
                 )
                 .child(div().flex_1())
                 .child(action_button(
                     this,
                     SharedString::from(format!("{id}-copy")),
-                    "复制",
+                    l10n::text("复制", "Copy"),
                     BtnKind::Ghost,
                     true,
                     p,
@@ -987,7 +988,9 @@ impl BrewUi {
                     InputTarget::InstalledSearch,
                     &self.installed_query,
                     self.input_edit(InputTarget::InstalledSearch),
-                    self.page.search_placeholder().unwrap_or("搜索"),
+                    self.page
+                        .search_placeholder()
+                        .unwrap_or_else(|| l10n::text("搜索", "Search")),
                     *p,
                     &self.installed_search_focus,
                     Some(px(250.0)),
@@ -1000,7 +1003,9 @@ impl BrewUi {
                     InputTarget::UpgradesSearch,
                     &self.upgrades_query,
                     self.input_edit(InputTarget::UpgradesSearch),
-                    self.page.search_placeholder().unwrap_or("搜索"),
+                    self.page
+                        .search_placeholder()
+                        .unwrap_or_else(|| l10n::text("搜索", "Search")),
                     *p,
                     &self.upgrades_search_focus,
                     Some(px(250.0)),
@@ -1013,7 +1018,9 @@ impl BrewUi {
                     InputTarget::DesktopSearch,
                     &self.desktop_query,
                     self.input_edit(InputTarget::DesktopSearch),
-                    self.page.search_placeholder().unwrap_or("搜索"),
+                    self.page
+                        .search_placeholder()
+                        .unwrap_or_else(|| l10n::text("搜索", "Search")),
                     *p,
                     &self.desktop_search_focus,
                     Some(px(250.0)),
@@ -1026,7 +1033,9 @@ impl BrewUi {
                     InputTarget::DiscoverSearch,
                     &self.discover_query,
                     self.input_edit(InputTarget::DiscoverSearch),
-                    self.page.search_placeholder().unwrap_or("搜索"),
+                    self.page
+                        .search_placeholder()
+                        .unwrap_or_else(|| l10n::text("搜索", "Search")),
                     *p,
                     &self.discover_search_focus,
                     Some(px(250.0)),
@@ -1038,7 +1047,7 @@ impl BrewUi {
             .child(action_button(
                 _this.clone(),
                 "command-palette-open",
-                "命令",
+                l10n::text("命令", "Commands"),
                 BtnKind::Ghost,
                 true,
                 *p,
@@ -1132,9 +1141,9 @@ impl BrewUi {
             this.clone(),
             "self-upgrade",
             if self.task_phase.is_running() && self.task_label.contains("BrewUI") {
-                "升级中…"
+                l10n::text("升级中…", "Upgrading…")
             } else {
-                "升级并部署"
+                l10n::text("升级并部署", "Upgrade and Deploy")
             },
             BtnKind::Primary,
             !self.task_phase.is_running(),
@@ -1144,7 +1153,7 @@ impl BrewUi {
         let later = action_button(
             this.clone(),
             "self-upgrade-later",
-            "稍后",
+            l10n::text("稍后", "Later"),
             BtnKind::Ghost,
             !self.task_phase.is_running(),
             *p,
@@ -1160,7 +1169,7 @@ impl BrewUi {
         let copy = action_button(
             this.clone(),
             "self-upgrade-copy",
-            "复制命令",
+            l10n::text("复制命令", "Copy Command"),
             BtnKind::Secondary,
             true,
             *p,
@@ -1212,7 +1221,10 @@ impl BrewUi {
                                 .text_size(theme::scaled(13.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(p.text)
-                                .child(format!("BrewUI 有可用更新 · {version}")),
+                                .child(format!(
+                                    "{} · {version}",
+                                    l10n::text("BrewUI 有可用更新", "BrewUI update available")
+                                )),
                         )
                         .child(
                             div()
@@ -1222,7 +1234,7 @@ impl BrewUi {
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .child(format!("命令：{command}")),
+                                .child(format!("{}: {command}", l10n::text("命令", "Command"))),
                         ),
                 )
                 .child(copy)
@@ -1251,11 +1263,11 @@ impl BrewUi {
             TaskPhase::Idle => p.dim,
         };
         let phase_label = match selected_phase {
-            TaskPhase::Running => "正在运行",
-            TaskPhase::Done => "已完成",
-            TaskPhase::Failed => "执行失败",
-            TaskPhase::Cancelled => "已取消",
-            TaskPhase::Idle => "就绪",
+            TaskPhase::Running => l10n::text("正在运行", "Running"),
+            TaskPhase::Done => l10n::text("已完成", "Completed"),
+            TaskPhase::Failed => l10n::text("执行失败", "Failed"),
+            TaskPhase::Cancelled => l10n::text("已取消", "Cancelled"),
+            TaskPhase::Idle => l10n::text("就绪", "Ready"),
         };
         let status = div()
             .flex_none()
@@ -1280,7 +1292,7 @@ impl BrewUi {
             .map(|job| job.label.clone())
             .unwrap_or_else(|| {
                 if self.task_label.is_empty() {
-                    "Homebrew 控制台".to_string()
+                    l10n::text("Homebrew 控制台", "Homebrew Console").to_string()
                 } else {
                     self.task_label.clone()
                 }
@@ -1325,7 +1337,7 @@ impl BrewUi {
             header = header.child(action_button(
                 this.clone(),
                 "console-cancel",
-                "取消任务",
+                l10n::text("取消任务", "Cancel Task"),
                 BtnKind::Danger,
                 true,
                 *p,
@@ -1338,9 +1350,9 @@ impl BrewUi {
                     this.clone(),
                     "console-export",
                     if self.console_exporting {
-                        "导出中…"
+                        l10n::text("导出中…", "Exporting…")
                     } else {
-                        "导出"
+                        l10n::text("导出", "Export")
                     },
                     BtnKind::Secondary,
                     !self.console_exporting && !self.console_text.is_empty(),
@@ -1350,7 +1362,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "console-copy",
-                    "复制",
+                    l10n::text("复制", "Copy"),
                     BtnKind::Secondary,
                     !self.console_text.is_empty(),
                     *p,
@@ -1359,7 +1371,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "console-select-all",
-                    "全选",
+                    l10n::text("全选", "Select All"),
                     BtnKind::Secondary,
                     !self.console_text.is_empty(),
                     *p,
@@ -1371,7 +1383,7 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "console-clear",
-                    "清空",
+                    l10n::text("清空", "Clear"),
                     BtnKind::Secondary,
                     self.console_history
                         .jobs
@@ -1385,9 +1397,9 @@ impl BrewUi {
             this.clone(),
             "console-toggle",
             if self.console_expanded {
-                "收起控制台 ⌄"
+                l10n::text("收起控制台 ⌄", "Hide Console ⌄")
             } else {
-                "展开控制台 ⌃"
+                l10n::text("展开控制台 ⌃", "Show Console ⌃")
             },
             BtnKind::Ghost,
             true,
@@ -1480,7 +1492,11 @@ impl BrewUi {
                     .child(div().w(px(36.0)).h(px(3.0)).rounded_full().bg(p.border)),
             );
             let output = if self.console_text.is_empty() {
-                "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。".to_string()
+                l10n::text(
+                    "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。",
+                    "No task output yet\nRun a Homebrew command to see its output here.",
+                )
+                .to_string()
             } else {
                 self.console_text.clone()
             };
@@ -1561,20 +1577,54 @@ impl BrewUi {
             });
         if self.command_palette_shortcuts {
             panel = panel.child(page_header(
-                "键盘快捷键",
-                "所有页面均可通过键盘完成主要操作".to_string(),
+                l10n::text("键盘快捷键", "Keyboard Shortcuts"),
+                l10n::text(
+                    "所有页面均可通过键盘完成主要操作",
+                    "Complete the main workflows with the keyboard",
+                )
+                .to_string(),
                 *p,
             ));
             for (shortcut, description) in [
-                ("Ctrl/Cmd K", "打开命令面板"),
-                ("Ctrl/Cmd R", "刷新全部数据"),
-                ("Ctrl/Cmd F", "聚焦当前页面搜索框"),
-                ("Ctrl/Cmd `", "展开或收起控制台"),
-                ("Ctrl/Cmd + / - / 0", "放大、缩小、恢复字体"),
-                ("Ctrl/Cmd 1…7", "切换页面"),
-                ("Ctrl/Cmd A / C / X / V", "全选、复制、剪切、粘贴"),
-                ("方向键 / Home / End", "移动光标；按住 Shift 扩展选区"),
-                ("Esc / Enter / ↑ / ↓", "关闭面板、执行命令、选择命令"),
+                (
+                    "Ctrl/Cmd K",
+                    l10n::text("打开命令面板", "Open the command palette"),
+                ),
+                ("Ctrl/Cmd R", l10n::text("刷新全部数据", "Refresh all data")),
+                (
+                    "Ctrl/Cmd F",
+                    l10n::text("聚焦当前页面搜索框", "Focus the current search field"),
+                ),
+                (
+                    "Ctrl/Cmd `",
+                    l10n::text("展开或收起控制台", "Toggle the console"),
+                ),
+                (
+                    "Ctrl/Cmd + / - / 0",
+                    l10n::text(
+                        "放大、缩小、恢复字体",
+                        "Increase, decrease or reset font size",
+                    ),
+                ),
+                ("Ctrl/Cmd 1…7", l10n::text("切换页面", "Switch pages")),
+                (
+                    "Ctrl/Cmd A / C / X / V",
+                    l10n::text("全选、复制、剪切、粘贴", "Select all, copy, cut and paste"),
+                ),
+                (
+                    "方向键 / Home / End",
+                    l10n::text(
+                        "移动光标；按住 Shift 扩展选区",
+                        "Move the cursor; hold Shift to extend the selection",
+                    ),
+                ),
+                (
+                    "Esc / Enter / ↑ / ↓",
+                    l10n::text(
+                        "关闭面板、执行命令、选择命令",
+                        "Close, execute and navigate commands",
+                    ),
+                ),
             ] {
                 panel = panel.child(
                     div()
@@ -1601,8 +1651,12 @@ impl BrewUi {
             }
         } else {
             panel = panel.child(page_header(
-                "命令面板",
-                "刷新、Brewfile、清理、文档、反馈与快捷键".to_string(),
+                l10n::text("命令面板", "Command Palette"),
+                l10n::text(
+                    "刷新、Brewfile、清理、文档、反馈与快捷键",
+                    "Refresh, Brewfile, cleanup, documentation, feedback and shortcuts",
+                )
+                .to_string(),
                 *p,
             ));
             for (index, action) in CommandAction::ALL.into_iter().enumerate() {
@@ -1630,7 +1684,10 @@ impl BrewUi {
                     .pt(px(5.0))
                     .text_size(theme::scaled(10.0))
                     .text_color(p.dim)
-                    .child("↑↓ 选择 · Enter 执行 · Esc 关闭"),
+                    .child(l10n::text(
+                        "↑↓ 选择 · Enter 执行 · Esc 关闭",
+                        "↑↓ Select · Enter Run · Esc Close",
+                    )),
             );
         }
         let this_close = this.clone();

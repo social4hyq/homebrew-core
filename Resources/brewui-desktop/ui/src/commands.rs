@@ -1,3 +1,5 @@
+use crate::l10n;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CommandAction {
     Refresh,
@@ -22,13 +24,13 @@ impl CommandAction {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Refresh => "刷新全部数据",
-            Self::Brewfile => "导出 Brewfile",
-            Self::CleanupPreview => "预览缓存清理",
-            Self::Documentation => "Homebrew 文档",
-            Self::Feedback => "反馈问题",
-            Self::Shortcuts => "键盘快捷键",
-            Self::Console => "展开或收起控制台",
+            Self::Refresh => l10n::text("刷新全部数据", "Refresh All Data"),
+            Self::Brewfile => l10n::text("导出 Brewfile", "Export Brewfile"),
+            Self::CleanupPreview => l10n::text("预览缓存清理", "Preview Cache Cleanup"),
+            Self::Documentation => l10n::text("Homebrew 文档", "Homebrew Documentation"),
+            Self::Feedback => l10n::text("反馈问题", "Report an Issue"),
+            Self::Shortcuts => l10n::text("键盘快捷键", "Keyboard Shortcuts"),
+            Self::Console => l10n::text("展开或收起控制台", "Toggle Console"),
         }
     }
 
