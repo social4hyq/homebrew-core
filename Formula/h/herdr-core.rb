@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 3
+  revision 4
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -59,6 +59,10 @@ class HerdrCore < Formula
   # A holder in Harbor hands supervision back to the service manager.
   patch do
     file "Patches/herdr-core/0005-harbor-holder-supervision.patch"
+  end
+
+  patch do
+    file "Patches/herdr-core/0006-harbor-import-resume-state.patch"
   end
 
   RESOURCE_FILES = %w[
