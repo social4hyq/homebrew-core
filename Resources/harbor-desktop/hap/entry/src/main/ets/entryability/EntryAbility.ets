@@ -153,7 +153,40 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d',
       launchParam !== undefined ? launchParam.launchReason : -1);
     this.ensureDaemonTracked();
+    this.handleProviderWant(want);
     this.refreshAutoStartupStatus();
+  }
+
+  private handleProviderWant(want: Want | undefined): void {
+    if (want === undefined || want.parameters === undefined) {
+      return;
+    }
+    const action = (want.action !== undefined && want.action.length > 0)
+      ? want.action
+      : String(want.parameters['provider_action'] ?? '');
+    if (action !== 'harbor.provider.pair' && action !== 'harbor.provider.kick') {
+      return;
+    }
+    const providerId = String(want.parameters['provider_id'] ?? '');
+    const caller = String(want.parameters['ohos.aafwk.param.callerBundleName'] ?? '');
+    if (providerId.length === 0) {
+      return;
+    }
+    if (action === 'harbor.provider.pair') {
+      if (caller.length === 0 || caller !== providerId) {
+        hilog.error(DOMAIN, TAG, 'provider pair rejected: caller=%{public}s != %{public}s', caller, providerId);
+        return;
+      }
+      const pubkey = String(want.parameters['pubkey'] ?? '');
+      const tokenSha = String(want.parameters['token_sha256'] ?? '');
+      const res = this.daemon.runProvider(['pair', providerId, '--pubkey', pubkey, '--token-sha256', tokenSha]);
+      hilog.info(DOMAIN, TAG, 'provider pair %{public}s -> %{public}s', providerId, res);
+      const kickRes = this.daemon.runProvider(['kick', providerId]);
+      hilog.info(DOMAIN, TAG, 'provider pair+kick %{public}s -> %{public}s', providerId, kickRes);
+    } else if (action === 'harbor.provider.kick') {
+      const res = this.daemon.runProvider(['kick', providerId]);
+      hilog.info(DOMAIN, TAG, 'provider kick %{public}s -> %{public}s', providerId, res);
+    }
   }
 
   private ensureDaemonTracked(): void {
