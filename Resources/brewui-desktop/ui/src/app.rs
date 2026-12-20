@@ -310,6 +310,7 @@ pub struct BrewUi {
     pub window_save_task: Option<Task<()>>,
     pub last_saved_bounds: Option<SavedWindow>,
     pub last_titlebar_click: Option<(Instant, Point<Pixels>)>,
+    pub titlebar_drag_from: Option<Point<Pixels>>,
     pub installed_search_focus: FocusHandle,
     pub upgrades_search_focus: FocusHandle,
     pub discover_search_focus: FocusHandle,
@@ -463,6 +464,7 @@ impl BrewUi {
             window_save_task: None,
             last_saved_bounds: None,
             last_titlebar_click: None,
+            titlebar_drag_from: None,
             installed_search_focus: cx.focus_handle(),
             upgrades_search_focus: cx.focus_handle(),
             discover_search_focus: cx.focus_handle(),
@@ -510,11 +512,28 @@ impl BrewUi {
             });
         if is_double_click {
             self.last_titlebar_click = None;
+            self.titlebar_drag_from = None;
             window.zoom_window();
             window.prevent_default();
             cx.stop_propagation();
         } else {
             self.last_titlebar_click = Some((now, event.position));
+            self.titlebar_drag_from = Some(event.position);
+        }
+    }
+
+    pub fn drag_titlebar(&mut self, event: &MouseMoveEvent, window: &mut Window) {
+        let Some(from) = self.titlebar_drag_from else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.titlebar_drag_from = None;
+            return;
+        }
+        let delta = event.position - from;
+        if delta.x.abs() > px(4.0) || delta.y.abs() > px(4.0) {
+            self.titlebar_drag_from = None;
+            window.start_window_move();
         }
     }
 
