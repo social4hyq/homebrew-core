@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 8
+  revision 9
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -76,6 +76,14 @@ class HerdrCore < Formula
   # Give PTY children the platform's normal group-writable umask.
   patch do
     file "Patches/herdr-core/0008-ohos-terminal-umask.patch"
+  end
+
+  # OHOS: procfs mounted with hidepid=invisible hides non-dumpable processes
+  # from the Harbor UID, so the core could not verify OSC 7577 resume reports
+  # from hardened CLIs. Fall back to the kernel's session and liveness checks
+  # when a process is hidden from /proc.
+  patch do
+    file "Patches/herdr-core/0009-ohos-resume-hidden-process.patch"
   end
 
   RESOURCE_FILES = %w[
