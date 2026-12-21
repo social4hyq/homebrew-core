@@ -142,6 +142,28 @@ impl DesktopApp {
         }
         steps
     }
+
+    /// Apply an optimistic running state after `ohos-app start|stop` succeeds,
+    /// so the row updates immediately without refreshing every desktop app.
+    pub fn mark_running(&mut self, running: bool) {
+        self.running = Some(running);
+        self.error_detail.clear();
+        if running && (self.state.is_empty() || self.state == "unknown") {
+            self.state = "installed".to_string();
+        }
+    }
+
+    /// Apply an optimistic device-uninstall state so the row can transition
+    /// immediately while a targeted state query confirms it.
+    pub fn mark_device_uninstalled(&mut self) {
+        self.installed = Some(false);
+        self.running = Some(false);
+        self.state = "not_installed".to_string();
+        self.device_version.clear();
+        self.device_code = 0;
+        self.reason = "not_installed".to_string();
+        self.error_detail.clear();
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -177,6 +199,76 @@ pub enum DesktopTaskStep {
     Start,
     UninstallDevice,
     UninstallFormula,
+}
+
+impl DesktopTaskStep {
+    pub fn changes_formula(self) -> bool {
+        matches!(
+            self,
+            DesktopTaskStep::InstallFormula
+                | DesktopTaskStep::UpgradeFormula
+                | DesktopTaskStep::UninstallFormula
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopAppAction {
+    Install,
+    Start,
+    Stop,
+    Uninstall,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DesktopCompletionRefresh {
+    /// The installed package inventory changed (formula install/upgrade/uninstall).
+    pub inventory: bool,
+    /// Desktop formula metadata must be reloaded (formula changed).
+    pub desktop_inventory: bool,
+    /// Query device state for just the affected app.
+    pub single_app_state: bool,
+    /// Optimistically set the app's running state.
+    pub mark_running: Option<bool>,
+    /// Optimistically mark the app as uninstalled from the device.
+    pub mark_uninstalled: bool,
+}
+
+pub fn desktop_completion_refresh(
+    completed: DesktopTaskStep,
+    formula_changed: bool,
+    success: bool,
+) -> DesktopCompletionRefresh {
+    let mut plan = DesktopCompletionRefresh {
+        inventory: formula_changed,
+        desktop_inventory: formula_changed,
+        single_app_state: completed != DesktopTaskStep::UninstallFormula,
+        ..Default::default()
+    };
+    if success {
+        match completed {
+            DesktopTaskStep::Start => plan.mark_running = Some(true),
+            DesktopTaskStep::UninstallDevice => plan.mark_uninstalled = true,
+            _ => {}
+        }
+    }
+    plan
+}
+
+pub fn desktop_action_refresh(action: DesktopAppAction, success: bool) -> DesktopCompletionRefresh {
+    let mut plan = DesktopCompletionRefresh {
+        single_app_state: true,
+        ..Default::default()
+    };
+    if success {
+        match action {
+            DesktopAppAction::Start => plan.mark_running = Some(true),
+            DesktopAppAction::Stop => plan.mark_running = Some(false),
+            DesktopAppAction::Uninstall => plan.mark_uninstalled = true,
+            DesktopAppAction::Install => {}
+        }
+    }
+    plan
 }
 
 pub fn merge_desktop_inventory(
@@ -373,6 +465,75 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert!(merged[0].formula_installed);
         assert_eq!(merged[0].catalogue_version, "1.0.0");
+    }
+
+    #[test]
+    fn start_only_refreshes_the_affected_app() {
+        let plan = desktop_completion_refresh(DesktopTaskStep::Start, false, true);
+        assert!(!plan.inventory);
+        assert!(!plan.desktop_inventory);
+        assert!(plan.single_app_state);
+        assert_eq!(plan.mark_running, Some(true));
+        assert!(!plan.mark_uninstalled);
+    }
+
+    #[test]
+    fn formula_steps_refresh_inventory_and_metadata_only_when_needed() {
+        let install = desktop_completion_refresh(DesktopTaskStep::InstallFormula, true, true);
+        assert!(install.inventory);
+        assert!(install.desktop_inventory);
+        assert!(install.single_app_state);
+
+        let deploy = desktop_completion_refresh(DesktopTaskStep::Deploy, false, true);
+        assert!(!deploy.inventory);
+        assert!(!deploy.desktop_inventory);
+        assert!(deploy.single_app_state);
+
+        let uninstall_formula =
+            desktop_completion_refresh(DesktopTaskStep::UninstallFormula, true, true);
+        assert!(uninstall_formula.inventory);
+        assert!(uninstall_formula.desktop_inventory);
+        assert!(!uninstall_formula.single_app_state);
+    }
+
+    #[test]
+    fn failed_steps_reconcile_without_optimistic_state() {
+        let plan = desktop_completion_refresh(DesktopTaskStep::Start, false, false);
+        assert!(!plan.inventory);
+        assert!(!plan.desktop_inventory);
+        assert!(plan.single_app_state);
+        assert_eq!(plan.mark_running, None);
+    }
+
+    #[test]
+    fn stop_and_device_uninstall_are_targeted() {
+        let stop = desktop_action_refresh(DesktopAppAction::Stop, true);
+        assert!(!stop.inventory);
+        assert!(!stop.desktop_inventory);
+        assert!(stop.single_app_state);
+        assert_eq!(stop.mark_running, Some(false));
+
+        let uninstall = desktop_action_refresh(DesktopAppAction::Uninstall, true);
+        assert!(!uninstall.inventory);
+        assert!(!uninstall.desktop_inventory);
+        assert!(uninstall.mark_uninstalled);
+    }
+
+    #[test]
+    fn optimistic_running_and_uninstall_updates_are_local() {
+        let mut demo = app("social4hyq/core/demo-desktop");
+        demo.formula_installed = true;
+        demo.installed = Some(true);
+        demo.running = Some(false);
+        demo.state = "installed".into();
+        demo.mark_running(true);
+        assert_eq!(demo.running, Some(true));
+        demo.mark_running(false);
+        assert_eq!(demo.running, Some(false));
+        demo.mark_device_uninstalled();
+        assert_eq!(demo.installed, Some(false));
+        assert_eq!(demo.running, Some(false));
+        assert_eq!(demo.state, "not_installed");
     }
 
     #[test]

@@ -3456,7 +3456,10 @@ impl BrewUi {
                             cx,
                             format!("启动服务 {n}"),
                             vec!["brew-services".to_string(), "start".to_string(), n.clone()],
-                            AfterJob::Services,
+                            AfterJob::ServiceAction {
+                                name: n.clone(),
+                                action: "start".to_string(),
+                            },
                         )
                     },
                 ));
@@ -3475,7 +3478,10 @@ impl BrewUi {
                             cx,
                             format!("停止服务 {n}"),
                             vec!["brew-services".to_string(), "stop".to_string(), n.clone()],
-                            AfterJob::Services,
+                            AfterJob::ServiceAction {
+                                name: n.clone(),
+                                action: "stop".to_string(),
+                            },
                         )
                     },
                 ));
@@ -3499,7 +3505,10 @@ impl BrewUi {
                                 "restart".to_string(),
                                 n.clone(),
                             ],
-                            AfterJob::Services,
+                            AfterJob::ServiceAction {
+                                name: n.clone(),
+                                action: "restart".to_string(),
+                            },
                         )
                     },
                 ));
