@@ -25,6 +25,11 @@ class Llvm < Formula
     regex(/^llvmorg[._-]v?(\d+(?:\.\d+)+)$/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/llvm-v23.1.8-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1f29d55f0d0339f8ea2e3750110231c88a015ddbcd2f339a940c8513d08c163c"
+  end
+
   keg_only :provided_by_macos
 
   # https://llvm.org/docs/GettingStarted.html#requirement
