@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 37
+  revision 38
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r44"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "66b609cf8ff06e2d132a885b116f8e28a14bc59180a9cee5c76b6de4294d3314"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r45"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2008a32db341b86ea0a3175119f5e71c6b229cbe7544b6dfdcfd64ca75877c9e"
   end
 
   depends_on "node" => [:build, :test]
@@ -138,6 +138,8 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/oh-package.json5
     Resources/herdr-app-desktop/personalize/agent-resume.py
     Resources/herdr-app-desktop/personalize/agent-supervisor.py
+    Resources/herdr-app-desktop/personalize/opencode/herdr-core-resume.js
+    Resources/herdr-app-desktop/personalize/opencode/herdr-core-resume/tui.js
     Resources/herdr-app-desktop/personalize/prepare.cjs
     Resources/herdr-app-desktop/tests/personalize.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
@@ -321,6 +323,7 @@ class HerdrAppDesktop < Formula
     cp res/"personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
     cp res/"personalize/agent-resume.py", pkgshare/"ohos/personalize/agent-resume.py"
     cp res/"personalize/agent-supervisor.py", pkgshare/"ohos/personalize/agent-supervisor.py"
+    cp_r res/"personalize/opencode", pkgshare/"ohos/personalize/opencode"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -363,6 +366,8 @@ class HerdrAppDesktop < Formula
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
     assert_path_exists pkgshare/"ohos/personalize/agent-resume.py"
     assert_path_exists pkgshare/"ohos/personalize/agent-supervisor.py"
+    assert_path_exists pkgshare/"ohos/personalize/opencode/herdr-core-resume.js"
+    assert_path_exists pkgshare/"ohos/personalize/opencode/herdr-core-resume/tui.js"
     personalizer_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                            "Resources/herdr-app-desktop/personalize/prepare.cjs").read
     refute_match "spawnSync", personalizer_source
@@ -372,6 +377,10 @@ class HerdrAppDesktop < Formula
                        "Resources/herdr-app-desktop/personalize/agent-resume.py").read
     assert_match "OSC7577_TOKEN", reporter_source
     assert_match "HC_TERMINAL_ID", reporter_source
+    supervisor_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                         "Resources/herdr-app-desktop/personalize/agent-supervisor.py").read
+    assert_match "codex_trust_hash", supervisor_source
+    assert_match "agent-hooks", supervisor_source
     with_env("HOMEBREW_PREFIX" => HOMEBREW_PREFIX, "HERDR_TEST_TMP" => testpath.to_s) do
       system formula_opt_bin("node")/"node",
              Pathname(__FILE__).expand_path.dirname.parent.parent/
