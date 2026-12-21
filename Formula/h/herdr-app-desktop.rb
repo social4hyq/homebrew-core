@@ -13,8 +13,9 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r45"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2008a32db341b86ea0a3175119f5e71c6b229cbe7544b6dfdcfd64ca75877c9e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r46"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4d5330118ba00996be43384cbb85eda8beafed57f240b6395875c634c081ea88"
   end
 
   depends_on "node" => [:build, :test]
