@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 9
+  revision 10
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e1c112590b3837e182950982305a9e40708918fe446b67c32236d1cca875c975"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "63ce168fdddff08ff4df2a230cf81a142d2f733dd7ebd9a1ec1a07e40cf40550"
   end
 
   depends_on "rust" => :build
@@ -84,6 +84,13 @@ class HerdrCore < Formula
   # when a process is hidden from /proc.
   patch do
     file "Patches/herdr-core/0009-ohos-resume-hidden-process.patch"
+  end
+
+  # A kept terminal's OSC 7577 record is consumed when the program is
+  # restored. Programs without native reporting then have no record for the
+  # next loss, so the resume helper announces itself before exec'ing them.
+  patch do
+    file "Patches/herdr-core/0010-ohos-resume-helper-reannounce.patch"
   end
 
   RESOURCE_FILES = %w[
