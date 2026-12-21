@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 10
+  revision 11
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "63ce168fdddff08ff4df2a230cf81a142d2f733dd7ebd9a1ec1a07e40cf40550"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6807193e1c3be5067b57d30ab2748a2441f86c55a6b75450be1f2e18fe7c4d62"
   end
 
   depends_on "rust" => :build
@@ -78,19 +78,11 @@ class HerdrCore < Formula
     file "Patches/herdr-core/0008-ohos-terminal-umask.patch"
   end
 
-  # OHOS: procfs mounted with hidepid=invisible hides non-dumpable processes
-  # from the Harbor UID, so the core could not verify OSC 7577 resume reports
-  # from hardened CLIs. Fall back to the kernel's session and liveness checks
-  # when a process is hidden from /proc.
+  # Keep resume specifications across recovery attempts, distinguish native and carried reports,
+  # validate hidden processes across boot/session boundaries, and avoid OHOS interactive zsh exec faults.
+  # This supersedes the earlier hidden-process and helper-reannounce patches.
   patch do
-    file "Patches/herdr-core/0009-ohos-resume-hidden-process.patch"
-  end
-
-  # A kept terminal's OSC 7577 record is consumed when the program is
-  # restored. Programs without native reporting then have no record for the
-  # next loss, so the resume helper announces itself before exec'ing them.
-  patch do
-    file "Patches/herdr-core/0010-ohos-resume-helper-reannounce.patch"
+    file "Patches/herdr-core/0009-resume-state-machine.patch"
   end
 
   RESOURCE_FILES = %w[
