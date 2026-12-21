@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 37
+  revision 38
 
   livecheck do
     skip "Source lives in this tap"
