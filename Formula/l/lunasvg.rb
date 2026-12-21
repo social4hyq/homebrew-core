@@ -41,12 +41,7 @@ class Lunasvg < Formula
       -lplutovg
     ]
 
-    # The OHOS SDK linker needs its bundled libxml2. The test binary still
-    # needs Homebrew's LD_LIBRARY_PATH to load the formula libraries.
-    linker_env = OS.ohos? ? { LD_LIBRARY_PATH: nil } : {}
-    with_env(linker_env) do
-      system ENV.cxx, pkgshare/"examples/svg2png.cpp", "-o", "svg2png", *args
-    end
+    system ENV.cxx, pkgshare/"examples/svg2png.cpp", "-o", "svg2png", *args
     system testpath/"svg2png", test_fixtures("test.svg")
     assert File.size("test.svg.png").positive?
   end
