@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 7
+  revision 8
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6ae0d9f822492af39293aa9ed9a831a1d96aaf9754a1687daad1a77d444db3b4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "534d7e209a7c1942b67589bdcea93c36a00b06f5a5cb9cb9c36c40bf9f92a650"
   end
 
   depends_on "rust" => :build
