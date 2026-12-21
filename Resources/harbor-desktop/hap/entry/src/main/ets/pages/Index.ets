@@ -123,6 +123,10 @@ struct Index {
     }
   }
 
+  onPageShow(): void {
+    this.refresh(false);
+  }
+
   private detectSystemDark(): boolean {
     try {
       return uiAppearance.getDarkMode() === uiAppearance.DarkMode.ALWAYS_DARK;
@@ -1039,6 +1043,28 @@ struct Index {
     return count;
   }
 
+  private filterCount(key: string): number {
+    if (key === 'all') {
+      return this.units.length;
+    }
+    if (key === 'active') {
+      return this.countActive();
+    }
+    if (key === 'stopped') {
+      return this.countStopped();
+    }
+    if (key === 'enabled') {
+      return this.countEnabled();
+    }
+    if (key === 'failed') {
+      return this.countFailed();
+    }
+    if (key === 'readonly') {
+      return this.countReadOnly();
+    }
+    return 0;
+  }
+
   private filteredUnits(): ServiceUnit[] {
     const keyword = this.query.trim().toLowerCase();
     return this.units.filter((unit: ServiceUnit) => {
@@ -1294,14 +1320,14 @@ struct Index {
   }
 
   @Builder
-  filterItem(key: string, label: string, count: number) {
+  filterItem(key: string, label: string) {
     Row() {
       Text(label)
         .fontSize(14)
         .fontColor(this.filter === key ? '#FFFFFF' : this.color('#B8C9CE'))
         .fontWeight(this.filter === key ? FontWeight.Medium : FontWeight.Normal)
       Blank()
-      Text('' + count)
+      Text('' + this.filterCount(key))
         .fontSize(12)
         .fontColor(this.filter === key ? this.color('#D8F7F1') : this.color('#88A2A9'))
         .padding({ left: 8, right: 8, top: 2, bottom: 2 })
@@ -2896,12 +2922,12 @@ struct Index {
           .fontColor(this.color('#6F8E96'))
           .width('100%')
           .padding({ left: 6 })
-        this.filterItem('all', '所有服务', this.units.length)
-        this.filterItem('active', '运行中', this.countActive())
-        this.filterItem('stopped', '已停止', this.countStopped())
-        this.filterItem('enabled', '开机自启', this.countEnabled())
-        this.filterItem('failed', '异常服务', this.countFailed())
-        this.filterItem('readonly', '只读 Unit', this.countReadOnly())
+        this.filterItem('all', '所有服务')
+        this.filterItem('active', '运行中')
+        this.filterItem('stopped', '已停止')
+        this.filterItem('enabled', '开机自启')
+        this.filterItem('failed', '异常服务')
+        this.filterItem('readonly', '只读 Unit')
 
         Blank()
 
