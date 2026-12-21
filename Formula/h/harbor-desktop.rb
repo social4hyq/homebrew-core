@@ -331,6 +331,8 @@ class HarborDesktop < Formula
     assert_match "detailTab", index_source
     assert_match "配置与依赖", index_source
     assert_match "logToolbarCompact", index_source
+    assert_match "logLevelColor", index_source
+    assert_match "serviceRowKey", index_source
     assert_match "themeModeLabel", index_source
     assert_match "pendingEnabledCount", index_source
     assert_match "startEnabledButtonLabel", index_source

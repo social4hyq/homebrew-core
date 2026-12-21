@@ -1370,6 +1370,12 @@ struct Index {
     .border({ width: 1, color: this.color(COLOR_LINE) })
   }
 
+  private serviceRowKey(unit: ServiceUnit): string {
+    return unit.name + '|' + unit.description + '|' + unit.source + '|' +
+      unit.active_state + '|' + unit.sub_state + '|' + unit.enabled + '|' +
+      unit.pid + '|' + (unit.kind ?? 'service') + '|' + (unit.template === true ? '1' : '0');
+  }
+
   @Builder
   serviceRow(unit: ServiceUnit) {
     Row({ space: 10 }) {
@@ -1762,7 +1768,7 @@ struct Index {
           }
           .width('100%')
           this.logToolbarCompact()
-          this.logBody(false, this.logFontSize)
+          this.logBody(false)
         }
         .width('100%')
         .layoutWeight(1)
@@ -2011,13 +2017,23 @@ struct Index {
       })
   }
 
+  private logLevelColor(level: string): string {
+    if (level === 'error') {
+      return this.color(COLOR_DANGER);
+    }
+    if (level === 'warn') {
+      return this.color(COLOR_WARNING);
+    }
+    return this.color(COLOR_ACCENT);
+  }
+
   @Builder
-  logLevelChip(level: string, label: string, activeColor: string) {
+  logLevelChip(level: string, label: string) {
     Button(label)
       .fontSize(11)
       .height(28)
       .fontColor(this.logLevelFilter === level ? '#FFFFFF' : this.color(COLOR_INK))
-      .backgroundColor(this.logLevelFilter === level ? activeColor : this.color('#E7F0EF'))
+      .backgroundColor(this.logLevelFilter === level ? this.logLevelColor(level) : this.color('#E7F0EF'))
       .borderRadius(8)
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
@@ -2254,9 +2270,9 @@ struct Index {
         this.lineLimitChip(80)
         this.lineLimitChip(200)
         this.lineLimitChip(500)
-        this.logLevelChip('all', '全部', this.color(COLOR_ACCENT))
-        this.logLevelChip('error', '错误', this.color(COLOR_DANGER))
-        this.logLevelChip('warn', '警告', this.color(COLOR_WARNING))
+        this.logLevelChip('all', '全部')
+        this.logLevelChip('error', '错误')
+        this.logLevelChip('warn', '警告')
         Button(this.logPaused ? '继续' : '暂停')
           .fontSize(11)
           .height(28)
@@ -2397,11 +2413,11 @@ struct Index {
   }
 
   @Builder
-  logLines(fontSize: number) {
+  logLines(expanded: boolean) {
     Column({ space: 0 }) {
       ForEach(this.logDisplayLines(), (line: string, index: number) => {
         Text(line.length > 0 ? line : ' ')
-          .fontSize(fontSize)
+          .fontSize(expanded ? this.logFontSize + 2 : this.logFontSize)
           .fontColor(this.logLineColor(line))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
@@ -2415,10 +2431,10 @@ struct Index {
   }
 
   @Builder
-  logBody(expanded: boolean, fontSize: number) {
+  logBody(expanded: boolean) {
     if (expanded) {
       Scroll(this.expandedLogScroller) {
-        this.logLines(fontSize)
+        this.logLines(true)
       }
       .width('100%')
       .layoutWeight(1)
@@ -2429,7 +2445,7 @@ struct Index {
       .align(Alignment.TopStart)
     } else {
       Scroll(this.logScroller) {
-        this.logLines(fontSize)
+        this.logLines(false)
       }
       .width('100%')
       .layoutWeight(1)
@@ -2465,7 +2481,7 @@ struct Index {
       }
       .width('100%')
       this.logToolbar(true)
-      this.logBody(true, this.logFontSize + 2)
+      this.logBody(true)
     }
     .width('100%')
     .height('100%')
@@ -3235,7 +3251,7 @@ struct Index {
                   ListItem() {
                     this.serviceRow(unit)
                   }
-                }, (unit: ServiceUnit) => unit.name + '|' + unit.active_state + '|' + unit.enabled + '|' + unit.pid)
+                }, (unit: ServiceUnit) => this.serviceRowKey(unit))
               }
               .width('100%')
               .layoutWeight(1)
