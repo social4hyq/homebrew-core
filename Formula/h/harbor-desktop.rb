@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 36
+  revision 38
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r37"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b2dc07dc4c2a5c8d5e376823bcb5bf6cd0084c7595300374fd8ed6757cdd2528"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r39"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a323111d8bab6eda705fa8c51c7ce1c6859a09e2d6e156ec759c17c7b8f4b154"
   end
 
   depends_on "node" => :build
@@ -320,6 +320,8 @@ class HarborDesktop < Formula
     assert_match "timerNextText", index_source
     assert_match "unitSourceLabel", index_source
     assert_match "countReadOnly", index_source
+    assert_match "filterCount", index_source
+    assert_match "onPageShow", index_source
     assert_match "detailPane()", index_source
     assert_match "actionButtonRealAction", index_source
     assert_match "themeMode", index_source
@@ -329,6 +331,8 @@ class HarborDesktop < Formula
     assert_match "detailTab", index_source
     assert_match "配置与依赖", index_source
     assert_match "logToolbarCompact", index_source
+    assert_match "logLevelColor", index_source
+    assert_match "serviceRowKey", index_source
     assert_match "themeModeLabel", index_source
     assert_match "pendingEnabledCount", index_source
     assert_match "startEnabledButtonLabel", index_source

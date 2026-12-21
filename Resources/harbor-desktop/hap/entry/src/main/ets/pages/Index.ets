@@ -123,6 +123,10 @@ struct Index {
     }
   }
 
+  onPageShow(): void {
+    this.refresh(false);
+  }
+
   private detectSystemDark(): boolean {
     try {
       return uiAppearance.getDarkMode() === uiAppearance.DarkMode.ALWAYS_DARK;
@@ -1039,6 +1043,28 @@ struct Index {
     return count;
   }
 
+  private filterCount(key: string): number {
+    if (key === 'all') {
+      return this.units.length;
+    }
+    if (key === 'active') {
+      return this.countActive();
+    }
+    if (key === 'stopped') {
+      return this.countStopped();
+    }
+    if (key === 'enabled') {
+      return this.countEnabled();
+    }
+    if (key === 'failed') {
+      return this.countFailed();
+    }
+    if (key === 'readonly') {
+      return this.countReadOnly();
+    }
+    return 0;
+  }
+
   private filteredUnits(): ServiceUnit[] {
     const keyword = this.query.trim().toLowerCase();
     return this.units.filter((unit: ServiceUnit) => {
@@ -1294,14 +1320,14 @@ struct Index {
   }
 
   @Builder
-  filterItem(key: string, label: string, count: number) {
+  filterItem(key: string, label: string) {
     Row() {
       Text(label)
         .fontSize(14)
         .fontColor(this.filter === key ? '#FFFFFF' : this.color('#B8C9CE'))
         .fontWeight(this.filter === key ? FontWeight.Medium : FontWeight.Normal)
       Blank()
-      Text('' + count)
+      Text('' + this.filterCount(key))
         .fontSize(12)
         .fontColor(this.filter === key ? this.color('#D8F7F1') : this.color('#88A2A9'))
         .padding({ left: 8, right: 8, top: 2, bottom: 2 })
@@ -1342,6 +1368,12 @@ struct Index {
     .backgroundColor(this.color(COLOR_SURFACE))
     .borderRadius(14)
     .border({ width: 1, color: this.color(COLOR_LINE) })
+  }
+
+  private serviceRowKey(unit: ServiceUnit): string {
+    return unit.name + '|' + unit.description + '|' + unit.source + '|' +
+      unit.active_state + '|' + unit.sub_state + '|' + unit.enabled + '|' +
+      unit.pid + '|' + (unit.kind ?? 'service') + '|' + (unit.template === true ? '1' : '0');
   }
 
   @Builder
@@ -1736,7 +1768,7 @@ struct Index {
           }
           .width('100%')
           this.logToolbarCompact()
-          this.logBody(false, this.logFontSize)
+          this.logBody(false)
         }
         .width('100%')
         .layoutWeight(1)
@@ -1985,13 +2017,23 @@ struct Index {
       })
   }
 
+  private logLevelColor(level: string): string {
+    if (level === 'error') {
+      return this.color(COLOR_DANGER);
+    }
+    if (level === 'warn') {
+      return this.color(COLOR_WARNING);
+    }
+    return this.color(COLOR_ACCENT);
+  }
+
   @Builder
-  logLevelChip(level: string, label: string, activeColor: string) {
+  logLevelChip(level: string, label: string) {
     Button(label)
       .fontSize(11)
       .height(28)
       .fontColor(this.logLevelFilter === level ? '#FFFFFF' : this.color(COLOR_INK))
-      .backgroundColor(this.logLevelFilter === level ? activeColor : this.color('#E7F0EF'))
+      .backgroundColor(this.logLevelFilter === level ? this.logLevelColor(level) : this.color('#E7F0EF'))
       .borderRadius(8)
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
@@ -2228,9 +2270,9 @@ struct Index {
         this.lineLimitChip(80)
         this.lineLimitChip(200)
         this.lineLimitChip(500)
-        this.logLevelChip('all', '全部', this.color(COLOR_ACCENT))
-        this.logLevelChip('error', '错误', this.color(COLOR_DANGER))
-        this.logLevelChip('warn', '警告', this.color(COLOR_WARNING))
+        this.logLevelChip('all', '全部')
+        this.logLevelChip('error', '错误')
+        this.logLevelChip('warn', '警告')
         Button(this.logPaused ? '继续' : '暂停')
           .fontSize(11)
           .height(28)
@@ -2371,11 +2413,11 @@ struct Index {
   }
 
   @Builder
-  logLines(fontSize: number) {
+  logLines(expanded: boolean) {
     Column({ space: 0 }) {
       ForEach(this.logDisplayLines(), (line: string, index: number) => {
         Text(line.length > 0 ? line : ' ')
-          .fontSize(fontSize)
+          .fontSize(expanded ? this.logFontSize + 2 : this.logFontSize)
           .fontColor(this.logLineColor(line))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
@@ -2389,10 +2431,10 @@ struct Index {
   }
 
   @Builder
-  logBody(expanded: boolean, fontSize: number) {
+  logBody(expanded: boolean) {
     if (expanded) {
       Scroll(this.expandedLogScroller) {
-        this.logLines(fontSize)
+        this.logLines(true)
       }
       .width('100%')
       .layoutWeight(1)
@@ -2403,7 +2445,7 @@ struct Index {
       .align(Alignment.TopStart)
     } else {
       Scroll(this.logScroller) {
-        this.logLines(fontSize)
+        this.logLines(false)
       }
       .width('100%')
       .layoutWeight(1)
@@ -2439,7 +2481,7 @@ struct Index {
       }
       .width('100%')
       this.logToolbar(true)
-      this.logBody(true, this.logFontSize + 2)
+      this.logBody(true)
     }
     .width('100%')
     .height('100%')
@@ -2896,12 +2938,12 @@ struct Index {
           .fontColor(this.color('#6F8E96'))
           .width('100%')
           .padding({ left: 6 })
-        this.filterItem('all', '所有服务', this.units.length)
-        this.filterItem('active', '运行中', this.countActive())
-        this.filterItem('stopped', '已停止', this.countStopped())
-        this.filterItem('enabled', '开机自启', this.countEnabled())
-        this.filterItem('failed', '异常服务', this.countFailed())
-        this.filterItem('readonly', '只读 Unit', this.countReadOnly())
+        this.filterItem('all', '所有服务')
+        this.filterItem('active', '运行中')
+        this.filterItem('stopped', '已停止')
+        this.filterItem('enabled', '开机自启')
+        this.filterItem('failed', '异常服务')
+        this.filterItem('readonly', '只读 Unit')
 
         Blank()
 
@@ -3209,7 +3251,7 @@ struct Index {
                   ListItem() {
                     this.serviceRow(unit)
                   }
-                }, (unit: ServiceUnit) => unit.name + '|' + unit.active_state + '|' + unit.enabled + '|' + unit.pid)
+                }, (unit: ServiceUnit) => this.serviceRowKey(unit))
               }
               .width('100%')
               .layoutWeight(1)
