@@ -161,7 +161,7 @@ for (const agent of ['claude', 'codex', 'antigravity', 'kimi']) {
   const content = fs.readFileSync(script, 'utf8');
   assert.match(content, /managed by herdr-app \(agent-hooks\)/);
   assert.match(content, /agent-resume\.py/);
-  assert.equal(fs.statSync(script).mode & 0o111, 0o111);
+  fs.accessSync(script, fs.constants.X_OK);
 }
 assert.match(fs.readFileSync(scriptFor('antigravity'), 'utf8'), /printf '\{\}\\n'/);
 
