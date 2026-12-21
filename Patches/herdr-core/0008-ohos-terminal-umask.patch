@@ -1,0 +1,21 @@
+diff --git a/crates/herdr-core/src/platform/unix.rs b/crates/herdr-core/src/platform/unix.rs
+index e8fb672..047ce84 100644
+--- a/crates/herdr-core/src/platform/unix.rs
++++ b/crates/herdr-core/src/platform/unix.rs
+@@ -895,6 +895,16 @@ pub fn spawn_pty(
+         .stderr(Stdio::from(slave));
+     unsafe {
+         cmd.pre_exec(|| {
++            // OHOS: user storage is shared through the file-manager group, and a
++            // daemon such as Harbor's service runs with umask 077 to keep its own
++            // state private. A terminal program must not inherit that umask: on
++            // this storage a 0700/0600 file or directory is owned by
++            // 20001006:file_manager and cannot be reopened by the Harbor UID that
++            // created it (OpenCode locks, agy/Kimi session dirs). Give terminal
++            // children the platform's normal group-writable umask (users' shells
++            // run with 002 here).
++            #[cfg(target_env = "ohos")]
++            libc::umask(0o002);
+             if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                 return Err(io::Error::last_os_error());
+             }

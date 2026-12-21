@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 6
+  revision 7
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -67,6 +67,15 @@ class HerdrCore < Formula
 
   patch do
     file "Patches/herdr-core/0007-harbor-provider-support.patch"
+  end
+
+  # OHOS: Harbor runs the managed core with umask 077 so its state stays
+  # private, and terminal children inherited it. On user storage a 0700/0600
+  # file or directory is owned by 20001006:file_manager and cannot be reopened
+  # by the Harbor UID that created it (OpenCode locks, agy/Kimi session dirs).
+  # Give PTY children the platform's normal group-writable umask.
+  patch do
+    file "Patches/herdr-core/0008-ohos-terminal-umask.patch"
   end
 
   RESOURCE_FILES = %w[
