@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 6
+  revision 7
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -14,8 +14,8 @@ class HerdrCore < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dd412bcc0aedb1a39eb3c7c26cd1f676af1e1910656cdf567728d60b935f5b1e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-core-v0.1.23-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6ae0d9f822492af39293aa9ed9a831a1d96aaf9754a1687daad1a77d444db3b4"
   end
 
   depends_on "rust" => :build
@@ -67,6 +67,15 @@ class HerdrCore < Formula
 
   patch do
     file "Patches/herdr-core/0007-harbor-provider-support.patch"
+  end
+
+  # OHOS: Harbor runs the managed core with umask 077 so its state stays
+  # private, and terminal children inherited it. On user storage a 0700/0600
+  # file or directory is owned by 20001006:file_manager and cannot be reopened
+  # by the Harbor UID that created it (OpenCode locks, agy/Kimi session dirs).
+  # Give PTY children the platform's normal group-writable umask.
+  patch do
+    file "Patches/herdr-core/0008-ohos-terminal-umask.patch"
   end
 
   RESOURCE_FILES = %w[
