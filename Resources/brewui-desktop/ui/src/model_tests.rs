@@ -4,5 +4,6 @@ mod desktop;
 mod edit;
 mod l10n;
 mod layout;
+mod links;
 mod save_path;
 mod terminal;

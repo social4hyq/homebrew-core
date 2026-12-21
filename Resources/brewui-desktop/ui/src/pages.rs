@@ -6,9 +6,10 @@ use crate::app::{
 use crate::desktop::DesktopPrimaryAction;
 use crate::host::{CataloguePackage, DesktopApp, LivePkg};
 use crate::l10n;
+use crate::links;
 use crate::render::{
-    BtnKind, action_button, command_block, format_date, glyph, input_field, kv_row, page_header,
-    pill, section_title, segmented_control, skeleton_inspector, skeleton_package_rows,
+    BtnKind, action_button, command_block, format_date_day, glyph, input_field, kv_row,
+    page_header, pill, section_title, segmented_control, skeleton_inspector, skeleton_package_rows,
     skeleton_plain_rows, skeleton_report_lines, textarea_field,
 };
 use crate::theme::{self, Palette};
@@ -77,6 +78,404 @@ fn is_self_service(name: &str) -> bool {
 
 fn is_terminal_managed_pkg(pkg: &LivePkg) -> bool {
     pkg.is_self_managed()
+}
+
+fn section_divider(p: Palette) -> Div {
+    div().w_full().h(px(1.0)).bg(p.border_soft)
+}
+
+fn kind_badge(kind: &str, p: &Palette) -> Div {
+    pill(
+        kind.to_uppercase(),
+        if kind == "cask" { p.info } else { p.brand },
+        p.elevated,
+        Some(p.border),
+    )
+}
+
+fn success_check(p: &Palette) -> Div {
+    div()
+        .w(px(14.0))
+        .h(px(14.0))
+        .flex_none()
+        .rounded_full()
+        .bg(p.success)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(theme::scaled(9.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(p.elevated)
+        .child("✓")
+}
+
+fn installed_badge(p: &Palette) -> Div {
+    div()
+        .px(px(7.0))
+        .h(px(18.0))
+        .flex()
+        .items_center()
+        .gap(px(3.0))
+        .rounded_full()
+        .text_size(theme::scaled(9.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.success)
+        .bg(p.success_soft)
+        .child("✓")
+        .child(l10n::text("已安装", "INSTALLED"))
+}
+
+fn installed_status_badge(pkg: &LivePkg, p: &Palette) -> Div {
+    let mut badges = div().flex().items_center().gap(px(4.0));
+    if pkg.outdated {
+        badges = badges.child(pill(
+            l10n::text("可更新", "OUTDATED"),
+            p.muted,
+            p.elevated,
+            Some(p.border),
+        ));
+    }
+    if pkg.deprecated {
+        badges = badges.child(pill(
+            l10n::text("已弃用", "DEPRECATED"),
+            p.on_accent,
+            p.warning,
+            None,
+        ));
+    }
+    if pkg.pinned {
+        badges = badges.child(pill(
+            l10n::text("已固定", "PINNED"),
+            p.muted,
+            p.elevated,
+            Some(p.border),
+        ));
+    }
+    if !pkg.outdated && !pkg.deprecated {
+        badges = badges.child(success_check(p));
+    }
+    badges
+}
+
+fn detail_value_row(
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    color: Rgba,
+    weight: FontWeight,
+    p: Palette,
+) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .py(px(3.0))
+        .child(
+            div()
+                .w(px(100.0))
+                .flex_none()
+                .text_size(theme::scaled(12.0))
+                .text_color(p.muted)
+                .child(label.into()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::scaled(12.0))
+                .font_weight(weight)
+                .text_color(color)
+                .whitespace_normal()
+                .child(value.into()),
+        )
+}
+
+fn detail_row(label: impl Into<SharedString>, value: impl Into<SharedString>, p: Palette) -> Div {
+    detail_value_row(label, value, p.text, FontWeight::MEDIUM, p)
+}
+
+fn detail_link_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    text: String,
+    url: String,
+    p: Palette,
+) -> Div {
+    let label: SharedString = label.into();
+    let aria = format!("{} {}", label, text);
+    let link = div()
+        .id(id)
+        .role(Role::Link)
+        .aria_label(aria)
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .cursor_pointer()
+        .text_color(p.info)
+        .hover(move |style| style.opacity(0.82))
+        .on_click(move |_, _window, cx| cx.open_url(&url))
+        .child(text)
+        .child(
+            div()
+                .text_size(theme::scaled(9.5))
+                .text_color(p.info)
+                .child("↗"),
+        );
+    div()
+        .w_full()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .py(px(3.0))
+        .child(
+            div()
+                .w(px(100.0))
+                .flex_none()
+                .text_size(theme::scaled(12.0))
+                .text_color(p.muted)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::scaled(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_normal()
+                .child(link),
+        )
+}
+
+fn toggle_switch(
+    this: Entity<BrewUi>,
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    p: Palette,
+    cb: impl Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>) + 'static,
+) -> Stateful<Div> {
+    let this_click = this;
+    let cb = std::rc::Rc::new(cb);
+    let track = div()
+        .w(px(30.0))
+        .h(px(16.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(2.0))
+        .rounded_full()
+        .bg(if on { p.accent } else { p.panel_alt })
+        .border_1()
+        .border_color(if on { p.accent } else { p.border })
+        .when(on, |d| d.justify_end())
+        .when(!on, |d| d.justify_start())
+        .child(div().w(px(12.0)).h(px(12.0)).rounded_full().bg(if on {
+            p.elevated
+        } else {
+            p.muted
+        }));
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .cursor_pointer()
+        .on_click(move |_, window, cx| {
+            let cb = cb.clone();
+            this_click.update(cx, |ui, cx| {
+                cb(ui, window, cx);
+                cx.notify();
+            });
+        })
+        .child(track)
+        .child(
+            div()
+                .text_size(theme::scaled(12.0))
+                .text_color(p.muted)
+                .child(label),
+        )
+}
+
+fn callout_note(text: &str, p: Palette) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .p(px(8.0))
+        .rounded(px(6.0))
+        .bg(p.accent_soft)
+        .child(
+            div()
+                .w(px(13.0))
+                .h(px(13.0))
+                .flex_none()
+                .rounded_full()
+                .border_1()
+                .border_color(p.accent)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(theme::scaled(8.5))
+                .font_weight(FontWeight::BOLD)
+                .text_color(p.accent)
+                .child("i"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::scaled(12.0))
+                .line_height(px(18.0))
+                .text_color(p.text)
+                .whitespace_normal()
+                .child(text.to_string()),
+        )
+}
+
+fn relationship_row(
+    this: Entity<BrewUi>,
+    id: String,
+    name: String,
+    select_key: Option<String>,
+    dot: Rgba,
+    p: Palette,
+) -> Stateful<Div> {
+    let installed = select_key.is_some();
+    let aria = if installed {
+        format!(
+            "{}{}",
+            l10n::text("打开已安装软件包 ", "Open installed package "),
+            name
+        )
+    } else {
+        format!("{}{}", name, l10n::text("（未安装）", " (not installed)"))
+    };
+    let mut row = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(aria)
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .py(px(4.0))
+        .child(
+            div()
+                .w(px(6.0))
+                .h(px(6.0))
+                .flex_none()
+                .rounded_full()
+                .bg(dot),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family("monospace")
+                .text_size(theme::scaled(12.0))
+                .text_color(p.text)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(name.clone()),
+        )
+        .when(installed, |d| {
+            d.child(
+                div()
+                    .text_size(theme::scaled(10.0))
+                    .text_color(p.dim)
+                    .child("›"),
+            )
+        });
+    if let Some(key) = select_key {
+        let this = this.clone();
+        row = row.cursor_pointer().on_click(move |_, _window, cx| {
+            let key = key.clone();
+            this.update(cx, |ui, cx| {
+                ui.select_installed_relation(key, cx);
+            });
+        });
+    }
+    row
+}
+
+fn installed_versions_value(pkg: &LivePkg) -> String {
+    let mut versions = pkg.installed_versions.clone();
+    if versions.is_empty() && !pkg.installed_version.is_empty() {
+        versions.push(pkg.installed_version.clone());
+    }
+    if versions.is_empty() {
+        return "—".to_string();
+    }
+    let mut value = versions.join(", ");
+    if versions.len() > 1 && !pkg.linked_keg.is_empty() {
+        value.push_str(l10n::text(" (已链接)", " (linked)"));
+    }
+    value
+}
+
+fn display_version_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        "—".to_string()
+    } else if trimmed.starts_with('v') || trimmed.starts_with('V') {
+        trimmed.to_string()
+    } else {
+        format!("v{trimmed}")
+    }
+}
+
+fn installed_on_value(pkg: &LivePkg) -> Option<String> {
+    if pkg.install_time <= 0.0 {
+        return None;
+    }
+    let date = format_date_day(pkg.install_time);
+    if date == "—" {
+        return None;
+    }
+    if pkg.poured {
+        Some(format!(
+            "{}{date}",
+            l10n::text("来自 Bottle — ", "Poured from bottle — ")
+        ))
+    } else {
+        Some(date)
+    }
+}
+
+fn installed_reason_value(pkg: &LivePkg) -> Option<&'static str> {
+    if pkg.installed_on_request {
+        None
+    } else {
+        Some(l10n::text("作为依赖安装", "As dependency"))
+    }
+}
+
+fn discover_installed_version(installed: &LivePkg) -> String {
+    let raw = if !installed.linked_keg.is_empty() {
+        installed.linked_keg.trim()
+    } else {
+        installed
+            .installed_versions
+            .first()
+            .map(String::as_str)
+            .unwrap_or(installed.installed_version.trim())
+    };
+    if raw.is_empty() {
+        return l10n::text("已安装", "Installed").to_string();
+    }
+    let mut value = if raw.starts_with('v') || raw.starts_with('V') {
+        raw.to_string()
+    } else {
+        format!("v{raw}")
+    };
+    if installed.installed_versions.len() > 1 && !installed.linked_keg.is_empty() {
+        value.push_str(l10n::text(" (已链接)", " (linked)"));
+    }
+    value
 }
 
 fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str, Rgba, Rgba) {
@@ -259,10 +658,10 @@ impl BrewUi {
     ) -> AnyElement {
         let this = this.clone();
         let p = *p;
+        let installed_scroll = self.installed_scroll.clone();
         let items = self.filtered_installed();
         let selected = self.installed_selected.clone();
         let count = self.packages.len();
-        let outdated = self.outdated_count();
         let sort_label = match self.installed_sort {
             1 => l10n::text("排序：安装时间", "Sort: Installed Date"),
             2 => l10n::text("排序：有更新优先", "Sort: Outdated First"),
@@ -304,12 +703,16 @@ impl BrewUi {
             .border_b_1()
             .border_color(p.border_soft)
             .child(page_header(
-                l10n::text("你的软件包", "Your Packages"),
-                format!(
-                    "{count} {} · {outdated} {}",
-                    l10n::text("个软件包", "packages"),
-                    l10n::text("个可更新", "outdated")
-                ),
+                l10n::text("你的软件包", "Your packages"),
+                {
+                    if l10n::text("zh", "") == "zh" {
+                        format!("{count} 个软件包")
+                    } else if count == 1 {
+                        "1 package".to_string()
+                    } else {
+                        format!("{count} packages")
+                    }
+                },
                 p,
             ))
             .child(
@@ -326,27 +729,26 @@ impl BrewUi {
                         |ui, scope, cx| {
                             ui.installed_scope = scope;
                             ui.ensure_selection();
-                            cx.notify();
-                        },
-                    ))
-                    .child(action_button(
-                        this.clone(),
-                        "installed-hide-dependencies",
-                        if self.hide_dependencies {
-                            l10n::text("✓ 隐藏依赖", "✓ Hide Dependencies")
-                        } else {
-                            l10n::text("隐藏依赖", "Hide Dependencies")
-                        },
-                        BtnKind::Secondary,
-                        true,
-                        p,
-                        |ui, _window, cx| {
-                            ui.hide_dependencies = !ui.hide_dependencies;
-                            ui.ensure_selection();
+                            ui.pending_uninstall.clear();
+                            ui.uninstall_blocked.clear();
                             cx.notify();
                         },
                     )),
             )
+            .child(toggle_switch(
+                this.clone(),
+                "installed-hide-dependencies",
+                l10n::text("隐藏依赖", "Hide dependencies"),
+                self.hide_dependencies,
+                p,
+                |ui, _window, cx| {
+                    ui.hide_dependencies = !ui.hide_dependencies;
+                    ui.ensure_selection();
+                    ui.pending_uninstall.clear();
+                    ui.uninstall_blocked.clear();
+                    cx.notify();
+                },
+            ))
             .child(
                 div()
                     .flex()
@@ -405,17 +807,39 @@ impl BrewUi {
                         let key = pkg.key();
                         let is_selected = key == selected;
                         let this_row = this.clone();
-                        let mut row = div()
-                            .id(("installed-row", ix))
-                            .h(px(76.0))
+                        let version_line = if pkg.outdated {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .text_size(theme::scaled(11.0))
+                                .child(
+                                    div()
+                                        .text_color(p.dim)
+                                        .child(display_version_label(&pkg.installed_version)),
+                                )
+                                .child(div().text_color(p.dim).child("→"))
+                                .child(
+                                    div()
+                                        .text_color(p.brand)
+                                        .child(display_version_label(&pkg.latest_version)),
+                                )
+                                .into_any_element()
+                        } else {
+                            div()
+                                .text_size(theme::scaled(11.0))
+                                .text_color(p.dim)
+                                .child(display_version_label(&pkg.installed_version))
+                                .into_any_element()
+                        };
+                        let content = div()
+                            .h(px(72.0))
                             .w_full()
                             .flex()
                             .items_center()
                             .gap(px(9.0))
-                            .px(px(16.0))
-                            .border_b_1()
-                            .border_color(p.border_soft)
-                            .cursor_pointer()
+                            .px(px(12.0))
+                            .rounded(px(10.0))
                             .when(is_selected, |d| d.bg(p.selected))
                             .when(!is_selected, |d| d.hover(|s| s.bg(p.hover)))
                             .child(
@@ -429,7 +853,7 @@ impl BrewUi {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(5.0))
+                                            .gap(px(8.0))
                                             .child(
                                                 div()
                                                     .text_size(theme::scaled(13.0))
@@ -440,72 +864,39 @@ impl BrewUi {
                                                     .text_ellipsis()
                                                     .child(pkg.name.clone()),
                                             )
-                                            .child(pill(
-                                                if pkg.kind == "cask" {
-                                                    "cask"
-                                                } else {
-                                                    "formula"
-                                                },
-                                                if pkg.kind == "cask" { p.info } else { p.accent },
-                                                p.elevated,
-                                                Some(p.border),
-                                            ))
-                                            .when(pkg.outdated, |d| {
-                                                d.child(pill(
-                                                    "可更新",
-                                                    p.warning,
-                                                    p.warning_soft,
-                                                    None,
-                                                ))
-                                            })
-                                            .when(pkg.deprecated, |d| {
-                                                d.child(pill("已弃用", p.error, p.error_soft, None))
-                                            })
-                                            .when(pkg.pinned, |d| {
-                                                d.child(pill("已固定", p.muted, p.panel_alt, None))
-                                            })
-                                            .when(!pkg.outdated && !pkg.deprecated, |d| {
-                                                d.child(
-                                                    div()
-                                                        .text_size(theme::scaled(12.0))
-                                                        .text_color(p.success)
-                                                        .child("●"),
-                                                )
-                                            }),
+                                            .child(kind_badge(&pkg.kind, &p))
+                                            .child(installed_status_badge(&pkg, &p)),
                                     )
-                                    .child(
-                                        div()
-                                            .text_size(theme::scaled(11.0))
-                                            .text_color(p.muted)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(if pkg.desc.is_empty() {
-                                                pkg.full_name.clone()
-                                            } else {
-                                                pkg.desc.clone()
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::scaled(10.0))
-                                            .font_family("monospace")
-                                            .text_color(if pkg.outdated { p.accent } else { p.dim })
-                                            .child(if pkg.outdated {
-                                                format!(
-                                                    "{} → {}",
-                                                    pkg.installed_version, pkg.latest_version
-                                                )
-                                            } else {
-                                                pkg.installed_version.clone()
-                                            }),
-                                    ),
+                                    .when(!pkg.desc.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_size(theme::scaled(12.0))
+                                                .text_color(p.muted)
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_ellipsis()
+                                                .child(pkg.desc.clone()),
+                                        )
+                                    })
+                                    .child(version_line),
                             );
+                        let mut row = div()
+                            .id(("installed-row", ix))
+                            .h(px(76.0))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .px(px(8.0))
+                            .border_b_1()
+                            .border_color(p.border_soft)
+                            .cursor_pointer()
+                            .child(content);
                         row = row.on_click(move |_, _window, cx| {
                             let key = key.clone();
                             this_row.update(cx, |ui, cx| {
                                 ui.installed_selected = key;
                                 ui.pending_uninstall.clear();
+                                ui.uninstall_blocked.clear();
                                 cx.notify();
                             });
                         });
@@ -513,6 +904,7 @@ impl BrewUi {
                     })
                     .collect::<Vec<_>>()
             })
+            .track_scroll(&installed_scroll)
             .flex_1()
             .min_h_0()
             .w_full();
@@ -1106,22 +1498,32 @@ impl BrewUi {
             |ui, window, cx| ui.refresh_discover(true, window, cx),
         );
         let searching = !self.discover_applied_query.trim().is_empty();
-        let heading = if searching {
-            l10n::text("搜索结果", "Search Results")
+        let heading = if !searching {
+            l10n::text("热门", "Trending")
+        } else if items.is_empty() {
+            l10n::text("没有匹配", "No matches")
         } else {
-            l10n::text("热门软件", "Popular Packages")
+            l10n::text("搜索结果", "Results")
         };
         let subtitle = if searching {
-            format!(
-                "{} {} “{}”",
-                items.len(),
-                l10n::text("个软件包匹配", "packages match"),
-                self.discover_applied_query.trim()
-            )
+            let query = self.discover_applied_query.trim();
+            if l10n::text("zh", "") == "zh" {
+                if items.is_empty() {
+                    format!("未找到 “{query}”")
+                } else {
+                    format!("{} 个软件包匹配 “{query}”", items.len())
+                }
+            } else if items.is_empty() {
+                format!("Nothing found for “{query}”")
+            } else if items.len() == 1 {
+                format!("1 package matches “{query}”")
+            } else {
+                format!("{} packages match “{query}”", items.len())
+            }
         } else {
             l10n::text(
-                "近 30 天安装量较高的 Formula 与 Cask",
-                "Formulae and casks with the most installs in the last 30 days",
+                "近 30 天安装量最高的软件包",
+                "Most-installed packages in the last 30 days",
             )
             .to_string()
         };
@@ -1209,17 +1611,24 @@ impl BrewUi {
                                 && (installed.name == pkg.name
                                     || installed.full_name == pkg.full_name)
                         });
-                        let row = div()
-                            .id(("discover-row", ix))
-                            .h(px(80.0))
+                        let metadata = if pkg.installs_30d > 0 && !searching {
+                            let count = links::format_count(pkg.installs_30d);
+                            if l10n::text("zh", "") == "zh" {
+                                format!("v{} · 近 30 天 {count} 次安装", pkg.version)
+                            } else {
+                                format!("v{} · {count} installs (30d)", pkg.version)
+                            }
+                        } else {
+                            format!("v{}", pkg.version)
+                        };
+                        let content = div()
+                            .h(px(72.0))
                             .w_full()
                             .flex()
                             .items_center()
                             .gap(px(9.0))
-                            .px(px(16.0))
-                            .border_b_1()
-                            .border_color(p.border_soft)
-                            .cursor_pointer()
+                            .px(px(12.0))
+                            .rounded(px(10.0))
                             .when(is_selected, |d| d.bg(p.selected))
                             .when(!is_selected, |d| d.hover(|s| s.bg(p.hover)))
                             .child(
@@ -1233,7 +1642,7 @@ impl BrewUi {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(6.0))
+                                            .gap(px(8.0))
                                             .child(
                                                 div()
                                                     .text_size(theme::scaled(13.0))
@@ -1244,53 +1653,38 @@ impl BrewUi {
                                                     .text_ellipsis()
                                                     .child(pkg.display_name.clone()),
                                             )
-                                            .child(pill(
-                                                if pkg.kind == "cask" {
-                                                    "cask"
-                                                } else {
-                                                    "formula"
-                                                },
-                                                if pkg.kind == "cask" { p.info } else { p.accent },
-                                                p.elevated,
-                                                Some(p.border),
-                                            ))
-                                            .when(is_installed, |d| {
-                                                d.child(pill(
-                                                    "已安装",
-                                                    p.success,
-                                                    p.success_soft,
-                                                    None,
-                                                ))
-                                            }),
+                                            .child(kind_badge(&pkg.kind, &p))
+                                            .when(is_installed, |d| d.child(installed_badge(&p))),
                                     )
+                                    .when(!pkg.desc.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_size(theme::scaled(12.0))
+                                                .text_color(p.muted)
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_ellipsis()
+                                                .child(pkg.desc.clone()),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .text_size(theme::scaled(11.0))
-                                            .text_color(p.muted)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .child(if pkg.desc.is_empty() {
-                                                pkg.full_name.clone()
-                                            } else {
-                                                pkg.desc.clone()
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::scaled(10.0))
-                                            .font_family("monospace")
                                             .text_color(p.dim)
-                                            .child(if pkg.installs_30d > 0 && !searching {
-                                                format!(
-                                                    "v{} · 近 30 天 {} 次安装",
-                                                    pkg.version, pkg.installs_30d
-                                                )
-                                            } else {
-                                                format!("v{} · {}", pkg.version, pkg.tap)
-                                            }),
+                                            .child(metadata),
                                     ),
                             );
+                        let row = div()
+                            .id(("discover-row", ix))
+                            .h(px(76.0))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .px(px(8.0))
+                            .border_b_1()
+                            .border_color(p.border_soft)
+                            .cursor_pointer()
+                            .child(content);
                         let this_click = this_row.clone();
                         row.on_click(move |_, _window, cx| {
                             let id = id.clone();
@@ -2330,206 +2724,484 @@ impl BrewUi {
             .into_any_element();
         };
         let dependents = self.dependents_of(&pkg);
-        let mut col = div().flex().flex_col().gap(px(20.0)).w_full();
+        let pkg_key = pkg.key();
+        let managed = is_terminal_managed_pkg(&pkg);
+        let running = self.task_phase.is_running();
+        let has_dependents = !dependents.is_empty();
+        let mut col = div().flex().flex_col().gap(px(24.0)).w_full();
+
+        // Hero: icon, name + kind/status badges, and description aligned with the name.
+        let mut hero_info = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(theme::scaled(22.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(pkg.name.clone()),
+                    )
+                    .child(kind_badge(&pkg.kind, &p))
+                    .child(installed_status_badge(&pkg, &p)),
+            );
+        if !pkg.desc.is_empty() {
+            hero_info = hero_info.child(
+                div()
+                    .text_size(theme::scaled(12.0))
+                    .line_height(px(18.0))
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(pkg.desc.clone()),
+            );
+        }
         col = col.child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(12.0))
                 .child(glyph(&pkg.name, &pkg.kind, p))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(theme::scaled(22.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(pkg.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(5.0))
-                                .child(pill(
-                                    pkg.kind.to_uppercase(),
-                                    if pkg.kind == "cask" { p.info } else { p.accent },
-                                    p.elevated,
-                                    Some(p.border),
-                                ))
-                                .when(!pkg.tap.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .text_size(theme::scaled(10.0))
-                                            .font_family("monospace")
-                                            .text_color(p.dim)
-                                            .child(pkg.tap.clone()),
-                                    )
-                                }),
-                        ),
-                ),
+                .child(hero_info),
         );
-        if !pkg.desc.is_empty() {
-            col = col.child(
+
+        // Details metadata (official Installed detail section order and link behavior).
+        let mut details = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(section_title(l10n::text("详情", "Details"), p))
+            .child(detail_value_row(
+                l10n::text("已安装", "Installed"),
+                installed_versions_value(&pkg),
+                if pkg.outdated { p.warning } else { p.text },
+                FontWeight::SEMIBOLD,
+                p,
+            ))
+            .child(detail_row(
+                l10n::text("最新版本", "Latest version"),
+                if pkg.latest_version.is_empty() {
+                    "—".to_string()
+                } else {
+                    pkg.latest_version.clone()
+                },
+                p,
+            ));
+        if let Some(date) = installed_on_value(&pkg) {
+            details = details.child(detail_row(l10n::text("安装时间", "Installed on"), date, p));
+        }
+        if let Some(reason) = installed_reason_value(&pkg) {
+            details = details.child(detail_row(
+                l10n::text("安装原因", "Install reason"),
+                reason,
+                p,
+            ));
+        }
+        if !pkg.license.is_empty() {
+            details = details.child(detail_row(
+                l10n::text("许可证", "License"),
+                pkg.license.clone(),
+                p,
+            ));
+        }
+        if !pkg.tap.is_empty() {
+            if let Some(url) = pkg.source_url() {
+                details = details.child(detail_link_row(
+                    SharedString::from(format!("inspector-source-link-{pkg_key}")),
+                    l10n::text("来源", "Source"),
+                    pkg.tap.clone(),
+                    url,
+                    p,
+                ));
+            } else {
+                details =
+                    details.child(detail_row(l10n::text("来源", "Source"), pkg.tap.clone(), p));
+            }
+        }
+        if let Some(url) = links::valid_web_url(&pkg.homepage) {
+            let title = links::homepage_display_title(url)
+                .unwrap_or(url)
+                .to_string();
+            details = details.child(detail_link_row(
+                SharedString::from(format!("inspector-homepage-link-{pkg_key}")),
+                l10n::text("主页", "Homepage"),
+                title,
+                url.to_string(),
+                p,
+            ));
+        }
+        if pkg.pinned {
+            details = details.child(detail_row(
+                l10n::text("已固定", "Pinned"),
+                l10n::text("是", "Yes"),
+                p,
+            ));
+        }
+        if pkg.keg_only {
+            details = details.child(detail_row("Keg-only", l10n::text("是", "Yes"), p));
+        }
+        if !pkg.caveats.trim().is_empty() {
+            details = details.child(
                 div()
-                    .text_size(theme::scaled(11.0))
-                    .line_height(px(17.0))
+                    .w_full()
+                    .pt(px(12.0))
+                    .child(callout_note(&pkg.caveats, p)),
+            );
+        }
+        col = col.child(details);
+
+        // Dependencies: neutral dot + monospace name; installed rows jump to and scroll the list.
+        col = col.child(section_divider(p));
+        let mut dependencies = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(section_title(l10n::text("依赖", "Dependencies"), p));
+        if pkg.deps.is_empty() {
+            dependencies = dependencies.child(
+                div()
+                    .text_size(theme::scaled(12.0))
                     .text_color(p.muted)
-                    .whitespace_normal()
-                    .child(pkg.desc.clone()),
+                    .child(l10n::text("没有依赖。", "No dependencies.")),
             );
+        } else {
+            for dependency in &pkg.deps {
+                let target = self
+                    .packages
+                    .iter()
+                    .find(|candidate| {
+                        candidate.kind == "formula"
+                            && (candidate.name == *dependency || candidate.full_name == *dependency)
+                    })
+                    .or_else(|| {
+                        self.packages.iter().find(|candidate| {
+                            candidate.name == *dependency || candidate.full_name == *dependency
+                        })
+                    })
+                    .map(|candidate| candidate.key());
+                dependencies = dependencies.child(relationship_row(
+                    this.clone(),
+                    format!("dependency-{dependency}"),
+                    dependency.clone(),
+                    target,
+                    p.dim,
+                    p,
+                ));
+            }
         }
+        col = col.child(dependencies);
 
-        if pkg.outdated && !pkg.pinned && !is_terminal_managed_pkg(&pkg) {
-            col = col.child(
+        // Dependents: warning dots; clicking selects and centers the package in the Installed list.
+        col = col.child(section_divider(p));
+        let mut dependents_section = div().w_full().flex().flex_col().gap(px(4.0)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(section_title(l10n::text("被依赖", "Dependents"), p))
+                .when(has_dependents, |d| {
+                    d.child(
+                        div()
+                            .px(px(4.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(p.warning)
+                            .text_size(theme::scaled(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.elevated)
+                            .child(l10n::text("阻止卸载", "blocking uninstall")),
+                    )
+                }),
+        );
+        if dependents.is_empty() {
+            dependents_section = dependents_section.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(section_title("升级", p))
-                    .child(command_block(
-                        this.clone(),
-                        "inspector-upgrade-command",
-                        format!("brew upgrade --{} {}", pkg.kind, pkg.arg()),
-                        "将此软件包升级到最新可用版本",
-                        p,
-                    )),
+                    .text_size(theme::scaled(12.0))
+                    .text_color(p.muted)
+                    .child(l10n::text("没有被依赖。", "No dependents.")),
             );
+        } else {
+            for dependent in &dependents {
+                dependents_section = dependents_section.child(relationship_row(
+                    this.clone(),
+                    format!("dependent-{}", dependent.key()),
+                    dependent.name.clone(),
+                    Some(dependent.key()),
+                    p.warning,
+                    p,
+                ));
+            }
         }
+        col = col.child(dependents_section);
 
-        // Actions
-        let managed = is_terminal_managed_pkg(&pkg);
-        let running = self.task_phase.is_running();
         if managed {
+            col = col.child(section_divider(p));
             let command = format!("ohos-app install {} --ensure-acl", pkg.name);
             col = col.child(
                 div()
                     .w_full()
                     .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .rounded(px(9.0))
-                    .bg(p.panel_alt)
-                    .border_1()
-                    .border_color(p.border_soft)
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(section_title(
+                        l10n::text("终端部署", "Terminal Deployment"),
+                        p,
+                    ))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(theme::scaled(10.0))
-                            .font_family("monospace")
-                            .text_color(p.muted)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(command.clone()),
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .px(px(8.0))
+                            .py(px(6.0))
+                            .rounded(px(9.0))
+                            .bg(p.panel_alt)
+                            .border_1()
+                            .border_color(p.border_soft)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(theme::scaled(10.0))
+                                    .font_family("monospace")
+                                    .text_color(p.muted)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(command.clone()),
+                            )
+                            .child(action_button(
+                                this.clone(),
+                                "inspector-pkg-copy-command",
+                                l10n::text("复制", "Copy"),
+                                BtnKind::Secondary,
+                                true,
+                                p,
+                                move |ui, _window, cx| ui.copy_text(command.clone(), cx),
+                            )),
                     )
-                    .child(action_button(
-                        this.clone(),
-                        "inspector-pkg-copy-command",
-                        "复制",
-                        BtnKind::Secondary,
-                        true,
-                        p,
-                        move |ui, _window, cx| ui.copy_text(command.clone(), cx),
-                    )),
-            );
-            col = col.child(
-                div()
-                    .text_size(theme::scaled(10.0))
-                    .text_color(p.dim)
-                    .child(l10n::text(
-                        "BrewUI 自身由终端部署管理；可在终端用 ohos-app 更新。",
-                        "BrewUI itself is deployed from the terminal with ohos-app.",
-                    )),
+                    .child(
+                        div()
+                            .text_size(theme::scaled(10.0))
+                            .text_color(p.dim)
+                            .child(l10n::text(
+                                "BrewUI 自身由终端部署管理；可在终端用 ohos-app 更新。",
+                                "BrewUI itself is deployed from the terminal with ohos-app.",
+                            )),
+                    ),
             );
         } else {
-            let mut actions = div().flex().flex_wrap().gap(px(6.0));
             if pkg.outdated && !pkg.pinned {
-                let p2 = pkg.clone();
-                actions = actions.child(action_button(
-                    this.clone(),
-                    "inspector-upgrade",
-                    "升级",
-                    BtnKind::Primary,
-                    !running,
-                    p,
-                    move |ui, window, cx| ui.pkg_action_upgrade(p2.clone(), window, cx),
-                ));
-            }
-            {
-                let p2 = pkg.clone();
-                actions = actions.child(action_button(
-                    this.clone(),
-                    "inspector-reinstall",
-                    l10n::text("重装", "Reinstall"),
-                    BtnKind::Secondary,
-                    !running,
-                    p,
-                    move |ui, window, cx| ui.pkg_action_reinstall(p2.clone(), window, cx),
-                ));
-                let p2 = pkg.clone();
-                actions = actions.child(action_button(
-                    this.clone(),
-                    "inspector-pin",
-                    if pkg.pinned {
-                        l10n::text("取消固定", "Unpin")
+                col = col.child(section_divider(p));
+                let target_label = if pkg.latest_version.trim().is_empty() {
+                    l10n::text("升级", "Upgrade").to_string()
+                } else {
+                    let latest = pkg.latest_version.trim();
+                    let version = if latest.starts_with('v') || latest.starts_with('V') {
+                        latest.to_string()
                     } else {
-                        l10n::text("固定", "Pin")
-                    },
-                    BtnKind::Secondary,
-                    !running,
-                    p,
-                    move |ui, window, cx| ui.pkg_action_pin(p2.clone(), !p2.pinned, window, cx),
-                ));
+                        format!("v{latest}")
+                    };
+                    format!("{} {version}", l10n::text("升级到", "Upgrade to"))
+                };
                 let p2 = pkg.clone();
-                actions = actions.child(action_button(
-                    this.clone(),
-                    "inspector-uninstall",
-                    l10n::text("卸载", "Uninstall"),
-                    BtnKind::Danger,
-                    !running && dependents.is_empty(),
-                    p,
-                    move |ui, _window, cx| {
-                        ui.pending_uninstall = p2.key();
-                        cx.notify();
-                    },
-                ));
-            }
-            col = col.child(actions);
-            if !dependents.is_empty() {
                 col = col.child(
                     div()
                         .w_full()
-                        .px(px(10.0))
-                        .py(px(8.0))
-                        .rounded(px(6.0))
-                        .bg(p.warning_soft)
-                        .text_size(theme::scaled(11.0))
-                        .text_color(p.text)
-                        .child(format!(
-                            "{} {} {}",
-                            l10n::text("有", ""),
-                            dependents.len(),
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(section_title(l10n::text("升级", "Upgrade"), p))
+                        .child(command_block(
+                            this.clone(),
+                            "inspector-upgrade-command",
+                            format!("brew upgrade --{} {}", pkg.kind, pkg.arg()),
                             l10n::text(
-                                "个已安装软件包依赖它，卸载已被阻止。",
-                                "installed packages depend on it, so uninstall is blocked.",
-                            )
+                                "将此软件包升级到最新可用版本",
+                                "Upgrades this package to the latest available version",
+                            ),
+                            p,
+                        ))
+                        .child(action_button(
+                            this.clone(),
+                            "inspector-upgrade",
+                            target_label,
+                            BtnKind::Primary,
+                            !running,
+                            p,
+                            move |ui, window, cx| ui.pkg_action_upgrade(p2.clone(), window, cx),
                         )),
                 );
-            } else if self.pending_uninstall == pkg.key() {
+            }
+
+            // OHOS maintenance actions kept from the legacy client.
+            let p2 = pkg.clone();
+            let p3 = pkg.clone();
+            col = col.child(section_divider(p));
+            col = col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(section_title(l10n::text("维护", "Maintenance"), p))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .child(action_button(
+                                this.clone(),
+                                "inspector-reinstall",
+                                l10n::text("重装", "Reinstall"),
+                                BtnKind::Secondary,
+                                !running,
+                                p,
+                                move |ui, window, cx| {
+                                    ui.pkg_action_reinstall(p2.clone(), window, cx)
+                                },
+                            ))
+                            .child(action_button(
+                                this.clone(),
+                                "inspector-pin",
+                                if pkg.pinned {
+                                    l10n::text("取消固定", "Unpin")
+                                } else {
+                                    l10n::text("固定", "Pin")
+                                },
+                                BtnKind::Secondary,
+                                !running,
+                                p,
+                                move |ui, window, cx| {
+                                    ui.pkg_action_pin(p3.clone(), !p3.pinned, window, cx)
+                                },
+                            )),
+                    ),
+            );
+
+            // Uninstall section mirrors official layout and blocked-dependents interaction.
+            col = col.child(section_divider(p));
+            let pkg_key_click = pkg_key.clone();
+            let blocked = has_dependents;
+            let uninstall_button = action_button(
+                this.clone(),
+                "inspector-uninstall",
+                l10n::text("卸载", "Uninstall"),
+                BtnKind::Secondary,
+                !running,
+                p,
+                move |ui, _window, cx| {
+                    let key = pkg_key_click.clone();
+                    if blocked {
+                        ui.uninstall_blocked = key;
+                        ui.pending_uninstall.clear();
+                    } else {
+                        ui.pending_uninstall = key;
+                        ui.uninstall_blocked.clear();
+                    }
+                    cx.notify();
+                },
+            );
+            let uninstall_button = if has_dependents {
+                uninstall_button.opacity(0.65)
+            } else {
+                uninstall_button
+            };
+            let mut uninstall_section = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(section_title(l10n::text("卸载", "Uninstall"), p))
+                .child(command_block(
+                    this.clone(),
+                    "inspector-uninstall-command",
+                    format!("brew uninstall --{} {}", pkg.kind, pkg.arg()),
+                    l10n::text(
+                        "从此设备卸载此软件包",
+                        "Uninstalls this package from this device",
+                    ),
+                    p,
+                ))
+                .child(uninstall_button);
+            if has_dependents && self.uninstall_blocked == pkg_key {
+                uninstall_section = uninstall_section.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.0))
+                        .p(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(p.warning_soft)
+                        .child(
+                            div()
+                                .w(px(14.0))
+                                .h(px(14.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(theme::scaled(10.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(p.warning)
+                                .child("!"),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::scaled(12.0))
+                                .line_height(px(18.0))
+                                .text_color(p.text)
+                                .whitespace_normal()
+                                .child(if l10n::text("zh", "") == "zh" {
+                                    format!(
+                                        "暂时无法卸载。有 {} 个已安装软件包依赖 {}，请先卸载它们：{}",
+                                        dependents.len(),
+                                        pkg.name,
+                                        dependents
+                                            .iter()
+                                            .map(|dependent| dependent.name.clone())
+                                            .collect::<Vec<_>>()
+                                            .join("、")
+                                    )
+                                } else if dependents.len() == 1 {
+                                    format!(
+                                        "Can't uninstall yet. 1 package above depends on {}. Uninstall it first: {}",
+                                        pkg.name, dependents[0].name
+                                    )
+                                } else {
+                                    format!(
+                                        "Can't uninstall yet. {} packages above depend on {}. Uninstall them first: {}",
+                                        dependents.len(),
+                                        pkg.name,
+                                        dependents
+                                            .iter()
+                                            .map(|dependent| dependent.name.clone())
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )
+                                }),                        ),
+                );
+            } else if self.pending_uninstall == pkg_key {
                 let confirm_pkg = pkg.clone();
-                col = col.child(
+                uninstall_section = uninstall_section.child(
                     div()
                         .w_full()
                         .flex()
@@ -2565,6 +3237,7 @@ impl BrewUi {
                                     p,
                                     move |ui, window, cx| {
                                         ui.pending_uninstall.clear();
+                                        ui.uninstall_blocked.clear();
                                         ui.pkg_action_uninstall(confirm_pkg.clone(), window, cx);
                                     },
                                 ))
@@ -2583,228 +3256,9 @@ impl BrewUi {
                         ),
                 );
             }
+            col = col.child(uninstall_section);
         }
 
-        // Details
-        col = col.child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(section_title(l10n::text("详情", "Details"), p))
-                .child(kv_row(
-                    l10n::text("已安装版本", "Installed Version"),
-                    if pkg.installed_version.is_empty() {
-                        "—".to_string()
-                    } else {
-                        pkg.installed_version.clone()
-                    },
-                    p,
-                ))
-                .child(kv_row(
-                    l10n::text("最新版本", "Latest Version"),
-                    if pkg.latest_version.is_empty() {
-                        "—".to_string()
-                    } else {
-                        pkg.latest_version.clone()
-                    },
-                    p,
-                ))
-                .when(pkg.kind == "formula", |d| {
-                    d.child(kv_row(
-                        l10n::text("安装时间", "Installed"),
-                        format_date(pkg.install_time),
-                        p,
-                    ))
-                    .child(kv_row(
-                        l10n::text("安装原因", "Reason"),
-                        if pkg.installed_on_request {
-                            l10n::text("主动安装", "Installed on request")
-                        } else {
-                            l10n::text("作为依赖安装", "Installed as a dependency")
-                        },
-                        p,
-                    ))
-                })
-                .when(!pkg.tap.is_empty(), |d| {
-                    d.child(kv_row(l10n::text("来源", "Source"), pkg.tap.clone(), p))
-                })
-                .when(pkg.poured, |d| {
-                    d.child(kv_row(
-                        l10n::text("安装方式", "Install Method"),
-                        "Bottle",
-                        p,
-                    ))
-                })
-                .when(pkg.pinned, |d| {
-                    d.child(kv_row(
-                        l10n::text("状态", "Status"),
-                        l10n::text("已固定版本", "Pinned"),
-                        p,
-                    ))
-                })
-                .when(pkg.deprecated, |d| {
-                    d.child(kv_row(
-                        l10n::text("状态", "Status"),
-                        l10n::text("已弃用", "Deprecated"),
-                        p,
-                    ))
-                })
-                .when(!pkg.license.is_empty(), |d| {
-                    d.child(kv_row(
-                        l10n::text("许可证", "License"),
-                        pkg.license.clone(),
-                        p,
-                    ))
-                })
-                .when(!pkg.homepage.is_empty(), |d| {
-                    d.child(kv_row(
-                        l10n::text("主页", "Homepage"),
-                        pkg.homepage.clone(),
-                        p,
-                    ))
-                })
-                .when(pkg.keg_only, |d| {
-                    d.child(kv_row("Keg-only", l10n::text("是", "Yes"), p))
-                })
-                .when(!pkg.linked_keg.is_empty(), |d| {
-                    d.child(kv_row(
-                        l10n::text("链接路径", "Linked Path"),
-                        pkg.linked_keg.clone(),
-                        p,
-                    ))
-                }),
-        );
-
-        let mut dependencies = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(section_title("依赖", p));
-        if pkg.deps.is_empty() {
-            dependencies = dependencies.child(
-                div()
-                    .text_size(theme::scaled(11.0))
-                    .text_color(p.muted)
-                    .child("没有依赖。"),
-            );
-        } else {
-            for dependency in &pkg.deps {
-                let target = self
-                    .packages
-                    .iter()
-                    .find(|candidate| {
-                        candidate.name == *dependency || candidate.full_name == *dependency
-                    })
-                    .map(|candidate| candidate.key());
-                let installed = target.is_some();
-                dependencies = dependencies.child(action_button(
-                    this.clone(),
-                    SharedString::from(format!("dependency-{dependency}")),
-                    format!("•  {}{}", dependency, if installed { "  ›" } else { "" }),
-                    BtnKind::Ghost,
-                    installed,
-                    p,
-                    move |ui, _window, cx| {
-                        if let Some(key) = target.clone() {
-                            ui.page = Page::Installed;
-                            ui.installed_scope = 0;
-                            ui.hide_dependencies = false;
-                            ui.installed_query.clear();
-                            ui.installed_selected = key;
-                            ui.pending_uninstall.clear();
-                            cx.notify();
-                        }
-                    },
-                ));
-            }
-        }
-        col = col.child(dependencies);
-
-        let mut dependent_section = div().w_full().flex().flex_col().gap(px(6.0)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(section_title("被依赖", p))
-                .when(!dependents.is_empty(), |d| {
-                    d.child(pill("阻止卸载", p.on_accent, p.warning, None))
-                }),
-        );
-        if dependents.is_empty() {
-            dependent_section = dependent_section.child(
-                div()
-                    .text_size(theme::scaled(11.0))
-                    .text_color(p.muted)
-                    .child("没有被依赖。"),
-            );
-        } else {
-            for dependent in &dependents {
-                let key = dependent.key();
-                dependent_section = dependent_section.child(action_button(
-                    this.clone(),
-                    SharedString::from(format!("dependent-{}", dependent.key())),
-                    format!("•  {}  ›", dependent.name),
-                    BtnKind::Ghost,
-                    true,
-                    p,
-                    move |ui, _window, cx| {
-                        ui.page = Page::Installed;
-                        ui.installed_scope = 0;
-                        ui.hide_dependencies = false;
-                        ui.installed_query.clear();
-                        ui.installed_selected = key.clone();
-                        ui.pending_uninstall.clear();
-                        cx.notify();
-                    },
-                ));
-            }
-        }
-        col = col.child(dependent_section);
-
-        if !is_terminal_managed_pkg(&pkg) {
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(section_title("卸载", p))
-                    .child(command_block(
-                        this.clone(),
-                        "inspector-uninstall-command",
-                        format!("brew uninstall --{} {}", pkg.kind, pkg.arg()),
-                        "从此设备卸载此软件包",
-                        p,
-                    )),
-            );
-        }
-
-        if !pkg.caveats.trim().is_empty() {
-            col = col.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .p(px(12.0))
-                    .rounded(px(9.0))
-                    .bg(p.warning_soft)
-                    .border_1()
-                    .border_color(rgba(0xd7a65a33))
-                    .child(section_title("Caveats", p))
-                    .child(
-                        div()
-                            .font_family("monospace")
-                            .text_size(theme::scaled(10.0))
-                            .line_height(px(16.0))
-                            .text_color(p.warning)
-                            .whitespace_normal()
-                            .child(pkg.caveats.clone()),
-                    ),
-            );
-        }
         col = col.child(
             div()
                 .flex()
@@ -2813,7 +3267,7 @@ impl BrewUi {
                 .child(action_button(
                     this,
                     "inspector-copy-arg",
-                    "复制包名",
+                    l10n::text("复制包名", "Copy package name"),
                     BtnKind::Ghost,
                     true,
                     p,
@@ -3251,151 +3705,232 @@ impl BrewUi {
         let p = *p;
         let this = cx.entity();
         let Some(pkg) = pkg else {
-            return empty_state("选择一个软件包", "查看目录详情并安装", p).into_any_element();
+            return empty_state(
+                l10n::text("选择一个软件包", "Select a Package"),
+                l10n::text("查看目录详情并安装", "View catalogue details and install"),
+                p,
+            )
+            .into_any_element();
         };
         let installed = self.packages.iter().find(|p2| {
             p2.kind == pkg.kind && (p2.name == pkg.name || p2.full_name == pkg.full_name)
         });
-        let mut col = div().flex().flex_col().gap(px(20.0)).w_full();
+        let mut col = div().flex().flex_col().gap(px(24.0)).w_full();
+
+        let mut hero_info = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(theme::scaled(22.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(pkg.display_name.clone()),
+                    )
+                    .child(kind_badge(&pkg.kind, &p))
+                    .when(installed.is_some(), |d| d.child(installed_badge(&p))),
+            );
+        if !pkg.desc.is_empty() {
+            hero_info = hero_info.child(
+                div()
+                    .text_size(theme::scaled(12.0))
+                    .line_height(px(18.0))
+                    .text_color(p.muted)
+                    .whitespace_normal()
+                    .child(pkg.desc.clone()),
+            );
+        }
         col = col.child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(12.0))
                 .child(glyph(&pkg.name, &pkg.kind, p))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(theme::scaled(22.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(pkg.display_name.clone()),
-                        )
-                        .child(
-                            div()
-                                .font_family("monospace")
-                                .text_size(theme::scaled(10.0))
-                                .text_color(p.dim)
-                                .child(pkg.full_name.clone()),
-                        ),
-                ),
+                .child(hero_info),
         );
-        if !pkg.desc.is_empty() {
-            col = col.child(
-                div()
-                    .text_size(theme::scaled(11.0))
-                    .line_height(px(17.0))
-                    .text_color(p.muted)
-                    .whitespace_normal()
-                    .child(pkg.desc.clone()),
-            );
-        }
+
         let mut details = div()
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .child(section_title("详情", p))
-            .child(kv_row(
-                "版本",
-                if pkg.version.is_empty() {
-                    "—".to_string()
-                } else {
-                    pkg.version.clone()
-                },
-                p,
-            ))
-            .child(kv_row(
-                "来源",
-                if pkg.tap.is_empty() {
-                    "Harmonybrew".to_string()
-                } else {
-                    pkg.tap.clone()
-                },
-                p,
-            ));
+            .gap(px(2.0))
+            .child(section_title(l10n::text("详情", "Details"), p));
         if let Some(installed) = installed {
-            details = details.child(kv_row(
-                "已安装",
-                if installed.installed_version.is_empty() {
-                    "已安装".to_string()
+            details = details.child(detail_value_row(
+                l10n::text("已安装", "Installed"),
+                discover_installed_version(installed),
+                if installed.outdated {
+                    p.warning
                 } else {
-                    installed.installed_version.clone()
+                    p.text
                 },
+                FontWeight::SEMIBOLD,
                 p,
             ));
         }
-        if !pkg.license.is_empty() {
-            details = details.child(kv_row("许可证", pkg.license.clone(), p));
-        }
-        if !pkg.homepage.is_empty() {
-            details = details.child(kv_row("主页", pkg.homepage.clone(), p));
-        }
+        details = details.child(detail_row(
+            l10n::text("最新版本", "Latest version"),
+            if pkg.version.is_empty() {
+                "—".to_string()
+            } else {
+                pkg.version.clone()
+            },
+            p,
+        ));
         if pkg.installs_30d > 0 {
-            details = details.child(kv_row(
-                "近 30 天安装",
-                format!("{} 次", pkg.installs_30d),
+            let count = links::format_count(pkg.installs_30d);
+            let value = if l10n::text("zh", "") == "zh" {
+                format!("{count} 次")
+            } else {
+                count
+            };
+            details = details.child(detail_row(
+                l10n::text("近 30 天安装", "30-day installs"),
+                value,
+                p,
+            ));
+        }
+        if let Some(installed) = installed {
+            if let Some(date) = installed_on_value(installed) {
+                details =
+                    details.child(detail_row(l10n::text("安装时间", "Installed on"), date, p));
+            }
+            if let Some(reason) = installed_reason_value(installed) {
+                details = details.child(detail_row(
+                    l10n::text("安装原因", "Install reason"),
+                    reason,
+                    p,
+                ));
+            }
+            if !installed.license.is_empty() {
+                details = details.child(detail_row(
+                    l10n::text("许可证", "License"),
+                    installed.license.clone(),
+                    p,
+                ));
+            }
+            if !installed.tap.is_empty() {
+                if let Some(url) = installed.source_url() {
+                    details = details.child(detail_link_row(
+                        SharedString::from(format!("discover-source-link-{}", pkg.id)),
+                        l10n::text("来源", "Source"),
+                        installed.tap.clone(),
+                        url,
+                        p,
+                    ));
+                } else {
+                    details = details.child(detail_row(
+                        l10n::text("来源", "Source"),
+                        installed.tap.clone(),
+                        p,
+                    ));
+                }
+            }
+        }
+        if let Some(url) = links::valid_web_url(&pkg.homepage) {
+            let title = links::homepage_display_title(url)
+                .unwrap_or(url)
+                .to_string();
+            details = details.child(detail_link_row(
+                SharedString::from(format!("discover-homepage-link-{}", pkg.id)),
+                l10n::text("主页", "Homepage"),
+                title,
+                url.to_string(),
                 p,
             ));
         }
         col = col.child(details);
 
+        col = col.child(section_divider(p));
         let mut dependencies = div()
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .child(section_title("依赖", p));
+            .gap(px(4.0))
+            .child(section_title(l10n::text("依赖", "Dependencies"), p));
         if pkg.deps.is_empty() {
             dependencies = dependencies.child(
                 div()
-                    .text_size(theme::scaled(11.0))
+                    .text_size(theme::scaled(12.0))
                     .text_color(p.muted)
-                    .child("没有依赖。"),
+                    .child(l10n::text("没有依赖。", "No dependencies.")),
             );
         } else {
             for dependency in &pkg.deps {
                 dependencies = dependencies.child(
                     div()
-                        .text_size(theme::scaled(11.0))
-                        .font_family("monospace")
-                        .text_color(p.text)
-                        .child(format!("•  {dependency}")),
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .py(px(4.0))
+                        .child(
+                            div()
+                                .w(px(6.0))
+                                .h(px(6.0))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(p.dim),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .font_family("monospace")
+                                .text_size(theme::scaled(12.0))
+                                .text_color(p.text)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(dependency.clone()),
+                        ),
                 );
             }
         }
         col = col.child(dependencies);
 
         if installed.is_none() {
+            col = col.child(section_divider(p));
+            let install_pkg = pkg.clone();
             col = col.child(
                 div()
+                    .w_full()
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
-                    .child(section_title("安装", p))
+                    .child(section_title(l10n::text("安装", "Install"), p))
                     .child(command_block(
                         this.clone(),
                         "discover-install-command",
                         format!("brew install --{} {}", pkg.kind, pkg.full_name),
-                        "在此设备安装此软件包",
+                        l10n::text(
+                            "在此设备安装此软件包",
+                            "Installs this package on this device",
+                        ),
                         p,
                     ))
                     .child(action_button(
                         this,
                         "discover-install",
-                        "安装",
+                        l10n::text("安装", "Install"),
                         BtnKind::Primary,
                         !self.task_phase.is_running(),
                         p,
-                        {
-                            let pkg = pkg.clone();
-                            move |ui, window, cx| ui.pkg_action_install(pkg.clone(), window, cx)
+                        move |ui, window, cx| {
+                            ui.pkg_action_install(install_pkg.clone(), window, cx)
                         },
                     )),
             );

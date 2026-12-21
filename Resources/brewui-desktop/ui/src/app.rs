@@ -260,7 +260,9 @@ pub struct BrewUi {
     pub installed_scope: usize,
     pub upgrades_scope: usize,
     pub hide_dependencies: bool,
+    pub installed_scroll: UniformListScrollHandle,
     pub pending_uninstall: String,
+    pub uninstall_blocked: String,
     pub pending_upgrade_casks: Vec<String>,
     pub pending_upgrade_dry_run: bool,
 
@@ -430,7 +432,9 @@ impl BrewUi {
             installed_scope: 0,
             upgrades_scope: 0,
             hide_dependencies: false,
+            installed_scroll: UniformListScrollHandle::new(),
             pending_uninstall: String::new(),
+            uninstall_blocked: String::new(),
             pending_upgrade_casks: Vec::new(),
             pending_upgrade_dry_run: false,
             discover_kind: "all".to_string(),
@@ -682,9 +686,17 @@ impl BrewUi {
         self.page = page;
         self.input_drag = None;
         self.pending_uninstall.clear();
+        self.uninstall_blocked.clear();
         self.pending_desktop_uninstall.clear();
         match page {
-            Page::Installed | Page::Upgrades => self.ensure_inventory(window, cx),
+            Page::Installed => {
+                self.ensure_inventory(window, cx);
+                let selected = self.installed_selected.clone();
+                if !selected.is_empty() {
+                    self.scroll_installed_to_key(&selected);
+                }
+            }
+            Page::Upgrades => self.ensure_inventory(window, cx),
             Page::DesktopApps if !self.desktop_loaded && !self.desktop_loading => {
                 self.refresh_desktop_apps(window, cx)
             }
@@ -2635,11 +2647,38 @@ impl BrewUi {
         }
     }
 
+    fn scroll_installed_to_key(&self, key: &str) -> bool {
+        let items = self.filtered_installed();
+        if let Some(index) = items.iter().position(|pkg| pkg.key() == key) {
+            self.installed_scroll
+                .scroll_to_item(index, ScrollStrategy::Center);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Selects a dependency/dependent from package detail, restores the unfiltered
+    /// Installed view, and scrolls the left list so the selection is visible.
+    pub fn select_installed_relation(&mut self, key: String, cx: &mut Context<Self>) {
+        self.page = Page::Installed;
+        self.installed_scope = 0;
+        self.hide_dependencies = false;
+        self.installed_query.clear();
+        self.installed_selected = key.clone();
+        self.pending_uninstall.clear();
+        self.uninstall_blocked.clear();
+        self.scroll_installed_to_key(&key);
+        cx.notify();
+    }
+
     pub fn ensure_selection(&mut self) {
         let installed = self.filtered_installed();
         let keys: Vec<String> = installed.iter().map(|p| p.key()).collect();
         if !keys.contains(&self.installed_selected) {
             self.installed_selected = keys.first().cloned().unwrap_or_default();
+            self.pending_uninstall.clear();
+            self.uninstall_blocked.clear();
         }
         let upgrades = self.filtered_upgrades();
         let upgrade_keys: Vec<String> = upgrades.iter().map(|p| p.key()).collect();
