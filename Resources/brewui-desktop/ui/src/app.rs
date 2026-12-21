@@ -19,7 +19,12 @@ use crate::save_path::{default_save_path, valid_save_path};
 use crate::terminal::{AnsiSpan, TerminalBuffer, prepend_plain_span};
 use crate::theme::{self, Palette};
 use gpui::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const INVENTORY_TTL: Duration = Duration::from_secs(60 * 60);
+const DISCOVER_TTL: Duration = Duration::from_secs(60 * 60);
+const DOCTOR_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
 const FONT_SCALE_PATH: &str = "/data/storage/el2/base/haps/entry/files/brewui-font-scale";
 const CONSOLE_AUTO_EXPAND_PATH: &str =
@@ -245,6 +250,8 @@ pub struct BrewUi {
     pub inventory_loaded: bool,
     pub inventory_loading: bool,
     pub inventory_error: Option<String>,
+    pub inventory_fetched_at: Option<Instant>,
+    pub inventory_refresh_pending: Option<bool>,
     pub installed_query: String,
     pub upgrades_query: String,
     pub installed_selected: String,
@@ -264,6 +271,9 @@ pub struct BrewUi {
     pub discover_loading: bool,
     pub discover_error: String,
     pub discover_selected: String,
+    pub discover_fetched_at: Option<Instant>,
+    pub discover_applied_query: String,
+    pub discover_search_generation: u64,
 
     pub desktop_apps: Vec<DesktopApp>,
     pub desktop_loaded: bool,
@@ -292,6 +302,7 @@ pub struct BrewUi {
     pub doctor: Option<DoctorResult>,
     pub doctor_loaded: bool,
     pub doctor_loading: bool,
+    pub doctor_refreshed_at: Option<Instant>,
     pub doctor_raw: String,
     pub doctor_error: String,
     pub doctor_selected: usize,
@@ -299,6 +310,7 @@ pub struct BrewUi {
     pub config: Vec<ConfigItem>,
     pub config_loaded: bool,
     pub config_loading: bool,
+    pub config_stale: bool,
     pub config_error: String,
     pub taps: Vec<String>,
     pub taps_loaded: bool,
@@ -310,6 +322,7 @@ pub struct BrewUi {
     pub brew_env_status: String,
     pub brew_env_saving: bool,
     pub brew_env_loading: bool,
+    pub brew_env_stale: bool,
 
     pub console_text: String,
     pub console_spans: Vec<AnsiSpan>,
@@ -338,6 +351,7 @@ pub struct BrewUi {
     pub root_focus: FocusHandle,
 
     pub window_bounds_observer: Option<Subscription>,
+    pub activation_observer: Option<Subscription>,
     pub window_save_task: Option<Task<()>>,
     pub last_saved_bounds: Option<SavedWindow>,
     pub titlebar_drag_from: Option<Point<Pixels>>,
@@ -406,6 +420,8 @@ impl BrewUi {
             inventory_loaded: false,
             inventory_loading: false,
             inventory_error: None,
+            inventory_fetched_at: None,
+            inventory_refresh_pending: None,
             installed_query: String::new(),
             upgrades_query: String::new(),
             installed_selected: String::new(),
@@ -424,6 +440,9 @@ impl BrewUi {
             discover_loading: false,
             discover_error: String::new(),
             discover_selected: String::new(),
+            discover_fetched_at: None,
+            discover_applied_query: String::new(),
+            discover_search_generation: 0,
             desktop_apps: Vec::new(),
             desktop_loaded: false,
             desktop_loading: false,
@@ -449,12 +468,14 @@ impl BrewUi {
             doctor: None,
             doctor_loaded: false,
             doctor_loading: false,
+            doctor_refreshed_at: None,
             doctor_raw: String::new(),
             doctor_error: String::new(),
             doctor_selected: 0,
             config: Vec::new(),
             config_loaded: false,
             config_loading: false,
+            config_stale: false,
             config_error: String::new(),
             taps: Vec::new(),
             taps_loaded: false,
@@ -466,6 +487,7 @@ impl BrewUi {
             brew_env_status: String::new(),
             brew_env_saving: false,
             brew_env_loading: false,
+            brew_env_stale: false,
             console_text: l10n::text(
                 "$ brew …\n→ 正在连接执行端…",
                 "$ brew …\n→ Connecting to host…",
@@ -495,6 +517,7 @@ impl BrewUi {
             command_palette_previous_focus: None,
             root_focus: cx.focus_handle(),
             window_bounds_observer: None,
+            activation_observer: None,
             window_save_task: None,
             last_saved_bounds: None,
             titlebar_drag_from: None,
@@ -582,6 +605,30 @@ impl BrewUi {
         }));
     }
 
+    pub fn observe_app_lifecycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.activation_observer.is_some() {
+            return;
+        }
+        self.activation_observer =
+            Some(cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.on_app_foreground(window, cx);
+                }
+            }));
+    }
+
+    fn on_app_foreground(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Match official BrewUI's background -> active invalidation: brew config and
+        // brew.env are revalidated on the next visit; a visible Services tab re-reads
+        // immediately because services can be started or stopped outside the app.
+        self.config_stale = true;
+        self.brew_env_stale = true;
+        if self.host_connected && self.page == Page::Services {
+            self.refresh_services(window, cx);
+        }
+        cx.notify();
+    }
+
     pub fn startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.started {
             return;
@@ -620,9 +667,11 @@ impl BrewUi {
                 }
                 cx.notify();
                 if this.host_connected {
-                    // Load only the page the user is actually looking at. Other
-                    // tabs are fetched lazily on first visit so startup stays fast.
-                    this.refresh_inventory(window, cx);
+                    // Official BrewUI preloads the installed inventory and the
+                    // Discover catalogue/analytics at launch. Services, Doctor
+                    // and Configuration stay lazy until their tab is visited.
+                    this.ensure_inventory(window, cx);
+                    this.refresh_discover(false, window, cx);
                 }
             });
         })
@@ -635,26 +684,20 @@ impl BrewUi {
         self.pending_uninstall.clear();
         self.pending_desktop_uninstall.clear();
         match page {
+            Page::Installed | Page::Upgrades => self.ensure_inventory(window, cx),
             Page::DesktopApps if !self.desktop_loaded && !self.desktop_loading => {
                 self.refresh_desktop_apps(window, cx)
             }
-            Page::Discover if !self.discover_loaded && !self.discover_loading => {
-                self.refresh_discover(false, window, cx)
-            }
-            Page::Services if !self.services_loaded && !self.services_loading => {
-                self.refresh_services(window, cx)
-            }
-            Page::Doctor if !self.doctor_loaded && !self.doctor_loading => {
-                self.refresh_doctor(window, cx)
-            }
+            Page::Discover => self.refresh_discover(false, window, cx),
+            Page::Services => self.refresh_services(window, cx),
+            Page::Doctor => self.load_doctor(false, window, cx),
             Page::Configuration => {
-                if !self.config_loaded && !self.config_loading {
-                    self.refresh_config(window, cx);
-                }
+                self.load_config(false, window, cx);
                 if !self.taps_loaded && !self.taps_loading {
                     self.refresh_taps(window, cx);
                 }
-                if self.brew_env_path.is_empty() && !self.brew_env_loading {
+                if (self.brew_env_path.is_empty() || self.brew_env_stale) && !self.brew_env_loading
+                {
                     self.refresh_brew_env(window, cx);
                 }
             }
@@ -1057,11 +1100,47 @@ impl BrewUi {
         self.env.clone()
     }
 
+    /// Cache-first inventory load used when a tab appears or the app starts.
+    pub fn ensure_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_inventory(false, false, window, cx);
+    }
+
+    /// Reconcile inventory after a mutation; bypasses the TTL but uses brew's
+    /// non-interactive `update-if-needed` policy.
     pub fn refresh_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_inventory(true, false, window, cx);
+    }
+
+    /// User-requested refresh (button or Cmd-R): `brew update --quiet` then
+    /// `brew info --installed --json=v2`.
+    pub fn force_refresh_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_inventory(true, true, window, cx);
+    }
+
+    fn load_inventory(
+        &mut self,
+        force_network: bool,
+        user_requested: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.require_env() else {
             return;
         };
+        if !force_network
+            && self.inventory_loaded
+            && !self.inventory_loading
+            && self
+                .inventory_fetched_at
+                .is_some_and(|at| at.elapsed() < INVENTORY_TTL)
+        {
+            return;
+        }
         if self.inventory_loading {
+            if force_network {
+                let pending = self.inventory_refresh_pending.unwrap_or(false) || user_requested;
+                self.inventory_refresh_pending = Some(pending);
+            }
             return;
         }
         self.inventory_loading = true;
@@ -1071,6 +1150,14 @@ impl BrewUi {
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    let update = if user_requested {
+                        args(&["update", "--quiet"])
+                    } else {
+                        args(&["update-if-needed"])
+                    };
+                    // Matches official BrewUI: a failed update is not fatal; the
+                    // info fetch below decides whether the check produced an answer.
+                    let _ = host::run_job_blocking(&env2, &update, |_| {});
                     host::run_job_blocking(
                         &env2,
                         &args(&["info", "--installed", "--json=v2"]),
@@ -1078,7 +1165,7 @@ impl BrewUi {
                     )
                 })
                 .await;
-            let _ = this.update_in(cx, |this, _window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.inventory_loading = false;
                 match result {
                     Ok(job) if job.exit_code == Some(0) => match host::parse_info_json(&job.output)
@@ -1087,6 +1174,7 @@ impl BrewUi {
                             this.packages = packages;
                             this.inventory_loaded = true;
                             this.inventory_error = None;
+                            this.inventory_fetched_at = Some(Instant::now());
                             this.ensure_selection();
                             if this.task_phase == TaskPhase::Idle {
                                 this.console_text = format!(
@@ -1114,7 +1202,11 @@ impl BrewUi {
                         this.inventory_error = Some(error);
                     }
                 }
+                let pending = this.inventory_refresh_pending.take();
                 cx.notify();
+                if let Some(user_requested) = pending {
+                    this.load_inventory(true, user_requested, window, cx);
+                }
             });
         })
         .detach();
@@ -1203,10 +1295,26 @@ impl BrewUi {
     }
 
     pub fn refresh_doctor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_doctor(true, window, cx);
+    }
+
+    pub fn load_doctor(
+        &mut self,
+        force_refresh: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.require_env() else {
             return;
         };
         if self.doctor_loading {
+            return;
+        }
+        if !force_refresh
+            && self
+                .doctor_refreshed_at
+                .is_some_and(|at| at.elapsed() < DOCTOR_REFRESH_INTERVAL)
+        {
             return;
         }
         self.doctor_loading = true;
@@ -1220,33 +1328,43 @@ impl BrewUi {
                 })
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
-                this.doctor_loaded = true;
                 this.doctor_loading = false;
+                this.doctor_loaded = true;
                 match result {
-                    Ok(job) => {
-                        this.doctor_raw = job.output.clone();
-                        match host::parse_doctor_json(&job.output) {
-                            Ok(result) => {
-                                this.doctor = Some(result);
-                                this.doctor_error.clear();
+                    Ok(job) => match host::parse_doctor_json(&job.output) {
+                        Ok(result) => {
+                            this.doctor_raw = job.output;
+                            let len = result.findings.len();
+                            this.doctor = Some(result);
+                            this.doctor_error.clear();
+                            this.doctor_refreshed_at = Some(Instant::now());
+                            if this.doctor_selected >= len {
                                 this.doctor_selected = 0;
                             }
-                            Err(error) => {
-                                this.doctor = None;
-                                this.doctor_error = if job.exit_code == Some(0) {
-                                    error
-                                } else {
-                                    job.output
-                                        .trim()
-                                        .to_string()
-                                        .if_empty("brew doctor 执行失败")
-                                };
+                        }
+                        Err(error) => {
+                            let detail = if job.exit_code == Some(0) {
+                                error
+                            } else {
+                                job.output
+                                    .trim()
+                                    .to_string()
+                                    .if_empty("brew doctor 执行失败")
+                            };
+                            if this.doctor.is_none() {
+                                this.doctor_raw = job.output;
+                                this.doctor_error = detail;
+                            } else {
+                                this.doctor_error = detail;
                             }
                         }
-                    }
+                    },
                     Err(error) => {
-                        this.doctor = None;
-                        this.doctor_error = error;
+                        if this.doctor.is_none() {
+                            this.doctor_error = error;
+                        } else {
+                            this.doctor_error = error;
+                        }
                     }
                 }
                 cx.notify();
@@ -1256,10 +1374,26 @@ impl BrewUi {
     }
 
     pub fn refresh_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_config(true, window, cx);
+    }
+
+    pub fn load_config(
+        &mut self,
+        force_refresh: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.require_env() else {
             return;
         };
         if self.config_loading {
+            return;
+        }
+        if !force_refresh
+            && self.config_loaded
+            && !self.config_stale
+            && self.config_error.is_empty()
+        {
             return;
         }
         self.config_loading = true;
@@ -1271,23 +1405,24 @@ impl BrewUi {
                 .spawn(async move { host::run_job_blocking(&env2, &args(&["config"]), |_| {}) })
                 .await;
             let _ = this.update_in(cx, |this, _window, cx| {
-                this.config_loaded = true;
                 this.config_loading = false;
                 match result {
                     Ok(job) if job.exit_code == Some(0) => {
                         this.config = host::parse_config(&job.output);
+                        this.config_loaded = true;
+                        this.config_stale = false;
                         this.config_error.clear();
                     }
                     Ok(job) => {
-                        this.config = Vec::new();
                         this.config_error = job
                             .output
                             .trim()
                             .to_string()
                             .if_empty("找不到 Harmonybrew 或无法读取 brew config。");
+                        // Keep the last successful report visible while failing to
+                        // revalidate; initial failures stay in the error state.
                     }
                     Err(error) => {
-                        this.config = Vec::new();
                         this.config_error = error;
                     }
                 }
@@ -1525,23 +1660,51 @@ impl BrewUi {
         }
     }
 
-    pub fn refresh_discover(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn refresh_discover(
+        &mut self,
+        force_refresh: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.require_env() else {
             return;
         };
         if self.discover_loading {
             return;
         }
+        if !force_refresh
+            && self.discover_loaded
+            && self
+                .discover_fetched_at
+                .is_some_and(|at| at.elapsed() < DISCOVER_TTL)
+        {
+            return;
+        }
         self.discover_loading = true;
-        self.discover_error.clear();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let formulae = host::load_catalogue(&env, "formula", refresh);
-                    let casks = host::load_catalogue(&env, "cask", refresh);
-                    let mut packages = match (formulae, casks) {
+                    let (formula_result, cask_result, download_result) =
+                        std::thread::scope(|scope| {
+                            let formulae = scope
+                                .spawn(|| host::load_catalogue(&env, "formula", force_refresh));
+                            let casks =
+                                scope.spawn(|| host::load_catalogue(&env, "cask", force_refresh));
+                            let downloads =
+                                scope.spawn(|| host::load_download_counts(&env, force_refresh));
+                            (
+                                formulae
+                                    .join()
+                                    .unwrap_or_else(|_| Err("无法读取 Formula 目录".to_string())),
+                                casks
+                                    .join()
+                                    .unwrap_or_else(|_| Err("无法读取 Cask 目录".to_string())),
+                                downloads.join().ok().and_then(Result::ok),
+                            )
+                        });
+                    let mut packages = match (formula_result, cask_result) {
                         (Ok(mut formulae), Ok(casks)) => {
                             formulae.extend(casks);
                             formulae
@@ -1549,7 +1712,7 @@ impl BrewUi {
                         (Ok(packages), Err(_)) | (Err(_), Ok(packages)) => packages,
                         (Err(error), Err(_)) => return Err(error),
                     };
-                    if let Ok(counts) = host::load_download_counts(&env, refresh) {
+                    if let Some(counts) = download_result {
                         for package in &mut packages {
                             package.installs_30d = counts
                                 .get(&package.name)
@@ -1568,9 +1731,12 @@ impl BrewUi {
                     Ok(packages) => {
                         this.discover_packages = packages;
                         this.discover_error.clear();
+                        this.discover_fetched_at = Some(Instant::now());
                         this.ensure_selection();
                     }
                     Err(error) => {
+                        // Keep the last loaded catalogue visible; failures remain
+                        // visible and the stale timestamp makes the next visit retry.
                         this.discover_error = error;
                     }
                 }
@@ -1611,8 +1777,12 @@ impl BrewUi {
                         this.brew_env_path = data.path;
                         this.brew_env_content = data.content;
                         this.brew_env_status.clear();
+                        this.brew_env_stale = false;
                     }
-                    Err(_) => this.brew_env_status = "无法读取 brew.env".to_string(),
+                    Err(_) => {
+                        this.brew_env_status = "无法读取 brew.env".to_string();
+                        this.brew_env_stale = true;
+                    }
                 }
                 this.brew_env_loading = false;
                 cx.notify();
@@ -1828,7 +1998,7 @@ impl BrewUi {
                                     this.services_action_error =
                                         "服务操作未成功完成，详情见控制台。".to_string();
                                 }
-                                this.load_service_details(&name, window, cx);
+                                this.refresh_services(window, cx);
                             }
                             AfterJob::PackagePin { key, pinned } => {
                                 if success {
@@ -1840,6 +2010,9 @@ impl BrewUi {
                                     this.pending_uninstall.clear();
                                     this.inventory_error = None;
                                     this.ensure_selection();
+                                    // Reconcile silently with brew while the list stays
+                                    // visible, matching official BrewUI's mutating flow.
+                                    this.refresh_inventory(window, cx);
                                 }
                             }
                             AfterJob::Doctor => this.refresh_doctor(window, cx),
@@ -2043,17 +2216,25 @@ impl BrewUi {
     }
 
     fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.page {
-            Page::Installed | Page::Upgrades => self.refresh_inventory(window, cx),
-            Page::DesktopApps => self.reload_desktop_apps(window, cx),
-            Page::Discover => self.refresh_discover(true, window, cx),
-            Page::Services => self.refresh_services(window, cx),
-            Page::Doctor => self.refresh_doctor(window, cx),
-            Page::Configuration => {
-                self.refresh_config(window, cx);
-                self.refresh_taps(window, cx);
-                self.refresh_brew_env(window, cx);
-            }
+        // Matches official BrewUI: Cmd-R refreshes every cached surface except
+        // Doctor, whose full diagnostic run is only triggered from Doctor itself.
+        if self.page == Page::Doctor {
+            self.refresh_doctor(window, cx);
+            return;
+        }
+        self.force_refresh_inventory(window, cx);
+        self.refresh_discover(true, window, cx);
+        self.refresh_config(window, cx);
+        self.refresh_services(window, cx);
+        if self.taps_loaded || self.page == Page::Configuration {
+            self.refresh_taps(window, cx);
+        }
+        if self.brew_env_path.is_empty() || self.brew_env_stale || self.page == Page::Configuration
+        {
+            self.refresh_brew_env(window, cx);
+        }
+        if self.desktop_loaded || self.page == Page::DesktopApps {
+            self.reload_desktop_apps(window, cx);
         }
     }
 
@@ -2260,11 +2441,17 @@ impl BrewUi {
                 "k" => self.open_command_palette(false, window, cx),
                 _ => {}
             }
-            if !matches!(keystroke.key.as_str(), "z" | "y") && self.input(target) != before {
+            let changed = self.input(target) != before;
+            let discover_changed =
+                target == InputTarget::DiscoverSearch && self.discover_query != before;
+            if !matches!(keystroke.key.as_str(), "z" | "y") && changed {
                 self.input_undo[target.index()].record(before, before_edit);
             }
             self.input_edits[target.index()] = edit;
             self.ensure_selection();
+            if discover_changed {
+                self.schedule_discover_search(window, cx);
+            }
             if handled {
                 window.prevent_default();
                 cx.stop_propagation();
@@ -2334,12 +2521,46 @@ impl BrewUi {
                 }
             }
         }
-        if self.input(target) != before {
+        let changed = self.input(target) != before;
+        let discover_changed =
+            target == InputTarget::DiscoverSearch && self.discover_query != before;
+        if changed {
             self.input_undo[target.index()].record(before, before_edit);
         }
         self.input_edits[target.index()] = edit;
         self.ensure_selection();
+        if discover_changed {
+            self.schedule_discover_search(window, cx);
+        }
         cx.notify();
+    }
+
+    fn schedule_discover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.discover_search_generation = self.discover_search_generation.wrapping_add(1);
+        let generation = self.discover_search_generation;
+        let query = self.discover_query.clone();
+        if query.is_empty() {
+            self.discover_applied_query.clear();
+            self.ensure_selection();
+            return;
+        }
+        // Same 250ms debounce as official BrewUI; stale tasks are ignored via the
+        // generation counter instead of firing a request per keystroke.
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.discover_search_generation != generation {
+                    return;
+                }
+                this.discover_applied_query = query.clone();
+                this.ensure_selection();
+                if !query.trim().is_empty() && !this.discover_loaded && !this.discover_loading {
+                    this.refresh_discover(false, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn move_package_selection(&mut self, target: InputTarget, next: bool) {
@@ -2565,8 +2786,9 @@ impl BrewUi {
     }
 
     pub fn filtered_discover(&self) -> Vec<CataloguePackage> {
-        let searching = !self.discover_query.trim().is_empty();
-        let mut packages = host::search_catalogue(&self.discover_packages, &self.discover_query);
+        let searching = !self.discover_applied_query.trim().is_empty();
+        let mut packages =
+            host::search_catalogue(&self.discover_packages, &self.discover_applied_query);
         packages.retain(|pkg| match self.discover_kind.as_str() {
             "formula" | "cask" => pkg.kind == self.discover_kind,
             _ => true,

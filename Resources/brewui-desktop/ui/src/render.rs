@@ -1894,6 +1894,7 @@ impl Render for BrewUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         theme::set_font_scale(self.font_scale);
         self.observe_window_bounds(window, cx);
+        self.observe_app_lifecycle(window, cx);
         if !self.started {
             self.startup(window, cx);
         }
