@@ -4,6 +4,15 @@ umask 077
 
 export XDG_STATE_HOME="$1"
 export XDG_RUNTIME_DIR="$2"
+# OHOS: Harbor's sandbox base/cache directories are 0777 without the sticky bit.
+# Tools that put sockets under the runtime dir (Claude Code's cross-session
+# messaging) refuse shared-writable ancestors without sticky. Add the sticky
+# bit to the two OHOS sandbox ancestors; ignore failures outside Harbor.
+case "$XDG_RUNTIME_DIR" in
+  /data/storage/el2/base/*)
+    chmod +t "$(dirname "$XDG_RUNTIME_DIR")" "$(dirname "$(dirname "$XDG_RUNTIME_DIR")")" 2>/dev/null || true
+    ;;
+esac
 export TMPDIR="$XDG_RUNTIME_DIR"
 export HC_SESSION=default
 export HC_SOCKET="$XDG_RUNTIME_DIR/core.sock"
