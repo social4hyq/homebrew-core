@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 9
+  revision 10
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -84,6 +84,13 @@ class HerdrCore < Formula
   # when a process is hidden from /proc.
   patch do
     file "Patches/herdr-core/0009-ohos-resume-hidden-process.patch"
+  end
+
+  # A kept terminal's OSC 7577 record is consumed when the program is
+  # restored. Programs without native reporting then have no record for the
+  # next loss, so the resume helper announces itself before exec'ing them.
+  patch do
+    file "Patches/herdr-core/0010-ohos-resume-helper-reannounce.patch"
   end
 
   RESOURCE_FILES = %w[
