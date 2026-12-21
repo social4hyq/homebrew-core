@@ -558,7 +558,7 @@ fn panel_resize_handle(
 }
 
 pub(crate) fn glyph(_name: &str, kind: &str, p: Palette) -> Div {
-    let color = if kind == "cask" { p.info } else { p.accent };
+    let color = if kind == "cask" { p.info } else { p.brand };
     div()
         .w(px(44.0))
         .h(px(44.0))
@@ -850,19 +850,14 @@ fn titlebar_button(
         .on_click(move |_, window, cx| on_click(window, cx))
 }
 
-pub(crate) fn format_date(timestamp: f64) -> String {
+/// Day-only date used by package detail metadata (official BrewUI uses `.medium` date style).
+pub(crate) fn format_date_day(timestamp: f64) -> String {
     if !timestamp.is_finite() || timestamp <= 0.0 {
         return "—".to_string();
     }
-    let secs = timestamp as i64;
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
+    let days = (timestamp as i64).div_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
-        rem / 3600,
-        (rem % 3600) / 60
-    )
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
@@ -985,8 +980,8 @@ impl BrewUi {
             if page == Page::Upgrades && self.outdated_count() > 0 {
                 row = row.child(pill(
                     self.outdated_count().to_string(),
-                    p.on_accent,
-                    p.accent,
+                    p.elevated,
+                    p.warning,
                     None,
                 ));
             }

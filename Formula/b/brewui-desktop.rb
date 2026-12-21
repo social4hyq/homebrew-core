@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 36
+  revision 37
 
   livecheck do
     skip "Source lives in this tap"
@@ -129,6 +129,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/layout.rs
     Resources/brewui-desktop/ui/src/l10n.rs
     Resources/brewui-desktop/ui/src/lib.rs
+    Resources/brewui-desktop/ui/src/links.rs
     Resources/brewui-desktop/ui/src/model_tests.rs
     Resources/brewui-desktop/ui/src/pages.rs
     Resources/brewui-desktop/ui/src/render.rs
@@ -237,7 +238,7 @@ class BrewuiDesktop < Formula
              "--target", "aarch64-unknown-linux-ohos"
     end
     (pkgshare/"tests/src").mkpath
-    %w[commands console desktop edit layout l10n model_tests save_path terminal].each do |name|
+    %w[commands console desktop edit layout l10n links model_tests save_path terminal].each do |name|
       cp ui_src/"src/#{name}.rs", pkgshare/"tests/src/#{name}.rs"
     end
     cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",

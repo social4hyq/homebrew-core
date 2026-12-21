@@ -8,6 +8,7 @@ mod edit;
 mod host;
 mod l10n;
 mod layout;
+mod links;
 mod pages;
 mod render;
 mod save_path;

@@ -2,6 +2,7 @@
 //! Host bridge client and data parsing for the GPUI interface.
 
 pub use crate::desktop::{DesktopApp, DesktopState};
+use crate::links;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -546,6 +547,7 @@ pub struct LivePkg {
     pub name: String,
     pub full_name: String,
     pub tap: String,
+    pub ruby_source_path: String,
     pub desc: String,
     pub license: String,
     pub homepage: String,
@@ -580,6 +582,9 @@ impl LivePkg {
             self.name.as_str(),
             "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
         )
+    }
+    pub fn source_url(&self) -> Option<String> {
+        links::package_source_url(&self.kind, &self.tap, &self.ruby_source_path)
     }
 }
 
@@ -629,6 +634,7 @@ pub fn parse_info_json(json: &str) -> Result<Vec<LivePkg>, String> {
             name: str_of(f, "name"),
             full_name: str_of(f, "full_name"),
             tap: str_of(f, "tap"),
+            ruby_source_path: str_of(f, "ruby_source_path"),
             desc: str_of(f, "desc"),
             license: str_of(f, "license"),
             homepage: str_of(f, "homepage"),
@@ -688,6 +694,7 @@ pub fn parse_info_json(json: &str) -> Result<Vec<LivePkg>, String> {
                 if full.is_empty() { token } else { full }
             },
             tap: str_of(c, "tap"),
+            ruby_source_path: String::new(),
             desc: {
                 let d = str_of(c, "desc");
                 if d.is_empty() { display.to_string() } else { d }
@@ -1282,11 +1289,7 @@ fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackag
             deps
         };
         let ruby_path = str_of(&item, "ruby_source_path");
-        let source_url = if tap == "harmonybrew/core" && !ruby_path.is_empty() {
-            format!("https://atomgit.com/Harmonybrew/homebrew-core/blob/main/{ruby_path}")
-        } else {
-            String::new()
-        };
+        let source_url = links::package_source_url(kind, &tap, &ruby_path).unwrap_or_default();
         packages.push(CataloguePackage {
             id: format!("{kind}:{full_name}"),
             kind: kind.to_string(),
