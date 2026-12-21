@@ -1,0 +1,1718 @@
+diff --git a/crates/herdr-core/src/foreground.rs b/crates/herdr-core/src/foreground.rs
+index 5747cf1..1be90c4 100644
+--- a/crates/herdr-core/src/foreground.rs
++++ b/crates/herdr-core/src/foreground.rs
+@@ -156,6 +156,21 @@ pub fn procargs(pid: i32) -> Option<(Vec<String>, Vec<u8>)> {
+     Some((argv, rest.to_vec()))
+ }
+ 
++pub(crate) fn is_shell_argv(argv: &[String]) -> bool {
++    let Some(program) = argv.first().map(String::as_str) else {
++        return false;
++    };
++    if argv.iter().skip(1).any(|arg| {
++        (!arg.starts_with('-') && !arg.starts_with('+'))
++            || matches!(arg.split('=').next(), Some("--command" | "--commands"))
++            || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'))
++    }) {
++        return false;
++    }
++    let name = program.rsplit('/').next().unwrap_or(program);
++    matches!(name, "sh" | "bash" | "zsh" | "fish" | "nu" | "dash" | "ksh" | "tcsh")
++}
++
+ fn shell_root(root: &Foreground) -> bool {
+     // Command and script wrappers can share their foreground group with a live agent.
+     if root.argv.iter().skip(1).any(|arg| {
+@@ -179,33 +194,36 @@ impl Core {
+             tokio::time::sleep(Duration::from_millis(ms)).await;
+             let live: Vec<u32> = self.lock().reg.terminals.values().filter(|t| t.is_live()).map(|t| t.id()).collect();
+             for id in live {
+-                self.reconcile_resume(id);
+                 let pgid = self.foreground(id).await;
+                 let now = (pgid > 0).then(|| about(pgid)).flatten();
+-                let mut st = self.lock();
+-                let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.is_live()) else {
+-                    continue;
++                let hint = {
++                    let mut st = self.lock();
++                    let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.is_live()) else {
++                        continue;
++                    };
++                    let at_shell = crate::platform::foreground_tracks_jobs()
++                        && now.as_ref().is_some_and(|n| Some(n.pid as u32) == t.pid && shell_root(n));
++                    let change = (at_shell && (t.status.is_some() || !t.records.is_empty())).then(|| {
++                        t.first_task_turn = None;
++                        crate::status::reset(t)
++                    });
++                    let foreground_changed = t.foreground != now;
++                    if let Some(f) = &now {
++                        t.last_cwd = Some(f.cwd.clone());
++                    }
++                    t.foreground = now.clone();
++                    if change.is_some() || foreground_changed {
++                        self.save_soon();
++                    }
++                    if let Some(change) = change {
++                        self.status_changed(&mut st, id, change);
++                    }
++                    if foreground_changed {
++                        self.emit(&mut st, "foreground", id, serde_json::to_value(&now).unwrap_or_default());
++                    }
++                    crate::resume::ForegroundHint { at_shell, fg_pid: now.as_ref().map(|n| n.pid as u32) }
+                 };
+-                let at_shell = crate::platform::foreground_tracks_jobs()
+-                    && now.as_ref().is_some_and(|n| Some(n.pid as u32) == t.pid && shell_root(n));
+-                let change = (at_shell && (t.status.is_some() || !t.records.is_empty())).then(|| {
+-                    t.first_task_turn = None;
+-                    crate::status::reset(t)
+-                });
+-                let foreground_changed = t.foreground != now;
+-                if let Some(f) = &now {
+-                    t.last_cwd = Some(f.cwd.clone());
+-                }
+-                t.foreground = now.clone();
+-                if change.is_some() || foreground_changed {
+-                    self.save_soon();
+-                }
+-                if let Some(change) = change {
+-                    self.status_changed(&mut st, id, change);
+-                }
+-                if foreground_changed {
+-                    self.emit(&mut st, "foreground", id, serde_json::to_value(&now).unwrap_or_default());
+-                }
++                self.reconcile_resume(id, hint);
+             }
+         }
+     }
+diff --git a/crates/herdr-core/src/kept.rs b/crates/herdr-core/src/kept.rs
+index c5ba5e6..23d6841 100644
+--- a/crates/herdr-core/src/kept.rs
++++ b/crates/herdr-core/src/kept.rs
+@@ -33,15 +33,21 @@ const RESUMING: &[u8] = b"\x1b[0m\r\n\x1b[2m-- the program above ended; starting
+ impl Core {
+     pub(crate) fn spawn_failed(&self, st: &mut crate::runtime::State, id: u32) {
+         let t = st.reg.terminals.get_mut(&id).expect("failed spawn");
+-        if let Some(resume) = t.resume.take() {
+-            crate::resume::remove_launch(&self.paths.state, resume.launch.as_deref());
+-        }
+-        t.holder = None;
+-        t.pid = None;
+         if st.killing.contains(&id) || !t.keep || t.reason.as_deref().is_none_or(|r| r == "spawn_pending") {
++            if let Some(resume) = t.resume.take() {
++                crate::resume::remove_launch(&self.paths.state, resume.launch.as_deref());
++            }
++            t.holder = None;
++            t.pid = None;
+             let reason = t.reason.clone().filter(|r| r != "spawn_pending").unwrap_or_else(|| "holder_lost".into());
+             self.record_finish(st, id, proto::Exit { code: None, signal: None }, &reason);
+         } else {
++            if let Some(resume) = &mut t.resume {
++                crate::resume::remove_launch(&self.paths.state, resume.launch.as_deref());
++                resume.record_spawn_failure();
++            }
++            t.holder = None;
++            t.pid = None;
+             t.schedule_restart(now_ms());
+         }
+         self.save(st);
+@@ -100,21 +106,25 @@ impl Core {
+                 .unwrap_or_else(|| {
+                     env.get("HOME").or_else(|| env.get("USERPROFILE")).cloned().unwrap_or_else(|| "/".into())
+                 });
++            let terminal_is_shell = crate::foreground::is_shell_argv(&t.argv);
+             let mut resume = crate::resume::Resume::new(&self.paths.state);
+             let attempt = t
+                 .resume
+                 .take()
+                 .filter(|_| resume.is_some())
+-                .and_then(|old| old.prepare(&self.paths.state, id, &shell, &cwd));
+-            let (launch, argv, cwd) = match attempt {
+-                Some((file, argv, cwd)) => (Some(file), argv, cwd),
+-                None => (None, shell.clone(), cwd),
++                .and_then(|old| old.prepare(&self.paths.state, id, &shell, &cwd, terminal_is_shell));
++            let (launch, carry, argv, cwd) = match attempt {
++                Some(prepared) => (Some(prepared.file), Some(prepared.carry), prepared.argv, prepared.cwd),
++                None => (None, None, shell.clone(), cwd),
+             };
+             let resuming = launch.is_some();
+             let (env, scope) = crate::api::terminal_env(&self, id, &cwd, env, resume.as_ref());
+             if let Some(resume) = &mut resume {
+                 resume.rearmed = resuming;
+                 resume.launch = launch;
++                if let Some(carry) = carry {
++                    resume.set_pending_carry(carry);
++                }
+             }
+             t.resume = resume;
+             t.scope = Some(scope);
+diff --git a/crates/herdr-core/src/platform/unix_resume.rs b/crates/herdr-core/src/platform/unix_resume.rs
+index a72071c..8001c87 100644
+--- a/crates/herdr-core/src/platform/unix_resume.rs
++++ b/crates/herdr-core/src/platform/unix_resume.rs
+@@ -27,6 +27,51 @@ pub(crate) fn private_launch_file(meta: &std::fs::Metadata) -> bool {
+     meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0 && meta.nlink() == 1
+ }
+ 
++#[cfg(target_os = "linux")]
++pub(crate) struct ProcessWatcher(std::os::fd::OwnedFd);
++
++#[cfg(target_os = "linux")]
++impl ProcessWatcher {
++    pub(crate) fn open(pid: u32) -> Option<Self> {
++        use std::os::fd::FromRawFd;
++        let pid = i32::try_from(pid).ok()?;
++        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_int, 0 as libc::c_uint) };
++        if fd < 0 {
++            return None;
++        }
++        // SAFETY: pidfd_open returns a fresh, O_CLOEXEC owned file descriptor.
++        Some(Self(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as std::os::fd::RawFd) }))
++    }
++
++    /// Returns `Some(true)` once the watched process has exited, `Some(false)` while alive.
++    pub(crate) fn is_gone(&self) -> Option<bool> {
++        use std::os::fd::AsRawFd;
++        let mut pfd = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
++        let rc = unsafe { libc::poll(&raw mut pfd, 1, 0) };
++        if rc < 0 {
++            None
++        } else if rc == 0 {
++            Some(false)
++        } else {
++            Some((pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR)) != 0)
++        }
++    }
++}
++
++#[cfg(not(target_os = "linux"))]
++pub(crate) struct ProcessWatcher;
++
++#[cfg(not(target_os = "linux"))]
++impl ProcessWatcher {
++    pub(crate) fn open(_pid: u32) -> Option<Self> {
++        None
++    }
++
++    pub(crate) fn is_gone(&self) -> Option<bool> {
++        None
++    }
++}
++
+ #[cfg(target_os = "linux")]
+ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+     fn observe(pid: u32) -> io::Result<Option<ResumeProcess>> {
+@@ -41,7 +86,9 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+             return Err(io::ErrorKind::NotFound.into());
+         }
+         let Some(parent) = fields.next().and_then(|s| s.parse().ok()) else { return Ok(None) };
+-        let Some(start) = fields.nth(17).and_then(|s| s.parse().ok()) else { return Ok(None) };
++        let _pgrp = fields.next();
++        let sid = fields.next().and_then(|s| s.parse::<u32>().ok()).filter(|&s| s > 0);
++        let Some(start) = fields.nth(15).and_then(|s| s.parse().ok()) else { return Ok(None) };
+         let status = std::fs::read(dir.join("status"))?;
+         let user = status
+             .split(|b| *b == b'\n')
+@@ -49,17 +96,42 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+             .and_then(|s| std::str::from_utf8(s).ok())
+             .and_then(|s| s.split_ascii_whitespace().nth(1));
+         let Some(user) = user else { return Ok(None) };
+-        Ok(Some(ResumeProcess { identity: Identity { pid, start }, parent, user: user.into() }))
++        Ok(Some(ResumeProcess {
++            identity: Identity { pid, start, sid, hidden: false },
++            parent,
++            user: user.into(),
++        }))
+     }
+     match observe(pid) {
+         Ok(Some(process)) => ProcessState::Alive(process),
+         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound) || e.raw_os_error() == Some(libc::ESRCH) => {
+-            // hidepid can make a live process invisible, in which case kill(0) sees it or returns EPERM.
+-            if std::path::Path::new(&format!("/proc/{pid}")).exists()
+-                || (pid <= i32::MAX as u32
+-                    && unsafe { libc::kill(pid as i32, 0) } != 0
+-                    && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH))
+-            {
++            if std::path::Path::new(&format!("/proc/{pid}")).exists() {
++                ProcessState::Gone
++            } else if pid > i32::MAX as u32 {
++                ProcessState::Unknown
++            } else if unsafe { libc::kill(pid as i32, 0) } == 0 {
++                // Under hidepid, non-dumpable same-UID processes vanish from /proc.
++                // kill(0) still sees zombies; sched_getaffinity distinguishes live tasks.
++                let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
++                let size = std::mem::size_of::<libc::cpu_set_t>();
++                if unsafe { libc::sched_getaffinity(pid as i32, size, &mut set) } != 0 {
++                    if io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
++                        ProcessState::Gone
++                    } else {
++                        ProcessState::Unknown
++                    }
++                } else {
++                    let sid = resume_session(pid);
++                    match resume_user() {
++                        Some(user) => ProcessState::Alive(ResumeProcess {
++                            identity: Identity { pid, start: 0, sid, hidden: true },
++                            parent: 0,
++                            user,
++                        }),
++                        None => ProcessState::Unknown,
++                    }
++                }
++            } else if io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                 ProcessState::Gone
+             } else {
+                 ProcessState::Unknown
+@@ -69,6 +141,12 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+     }
+ }
+ 
++pub(crate) fn resume_session(pid: u32) -> Option<u32> {
++    let pid = i32::try_from(pid).ok()?;
++    let sid = unsafe { libc::getsid(pid) };
++    (sid > 0).then_some(sid as u32)
++}
++
+ #[cfg(target_os = "macos")]
+ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+     let Ok(raw_pid) = i32::try_from(pid) else { return ProcessState::Unknown };
+@@ -90,7 +168,12 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+         return ProcessState::Unknown;
+     }
+     ProcessState::Alive(ResumeProcess {
+-        identity: Identity { pid, start: usage.ri_proc_start_abstime },
++        identity: Identity {
++            pid,
++            start: usage.ri_proc_start_abstime,
++            sid: resume_session(pid),
++            hidden: false,
++        },
+         parent: info.pbi_ppid,
+         user: info.pbi_uid.to_string(),
+     })
+@@ -115,7 +198,15 @@ pub(crate) fn resume_shell(shell: &[String], helper: &Path, file: &Path, first:
+     }
+     let login =
+         cfg!(target_os = "macos") || shell[1..].iter().any(|s| matches!(s.as_str(), "-l" | "-li" | "-il" | "--login"));
+-    let (startup, interactive) = if login { ("-lic", "-li") } else { ("-ic", "-i") };
++    // Direct root programs (`first`) run via non-interactive login `-lc` rather than `-lic`:
++    // combining interactive job control (`-i`) with `exec` triggers Signal 42 on OHOS zsh.
++    let (startup, interactive) = if first {
++        ("-lc", "")
++    } else if login {
++        ("-lic", "-li")
++    } else {
++        ("-ic", "-i")
++    };
+     Some(if name == "fish" {
+         let script = if first {
+             "exec \"$argv[1]\" __resume \"$argv[2]\" --first".into()
+@@ -133,7 +224,7 @@ pub(crate) fn resume_shell(shell: &[String], helper: &Path, file: &Path, first:
+     })
+ }
+ 
+-pub(crate) fn run_resume(argv: &[String], cwd: &str) -> io::Result<i32> {
++fn resolve_executable(program: &str) -> Option<CString> {
+     fn executable(path: &Path) -> Option<CString> {
+         if !path.is_file() {
+             return None;
+@@ -141,14 +232,21 @@ pub(crate) fn run_resume(argv: &[String], cwd: &str) -> io::Result<i32> {
+         let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+         (unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::X_OK, libc::AT_EACCESS) } == 0).then_some(path)
+     }
+-    let name = Path::new(&argv[0]);
+-    let path = if name.is_absolute() {
++    let name = Path::new(program);
++    if name.is_absolute() {
+         executable(name)
+     } else {
+         std::env::var_os("PATH")
+             .and_then(|path| std::env::split_paths(&path).find_map(|dir| executable(&dir.join(name))))
+     }
+-    .ok_or(io::ErrorKind::NotFound)?;
++}
++
++pub(crate) fn can_run_resume(argv: &[String]) -> bool {
++    argv.first().is_some_and(|program| resolve_executable(program).is_some())
++}
++
++pub(crate) fn run_resume(argv: &[String], cwd: &str) -> io::Result<i32> {
++    let path = resolve_executable(argv.first().ok_or(io::ErrorKind::InvalidInput)?).ok_or(io::ErrorKind::NotFound)?;
+     let args = argv.iter().map(|arg| CString::new(arg.as_bytes())).collect::<Result<Vec<_>, _>>()?;
+     let pointers = args.iter().map(|arg| arg.as_ptr()).chain(std::iter::once(std::ptr::null())).collect::<Vec<_>>();
+     // The helper runs before the CLI starts any threads.
+@@ -170,3 +268,43 @@ pub(crate) fn resume_fallback(shell: &[String]) -> i32 {
+     }
+     1
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn first_process_resume_uses_noninteractive_login_shell() {
++        let helper = Path::new("/usr/bin/hc");
++        let file = Path::new("/tmp/resume-1.json");
++        let first = resume_shell(&["/bin/zsh".into()], helper, file, true).unwrap();
++        assert_eq!(&first[..2], ["/bin/zsh", "-lc"]);
++        assert!(first[2].contains("exec"));
++
++        let child = resume_shell(&["/bin/zsh".into(), "-l".into()], helper, file, false).unwrap();
++        assert_eq!(&child[..2], ["/bin/zsh", "-lic"]);
++        assert!(child[2].contains("exec \"$0\" -li"));
++    }
++
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn self_process_observation_and_watcher_track_live_and_exited_children() {
++        let pid = std::process::id();
++        let ProcessState::Alive(me) = resume_process(pid) else { panic!("current process should be alive") };
++        assert_eq!(me.identity.pid, pid);
++        assert!(me.identity.start > 0);
++        assert!(!me.identity.hidden);
++        assert_eq!(me.identity.sid, resume_session(pid));
++
++        let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 5"]).spawn().unwrap();
++        let watcher = ProcessWatcher::open(child.id());
++        if let Some(w) = &watcher {
++            assert_eq!(w.is_gone(), Some(false));
++        }
++        let _ = child.kill();
++        let _ = child.wait();
++        if let Some(w) = &watcher {
++            assert_eq!(w.is_gone(), Some(true));
++        }
++    }
++}
+diff --git a/crates/herdr-core/src/platform/windows_resume.rs b/crates/herdr-core/src/platform/windows_resume.rs
+index 64ce909..9353fbc 100644
+--- a/crates/herdr-core/src/platform/windows_resume.rs
++++ b/crates/herdr-core/src/platform/windows_resume.rs
+@@ -92,13 +92,41 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
+         }
+         let Some(user) = account(h, false) else { return ProcessState::Unknown };
+         ProcessState::Alive(ResumeProcess {
+-            identity: Identity { pid, start: u64::from(start.dwHighDateTime) << 32 | u64::from(start.dwLowDateTime) },
++            identity: Identity {
++                pid,
++                start: u64::from(start.dwHighDateTime) << 32 | u64::from(start.dwLowDateTime),
++                sid: None,
++                hidden: false,
++            },
+             parent: basic.InheritedFromUniqueProcessId as u32,
+             user,
+         })
+     }
+ }
+ 
++pub(crate) fn resume_session(_pid: u32) -> Option<u32> {
++    None
++}
++
++pub(crate) struct ProcessWatcher;
++
++impl ProcessWatcher {
++    pub(crate) fn open(_pid: u32) -> Option<Self> {
++        None
++    }
++
++    pub(crate) fn is_gone(&self) -> Option<bool> {
++        None
++    }
++}
++
++pub(crate) fn can_run_resume(argv: &[String]) -> bool {
++    let Some(program) = argv.first() else { return false };
++    let path = std::env::var("PATH").unwrap_or_default();
++    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
++    super::windows::resolve(program, &path, &exts).is_some()
++}
++
+ pub(crate) fn resume_profile() -> io::Result<PathBuf> {
+     let token = query_token(unsafe { GetCurrentProcess() })?;
+     let mut len = 0;
+diff --git a/crates/herdr-core/src/resume.rs b/crates/herdr-core/src/resume.rs
+index 415ee27..d703412 100644
+--- a/crates/herdr-core/src/resume.rs
++++ b/crates/herdr-core/src/resume.rs
+@@ -14,7 +14,9 @@ use std::io::{self, Write};
+ 
+ pub(crate) const TOKEN: &str = "OSC7577_TOKEN";
+ const EXIT_GRACE_MS: u64 = 2000;
+-const RAPID_LOSS_MS: u64 = 10_000;
++const SHELL_EXIT_GRACE_MS: u64 = 500;
++const STABLE_RUN_MS: u64 = 15_000;
++const MAX_RAPID_FAULTS: u8 = 3;
+ 
+ /// Adopt the portable records staged by the desktop app during its one-time
+ /// move to Harbor. The new core binds them to its own UID and issues new tokens.
+@@ -45,7 +47,13 @@ pub(crate) fn import_harbor_state(state: &std::path::Path, registry: &mut crate:
+         let Some(mut local) = Resume::new(state) else {
+             return Err(io::Error::other("cannot issue a resume token for imported state"));
+         };
++        let terminal_is_shell = crate::foreground::is_shell_argv(&terminal.argv);
+         local.words = std::mem::take(&mut exported.words);
++        for word in local.words.values_mut() {
++            if let Some(record) = &mut word.record {
++                record.as_root = !terminal_is_shell && record.ancestors.is_empty();
++            }
++        }
+         *exported = local;
+     }
+     let registry = serde_json::to_vec(registry)?;
+@@ -69,20 +77,144 @@ pub(crate) fn prepare_state(state: &std::path::Path, registry: &mut crate::termi
+     }
+ }
+ 
++fn is_zero_u8(n: &u8) -> bool {
++    *n == 0
++}
++
++fn current_boot_id() -> Option<String> {
++    static BOOT_ID: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
++    BOOT_ID.get_or_init(|| platform::boot_id().ok().flatten()).clone()
++}
++
+ #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+ pub(crate) struct Identity {
+     pub pid: u32,
+     pub start: u64,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub sid: Option<u32>,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub hidden: bool,
++}
++
++impl Identity {
++    pub(crate) fn is_hidden(self) -> bool {
++        self.hidden || self.start == 0
++    }
++
++    /// Compares a recorded owner against a live observation.
++    /// Returns `Some(true)` if they are the same process, `Some(false)` if the
++    /// recorded process is gone/replaced, or `None` if visibility changed mid-run.
++    fn same_process(self, observed: Identity, expected_sid: Option<u32>) -> Option<bool> {
++        if self.pid != observed.pid {
++            return Some(false);
++        }
++        let sid = expected_sid.or(self.sid);
++        if !self.is_hidden() && !observed.is_hidden() {
++            return Some(self.start == observed.start);
++        }
++        if observed.is_hidden() {
++            if let Some(expected) = sid
++                && observed.sid != Some(expected)
++            {
++                return Some(false);
++            }
++            return if self.is_hidden() { Some(true) } else { None };
++        }
++        // Recorded process was hidden, now PID resolves to a visible process with a real start time.
++        if let Some(expected) = sid
++            && observed.sid.is_some_and(|actual| actual != expected)
++        {
++            return Some(false);
++        }
++        Some(false)
++    }
++}
++
++#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub(crate) enum SpecOrigin {
++    #[default]
++    Native,
++    Carried,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum LossCause {
++    Infrastructure,
++    ProgramSignal(i32),
++}
++
++#[derive(Clone, Copy, Debug, Default)]
++pub(crate) struct ForegroundHint {
++    pub at_shell: bool,
++    pub fg_pid: Option<u32>,
++}
++
++#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
++pub(crate) struct PendingCarry {
++    pub nonce: String,
++    pub argv: Vec<String>,
++    pub cwd: String,
++    #[serde(default)]
++    pub as_root: bool,
++    #[serde(default, skip_serializing_if = "is_zero_u8")]
++    pub rapid_faults: u8,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    gone_since: Option<u64>,
++}
++
++pub(crate) struct PreparedLaunch {
++    pub file: String,
++    pub argv: Vec<String>,
++    pub cwd: String,
++    pub carry: PendingCarry,
++}
++
++#[derive(Clone, Default)]
++struct Watchers(BTreeMap<u32, std::sync::Arc<platform::ProcessWatcher>>);
++
++impl PartialEq for Watchers {
++    fn eq(&self, _other: &Self) -> bool {
++        true
++    }
++}
++
++impl Watchers {
++    fn track(&mut self, pid: u32) {
++        if let Some(watcher) = platform::ProcessWatcher::open(pid) {
++            self.0.insert(pid, std::sync::Arc::new(watcher));
++        }
++    }
++
++    fn get(&self, pid: u32) -> Option<&platform::ProcessWatcher> {
++        self.0.get(&pid).map(std::sync::Arc::as_ref)
++    }
++
++    fn remove(&mut self, pid: u32) {
++        self.0.remove(&pid);
++    }
++
++    fn clear(&mut self) {
++        self.0.clear();
++    }
+ }
+ 
+ #[derive(Clone, Deserialize, PartialEq, Serialize)]
+ pub(crate) struct Resume {
+     token: String,
+     user: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    boot_id: Option<String>,
+     root: Option<Identity>,
+     words: BTreeMap<u32, Word>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pending_carry: Option<PendingCarry>,
++    #[serde(default, skip_serializing_if = "is_zero_u8")]
++    rapid_faults: u8,
+     #[serde(skip)]
+     stream: Stream,
++    #[serde(skip)]
++    watchers: Watchers,
+     pub launch: Option<String>,
+     pub rearmed: bool,
+ }
+@@ -108,6 +240,10 @@ struct Record {
+     reported_cwd: Option<String>,
+     owner_cwd: Option<String>,
+     gone_since: Option<u64>,
++    #[serde(default)]
++    origin: SpecOrigin,
++    #[serde(default)]
++    as_root: bool,
+ }
+ 
+ impl Resume {
+@@ -117,9 +253,13 @@ impl Resume {
+         Some(Self {
+             token: platform::random_hex(),
+             user,
++            boot_id: current_boot_id(),
+             root: None,
+             words: BTreeMap::new(),
++            pending_carry: None,
++            rapid_faults: 0,
+             stream: Stream::default(),
++            watchers: Watchers::default(),
+             launch: None,
+             rearmed: false,
+         })
+@@ -129,6 +269,24 @@ impl Resume {
+         &self.token
+     }
+ 
++    pub(crate) fn set_pending_carry(&mut self, carry: PendingCarry) {
++        self.rapid_faults = carry.rapid_faults;
++        self.pending_carry = Some(carry);
++    }
++
++    pub(crate) fn record_spawn_failure(&mut self) {
++        self.launch = None;
++        self.rapid_faults = self.rapid_faults.saturating_add(1);
++        if let Some(carry) = &mut self.pending_carry {
++            carry.rapid_faults = self.rapid_faults;
++        }
++        if self.rapid_faults >= MAX_RAPID_FAULTS {
++            self.words.clear();
++            self.watchers.clear();
++            self.pending_carry = None;
++        }
++    }
++
+     pub(crate) fn set_root(&mut self, pid: u32) {
+         if self.root.is_none()
+             && let ProcessState::Alive(p) = platform::resume_process(pid)
+@@ -141,6 +299,19 @@ impl Resume {
+     pub(crate) fn adopt(&mut self, pid: u32, raw_offset: u64) {
+         self.set_root(pid);
+         self.stream = Stream::at(raw_offset);
++        if self.same_boot() {
++            let pids: Vec<u32> = self.owners().map(|o| o.pid).collect();
++            for owner_pid in pids {
++                self.watchers.track(owner_pid);
++            }
++        }
++    }
++
++    fn same_boot(&self) -> bool {
++        match (&self.boot_id, current_boot_id()) {
++            (Some(saved), Some(current)) => saved == &current,
++            _ => true,
++        }
+     }
+ 
+     fn owner(&self, pid: u32) -> Option<(Identity, Vec<Identity>, Option<String>)> {
+@@ -149,6 +320,17 @@ impl Resume {
+         if owner.user != self.user {
+             return None;
+         }
++        if owner.identity.is_hidden() {
++            // procfs hides non-dumpable processes, but the kernel still knows
++            // their session. Every terminal process shares the root's session.
++            let sid = owner.identity.sid.or_else(|| platform::resume_session(pid))?;
++            if sid != root.pid {
++                return None;
++            }
++            let identity = Identity { pid, start: 0, sid: Some(sid), hidden: true };
++            let ancestors = if pid == root.pid { Vec::new() } else { vec![root] };
++            return Some((identity, ancestors, None));
++        }
+         let mut p = &owner;
+         let mut parent;
+         let mut ancestors = Vec::new();
+@@ -157,6 +339,17 @@ impl Resume {
+                 return None;
+             }
+             let ProcessState::Alive(next) = platform::resume_process(p.parent) else { return None };
++            if next.identity.is_hidden() {
++                let sid = next.identity.sid.or_else(|| platform::resume_session(next.identity.pid))?;
++                if sid != root.pid {
++                    return None;
++                }
++                if next.identity.pid != root.pid {
++                    ancestors.push(Identity { pid: next.identity.pid, start: 0, sid: Some(sid), hidden: true });
++                }
++                ancestors.push(root);
++                break;
++            }
+             if next.identity.start > p.identity.start || next.identity.pid == p.identity.pid {
+                 return None;
+             }
+@@ -173,6 +366,7 @@ impl Resume {
+         offset: u64,
+         report: protocol::Report,
+         now: u64,
++        terminal_is_shell: bool,
+         find_owner: impl FnOnce(&Self, u32) -> Option<(Identity, Vec<Identity>, Option<String>)>,
+     ) -> bool {
+         let len = self.words.len();
+@@ -183,74 +377,284 @@ impl Resume {
+             return pruned;
+         }
+         let clear = matches!(report.action, Some(protocol::Action::Clear));
++        let mut carried_as_root = self.pending_carry.as_ref().is_some_and(|c| c.as_root)
++            || self.words.values().any(|w| w.record.as_ref().is_some_and(|r| r.origin == SpecOrigin::Carried && r.as_root));
+         let record = match report.action {
+-            Some(protocol::Action::Set { argv, cwd }) => {
+-                find_owner(self, report.pid).map(|(owner, ancestors, owner_cwd)| Record {
+-                    owner,
+-                    ancestors,
+-                    argv,
+-                    reported_cwd: cwd,
+-                    owner_cwd,
+-                    gone_since: None,
+-                })
++            Some(protocol::Action::Set { argv, cwd, carried }) => {
++                if carried {
++                    let matches_pending = self
++                        .pending_carry
++                        .as_ref()
++                        .is_some_and(|pending| pending.argv == argv && cwd.as_deref() == Some(pending.cwd.as_str()));
++                    if matches_pending {
++                        find_owner(self, report.pid).map(|(owner, ancestors, owner_cwd)| {
++                            let as_root = self.pending_carry.as_ref().is_some_and(|c| c.as_root);
++                            carried_as_root = as_root;
++                            Record {
++                                owner,
++                                ancestors,
++                                argv,
++                                reported_cwd: cwd,
++                                owner_cwd,
++                                gone_since: None,
++                                origin: SpecOrigin::Carried,
++                                as_root,
++                            }
++                        })
++                    } else {
++                        None
++                    }
++                } else {
++                    find_owner(self, report.pid).map(|(owner, ancestors, owner_cwd)| {
++                        let is_root_pid = self.root.is_some_and(|r| r.pid == owner.pid);
++                        let as_root = is_root_pid && (carried_as_root || (!terminal_is_shell && ancestors.is_empty()));
++                        Record {
++                            owner,
++                            ancestors,
++                            argv,
++                            reported_cwd: cwd,
++                            owner_cwd,
++                            gone_since: None,
++                            origin: SpecOrigin::Native,
++                            as_root,
++                        }
++                    })
++                }
+             }
+             _ => None,
+         };
+         // Rejecting is a removal, but only accepted reports advance the time gate.
+         let accepted = record.is_some() || clear;
+         let time = if accepted { report.time } else { previous.map_or(0, |word| word.time) };
++        if let Some(rec) = &record {
++            self.watchers.track(rec.owner.pid);
++            if rec.origin == SpecOrigin::Native {
++                // Native reporting supersedes any carried placeholder and clears fault history.
++                self.pending_carry = None;
++                self.rapid_faults = 0;
++                for (&pid, word) in &mut self.words {
++                    if word.record.as_ref().is_some_and(|r| r.origin == SpecOrigin::Carried) {
++                        word.record = None;
++                        self.watchers.remove(pid);
++                    }
++                }
++            } else {
++                // Live carried record now owns lifecycle tracking; hand off from pending_carry.
++                self.pending_carry = None;
++            }
++        } else {
++            self.watchers.remove(report.pid);
++            if clear {
++                self.pending_carry = None;
++            }
++        }
+         self.words.insert(report.pid, Word { time, offset, record });
+         true
+     }
+ 
+-    pub(crate) fn lost(&mut self, started: Option<u64>, now: u64, drop_root: bool) {
+-        if self.rearmed && started.is_some_and(|ms| now.saturating_sub(ms) < RAPID_LOSS_MS) {
+-            self.words.clear();
+-        } else if drop_root && let Some(root) = self.root {
+-            self.words.remove(&root.pid);
++    pub(crate) fn lost(&mut self, started: Option<u64>, now: u64, cause: LossCause) {
++        let stable = started.is_some_and(|ms| now.saturating_sub(ms) >= STABLE_RUN_MS);
++        if stable {
++            self.rapid_faults = 0;
++            if let Some(carry) = &mut self.pending_carry {
++                carry.rapid_faults = 0;
++            }
++        }
++        match cause {
++            LossCause::Infrastructure => {
++                // Reboot, daemon restart, or holder loss is never a program fault.
++            }
++            LossCause::ProgramSignal(signal) => {
++                if platform::resume_shutdown_signal(signal) {
++                    return;
++                }
++                if let Some(root) = self.root {
++                    self.words.remove(&root.pid);
++                    self.watchers.remove(root.pid);
++                }
++                if self.pending_carry.as_ref().is_some_and(|c| c.as_root) {
++                    self.pending_carry = None;
++                }
++                if self.rearmed && !stable {
++                    self.rapid_faults = self.rapid_faults.saturating_add(1);
++                    if let Some(carry) = &mut self.pending_carry {
++                        carry.rapid_faults = self.rapid_faults;
++                    }
++                    if self.rapid_faults >= MAX_RAPID_FAULTS {
++                        self.words.clear();
++                        self.watchers.clear();
++                        self.pending_carry = None;
++                    }
++                }
++            }
+         }
+     }
+ 
+     fn choice(&self) -> Option<&Record> {
+-        let records = || self.words.values().filter_map(|w| Some((w.offset, w.record.as_ref()?)));
+-        records()
+-            .filter(|(_, r)| !records().any(|(_, ancestor)| r.ancestors.contains(&ancestor.owner)))
++        let native = || {
++            self.words
++                .values()
++                .filter_map(|w| Some((w.offset, w.record.as_ref().filter(|r| r.origin == SpecOrigin::Native)?)))
++        };
++        if let Some((_, record)) = native()
++            .filter(|(_, r)| !native().any(|(_, ancestor)| r.ancestors.contains(&ancestor.owner)))
++            .max_by_key(|(offset, _)| *offset)
++        {
++            return Some(record);
++        }
++        self.words
++            .values()
++            .filter_map(|w| Some((w.offset, w.record.as_ref().filter(|r| r.origin == SpecOrigin::Carried)?)))
+             .max_by_key(|(offset, _)| *offset)
+             .map(|(_, record)| record)
+     }
+ 
++    fn is_owner_alive(&self, owner: Identity) -> bool {
++        if !self.same_boot() {
++            return false;
++        }
++        if let Some(gone) = self.watchers.get(owner.pid).and_then(platform::ProcessWatcher::is_gone) {
++            return !gone;
++        }
++        let expected_sid = self.root.map(|r| r.pid);
++        match platform::resume_process(owner.pid) {
++            ProcessState::Alive(p) => !matches!(owner.same_process(p.identity, expected_sid), Some(false)),
++            ProcessState::Gone | ProcessState::Unknown => false,
++        }
++    }
++
+     pub(crate) fn prepare(
+         &self,
+         state: &std::path::Path,
+         id: u32,
+         shell: &[String],
+         cwd: &str,
+-    ) -> Option<(String, Vec<String>, String)> {
++        terminal_is_shell: bool,
++    ) -> Option<PreparedLaunch> {
+         if platform::resume_user().as_ref() != Some(&self.user) {
+             return None;
+         }
+-        let record = self.choice()?;
+-        if matches!(platform::resume_process(record.owner.pid), ProcessState::Alive(p) if p.identity == record.owner) {
+-            return None;
++        if let Some(record) = self.choice() {
++            if self.is_owner_alive(record.owner) {
++                return None;
++            }
++            let as_root = record.as_root || (!terminal_is_shell && record.ancestors.is_empty());
++            let (file, nonce, argv, resolved_cwd) = launch::prepare(
++                state,
++                id,
++                shell,
++                cwd,
++                &record.argv,
++                record.reported_cwd.as_deref(),
++                record.owner_cwd.as_deref(),
++                as_root,
++            )
++            .ok()?;
++            return Some(PreparedLaunch {
++                file,
++                argv,
++                cwd: resolved_cwd.clone(),
++                carry: PendingCarry {
++                    nonce,
++                    argv: record.argv.clone(),
++                    cwd: resolved_cwd,
++                    as_root,
++                    rapid_faults: self.rapid_faults,
++                    gone_since: None,
++                },
++            });
+         }
+-        launch::prepare(state, id, shell, cwd, record).ok()
++        let pending = self.pending_carry.as_ref()?;
++        let as_root = pending.as_root;
++        let (file, nonce, argv, resolved_cwd) =
++            launch::prepare(state, id, shell, cwd, &pending.argv, Some(&pending.cwd), None, as_root).ok()?;
++        Some(PreparedLaunch {
++            file,
++            argv,
++            cwd: resolved_cwd.clone(),
++            carry: PendingCarry {
++                nonce,
++                argv: pending.argv.clone(),
++                cwd: resolved_cwd,
++                as_root,
++                rapid_faults: self.rapid_faults.max(pending.rapid_faults),
++                gone_since: None,
++            },
++        })
+     }
+ 
+     fn owners(&self) -> impl Iterator<Item = Identity> + '_ {
+         self.words.values().filter_map(|w| w.record.as_ref().map(|r| r.owner))
+     }
+ 
+-    fn check_exit(&mut self, owner: Identity, gone: bool, now: u64) -> bool {
++    fn check_exit(&mut self, owner: Identity, gone: bool, now: u64, hint: ForegroundHint) -> bool {
+         let Some(word) = self.words.get_mut(&owner.pid) else { return false };
+         let Some(record) = word.record.as_mut().filter(|r| r.owner == owner) else { return false };
++        let new_job = hint.fg_pid.is_some_and(|fg| fg != owner.pid && self.root.is_none_or(|r| fg != r.pid));
++        let grace = if !record.as_root && new_job {
++            0
++        } else if !record.as_root && hint.at_shell {
++            SHELL_EXIT_GRACE_MS
++        } else {
++            EXIT_GRACE_MS
++        };
+         match record.gone_since {
+-            Some(ms) if gone && now.saturating_sub(ms) >= EXIT_GRACE_MS => word.record = None,
++            Some(ms) if gone && now.saturating_sub(ms) >= grace => {
++                word.record = None;
++                self.watchers.remove(owner.pid);
++            }
+             Some(_) if !gone => record.gone_since = None,
++            None if gone && grace == 0 => {
++                word.record = None;
++                self.watchers.remove(owner.pid);
++            }
+             None if gone => record.gone_since = Some(now),
+             _ => return false,
+         }
+         true
+     }
++
++    fn check_pending_carry(&mut self, now: u64, hint: ForegroundHint, launch_missing: bool) -> bool {
++        let Some(carry) = &mut self.pending_carry else { return false };
++        if carry.as_root || !launch_missing {
++            return false;
++        }
++        let new_job = hint.fg_pid.is_some_and(|fg| self.root.is_none_or(|r| fg != r.pid));
++        let idle_at_shell = hint.at_shell || new_job;
++        if !idle_at_shell {
++            if carry.gone_since.take().is_some() {
++                return true;
++            }
++            return false;
++        }
++        let grace = if new_job { 0 } else { SHELL_EXIT_GRACE_MS };
++        match carry.gone_since {
++            Some(ms) if now.saturating_sub(ms) >= grace => {
++                self.pending_carry = None;
++                true
++            }
++            None if grace == 0 => {
++                self.pending_carry = None;
++                true
++            }
++            None => {
++                carry.gone_since = Some(now);
++                true
++            }
++            _ => false,
++        }
++    }
++
++    fn maybe_reset_faults(&mut self, started: Option<u64>, now: u64) -> bool {
++        if self.rapid_faults > 0 && started.is_some_and(|ms| now.saturating_sub(ms) >= STABLE_RUN_MS) {
++            self.rapid_faults = 0;
++            if let Some(carry) = &mut self.pending_carry {
++                carry.rapid_faults = 0;
++            }
++            return true;
++        }
++        false
++    }
+ }
+ 
+ impl Core {
+@@ -258,6 +662,7 @@ impl Core {
+         let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.is_live() && !st.killing.contains(&id)) else {
+             return;
+         };
++        let terminal_is_shell = crate::foreground::is_shell_argv(&t.argv);
+         let Some(resume) = &mut t.resume else { return };
+         let seconds = now / 1000;
+         let mut changed = false;
+@@ -269,7 +674,7 @@ impl Core {
+                     self.save(st);
+                     return;
+                 }
+-                changed |= resume.apply(offset, report, seconds, Resume::owner);
++                changed |= resume.apply(offset, report, seconds, terminal_is_shell, Resume::owner);
+             }
+         }
+         if changed {
+@@ -277,7 +682,7 @@ impl Core {
+         }
+     }
+ 
+-    pub(crate) fn reconcile_resume(&self, id: u32) {
++    pub(crate) fn reconcile_resume(&self, id: u32, hint: ForegroundHint) {
+         let healthy = |st: &State| {
+             !st.stopping
+                 && !st.killing.contains(&id)
+@@ -285,36 +690,56 @@ impl Core {
+                 && !self.restart.load(std::sync::atomic::Ordering::SeqCst)
+                 && !platform::host_shutdown_in_progress()
+         };
+-        let (scope, owners) = {
++        let (scope, root_sid, same_boot, owners, has_pending, launch_file, watchers) = {
+             let st = self.lock();
+             let Some(t) = st.reg.terminals.get(&id).filter(|_| healthy(&st)) else { return };
+             let Some(resume) = &t.resume else { return };
+-            (t.scope.clone(), resume.owners().collect::<Vec<_>>())
++            (
++                t.scope.clone(),
++                resume.root.map(|r| r.pid),
++                resume.same_boot(),
++                resume.owners().collect::<Vec<_>>(),
++                resume.pending_carry.is_some(),
++                resume.launch.clone(),
++                resume.watchers.clone(),
++            )
+         };
+         let observations = owners
+             .into_iter()
+             .filter_map(|owner| {
+-                let gone = match platform::resume_process(owner.pid) {
+-                    ProcessState::Alive(p) => p.identity != owner,
+-                    ProcessState::Gone => true,
+-                    ProcessState::Unknown => return None,
++                let gone = if !same_boot {
++                    true
++                } else if let Some(gone) = watchers.get(owner.pid).and_then(platform::ProcessWatcher::is_gone) {
++                    gone
++                } else {
++                    match platform::resume_process(owner.pid) {
++                        ProcessState::Alive(p) => match owner.same_process(p.identity, root_sid) {
++                            Some(same) => !same,
++                            None => return None,
++                        },
++                        ProcessState::Gone => true,
++                        ProcessState::Unknown => return None,
++                    }
+                 };
+                 Some((owner, gone))
+             })
+             .collect::<Vec<_>>();
+-        if observations.is_empty() {
+-            return;
+-        }
++        let launch_missing = has_pending
++            && launch_file.as_deref().is_none_or(|name| !self.paths.state.join(name).exists());
+         let mut st = self.lock();
+         if !healthy(&st) {
+             return;
+         }
+         let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.scope == scope) else { return };
++        let started = t.program_started_ms;
+         let Some(resume) = &mut t.resume else { return };
+         let now = crate::runtime::now_ms();
+-        let mut changed = false;
++        let mut changed = resume.maybe_reset_faults(started, now);
+         for (owner, gone) in observations {
+-            changed |= resume.check_exit(owner, gone, now);
++            changed |= resume.check_exit(owner, gone, now, hint);
++        }
++        if has_pending {
++            changed |= resume.check_pending_carry(now, hint, launch_missing);
+         }
+         if changed {
+             self.save(&st);
+@@ -331,21 +756,27 @@ mod tests {
+         Resume {
+             token: "private-token".into(),
+             user: "user".into(),
+-            root: None,
++            boot_id: Some("boot-1".into()),
++            root: Some(owner(100, 1)),
+             words: BTreeMap::new(),
++            pending_carry: None,
++            rapid_faults: 0,
+             stream: Stream::default(),
++            watchers: Watchers::default(),
+             launch: None,
+             rearmed: false,
+         }
+     }
+ 
+     fn owner(pid: u32, start: u64) -> Identity {
+-        Identity { pid, start }
++        Identity { pid, start, sid: Some(100), hidden: start == 0 }
+     }
+ 
+     fn set(state: &mut Resume, offset: u64, time: u64, owner: Identity, ancestors: &[Identity]) -> bool {
+-        let action = Some(Action::Set { argv: vec!["private-command".into()], cwd: None });
+-        state.apply(offset, Report { pid: owner.pid, time, action }, 60, |_, _| Some((owner, ancestors.to_vec(), None)))
++        let action = Some(Action::Set { argv: vec!["private-command".into()], cwd: None, carried: false });
++        state.apply(offset, Report { pid: owner.pid, time, action }, 60, false, |_, _| {
++            Some((owner, ancestors.to_vec(), None))
++        })
+     }
+ 
+     #[test]
+@@ -358,11 +789,11 @@ mod tests {
+         assert_eq!(s.choice().unwrap().owner, parent);
+         assert!(set(&mut s, 30, 60, other, &[]));
+         assert_eq!(s.choice().unwrap().owner, other);
+-        assert!(s.apply(40, Report { pid: 3, time: 60, action: None }, 60, |_, _| None));
++        assert!(s.apply(40, Report { pid: 3, time: 60, action: None }, 60, false, |_, _| None));
+         assert_eq!(s.choice().unwrap().owner, parent);
+-        assert!(s.apply(50, clear(), 60, |_, _| None));
++        assert!(s.apply(50, clear(), 60, false, |_, _| None));
+         assert!(!set(&mut s, 10, 60, parent, &[]), "the tail repeats an already consumed report");
+-        assert!(!s.apply(50, clear(), 60, |_, _| None), "it repeats the clear too");
++        assert!(!s.apply(50, clear(), 60, false, |_, _| None), "it repeats the clear too");
+         assert!(!set(&mut s, 60, 59, parent, &[]), "older time is ignored even when emitted later");
+         assert_eq!(s.choice().unwrap().owner, child);
+         let reused = owner(1, 70);
+@@ -372,24 +803,238 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn owner_exit_gets_grace_and_rapid_loss_clears_rearmed_records() {
++    fn native_report_supersedes_carried_ancestor_and_resets_faults() {
++        let mut s = state();
++        s.rapid_faults = 2;
++        s.pending_carry = Some(PendingCarry {
++            nonce: "0".repeat(32),
++            argv: vec!["wrapper".into()],
++            cwd: "/tmp/work".into(),
++            as_root: false,
++            rapid_faults: 2,
++            gone_since: None,
++        });
++        let parent = owner(10, 10);
++        let child = owner(11, 11);
++        let carry_action =
++            Some(Action::Set { argv: vec!["wrapper".into()], cwd: Some("/tmp/work".into()), carried: true });
++        assert!(s.apply(10, Report { pid: 10, time: 60, action: carry_action }, 60, true, |_, _| {
++            Some((parent, vec![owner(100, 1)], None))
++        }));
++        assert!(s.pending_carry.is_none());
++        assert_eq!(s.choice().unwrap().origin, SpecOrigin::Carried);
++        assert_eq!(s.choice().unwrap().owner, parent);
++
++        // Even a child native report must supersede a parent carried record.
++        let native_action = Some(Action::Set {
++            argv: vec!["agent".into(), "--resume".into(), "new".into()],
++            cwd: Some("/tmp/work".into()),
++            carried: false,
++        });
++        assert!(s.apply(20, Report { pid: 11, time: 60, action: native_action }, 60, true, |_, _| {
++            Some((child, vec![parent, owner(100, 1)], None))
++        }));
++        let chosen = s.choice().unwrap();
++        assert_eq!(chosen.origin, SpecOrigin::Native);
++        assert_eq!(chosen.owner, child);
++        assert_eq!(chosen.argv, ["agent", "--resume", "new"]);
++        assert_eq!(s.rapid_faults, 0);
++    }
++
++    #[test]
++    fn unsolicited_carry_report_is_rejected() {
++        let mut s = state();
++        let p = owner(10, 10);
++        let action = Some(Action::Set { argv: vec!["spoof".into()], cwd: Some("/tmp".into()), carried: true });
++        assert!(s.apply(10, Report { pid: 10, time: 60, action }, 60, true, |_, _| Some((p, vec![], None))));
++        assert!(s.choice().is_none());
++    }
++
++    #[test]
++    fn owner_exit_tiers_and_loss_cause_circuit_breaker() {
+         let mut s = state();
+-        let owner = owner(1, 1);
+-        set(&mut s, 10, 60, owner, &[]);
+-        assert!(s.check_exit(owner, true, 60_000));
+-        assert!(!s.check_exit(owner, true, 61_999));
+-        assert!(s.choice().is_some(), "loss during the grace can resume");
+-        assert!(s.check_exit(owner, true, 62_000));
++        let proc = owner(1, 1);
++        set(&mut s, 10, 60, proc, &[]);
++
++        // Default grace is 2000ms without foreground hint.
++        let none = ForegroundHint::default();
++        assert!(s.check_exit(proc, true, 60_000, none));
++        assert!(!s.check_exit(proc, true, 61_999, none));
++        assert!(s.choice().is_some());
++        assert!(s.check_exit(proc, true, 62_000, none));
++        assert!(s.choice().is_none());
++
++        // Returning to interactive shell narrows exit grace to 500ms.
++        set(&mut s, 11, 60, proc, &[]);
++        let at_shell = ForegroundHint { at_shell: true, fg_pid: Some(100) };
++        assert!(s.check_exit(proc, true, 60_000, at_shell));
++        assert!(!s.check_exit(proc, true, 60_499, at_shell));
++        assert!(s.choice().is_some());
++        assert!(s.check_exit(proc, true, 60_500, at_shell));
+         assert!(s.choice().is_none());
+ 
+-        set(&mut s, 11, 60, owner, &[]);
++        // Starting a new foreground job clears a dead owner immediately (0ms).
++        set(&mut s, 12, 60, proc, &[]);
++        let new_job = ForegroundHint { at_shell: false, fg_pid: Some(200) };
++        assert!(s.check_exit(proc, true, 60_000, new_job));
++        assert!(s.choice().is_none());
++
++        // Infrastructure loss never trips rapid_faults or clears rearmed records.
++        set(&mut s, 13, 60, proc, &[]);
+         s.rearmed = true;
+-        s.lost(Some(60_000), 70_000, false);
++        for _ in 0..5 {
++            s.lost(Some(60_000), 61_000, LossCause::Infrastructure);
++        }
++        assert!(s.choice().is_some());
++        assert_eq!(s.rapid_faults, 0);
++
++        // Rapid non-shutdown program faults trip circuit breaker on the 3rd consecutive fault.
++        s.lost(Some(60_000), 61_000, LossCause::ProgramSignal(9));
++        assert_eq!(s.rapid_faults, 1);
++        assert!(s.choice().is_some());
++        s.lost(Some(60_000), 61_000, LossCause::ProgramSignal(9));
++        assert_eq!(s.rapid_faults, 2);
+         assert!(s.choice().is_some());
+-        s.lost(Some(60_000), 69_999, false);
++        s.lost(Some(60_000), 61_000, LossCause::ProgramSignal(9));
++        assert_eq!(s.rapid_faults, 3);
+         assert!(s.choice().is_none());
+     }
+ 
++    #[test]
++    fn hidden_identity_checks_session_to_prevent_cross_session_pid_reuse() {
++        let recorded = Identity { pid: 55, start: 0, sid: Some(100), hidden: true };
++        let same = Identity { pid: 55, start: 0, sid: Some(100), hidden: true };
++        let other_session = Identity { pid: 55, start: 0, sid: Some(999), hidden: true };
++        let visible_reused = Identity { pid: 55, start: 12345, sid: Some(100), hidden: false };
++        assert_eq!(recorded.same_process(same, Some(100)), Some(true));
++        assert_eq!(recorded.same_process(other_session, Some(100)), Some(false));
++        assert_eq!(recorded.same_process(visible_reused, Some(100)), Some(false));
++
++        let visible = Identity { pid: 55, start: 42, sid: Some(100), hidden: false };
++        assert_eq!(visible.same_process(same, Some(100)), None);
++        assert_eq!(visible.same_process(other_session, Some(100)), Some(false));
++    }
++
++    #[test]
++    fn pending_carry_survives_startup_loss_and_clears_on_explicit_clear_or_shell_idle() {
++        let mut s = state();
++        let carry = PendingCarry {
++            nonce: "a".repeat(32),
++            argv: vec!["claude".into(), "--resume".into(), "sid-1".into()],
++            cwd: "/tmp".into(),
++            as_root: false,
++            rapid_faults: 0,
++            gone_since: None,
++        };
++        s.set_pending_carry(carry.clone());
++
++        // Startup interrupted by infrastructure loss preserves pending_carry.
++        s.rearmed = true;
++        s.lost(Some(60_000), 61_000, LossCause::Infrastructure);
++        assert_eq!(s.pending_carry.as_ref(), Some(&carry));
++
++        // Explicit clear=1 from helper failure clears pending_carry immediately.
++        assert!(s.apply(10, Report { pid: 42, time: 60, action: Some(Action::Clear) }, 60, true, |_, _| None));
++        assert!(s.pending_carry.is_none());
++
++        // Idle return to shell after launch file is gone clears pending_carry after SHELL_EXIT_GRACE_MS.
++        s.set_pending_carry(carry.clone());
++        let at_shell = ForegroundHint { at_shell: true, fg_pid: Some(100) };
++        assert!(!s.check_pending_carry(70_000, at_shell, false));
++        assert!(s.check_pending_carry(70_000, at_shell, true));
++        assert!(!s.check_pending_carry(70_499, at_shell, true));
++        assert!(s.pending_carry.is_some());
++        assert!(s.check_pending_carry(70_500, at_shell, true));
++        assert!(s.pending_carry.is_none());
++
++        // Repeated spawn failures trip circuit breaker on 3rd failure.
++        s.set_pending_carry(carry);
++        s.record_spawn_failure();
++        assert!(s.pending_carry.is_some());
++        s.record_spawn_failure();
++        assert!(s.pending_carry.is_some());
++        s.record_spawn_failure();
++        assert!(s.pending_carry.is_none());
++    }
++
++    #[test]
++    fn boot_id_mismatch_treats_persisted_pid_as_dead() {
++        let mut s = state();
++        s.boot_id = Some("different-boot-id".into());
++        let my_pid = std::process::id();
++        let me = Identity { pid: my_pid, start: 0, sid: platform::resume_session(my_pid), hidden: true };
++        if current_boot_id().is_some() {
++            assert!(!s.is_owner_alive(me));
++        }
++    }
++
++    #[test]
++    fn as_root_is_false_for_shell_tabs_and_preserved_for_direct_root_programs() {
++        let mut s = state();
++        let root_pid = owner(100, 1);
++        let action = || Some(Action::Set { argv: vec!["agent".into()], cwd: Some("/tmp".into()), carried: false });
++
++        // Shell terminal never marks a record as_root even if ancestors is empty.
++        assert!(s.apply(10, Report { pid: 100, time: 60, action: action() }, 60, true, |_, _| {
++            Some((root_pid, vec![], None))
++        }));
++        assert!(!s.choice().unwrap().as_root);
++
++        // Direct non-shell root program sets as_root = true.
++        let mut direct = state();
++        assert!(direct.apply(10, Report { pid: 100, time: 60, action: action() }, 60, false, |_, _| {
++            Some((root_pid, vec![], None))
++        }));
++        assert!(direct.choice().unwrap().as_root);
++
++        // After recovery, even though terminal.argv became shell, pending_carry.as_root preserves as_root = true.
++        let mut recovered = state();
++        recovered.set_pending_carry(PendingCarry {
++            nonce: "b".repeat(32),
++            argv: vec!["agent".into()],
++            cwd: "/tmp".into(),
++            as_root: true,
++            rapid_faults: 0,
++            gone_since: None,
++        });
++        assert!(recovered.apply(10, Report { pid: 100, time: 60, action: action() }, 60, true, |_, _| {
++            Some((root_pid, vec![], None))
++        }));
++        assert!(recovered.choice().unwrap().as_root);
++    }
++
++    #[test]
++    fn legacy_json_deserializes_with_safe_defaults() {
++        let legacy = r#"{
++            "token": "tok",
++            "user": "1000",
++            "root": {"pid": 10, "start": 100},
++            "words": {
++                "11": {
++                    "time": 1700000000,
++                    "offset": 5,
++                    "record": {
++                        "owner": {"pid": 11, "start": 0},
++                        "ancestors": [],
++                        "argv": ["claude", "--resume", "abc"],
++                        "reported_cwd": "/tmp",
++                        "owner_cwd": null,
++                        "gone_since": null
++                    }
++                }
++            },
++            "launch": null,
++            "rearmed": false
++        }"#;
++        let parsed: Resume = serde_json::from_str(legacy).unwrap();
++        let rec = parsed.choice().unwrap();
++        assert_eq!(rec.origin, SpecOrigin::Native);
++        assert!(!rec.as_root);
++        assert!(rec.owner.is_hidden());
++        assert_eq!(parsed.rapid_faults, 0);
++        assert!(parsed.pending_carry.is_none());
++    }
++
+     #[test]
+     fn terminal_projection_never_serializes_resume_data() {
+         let mut s = state();
+diff --git a/crates/herdr-core/src/resume/launch.rs b/crates/herdr-core/src/resume/launch.rs
+index e89274c..62f8338 100644
+--- a/crates/herdr-core/src/resume/launch.rs
++++ b/crates/herdr-core/src/resume/launch.rs
+@@ -1,4 +1,3 @@
+-use super::Record;
+ use crate::platform;
+ use serde::{Deserialize, Serialize};
+ use std::io::{self, Read, Write};
+@@ -13,29 +12,33 @@ struct Launch {
+     shell: Vec<String>,
+ }
+ 
++#[allow(clippy::too_many_arguments)]
+ pub(super) fn prepare(
+     state: &Path,
+     id: u32,
+     shell: &[String],
+     fallback_cwd: &str,
+-    record: &Record,
+-) -> io::Result<(String, Vec<String>, String)> {
++    argv: &[String],
++    reported_cwd: Option<&str>,
++    owner_cwd: Option<&str>,
++    as_root: bool,
++) -> io::Result<(String, String, Vec<String>, String)> {
+     platform::secure_state_dir(state)?;
+     let is_dir = |path: &str| Path::new(path).is_dir();
+-    let cwd = if let Some(dir) = &record.reported_cwd {
++    let cwd = if let Some(dir) = reported_cwd {
+         if !is_dir(dir) {
+             return Err(io::ErrorKind::NotFound.into());
+         }
+         dir
+     } else {
+-        record.owner_cwd.as_deref().filter(|dir| is_dir(dir)).unwrap_or(fallback_cwd)
++        owner_cwd.filter(|dir| is_dir(dir)).unwrap_or(fallback_cwd)
+     };
+-    let name = format!("resume-{id}-{}.json", platform::random_hex());
++    let nonce = platform::random_hex();
++    let name = format!("resume-{id}-{nonce}.json");
+     let path = std::path::absolute(state)?.join(&name);
+     let helper = platform::resume_executable()?;
+-    let argv =
+-        platform::resume_shell(shell, &helper, &path, record.ancestors.is_empty()).ok_or(io::ErrorKind::Unsupported)?;
+-    let launch = Launch { argv: record.argv.clone(), cwd: cwd.into(), shell: shell.to_vec() };
++    let spawn_argv = platform::resume_shell(shell, &helper, &path, as_root).ok_or(io::ErrorKind::Unsupported)?;
++    let launch = Launch { argv: argv.to_vec(), cwd: cwd.into(), shell: shell.to_vec() };
+     let contents = serde_json::to_vec(&launch)?;
+     let mut file = platform::private_file(&path)?;
+     if let Err(error) = file.write_all(&contents) {
+@@ -43,7 +46,7 @@ pub(super) fn prepare(
+         let _ = std::fs::remove_file(path);
+         return Err(error);
+     }
+-    Ok((name, argv, cwd.into()))
++    Ok((name, nonce, spawn_argv, cwd.into()))
+ }
+ 
+ fn launch_name(path: &Path) -> bool {
+@@ -102,15 +105,58 @@ fn claim(path: &Path) -> io::Result<Launch> {
+     data
+ }
+ 
++#[cfg(unix)]
++fn write_tty_frame(frame: &[u8]) {
++    use std::io::IsTerminal;
++
++    if !std::io::stdout().is_terminal() {
++        return;
++    }
++    let mut out = std::io::stdout().lock();
++    let _ = out.write_all(frame);
++    let _ = out.flush();
++}
++
++#[cfg(unix)]
++fn announce_carry(launch: &Launch) {
++    let Ok(token) = std::env::var(crate::resume::TOKEN) else { return };
++    let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else { return };
++    let Some(frame) =
++        super::protocol::encode_carry_frame(&launch.argv, &launch.cwd, &token, std::process::id(), time.as_secs())
++    else {
++        return;
++    };
++    write_tty_frame(&frame);
++}
++
++#[cfg(unix)]
++fn announce_clear() {
++    let Ok(token) = std::env::var(crate::resume::TOKEN) else { return };
++    let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else { return };
++    let Some(frame) = super::protocol::encode_clear_frame(&token, std::process::id(), time.as_secs()) else {
++        return;
++    };
++    write_tty_frame(&frame);
++}
++
+ pub(crate) fn helper(path: &Path, first: bool) -> i32 {
+     let launch = claim(path).ok();
+     if let Some(launch) = &launch
+         && !launch.argv.is_empty()
+         && std::env::set_current_dir(&launch.cwd).is_ok()
+-        && let Ok(code) = platform::run_resume(&launch.argv, &launch.cwd)
++        && platform::can_run_resume(&launch.argv)
+     {
+-        return code;
++        // On Unix, execv preserves this PID. Bind the resumed process as a
++        // carried record only after verifying cwd and executable, and emit
++        // clear=1 if execv still fails so no phantom record remains.
++        #[cfg(unix)]
++        announce_carry(launch);
++        if let Ok(code) = platform::run_resume(&launch.argv, &launch.cwd) {
++            return code;
++        }
+     }
++    #[cfg(unix)]
++    announce_clear();
+     eprintln!("hc: could not resume the program");
+     if !first {
+         return 1;
+diff --git a/crates/herdr-core/src/resume/protocol.rs b/crates/herdr-core/src/resume/protocol.rs
+index bf6bb71..f7cc9f9 100644
+--- a/crates/herdr-core/src/resume/protocol.rs
++++ b/crates/herdr-core/src/resume/protocol.rs
+@@ -75,6 +75,8 @@ mod tests {
+             "argv=Yg==:Tag=x",
+             "argv=Yg==:unknown=!",
+             "argv=Yg==:need=",
++            "argv=Yg==:src=other",
++            "clear=1:src=carry",
+             "argv=Yg=",
+             "argv=Yh==",
+             "argv=Yg===",
+@@ -92,7 +94,15 @@ mod tests {
+         }
+         assert_eq!(
+             parse("argv=Yg,LA==,:unused=abc").unwrap().action,
+-            Some(Action::Set { argv: vec!["b".into(), ",".into(), "".into()], cwd: None })
++            Some(Action::Set { argv: vec!["b".into(), ",".into(), "".into()], cwd: None, carried: false })
++        );
++        assert_eq!(
++            parse("argv=Yg==:src=carry").unwrap().action,
++            Some(Action::Set { argv: vec!["b".into()], cwd: None, carried: true })
++        );
++        assert_eq!(
++            parse("argv=Yg==:src=native").unwrap().action,
++            Some(Action::Set { argv: vec!["b".into()], cwd: None, carried: false })
+         );
+         assert!(parse("clear=1:pid=6").is_none());
+         assert!(parse("clear=1:time=99999999999999999999999").is_none());
+@@ -100,6 +110,28 @@ mod tests {
+         assert!(parse(&args).unwrap().action.is_some());
+         assert_eq!(parse(&format!("{args},YQ")).unwrap().action, None);
+     }
++
++    #[test]
++    fn carry_and_clear_frames_round_trip_with_hmac() {
++        let argv = vec!["/opt/agent".into(), "--resume".into(), "abc".into()];
++        let carry = encode_carry_frame(&argv, "/tmp/work", TOKEN, 42, TIME).unwrap();
++        let mut stream = Stream::default();
++        let frames = stream.feed(&carry);
++        assert_eq!(frames.len(), 1);
++        let report = authenticate(&frames[0].1, TOKEN, TIME).unwrap();
++        assert_eq!((report.pid, report.time), (42, TIME));
++        assert_eq!(
++            report.action,
++            Some(Action::Set { argv, cwd: Some("/tmp/work".into()), carried: true })
++        );
++
++        let clear = encode_clear_frame(TOKEN, 42, TIME).unwrap();
++        let frames = stream.feed(&clear);
++        assert_eq!(frames.len(), 1);
++        let report = authenticate(&frames[0].1, TOKEN, TIME).unwrap();
++        assert_eq!((report.pid, report.time), (42, TIME));
++        assert_eq!(report.action, Some(Action::Clear));
++    }
+ }
+ use sha2::{Digest, Sha256};
+ use std::collections::HashSet;
+@@ -181,7 +213,7 @@ impl Stream {
+ #[derive(Debug, PartialEq)]
+ pub(super) enum Action {
+     Clear,
+-    Set { argv: Vec<String>, cwd: Option<String> },
++    Set { argv: Vec<String>, cwd: Option<String>, carried: bool },
+ }
+ 
+ pub(super) struct Report {
+@@ -190,6 +222,44 @@ pub(super) struct Report {
+     pub action: Option<Action>,
+ }
+ 
++pub(super) fn encode_carry_frame(argv: &[String], cwd: &str, token: &str, pid: u32, time: u64) -> Option<Vec<u8>> {
++    if argv.is_empty()
++        || argv.len() > 64
++        || token.is_empty()
++        || pid == 0
++        || time == 0
++        || !command(&argv[0])
++        || !Path::new(cwd).is_absolute()
++        || argv.iter().any(|text| text.chars().any(char::is_control))
++        || cwd.chars().any(char::is_control)
++    {
++        return None;
++    }
++    let mut body = format!("pid={pid}:time={time}:argv=");
++    for (index, arg) in argv.iter().enumerate() {
++        if index > 0 {
++            body.push(',');
++        }
++        body.push_str(&crate::put::encode(arg.as_bytes()));
++    }
++    body.push_str(":cwd=");
++    body.push_str(&crate::put::encode(cwd.as_bytes()));
++    body.push_str(":src=carry");
++    let sig = crate::endpoint_tcp::hex_encode(&crate::endpoint_tcp::hmac_sha256(token.as_bytes(), body.as_bytes()));
++    let frame = format!("\x1b]7577;{body}:hmac={sig}\x1b\\");
++    (frame.len() <= LIMIT).then(|| frame.into_bytes())
++}
++
++pub(super) fn encode_clear_frame(token: &str, pid: u32, time: u64) -> Option<Vec<u8>> {
++    if token.is_empty() || pid == 0 || time == 0 {
++        return None;
++    }
++    let body = format!("pid={pid}:time={time}:clear=1");
++    let sig = crate::endpoint_tcp::hex_encode(&crate::endpoint_tcp::hmac_sha256(token.as_bytes(), body.as_bytes()));
++    let frame = format!("\x1b]7577;{body}:hmac={sig}\x1b\\");
++    (frame.len() <= LIMIT).then(|| frame.into_bytes())
++}
++
+ fn mac(body: &[u8], token: &str) -> String {
+     let mut hash = Sha256::new();
+     hash.update(body);
+@@ -262,9 +332,9 @@ fn command(text: &str) -> bool {
+ }
+ 
+ fn parse(body: &str) -> Option<Action> {
+-    const KEYS: &[&str] = &["pid", "time", "mac", "hmac", "argv", "cwd", "clear", "need"];
++    const KEYS: &[&str] = &["pid", "time", "mac", "hmac", "argv", "cwd", "clear", "need", "src"];
+     let mut keys = HashSet::from(["mac", "hmac"]);
+-    let (mut argv, mut cwd, mut clear) = (None, None, false);
++    let (mut argv, mut cwd, mut clear, mut carried) = (None, None, false, false);
+     for pair in body.split(':') {
+         let (key, value) = pair.split_once('=')?;
+         if key.is_empty()
+@@ -291,13 +361,16 @@ fn parse(body: &str) -> Option<Action> {
+             }
+             "clear" if value == "1" => clear = true,
+             "clear" => return None,
++            "src" if value == "carry" => carried = true,
++            "src" if value == "native" => carried = false,
++            "src" => return None,
+             "need" if !value.split(',').all(|key| KEYS.contains(&key)) => return None,
+             _ => {}
+         }
+     }
+     match (clear, argv) {
+-        (true, None) => Some(Action::Clear),
+-        (false, Some(argv)) => Some(Action::Set { argv, cwd }),
++        (true, None) if !carried => Some(Action::Clear),
++        (false, Some(argv)) => Some(Action::Set { argv, cwd, carried }),
+         _ => None,
+     }
+ }
+diff --git a/crates/herdr-core/src/runtime.rs b/crates/herdr-core/src/runtime.rs
+index 1777fe5..b605e22 100644
+--- a/crates/herdr-core/src/runtime.rs
++++ b/crates/herdr-core/src/runtime.rs
+@@ -454,7 +454,7 @@ impl Core {
+             adopted
+         };
+         for &id in &adopted {
+-            self.reconcile_resume(id);
++            self.reconcile_resume(id, crate::resume::ForegroundHint::default());
+         }
+         let core = self.clone();
+         let (instance, path) = (welcome.instance, path.to_path_buf());
+diff --git a/crates/herdr-core/src/terminals.rs b/crates/herdr-core/src/terminals.rs
+index 7d5e3cd..fd522ed 100644
+--- a/crates/herdr-core/src/terminals.rs
++++ b/crates/herdr-core/src/terminals.rs
+@@ -354,9 +354,11 @@ impl Registry {
+             }
+             if pending {
+                 if let Some(resume) = &mut t.resume {
+-                    let drop_root = reason == "signaled"
+-                        && signal.is_some_and(|signal| !crate::platform::resume_shutdown_signal(signal));
+-                    resume.lost(t.program_started_ms, now_ms, drop_root);
++                    let cause = match (reason, signal) {
++                        ("signaled", Some(sig)) => crate::resume::LossCause::ProgramSignal(sig),
++                        _ => crate::resume::LossCause::Infrastructure,
++                    };
++                    resume.lost(t.program_started_ms, now_ms, cause);
+                 }
+                 t.schedule_restart(now_ms);
+                 t.pid = None;
