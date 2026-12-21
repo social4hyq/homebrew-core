@@ -13,6 +13,11 @@ class LlvmAT21 < Formula
     regex(/^llvmorg[._-]v?(21(?:\.\d+)+)$/i)
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/llvm@21-v21.1.8-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0b52f330ca278a63256b3249ce9a17fc96691bb4d719811ff8f6ebf6d30ced95"
+  end
+
   keg_only :versioned_formula
 
   conflicts_with "ohos-sdk", because: "both install `clang` binaries" if OS.ohos?
