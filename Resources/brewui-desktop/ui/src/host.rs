@@ -1063,7 +1063,7 @@ pub fn load_download_counts(env: &HostEnv, refresh: bool) -> Result<HashMap<Stri
         .and_then(|raw| serde_json::from_str::<CachedDownloads>(&raw).ok());
     if !refresh
         && let Some(cached) = &cached
-        && now_millis().saturating_sub(cached.fetched_at) < 60 * 60 * 1000
+        && now_millis().saturating_sub(cached.fetched_at) < 24 * 60 * 60 * 1000
     {
         return Ok(cached.counts.clone());
     }

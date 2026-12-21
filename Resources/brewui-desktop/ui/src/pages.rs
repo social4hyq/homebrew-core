@@ -211,18 +211,30 @@ impl BrewUi {
     ) -> Option<AnyElement> {
         let p = self.palette(window);
         let content = match self.page {
-            Page::Installed | Page::Upgrades if self.inventory_loading => skeleton_inspector(p),
+            Page::Installed | Page::Upgrades
+                if self.inventory_loading && !self.inventory_loaded =>
+            {
+                skeleton_inspector(p)
+            }
             Page::Installed => self.inspector_package(self.selected_package(), cx, &p),
             Page::Upgrades => self.inspector_package(self.selected_upgrade(), cx, &p),
-            Page::DesktopApps if self.desktop_loading => skeleton_inspector(p),
+            Page::DesktopApps if self.desktop_loading && !self.desktop_loaded => {
+                skeleton_inspector(p)
+            }
+            // Refreshing desktop apps keeps the current list and inspector visible.
             Page::DesktopApps => self.inspector_desktop(self.selected_desktop(), cx, &p),
-            Page::Discover if self.discover_loading => skeleton_inspector(p),
+            Page::Discover if self.discover_loading && !self.discover_loaded => {
+                skeleton_inspector(p)
+            }
             Page::Discover => self.inspector_discover(self.selected_discover(), cx, &p),
-            Page::Services if self.services_loading || self.service_detail_loading => {
+            Page::Services
+                if (self.services_loading && !self.services_loaded)
+                    || (self.service_detail_loading && self.service_info.is_none()) =>
+            {
                 skeleton_inspector(p)
             }
             Page::Services => self.inspector_service(cx, &p),
-            Page::Doctor if self.doctor_loading => skeleton_inspector(p),
+            Page::Doctor if self.doctor_loading && !self.doctor_loaded => skeleton_inspector(p),
             Page::Doctor => self.inspector_doctor(cx, &p),
             Page::Configuration => return None,
         };
@@ -272,11 +284,15 @@ impl BrewUi {
         let refresh = action_button(
             this.clone(),
             "installed-refresh",
-            l10n::text("刷新", "Refresh"),
+            if self.inventory_loading {
+                l10n::text("刷新中…", "Refreshing…")
+            } else {
+                l10n::text("刷新", "Refresh")
+            },
             BtnKind::Secondary,
             !self.inventory_loading,
             p,
-            |ui, window, cx| ui.refresh_inventory(window, cx),
+            |ui, window, cx| ui.force_refresh_inventory(window, cx),
         );
         let bar = div()
             .flex_none()
@@ -360,7 +376,7 @@ impl BrewUi {
                     .child(error.clone()),
             );
         }
-        if self.inventory_loading {
+        if self.inventory_loading && !self.inventory_loaded {
             column = column.child(skeleton_package_rows(12, 76.0, p));
         } else if !self.inventory_loaded && self.env_error.is_empty() {
             column = column.child(empty_state(
@@ -561,11 +577,15 @@ impl BrewUi {
         let refresh = action_button(
             this.clone(),
             "upgrades-refresh",
-            l10n::text("刷新", "Refresh"),
+            if self.inventory_loading {
+                l10n::text("检查中…", "Checking…")
+            } else {
+                l10n::text("刷新", "Refresh")
+            },
             BtnKind::Secondary,
             !self.inventory_loading,
             p,
-            |ui, window, cx| ui.refresh_inventory(window, cx),
+            |ui, window, cx| ui.force_refresh_inventory(window, cx),
         );
         let bar = div()
             .flex_none()
@@ -578,11 +598,20 @@ impl BrewUi {
             .border_color(p.border_soft)
             .child(page_header(
                 l10n::text("可用升级", "Available Upgrades"),
-                format!(
-                    "{} {}",
-                    self.outdated_count(),
-                    l10n::text("个软件包可升级到最新版本", "packages can be upgraded")
-                ),
+                if self.inventory_error.is_some() {
+                    format!(
+                        "{} {} — {}",
+                        self.outdated_count(),
+                        l10n::text("个软件包可升级到最新版本", "packages can be upgraded"),
+                        l10n::text("上次检查失败", "last check failed")
+                    )
+                } else {
+                    format!(
+                        "{} {}",
+                        self.outdated_count(),
+                        l10n::text("个软件包可升级到最新版本", "packages can be upgraded")
+                    )
+                },
                 p,
             ))
             .child(command_block(
@@ -639,7 +668,7 @@ impl BrewUi {
                     .child(error.clone()),
             );
         }
-        if self.inventory_loading {
+        if self.inventory_loading && !self.inventory_loaded {
             column = column.child(skeleton_package_rows(12, 76.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
@@ -797,11 +826,11 @@ impl BrewUi {
                 )
             },
         );
-        let summary = if self.desktop_loading {
+        let summary = if self.desktop_loading && !self.desktop_loaded {
             l10n::text("正在读取桌面应用目录…", "Loading desktop catalogue…").to_string()
         } else {
             format!(
-                "{} {} · {} {} · {} {} · {} {}{}",
+                "{} {} · {} {} · {} {} · {} {}{}{}",
                 self.desktop_apps.len(),
                 l10n::text("个应用", "apps"),
                 installed,
@@ -810,6 +839,11 @@ impl BrewUi {
                 l10n::text("可更新", "updates"),
                 apps.len(),
                 l10n::text("当前显示", "shown"),
+                if self.desktop_loading {
+                    l10n::text(" · 正在刷新", " · refreshing")
+                } else {
+                    ""
+                },
                 if state_loading {
                     l10n::text(" · 正在查询设备", " · querying device")
                 } else {
@@ -903,7 +937,7 @@ impl BrewUi {
                     .child(self.desktop_catalogue_error.clone()),
             );
         }
-        if self.desktop_loading {
+        if self.desktop_loading && !self.desktop_loaded {
             column = column.child(skeleton_package_rows(10, 82.0, p));
         } else if apps.is_empty() {
             column = column.child(empty_state(
@@ -1071,7 +1105,7 @@ impl BrewUi {
             p,
             |ui, window, cx| ui.refresh_discover(true, window, cx),
         );
-        let searching = !self.discover_query.trim().is_empty();
+        let searching = !self.discover_applied_query.trim().is_empty();
         let heading = if searching {
             l10n::text("搜索结果", "Search Results")
         } else {
@@ -1082,7 +1116,7 @@ impl BrewUi {
                 "{} {} “{}”",
                 items.len(),
                 l10n::text("个软件包匹配", "packages match"),
-                self.discover_query.trim()
+                self.discover_applied_query.trim()
             )
         } else {
             l10n::text(
@@ -1150,11 +1184,11 @@ impl BrewUi {
                     .child(self.discover_error.clone()),
             );
         }
-        if self.discover_loading {
+        if self.discover_loading && !self.discover_loaded {
             column = column.child(skeleton_package_rows(12, 80.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state(
-                if self.discover_query.trim().is_empty() {
+                if self.discover_applied_query.trim().is_empty() {
                     l10n::text("目录为空", "The catalogue is empty")
                 } else {
                     l10n::text("没有匹配的软件包", "No matching packages")
@@ -1364,9 +1398,13 @@ impl BrewUi {
                     .child(action_button(
                         this.clone(),
                         "services-refresh",
-                        l10n::text("刷新", "Refresh"),
+                        if self.services_loading {
+                            l10n::text("刷新中…", "Refreshing…")
+                        } else {
+                            l10n::text("刷新", "Refresh")
+                        },
                         BtnKind::Secondary,
-                        true,
+                        !self.services_loading,
                         p,
                         |ui, window, cx| ui.refresh_services(window, cx),
                     )),
@@ -1390,7 +1428,7 @@ impl BrewUi {
                     .child(self.services_error.clone()),
             );
         }
-        if self.services_loading || !self.services_loaded {
+        if self.services_loading && !self.services_loaded {
             column = column.child(skeleton_plain_rows(10, 52.0, p));
         } else if items.is_empty() {
             column = column.child(empty_state("没有可显示的服务", "此筛选下没有服务", p));
@@ -1461,7 +1499,11 @@ impl BrewUi {
                             .on_click(move |_, window, cx| {
                                 let name = name_click.clone();
                                 this_row.update(cx, |ui, cx| {
-                                    ui.services_selected = name.clone();
+                                    if ui.services_selected != name {
+                                        ui.services_selected = name.clone();
+                                        ui.service_info = None;
+                                        ui.service_log = None;
+                                    }
                                     ui.load_service_details(&name, window, cx);
                                     cx.notify();
                                 });
@@ -1489,7 +1531,7 @@ impl BrewUi {
         let p = *p;
         let raw = self.doctor_raw.clone();
         let raw_copy = raw.clone();
-        let loaded = self.doctor_loaded && !self.doctor_loading;
+        let loaded = self.doctor_loaded;
         let valid = self.doctor.is_some();
         let findings = self
             .doctor
@@ -1497,7 +1539,13 @@ impl BrewUi {
             .map(|d| d.findings.clone())
             .unwrap_or_default();
         let selected = self.doctor_selected;
-        let subtitle = if loaded {
+        let subtitle = if self.doctor_loading && loaded {
+            l10n::text(
+                "正在重新检查 Harmonybrew 环境…",
+                "Re-checking the Harmonybrew environment…",
+            )
+            .to_string()
+        } else if loaded {
             if valid {
                 format!(
                     "{} {}",
@@ -1533,9 +1581,13 @@ impl BrewUi {
             .child(action_button(
                 this.clone(),
                 "doctor-run",
-                l10n::text("再次运行", "Run Again"),
+                if self.doctor_loading {
+                    l10n::text("检查中…", "Checking…")
+                } else {
+                    l10n::text("再次运行", "Run Again")
+                },
                 BtnKind::Secondary,
-                loaded && !self.task_phase.is_running(),
+                !self.doctor_loading && !self.task_phase.is_running(),
                 p,
                 |ui, window, cx| ui.refresh_doctor(window, cx),
             ));
@@ -1546,6 +1598,18 @@ impl BrewUi {
             .min_h_0()
             .w_full()
             .child(bar);
+        if !self.doctor_error.is_empty() && valid {
+            column = column.child(
+                div()
+                    .flex_none()
+                    .px(px(14.0))
+                    .py(px(6.0))
+                    .bg(p.warning_soft)
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.warning)
+                    .child(self.doctor_error.clone()),
+            );
+        }
         if !loaded {
             column = column.child(skeleton_plain_rows(9, 60.0, p));
         } else if !valid {
@@ -1921,7 +1985,7 @@ impl BrewUi {
                     },
                 )),
         );
-        if self.taps_loading {
+        if self.taps_loading && !self.taps_loaded {
             taps = taps.child(
                 div()
                     .flex()
@@ -2175,9 +2239,13 @@ impl BrewUi {
                 .child(action_button(
                     this.clone(),
                     "config-refresh",
-                    l10n::text("刷新", "Refresh"),
+                    if self.config_loading {
+                        l10n::text("刷新中…", "Refreshing…")
+                    } else {
+                        l10n::text("刷新", "Refresh")
+                    },
                     BtnKind::Secondary,
-                    true,
+                    !self.config_loading,
                     p,
                     |ui, window, cx| {
                         ui.refresh_config(window, cx);
@@ -2205,7 +2273,7 @@ impl BrewUi {
                     .child(self.config_error.clone()),
             );
         }
-        if self.config_error.is_empty() && (self.config_loading || !self.config_loaded) {
+        if self.config_error.is_empty() && !self.config_loaded {
             config_card = config_card.child(skeleton_report_lines(p));
         } else if self.config.is_empty() && self.config_error.is_empty() {
             config_card = config_card.child(
