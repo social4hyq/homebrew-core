@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 38
+  revision 39
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r39"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "762a1b78922492e190c44e73347bca1a9340f2d8852c7f020f1ecd44c72d2065"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r40"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "144a6d5ca58befc95f2c5520652fc3e8b0c9381cf09dfa6689d44d934bc474cd"
   end
 
   depends_on "node" => :build
@@ -356,6 +356,7 @@ class BrewuiDesktop < Formula
 
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal ["ohos.permission.INTERNET", "ohos.permission.GET_NETWORK_INFO",
+                  "ohos.permission.ACCESS_CERT_MANAGER",
                   "ohos.permission.SET_WINDOW_TRANSPARENT",
                   "ohos.permission.READ_PASTEBOARD",
                   "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"],

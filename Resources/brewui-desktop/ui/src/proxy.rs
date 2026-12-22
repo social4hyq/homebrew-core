@@ -85,6 +85,38 @@ fn encode_userinfo(raw: &str) -> String {
     out
 }
 
+/// System OpenSSL CA directory used as the second trust store with a user bundle.
+pub const SYSTEM_CA_PATH: &str = "/system/etc/security/certificates";
+
+/// Adds `--cacert <bundle>` and `--capath <system dir>` only when a non-empty
+/// user CA bundle is available. Never adds `-k`/`--insecure`.
+pub fn curl_ca_args(ca_cert_file: Option<&str>) -> Vec<String> {
+    let Some(path) = ca_cert_file.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Vec::new();
+    };
+    vec![
+        "--cacert".to_string(),
+        path.to_string(),
+        "--capath".to_string(),
+        SYSTEM_CA_PATH.to_string(),
+    ]
+}
+
+/// Environment equivalents of the curl CA flags for brew/git subprocesses.
+#[allow(dead_code)]
+pub fn ca_environment(ca_cert_file: Option<&str>) -> Vec<(String, String)> {
+    let Some(path) = ca_cert_file.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Vec::new();
+    };
+    vec![
+        ("CURL_CA_BUNDLE".to_string(), path.to_string()),
+        ("SSL_CERT_FILE".to_string(), path.to_string()),
+        ("SSL_CERT_DIR".to_string(), SYSTEM_CA_PATH.to_string()),
+        ("GIT_SSL_CAINFO".to_string(), path.to_string()),
+        ("GIT_SSL_CAPATH".to_string(), SYSTEM_CA_PATH.to_string()),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +182,39 @@ mod tests {
             }))
             .is_empty()
         );
+    }
+
+    #[test]
+    fn builds_curl_ca_args_only_for_nonempty_bundle() {
+        assert!(curl_ca_args(None).is_empty());
+        assert!(curl_ca_args(Some("   ")).is_empty());
+        assert_eq!(
+            curl_ca_args(Some("/sandbox/user-ca-bundle.pem")),
+            vec![
+                "--cacert".to_string(),
+                "/sandbox/user-ca-bundle.pem".to_string(),
+                "--capath".to_string(),
+                SYSTEM_CA_PATH.to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn builds_ca_environment_for_brew_and_git() {
+        assert!(ca_environment(None).is_empty());
+        assert!(ca_environment(Some("")).is_empty());
+        let env = ca_environment(Some("/sandbox/user-ca-bundle.pem"));
+        let lookup = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(
+            lookup("CURL_CA_BUNDLE"),
+            Some("/sandbox/user-ca-bundle.pem")
+        );
+        assert_eq!(lookup("SSL_CERT_FILE"), Some("/sandbox/user-ca-bundle.pem"));
+        assert_eq!(lookup("SSL_CERT_DIR"), Some(SYSTEM_CA_PATH));
+        assert_eq!(
+            lookup("GIT_SSL_CAINFO"),
+            Some("/sandbox/user-ca-bundle.pem")
+        );
+        assert_eq!(lookup("GIT_SSL_CAPATH"), Some(SYSTEM_CA_PATH));
     }
 }

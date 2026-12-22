@@ -18,6 +18,9 @@
         "name": "ohos.permission.GET_NETWORK_INFO"
       },
       {
+        "name": "ohos.permission.ACCESS_CERT_MANAGER"
+      },
+      {
         "name": "ohos.permission.SET_WINDOW_TRANSPARENT"
       },
       {

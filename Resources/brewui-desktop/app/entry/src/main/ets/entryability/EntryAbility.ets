@@ -1,6 +1,9 @@
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { certificateManager } from '@kit.DeviceCertificateKit';
+import { util } from '@kit.ArkTS';
 import connection from '@ohos.net.connection';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
 import { LazyPlugin, NativeAbility } from '@ohos-rs/ability';
 import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
@@ -29,6 +32,7 @@ interface BrewUiHostEnv {
   cacheDir: string;
   resourceDir: string;
   proxyFile: string;
+  caCertFile: string;
   token: string;
 }
 
@@ -38,6 +42,7 @@ interface SystemProxyConfig {
   username: string;
   password: string;
   exclusionList: string[];
+  ca_cert_file: string;
 }
 
 export default class EntryAbility extends NativeAbility {
@@ -58,6 +63,7 @@ export default class EntryAbility extends NativeAbility {
   private tokenPaths: string[] = [];
   private embeddedHostStarted: boolean = false;
   private proxyRefreshGeneration: number = 0;
+  private userCaRefreshGeneration: number = 0;
 
   private configureTokenPaths(): void {
     this.tokenPaths = [
@@ -107,6 +113,104 @@ export default class EntryAbility extends NativeAbility {
     return `${this.context.filesDir}/brewui-proxy.json`;
   }
 
+  private caCertFilePath(): string {
+    return `${this.context.filesDir}/user-ca-bundle.pem`;
+  }
+
+  private removeIfPresent(path: string): void {
+    try {
+      if (fs.accessSync(path)) {
+        fs.unlinkSync(path);
+      }
+    } catch (error) {
+      // Nothing to remove.
+    }
+  }
+
+  private writeSandboxFileAtomic(path: string, content: string): boolean {
+    const tempPath = `${path}.tmp`;
+    try {
+      this.writeSandboxFile(tempPath, content);
+      fs.renameSync(tempPath, path);
+      return true;
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, 'write %{public}s failed: %{public}s', path, JSON.stringify(failure));
+      this.removeIfPresent(tempPath);
+      return false;
+    }
+  }
+
+  private certificateToPem(cert: Object): string {
+    if (typeof cert === 'string') {
+      return cert as string;
+    }
+    if (cert instanceof Uint8Array) {
+      const decoded = util.TextDecoder.create('utf-8').decodeToString(cert);
+      if (decoded.includes('-----BEGIN CERTIFICATE-----')) {
+        return decoded;
+      }
+      const encoded = new util.Base64Helper().encodeToStringSync(cert);
+      return `-----BEGIN CERTIFICATE-----\n${encoded}\n-----END CERTIFICATE-----\n`;
+    }
+    return '';
+  }
+
+  private async rebuildUserCaBundle(): Promise<string> {
+    const result = await certificateManager.getAllUserTrustedCertificates();
+    const certList = result?.certList ?? [];
+    const pems: string[] = [];
+    for (let index = 0; index < certList.length; index++) {
+      try {
+        const detail = await certificateManager.getUserTrustedCertificate(certList[index].uri);
+        const rawCert = detail?.certInfo?.cert;
+        if (!rawCert) {
+          continue;
+        }
+        const pem = this.certificateToPem(rawCert as Object)
+          .split('\r\n').join('\n').trim();
+        if (pem.length > 0) {
+          pems.push(pem + '\n');
+        }
+      } catch (error) {
+        const failure = error as BusinessError;
+        hilog.warn(0x0000, TAG, 'read user CA failed: %{public}s', JSON.stringify(failure));
+      }
+    }
+    return pems.join('');
+  }
+
+  /**
+   * Exports all user-installed CA certificates (including enterprise gateway
+   * CAs installed through system settings or MDM) into a sandbox PEM bundle.
+   * Consumers only use it when the file exists and is non-empty.
+   */
+  private refreshUserCaBundle(): void {
+    this.userCaRefreshGeneration += 1;
+    const generation = this.userCaRefreshGeneration;
+    this.rebuildUserCaBundle().then((content: string) => {
+      if (generation !== this.userCaRefreshGeneration) {
+        return;
+      }
+      const bundlePath = this.caCertFilePath();
+      const count = content.split('-----BEGIN CERTIFICATE-----').length - 1;
+      if (count <= 0 || content.trim().length === 0) {
+        this.removeIfPresent(bundlePath);
+        hilog.info(0x0000, TAG, 'user CA bundle refreshed: 0 certs');
+        return;
+      }
+      if (this.writeSandboxFileAtomic(bundlePath, content)) {
+        hilog.info(0x0000, TAG, 'user CA bundle refreshed: %{public}d certs', count);
+      }
+    }).catch((error: BusinessError) => {
+      if (generation !== this.userCaRefreshGeneration) {
+        return;
+      }
+      hilog.warn(0x0000, TAG, 'refresh user CA bundle failed: %{public}s', JSON.stringify(error));
+      this.removeIfPresent(this.caCertFilePath());
+    });
+  }
+
   private writeProxyConfig(config: SystemProxyConfig): void {
     try {
       this.writeSandboxFile(this.proxyFilePath(), JSON.stringify(config));
@@ -137,6 +241,7 @@ export default class EntryAbility extends NativeAbility {
       username: '',
       password: '',
       exclusionList: [],
+      ca_cert_file: this.caCertFilePath(),
     };
     try {
       connection.getDefaultHttpProxy().then((proxy) => {
@@ -150,6 +255,7 @@ export default class EntryAbility extends NativeAbility {
             username: proxy.username ?? '',
             password: proxy.password ?? '',
             exclusionList: proxy.exclusionList ?? [],
+            ca_cert_file: this.caCertFilePath(),
           });
         } else {
           this.writeProxyConfig(direct);
@@ -178,6 +284,7 @@ export default class EntryAbility extends NativeAbility {
       cacheDir: this.context.cacheDir,
       resourceDir: this.context.resourceDir,
       proxyFile: this.proxyFilePath(),
+      caCertFile: this.caCertFilePath(),
       token: token,
     };
     this.writeSandboxFile(`${this.context.filesDir}/brewui-env.json`, JSON.stringify(payload));
@@ -223,6 +330,7 @@ export default class EntryAbility extends NativeAbility {
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.refreshSystemProxy();
+    this.refreshUserCaBundle();
     this.configureTokenPaths();
     try {
       const token = this.currentHostToken();
@@ -239,5 +347,6 @@ export default class EntryAbility extends NativeAbility {
   override onForeground(): void {
     super.onForeground();
     this.refreshSystemProxy();
+    this.refreshUserCaBundle();
   }
 }
