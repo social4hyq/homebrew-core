@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 
 --- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
 +++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
-@@ -2420,8 +2420,7 @@ void ScreenshotToolPalette::setScrollingScreenshotMode(bool enabled) {
+@@ -2473,8 +2473,7 @@
      m_scrollingScreenshotMode = enabled;
      updateScrollingRecognitionButtons();
      if (m_scrollingAutoScroll) {
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          emit scrollingAutoScrollChanged(false);
      }
      if (enabled) {
-@@ -2451,9 +2450,10 @@ void ScreenshotToolPalette::setScrollingFileOnly(bool fileOnly) {
+@@ -2503,9 +2502,10 @@
      setCloudUploadBusy(m_cloudUploadBusy);
      updateScrollingRecognitionButtons();
      const bool saveInLayout =
@@ -26,22 +26,23 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      if (m_saveButton && !saveInLayout)
          applyMainToolbarLayout(true);
      else
-@@ -2958,8 +2958,14 @@ void ScreenshotToolPalette::refreshRecordingMouseOptions() {
+@@ -3010,6 +3010,15 @@
      m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
      m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
      m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
 +    const bool inputEffectsAvailable =
 +        snow_shot::presentation::recordingPlatformCapabilities().inputEffects;
-     for (auto* checkbox : {m_recordHighlightCheckbox.data(), m_recordClicksCheckbox.data(),
-                            m_recordScrollingCheckbox.data()}) {
++    for (auto* checkbox : {m_recordHighlightCheckbox.data(), m_recordClicksCheckbox.data(),
++                           m_recordScrollingCheckbox.data()}) {
 +        checkbox->setEnabled(inputEffectsAvailable);
 +        if (!inputEffectsAvailable) {
 +            checkbox->setToolTip(tr("Mouse effects are not supported on this platform"));
 +        }
-         auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-         tokens.metrics.checkboxSize = scaledMetric(16);
-         tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
-@@ -2991,10 +2997,17 @@ void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
++    }
+ }
+ 
+ void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
+@@ -3029,10 +3038,17 @@
      m_recordLettersAndSymbolsCheckbox->setChecked(m_recordingRecordLettersAndSymbols);
      m_recordControlKeysCheckbox->setChecked(m_recordingRecordControlKeys);
      m_recordPreserveKeyboardShortcutsCheckbox->setChecked(m_recordingPreserveKeyboardShortcuts);
@@ -58,18 +59,18 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 +            checkbox->setToolTip(tr("Keyboard overlay is not supported on this platform"));
 +        }
          checkbox->setAccessibleName(checkbox->text());
-         auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-         tokens.metrics.checkboxSize = scaledMetric(16);
-@@ -3032,6 +3045,8 @@ void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
-         textFont.setPixelSize(scaledMetric(14));
-         checkbox->setFont(textFont);
+     }
+ }
+@@ -3051,6 +3067,8 @@
+         checkbox->setAccessibleDescription(description);
+         checkbox->setChecked(checked);
      };
 +    const bool followMouseAvailable =
 +        snow_shot::presentation::recordingPlatformCapabilities().followMouse;
      updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
                     tr("Animate the recording area as it follows the cursor."),
                     m_recordingFollowMouseSmoothMovement);
-@@ -3044,6 +3059,14 @@ void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
+@@ -3063,6 +3081,14 @@
          m_recordFollowMouseOptimizeFullScreenCheckbox, tr("Optimize full-screen recording"),
          tr("When recording a full monitor, capture the entire monitor under the cursor."),
          m_recordingFollowMouseOptimizeFullScreen);
@@ -81,10 +82,10 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 +            checkbox->setToolTip(tr("Follow mouse is not supported on this platform"));
 +        }
 +    }
-     if (auto* content = m_recordFollowMousePopover->contentWidget()) {
-         content->layout()->setSpacing(scaledMetric(8));
-     }
-@@ -3200,6 +3223,11 @@ void ScreenshotToolPalette::setLayoutCompactionState(ScreenshotLayoutCompaction
+ }
+ 
+ void ScreenshotToolPalette::refreshRecordingOptionRadio(adqt::widgets::AdRadio* radio,
+@@ -3203,6 +3229,11 @@
      }
  }
  
@@ -96,7 +97,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
      m_scrollingAutoScrollIntervalMs =
          std::clamp(milliseconds, kScreenshotScrollingAutoScrollIntervalMinimum,
-@@ -6109,9 +6137,10 @@ void ScreenshotToolPalette::refreshActionToolGroup(int groupIndex) {
+@@ -6117,9 +6148,10 @@
          if (group.itemIds.contains(save)) {
              entryItemId = save;
          } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
@@ -110,7 +111,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
                  entryItemId = *enabled;
          }
      }
-@@ -6542,8 +6571,8 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
+@@ -6550,8 +6582,8 @@
      auto actionPositions = m_actionToolsLayout.positions;
      const QString save = QStringLiteral("save-as-file");
      if (m_scrollingFileOnly && m_saveButton &&
@@ -121,7 +122,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          actionPositions.push_back({save});
      for (const QStringList& position : std::as_const(actionPositions)) {
          if (std::any_of(position.cbegin(), position.cend(), toolbar_layout::isSeparator)) {
-@@ -8537,31 +8566,75 @@ void ScreenshotToolPalette::updateRecordingExportSettingsControls() {
+@@ -8505,31 +8537,75 @@
      const bool visualEditable =
          editable && snow_shot::presentation::recordingMedia(m_recordingOutputFormat) !=
                          snow_shot::presentation::RecordingMedia::AudioOnly;
@@ -204,7 +205,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          if (!visualEditable) {
              if (m_recordHighlightColorPicker) {
                  m_recordHighlightColorPicker->setPopupVisible(false);
-@@ -8581,12 +8654,18 @@ void ScreenshotToolPalette::updateRecordingExportSettingsControls() {
+@@ -8549,12 +8625,18 @@
          m_recordOutputFormatSelect->setDisabled(!editable);
      }
      if (m_recordMouseTrailColorPicker != nullptr) {
@@ -225,7 +226,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          static_cast<ColorSwatchButton*>(m_recordMouseClickColorPicker->triggerContent())
              ->setSwatchColor(m_recordingMouseClickColor);
      }
-@@ -8601,8 +8680,12 @@ void ScreenshotToolPalette::updateRecordingExportSettingsControls() {
+@@ -8569,8 +8651,12 @@
          setScreenshotToolPaletteButtonActive(m_recordCursorButton, m_recordingCursorVisible);
      }
      if (m_recordKeyboardButton != nullptr) {
@@ -239,7 +240,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      }
      if (m_recordPostProcessingButton != nullptr) {
          m_recordPostProcessingButton->setEnabled(visualEditable);
-@@ -10440,8 +10523,7 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
+@@ -10420,8 +10506,7 @@
      m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
      updateActionCheckboxMetrics();
      connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {
