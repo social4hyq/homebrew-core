@@ -3,6 +3,7 @@
 
 pub use crate::desktop::{DesktopApp, DesktopState};
 use crate::links;
+use crate::proxy::{self, SystemProxy};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -12,7 +13,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const HOST_ADDR: &str = "127.0.0.1:19877";
 const FALLBACK_HOME: &str = "/storage/Users/currentUser";
@@ -26,6 +27,7 @@ pub struct HostEnv {
     pub files_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub resource_dir: PathBuf,
+    pub proxy_file: PathBuf,
     pub token: String,
 }
 
@@ -54,6 +56,10 @@ impl HostEnv {
         let files_dir = field("filesDir").unwrap_or_else(|| SANDBOX_FILES.to_string());
         let cache_dir = field("cacheDir").unwrap_or_else(|| SANDBOX_CACHE.to_string());
         let resource_dir = field("resourceDir").unwrap_or_default();
+        let proxy_file = field("proxyFile")
+            .filter(|path| !path.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(&files_dir).join("brewui-proxy.json"));
         let token = field("token")
             .or_else(|| read_token(&files_dir))
             .or_else(|| {
@@ -72,6 +78,7 @@ impl HostEnv {
             files_dir: files_dir.into(),
             cache_dir: cache_dir.into(),
             resource_dir: resource_dir.into(),
+            proxy_file,
             token,
         })
     }
@@ -1016,6 +1023,68 @@ struct CachedCatalogue {
     etag: Option<String>,
 }
 
+fn read_system_proxy(path: &Path) -> Option<SystemProxy> {
+    let deadline = Instant::now() + Duration::from_millis(800);
+    loop {
+        if let Ok(raw) = fs::read_to_string(path)
+            && let Ok(value) = serde_json::from_str::<Value>(&raw)
+        {
+            let host = value
+                .get("host")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let port = value
+                .get("port")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                .min(u64::from(u16::MAX)) as u32;
+            let username = value
+                .get("username")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let password = value
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let exclusions = value
+                .get("exclusionList")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Some(SystemProxy {
+                host,
+                port,
+                username,
+                password,
+                exclusions,
+            });
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn system_proxy_environment(env: &HostEnv) -> Vec<(String, String)> {
+    let config = read_system_proxy(&env.proxy_file);
+    proxy::proxy_environment(config.as_ref())
+}
+
+fn apply_proxy_env(command: &mut Command, vars: &[(String, String)]) {
+    for (key, value) in vars {
+        command.env(key, value);
+    }
+}
+
 pub fn load_catalogue(
     env: &HostEnv,
     kind: &str,
@@ -1035,7 +1104,7 @@ pub fn load_catalogue(
             return Ok(cached.packages.clone());
         }
     }
-    match fetch_catalogue(kind, cached.as_ref().and_then(|c| c.etag.as_deref())) {
+    match fetch_catalogue(env, kind, cached.as_ref().and_then(|c| c.etag.as_deref())) {
         Ok(packages) => {
             let snapshot = CachedCatalogue {
                 fetched_at: now_millis(),
@@ -1074,7 +1143,7 @@ pub fn load_download_counts(env: &HostEnv, refresh: bool) -> Result<HashMap<Stri
     {
         return Ok(cached.counts.clone());
     }
-    match fetch_download_counts() {
+    match fetch_download_counts(env) {
         Ok(counts) => {
             let snapshot = CachedDownloads {
                 fetched_at: now_millis(),
@@ -1089,15 +1158,16 @@ pub fn load_download_counts(env: &HostEnv, refresh: bool) -> Result<HashMap<Stri
     }
 }
 
-fn fetch_download_counts() -> Result<HashMap<String, u64>, String> {
+fn fetch_download_counts(env: &HostEnv) -> Result<HashMap<String, u64>, String> {
     let dates: Vec<String> = (1..=30).map(utc_date_days_ago).collect();
+    let proxy_env = system_proxy_environment(env);
     let mut counts = HashMap::new();
     let mut loaded_days = 0;
     for chunk in dates.chunks(6) {
         let snapshots = thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|date| scope.spawn(|| fetch_download_day(date)))
+                .map(|date| scope.spawn(|| fetch_download_day(date, &proxy_env)))
                 .collect();
             handles
                 .into_iter()
@@ -1118,22 +1188,22 @@ fn fetch_download_counts() -> Result<HashMap<String, u64>, String> {
     }
 }
 
-fn fetch_download_day(date: &str) -> Option<HashMap<String, u64>> {
-    let output = Command::new("/usr/bin/curl")
-        .args([
-            "-fsSL",
-            "--connect-timeout",
-            "5",
-            "--max-time",
-            "7",
-            "--max-filesize",
-            "8388608",
-        ])
-        .arg(format!(
-            "https://harmonybrew.atomgit.com/stats/stats-{date}.json"
-        ))
-        .output()
-        .ok()?;
+fn fetch_download_day(date: &str, proxy_env: &[(String, String)]) -> Option<HashMap<String, u64>> {
+    let mut command = Command::new("/usr/bin/curl");
+    command.args([
+        "-fsSL",
+        "--connect-timeout",
+        "5",
+        "--max-time",
+        "7",
+        "--max-filesize",
+        "8388608",
+    ]);
+    command.arg(format!(
+        "https://harmonybrew.atomgit.com/stats/stats-{date}.json"
+    ));
+    apply_proxy_env(&mut command, proxy_env);
+    let output = command.output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -1169,7 +1239,11 @@ fn utc_date_days_ago(days_ago: u64) -> String {
     format!("{year:04}{month:02}{day:02}")
 }
 
-fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackage>, String> {
+fn fetch_catalogue(
+    env: &HostEnv,
+    kind: &str,
+    etag: Option<&str>,
+) -> Result<Vec<CataloguePackage>, String> {
     let url = format!("https://harmonybrew.atomgit.com/api/{kind}.jws.json");
     let mut cmd = Command::new("/usr/bin/curl");
     cmd.args([
@@ -1185,6 +1259,7 @@ fn fetch_catalogue(kind: &str, etag: Option<&str>) -> Result<Vec<CataloguePackag
         cmd.args(["-H", &format!("If-None-Match: {etag}")]);
     }
     cmd.arg(&url);
+    apply_proxy_env(&mut cmd, &system_proxy_environment(env));
     let output = cmd.output().map_err(|e| format!("无法启动 curl：{e}"))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);

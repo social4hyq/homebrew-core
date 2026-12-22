@@ -10,6 +10,7 @@ mod l10n;
 mod layout;
 mod links;
 mod pages;
+mod proxy;
 mod render;
 mod save_path;
 mod terminal;
