@@ -14,8 +14,9 @@ class BrewuiDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r41"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c94de51ce569ba81959235774987a0f6d749832d532f96d620dc8a0708069de4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r42"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef6008c514e5cb82e4d3b074bbc30c2e236e8a8ffeec2efd7a8954490323f949"
   end
 
   depends_on "node" => :build
@@ -165,8 +166,8 @@ class BrewuiDesktop < Formula
     # Write the formula version and a monotonic versionCode before assembling the package.
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100 + 2
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -341,7 +342,7 @@ class BrewuiDesktop < Formula
     token = shell_output("#{host} --pair").strip
     assert_match(/\A[0-9a-f]{64}\z/, token)
     assert_equal token, shell_output("#{host} --pair").strip
-    assert_equal 0o600, (testpath/".config/brewui-host/token").stat.mode & 0o777
+    assert_equal 0600, (testpath/".config/brewui-host/token").stat.mode & 0777
 
     model_tests = testpath/"brewui-model-tests"
     system "rustc", "--edition", "2024", "--test",
