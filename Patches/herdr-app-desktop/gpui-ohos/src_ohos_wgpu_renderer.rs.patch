@@ -186,9 +186,9 @@ diff --git a/src/ohos/wgpu_renderer.rs b/src/ohos/wgpu_renderer.rs
 +    mask_y: f32,
 +    mask_w: f32,
 +    mask_h: f32,
-+    color_r: f32,
-+    color_g: f32,
-+    color_b: f32,
++    color_h: f32,
++    color_s: f32,
++    color_l: f32,
 +    color_a: f32,
 +    transform_00: f32,
 +    transform_01: f32,
@@ -226,10 +226,10 @@ diff --git a/src/ohos/wgpu_renderer.rs b/src/ohos/wgpu_renderer.rs
 +        mask_y: content_mask.bounds.origin.y.0,
 +        mask_w: content_mask.bounds.size.width.0,
 +        mask_h: content_mask.bounds.size.height.0,
-+        color_r: color.to_rgb().r,
-+        color_g: color.to_rgb().g,
-+        color_b: color.to_rgb().b,
-+        color_a: color.to_rgb().a,
++        color_h: color.h,
++        color_s: color.s,
++        color_l: color.l,
++        color_a: color.a,
 +        transform_00: transformation.rotation_scale[0][0],
 +        transform_01: transformation.rotation_scale[0][1],
 +        transform_10: transformation.rotation_scale[1][0],
@@ -479,7 +479,7 @@ diff --git a/src/ohos/wgpu_renderer.rs b/src/ohos/wgpu_renderer.rs
 +            assert!(std::mem::offset_of!(MonoSpriteInstance, tile_size_w) == 32);
 +            assert!(std::mem::offset_of!(MonoSpriteInstance, bounds_x) == 40);
 +            assert!(std::mem::offset_of!(MonoSpriteInstance, mask_x) == 56);
-+            assert!(std::mem::offset_of!(MonoSpriteInstance, color_r) == 72);
++            assert!(std::mem::offset_of!(MonoSpriteInstance, color_h) == 72);
 +            assert!(std::mem::offset_of!(MonoSpriteInstance, transform_00) == 88);
 +            assert!(std::mem::offset_of!(MonoSpriteInstance, translate_x) == 104);
 +            assert!(std::mem::size_of::<MonoSpriteInstance>() == 112);

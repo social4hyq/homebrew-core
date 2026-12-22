@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 41
+  revision 42
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r49"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "26b5744dd2ee50f9d2af95d2d229d924773b8beb98c0308d20fdf0e7380aea69"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r50"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "36bb3bfaf99f9f8d1dc51e67ce8b88825c3d9ceb0523b6ea0aa4b53f70f9fb8a"
   end
 
   depends_on "node" => [:build, :test]
@@ -568,6 +568,12 @@ class HerdrAppDesktop < Formula
                    "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_atlas.rs.patch").read
     assert_match "AtlasTextureKind::Polychrome => wgpu::TextureFormat::Rgba8Unorm", atlas_patch
     assert_match "pixel.swap(0, 2)", atlas_patch
+    # Monochrome and subpixel sprite shaders decode the vertex color attribute as
+    # HSLA, so instance packing must forward HSLA channels rather than RGB.
+    wgpu_renderer_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                           "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_renderer.rs.patch").read
+    assert_match "color_h: color.h,", wgpu_renderer_patch
+    refute_match "color.to_rgb()", wgpu_renderer_patch
     assert_includes library, "Terminals and agents keep running in Harbor".b
   end
 end
