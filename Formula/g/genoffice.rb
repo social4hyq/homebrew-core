@@ -1,8 +1,8 @@
 class Genoffice < Formula
   desc "Command-line for the GenOffice AI office suite (docx, xlsx, pptx, pdf)"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.1121.tar.gz"
-  sha256 "fdb1f9afbaf3455ae9bb0a2838247c40b2521808fb715acb689dfd4f64c5c13e"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.259.tar.gz"
+  sha256 "d37bdc0fb274210ca7518b5e10c93e42c6857f4631331b30f535e97d717a8097"
   license "Apache-2.0"
 
   livecheck do
@@ -11,8 +11,8 @@ class Genoffice < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.14.1121-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "81ac2177c631ff381eabe9a470ddf5fdc9b70623324b5489b2782878a506ce73"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.15.259-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "06c7a6215fefdbf8a270fbe3dce4cfbb007e32419f98aa33b1d491717469b8ec"
   end
 
   depends_on "rust" => :build
