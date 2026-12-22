@@ -1,8 +1,8 @@
 class RscodeDesktop < Formula
   desc "GPUI-based code editor, unsigned OHOS HAP"
   homepage "https://github.com/rokartur/rscode"
-  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.4.tar.gz"
-  sha256 "4f573da408a94d65547fe249ee10cb2fc1fa8936a77eae67634d81528b196adb"
+  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.5.tar.gz"
+  sha256 "99d58c67dc9d67bff9852513ed579d6aebea936a55468e9208f78607974a4a2e"
   license "Apache-2.0"
 
   livecheck do
@@ -169,7 +169,7 @@ class RscodeDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "704ac19e1d3e16431c08bbd11168b44f357f60224757c300e366983d3b30f74a"
+    upstream_lock_sha = "5f64f907d8265a3ded24de238cae1a20541a2f29ff59b0ec36a7f7cd1f5b2d84"
     if Digest::SHA256.file(buildpath/"native/Cargo.lock").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end

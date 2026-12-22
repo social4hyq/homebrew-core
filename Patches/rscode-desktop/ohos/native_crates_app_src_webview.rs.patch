@@ -1,9 +1,7 @@
-diff --git a/native/crates/app/src/webview.rs b/native/crates/app/src/webview.rs
-index 2141581..a864e8b 100644
 --- a/native/crates/app/src/webview.rs
 +++ b/native/crates/app/src/webview.rs
-@@ -13,16 +13,22 @@ use sha2::{Digest, Sha256};
- 
+@@ -14,16 +14,22 @@
+ use crate::keybindings::{OS, Os};
  use crate::theme::{Theme, ThemeKind};
  
 -#[cfg(target_os = "linux")]
@@ -29,7 +27,7 @@ index 2141581..a864e8b 100644
  #[cfg(target_os = "macos")]
  use macos::Native;
  #[cfg(target_os = "macos")]
-@@ -48,7 +54,7 @@ pub fn dispatch_page_keystroke(window: &mut gpui::Window, keystroke: gpui::Keyst
+@@ -49,7 +55,7 @@
  
  /// Whether a webview's page takes `keystroke` on its way into GPUI, to hand it back as `did-keydown` (linux.rs). A
  /// native view here gets its keys from the OS: GPUI sees only those the page leaves.
@@ -38,15 +36,14 @@ index 2141581..a864e8b 100644
  pub fn page_takes_keystroke(_keystroke: &gpui::Keystroke, _window: &gpui::Window) -> bool {
      false
  }
-@@ -60,11 +66,24 @@ pub const EDIT_CONTEXT_SUPPORTED: bool = true;
+@@ -61,11 +67,24 @@
  
  /// Whether GPUI draws the views itself, from a texture deferred at priority 1 (linux.rs `Offscreen::show`), rather than
  /// placing a native view over its window (macOS, Windows). An overlay deferred above them draws over them.
 -pub const DRAWN_BY_GPUI: bool = cfg!(target_os = "linux");
--
--const RESOURCE_AUTHORITY: &str = "vscode-resource.vscode-cdn.net";
 +pub const DRAWN_BY_GPUI: bool = cfg!(all(target_os = "linux", not(target_env = "ohos")));
-+
+ 
+-const RESOURCE_AUTHORITY: &str = "vscode-resource.vscode-cdn.net";
 +#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
 +pub(crate) const RESOURCE_AUTHORITY: &str = "vscode-resource.vscode-cdn.net";
 +/// OpenHarmony's ArkWeb scheme handler matches `https://<protocol>.localhost/...`; the
@@ -58,15 +55,15 @@ index 2141581..a864e8b 100644
 +pub(crate) const CSP_SOURCE: &str = "'self' https://*.vscode-cdn.net";
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +pub(crate) const CSP_SOURCE: &str = "'self' https://*.localhost";
- /// The host page's site; index.html only checks that the hostname starts with the parent origin hash.
-+#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
- const HOST_SITE: &str = "vscode-webview.vscode-cdn.net";
+ /// Desktop VS Code's webview scheme (electron-main/app.ts, webviewElement.ts): `vscode-webview://<parentOriginHash>`.
+ const HOST_SCHEME: &str = "vscode-webview";
++/// ArkWeb intercepts https and matches `https://<subdomain>.localhost/...`; the host page stays an https URL there.
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +const HOST_SITE: &str = "vscode-webview.localhost";
  /// `window.origin` of the Electron workbench, which index.html hashes into the host name.
  const PARENT_ORIGIN: &str = "vscode-file://vscode-app";
  const MESSAGE_HANDLER: &str = "vscodeWebviewHost";
-@@ -171,6 +190,8 @@ impl Webview {
+@@ -201,6 +220,8 @@
      }
  
      pub fn set_local_resource_roots(&self, roots: Vec<files::Resource>) {
@@ -75,8 +72,8 @@ index 2141581..a864e8b 100644
          *self.resources.roots.borrow_mut() = roots;
      }
  
-@@ -194,9 +215,9 @@ impl Webview {
-     /// runs its own command.
+@@ -225,9 +246,9 @@
+     /// Paste from a menu still goes through `execCommand`, which WebView2 can reject.
      pub fn edit_command(&mut self, command: &str) {
          self.native.take_keyboard();
 -        #[cfg(target_os = "windows")]
@@ -87,39 +84,68 @@ index 2141581..a864e8b 100644
          self.native.edit_command(command);
      }
  
-@@ -283,8 +304,21 @@ impl Resources {
-             let name = path.trim_start_matches('/');
-             // `join` puts a drive (`C:/`) or UNC path in place of pre_dir: only plain names stay inside it.
-             let inside = Path::new(name).components().all(|component| matches!(component, Component::Normal(_)));
-+            #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+            if name == "bridge.js" {
-+                respond((200, vec![("Content-Type", "application/javascript".to_string())], host_bridge_script().into_bytes()));
-+                return true;
-+            }
-             let file = self.pre_dir.join(name);
--            respond(match inside.then(|| std::fs::read(&file)) {
-+            #[allow(unused_mut)]
-+            let mut bytes = inside.then(|| std::fs::read(&file));
-+            // ArkWeb injects initialization scripts into every frame, where BRIDGE_SCRIPT would replace the
-+            // content iframe's `postMessage`; load it as a same-origin script from the top host page instead.
-+            #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+            if name == "index.html" {
-+                bytes = bytes.map(|read| read.map(|contents| String::from_utf8_lossy(&contents).replacen("<head>", "<head>\n\t<script src=\"./bridge.js\"></script>", 1).into_bytes()));
-+            }
-+            respond(match bytes {
-                 Some(Ok(bytes)) => (200, vec![("Content-Type", mime_type(&file).to_string())], bytes),
-                 _ => (404, Vec::new(), Vec::new()),
-             });
-@@ -363,7 +397,7 @@ fn query_escape(value: &str) -> String {
+@@ -310,13 +331,24 @@
+         let name = path.trim_start_matches('/');
+         // `join` puts a drive (`C:/`) or UNC path in place of pre_dir: only plain names stay inside it.
+         let inside = Path::new(name).components().all(|component| matches!(component, Component::Normal(_)));
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if name == "bridge.js" {
++            return (200, vec![("Content-Type", "application/javascript".to_string())], host_bridge_script().into_bytes());
++        }
+         let file = self.pre_dir.join(name);
+-        match inside.then(|| std::fs::read(&file)) {
++        #[allow(unused_mut)]
++        let mut bytes = inside.then(|| std::fs::read(&file));
++        // ArkWeb injects initialization scripts into every frame, where BRIDGE_SCRIPT would replace the
++        // content iframe's `postMessage`; load it as a same-origin script from the top host page instead.
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if name == "index.html" {
++            bytes = bytes.map(|read| read.map(|contents| String::from_utf8_lossy(&contents).replacen("<head>", "<head>\n\t<script src=\"./bridge.js\"></script>", 1).into_bytes()));
++        }
++        match bytes {
+             Some(Ok(bytes)) => (200, vec![("Content-Type", mime_type(&file).to_string())], bytes),
+             _ => (404, Vec::new(), Vec::new()),
+         }
+     }
+-
+     /// What the service worker answers upstream: the `vscode-webview://` host page's files, and `https` resources as
+     /// webviewElement.ts `loadResource` with resourceLoading.ts `loadLocalResource` read them, a `file` one here,
+     /// another scheme's through the workbench's file service, where extension file system providers answer. `respond`
+@@ -326,6 +358,11 @@
+             respond(self.read_host_file(path));
+             return true;
+         }
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if scheme == "https" && is_subdomain(host, HOST_SITE) {
++            respond(self.read_host_file(path));
++            return true;
++        }
+         if scheme != "https" || !is_subdomain(host, RESOURCE_AUTHORITY) {
+             return false;
+         }
+@@ -407,7 +444,7 @@
  
- /// The lowercase host and the percent-decoded path and query of an `https` URL, as NSURL's `host`, `path` and `query`
- /// give them to macos.rs.
+ /// The scheme (`https` or `vscode-webview`), lowercase host, and percent-decoded path and query of a webview URL,
+ /// as NSURL's `scheme`, `host`, `path` and `query` give them to macos.rs.
 -#[cfg(any(target_os = "windows", test))]
 +#[cfg(any(target_os = "windows", all(target_os = "linux", target_env = "ohos"), test))]
- fn https_url_parts(url: &str) -> Option<(String, String, String)> {
-     let rest = url.strip_prefix("https://")?;
-     let rest = rest.split_once('#').map_or(rest, |(rest, _)| rest);
-@@ -729,6 +763,24 @@ const BRIDGE_SCRIPT: &str = concat!(
+ fn webview_url_parts(url: &str) -> Option<(&'static str, String, String, String)> {
+     let (scheme, rest) = if let Some(rest) = url.strip_prefix("https://") {
+         ("https", rest)
+@@ -563,7 +600,11 @@
+         ("disableServiceWorker", "true"),
+     ];
+     let query: Vec<String> = params.iter().map(|(key, value)| format!("{key}={}", query_escape(value))).collect();
+-    format!("{HOST_SCHEME}://{}/index.html?{}", parent_origin_hash(PARENT_ORIGIN, origin), query.join("&"))
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    let url = format!("https://{}.{HOST_SITE}/index.html?{}", parent_origin_hash(PARENT_ORIGIN, origin), query.join("&"));
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    let url = format!("{HOST_SCHEME}://{}/index.html?{}", parent_origin_hash(PARENT_ORIGIN, origin), query.join("&"));
++    url
+ }
+ 
+ /// A `{ channel, data }` the bridge script posted to the native message handler, as the event of webview `id`.
+@@ -779,6 +820,24 @@
      include_str!("webview/edit_context.js")
  );
  
