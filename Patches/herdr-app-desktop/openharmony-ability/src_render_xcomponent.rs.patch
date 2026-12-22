@@ -1,5 +1,5 @@
 diff --git a/src/render/xcomponent.rs b/src/render/xcomponent.rs
-index b639259..393a281 100644
+index b639259..88c9d88 100644
 --- a/src/render/xcomponent.rs
 +++ b/src/render/xcomponent.rs
 @@ -21,11 +21,12 @@ use ohos_xcomponent_binding::{TouchPointTool, XComponentOffset, XComponentSize};
@@ -17,7 +17,41 @@ index b639259..393a281 100644
  const SWIPE_GESTURE_MIN_SPEED: f64 = 100.0;
  
  #[cfg(feature = "keyboard")]
-@@ -166,7 +167,7 @@ fn register_gestures(
+@@ -160,13 +161,41 @@ fn is_mouse_pointer(pointer: &PointerInputData) -> bool {
+     pointer.source_type == UIInputSourceType::Mouse || pointer.tool_type == UIInputToolType::Mouse
+ }
+ 
++const OH_NATIVEXCOMPONENT_SOURCE_TYPE_MOUSE: u32 = 1;
++const OH_NATIVEXCOMPONENT_SOURCE_TYPE_TOUCHPAD: u32 = 3;
++
++#[link(name = "ace_ndk.z")]
++extern "C" {
++    fn OH_NativeXComponent_GetTouchEventSourceType(
++        component: *mut std::ffi::c_void,
++        point_id: i32,
++        source_type: *mut u32,
++    ) -> i32;
++}
++
++fn is_pointer_touch_source(
++    xcomponent: ohos_xcomponent_binding::XComponentRaw,
++    point_id: i32,
++) -> bool {
++    let mut source = 0u32;
++    // SAFETY: `xcomponent.0` is the live `OH_NativeXComponent` pointer supplied to this callback.
++    let ret = unsafe {
++        OH_NativeXComponent_GetTouchEventSourceType(xcomponent.0.cast(), point_id, &mut source)
++    };
++    ret == 0
++        && matches!(
++            source,
++            OH_NATIVEXCOMPONENT_SOURCE_TYPE_MOUSE | OH_NATIVEXCOMPONENT_SOURCE_TYPE_TOUCHPAD
++        )
++}
++
+ fn register_gestures(
+     xcomponent: &XComponent,
+     render_owner: &str,
      app: &OpenHarmonyApp,
      pan_tracker: Rc<RefCell<PanTracker>>,
  ) -> Result<Vec<Gesture>> {
@@ -26,7 +60,7 @@ index b639259..393a281 100644
  
      let tap_app = app.clone();
      let tap_owner = render_owner.to_owned();
-@@ -297,6 +298,62 @@ fn register_gestures(
+@@ -297,6 +326,62 @@ fn register_gestures(
      };
      gestures.push(swipe);
  
@@ -89,7 +123,29 @@ index b639259..393a281 100644
      Ok(gestures)
  }
  
-@@ -541,7 +598,13 @@ pub fn render_for_window(
+@@ -499,10 +584,18 @@ pub fn render_for_window(
+     if touch_input_delivery.delivers_raw_touch() {
+         let on_touch_event_app = app.clone();
+         let on_touch_event_owner = render_owner.clone();
+-        xcomponent.on_touch_event(move |_, _, mut data| {
++        xcomponent.on_touch_event(move |xc_raw, _, mut data| {
++            // HarmonyOS mirrors mouse/touchpad clicks as XComponent touch events
++            // whose contact tool type is often `Unknown`. Drop them by source type
++            // so `TouchScroll` does not synthesize a duplicate MouseDown/MouseUp.
++            if is_pointer_touch_source(xc_raw, data.id) {
++                return Ok(());
++            }
+             if !data.touch_points.is_empty() {
+-                data.touch_points
+-                    .retain(|point| point.event_tool_type != TouchPointTool::Mouse);
++                data.touch_points.retain(|point| {
++                    point.event_tool_type != TouchPointTool::Mouse
++                        && !is_pointer_touch_source(xc_raw, point.id)
++                });
+                 data.num_points = data.touch_points.len() as u32;
+                 if data.touch_points.is_empty() {
+                     return Ok(());
+@@ -541,7 +634,13 @@ pub fn render_for_window(
                  if let Some(data) = KeyboardEventData::from_node_callback(event) {
                      if let Some(callback) = pre_ime_app.input_callback(&pre_ime_owner) {
                          *pre_ime_response.borrow_mut() = Some(data.response.clone());
@@ -104,7 +160,7 @@ index b639259..393a281 100644
                      }
                  }
                  None
-@@ -549,7 +612,13 @@ pub fn render_for_window(
+@@ -549,7 +648,13 @@ pub fn render_for_window(
              xcomponent_native.on_key_event(move |event| {
                  if let Some(input) = event.key_event() {
                      if let Some(callback) = on_key_event_app.input_callback(&on_key_event_owner) {

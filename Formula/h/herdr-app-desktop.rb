@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 42
+  revision 43
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -558,6 +558,11 @@ class HerdrAppDesktop < Formula
     pinch_render_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                           "Patches/herdr-app-desktop/openharmony-ability/src_render_xcomponent.rs.patch").read
     assert_match "create_pinch_gesture", pinch_render_patch
+    # HarmonyOS mirrors mouse/touchpad clicks as XComponent touch events with an
+    # unknown tool type; filter them by source type so single clicks do not emit
+    # a second MouseDown/MouseUp on release.
+    assert_match "OH_NativeXComponent_GetTouchEventSourceType", pinch_render_patch
+    assert_match "is_pointer_touch_source", pinch_render_patch
     ohos_platform_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                            "Patches/herdr-app-desktop/gpui-ohos/src_ohos_platform.rs.patch").read
     assert_match "pinch: true", ohos_platform_patch
