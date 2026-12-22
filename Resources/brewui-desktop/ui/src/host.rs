@@ -28,6 +28,7 @@ pub struct HostEnv {
     pub cache_dir: PathBuf,
     pub resource_dir: PathBuf,
     pub proxy_file: PathBuf,
+    pub ca_cert_file: PathBuf,
     pub token: String,
 }
 
@@ -60,6 +61,10 @@ impl HostEnv {
             .filter(|path| !path.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(&files_dir).join("brewui-proxy.json"));
+        let ca_cert_file = field("caCertFile")
+            .filter(|path| !path.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(&files_dir).join("user-ca-bundle.pem"));
         let token = field("token")
             .or_else(|| read_token(&files_dir))
             .or_else(|| {
@@ -79,6 +84,7 @@ impl HostEnv {
             cache_dir: cache_dir.into(),
             resource_dir: resource_dir.into(),
             proxy_file,
+            ca_cert_file,
             token,
         })
     }
@@ -1085,6 +1091,18 @@ fn apply_proxy_env(command: &mut Command, vars: &[(String, String)]) {
     }
 }
 
+fn available_ca_bundle(path: &Path) -> Option<String> {
+    let metadata = fs::metadata(path).ok()?;
+    if metadata.len() == 0 {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(path.to_string_lossy().to_string())
+}
+
 pub fn load_catalogue(
     env: &HostEnv,
     kind: &str,
@@ -1161,13 +1179,14 @@ pub fn load_download_counts(env: &HostEnv, refresh: bool) -> Result<HashMap<Stri
 fn fetch_download_counts(env: &HostEnv) -> Result<HashMap<String, u64>, String> {
     let dates: Vec<String> = (1..=30).map(utc_date_days_ago).collect();
     let proxy_env = system_proxy_environment(env);
+    let ca_args = proxy::curl_ca_args(available_ca_bundle(&env.ca_cert_file).as_deref());
     let mut counts = HashMap::new();
     let mut loaded_days = 0;
     for chunk in dates.chunks(6) {
         let snapshots = thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|date| scope.spawn(|| fetch_download_day(date, &proxy_env)))
+                .map(|date| scope.spawn(|| fetch_download_day(date, &proxy_env, &ca_args)))
                 .collect();
             handles
                 .into_iter()
@@ -1188,7 +1207,11 @@ fn fetch_download_counts(env: &HostEnv) -> Result<HashMap<String, u64>, String> 
     }
 }
 
-fn fetch_download_day(date: &str, proxy_env: &[(String, String)]) -> Option<HashMap<String, u64>> {
+fn fetch_download_day(
+    date: &str,
+    proxy_env: &[(String, String)],
+    ca_args: &[String],
+) -> Option<HashMap<String, u64>> {
     let mut command = Command::new("/usr/bin/curl");
     command.args([
         "-fsSL",
@@ -1199,6 +1222,7 @@ fn fetch_download_day(date: &str, proxy_env: &[(String, String)]) -> Option<Hash
         "--max-filesize",
         "8388608",
     ]);
+    command.args(ca_args);
     command.arg(format!(
         "https://harmonybrew.atomgit.com/stats/stats-{date}.json"
     ));
@@ -1258,12 +1282,17 @@ fn fetch_catalogue(
     if let Some(etag) = etag {
         cmd.args(["-H", &format!("If-None-Match: {etag}")]);
     }
+    let ca_args = proxy::curl_ca_args(available_ca_bundle(&env.ca_cert_file).as_deref());
+    cmd.args(&ca_args);
     cmd.arg(&url);
     apply_proxy_env(&mut cmd, &system_proxy_environment(env));
     let output = cmd.output().map_err(|e| format!("无法启动 curl：{e}"))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("软件源目录请求失败：{}", detail.trim()));
+        return Err(format!(
+            "软件源目录请求失败：{}。若为企业代理环境，请在系统设置中安装企业网关 CA 证书后重试",
+            detail.trim()
+        ));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let envelope: Value =

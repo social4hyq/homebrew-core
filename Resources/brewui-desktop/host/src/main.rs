@@ -508,6 +508,8 @@ const PROXY_ENV_KEYS: &[&str] = &[
     "no_proxy",
 ];
 
+const SYSTEM_CA_PATH: &str = "/system/etc/security/certificates";
+
 fn encode_proxy_userinfo(raw: &str) -> String {
     let mut out = String::new();
     for byte in raw.bytes() {
@@ -605,16 +607,67 @@ fn proxy_environment_from_json(value: &Json) -> Vec<(String, String)> {
     env
 }
 
-fn proxy_environment_from_file(path: &Path) -> Vec<(String, String)> {
+#[derive(Default)]
+struct ProxyFileConfig {
+    environment: Vec<(String, String)>,
+    ca_cert_file: Option<String>,
+}
+
+fn ca_cert_file_from_json(value: &Json) -> Option<String> {
+    value
+        .get("ca_cert_file")
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+}
+
+fn ca_cert_file_available(path: &str) -> bool {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(_) => return false,
+    };
+    if metadata.len() == 0 {
+        return false;
+    }
+    fs::read_to_string(path)
+        .map(|content| !content.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn ca_environment(ca_cert_file: Option<&str>) -> Vec<(String, String)> {
+    let Some(path) = ca_cert_file.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Vec::new();
+    };
+    if !ca_cert_file_available(path) {
+        return Vec::new();
+    }
+    vec![
+        ("CURL_CA_BUNDLE".to_string(), path.to_string()),
+        ("SSL_CERT_FILE".to_string(), path.to_string()),
+        ("SSL_CERT_DIR".to_string(), SYSTEM_CA_PATH.to_string()),
+        ("GIT_SSL_CAINFO".to_string(), path.to_string()),
+        ("GIT_SSL_CAPATH".to_string(), SYSTEM_CA_PATH.to_string()),
+    ]
+}
+
+fn proxy_file_config_from_json(value: &Json) -> ProxyFileConfig {
+    ProxyFileConfig {
+        environment: proxy_environment_from_json(value),
+        ca_cert_file: ca_cert_file_from_json(value),
+    }
+}
+
+fn proxy_file_config_from_file(path: &Path) -> ProxyFileConfig {
     let deadline = Instant::now() + Duration::from_millis(800);
     loop {
         if let Ok(raw) = fs::read_to_string(path) {
             if let Ok(value) = JsonParser::parse(&raw) {
-                return proxy_environment_from_json(&value);
+                return proxy_file_config_from_json(&value);
             }
         }
         if Instant::now() >= deadline {
-            return Vec::new();
+            return ProxyFileConfig::default();
         }
         thread::sleep(Duration::from_millis(25));
     }
@@ -677,11 +730,16 @@ fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String
         }
     }
     if let Some(path) = env::var_os("BREWUI_PROXY_FILE") {
-        let proxy_env = proxy_environment_from_file(Path::new(&path));
-        for (key, _) in &proxy_env {
+        let config = proxy_file_config_from_file(Path::new(&path));
+        for (key, _) in &config.environment {
             envs.retain(|(existing, _)| existing != key);
         }
-        envs.extend(proxy_env);
+        envs.extend(config.environment);
+        let ca_env = ca_environment(config.ca_cert_file.as_deref());
+        for (key, _) in &ca_env {
+            envs.retain(|(existing, _)| existing != key);
+        }
+        envs.extend(ca_env);
     }
     envs
 }
@@ -2876,6 +2934,33 @@ mod tests {
             JsonParser::parse(r#"{"host":"proxy","port":8080,"exclusionList":["*"]}"#)
                 .unwrap();
         assert!(proxy_environment_from_json(&wildcard).is_empty());
+    }
+
+    #[test]
+    fn proxy_config_carries_ca_bundle_environment() {
+        let value = JsonParser::parse(
+            r#"{"host":"proxy.corp.example","port":8080,"ca_cert_file":"/tmp/brewui-test-ca.pem"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            ca_cert_file_from_json(&value).as_deref(),
+            Some("/tmp/brewui-test-ca.pem")
+        );
+        assert!(ca_environment(Some("/tmp/brewui-nonexistent-ca.pem")).is_empty());
+        let path = env::temp_dir().join(format!("brewui-host-ca-{}.pem", std::process::id()));
+        fs::write(&path, "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n")
+            .unwrap();
+        let env = ca_environment(Some(path.to_str().unwrap()));
+        let lookup = |key: &str| {
+            env.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(lookup("CURL_CA_BUNDLE"), path.to_str());
+        assert_eq!(lookup("SSL_CERT_FILE"), path.to_str());
+        assert_eq!(lookup("SSL_CERT_DIR"), Some(SYSTEM_CA_PATH));
+        assert_eq!(lookup("GIT_SSL_CAINFO"), path.to_str());
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
