@@ -16,7 +16,7 @@ pub fn valid_save_path(home: &Path, requested: &str) -> bool {
 }
 
 pub fn default_save_path(home: &Path, filename: &str) -> String {
-    home.join(".local/state/brewui/exports")
+    home.join("Downloads/BrewUI")
         .join(filename)
         .to_string_lossy()
         .to_string()
@@ -45,10 +45,10 @@ mod tests {
     }
 
     #[test]
-    fn default_paths_use_the_writable_state_folder() {
+    fn default_exports_go_to_downloads() {
         assert_eq!(
             default_save_path(Path::new("/home/user"), "Brewfile"),
-            "/home/user/.local/state/brewui/exports/Brewfile"
+            "/home/user/Downloads/BrewUI/Brewfile"
         );
     }
 }

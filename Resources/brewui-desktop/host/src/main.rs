@@ -1900,23 +1900,7 @@ fn write_console_export(home: &Path, label: &str, content: &str) -> io::Result<P
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let state_export = env::var_os("HOMEBREW_XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/state/brewui"));
-    let directories = [
-        home.join("Downloads/BrewUI"),
-        home.join(".harmonybrew/exports"),
-        state_export.join("exports"),
-    ];
-    let mut last_error = None;
-    for directory in directories {
-        match write_export_file(&directory, &stem, timestamp, content) {
-            Ok(path) => return Ok(path),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(last_error
-        .unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "could not write console export")))
+    write_export_file(&home.join("Downloads/BrewUI"), &stem, timestamp, content)
 }
 
 fn handle_prepare_save_path(
@@ -2332,7 +2316,7 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
     }
 }
 
-// ---- Pairing and Harbor registration ----
+// ---- Local pairing ----
 
 fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
     let path = paths.home.join(".config").join("brewui-host").join("token");
@@ -2340,32 +2324,44 @@ fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
     }
-    if !path.exists() {
-        let token = random_hex(32);
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        if let Ok(mut file) = options.open(&path) {
-            let _ = writeln!(file, "{token}");
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+    {
+        Ok(mut file) => {
+            let mut bytes = [0; 32];
+            let write_result = (|| -> io::Result<()> {
+                File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+                let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+                writeln!(file, "{token}")
+            })();
+            if let Err(error) = write_result {
+                let _ = fs::remove_file(&path);
+                return Err(error.to_string());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    // The service, --pair and the debug personalizer can all start at once.
+    for attempt in 0..=5 {
+        let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        if let Ok(token) = validate_token(&raw) {
+            return Ok((path, token));
+        }
+        if attempt < 5 {
+            thread::sleep(Duration::from_millis(20));
         }
     }
-    let token = fs::read_to_string(&path)
-        .map_err(|_| "Invalid local BrewUI pairing file".to_string())?
-        .trim()
-        .to_string();
-    if token.len() != 64
-        || !token
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        return Err("Invalid local BrewUI pairing file".into());
-    }
-    Ok((path, token))
+    Err("Invalid local BrewUI pairing file".into())
 }
 
 fn usage() -> String {
-    "Run BrewUI's fixed Homebrew and ohos-app operations for the embedded HAP host.\n\n\
+    "Run BrewUI's fixed Homebrew and ohos-app operations for the desktop app.\n\n\
 Allowlisted Homebrew package operations and the desktop HAP deployment subset\nof ohos-app (state / install / start / stop / uninstall) share one job model.\n\n\
-Usage: brewui-host [OPTIONS]\n\nOptions:\n  -h, --help  show this help\n\n\
+Usage: brewui-host [OPTIONS]\n\nOptions:\n  -h, --help  show this help\n  --pair      print the local token to enter in BrewUI\n\n\
 Environment:\n  BREWUI_HOST_TOKEN  optional 64-hex pairing token supplied by the HAP\n  BREWUI_HOST_PORT   optional localhost port override\n"
         .to_string()
 }
@@ -2373,6 +2369,7 @@ Environment:\n  BREWUI_HOST_TOKEN  optional 64-hex pairing token supplied by the
 #[derive(Default)]
 struct Cli {
     help: bool,
+    pair: bool,
 }
 
 fn parse_cli(args: &[String]) -> Result<Cli, String> {
@@ -2380,6 +2377,7 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => cli.help = true,
+            "--pair" => cli.pair = true,
             other => return Err(format!("unrecognized arguments: {other}")),
         }
     }
@@ -2416,6 +2414,16 @@ fn main() {
         umask(0o002);
     }
     let paths = HostPaths::from_env();
+    if cli.pair {
+        match pairing_file(&paths) {
+            Ok((_, token)) => println!("{token}"),
+            Err(error) => {
+                eprintln!("brewui-host: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let token = match env::var("BREWUI_HOST_TOKEN") {
         Ok(raw) if !raw.trim().is_empty() => match validate_token(&raw) {
             Ok(token) => token,

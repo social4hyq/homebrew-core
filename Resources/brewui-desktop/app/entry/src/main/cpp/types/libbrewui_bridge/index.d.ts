@@ -7,7 +7,6 @@ declare const brewuiBridge: {
   killAndWait(pid: number, signal: number, timeoutMs: number): number;
   pidfileExists(pidfile: string): number;
   cleanupPidfiles(dir: string, keepJson: string): number;
-  installRuntime(path: string, data: ArrayBuffer): number;
 };
 
 export default brewuiBridge;

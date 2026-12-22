@@ -65,17 +65,17 @@ impl HostEnv {
             .filter(|path| !path.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(&files_dir).join("user-ca-bundle.pem"));
-        let token = field("token")
-            .or_else(|| read_token(&files_dir))
-            .or_else(|| {
-                if resource_dir.is_empty() {
-                    None
-                } else {
-                    read_token_file(
-                        &Path::new(&resource_dir).join("resources/app/brewui-host-token"),
-                    )
-                }
-            })
+        let injected_token = if resource_dir.is_empty() {
+            None
+        } else {
+            read_token_file(&Path::new(&resource_dir).join("resources/app/brewui-host-token"))
+        };
+        let local_token_file = match field("hostMode").as_deref() {
+            Some("direct") => "brewui-direct-token",
+            _ => "brewui-sideload-token",
+        };
+        let token = injected_token
+            .or_else(|| read_token_file(&Path::new(&files_dir).join(local_token_file)))
             .ok_or_else(|| "BrewUI 尚未与本机宿主配对。".to_string())?;
         Ok(Self {
             home: home.into(),
@@ -90,13 +90,13 @@ impl HostEnv {
     }
 }
 
-fn read_token(files_dir: &str) -> Option<String> {
-    read_token_file(&Path::new(files_dir).join("brewui-host-token"))
-}
-
 fn read_token_file(path: &Path) -> Option<String> {
     let token = fs::read_to_string(path).ok()?.trim().to_string();
-    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
+    (token.len() == 64
+        && token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(token)
 }
 
 #[derive(Debug)]
