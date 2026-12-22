@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 39
+  revision 40
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r40"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "144a6d5ca58befc95f2c5520652fc3e8b0c9381cf09dfa6689d44d934bc474cd"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r41"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c94de51ce569ba81959235774987a0f6d749832d532f96d620dc8a0708069de4"
   end
 
   depends_on "node" => :build
@@ -166,7 +166,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+                          major: major, minor: minor, patch: patch).to_i / 100 + 2
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -183,8 +183,8 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    # Build the allowlisted execution host as a native Rust binary and embed it
-    # in the HAP rawfile; the weak-sandbox HAP starts it at runtime.
+    # A weak-sandbox HAP launches the installed host directly. Other installs
+    # connect to the same executable when run as a Homebrew user service.
     host_src = buildpath/"brewui-host-src"
     %w[
       Resources/brewui-desktop/host/Cargo.lock
@@ -196,17 +196,11 @@ class BrewuiDesktop < Formula
       cp tap_root/file, dst
     end
     ENV.delete("RUSTC_WRAPPER")
-    host_root = buildpath/"brewui-host-root"
     cd host_src do
-      system "cargo", "install", *std_cargo_args(root: host_root)
+      system "cargo", "install", *std_cargo_args
     end
-    rawfile = buildpath/"entry/src/main/resources/rawfile"
-    rawfile.mkpath
-    cp host_root/"bin/brewui-host", rawfile/"brewui-host"
-    chmod 0755, rawfile/"brewui-host"
 
-    # Build the tiny NAPI bridge used by EntryAbility to extract and spawn the
-    # embedded host inside the weak sandbox.
+    # Build the tiny NAPI bridge used by the weak-sandbox entry point.
     ndk = formula_opt_prefix("ohos-sdk")/"native"
     llvm = ndk/"llvm/bin"
     sysroot = ndk/"sysroot"
@@ -309,6 +303,11 @@ class BrewuiDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
+  service do
+    run [opt_bin/"brewui-host"]
+    environment_variables HOMEBREW_PREFIX: HOMEBREW_PREFIX.to_s
+  end
+
   def caveats
     <<~EOS
       Check the device and signing prerequisites first:
@@ -317,9 +316,11 @@ class BrewuiDesktop < Formula
       profile refreshes automatically when needed):
         ohos-app install brewui-desktop
 
-      If upgrading from a version that used a brew-services host unit, stop the
-      old unit once before launching the new HAP:
-        brew-services stop brewui-desktop
+      On first launch of a Developer ID .app, allow full-disk file access in
+      System Settings; BrewUI then starts the installed host directly. As a
+      fallback, start the user service and enter the pairing token in BrewUI:
+        brew-services start brewui-desktop
+        brewui-host --pair
     EOS
   end
 
@@ -327,17 +328,20 @@ class BrewuiDesktop < Formula
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_path_exists hap
     listing = Utils.safe_popen_read("unzip", "-l", hap)
-    assert_match "resources/rawfile/brewui-host", listing
+    refute_includes listing, "resources/rawfile/brewui-host"
     assert_match "libs/arm64-v8a/libbrewui_bridge.so", listing
     assert_match "libs/arm64-v8a/libopenharmony_ability.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
 
-    system "unzip", "-q", "-o", hap, "resources/rawfile/brewui-host", "-d", testpath
-    host = testpath/"resources/rawfile/brewui-host"
-    chmod 0755, host
+    host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
     assert_match "BREWUI_HOST_TOKEN", host_help
     assert_match "Allowlisted Homebrew", host_help
+    ENV["HOME"] = testpath.to_s
+    token = shell_output("#{host} --pair").strip
+    assert_match(/\A[0-9a-f]{64}\z/, token)
+    assert_equal token, shell_output("#{host} --pair").strip
+    assert_equal 0o600, (testpath/".config/brewui-host/token").stat.mode & 0o777
 
     model_tests = testpath/"brewui-model-tests"
     system "rustc", "--edition", "2024", "--test",
@@ -359,13 +363,16 @@ class BrewuiDesktop < Formula
                   "ohos.permission.ACCESS_CERT_MANAGER",
                   "ohos.permission.SET_WINDOW_TRANSPARENT",
                   "ohos.permission.READ_PASTEBOARD",
-                  "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"],
+                  "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+                  "ohos.permission.CUSTOM_SANDBOX",
+                  "ohos.permission.ACCESS_USER_FULL_DISK"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
     assert_equal "com.social4hyq.brewui", module_json.dig("app", "bundleName")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4001
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }

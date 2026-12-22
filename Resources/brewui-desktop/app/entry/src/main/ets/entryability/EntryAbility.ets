@@ -1,7 +1,11 @@
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
+import cryptoFramework from '@ohos.security.cryptoFramework';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { certificateManager } from '@kit.DeviceCertificateKit';
 import { util } from '@kit.ArkTS';
+import { window } from '@kit.ArkUI';
 import connection from '@ohos.net.connection';
 import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
@@ -20,10 +24,6 @@ import brewuiBridge from 'libbrewui_bridge.so';
 const TAG = 'BrewUI';
 
 const HOST_HOME = '/storage/Users/currentUser';
-const HOST_STATE_DIR = HOST_HOME + '/.local/state/brewui';
-const HOST_RUNTIME_PATH = HOST_STATE_DIR + '/brewui-host';
-const HOST_PID_FILE = HOST_STATE_DIR + '/brewui-host.pid';
-const HOST_LOG_FILE = HOST_STATE_DIR + '/brewui-host.log';
 
 interface BrewUiHostEnv {
   home: string;
@@ -33,7 +33,7 @@ interface BrewUiHostEnv {
   resourceDir: string;
   proxyFile: string;
   caCertFile: string;
-  token: string;
+  hostMode: string;
 }
 
 interface SystemProxyConfig {
@@ -60,37 +60,66 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new WindowPlugin()),
   ];
 
-  private tokenPaths: string[] = [];
-  private embeddedHostStarted: boolean = false;
+  private launchLocalHost: boolean = false;
+  private mainWindow: window.Window | null = null;
   private proxyRefreshGeneration: number = 0;
   private userCaRefreshGeneration: number = 0;
 
-  private configureTokenPaths(): void {
-    this.tokenPaths = [
-      `${this.context.resourceDir}/resources/app/brewui-host-token`,
-      `${this.context.filesDir}/brewui-host-token`,
-    ];
+  private injectedHostToken(): string {
+    try {
+      const token = fs.readTextSync(`${this.context.resourceDir}/resources/app/brewui-host-token`).trim();
+      return /^[0-9a-f]{64}$/.test(token) ? token : '';
+    } catch (error) {
+      return '';
+    }
   }
 
-  private currentHostToken(): string {
-    for (const file of this.tokenPaths) {
-      try {
-        const token = fs.readTextSync(file).trim();
-        if (/^[0-9a-f]{64}$/.test(token)) {
-          return token;
-        }
-      } catch (error) {
-        // Try the next token location.
+  private hasWeakSandboxAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      // Developer ID release profiles have an empty allowed-acls list, so
+      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
+      // manual_settings permission that local-install apps may declare and the
+      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
+      const tokenId = bundle.appInfo.accessTokenId;
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
       }
+      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
+        manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
     }
-    throw new Error('BrewUI 尚未与本机宿主配对。');
+  }
+
+  private localHostToken(): string {
+    const path = `${this.context.filesDir}/brewui-direct-token`;
+    try {
+      const existing = fs.readTextSync(path).trim();
+      if (/^[0-9a-f]{64}$/.test(existing)) {
+        return existing;
+      }
+    } catch (error) {
+      // A clean install has no token yet.
+    }
+    const bytes = cryptoFramework.createRandom().generateRandomSync(32).data;
+    let token = '';
+    for (let i = 0; i < bytes.length; i++) {
+      token += bytes[i].toString(16).padStart(2, '0');
+    }
+    this.writeSandboxFile(path, token);
+    return token;
   }
 
   private resolveBrewPrefix(): string {
     const candidates: string[] = [HOST_HOME + '/.harmonybrew', '/opt/harmonybrew'];
     for (const prefix of candidates) {
       try {
-        if (fs.accessSync(prefix)) {
+        if (fs.accessSync(`${prefix}/opt/brewui-desktop/bin/brewui-host`)) {
           return prefix;
         }
       } catch (error) {
@@ -275,8 +304,7 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  private publishHostEnv(token: string): void {
-    const prefix = this.resolveBrewPrefix();
+  private publishHostEnv(prefix: string, hostMode: string): void {
     const payload: BrewUiHostEnv = {
       home: HOST_HOME,
       prefix: prefix,
@@ -285,26 +313,13 @@ export default class EntryAbility extends NativeAbility {
       resourceDir: this.context.resourceDir,
       proxyFile: this.proxyFilePath(),
       caCertFile: this.caCertFilePath(),
-      token: token,
+      hostMode: hostMode,
     };
     this.writeSandboxFile(`${this.context.filesDir}/brewui-env.json`, JSON.stringify(payload));
   }
 
-  private ensureEmbeddedHost(token: string): void {
-    if (this.embeddedHostStarted) {
-      return;
-    }
+  private startLocalHost(prefix: string, token: string): void {
     try {
-      const bytes = this.context.resourceManager.getRawFileContentSync('brewui-host');
-      const installed = brewuiBridge.installRuntime(HOST_RUNTIME_PATH, bytes.buffer as ArrayBuffer);
-      if (installed !== 0) {
-        throw new Error('installRuntime failed: ' + installed);
-      }
-      const oldPid = brewuiBridge.pidFromPidfile(HOST_PID_FILE);
-      if (oldPid > 0) {
-        brewuiBridge.killAndWait(oldPid, 15, 1500);
-      }
-      const prefix = this.resolveBrewPrefix();
       const env: Record<string, string> = {};
       env['HOME'] = HOST_HOME;
       env['USER'] = 'currentUser';
@@ -316,37 +331,84 @@ export default class EntryAbility extends NativeAbility {
       env['XDG_DATA_HOME'] = HOST_HOME + '/.local/share';
       env['TMPDIR'] = this.context.cacheDir;
       env['LANG'] = 'zh_CN.UTF-8';
-      env['BREWUI_HOST_EMBEDDED'] = '1';
       env['BREWUI_HOST_TOKEN'] = token;
       env['BREWUI_PROXY_FILE'] = this.proxyFilePath();
-      const result = brewuiBridge.spawn(HOST_RUNTIME_PATH, '[]', HOST_LOG_FILE, HOST_PID_FILE,
+      const result = brewuiBridge.spawn(`${prefix}/opt/brewui-desktop/bin/brewui-host`, '[]',
+        `${this.context.cacheDir}/brewui-host.log`, '',
         JSON.stringify(env));
-      hilog.info(0x0000, TAG, 'embedded brewui-host spawn result=%{public}d', result);
-      this.embeddedHostStarted = true;
+      hilog.info(0x0000, TAG, 'local brewui-host spawn result=%{public}d', result);
     } catch (error) {
-      hilog.error(0x0000, TAG, 'start embedded brewui-host failed: %{public}s', JSON.stringify(error));
+      const failure = error as BusinessError;
+      hilog.error(0x0000, TAG, 'start local brewui-host failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
     }
+  }
+
+  private activateLocalHostIfPossible(switchContent: boolean): boolean {
+    if (this.launchLocalHost) {
+      return true;
+    }
+    const token = this.injectedHostToken();
+    if (token.length === 0 && !this.hasWeakSandboxAccess()) {
+      return false;
+    }
+    this.launchLocalHost = true;
+    try {
+      const prefix = this.resolveBrewPrefix();
+      this.publishHostEnv(prefix, 'direct');
+      this.startLocalHost(prefix, token.length > 0 ? token : this.localHostToken());
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.error(0x0000, TAG, 'prepare host env failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+    const mainWindow = this.mainWindow;
+    if (switchContent && mainWindow !== null) {
+      mainWindow.loadContentByName('NativeAbility').catch((error: BusinessError) => {
+        hilog.error(0x0000, TAG, 'load BrewUI content failed: %{public}s', JSON.stringify(error));
+      });
+    }
+    return true;
   }
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.refreshSystemProxy();
     this.refreshUserCaBundle();
-    this.configureTokenPaths();
-    try {
-      const token = this.currentHostToken();
-      this.writeSandboxFile(`${this.context.filesDir}/brewui-host-token`, token + '\n');
-      this.publishHostEnv(token);
-      this.ensureEmbeddedHost(token);
-    } catch (error) {
-      hilog.error(0x0000, TAG, 'prepare host env failed: %{public}s', JSON.stringify(error));
+    this.context.eventHub.on('brewuiPermissionGranted', () => {
+      this.activateLocalHostIfPossible(true);
+    });
+    if (!this.activateLocalHostIfPossible(false)) {
+      try {
+        this.publishHostEnv(HOST_HOME + '/.harmonybrew', 'service');
+      } catch (error) {
+        const failure = error as BusinessError;
+        hilog.error(0x0000, TAG, 'prepare host env failed: %{public}s',
+          failure.message ? failure.message : JSON.stringify(error));
+      }
     }
     hilog.info(0x0000, TAG, 'BrewUI GPUI onCreate');
     super.onCreate(want, launchParam);
+  }
+
+  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    try {
+      this.mainWindow = windowStage.getMainWindowSync();
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, 'resolve main window failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+    if (this.launchLocalHost) {
+      await super.loadWindowStageContent(windowStage);
+    } else {
+      await windowStage.loadContent('pages/Index');
+    }
   }
 
   override onForeground(): void {
     super.onForeground();
     this.refreshSystemProxy();
     this.refreshUserCaBundle();
+    this.activateLocalHostIfPossible(true);
   }
 }

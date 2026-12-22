@@ -23,6 +23,10 @@
     {
       "name": "reason_writable_code",
       "value": "BrewUI 使用 GPUI 在内存中渲染界面"
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "BrewUI 需要访问用户目录以启动本机 Homebrew 执行端"
     }
   ]
 }
