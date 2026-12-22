@@ -165,8 +165,8 @@ class BrewuiDesktop < Formula
     # Write the formula version and a monotonic versionCode before assembling the package.
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100 + 2
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -341,7 +341,7 @@ class BrewuiDesktop < Formula
     token = shell_output("#{host} --pair").strip
     assert_match(/\A[0-9a-f]{64}\z/, token)
     assert_equal token, shell_output("#{host} --pair").strip
-    assert_equal 0o600, (testpath/".config/brewui-host/token").stat.mode & 0o777
+    assert_equal 0600, (testpath/".config/brewui-host/token").stat.mode & 0777
 
     model_tests = testpath/"brewui-model-tests"
     system "rustc", "--edition", "2024", "--test",
