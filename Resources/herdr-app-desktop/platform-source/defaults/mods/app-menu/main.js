@@ -2,17 +2,20 @@
 // The menu tree comes from herdr.menu() (the same Rust model that feeds the
 // native menu); this mod only renders it and handles interaction.
 //
-// Wide windows keep two columns: sections on the left, items on the right.
-// Narrow windows collapse to a single-column drill-down with a back row.
+// It follows a desktop menu: a narrow panel lists the menu sections and a
+// flyout panel opens to the right for the hovered/selected section. Each panel
+// carries its own surface, border and shadow while the overlay frame is bare.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, keys, window, spaces, agents, panes, layout, settings, menu } from "herdr";
+import { run, props, closeOverlay, theme, keys, window, spaces, agents, panes, layout, menu } from "herdr";
 
 const ICON = "mods/workspace-chrome/";
-const COMPACT_WIDTH = 380;
 const HOVER_DELAY_MS = 120;
 const TYPEAHEAD_MS = 500;
+const ROW_HEIGHT = 28;
+const ROOT_WIDTH = 148;
+const SUB_WIDTH = 268;
 
 function formatShortcut(bindings, mac) {
   const labels = mac
@@ -210,11 +213,10 @@ export default class AppMenu extends View {
   init(_props, cx) {
     this.rootAt = 0;
     this.subAt = 0;
-    this.inSub = false;
+    this.openSub = false;
     this.hoverTimer = null;
     this.hoverAt = null;
     this.keyboard = false;
-    this.compact = false;
     this.typeBuffer = "";
     this.typeAt = 0;
     this.rootScroll = ScrollHandle.new();
@@ -239,10 +241,18 @@ export default class AppMenu extends View {
     this.hoverTimer = cx.timer.after(HOVER_DELAY_MS, cx => {
       this.hoverTimer = null;
       this.hoverAt = null;
-      if (this.keyboard || index === this.rootAt) return;
-      this.rootAt = index;
-      this.inSub = false;
-      this.subAt = 0;
+      if (this.keyboard) return;
+      const listSections = sections();
+      const i = Math.min(Math.max(0, index), Math.max(0, listSections.length - 1));
+      const changed = i !== this.rootAt;
+      this.rootAt = i;
+      if (changed) this.subAt = 0;
+      if (!this.openSub || changed) {
+        const list = listSections[i]?.items ?? [];
+        this.openSub = true;
+        this.subAt = normalize(list, this.subAt);
+        this.subScroll?.scroll_to_item?.(this.subAt);
+      }
       cx.notify();
     });
   }
@@ -266,32 +276,26 @@ export default class AppMenu extends View {
     this.typeBuffer = prefix;
     const listSections = sections(ctx);
     this.rootAt = Math.min(Math.max(0, this.rootAt), Math.max(0, listSections.length - 1));
-    if (!this.inSub) {
-      const matches = s => (s.label ?? "").toLowerCase().startsWith(prefix);
-      let i = matchIndex(listSections, this.rootAt, prefix, repeat, matches);
-      if (i < 0 && prefix !== lower) {
-        prefix = lower;
-        this.typeBuffer = lower;
-        i = matchIndex(listSections, this.rootAt, lower, false, s => (s.label ?? "").toLowerCase().startsWith(lower));
-      }
-      if (i >= 0) {
-        this.rootAt = i;
-        this.subAt = 0;
-        this.rootScroll?.scroll_to_item?.(i);
-      }
-      return;
-    }
-    const list = listSections[this.rootAt]?.items ?? [];
-    const matches = item => selectable(item) && (item.label ?? "").toLowerCase().startsWith(prefix);
-    let i = matchIndex(list, this.subAt, prefix, repeat, matches);
+    const items = this.openSub ? (listSections[this.rootAt]?.items ?? []) : listSections;
+    const current = this.openSub ? this.subAt : this.rootAt;
+    const matches = prefixText => item => {
+      const label = (item.label ?? "").toLowerCase();
+      return (!this.openSub || selectable(item)) && label.startsWith(prefixText);
+    };
+    let i = matchIndex(items, current, prefix, repeat, matches(prefix));
     if (i < 0 && prefix !== lower) {
       prefix = lower;
       this.typeBuffer = lower;
-      i = matchIndex(list, this.subAt, lower, false, item => selectable(item) && (item.label ?? "").toLowerCase().startsWith(lower));
+      i = matchIndex(items, current, lower, false, matches(lower));
     }
-    if (i >= 0) {
+    if (i < 0) return;
+    if (this.openSub) {
       this.subAt = i;
       this.subScroll?.scroll_to_item?.(i);
+    } else {
+      this.rootAt = i;
+      this.subAt = 0;
+      this.rootScroll?.scroll_to_item?.(i);
     }
   }
 
@@ -303,70 +307,63 @@ export default class AppMenu extends View {
     const list = listSections[this.rootAt]?.items ?? [];
     if (key === "escape") {
       this.cancelHover();
-      if (this.compact && this.inSub) {
-        this.inSub = false;
-        cx.stop_propagation();
-        cx.notify();
-      } else {
-        cx.stop_propagation();
-        this.close();
-      }
+      cx.stop_propagation();
+      this.close();
       return;
     }
     this.cancelHover();
     this.keyboard = true;
     const rootCount = Math.max(1, listSections.length);
-    if (key === "down" || key === "up") {
-      const delta = key === "down" ? 1 : -1;
-      if (!this.inSub) {
-        this.rootAt = (this.rootAt + delta + rootCount) % rootCount;
+    if (!this.openSub) {
+      if (key === "down" || key === "up") {
+        this.rootAt = (this.rootAt + (key === "down" ? 1 : -1) + rootCount) % rootCount;
         this.subAt = 0;
         this.rootScroll?.scroll_to_item?.(this.rootAt);
-      } else {
-        this.subAt = move(list, this.subAt, delta);
-        this.subScroll?.scroll_to_item?.(this.subAt);
-      }
-    } else if (key === "home" || key === "end") {
-      if (!this.inSub) {
+      } else if (key === "home" || key === "end") {
         this.rootAt = key === "home" ? 0 : Math.max(0, listSections.length - 1);
         this.subAt = 0;
         this.rootScroll?.scroll_to_item?.(this.rootAt);
-      } else {
-        this.subAt = key === "home" ? firstSelectable(list) : lastSelectable(list);
-        this.subScroll?.scroll_to_item?.(this.subAt);
-      }
-    } else if (key === "tab") {
-      const delta = e.modifiers?.shift ? -1 : 1;
-      if (!this.inSub) {
+      } else if (key === "tab") {
+        const delta = e.modifiers?.shift ? -1 : 1;
         this.rootAt = (this.rootAt + delta + rootCount) % rootCount;
         this.subAt = 0;
         this.rootScroll?.scroll_to_item?.(this.rootAt);
-      } else {
-        this.subAt = move(list, this.subAt, delta);
+      } else if (key === "right" || key === "enter" || key === " " || key === "space") {
+        this.openSub = true;
+        this.subAt = normalize(list, this.subAt);
         this.subScroll?.scroll_to_item?.(this.subAt);
-      }
-    } else if (key === "right" || key === "enter" || key === " " || key === "space") {
-      if (!this.inSub) {
-        this.inSub = true;
-        this.subAt = normalize(list, 0);
-        this.subScroll?.scroll_to_item?.(this.subAt);
-      } else if (key === "enter" || key === " " || key === "space") {
-        const item = list[this.subAt];
-        if (item && selectable(item)) {
-          cx.stop_propagation();
-          this.choose(item, cx);
-          return;
-        }
-      } else {
-        return;
-      }
-    } else if (key === "left") {
-      if (!this.inSub) {
+      } else if (key === "left") {
         cx.stop_propagation();
         return;
+      } else if (typeof key === "string" && key.length === 1 && key !== " " && !(e.modifiers?.control || e.modifiers?.alt || e.modifiers?.platform)) {
+        this.typeahead(key, ctx);
+      } else {
+        return;
       }
-      this.inSub = false;
+    } else if (key === "down" || key === "up") {
+      this.subAt = move(list, this.subAt, key === "down" ? 1 : -1);
+      this.subScroll?.scroll_to_item?.(this.subAt);
+    } else if (key === "home" || key === "end") {
+      this.subAt = key === "home" ? firstSelectable(list) : lastSelectable(list);
+      this.subScroll?.scroll_to_item?.(this.subAt);
+    } else if (key === "tab") {
+      this.subAt = move(list, this.subAt, e.modifiers?.shift ? -1 : 1);
+      this.subScroll?.scroll_to_item?.(this.subAt);
+    } else if (key === "enter" || key === " " || key === "space") {
+      const item = list[this.subAt];
+      if (item && selectable(item)) {
+        cx.stop_propagation();
+        this.choose(item, cx);
+        return;
+      }
+      cx.stop_propagation();
+      return;
+    } else if (key === "left") {
+      this.openSub = false;
       this.rootScroll?.scroll_to_item?.(this.rootAt);
+    } else if (key === "right") {
+      cx.stop_propagation();
+      return;
     } else if (typeof key === "string" && key.length === 1 && key !== " " && !(e.modifiers?.control || e.modifiers?.alt || e.modifiers?.platform)) {
       this.typeahead(key, ctx);
     } else {
@@ -384,12 +381,11 @@ export default class AppMenu extends View {
     const section = listSections[this.rootAt] ?? { label: "", items: [] };
     const list = section.items ?? [];
     this.subAt = normalize(list, this.subAt);
-    const compact = this.compact;
-    const rowHeight = compact ? 40 : 31;
+    const stop = (_e, cx) => cx.stop_propagation();
 
     const rootRow = (s, i) => {
       const active = i === this.rootAt;
-      return h_flex().id(`app-menu-${i}`).role("menu_item").h(rowHeight).px(8).gap(6).rounded(7).flex_none().items_center().justify_between()
+      return h_flex().id(`app-menu-${i}`).role("menu_item").h(ROW_HEIGHT).mx(4).px(8).gap(6).rounded(5).flex_none().items_center().justify_between()
         .text_color(t.foreground)
         .when(active, el => el.bg(t.selected))
         .when(!active, el => el.hover(s => s.bg(t.hover)))
@@ -398,16 +394,18 @@ export default class AppMenu extends View {
             if (this.hoverAt === i) this.cancelHover();
             return;
           }
-          if (this.keyboard || i === this.rootAt) return;
+          if (this.keyboard || (i === this.rootAt && this.openSub)) return;
           this.hoverRoot(i, cx);
         })
         .on_click((_e, cx) => {
           cx.stop_propagation();
           this.cancelHover();
           this.keyboard = false;
+          const changed = i !== this.rootAt;
           this.rootAt = i;
-          this.inSub = true;
-          this.subAt = normalize(listSections[i]?.items ?? [], 0);
+          if (changed) this.subAt = 0;
+          this.openSub = true;
+          this.subAt = normalize(listSections[i]?.items ?? [], this.subAt);
           this.subScroll?.scroll_to_item?.(this.subAt);
           cx.notify();
         })
@@ -419,13 +417,13 @@ export default class AppMenu extends View {
     };
 
     const subRow = (item, i) => {
-      if (item.separator) return div().role("label").mx(7).my(4).h(1).bg(t.border);
-      if (item.heading) return div().role("label").px(8).pt(8).pb(4).text_size(11).text_color(t.dim).accessibility_label(item.heading).child(item.heading);
+      if (item.separator) return div().role("label").my(4).w_full().h(1).bg(t.border);
+      if (item.heading) return div().role("label").mx(4).px(8).pt(6).pb(2).text_size(11).text_color(t.dim).accessibility_label(item.heading).child(item.heading);
       const hint = shortcut(item);
-      const iconName = item.checked ? "check" : item.icon;
-      const selected = this.inSub && i === this.subAt && !item.disabled;
+      const selected = this.openSub && i === this.subAt && !item.disabled;
       const why = item.disabled ? disableReason(item) : "";
-      const row = h_flex().id(`app-menu-item-${i}`).role("menu_item").h(rowHeight).px(8).gap(9).rounded(7).flex_none().items_center().justify_between()
+      const gutter = item.checked ? svg(`${ICON}check.svg`).size(13).flex_none().text_color(t.accent) : div().size(14).flex_none();
+      const row = h_flex().id(`app-menu-item-${i}`).role("menu_item").h(ROW_HEIGHT).mx(4).px(8).gap(8).rounded(5).flex_none().items_center()
         .text_color(item.disabled ? t.dim : t.foreground)
         .when(selected, el => el.bg(t.selected))
         .when(!selected && !item.disabled, el => el.hover(s => s.bg(t.hover)))
@@ -433,8 +431,8 @@ export default class AppMenu extends View {
         .on_hover((hovered, cx) => {
           if (!hovered || item.disabled || this.keyboard) return;
           this.cancelHover();
-          if (!this.inSub || this.subAt !== i) {
-            this.inSub = true;
+          if (!this.openSub || this.subAt !== i) {
+            this.openSub = true;
             this.subAt = i;
             cx.notify();
           }
@@ -449,52 +447,29 @@ export default class AppMenu extends View {
         .aria_selected(selected)
         .when(selected, el => el.aria_active_descendant())
         .accessibility_label(itemLabel(item, hint))
-        .child(iconName ? svg(`${ICON}${iconName}.svg`).size(14).flex_none().text_color(item.checked ? t.accent : t.muted) : div().size(14).flex_none())
+        .child(gutter)
         .child(div().flex_1().min_w(0).truncate().child(item.label));
       return hint ? row.child(div().text_size(11).text_color(t.dim).flex_none().child(hint)) : row;
     };
 
-    const backRow = h_flex().id("app-menu-back").role("button").h(rowHeight).px(8).gap(6).rounded(7).flex_none().items_center()
-      .hover(s => s.bg(t.hover))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.cancelHover();
-        this.keyboard = false;
-        this.inSub = false;
-        cx.notify();
-      })
-      .accessibility_label(`Back to ${section.label} menu`)
-      .child(svg(`${ICON}chevron-left.svg`).size(12).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(section.label));
+    const panel = (id, width, rows, scroll) => div().w(width).flex_none().flex().flex_col().min_h(0).max_h_full()
+      .bg(t.popover).border_1().border_color(t.border).rounded(8).shadow_md().overflow_hidden()
+      .on_mouse_down("left", stop)
+      .child(v_flex().id(id).role("menu").w_full().min_h(0).max_h_full().py(4)
+        .overflow_y_scrollbar().mode("hover").track_scroll(scroll)
+        .children(rows));
 
-    const rootList = v_flex().id("app-menu-root-list").role("menu").flex_none().min_h(0).max_h_full()
-      .when(compact, el => el.w_full()).when(!compact, el => el.w(150))
-      .overflow_y_scrollbar().mode("hover").track_scroll(this.rootScroll)
-      .children(listSections.map(rootRow));
-    const subList = v_flex().id("app-menu-sub-list").role("menu").flex_1().min_w(0).min_h(0).max_h_full()
-      .overflow_y_scrollbar().mode("hover").track_scroll(this.subScroll)
-      .children(list.map(subRow));
-
-    const body = compact
-      ? (this.inSub
-          ? v_flex().w_full().min_h(0).gap(4).child(backRow).child(subList)
-          : v_flex().w_full().min_h(0).child(rootList))
-      : h_flex().w_full().min_h(0).gap(6).items_start().child(rootList).child(subList);
+    const rootPanel = panel("app-menu-root-list", ROOT_WIDTH, listSections.map(rootRow), this.rootScroll);
+    const subPanel = this.openSub ? panel("app-menu-sub-list", SUB_WIDTH, list.map(subRow), this.subScroll).mt(4 + this.rootAt * ROW_HEIGHT) : null;
 
     return h_flex().id("app-menu").role("menu").accessibility_label("Application menu")
-      .track_focus(this.handle).w_full().min_h(0).max_h_full().p(5).gap(6).items_start().bg(t.popover).text_size(12.8)
-      .on_size_change((size, cx) => {
-        const width = typeof size === "object" ? size?.width : size;
-        const zoom = settings()?.zoom ?? 1;
-        const logical = typeof width === "number" && width > 0 ? width / (zoom || 1) : 0;
-        const next = logical > 0 && logical < COMPACT_WIDTH;
-        if (next !== this.compact) {
-          this.compact = next;
-          this.inSub = false;
-          cx.notify();
-        }
+      .track_focus(this.handle).w_full().min_h(0).max_h_full().p(4).gap(2).items_start().text_size(13)
+      .on_mouse_down("left", (_e, cx) => {
+        cx.stop_propagation();
+        this.close();
       })
       .on_key_down((e, cx) => this.handleKey(e, cx))
-      .child(body);
+      .child(rootPanel)
+      .when(Boolean(subPanel), el => el.child(subPanel));
   }
 }

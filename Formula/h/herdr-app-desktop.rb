@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 40
+  revision 41
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -474,8 +474,12 @@ class HerdrAppDesktop < Formula
     assert_match "export default class AppMenu", app_menu_patch
     assert_match "menu()", app_menu_patch
     assert_match "HOVER_DELAY_MS = 120", app_menu_patch
-    assert_match "COMPACT_WIDTH = 380", app_menu_patch
+    assert_match "ROW_HEIGHT = 28", app_menu_patch
     assert_match "run(item.cmd, item.args)", app_menu_patch
+    app_menu_manifest = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                         "Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/mod.json").read
+    assert_match '"frame": "none"', app_menu_manifest
+    assert_match '"width": 428', app_menu_manifest
     assert_match "function menu()", (Pathname(__FILE__).expand_path.dirname.parent.parent/
                                      "Patches/herdr-app-desktop/ohos/defaults_herdr.d.ts.patch").read
 
