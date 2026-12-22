@@ -497,6 +497,129 @@ fn resolve_command(
     Ok((paths.brew.clone(), arguments.to_vec(), kind))
 }
 
+const PROXY_ENV_KEYS: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+];
+
+fn encode_proxy_userinfo(raw: &str) -> String {
+    let mut out = String::new();
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn proxy_environment_from_json(value: &Json) -> Vec<(String, String)> {
+    let host = value
+        .get("host")
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .trim();
+    if host.is_empty() {
+        return Vec::new();
+    }
+    let port = match value.get("port") {
+        Some(Json::Num(text)) => text.parse::<u32>().ok(),
+        Some(Json::Str(text)) => text.parse::<u32>().ok(),
+        _ => None,
+    }
+    .unwrap_or(0);
+    if port == 0 || port > 65535 {
+        return Vec::new();
+    }
+    let username = value
+        .get("username")
+        .and_then(Json::as_str)
+        .unwrap_or("");
+    let password = value
+        .get("password")
+        .and_then(Json::as_str)
+        .unwrap_or("");
+    let exclusions: Vec<&str> = value
+        .get("exclusionList")
+        .and_then(Json::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if exclusions.len() == 1 && exclusions[0] == "*" {
+        return Vec::new();
+    }
+    let host_literal = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    let mut userinfo = String::new();
+    if !username.is_empty() || !password.is_empty() {
+        userinfo.push_str(&encode_proxy_userinfo(username));
+        if !password.is_empty() {
+            userinfo.push(':');
+            userinfo.push_str(&encode_proxy_userinfo(password));
+        }
+        userinfo.push('@');
+    }
+    let address = format!("http://{userinfo}{host_literal}:{port}");
+    let mut bypass: Vec<String> = vec![
+        "localhost".to_string(),
+        "127.0.0.1".to_string(),
+        "::1".to_string(),
+    ];
+    for item in exclusions {
+        if item == "*" || bypass.iter().any(|existing| existing == item) {
+            continue;
+        }
+        bypass.push(item.to_string());
+    }
+    let no_proxy = bypass.join(",");
+    let mut env = Vec::with_capacity(8);
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        env.push((key.to_string(), address.clone()));
+    }
+    for key in ["NO_PROXY", "no_proxy"] {
+        env.push((key.to_string(), no_proxy.clone()));
+    }
+    env
+}
+
+fn proxy_environment_from_file(path: &Path) -> Vec<(String, String)> {
+    let deadline = Instant::now() + Duration::from_millis(800);
+    loop {
+        if let Ok(raw) = fs::read_to_string(path) {
+            if let Ok(value) = JsonParser::parse(&raw) {
+                return proxy_environment_from_json(&value);
+            }
+        }
+        if Instant::now() >= deadline {
+            return Vec::new();
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String)> {
     let mut envs: Vec<(String, String)> = Vec::new();
     for key in [
@@ -545,6 +668,20 @@ fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String
     ]);
     if !interactive {
         envs.push(("HOMEBREW_NO_COLOR".into(), "1".into()));
+    }
+    for key in PROXY_ENV_KEYS {
+        if let Ok(value) = env::var(key) {
+            if !value.is_empty() {
+                envs.push((key.to_string(), value));
+            }
+        }
+    }
+    if let Some(path) = env::var_os("BREWUI_PROXY_FILE") {
+        let proxy_env = proxy_environment_from_file(Path::new(&path));
+        for (key, _) in &proxy_env {
+            envs.retain(|(existing, _)| existing != key);
+        }
+        envs.extend(proxy_env);
     }
     envs
 }
@@ -2711,6 +2848,34 @@ mod tests {
         assert_eq!(fs::read_to_string(first).unwrap(), "first\n");
         assert_eq!(fs::read_to_string(second).unwrap(), "second\n");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn system_proxy_json_maps_to_proxy_environment() {
+        let value = JsonParser::parse(
+            r#"{"host":"proxy.corp.example","port":8080,"username":"u@corp","password":"p:s","exclusionList":["*.internal","localhost"]}"#,
+        )
+        .unwrap();
+        let env = proxy_environment_from_json(&value);
+        let lookup = |key: &str| {
+            env.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(
+            lookup("HTTPS_PROXY"),
+            Some("http://u%40corp:p%3As@proxy.corp.example:8080")
+        );
+        assert_eq!(
+            lookup("NO_PROXY"),
+            Some("localhost,127.0.0.1,::1,*.internal")
+        );
+        let direct = JsonParser::parse(r#"{"host":"","port":0}"#).unwrap();
+        assert!(proxy_environment_from_json(&direct).is_empty());
+        let wildcard =
+            JsonParser::parse(r#"{"host":"proxy","port":8080,"exclusionList":["*"]}"#)
+                .unwrap();
+        assert!(proxy_environment_from_json(&wildcard).is_empty());
     }
 
     #[test]

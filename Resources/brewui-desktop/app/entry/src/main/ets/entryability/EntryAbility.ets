@@ -1,4 +1,5 @@
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import connection from '@ohos.net.connection';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import hilog from '@ohos.hilog';
 import { LazyPlugin, NativeAbility } from '@ohos-rs/ability';
@@ -27,7 +28,16 @@ interface BrewUiHostEnv {
   filesDir: string;
   cacheDir: string;
   resourceDir: string;
+  proxyFile: string;
   token: string;
+}
+
+interface SystemProxyConfig {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  exclusionList: string[];
 }
 
 export default class EntryAbility extends NativeAbility {
@@ -47,6 +57,7 @@ export default class EntryAbility extends NativeAbility {
 
   private tokenPaths: string[] = [];
   private embeddedHostStarted: boolean = false;
+  private proxyRefreshGeneration: number = 0;
 
   private configureTokenPaths(): void {
     this.tokenPaths = [
@@ -92,6 +103,72 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
+  private proxyFilePath(): string {
+    return `${this.context.filesDir}/brewui-proxy.json`;
+  }
+
+  private writeProxyConfig(config: SystemProxyConfig): void {
+    try {
+      this.writeSandboxFile(this.proxyFilePath(), JSON.stringify(config));
+    } catch (error) {
+      hilog.warn(0x0000, TAG, 'write system proxy config failed: %{public}s', JSON.stringify(error));
+    }
+  }
+
+  /**
+   * Reads the OHOS system HTTP proxy and publishes it to the GPUI UI and the
+   * embedded host. Both consumers re-read this file per network operation, so
+   * proxy changes picked up on foreground apply without restarting the app.
+   */
+  private refreshSystemProxy(): void {
+    this.proxyRefreshGeneration += 1;
+    const generation = this.proxyRefreshGeneration;
+    const file = this.proxyFilePath();
+    try {
+      if (fs.accessSync(file)) {
+        fs.unlinkSync(file);
+      }
+    } catch (error) {
+      // No previous proxy file to remove.
+    }
+    const direct: SystemProxyConfig = {
+      host: '',
+      port: 0,
+      username: '',
+      password: '',
+      exclusionList: [],
+    };
+    try {
+      connection.getDefaultHttpProxy().then((proxy) => {
+        if (generation !== this.proxyRefreshGeneration) {
+          return;
+        }
+        if (proxy && proxy.host && proxy.port > 0) {
+          this.writeProxyConfig({
+            host: proxy.host,
+            port: proxy.port,
+            username: proxy.username ?? '',
+            password: proxy.password ?? '',
+            exclusionList: proxy.exclusionList ?? [],
+          });
+        } else {
+          this.writeProxyConfig(direct);
+        }
+      }).catch(() => {
+        if (generation !== this.proxyRefreshGeneration) {
+          return;
+        }
+        hilog.warn(0x0000, TAG, 'read system proxy failed');
+        this.writeProxyConfig(direct);
+      });
+    } catch (error) {
+      if (generation === this.proxyRefreshGeneration) {
+        hilog.warn(0x0000, TAG, 'query system proxy failed: %{public}s', JSON.stringify(error));
+        this.writeProxyConfig(direct);
+      }
+    }
+  }
+
   private publishHostEnv(token: string): void {
     const prefix = this.resolveBrewPrefix();
     const payload: BrewUiHostEnv = {
@@ -100,6 +177,7 @@ export default class EntryAbility extends NativeAbility {
       filesDir: this.context.filesDir,
       cacheDir: this.context.cacheDir,
       resourceDir: this.context.resourceDir,
+      proxyFile: this.proxyFilePath(),
       token: token,
     };
     this.writeSandboxFile(`${this.context.filesDir}/brewui-env.json`, JSON.stringify(payload));
@@ -133,6 +211,7 @@ export default class EntryAbility extends NativeAbility {
       env['LANG'] = 'zh_CN.UTF-8';
       env['BREWUI_HOST_EMBEDDED'] = '1';
       env['BREWUI_HOST_TOKEN'] = token;
+      env['BREWUI_PROXY_FILE'] = this.proxyFilePath();
       const result = brewuiBridge.spawn(HOST_RUNTIME_PATH, '[]', HOST_LOG_FILE, HOST_PID_FILE,
         JSON.stringify(env));
       hilog.info(0x0000, TAG, 'embedded brewui-host spawn result=%{public}d', result);
@@ -143,6 +222,7 @@ export default class EntryAbility extends NativeAbility {
   }
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.refreshSystemProxy();
     this.configureTokenPaths();
     try {
       const token = this.currentHostToken();
@@ -154,5 +234,10 @@ export default class EntryAbility extends NativeAbility {
     }
     hilog.info(0x0000, TAG, 'BrewUI GPUI onCreate');
     super.onCreate(want, launchParam);
+  }
+
+  override onForeground(): void {
+    super.onForeground();
+    this.refreshSystemProxy();
   }
 }

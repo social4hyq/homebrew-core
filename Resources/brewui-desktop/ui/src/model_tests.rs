@@ -5,5 +5,6 @@ mod edit;
 mod l10n;
 mod layout;
 mod links;
+mod proxy;
 mod save_path;
 mod terminal;

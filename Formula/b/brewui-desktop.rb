@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 37
+  revision 38
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r38"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "da9894cbb149dd89a887736724b9746227aead900902c13d80de3767a83194ae"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r39"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "762a1b78922492e190c44e73347bca1a9340f2d8852c7f020f1ecd44c72d2065"
   end
 
   depends_on "node" => :build
@@ -132,6 +132,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/links.rs
     Resources/brewui-desktop/ui/src/model_tests.rs
     Resources/brewui-desktop/ui/src/pages.rs
+    Resources/brewui-desktop/ui/src/proxy.rs
     Resources/brewui-desktop/ui/src/render.rs
     Resources/brewui-desktop/ui/src/save_path.rs
     Resources/brewui-desktop/ui/src/terminal.rs
@@ -238,7 +239,7 @@ class BrewuiDesktop < Formula
              "--target", "aarch64-unknown-linux-ohos"
     end
     (pkgshare/"tests/src").mkpath
-    %w[commands console desktop edit layout l10n links model_tests save_path terminal].each do |name|
+    %w[commands console desktop edit layout l10n links model_tests proxy save_path terminal].each do |name|
       cp ui_src/"src/#{name}.rs", pkgshare/"tests/src/#{name}.rs"
     end
     cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",
@@ -354,7 +355,8 @@ class BrewuiDesktop < Formula
     assert_path_exists pkgshare/"module-acl.json"
 
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
-    assert_equal ["ohos.permission.INTERNET", "ohos.permission.SET_WINDOW_TRANSPARENT",
+    assert_equal ["ohos.permission.INTERNET", "ohos.permission.GET_NETWORK_INFO",
+                  "ohos.permission.SET_WINDOW_TRANSPARENT",
                   "ohos.permission.READ_PASTEBOARD",
                   "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"],
                  module_json.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
