@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 42
+  revision 43
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r50"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "36bb3bfaf99f9f8d1dc51e67ce8b88825c3d9ceb0523b6ea0aa4b53f70f9fb8a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r51"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1bb2d4f8707a050300778adfc093513780011d8b6b7609718f642f7d4220cbdf"
   end
 
   depends_on "node" => [:build, :test]
@@ -558,6 +558,11 @@ class HerdrAppDesktop < Formula
     pinch_render_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                           "Patches/herdr-app-desktop/openharmony-ability/src_render_xcomponent.rs.patch").read
     assert_match "create_pinch_gesture", pinch_render_patch
+    # HarmonyOS mirrors mouse/touchpad clicks as XComponent touch events with an
+    # unknown tool type; filter them by source type so single clicks do not emit
+    # a second MouseDown/MouseUp on release.
+    assert_match "OH_NativeXComponent_GetTouchEventSourceType", pinch_render_patch
+    assert_match "is_pointer_touch_source", pinch_render_patch
     ohos_platform_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                            "Patches/herdr-app-desktop/gpui-ohos/src_ohos_platform.rs.patch").read
     assert_match "pinch: true", ohos_platform_patch
