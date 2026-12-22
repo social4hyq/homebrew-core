@@ -1,7 +1,7 @@
 OHOS: use flat HarmonyOS-style window controls and host the app menu in the sheet tab bar
 
 diff --git a/defaults/mods/sheet-tabs/main.js b/defaults/mods/sheet-tabs/main.js
-index e4d7152..cda2642 100644
+index e4d7152..50ab054 100644
 --- a/defaults/mods/sheet-tabs/main.js
 +++ b/defaults/mods/sheet-tabs/main.js
 @@ -242,14 +242,19 @@ export default class Tabs extends View {
@@ -76,7 +76,7 @@ index e4d7152..cda2642 100644
 +      .rounded(menuSize / 2).text_color(t.foreground).hover(s => s.bg(t.hover))
 +      .accessibility_label("Application menu").tooltip("Application menu")
 +      .on_mouse_down("left", stop)
-+      .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "app-menu", kind: "popup", width: 440 }); })
++      .on_click((_e, cx) => { cx.stop_propagation(); run("mod.open", { name: "app-menu" }); })
 +      .child(div().flex().flex_col().gap(3).children([0, 1, 2].map(() => div().w(compact ? 12 : 14).h(1.5).rounded(0.75).bg(t.foreground)))) : null;
      return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
        .on_size_change(({ width }, cx) => {

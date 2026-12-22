@@ -1,1 +1,1 @@
-{ "place": "none" }
+{ "place": "none", "overlay": { "kind": "popup", "width": 440 } }

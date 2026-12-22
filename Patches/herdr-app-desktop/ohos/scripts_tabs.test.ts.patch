@@ -1,7 +1,7 @@
 OHOS: cover the close-button mouse-up regression, flat window controls and hosted app menu
 
 diff --git a/scripts/tabs.test.ts b/scripts/tabs.test.ts
-index 94a50a2..8d4c214 100644
+index 94a50a2..f198ef4 100644
 --- a/scripts/tabs.test.ts
 +++ b/scripts/tabs.test.ts
 @@ -108,6 +108,38 @@ test("each wheel notch switches one tab", () => {
@@ -145,7 +145,7 @@ index 94a50a2..8d4c214 100644
 +  const cx = { stop_propagation: () => stopped.push(1) };
 +  (menu.calls.on_mouse_down[1] as Handler)({ position: { x: 42, y: 18 } }, cx);
 +  (menu.calls.on_click[0] as Handler)({ click_count: 1 }, cx);
-+  expect(sheet.opened).toEqual([{ mod: "app-menu", kind: "popup", width: 440 }]);
++  expect(sheet.runs).toEqual([{ command: "mod.open", args: { name: "app-menu" } }]);
 +  expect(stopped).toEqual([1, 1]);
 +  const mac = sheetTabs(["a"], undefined, "a", { platform: "macos", buttons: true, titlebar: "none", maximized: false, fullscreen: false });
 +  expect(mac.render().findById("app-menu")).toBeUndefined();
@@ -154,34 +154,74 @@ index 94a50a2..8d4c214 100644
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
-@@ -293,3 +393,81 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+@@ -293,3 +393,250 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
    expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
    expect(sheet.picked).toEqual(["tab-11"]);
  });
 +
 +const appMenuSource = await readFile(new URL("../defaults/mods/app-menu/main.js", import.meta.url), "utf8");
-+function appMenu(bound: { section: string; keys: string; action: string }[] = []) {
++function appMenu(
++  bound: { section: string; keys: string; action: string }[] = [],
++  opts: { window?: unknown; spaces?: unknown; agents?: unknown; panes?: unknown; layout?: unknown } = {},
++) {
 +  const runs: { command: string; args?: Record<string, unknown> }[] = [];
++  const closed: string[] = [];
++  const scrolled: number[] = [];
 +  const tokens = Object.fromEntries(["popover", "border", "foreground", "selected", "hover", "muted", "dim", "accent"].map(k => [k, k]));
++  const model = [
++    { id: "herdr", label: "Herdr", items: [{ label: "Settings…", cmd: "app.settings", icon: "settings" }] },
++    { id: "file", label: "File", items: [{ label: "New Tab", cmd: "tab.new", icon: "plus" }] },
++    { id: "edit", label: "Edit", items: [
++      { label: "Copy", cmd: "terminal.copy", icon: "files" },
++      { label: "Paste", cmd: "terminal.paste", icon: "file-text" },
++      { separator: true },
++      { label: "Find…", cmd: "terminal.search", icon: "search" },
++    ] },
++    { id: "view", label: "View", items: [
++      { submenu: { label: "Layout", items: [{ label: "main", cmd: "layout.switch", args: { name: "main" }, checked: true, icon: "layers" }] } },
++      { label: "Toggle Sidebar", cmd: "layout.toggle", args: { id: "sidebar" }, icon: "sidebar" },
++      { label: "Zoom Pane", cmd: "pane.zoom", icon: "square" },
++      { label: "Toggle Full Screen", cmd: "window.fullscreen", icon: "monitor" },
++    ] },
++    { id: "window", label: "Window", items: [
++      { label: "Maximize", cmd: "window.maximize", icon: "monitor" },
++      { label: "Close Pane", cmd: "pane.close", icon: "x" },
++      { label: "Next Tab", cmd: "tab.next", icon: "chevron-right" },
++      { label: "Next Agent", cmd: "agent.next", icon: "terminal" },
++      { label: "Next Space", cmd: "space.next", icon: "chevron-right" },
++      { label: "Minimize", cmd: "window.minimize", icon: "minus" },
++    ] },
++    { id: "help", label: "Help", items: [] },
++  ];
++  const scroll = { scroll_to_item(i: number) { scrolled.push(i); } };
 +  const globals = {
 +    View: class {}, div: element, svg: element, h_flex: element, v_flex: element,
-+    theme: () => tokens, keys: () => bound, window: () => ({ platform: "ohos" }),
++    ScrollHandle: { new: () => scroll },
++    theme: () => tokens, keys: () => bound,
++    window: () => opts.window ?? { platform: "ohos", maximized: false, fullscreen: false },
++    spaces: () => opts.spaces ?? [{ active: true, tabs: [{ id: "t1" }] }],
++    agents: () => opts.agents ?? [],
++    panes: () => opts.panes ?? [],
++    layout: () => opts.layout ?? null,
++    settings: () => ({ zoom: 1 }),
++    menu: () => model,
 +    shared: () => "main", layouts: () => ["main", "terminals"], props: () => ({ overlay: "app-menu" }),
-+    closeOverlay() {}, run: (command: string, args?: Record<string, unknown>) => runs.push({ command, args }),
++    closeOverlay: (id: string) => closed.push(id),
++    run: (command: string, args?: Record<string, unknown>) => runs.push({ command, args }),
 +  };
 +  const AppMenu = new Function(...Object.keys(globals), appMenuSource.replace(/^import .*;\n/gm, "").replace("export default class AppMenu", "return class AppMenu"))(...Object.values(globals));
 +  const view = new AppMenu();
-+  const timers: { run: () => void }[] = [];
++  const timers: { cancelled: boolean; run: () => void }[] = [];
 +  const cx: Record<string, unknown> = {
 +    focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {},
 +    timer: { after(_ms: number, callback: (cx: unknown) => void) {
-+      const timer = { run: () => callback(cx), cancel() {} };
++      const timer = { cancelled: false, run: () => { if (!timer.cancelled) callback(cx); }, cancel: () => { timer.cancelled = true; } };
 +      timers.push(timer);
 +      return timer;
 +    } },
 +  };
 +  view.init(undefined, cx);
-+  return { view, cx, timers, runs, render: () => view.render(cx) as Element };
++  return { view, cx, timers, runs, closed, scrolled, render: () => view.render(cx) as Element };
 +}
 +
 +test("app menu restores the parent selection when Left returns from a section", () => {
@@ -215,6 +255,135 @@ index 94a50a2..8d4c214 100644
 +  expect(edit.findById("app-menu-item-3")).toBeDefined();
 +});
 +
++test("app menu collapses to a drill-down when the popup is narrow", () => {
++  const menu = appMenu();
++  let current = menu.render();
++  const resize = (node: Element, width: number) => (node.calls.on_size_change[0] as Handler)({ width }, menu.cx);
++  resize(current, 320);
++  current = menu.render();
++  expect(menu.view.compact).toBe(true);
++  expect(current.findById("app-menu-root-list")).toBeDefined();
++  expect(current.findById("app-menu-sub-list")).toBeUndefined();
++  (current.findById("app-menu-2")!.calls.on_click[0] as Handler)({ click_count: 1 }, menu.cx);
++  current = menu.render();
++  expect(current.findById("app-menu-back")).toBeDefined();
++  expect(current.findById("app-menu-sub-list")).toBeDefined();
++  (current.calls.on_key_down[0] as Handler)({ key: "escape" }, menu.cx);
++  expect(menu.view.inSub).toBe(false);
++  current = menu.render();
++  expect(current.findById("app-menu-root-list")).toBeDefined();
++  (current.calls.on_key_down[0] as Handler)({ key: "escape" }, menu.cx);
++  expect(menu.closed).toEqual(["app-menu"]);
++});
++
++test("app menu keeps keyboard selection when the pointer moves", () => {
++  const menu = appMenu();
++  let current = menu.render();
++  (current.calls.on_key_down[0] as Handler)({ key: "down" }, menu.cx);
++  expect(menu.view.rootAt).toBe(1);
++  current = menu.render();
++  const hover = (current.findById("app-menu-2")!.calls.on_hover[0] as Handler);
++  hover(true, menu.cx);
++  expect(menu.view.hoverTimer).toBeNull();
++  expect(menu.view.rootAt).toBe(1);
++  menu.timers.at(-1)?.run();
++  expect(menu.view.rootAt).toBe(1);
++});
++
++test("app menu supports Home, End, Tab and typeahead", () => {
++  const menu = appMenu();
++  let current = menu.render();
++  const press = (key: string, modifiers?: { shift?: boolean }) => (current.calls.on_key_down[0] as Handler)({ key, modifiers }, menu.cx);
++  press("end");
++  expect(menu.view.rootAt).toBe(5);
++  press("home");
++  expect(menu.view.rootAt).toBe(0);
++  press("e");
++  expect(menu.view.rootAt).toBe(2);
++  press("tab");
++  expect(menu.view.rootAt).toBe(3);
++  press("tab", { shift: true });
++  expect(menu.view.rootAt).toBe(2);
++  press("home");
++  press("h");
++  expect(menu.view.rootAt).toBe(0);
++  press("h");
++  expect(menu.view.rootAt).toBe(5);
++  press("right");
++  press("left");
++  expect(menu.view.inSub).toBe(false);
++  expect(menu.closed).toEqual([]);
++});
++
++test("app menu shows checked state, shortcuts and skips disabled items", () => {
++  const menu = appMenu([
++    { section: "global", keys: "ctrl-shift-1", action: "layout.switch:main" },
++    { section: "global", keys: "ctrl-shift-2", action: "layout.switch:terminals" },
++  ]);
++  let current = menu.render();
++  const press = (key: string) => (current.calls.on_key_down[0] as Handler)({ key }, menu.cx);
++  const text = (node: Element | undefined): string => node?.nodes.map(n => typeof n === "string" ? n : text(n as Element)).join("") ?? "";
++  press("down");
++  press("down");
++  press("down"); // Herdr -> File -> Edit -> View
++  press("right");
++  current = menu.render();
++  const layout = current.findById("app-menu-item-1")!;
++  expect(text(layout)).toContain("Ctrl+Shift+1");
++  expect(text(layout)).not.toContain("In use");
++  expect(layout.calls.accessibility_label[0]).toContain("checked");
++  expect(layout.calls.aria_selected).toEqual([true]);
++  const zoom = current.findById("app-menu-item-3")!;
++  expect(zoom.calls.disabled).toEqual([true]);
++  expect(zoom.calls.accessibility_label[0]).toContain("unavailable");
++  press("down");
++  expect(menu.view.subAt).toBe(2); // Toggle Sidebar
++  press("down");
++  expect(menu.view.subAt).toBe(4); // skipped disabled Zoom Pane to Full Screen
++  press("home");
++  expect(menu.view.subAt).toBe(1);
++  press("end");
++  expect(menu.view.subAt).toBe(4);
++  press("tab");
++  expect(menu.view.subAt).toBe(1); // wrapped over the heading to the first item
++});
++
++test("app menu reflects live window, pane, space and layout state", () => {
++  const menu = appMenu([
++    { section: "global", keys: "ctrl-shift-1", action: "layout.switch:main" },
++  ], {
++    window: { platform: "ohos", maximized: true, fullscreen: true },
++    panes: [{ focused: true, zoomed: true }],
++    agents: [{}, {}],
++    spaces: [{ active: true, tabs: [{ id: "a" }, { id: "b" }] }],
++    layout: { id: "root", children: [{ id: "sidebar" }] },
++  });
++  let current = menu.render();
++  const press = (key: string) => (current.calls.on_key_down[0] as Handler)({ key }, menu.cx);
++  press("down");
++  press("down");
++  press("down"); // View
++  press("right");
++  current = menu.render();
++  expect(current.findById("app-menu-item-1")!.calls.accessibility_label[0]).toContain("checked");
++  expect(current.findById("app-menu-item-2")!.calls.accessibility_label[0]).toContain("checked");
++  expect(current.findById("app-menu-item-3")!.calls.accessibility_label[0]).toContain("checked");
++  expect(current.findById("app-menu-item-3")!.calls.disabled).toBeUndefined();
++  expect(current.findById("app-menu-item-4")!.calls.accessibility_label[0]).toContain("checked");
++  const text = (node: Element | undefined): string => node?.nodes.map(n => typeof n === "string" ? n : text(n as Element)).join("") ?? "";
++  press("left");
++  press("down"); // Window
++  press("right");
++  current = menu.render();
++  expect(text(current.findById("app-menu-item-0"))).toContain("Restore");
++  expect(current.findById("app-menu-item-1")!.calls.disabled).toBeUndefined();
++  expect(current.findById("app-menu-item-2")!.calls.disabled).toBeUndefined();
++  expect(current.findById("app-menu-item-4")!.calls.disabled).toEqual([true]); // one space
++  press("enter");
++  expect(menu.runs).toEqual([{ command: "window.maximize", args: undefined }]);
++  expect(menu.closed).toEqual(["app-menu"]);
++});
++
 +test("app menu shows terminal shortcuts from the terminal key section", () => {
 +  const menu = appMenu([
 +    { section: "global", keys: "ctrl-shift-p", action: "app.palette" },
@@ -232,7 +401,7 @@ index 94a50a2..8d4c214 100644
 +  press("right");
 +  current = menu.render();
 +  const text = (node: Element | undefined): string => node?.nodes.map(n => typeof n === "string" ? n : text(n as Element)).join("") ?? "";
-+  expect(text(current.findById("app-menu-item-0"))).toContain("Ctrl ⇧ C");
-+  expect(text(current.findById("app-menu-item-1"))).toContain("Ctrl ⇧ V");
-+  expect(text(current.findById("app-menu-item-3"))).toContain("Ctrl ⇧ F");
++  expect(text(current.findById("app-menu-item-0"))).toContain("Ctrl+Shift+C");
++  expect(text(current.findById("app-menu-item-1"))).toContain("Ctrl+Shift+V");
++  expect(text(current.findById("app-menu-item-3"))).toContain("Ctrl+Shift+F");
 +});

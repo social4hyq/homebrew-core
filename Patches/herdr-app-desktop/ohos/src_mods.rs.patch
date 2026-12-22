@@ -1,8 +1,21 @@
 diff --git a/src/mods.rs b/src/mods.rs
-index fcbe5c5..ed475df 100644
+index fcbe5c5..8b7c278 100644
 --- a/src/mods.rs
 +++ b/src/mods.rs
-@@ -1098,6 +1098,13 @@ fn exec_output(bytes: &[u8], wsl_list: bool) -> String {
+@@ -974,6 +974,12 @@ fn reader(reads: Rc<RefCell<LiveReads>>, key: &'static str, f: fn(&Snapshot) ->
+     move |_| Ok(read(&reads, key, f))
+ }
+ 
++/// Reads the live snapshot from Rust callers (the OHOS menu model builds its
++/// checked/disabled state from the same values mods read through `herdr.*`).
++pub(crate) fn with_snapshot<R>(f: impl FnOnce(&Snapshot) -> R) -> R {
++    SNAPSHOT.with(|s| f(&s.borrow()))
++}
++
+ /// Reads in callbacks and child views count too: keep their dependencies until the copy unloads.
+ pub fn snapshot_changed(copy: u64) -> bool {
+     LIVE_READS.with_borrow(|copies| {
+@@ -1098,6 +1104,13 @@ fn exec_output(bytes: &[u8], wsl_list: bool) -> String {
  }
  
  pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, limit: Duration) -> Result<(i32, String, String), String> {
@@ -16,3 +29,28 @@ index fcbe5c5..ed475df 100644
      use std::io::Read;
      let wsl_host = cfg!(windows) && (command.eq_ignore_ascii_case("wsl.exe") || command.eq_ignore_ascii_case("wsl"));
      // The core may have no `hc` link beside it (a Windows zip has only herdr-core.exe).
+@@ -1350,6 +1363,16 @@ fn settings_frame_declarations() -> String {
+     format!("{DECLARATIONS}\nexport function unavailableLayoutOptions(): unknown;")
+ }
+ 
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn menu_json() -> Value {
++    crate::ohos_menus::menu_json()
++}
++
++#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++fn menu_json() -> Value {
++    json!([])
++}
++
+ fn module(inst: Instance, copy: u64) -> HostModule {
+     let reads = Rc::new(RefCell::new(LiveReads::default()));
+     LIVE_READS.with_borrow_mut(|copies| {
+@@ -1548,6 +1571,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
+         .function("layout", reader(reads.clone(), "layout", |s| &s.layout))
+         .function("layoutOptions", reader(reads.clone(), "layoutOptions", |s| &s.layout_options))
+         .function("layouts", |_| Ok(to_host(&json!(crate::window::layout_names()))))
++        .function("menu", |_| Ok(to_host(&menu_json())))
+         .function("commands", |_| {
+             let list: Vec<Value> = crate::commands::COMMANDS
+                 .iter()
