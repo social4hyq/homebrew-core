@@ -1,0 +1,28 @@
+diff --git a/defaults/herdr.d.ts b/defaults/herdr.d.ts
+index 635dcc0..5c7dcf9 100644
+--- a/defaults/herdr.d.ts
++++ b/defaults/herdr.d.ts
+@@ -320,6 +320,23 @@ export function layoutOptions(): Record<string, boolean | string>;
+ /** The names of every layout in layouts/ (main first). */
+ export function layouts(): string[];
+ 
++/** The application menu tree shared by the native menu and the OHOS app-menu mod. */
++export function menu(): {
++  id: string;
++  label: string;
++  items: {
++    label?: string;
++    cmd?: string;
++    args?: Record<string, unknown>;
++    icon?: string | null;
++    checked?: boolean;
++    disabled?: boolean;
++    separator?: boolean;
++    heading?: string;
++    submenu?: { label: string; items: unknown[] };
++  }[];
++}[];
++
+ /** Every command the app runs: its name, arguments and what it does (as `herdr-app commands`).
+  *  Mods' own `<mod>.<command>`s aren't listed. */
+ export function commands(): { name: string; args: { name: string; required: boolean }[]; about: string }[];

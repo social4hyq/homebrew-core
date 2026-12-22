@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 39
+  revision 40
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -465,15 +465,20 @@ class HerdrAppDesktop < Formula
     assert_match "OHOS tab bar hosts an application menu button", tabs_test_patch
     assert_match "app menu switches sections on hover", tabs_test_patch
     assert_match "app menu shows terminal shortcuts", tabs_test_patch
+    assert_match 'command: "mod.open", args: { name: "app-menu" }', tabs_test_patch
     # The OHOS app menu is hosted by the GPUI tab bar: the native menu row is
-    # hidden and the menu button opens the Herdr-themed popup mod.
+    # hidden and the menu button toggles the Herdr-themed popup mod.
     assert_match "new MenuPlugin({ showMenuBar: false })", ability_source
-    assert_match 'openOverlay({ mod: "app-menu", kind: "popup", width: 440 })', titlebar_patch
+    assert_match 'run("mod.open", { name: "app-menu" })', titlebar_patch
     app_menu_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/main.js").read
     assert_match "export default class AppMenu", app_menu_patch
-    assert_match "run(it.cmd, it.args)", app_menu_patch
-    assert_match "cx.timer.after(90", app_menu_patch
+    assert_match "menu()", app_menu_patch
+    assert_match "HOVER_DELAY_MS = 120", app_menu_patch
+    assert_match "COMPACT_WIDTH = 380", app_menu_patch
+    assert_match "run(item.cmd, item.args)", app_menu_patch
+    assert_match "function menu()", (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                                     "Patches/herdr-app-desktop/ohos/defaults_herdr.d.ts.patch").read
 
     system "unzip", "-o", hap, "resources/base/media/example_icon.png", "-d", testpath/"icon"
     assert_equal "66be46ebed8e540bb023dbf71db04c758b2de14b64b643d7cafbcc31268fbd4c",
