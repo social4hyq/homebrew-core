@@ -1,7 +1,7 @@
 OHOS: cover the close-button mouse-up regression, flat window controls and hosted app menu
 
 diff --git a/scripts/tabs.test.ts b/scripts/tabs.test.ts
-index 94a50a2..f198ef4 100644
+index 94a50a2..02f5992 100644
 --- a/scripts/tabs.test.ts
 +++ b/scripts/tabs.test.ts
 @@ -108,6 +108,38 @@ test("each wheel notch switches one tab", () => {
@@ -154,7 +154,7 @@ index 94a50a2..f198ef4 100644
  test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
    const sheet = sheetTabs(["a", "b", "c", "d"]);
    const size = (root: Element, id: string, width: number) => {
-@@ -293,3 +393,250 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
+@@ -293,3 +393,259 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
    expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
    expect(sheet.picked).toEqual(["tab-11"]);
  });
@@ -234,11 +234,16 @@ index 94a50a2..f198ef4 100644
 +  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
 +  press("right");
 +  current = menu.render();
++  expect(menu.view.openSub).toBe(true);
 +  expect(current.findById("app-menu-item-0")!.calls.bg).toBeDefined();
++  expect(current.findById("app-menu-root-list")).toBeDefined();
++  expect(current.findById("app-menu-sub-list")).toBeDefined();
 +  press("left");
 +  current = menu.render();
++  expect(menu.view.openSub).toBe(false);
 +  expect(current.findById("app-menu-2")!.calls.bg).toBeDefined();
-+  expect(current.findById("app-menu-item-0")!.calls.bg).toBeUndefined();
++  expect(current.findById("app-menu-root-list")).toBeDefined();
++  expect(current.findById("app-menu-sub-list")).toBeUndefined();
 +});
 +
 +test("app menu switches sections on hover", () => {
@@ -247,31 +252,34 @@ index 94a50a2..f198ef4 100644
 +  const hover = (id: string, on: boolean) => (current.findById(id)!.calls.on_hover[0] as Handler)(on, menu.cx);
 +  hover("app-menu-2", true);
 +  expect(menu.view.rootAt).toBe(0);
++  expect(menu.view.openSub).toBe(false);
 +  menu.timers.at(-1)!.run();
 +  expect(menu.view.rootAt).toBe(2);
++  expect(menu.view.openSub).toBe(true);
 +  const edit = menu.render();
++  expect(edit.findById("app-menu-root-list")).toBeDefined();
++  expect(edit.findById("app-menu-sub-list")).toBeDefined();
 +  expect(edit.findById("app-menu-item-0")).toBeDefined();
 +  expect(edit.findById("app-menu-item-2")).toBeUndefined(); // divider between Paste and Find
 +  expect(edit.findById("app-menu-item-3")).toBeDefined();
 +});
 +
-+test("app menu collapses to a drill-down when the popup is narrow", () => {
++test("app menu opens a root panel and flyout submenu", () => {
 +  const menu = appMenu();
 +  let current = menu.render();
-+  const resize = (node: Element, width: number) => (node.calls.on_size_change[0] as Handler)({ width }, menu.cx);
-+  resize(current, 320);
-+  current = menu.render();
-+  expect(menu.view.compact).toBe(true);
++  expect(current.calls.accessibility_label).toEqual(["Application menu"]);
 +  expect(current.findById("app-menu-root-list")).toBeDefined();
 +  expect(current.findById("app-menu-sub-list")).toBeUndefined();
 +  (current.findById("app-menu-2")!.calls.on_click[0] as Handler)({ click_count: 1 }, menu.cx);
 +  current = menu.render();
-+  expect(current.findById("app-menu-back")).toBeDefined();
-+  expect(current.findById("app-menu-sub-list")).toBeDefined();
-+  (current.calls.on_key_down[0] as Handler)({ key: "escape" }, menu.cx);
-+  expect(menu.view.inSub).toBe(false);
-+  current = menu.render();
++  expect(menu.view.openSub).toBe(true);
 +  expect(current.findById("app-menu-root-list")).toBeDefined();
++  expect(current.findById("app-menu-sub-list")).toBeDefined();
++  expect(current.findById("app-menu-back")).toBeUndefined();
++  (current.calls.on_key_down[0] as Handler)({ key: "left" }, menu.cx);
++  expect(menu.view.openSub).toBe(false);
++  current = menu.render();
++  expect(current.findById("app-menu-sub-list")).toBeUndefined();
 +  (current.calls.on_key_down[0] as Handler)({ key: "escape" }, menu.cx);
 +  expect(menu.closed).toEqual(["app-menu"]);
 +});
@@ -310,8 +318,9 @@ index 94a50a2..f198ef4 100644
 +  press("h");
 +  expect(menu.view.rootAt).toBe(5);
 +  press("right");
++  expect(menu.view.openSub).toBe(true);
 +  press("left");
-+  expect(menu.view.inSub).toBe(false);
++  expect(menu.view.openSub).toBe(false);
 +  expect(menu.closed).toEqual([]);
 +});
 +
