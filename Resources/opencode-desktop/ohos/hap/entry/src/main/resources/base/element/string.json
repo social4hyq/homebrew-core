@@ -7,6 +7,7 @@
     { "name": "microphone_reason", "value": "用于语音输入" },
     { "name": "reason_sandbox", "value": "OpenCode 需要访问用户文件以打开项目与会话" },
     { "name": "reason_user_file", "value": "OpenCode 需要读写用户选择的项目文件" },
-    { "name": "reason_clipboard", "value": "OpenCode 需要读取剪贴板内容" }
+    { "name": "reason_clipboard", "value": "OpenCode 需要读取剪贴板内容" },
+    { "name": "reason_full_disk", "value": "OpenCode 需要访问用户目录以启动本机 OpenCode 服务并打开项目" }
   ]
 }
