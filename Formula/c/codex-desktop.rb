@@ -5,6 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.61830"
   sha256 "3c188d1671d4f4624c256d310526eca1a595fcf5362082f455a4079794e9d13e"
   license :cannot_represent # OpenAI service and software terms
+  revision 1
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -81,6 +82,8 @@ class CodexDesktop < Formula
     Resources/codex-desktop/import.cjs
     Resources/codex-desktop/index.html
     Resources/codex-desktop/main.cjs
+    Resources/codex-desktop/ohos/EntryAbility.ets
+    Resources/codex-desktop/ohos/PermissionGuide.ets
     Resources/codex-desktop/runtime-paths.cjs
     Resources/codex-desktop/package-lock.json
     Resources/codex-desktop/package.json
@@ -89,6 +92,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/stage.py
     Resources/codex-desktop/vendor.json
     Resources/codex-desktop/test/import.test.cjs
+    Resources/codex-desktop/test/sideload.test.cjs
     Resources/codex-desktop/test/system-proxy.test.cjs
   ].freeze
 
@@ -260,6 +264,10 @@ class CodexDesktop < Formula
     manifest = module_json.fetch("app")
     odie "unexpected ChatGPT version" if manifest.fetch("versionName") != version.to_s
     requested = module_json.fetch("module").fetch("requestPermissions")
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.READ_PASTEBOARD ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
@@ -308,6 +316,9 @@ class CodexDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install codex-desktop --ensure-acl
+
+      On first launch of a sideloaded Developer ID .app, allow full-disk file
+      access in System Settings, then return to Hybrora GPT.
     EOS
   end
 
@@ -322,7 +333,7 @@ class CodexDesktop < Formula
     assert_equal "com.social4hyq.hybrora.gpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     major, minor, build = version.to_s.split(".").map(&:to_i)
-    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000)
+    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000) + 2
     assert_operator code, :<=, (2**31) - 1
     assert_equal code, descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -350,6 +361,30 @@ class CodexDesktop < Formula
     assert_includes entries, "resources/resfile/resources/app/embedded-node-pty/build/Release/pty.node"
     embedded_module = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     assert_equal true, embedded_module.dig("module", "extractNativeLibs")
+    permissions = embedded_module.dig("module", "requestPermissions")
+    permission_names = permissions.map { |permission| permission.fetch("name") }
+    %w[ohos.permission.INTERNET ohos.permission.GET_NETWORK_INFO
+       ohos.permission.CUSTOM_SANDBOX ohos.permission.ACCESS_USER_FULL_DISK].each do |name|
+      assert_includes permission_names, name
+    end
+    full_disk = permissions.find { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
+    assert_equal "$string:reason_full_disk", full_disk["reason"]
+    assert_equal ["EntryAbility"], full_disk.dig("usedScene", "abilities")
+    acl_module = JSON.parse((pkgshare/"ohos/module-acl.json").read)
+    acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission.fetch("name") }
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
+       ohos.permission.READ_PASTEBOARD
+       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+       ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
+      assert_includes acl_permissions, name
+    end
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "codexPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     executable_paths = embedded_module.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
     assert_includes executable_paths, "libs/arm64-v8a/codex.bin"
     assert_includes executable_paths, "libs/arm64-v8a/node.bin"
@@ -359,6 +394,12 @@ class CodexDesktop < Formula
     package = JSON.parse((app/"package.json").read)
     assert_equal "Hybrora GPT", package.fetch("productName")
     assert_equal version.to_s, package.fetch("version")
+    package_spec = JSON.parse((tap_root/"Resources/codex-desktop/app-package.json").read)
+    assert_equal "libexec/codex-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 package_spec.fetch("sideload_permissions").sort
     system "node", "--check", app/"desktop.cjs"
     system "node", "--check", app/"runtime-paths.cjs"
     system "node", "--check", app/"quit-confirmation.cjs"
@@ -375,6 +416,7 @@ class CodexDesktop < Formula
     system "node", "--test", app/"test/import.test.cjs"
     cp tap_root/"Resources/codex-desktop/test/system-proxy.test.cjs", app/"test/system-proxy.test.cjs"
     system "node", "--test", app/"test/system-proxy.test.cjs"
+    system "node", "--test", tap_root/"Resources/codex-desktop/test/sideload.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app/"system-theme.test.cjs"
     system "node", "--test", app/"system-theme.test.cjs"
 
