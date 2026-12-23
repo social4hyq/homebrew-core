@@ -59,6 +59,8 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/app/sideload-waiting.html
     Resources/antigravity-desktop/app/system-proxy.cjs
     Resources/antigravity-desktop/assets/icon.png
+    Resources/antigravity-desktop/ohos/EntryAbility.ets
+    Resources/antigravity-desktop/ohos/PermissionGuide.ets
     Resources/antigravity-desktop/personalize/prepare.cjs
     Resources/antigravity-desktop/personalize/xdg-open
     Resources/antigravity-desktop/support/agy-compat.c
@@ -84,12 +86,24 @@ class AntigravityDesktop < Formula
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     shell = buildpath/"libelectron/ohos_hap"
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
+    cp tap_root/"Resources/antigravity-desktop/ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp tap_root/"Resources/antigravity-desktop/ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    main_pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    main_pages = JSON.parse(main_pages_file.read)
+    main_pages.fetch("src") << "pages/PermissionGuide" unless
+      main_pages.fetch("src").include?("pages/PermissionGuide")
+    rm main_pages_file
+    main_pages_file.write JSON.pretty_generate(main_pages) + "\n"
 
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.agy"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -106,11 +120,23 @@ class AntigravityDesktop < Formula
                  "\"scheme\": \"electron\",\n              {\"scheme\": \"antigravity\"}"
     end
 
-    # The strong-sandbox shell only needs network.
-    network_only = '"requestPermissions": [{"name":"ohos.permission.INTERNET"},' \
-                   '{"name":"ohos.permission.GET_NETWORK_INFO"}],'
+    # Base HAP permissions serve Developer ID sideload .app installs, which
+    # cannot use debug-profile READ_WRITE_USER_FILE ACLs. Debug ACL installs
+    # get READ_WRITE_USER_FILE through the module overlay generated below.
+    shell_permissions = <<~JSON5.chomp
+      "requestPermissions": [
+        { "name": "ohos.permission.INTERNET" },
+        { "name": "ohos.permission.GET_NETWORK_INFO" },
+        { "name": "ohos.permission.CUSTOM_SANDBOX" },
+        {
+          "name": "ohos.permission.ACCESS_USER_FULL_DISK",
+          "reason": "$string:reason_full_disk",
+          "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+        }
+      ],
+    JSON5
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
-              network_only
+              shell_permissions
 
     proxy_ets = <<~ETS
       import connection from '@ohos.net.connection';
@@ -136,13 +162,24 @@ class AntigravityDesktop < Formula
     inreplace ets_bind, "  static bind() {\n", "  static bind() {\n#{proxy_binding}\n"
 
     # Locale overrides would otherwise keep the Electron launcher label.
-    (shell.glob("AppScope/resources/*/element/string.json") +
-     shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
+    string_files = shell.glob("AppScope/resources/*/element/string.json") +
+                   shell.glob("electron/src/main/resources/*/element/string.json") +
+                   shell.glob("web_engine/src/main/resources/*/element/string.json")
+    string_files.each do |file|
       strings = JSON.parse(file.read)
       strings.fetch("string").each do |entry|
         case entry["name"]
         when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora AGY"
+        when "reason_full_disk"
+          entry["value"] = "Hybrora AGY 需要访问本机用户目录以启动引擎并读取项目"
         end
+      end
+      if file.to_s.include?("/web_engine/") &&
+         strings.fetch("string").none? { |entry| entry["name"] == "reason_full_disk" }
+        strings.fetch("string") << {
+          "name"  => "reason_full_disk",
+          "value" => "Hybrora AGY 需要访问本机用户目录以启动引擎并读取项目",
+        }
       end
       rm file
       file.write JSON.pretty_generate(strings) + "\n"
@@ -249,6 +286,10 @@ class AntigravityDesktop < Formula
       Utils.safe_popen_read("unzip", "-p", hap, "module.json"),
     )
     requested = module_json.fetch("module").fetch("requestPermissions")
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
@@ -309,6 +350,9 @@ class AntigravityDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install antigravity-desktop --ensure-acl
+
+      On first launch of a sideloaded Developer ID .app, allow full-disk file
+      access in System Settings, then return to Hybrora AGY.
     EOS
   end
 
@@ -386,5 +430,41 @@ class AntigravityDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 20_042_000
+
+    permissions = module_json.dig("module", "requestPermissions")
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.GET_NETWORK_INFO
+      ohos.permission.INTERNET
+    ], permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk = permissions.find { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
+    assert_equal "$string:reason_full_disk", full_disk["reason"]
+    assert_equal ["EntryAbility"], full_disk.dig("usedScene", "abilities")
+
+    acl = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+
+    package_spec = JSON.parse((tap_root/"Resources/antigravity-desktop/app-package.json").read)
+    assert_equal "libexec/antigravity-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    refute package_spec.key?("module_overlay")
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.GET_NETWORK_INFO
+      ohos.permission.INTERNET
+    ], package_spec.fetch("sideload_permissions").sort
+
+    assert_includes listing, "ets/modules.abc"
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode, "CUSTOM_SANDBOX"
+    assert_includes bytecode, "agyPermissionGranted"
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "PermissionGuide"
   end
 end

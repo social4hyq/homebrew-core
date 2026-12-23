@@ -5,12 +5,10 @@
   "base_hap": "libexec/antigravity-desktop-unsigned.hap",
   "sideload_permissions": [
     "ohos.permission.INTERNET",
-    "ohos.permission.GET_NETWORK_INFO"
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
-  "module_overlay": {
-    "formula": "antigravity-desktop",
-    "path": "share/antigravity-desktop/module-acl.json"
-  },
   "app_files": [
     {"source": "app/antigravity-bootstrap.cjs", "target": "antigravity-bootstrap.cjs"},
     {"source": "app/sideload-waiting.html", "target": "sideload-waiting.html"},
