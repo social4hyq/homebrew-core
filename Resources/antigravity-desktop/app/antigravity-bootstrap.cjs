@@ -44,13 +44,19 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
   hasHostConfig = false;
-  const home = process.env.HOME && !process.env.HOME.startsWith('/data/') ?
+  const detectedHome = process.env.HOME && !process.env.HOME.startsWith('/data/') ?
     process.env.HOME : app.getPath('home');
+  const home = detectedHome && !detectedHome.startsWith('/data/') ?
+    detectedHome : '/storage/Users/currentUser';
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
+  const fallbackPath = [
+    path.join(home, '.harmonybrew', 'bin'),
+    process.env.PATH,
+  ].filter(Boolean).join(path.delimiter);
   cfg = {
     home,
     engine: path.join(home, '.local/share/antigravity-desktop', `${pin.sha256}.bin`),
-    path: process.env.PATH,
+    path: fallbackPath,
   };
 }
 const absolute = (name, value) => {
