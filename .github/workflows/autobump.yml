@@ -72,11 +72,11 @@ env:
   # Desktop HAP formulae renamed from the legacy *-app track are allowlisted
   # again: they open bump PRs like any other formula, but stay out of
   # automerge-autobump.yml because a person checks the HAP/CLI pairing on a
-  # device before merging. All 39 non-tap-authored formulae are now allowlisted
+  # device before merging. All 38 non-tap-authored formulae are now allowlisted
   # (the 12 bespoke/multi-resource/commit-pinned ones route through
   # autobump_custom.py); only tap-authored formulae (brew-services,
   # brewui-desktop, harbor-desktop, hishell-font, ohos-*, sshport) stay out.
-  ALLOWLIST: "antigravity-cli avalonia-openharmony claude-code claude-code.latest dotnet dotnet@11 genoffice herdr-core libghostty-vt lunasvg magpie multica opencv orca qt-ohos-sdk snow-shot-opencv t3-code-cli vite-plus warp-tui zcode antigravity-desktop bruno-desktop claude-code-desktop codex-desktop deepseek-harness-desktop genoffice-desktop ghostty-desktop herdr-app-desktop magpie-desktop multica-desktop obsidian-desktop opencode-desktop orca-desktop rscode-desktop snow-shot-desktop t3-code-desktop warp-desktop zcode-desktop zed-desktop"
+  ALLOWLIST: "antigravity-cli avalonia-openharmony claude-code claude-code.latest dotnet dotnet@11 genoffice herdr-core libghostty-vt magpie multica opencv orca qt-ohos-sdk snow-shot-opencv t3-code-cli vite-plus warp-tui zcode antigravity-desktop bruno-desktop claude-code-desktop codex-desktop deepseek-harness-desktop genoffice-desktop ghostty-desktop herdr-app-desktop magpie-desktop multica-desktop obsidian-desktop opencode-desktop orca-desktop rscode-desktop snow-shot-desktop t3-code-desktop warp-desktop zcode-desktop zed-desktop"
   IMAGE: ${{ vars.OHOS_CI_IMAGE }} # unchanged mirror of the SWR ci-runner — see sync-ci-image.yml
   CONTAINER: ohos
   TAP_IN_CONTAINER: /storage/Users/currentUser/.harmonybrew/Homebrew/Library/Taps/social4hyq/homebrew-core

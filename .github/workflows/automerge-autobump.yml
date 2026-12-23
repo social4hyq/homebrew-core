@@ -105,7 +105,7 @@ jobs:
           # first — they stay out, and BUMP_MANUAL_RE catches every `-app`
           # branch anyway. app-installer is out until its test signs a fixture
           # HAP instead of grepping help text.
-          ALLOWLIST="claude-code claude-code.latest zcode vite-plus magpie multica lunasvg opencv snow-shot-opencv genoffice herdr-core orca"
+          ALLOWLIST="claude-code claude-code.latest zcode vite-plus magpie multica opencv snow-shot-opencv genoffice herdr-core orca"
           BUMP_BRANCH_RE="^bump-($(echo "$ALLOWLIST" | tr ' ' '|'))-"
           # App bumps require real-device review; CLI prefixes also match their app branches.
           BUMP_MANUAL_RE="^bump-([[:alnum:]-]+-app|[[:alnum:]-]+-desktop|[[:alnum:]-]+-openharmony)-"
