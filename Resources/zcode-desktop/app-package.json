@@ -6,12 +6,10 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE"
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
-  "module_overlay": {
-    "formula": "zcode-desktop",
-    "path": "share/zcode-desktop/module-acl.json"
-  },
   "cli": [
     {"formula": "bun", "path": "bin/bun", "name": "bun.bin"}
   ],

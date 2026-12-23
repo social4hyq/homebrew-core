@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -51,10 +51,13 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/app/waiting.json
     Resources/zcode-desktop/assets/icon.png
     Resources/zcode-desktop/assets/tray-icon.png
+    Resources/zcode-desktop/ohos/EntryAbility.ets
+    Resources/zcode-desktop/ohos/PermissionGuide.ets
     Resources/zcode-desktop/tests/close-handler.test.cjs
     Resources/zcode-desktop/tests/embedded-startup.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
     Resources/zcode-desktop/tests/server-auth.test.cjs
+    Resources/zcode-desktop/tests/sideload.test.cjs
     Resources/zcode-desktop/tests/tray.test.cjs
   ].freeze
 
@@ -98,8 +101,10 @@ class ZcodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.zcode"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -120,6 +125,32 @@ class ZcodeDesktop < Formula
       file.write JSON.pretty_generate(strings) + "\n"
     end
 
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    unless pages.fetch("src").include?("pages/PermissionGuide")
+      pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "ZCode 需要访问本机用户目录以启动 zcode 服务并打开工作区",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
     # Remove template signing settings and select the shared toolchain's SDK;
     # this profile is strict JSON.
     profile = JSON.parse((shell/"build-profile.json5").read)
@@ -134,14 +165,17 @@ class ZcodeDesktop < Formula
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
 
-    # The shell only talks to the host service over loopback; restricted
-    # permissions go into the ACL variant (module-acl.json).
+    # The shell only talks to the host service over loopback. The base HAP
+    # declares the Developer ID sideload sandbox permissions; restricted debug
+    # ACL permissions go into module-acl.json.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
-                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -205,10 +239,13 @@ class ZcodeDesktop < Formula
 
     # ACL variant: CUSTOM_SANDBOX and READ_WRITE_USER_FILE let the shell run the
     # host zcode CLI on launch; the kernel ACLs keep WebAssembly (previews, diff
-    # worker) and READ_PASTEBOARD makes paste work.
+    # worker) and READ_PASTEBOARD makes paste work. Drop the manual full-disk
+    # permission reserved for Developer ID sideload installs, which the debug
+    # signing profile does not cover.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"zcode-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION
@@ -273,6 +310,9 @@ class ZcodeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install zcode-desktop --ensure-acl
+
+      On first launch of a Developer ID .app, allow full-disk file access in
+      System Settings; ZCode then starts normally.
     EOS
   end
 
@@ -288,6 +328,7 @@ class ZcodeDesktop < Formula
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.zcode", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 40_002_000
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
 
@@ -310,10 +351,16 @@ class ZcodeDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    permissions = module_json.fetch("module").fetch("requestPermissions")
-                             .map { |permission| permission.fetch("name") }
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+    module_permissions = module_json.fetch("module").fetch("requestPermissions")
+    permissions = module_permissions.map { |permission| permission.fetch("name") }
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], permissions.sort
+    full_disk_permission = module_permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_requested = acl.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
     assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
@@ -322,23 +369,34 @@ class ZcodeDesktop < Formula
                     ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_requested.sort
+    refute_includes acl_requested, "ohos.permission.ACCESS_USER_FULL_DISK"
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/startup.cjs"
     package_spec = JSON.parse((tap_root/"Resources/zcode-desktop/app-package.json").read)
     assert_equal "libexec/zcode-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/zcode-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     assert_equal %w[bun.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     assert_equal "zcode", package_spec.fetch("trees").first.fetch("target")
     assert_empty package_spec.fetch("app_files")
     assert_equal (tap_root/"Resources/zcode-desktop/app/main.cjs").read,
                  shell_output("unzip -p #{hap} resources/resfile/resources/app/main.cjs")
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "zcodePermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/close-handler.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/embedded-startup.test.cjs"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/sideload.test.cjs"
     system "unzip", "-tq", hap
   end
 end
