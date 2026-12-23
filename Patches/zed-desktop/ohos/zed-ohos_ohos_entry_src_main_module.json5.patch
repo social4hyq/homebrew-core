@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/module.json5 b/zed-ohos/ohos/entry/src/main/module.json5
 new file mode 100644
-index 0000000..b806d1a
+index 0000000..bf157a6
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/module.json5
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,77 @@
 +{
 +  "module": {
 +    "name": "entry",
@@ -27,6 +27,11 @@ index 0000000..b806d1a
 +      },
 +      { "name": "ohos.permission.CUSTOM_SANDBOX" },
 +      { "name": "ohos.permission.READ_WRITE_USER_FILE" },
++      {
++        "name": "ohos.permission.ACCESS_USER_FULL_DISK",
++        "reason": "$string:full_disk_permission_reason",
++        "usedScene": { "abilities": ["EntryAbility", "WorkspaceAbility"], "when": "inuse" }
++      },
 +      { "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY" },
 +      { "name": "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE" },
 +      { "name": "ohos.permission.PREPARE_APP_TERMINATE" },

@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/resources/base/element/string.json b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
 new file mode 100644
-index 0000000..b75d567
+index 0000000..68b1a50
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/resources/base/element/string.json
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,20 @@
 +{
 +  "string": [
 +    {
@@ -17,6 +17,10 @@ index 0000000..b75d567
 +    {
 +      "name": "keep_background_permission_reason",
 +      "value": "Keep calls and screen sharing active in the background"
++    },
++    {
++      "name": "full_disk_permission_reason",
++      "value": "Access files and folders across the device to open projects and run terminals"
 +    }
 +  ]
 +}

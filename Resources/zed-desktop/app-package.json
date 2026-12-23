@@ -10,10 +10,8 @@
     "ohos.permission.KEEP_BACKGROUND_RUNNING",
     "ohos.permission.PREPARE_APP_TERMINATE",
     "ohos.permission.FILE_ACCESS_PERSIST",
-    "ohos.permission.CAMERA"
-  ],
-  "module_overlay": {
-    "formula": "zed-desktop",
-    "path": "share/zed-desktop/module-acl.json"
-  }
+    "ohos.permission.CAMERA",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }
