@@ -1,8 +1,8 @@
 class Orca < Formula
   desc "Run coding-agent fleets, each agent in its own git worktree"
   homepage "https://github.com/stablyai/orca"
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.318.tar.gz"
-  sha256 "abffdd561e365e0095e8ffd5b74473cd8682904e5f83dd5bf4adf733ac872604"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.319.tar.gz"
+  sha256 "21830cfe40cfa935cb830a812552ca0993b8d70be6e978d1d37922bd78bd29bb"
   license "MIT"
 
   livecheck do
