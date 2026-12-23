@@ -1,7 +1,8 @@
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { fileIo } from '@kit.CoreFileKit';
 import emitter from '@ohos.events.emitter';
 import { AbilityConstant, abilityAccessCtrl, bundleManager, Permissions, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import {
   BridgeLifecycleEvent,
   BridgePluginHookContext,
@@ -36,6 +37,50 @@ export default class EntryAbility extends NativeAbility {
   public moduleName: string = 'warp_ohos';
   public defaultPage: boolean = true;
   private startHidden: boolean = false;
+  private launchNative: boolean = false;
+  private mainWindow: window.Window | null = null;
+
+  private hasWeakSandboxAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
+      );
+      // Developer ID release profiles have an empty allowed-acls list, so
+      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
+      // manual_settings permission that local-install apps may declare and the
+      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
+      const tokenId = bundle.appInfo.accessTokenId;
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
+        manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private activateNativeIfPossible(switchContent: boolean): boolean {
+    if (this.launchNative) {
+      return true;
+    }
+    if (!this.hasWeakSandboxAccess()) {
+      return false;
+    }
+    this.launchNative = true;
+    console.info('WarpOHOS weak sandbox access granted; starting native UI');
+    const mainWindow = this.mainWindow;
+    if (switchContent && mainWindow !== null) {
+      mainWindow.loadContentByName('NativeAbility').catch((error: BusinessError) => {
+        console.error(`WarpOHOS load native content failed: ${JSON.stringify(error)}`);
+      });
+    }
+    return true;
+  }
 
   private copyBundledResources(): void {
     const copyStart = Date.now();
@@ -118,34 +163,78 @@ export default class EntryAbility extends NativeAbility {
     this.startHidden = bootLaunch || hideRequested;
     const onCreateStart = Date.now();
     this.copyBundledResources();
+    this.context.eventHub.on('warpPermissionGranted', () => {
+      this.activateNativeIfPossible(true);
+    });
     super.onCreate(want, launchParam);
     console.info(`WarpOHOS EntryAbility.onCreate completed in ${Date.now() - onCreateStart}ms`);
-    const permissions: Array<Permissions> = [
-      'ohos.permission.READ_PASTEBOARD',
-      'ohos.permission.MICROPHONE',
-    ];
+    let declaredPermissions: Array<string> = [];
+    try {
+      const bundleInfo = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_REQUESTED_PERMISSION,
+      );
+      declaredPermissions = (bundleInfo.reqPermissionDetails ?? []).map((item) => item.name);
+    } catch (_) {
+      // Fall back to requesting the base permissions.
+    }
+    const permissions: Array<Permissions> = [];
+    for (const permission of ['ohos.permission.READ_PASTEBOARD', 'ohos.permission.MICROPHONE']) {
+      if (declaredPermissions.length === 0 || declaredPermissions.includes(permission)) {
+        permissions.push(permission as Permissions);
+      }
+    }
+    const microphoneIndex = permissions.indexOf('ohos.permission.MICROPHONE');
+    const reportMicrophone = (granted: boolean): void => {
+      AppStorage.setOrCreate('warpMicrophoneGranted', granted);
+      emitter.emit(
+        { eventId: 9001, priority: emitter.EventPriority.HIGH },
+        { data: { granted: granted ? 1 : 0 } },
+      );
+    };
+    if (permissions.length === 0) {
+      reportMicrophone(false);
+      return;
+    }
     abilityAccessCtrl.createAtManager()
       .requestPermissionsFromUser(this.context, permissions)
       .then((result) => {
         const authResults: number[] = result.authResults ?? [];
-        const microphoneGranted: boolean = authResults.length > 1 && authResults[1] === 0;
+        const microphoneGranted: boolean = microphoneIndex >= 0 &&
+          microphoneIndex < authResults.length && authResults[microphoneIndex] === 0;
         console.info(
           `WarpOHOS permissions authResults=${JSON.stringify(authResults)} microphone=${microphoneGranted}`,
         );
-        AppStorage.setOrCreate('warpMicrophoneGranted', microphoneGranted);
-        emitter.emit(
-          { eventId: 9001, priority: emitter.EventPriority.HIGH },
-          { data: { granted: microphoneGranted ? 1 : 0 } },
-        );
+        reportMicrophone(microphoneGranted);
       })
       .catch((error: Error) => {
         console.warn(`WarpOHOS permission request failed: ${error.message}`);
-        AppStorage.setOrCreate('warpMicrophoneGranted', false);
-        emitter.emit(
-          { eventId: 9001, priority: emitter.EventPriority.HIGH },
-          { data: { granted: 0 } },
-        );
+        reportMicrophone(false);
       });
+  }
+
+  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    try {
+      this.mainWindow = windowStage.getMainWindowSync();
+    } catch (error) {
+      const failure = error as BusinessError;
+      console.warn(`WarpOHOS resolve main window failed: ${failure.message ?? JSON.stringify(error)}`);
+    }
+    if (this.activateNativeIfPossible(false)) {
+      await super.loadWindowStageContent(windowStage);
+    } else {
+      console.info('WarpOHOS waiting for full-disk file access permission');
+      try {
+        await windowStage.loadContent('pages/Index');
+      } catch (error) {
+        const failure = error as BusinessError;
+        console.error(`WarpOHOS load permission guide failed: ${failure.message ?? JSON.stringify(error)}`);
+      }
+    }
+  }
+
+  override onForeground(): void {
+    super.onForeground();
+    this.activateNativeIfPossible(true);
   }
 
   public bridgePlugins = [

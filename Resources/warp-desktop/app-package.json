@@ -6,10 +6,8 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.KEEP_BACKGROUND_RUNNING",
-    "ohos.permission.MICROPHONE"
-  ],
-  "module_overlay": {
-    "formula": "warp-desktop",
-    "path": "share/warp-desktop/module-acl.json"
-  }
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }
