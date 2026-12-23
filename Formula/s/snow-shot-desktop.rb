@@ -1,8 +1,8 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.3_snow-shot.tar.gz"
-  sha256 "94cdba1481e8b364a670ee3af56e6e0e5afef2707cc5f0fcd443b235ed9e9fb5"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.4_snow-shot.tar.gz"
+  sha256 "d5b44d7ed5d59ce7cf697d5ce58c2dd30b70a15684fc123e5e2a809f53b14620"
   license "GPL-3.0-or-later"
 
   livecheck do
