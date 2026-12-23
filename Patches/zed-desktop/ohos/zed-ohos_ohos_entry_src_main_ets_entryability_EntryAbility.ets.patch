@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
 new file mode 100644
-index 0000000..5d67d0a
+index 0000000..544851f
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,115 @@
 +import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 +import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 +import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
@@ -14,22 +14,91 @@ index 0000000..5d67d0a
 +import { UpdaterPlugin } from "@ohos-rs/ability-plugin-updater";
 +import { UrlPlugin } from "@ohos-rs/ability-plugin-url";
 +import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
++import { window } from "@kit.ArkUI";
 +import { AbilityConstant, Want } from "@kit.AbilityKit";
++import { BusinessError } from "@kit.BasicServicesKit";
++import abilityAccessCtrl from "@ohos.abilityAccessCtrl";
++import bundleManager from "@ohos.bundle.bundleManager";
 +import { NativeDiagnostics } from "./NativeDiagnostics";
 +import { OhosLiveKitPlugin } from "./OhosLiveKitPlugin";
 +import { ZedPlatformPlugin } from "./ZedPlatformPlugin";
 +
 +export default class EntryAbility extends NativeAbility {
 +  private nativeDiagnostics: NativeDiagnostics = new NativeDiagnostics();
++  private mainWindow: window.Window | null = null;
++  private nativeStarted: boolean = false;
++
++  private hasWeakSandboxAccess(): boolean {
++    try {
++      const bundle = bundleManager.getBundleInfoForSelfSync(
++        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
++      );
++      // Developer ID release profiles have an empty allowed-acls list, so
++      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
++      // manual_settings permission that local-install apps may declare and the
++      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
++      const tokenId = bundle.appInfo.accessTokenId;
++      const manager = abilityAccessCtrl.createAtManager();
++      if (manager.checkAccessTokenSync(tokenId, "ohos.permission.CUSTOM_SANDBOX") !==
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
++        return false;
++      }
++      return manager.checkAccessTokenSync(tokenId, "ohos.permission.ACCESS_USER_FULL_DISK") ===
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
++        manager.checkAccessTokenSync(tokenId, "ohos.permission.READ_WRITE_USER_FILE") ===
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
++    } catch (error) {
++      return false;
++    }
++  }
++
++  private activateNativeIfPossible(switchContent: boolean): boolean {
++    if (this.nativeStarted) {
++      return true;
++    }
++    if (!this.hasWeakSandboxAccess()) {
++      return false;
++    }
++    this.nativeStarted = true;
++    const mainWindow = this.mainWindow;
++    if (switchContent && mainWindow !== null) {
++      mainWindow.loadContentByName("NativeAbility").catch((error: BusinessError) => {
++        console.error(`ZedOHOS load native content failed: ${JSON.stringify(error)}`);
++      });
++    }
++    return true;
++  }
 +
 +  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
 +    this.nativeDiagnostics.start(this.context.filesDir);
++    this.context.eventHub.on("zedPermissionGranted", () => {
++      this.activateNativeIfPossible(true);
++    });
 +    super.onCreate(want, launchParam);
 +  }
 +
 +  onDestroy(): Promise<void> {
 +    this.nativeDiagnostics.stop();
 +    return super.onDestroy();
++  }
++
++  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
++    try {
++      this.mainWindow = windowStage.getMainWindowSync();
++    } catch (error) {
++      const failure = error as BusinessError;
++      console.warn(`ZedOHOS resolve main window failed: ${failure.message ?? JSON.stringify(error)}`);
++    }
++    if (this.activateNativeIfPossible(false)) {
++      await super.loadWindowStageContent(windowStage);
++    } else {
++      await windowStage.loadContent("pages/PermissionGuide");
++    }
++  }
++
++  override onForeground(): void {
++    super.onForeground();
++    this.activateNativeIfPossible(true);
 +  }
 +
 +  public moduleName: string = "zed";

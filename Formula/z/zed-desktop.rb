@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 1
+  revision 2
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,9 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r5"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c58953e3b8a711e5bc720bf074dd80030af35f5917d9617464542ddc642bb60f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0a8cd9d370b2d2db65d96b833b4f82c37dde7f2364a860fd5075b3520754b586"
   end
 
   depends_on "cmake" => :build
@@ -285,8 +284,10 @@ class ZedDesktop < Formula
     cp res/"livekit/client_sdk.har", hap/"hars/client_sdk.har"
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -352,6 +353,11 @@ class ZedDesktop < Formula
     if app_manifest.fetch("versionName") != version.to_s
       odie "zed-desktop: HAP versionName does not match formula"
     end
+    # The base HAP declares ACCESS_USER_FULL_DISK for Developer ID sideload
+    # installs, where READ_WRITE_USER_FILE is unavailable. Drop it from the ACL
+    # overlay used by debug profiles.
+    requested = module_json.fetch("module").fetch("requestPermissions", [])
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     (pkgshare/"module-acl.json").write JSON.generate(module_json)
     descriptor = {
       "schema_version" => 1,
@@ -441,6 +447,9 @@ class ZedDesktop < Formula
       Install the HAP on a connected device:
         ohos-app install zed-desktop --ensure-acl
 
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to Zed.
+
       Then launch it from a terminal with `zed` or `zed /path/to/file-or-folder`.
 
       Zed needs the restricted permissions ALLOW_WRITABLE_CODE_MEMORY and
@@ -453,6 +462,7 @@ class ZedDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     assert_match "zed #{version}", shell_output("#{bin}/zed --version")
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
@@ -473,17 +483,37 @@ class ZedDesktop < Formula
       ohos.permission.INTERNET
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.ACCESS_USER_FULL_DISK
       ohos.permission.READ_PASTEBOARD
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
       ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
     ].each { |name| assert_includes permissions, name }
+    acl_module = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    app_spec = JSON.parse((tap_root/"Resources/zed-desktop/app-package.json").read)
+    refute app_spec.key?("module_overlay")
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CAMERA
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.FILE_ACCESS_PERSIST
+      ohos.permission.GET_NETWORK_INFO
+      ohos.permission.INTERNET
+      ohos.permission.KEEP_BACKGROUND_RUNNING
+      ohos.permission.MICROPHONE
+      ohos.permission.PREPARE_APP_TERMINATE
+    ], app_spec.fetch("sideload_permissions").sort
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 10033000
     assert_equal "com.social4hyq.zed", manifest.dig("app", "bundleName")
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
 
     listing = shell_output("unzip -Z1 #{hap}")
+    assert_match "ets/modules.abc", listing
     assert_match "libs/arm64-v8a/libzed.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
     assert_match "libs/arm64-v8a/libohos_webrtc.so", listing
@@ -492,6 +522,11 @@ class ZedDesktop < Formula
     assert_match %r{hnp/arm64-v8a/zed-shell\.hnp}, listing
     assert_equal 2, manifest.dig("module", "hnpPackages").length
     assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode, "CUSTOM_SANDBOX"
+    assert_includes bytecode, "zedPermissionGranted"
+    assert_includes bytecode, "openPermissionOnSetting"
     system "unzip", "-tq", hap
   end
 end
