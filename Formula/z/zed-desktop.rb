@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -14,8 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0a8cd9d370b2d2db65d96b833b4f82c37dde7f2364a860fd5075b3520754b586"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4b3b43c37bb5d65cf77289fdca911a2c482734c24556326c783fdf60104ad355"
   end
 
   depends_on "cmake" => :build
@@ -520,8 +520,10 @@ class ZedDesktop < Formula
     assert_match "libs/arm64-v8a/liblivekit_frame_observer.so", listing
     assert_match %r{hnp/arm64-v8a/zed-node\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/zed-shell\.hnp}, listing
-    assert_equal 2, manifest.dig("module", "hnpPackages").length
-    assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
+    hnp_packages = manifest.dig("module", "hnpPackages")
+    assert_equal 2, hnp_packages.length
+    assert hnp_packages.all? { |package| package["type"] == "private" }
+    assert hnp_packages.all? { |package| package["independentSign"] == true }
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
     assert_includes bytecode, "ACCESS_USER_FULL_DISK"
     assert_includes bytecode, "CUSTOM_SANDBOX"

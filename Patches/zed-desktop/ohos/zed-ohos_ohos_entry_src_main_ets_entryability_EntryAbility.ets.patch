@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
 new file mode 100644
-index 0000000..544851f
+index 0000000..24e2bd1
 --- /dev/null
 +++ b/zed-ohos/ohos/entry/src/main/ets/entryability/EntryAbility.ets
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,142 @@
 +import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 +import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 +import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
@@ -25,8 +25,11 @@ index 0000000..544851f
 +
 +export default class EntryAbility extends NativeAbility {
 +  private nativeDiagnostics: NativeDiagnostics = new NativeDiagnostics();
-+  private mainWindow: window.Window | null = null;
-+  private nativeStarted: boolean = false;
++  private pendingWant: Want | null = null;
++  private pendingLaunchParam: AbilityConstant.LaunchParam | null = null;
++  private windowStage: window.WindowStage | null = null;
++  private windowStageStarted: boolean = false;
++  private nativeCreated: boolean = false;
 +
 +  private hasWeakSandboxAccess(): boolean {
 +    try {
@@ -52,29 +55,42 @@ index 0000000..544851f
 +    }
 +  }
 +
-+  private activateNativeIfPossible(switchContent: boolean): boolean {
-+    if (this.nativeStarted) {
++  private ensureNativeCreated(): boolean {
++    if (this.nativeCreated) {
 +      return true;
 +    }
 +    if (!this.hasWeakSandboxAccess()) {
 +      return false;
 +    }
-+    this.nativeStarted = true;
-+    const mainWindow = this.mainWindow;
-+    if (switchContent && mainWindow !== null) {
-+      mainWindow.loadContentByName("NativeAbility").catch((error: BusinessError) => {
-+        console.error(`ZedOHOS load native content failed: ${JSON.stringify(error)}`);
-+      });
++    const want = this.pendingWant;
++    const launchParam = this.pendingLaunchParam;
++    if (want === null || launchParam === null) {
++      return false;
 +    }
++    this.nativeCreated = true;
++    super.onCreate(want, launchParam);
 +    return true;
++  }
++
++  private activateNative(): void {
++    if (!this.ensureNativeCreated()) {
++      return;
++    }
++    const windowStage = this.windowStage;
++    if (windowStage !== null && !this.windowStageStarted) {
++      this.windowStageStarted = true;
++      super.onWindowStageCreate(windowStage);
++    }
 +  }
 +
 +  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
 +    this.nativeDiagnostics.start(this.context.filesDir);
++    this.pendingWant = want;
++    this.pendingLaunchParam = launchParam;
 +    this.context.eventHub.on("zedPermissionGranted", () => {
-+      this.activateNativeIfPossible(true);
++      this.activateNative();
 +    });
-+    super.onCreate(want, launchParam);
++    this.ensureNativeCreated();
 +  }
 +
 +  onDestroy(): Promise<void> {
@@ -82,23 +98,34 @@ index 0000000..544851f
 +    return super.onDestroy();
 +  }
 +
-+  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
-+    try {
-+      this.mainWindow = windowStage.getMainWindowSync();
-+    } catch (error) {
-+      const failure = error as BusinessError;
-+      console.warn(`ZedOHOS resolve main window failed: ${failure.message ?? JSON.stringify(error)}`);
++  override onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
++    if (!this.nativeCreated) {
++      this.pendingWant = want;
++      this.pendingLaunchParam = launchParam;
++      this.activateNative();
++      return;
 +    }
-+    if (this.activateNativeIfPossible(false)) {
-+      await super.loadWindowStageContent(windowStage);
-+    } else {
-+      await windowStage.loadContent("pages/PermissionGuide");
++    super.onNewWant(want, launchParam);
++  }
++
++  override onWindowStageCreate(windowStage: window.WindowStage): void {
++    this.windowStage = windowStage;
++    if (this.ensureNativeCreated()) {
++      this.windowStageStarted = true;
++      super.onWindowStageCreate(windowStage);
++      return;
 +    }
++    windowStage.loadContent("pages/PermissionGuide", (err) => {
++      if (err) {
++        const failure = err as BusinessError;
++        console.error(`ZedOHOS load permission guide failed: ${failure.message}`);
++      }
++    });
 +  }
 +
 +  override onForeground(): void {
 +    super.onForeground();
-+    this.activateNativeIfPossible(true);
++    this.activateNative();
 +  }
 +
 +  public moduleName: string = "zed";

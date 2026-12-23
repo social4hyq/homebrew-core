@@ -151,7 +151,7 @@ index cec9991..bc561a9 100644
 +
 +    #[test]
 +    fn ohos_node_defaults_preserve_explicit_runtimes_and_browser_sessions() {
-+        let node = std::path::Path::new("/data/service/hnp/bin/zed-node");
++        let node = std::path::Path::new("/data/app/bin/zed-node");
 +        let mut defaults = serde_json::Map::new();
 +        configure_ohos_node_debugging(&mut defaults, node);
 +        assert_eq!(

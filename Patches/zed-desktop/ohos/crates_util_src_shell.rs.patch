@@ -21,7 +21,7 @@ index 976c7f9..37ba692 100644
 +    } else if cfg!(target_env = "ohos") {
 +        // mksh must stat a command before executing it. The sandbox permits
 +        // exec of the system shell but only exposes metadata for the HNP launcher.
-+        let packaged_shell = "/data/service/hnp/bin/sh";
++        let packaged_shell = "/data/app/bin/sh";
 +        if Path::new(packaged_shell).is_file() {
 +            packaged_shell.to_owned()
 +        } else {
@@ -54,7 +54,7 @@ index 976c7f9..37ba692 100644
 +        return;
 +    }
 +    let mut paths = vec![
-+        std::path::PathBuf::from("/data/service/hnp/bin"),
++        std::path::PathBuf::from("/data/app/bin"),
 +        host_home.join(".harmonybrew/bin"),
 +        host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
 +        host_home.join(".harmonybrew/sbin"),
@@ -101,7 +101,7 @@ index 976c7f9..37ba692 100644
 +    let mut paths: Vec<_> = std::env::var_os("PATH")
 +        .map(|path| std::env::split_paths(&path).collect())
 +        .unwrap_or_default();
-+    let hnp_bin = std::path::PathBuf::from("/data/service/hnp/bin");
++    let hnp_bin = std::path::PathBuf::from("/data/app/bin");
 +    if hnp_bin.is_dir() && !paths.contains(&hnp_bin) {
 +        paths.insert(0, hnp_bin);
 +    }
@@ -115,8 +115,8 @@ index 976c7f9..37ba692 100644
 +        command.env("PATH", path);
 +    } else {
 +        log::warn!("Invalid inherited OHOS PATH");
-+        let fallback_path = if std::path::Path::new("/data/service/hnp/bin").is_dir() {
-+            "/data/service/hnp/bin:/system/bin:/vendor/bin"
++        let fallback_path = if std::path::Path::new("/data/app/bin").is_dir() {
++            "/data/app/bin:/system/bin:/vendor/bin"
 +        } else {
 +            "/system/bin:/vendor/bin"
 +        };

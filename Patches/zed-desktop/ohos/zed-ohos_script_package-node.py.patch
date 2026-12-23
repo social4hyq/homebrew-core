@@ -1,9 +1,9 @@
 diff --git a/zed-ohos/script/package-node.py b/zed-ohos/script/package-node.py
 new file mode 100644
-index 0000000..2f68983
+index 0000000..10b4646
 --- /dev/null
 +++ b/zed-ohos/script/package-node.py
-@@ -0,0 +1,753 @@
+@@ -0,0 +1,756 @@
 +#!/usr/bin/env python3
 +"""Package Node and a shell into a Zed OpenHarmony HAP."""
 +
@@ -229,7 +229,10 @@ index 0000000..2f68983
 +}
 +
 +int main(int argc, char **argv) {
-+    const char *node_home = "/data/service/hnp/zed-node.org/zed-node_" NODE_VERSION;
++    const char *node_home = "/data/app/zed-node.org/zed-node_" NODE_VERSION;
++    if (!dir_exists(node_home)) {
++        node_home = "/data/service/hnp/zed-node.org/zed-node_" NODE_VERSION;
++    }
 +    if (!dir_exists(node_home)) {
 +        node_home = "/data/app/el1/bundle/100/hnppublic/zed-node.org/zed-node_" NODE_VERSION;
 +    }
@@ -632,7 +635,7 @@ index 0000000..2f68983
 +        config = json.loads(source.read("module.json"))
 +        packages = config["module"].setdefault("hnpPackages", [])
 +        packages[:] = [package for package in packages if package["package"] != f"{package_name}.hnp"]
-+        packages.append({"package": f"{package_name}.hnp", "type": "public"})
++        packages.append({"package": f"{package_name}.hnp", "type": "private"})
 +        for entry in source.infolist():
 +            if entry.filename == archive_path:
 +                continue
