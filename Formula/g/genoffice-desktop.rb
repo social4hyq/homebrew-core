@@ -1,8 +1,8 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.14.1121.tar.gz"
-  sha256 "fdb1f9afbaf3455ae9bb0a2838247c40b2521808fb715acb689dfd4f64c5c13e"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.259.tar.gz"
+  sha256 "d37bdc0fb274210ca7518b5e10c93e42c6857f4631331b30f535e97d717a8097"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
@@ -14,8 +14,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.14.1121-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2a867824bc754f069a51e2f0375c9e302cabdb4a753b92e5e3d8e1dd9750bf08"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.259-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "42a4a3373263c5a939db8f69f6ac1f71c7352f4ade1506823620cef6916cf4af"
   end
 
   depends_on "genoffice" => :build
@@ -47,6 +47,8 @@ class GenofficeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/genoffice-desktop/app-package.json
+    Resources/genoffice-desktop/ohos/EntryAbility.ets
+    Resources/genoffice-desktop/ohos/PermissionGuide.ets
   ].freeze
 
   def install
@@ -197,8 +199,10 @@ class GenofficeDesktop < Formula
                                           '"bundleName": "com.social4hyq.genoffice"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -219,13 +223,38 @@ class GenofficeDesktop < Formula
       file.write JSON.pretty_generate(strings) + "\n"
     end
 
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp tap_root/"Resources/genoffice-desktop/ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp tap_root/"Resources/genoffice-desktop/ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    pages.fetch("src") << "pages/PermissionGuide" unless pages.fetch("src").include?("pages/PermissionGuide")
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "GenOffice 需要访问本机用户目录以打开和保存文档、读取配置并启动本地处理引擎",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
     # The CI SDK lacks llvm-strip and local signing material.
     inreplace shell/"build-profile.json5", /^[ \t]*"signingConfig": "default",\r?\n/, ""
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
 
-    # Trim ACL-gated permissions (pasteboard, user files, kernel ACLs) that
-    # local auto-signing cannot grant; the ACL variant below adds them.
+    # Base HAP permissions serve Developer ID sideload .app installs, which
+    # cannot use debug-profile READ_WRITE_USER_FILE ACLs. Debug ACL installs
+    # get the restricted ACL permissions through the module overlay below.
     # FILE_ACCESS_PERSIST is system-granted and still required by the
     # save-dialog adapter.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
@@ -234,7 +263,9 @@ class GenofficeDesktop < Formula
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
                       { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
-                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -273,6 +304,10 @@ class GenofficeDesktop < Formula
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"genoffice-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.READ_PASTEBOARD
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
@@ -321,6 +356,9 @@ class GenofficeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install genoffice-desktop --ensure-acl
+
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to GenOffice.
     EOS
   end
 
@@ -341,8 +379,11 @@ class GenofficeDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/genoffice-desktop/app-package.json").read)
     assert_equal "libexec/genoffice-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/genoffice-desktop/module-acl.json",
-                 package_spec.dig("module_overlay", "path")
+    refute package_spec.key?("module_overlay")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.MICROPHONE],
+                 package_spec.fetch("sideload_permissions").sort
 
     hap = libexec/"genoffice-desktop-unsigned.hap"
     listing = shell_output("unzip -l #{hap}")
@@ -367,9 +408,15 @@ class GenofficeDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_equal %w[ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
-                    ohos.permission.MICROPHONE],
-                 module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }.sort
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 14_000
+    permissions = module_json.dig("module", "requestPermissions")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.MICROPHONE],
+                 permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk = permissions.find { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
+    assert_equal "$string:reason_full_disk", full_disk["reason"]
+    assert_equal ["EntryAbility"], full_disk.dig("usedScene", "abilities")
 
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
@@ -379,5 +426,13 @@ class GenofficeDesktop < Formula
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |permission|
       assert_includes acl_permissions, permission
     end
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "genofficePermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
   end
 end

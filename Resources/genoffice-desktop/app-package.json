@@ -7,10 +7,8 @@
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.FILE_ACCESS_PERSIST",
-    "ohos.permission.MICROPHONE"
-  ],
-  "module_overlay": {
-    "formula": "genoffice-desktop",
-    "path": "share/genoffice-desktop/module-acl.json"
-  }
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }
