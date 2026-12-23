@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 40
+  revision 41
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r44"
@@ -68,6 +68,8 @@ class ObsidianDesktop < Formula
     Resources/obsidian-desktop/app/vendor.json
     Resources/obsidian-desktop/assets/icon.png
     Resources/obsidian-desktop/assets/icon32.png
+    Resources/obsidian-desktop/ohos/EntryAbility.ets
+    Resources/obsidian-desktop/ohos/PermissionGuide.ets
   ].freeze
 
   resource "command-line-tools" do
@@ -111,8 +113,10 @@ class ObsidianDesktop < Formula
     # The shared Electron template ships version 1.0.1/1000001. Write the real
     # formula version into the HAP so device status and upgrades are meaningful.
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -136,11 +140,24 @@ class ObsidianDesktop < Formula
     end
     cp res/"assets/icon32.png", shell/"AppScope/resources/base/media/product_logo_32.png"
 
+    # The permission gate replaces the template ability; sideload .app builds
+    # wait for full-disk access before Electron starts.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    main_pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    main_pages = JSON.parse(main_pages_file.read)
+    unless main_pages.fetch("src").include?("pages/PermissionGuide")
+      main_pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm main_pages_file
+    main_pages_file.write JSON.pretty_generate(main_pages) + "\n"
+
     # Normalize CRLF so exact replacements and the deep-link insertion match.
     [
       shell/"build-profile.json5",
       shell/"electron/src/main/module.json5",
-      shell/"electron/src/main/ets/entryability/EntryAbility.ets",
       shell/"web_engine/src/main/module.json5",
     ].each do |file|
       text = file.read
@@ -174,94 +191,6 @@ class ObsidianDesktop < Formula
 
     module_file.atomic_write(module_text.sub(needle, link_skill + ",\n" + obsidian_skill + "\n        ],"))
 
-    entry_ability = shell/"electron/src/main/ets/entryability/EntryAbility.ets"
-    entry_text = entry_ability.read
-    import_replacement = [
-      "import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';",
-      "import hilog from '@ohos.hilog';",
-      "import preferences from '@ohos.data.preferences';",
-      "import { BusinessError } from '@ohos.base';",
-      "import fs from '@ohos.file.fs';",
-      "import Want from '@ohos.app.ability.Want';",
-    ].join("\n")
-    unless entry_text.sub!("import Want from '@ohos.app.ability.Want';", import_replacement)
-      raise "obsidian-desktop: cannot find the Want import in EntryAbility.ets"
-    end
-
-    # The local result interface must sit after every import statement:
-    # ArkTS rejects imports that follow other statements.
-    unless entry_text.sub!("import { WebAbility } from 'web_engine';",
-                           "import { WebAbility } from 'web_engine';\n\n" \
-                           "interface DocumentsPermissionResult {\n  authResults: Array<number>;\n}")
-      raise "obsidian-desktop: cannot find the WebAbility import in EntryAbility.ets"
-    end
-
-    old_method = [
-      "  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {",
-      "    super.onCreate(want, launchParam);",
-      "  }",
-    ].join("\n")
-    new_method = [
-      "  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {",
-      "    // Cold-start deep link: the runtime does not expose want.uri to Electron",
-      "    // on the first launch, so persist it for the HAP host to replay.",
-      "    const launchUri = want ? (want['uri'] as string) : undefined;",
-      "    if (typeof launchUri === 'string' && launchUri.includes('://') &&",
-      "      !launchUri.startsWith('file://')) {",
-      "      try {",
-      "        const appFilesDir = this.context.getApplicationContext().filesDir;",
-      "        const file = fs.openSync(appFilesDir + '/incoming-uris.txt',",
-      "          fs.OpenMode.CREATE | fs.OpenMode.APPEND | fs.OpenMode.WRITE_ONLY);",
-      "        fs.writeSync(file.fd, launchUri + '\\n');",
-      "        fs.closeSync(file);",
-      "      } catch (error) {",
-      "        console.error('failed to record launch uri: ' + JSON.stringify(error));",
-      "      }",
-      "    }",
-      "    super.onCreate(want, launchParam);",
-      "  }",
-    ].join("\n")
-    unless entry_text.sub!(old_method, new_method)
-      raise "obsidian-desktop: cannot find EntryAbility.onCreate"
-    end
-
-    # Request the Documents permission from the Content-ready callback: both
-    # dialog APIs fail while the page is still loading, and
-    # WebAbility.onWindowStageCreate early-returns on repeat launches, so no
-    # code after super.onWindowStageCreate is a reliable place. The callback
-    # (wired into WebAbility below) runs after loadContent succeeded. hilog is
-    # used for tracing because release builds strip console.*.
-    on_content_ready = [
-      "  onContentReady(): void {",
-      "    const atManager = abilityAccessCtrl.createAtManager();",
-      "    const permissions: Array<Permissions> =",
-      "      ['ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'];",
-      "    hilog.info(0x0000, 'OBSIDIAN-PERM',",
-      "      'content ready: requesting documents permission');",
-      "    atManager.requestPermissionsFromUser(this.context, permissions)",
-      "      .then((res: DocumentsPermissionResult) => {",
-      "        hilog.info(0x0000, 'OBSIDIAN-PERM',",
-      "          'authResults: ' + JSON.stringify(res.authResults));",
-      "        if (res.authResults.length > 0 && res.authResults[0] === 0) {",
-      "          const prefsOptions: preferences.Options = { name: 'obsidian-shell' };",
-      "          const prefs = preferences.getPreferencesSync(this.context, prefsOptions);",
-      "          prefs.putSync('documentsPermissionGranted', true);",
-      "          prefs.flush();",
-      "        }",
-      "      })",
-      "      .catch((error: BusinessError) => {",
-      "        hilog.error(0x0000, 'OBSIDIAN-PERM',",
-      "          'request failed: ' + JSON.stringify(error));",
-      "      });",
-      "  }",
-    ].join("\n")
-    unless entry_text.sub!("  onWindowStageCreate(windowStage: window.WindowStage) {",
-                           on_content_ready + "\n\n  onWindowStageCreate(windowStage: window.WindowStage) {")
-      raise "obsidian-desktop: cannot find EntryAbility.onWindowStageCreate"
-    end
-
-    entry_ability.atomic_write(entry_text)
-
     # WebAbility: call the hook once the loadContent callback succeeded (the
     # err.code guard above it stays), and provide the base-class stub.
     web_before = [
@@ -282,14 +211,32 @@ class ObsidianDesktop < Formula
               "  private checkSingleInstance(): boolean {",
               "  protected onContentReady(): void {\n  }\n\n  private checkSingleInstance(): boolean {"
 
-    # The strong-sandbox shell only needs network; vaults stay in the app
-    # sandbox.
+    # The web_engine module reads the full-disk permission reason from its own
+    # resources; add it to every locale override.
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "Hybrora OBN 需要访问本机用户目录以导入桌面组件、读写笔记库并启动 CLI",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
+    # Base HAP permissions serve Developer ID sideload .app installs, which
+    # cannot use debug-profile READ_WRITE_USER_FILE/DOCUMENTS ACLs. Debug ACL
+    # installs get those permissions through module-acl.json below.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
-                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -381,13 +328,16 @@ class ObsidianDesktop < Formula
     (bin/"obsidian").write_env_script libexec/"obsidian-cli.js",
       PATH: "#{formula_opt_bin("node")}:$PATH"
 
-    # The ACL variant adds sandbox/file access, pasteboard, the two kernel
-    # JIT ACLs, and direct write access to the user Documents directory
-    # (vaults live there by default); the descriptor exposes it as the
-    # default variant.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover. It also adds pasteboard,
+    # the two kernel JIT ACLs, and direct write access to the user Documents
+    # directory (vaults live there by default); the descriptor exposes it as
+    # the default variant.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"obsidian-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION
@@ -446,6 +396,9 @@ class ObsidianDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install obsidian-desktop --ensure-acl
+
+      On first launch of a sideloaded Developer ID .app, allow full-disk file
+      access in System Settings, then return to Hybrora OBN.
     EOS
   end
 
@@ -462,6 +415,7 @@ class ObsidianDesktop < Formula
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.obs", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 10_015_000
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_equal "guided", descriptor.dig("migration", "mode")
@@ -473,8 +427,10 @@ class ObsidianDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/obsidian-desktop/app-package.json").read)
     assert_equal "libexec/obsidian-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/obsidian-desktop/module-acl.json",
-                 package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
@@ -501,6 +457,11 @@ class ObsidianDesktop < Formula
     # release builds where console strings may not.
     entry_abc = shell_output("unzip -p #{hap} ets/modules.abc | strings -a").scrub
     assert_match "documentsPermissionGranted", entry_abc
+    assert_match "ACCESS_USER_FULL_DISK", entry_abc
+    assert_match "CUSTOM_SANDBOX", entry_abc
+    assert_match "obsidianPermissionGranted", entry_abc
+    assert_match "openPermissionOnSetting", entry_abc
+    assert_match "PermissionGuide", entry_abc
 
     # The CLI bridge propagates a half-close from the host wrapper, so piped
     # stdin (`echo x | obsidian read`) ends the upstream instead of hanging.
@@ -521,6 +482,16 @@ class ObsidianDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    permissions = profile.fetch("module").fetch("requestPermissions")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE],
+                 permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     system "unzip", "-tq", hap
 
     acl = JSON.parse((pkgshare/"module-acl.json").read)
@@ -532,5 +503,6 @@ class ObsidianDesktop < Formula
                     ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_permissions.sort
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
   end
 end
