@@ -3,6 +3,7 @@
     { "name": "app_name", "value": "Warp" },
     { "name": "clipboard_permission_reason", "value": "Paste text into the terminal" },
     { "name": "microphone_permission_reason", "value": "Use the microphone for voice input" },
-    { "name": "reason_writable_code", "value": "Run the Rust UI renderer" }
+    { "name": "reason_writable_code", "value": "Run the Rust UI renderer" },
+    { "name": "reason_full_disk", "value": "Warp 需要访问用户目录以运行终端并打开项目" }
   ]
 }

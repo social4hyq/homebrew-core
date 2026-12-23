@@ -1,5 +1,9 @@
 {
   "color": [
-    { "name": "start_window_background", "value": "#121826" }
+    { "name": "start_window_background", "value": "#121826" },
+    { "name": "window_base", "value": "#121826" },
+    { "name": "text_primary", "value": "#F2FBF9" },
+    { "name": "text_secondary", "value": "#9EB7BA" },
+    { "name": "status_error", "value": "#FF6B6B" }
   ]
 }

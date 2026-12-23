@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 34
+  revision 35
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r37"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ded4009e6e53ef538e316bb2c8acc72b99afc0114d81e6abcda6a2f7e2b0ebe1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r38"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a21429dc4faaef5e2b22ac28cd1d3a63dadc8e3256dd9d4ea540b272aa9d34d8"
   end
 
   depends_on "cmake" => :build
@@ -183,8 +183,8 @@ class WarpDesktop < Formula
       cp_r resource, bundled
     end
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -226,6 +226,10 @@ class WarpDesktop < Formula
 
     (pkgshare/"ohos").mkpath
     requested = module_json.fetch("module").fetch("requestPermissions")
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     acl_permissions = [
       { "name" => "ohos.permission.CUSTOM_SANDBOX" },
       { "name" => "ohos.permission.READ_WRITE_USER_FILE" },
@@ -281,6 +285,9 @@ class WarpDesktop < Formula
 
       The default ACL variant needs a signing profile covering CUSTOM_SANDBOX,
       READ_WRITE_USER_FILE, READ_PASTEBOARD and ALLOW_WRITABLE_CODE_MEMORY.
+
+      On first launch of a Developer ID .app, allow full-disk file access in
+      System Settings; Warp then starts normally.
 
       Experimental port: the local terminal launches the Harmonybrew zsh inside
       the device ACL sandbox. System clipboard, external URL opening, native file/folder
@@ -340,12 +347,20 @@ class WarpDesktop < Formula
       ohos.permission.INTERNET
       ohos.permission.KEEP_BACKGROUND_RUNNING
       ohos.permission.MICROPHONE
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.ACCESS_USER_FULL_DISK
     ], module_json.dig("module", "requestPermissions").map { |permission| permission["name"] }
     microphone_permission = module_json.dig("module", "requestPermissions").find do |permission|
       permission["name"] == "ohos.permission.MICROPHONE"
     end
     assert_equal "$string:microphone_permission_reason", microphone_permission["reason"]
     assert_equal ["EntryAbility"], microphone_permission.dig("usedScene", "abilities")
+    full_disk_permission = module_json.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 2026000
     entry_ability = module_json.dig("module", "abilities").find do |ability|
       ability["name"] == "EntryAbility"
     end
@@ -387,6 +402,20 @@ class WarpDesktop < Formula
       permission["name"] == "ohos.permission.MICROPHONE"
     end
     assert_equal "$string:microphone_permission_reason", overlay_microphone["reason"]
+    refute_includes overlay_permissions.map { |permission| permission["name"] },
+                    "ohos.permission.ACCESS_USER_FULL_DISK"
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/warp-desktop/app-package.json").read)
+    assert_equal "libexec/warp-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.INTERNET
+      ohos.permission.KEEP_BACKGROUND_RUNNING
+      ohos.permission.MICROPHONE
+    ], package_spec.fetch("sideload_permissions").sort
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "ets/modules.abc", listing
@@ -403,6 +432,10 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "dispatchAxisScroll"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "show-window"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "warpPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
