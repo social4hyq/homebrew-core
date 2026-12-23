@@ -7,16 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 40
+  revision 41
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r42"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef6008c514e5cb82e4d3b074bbc30c2e236e8a8ffeec2efd7a8954490323f949"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r44"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "cb21474ccfd5c216d581951786c4a106ab36c878abfa6770f4147cc12f192a13"
   end
 
   depends_on "node" => :build
@@ -167,7 +166,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -184,8 +183,8 @@ class BrewuiDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    # A weak-sandbox HAP launches the installed host directly. Other installs
-    # connect to the same executable when run as a Homebrew user service.
+    # The HAP embeds its own host under libs for sideload .app builds; debug
+    # installs launch the formula-installed host directly.
     host_src = buildpath/"brewui-host-src"
     %w[
       Resources/brewui-desktop/host/Cargo.lock
@@ -304,11 +303,6 @@ class BrewuiDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
-  service do
-    run [opt_bin/"brewui-host"]
-    environment_variables HOMEBREW_PREFIX: HOMEBREW_PREFIX.to_s
-  end
-
   def caveats
     <<~EOS
       Check the device and signing prerequisites first:
@@ -318,14 +312,17 @@ class BrewuiDesktop < Formula
         ohos-app install brewui-desktop
 
       On first launch of a Developer ID .app, allow full-disk file access in
-      System Settings; BrewUI then starts the installed host directly. As a
-      fallback, start the user service and enter the pairing token in BrewUI:
-        brew-services start brewui-desktop
-        brewui-host --pair
+      System Settings; BrewUI then starts its embedded host directly.
     EOS
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/brewui-desktop/app-package.json").read)
+    host_cli = package_spec.fetch("cli").find { |item| item["name"] == "brewui-host.bin" }
+    assert_equal "brewui-desktop", host_cli.fetch("formula")
+    assert_equal "bin/brewui-host", host_cli.fetch("path")
+
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_path_exists hap
     listing = Utils.safe_popen_read("unzip", "-l", hap)
@@ -333,16 +330,17 @@ class BrewuiDesktop < Formula
     assert_match "libs/arm64-v8a/libbrewui_bridge.so", listing
     assert_match "libs/arm64-v8a/libopenharmony_ability.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
+    refute_includes bytecode, "brewui-sideload-token"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
     assert_match "BREWUI_HOST_TOKEN", host_help
     assert_match "Allowlisted Homebrew", host_help
-    ENV["HOME"] = testpath.to_s
-    token = shell_output("#{host} --pair").strip
-    assert_match(/\A[0-9a-f]{64}\z/, token)
-    assert_equal token, shell_output("#{host} --pair").strip
-    assert_equal 0600, (testpath/".config/brewui-host/token").stat.mode & 0777
+    refute_includes host_help, "--pair"
 
     model_tests = testpath/"brewui-model-tests"
     system "rustc", "--edition", "2024", "--test",
@@ -373,7 +371,7 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_operator descriptor.dig("artifact", "version_code"), :>, 4001
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4002
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }
