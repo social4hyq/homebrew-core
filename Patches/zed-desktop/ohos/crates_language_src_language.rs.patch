@@ -1,0 +1,24 @@
+diff --git a/crates/language/src/language.rs b/crates/language/src/language.rs
+index 9e32b6b..461cd50 100644
+--- a/crates/language/src/language.rs
++++ b/crates/language/src/language.rs
+@@ -170,7 +170,18 @@ where
+ }
+ 
+ static WASM_ENGINE: LazyLock<wasmtime::Engine> = LazyLock::new(|| {
+-    wasmtime::Engine::new(&wasmtime::Config::new()).expect("Failed to create Wasmtime engine")
++    let config = wasmtime::Config::new();
++    // OHOS sideload apps cannot request ALLOW_WRITABLE_CODE_MEMORY, so use
++    // Wasmtime's Pulley interpreter instead of executable JIT memory.
++    #[cfg(target_env = "ohos")]
++    let config = {
++        let mut config = config;
++        config
++            .target("pulley64")
++            .expect("Failed to configure Wasmtime Pulley target");
++        config
++    };
++    wasmtime::Engine::new(&config).expect("Failed to create Wasmtime engine")
+ });
+ 
+ /// A shared grammar for plain text, exposed for reuse by downstream crates.

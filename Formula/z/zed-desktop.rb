@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 3
+  revision 4
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -529,6 +529,16 @@ class ZedDesktop < Formula
     assert_includes bytecode, "CUSTOM_SANDBOX"
     assert_includes bytecode, "zedPermissionGranted"
     assert_includes bytecode, "openPermissionOnSetting"
+    # Sideload .app profiles cannot grant ALLOW_WRITABLE_CODE_MEMORY, so
+    # Wasmtime must run tree-sitter and extensions through Pulley.
+    assert_match '"pulley"', (tap_root/"Patches/zed-desktop/ohos/Cargo.toml.patch").read
+    assert_match '"pulley64"',
+                 (tap_root/"Patches/zed-desktop/ohos/crates_language_src_language.rs.patch").read
+    assert_match '"pulley64"',
+                 (tap_root/"Patches/zed-desktop/ohos/crates_extension_host_src_wasm_host.rs.patch").read
+    pulley_probe = "unzip -p #{hap} libs/arm64-v8a/libzed.so | " \
+                   "grep -aq 'Failed to configure Wasmtime Pulley target'"
+    assert system("sh", "-c", pulley_probe)
     system "unzip", "-tq", hap
   end
 end

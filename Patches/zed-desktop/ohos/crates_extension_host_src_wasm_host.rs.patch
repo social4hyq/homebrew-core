@@ -1,0 +1,17 @@
+diff --git a/crates/extension_host/src/wasm_host.rs b/crates/extension_host/src/wasm_host.rs
+index 101fd61..b34d108 100644
+--- a/crates/extension_host/src/wasm_host.rs
++++ b/crates/extension_host/src/wasm_host.rs
+@@ -512,6 +512,12 @@ fn wasm_engine(executor: &BackgroundExecutor) -> wasmtime::Engine {
+     WASM_ENGINE
+         .get_or_init(|| {
+             let mut config = wasmtime::Config::new();
++            // OHOS sideload apps cannot request ALLOW_WRITABLE_CODE_MEMORY, so
++            // run extensions through Wasmtime's Pulley interpreter instead.
++            #[cfg(target_env = "ohos")]
++            config
++                .target("pulley64")
++                .expect("Failed to configure Wasmtime Pulley target");
+             config.wasm_component_model(true);
+             config
+                 .enable_incremental_compilation(cache_store())
