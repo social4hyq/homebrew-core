@@ -5,6 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -38,10 +39,13 @@ class T3CodeDesktop < Formula
     Resources/t3-code-desktop/app/pairing.cjs
     Resources/t3-code-desktop/app/waiting.html
     Resources/t3-code-desktop/embedded/native-preload.cjs
+    Resources/t3-code-desktop/ohos/EntryAbility.ets
+    Resources/t3-code-desktop/ohos/PermissionGuide.ets
     Resources/t3-code-desktop/personalize/prepare.cjs
     Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
     Resources/t3-code-desktop/tests/personalize.test.cjs
+    Resources/t3-code-desktop/tests/sideload.test.cjs
   ].freeze
   APP_LABELS = %w[app_name EntryAbility_label].freeze
 
@@ -85,8 +89,10 @@ class T3CodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.t3code"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -106,15 +112,44 @@ class T3CodeDesktop < Formula
       file.write JSON.pretty_generate(strings) + "\n"
     end
 
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    pages.fetch("src") << "pages/PermissionGuide" unless pages.fetch("src").include?("pages/PermissionGuide")
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "T3 Code 需要访问本机用户目录以读写本地配置并启动内置运行时",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
     # The CI SDK has no signing profile; the HAP remains unsigned in the bottle.
     inreplace shell/"build-profile.json5", /^[ \t]*"signingConfig": "default",\r?\n/, ""
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
+    # The shell only talks to the runtime over loopback. The base HAP declares
+    # the Developer ID sideload sandbox permissions; restricted debug ACL
+    # permissions go into module-acl.json.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
-                      { "name": "ohos.permission.GET_NETWORK_INFO" }
+                      { "name": "ohos.permission.GET_NETWORK_INFO" },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -148,6 +183,9 @@ class T3CodeDesktop < Formula
     (pkgshare/"ohos").mkpath
     acl_module_json = JSON.parse(manifest_json)
     acl_permissions = acl_module_json.fetch("module").fetch("requestPermissions")
+    # Drop the manual full-disk permission reserved for Developer ID sideload
+    # installs, which the debug signing profile does not cover.
+    acl_permissions.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
       acl_permissions << { "name" => name } unless acl_permissions.any? { |permission| permission["name"] == name }
     end
@@ -194,6 +232,9 @@ class T3CodeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install t3-code-desktop --ensure-acl
+
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to T3 Code.
     EOS
   end
 
@@ -216,6 +257,7 @@ class T3CodeDesktop < Formula
     assert_equal "com.social4hyq.t3code", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 1000
     assert_equal "electron", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
 
@@ -232,10 +274,21 @@ class T3CodeDesktop < Formula
     ].each { |entry| assert_match entry, listing }
     refute_includes listing, "resources/resfile/resources/app/native-preload.cjs"
     module_data = module_json.fetch("module")
-    permissions = module_data.fetch("requestPermissions").map do |permission|
-      permission.fetch("name")
+    permissions = module_data.fetch("requestPermissions")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
     end
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET], permissions.sort
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.READ_WRITE_USER_FILE],
+                 acl_permissions.sort
+    assert_equal module_data.except("requestPermissions"),
+                 acl_overlay.fetch("module").except("requestPermissions")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/main.cjs"
@@ -244,7 +297,7 @@ class T3CodeDesktop < Formula
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
            testpath/"resources/resfile/resources/app/window-tray.cjs"
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/backend.cjs"
-    %w[backend pairing personalize].each do |test_file|
+    %w[backend pairing personalize sideload].each do |test_file|
       system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
     end
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
@@ -254,8 +307,10 @@ class T3CodeDesktop < Formula
     # sure those packer inputs exist in the installed keg.
     package_spec = JSON.parse((tap_root/"Resources/t3-code-desktop/app-package.json").read)
     assert_equal "libexec/t3-code-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/t3-code-desktop/ohos/module-acl.json",
-                 package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 package_spec.fetch("sideload_permissions").sort
     assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     assert_equal %w[pty.node ffi-rs.openharmony-arm64.node],
                  package_spec.fetch("libs").map { |entry| entry.fetch("name") }
@@ -266,6 +321,13 @@ class T3CodeDesktop < Formula
     package_spec.fetch("libs").each do |entry|
       assert_path_exists cli_prefix/entry.fetch("path")
     end
+
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "t3codePermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
 
     system "unzip", "-tq", hap
   end
