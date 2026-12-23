@@ -1,5 +1,5 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 93ac320..c551d67 100644
+index 93ac320..f8208d5 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,5 +1,10 @@
@@ -13,3 +13,11 @@ index 93ac320..c551d67 100644
  members = [
      "crates/acp_thread",
      "crates/acp_tools",
+@@ -841,6 +846,7 @@ wasmtime = { version = "48.0.7", default-features = false, features = [
+     "demangle",
+     "runtime",
+     "cranelift",
++    "pulley",
+     "component-model",
+     "incremental-cache",
+     "parallel-compilation",
