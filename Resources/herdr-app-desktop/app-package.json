@@ -2,5 +2,12 @@
   "schema_version": 1,
   "id": "Herdr",
   "bundle_id": "com.social4hyq.herdrapp",
-  "base_hap": "libexec/herdr-app-desktop-unsigned.hap"
+  "base_hap": "libexec/herdr-app-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.PREPARE_APP_TERMINATE",
+    "ohos.permission.SET_WINDOW_TRANSPARENT",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }

@@ -23,6 +23,14 @@
         "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
         "reason": "$string:reason_writable_code",
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.CUSTOM_SANDBOX"
+      },
+      {
+        "name": "ohos.permission.ACCESS_USER_FULL_DISK",
+        "reason": "$string:reason_full_disk",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       }
     ],
     "abilities": [

@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 43
+  revision 44
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -227,8 +227,10 @@ class HerdrAppDesktop < Formula
     hap = buildpath/"hap"
     cp_r res/"hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -281,8 +283,12 @@ class HerdrAppDesktop < Formula
     hap = libexec/"herdr-app-desktop-unsigned.hap"
     hap_sha = Digest::SHA256.file(hap).hexdigest
     # The base module is also the overlay for `ohos-app` ACL customization.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
@@ -328,6 +334,9 @@ class HerdrAppDesktop < Formula
         ohos-app install herdr-app-desktop --ensure-acl
         ohos-app start herdr-app-desktop
 
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to Herdr.
+
       Start the services and press Retry if the app is waiting for the core:
         brew-services start herdr-core
         brew-services start herdr-app-desktop
@@ -341,6 +350,7 @@ class HerdrAppDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     assert_path_exists bin/"herdr-app"
     assert_match "Usage: herdr-app", shell_output("#{bin}/herdr-app --help")
 
@@ -355,6 +365,21 @@ class HerdrAppDesktop < Formula
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    overlay = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = overlay.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    package_spec = JSON.parse((tap_root/"Resources/herdr-app-desktop/app-package.json").read)
+    assert_equal "libexec/herdr-app-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.INTERNET
+      ohos.permission.PREPARE_APP_TERMINATE
+      ohos.permission.SET_WINDOW_TRANSPARENT
+    ], package_spec.fetch("sideload_permissions").sort
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
     personalizer_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
@@ -380,11 +405,19 @@ class HerdrAppDesktop < Formula
     # fails and window_blur never takes effect.
     assert_includes permissions, "ohos.permission.SET_WINDOW_TRANSPARENT"
     assert_includes permissions, "ohos.permission.READ_PASTEBOARD"
+    assert_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    full_disk_permission = manifest.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     assert_equal "com.social4hyq.herdrapp", manifest.dig("app", "bundleName")
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 1000
     # The Rust side bridges permission requests through PermissionPlugin; without
     # registering it, READ_PASTEBOARD is declared but never prompts for access.
     ability_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
@@ -400,6 +433,9 @@ class HerdrAppDesktop < Formula
     assert_match "publishHostHome", ability_source
     assert_match '"host-home"', ability_source
     assert_match "publishResourceDir", ability_source
+    assert_match "hasWeakSandboxAccess", ability_source
+    assert_match "herdrPermissionGranted", ability_source
+    assert_match "ACCESS_USER_FULL_DISK", ability_source
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
     # OHOS apps only report the system font scale in Ability configuration when
     # they opt in to followSystem; first_zoom depends on that value.
@@ -579,6 +615,11 @@ class HerdrAppDesktop < Formula
                            "Patches/herdr-app-desktop/gpui-ohos/src_ohos_wgpu_renderer.rs.patch").read
     assert_match "color_h: color.h,", wgpu_renderer_patch
     refute_match "color.to_rgb()", wgpu_renderer_patch
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "herdrPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     assert_includes library, "Terminals and agents keep running in Harbor".b
   end
 end
