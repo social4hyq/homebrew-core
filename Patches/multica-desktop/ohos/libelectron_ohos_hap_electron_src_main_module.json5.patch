@@ -1,4 +1,4 @@
-OHOS: extract native libraries on install and register the multica:// scheme.
+OHOS: extract native libraries, register multica://, and declare sideload sandbox permissions.
 
 --- a/libelectron/ohos_hap/electron/src/main/module.json5
 +++ b/libelectron/ohos_hap/electron/src/main/module.json5
@@ -10,7 +10,39 @@ OHOS: extract native libraries on install and register the multica:// scheme.
      "deviceTypes": [
        "2in1",
        "tablet"
-@@ -82,6 +83,19 @@
+@@ -16,6 +17,31 @@
+     ],*/
+     "deliveryWithInstall": true,
+     "installationFree": false,
++    "requestPermissions": [
++      {
++        "name": "ohos.permission.CUSTOM_SANDBOX"
++      },
++      {
++        "name": "ohos.permission.MICROPHONE",
++        "reason": "$string:microphone_reason",
++        "usedScene": {
++          "abilities": [
++            "EntryAbility"
++          ],
++          "when": "inuse"
++        }
++      },
++      {
++        "name": "ohos.permission.ACCESS_USER_FULL_DISK",
++        "reason": "$string:reason_full_disk",
++        "usedScene": {
++          "abilities": [
++            "EntryAbility"
++          ],
++          "when": "inuse"
++        }
++      }
++    ],
+     "pages": "$profile:main_pages",
+     "metadata": [
+       {
+@@ -82,6 +108,19 @@
                  "scheme": "link"
                }
              ]

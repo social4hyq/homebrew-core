@@ -1,0 +1,12 @@
+OHOS: register the sideload permission guide page.
+
+--- a/libelectron/ohos_hap/electron/src/main/resources/base/profile/main_pages.json
++++ b/libelectron/ohos_hap/electron/src/main/resources/base/profile/main_pages.json
+@@ -1,6 +1,7 @@
+ {
+   "src": [
+     "pages/Index",
++    "pages/PermissionGuide",
+     "pages/SubWindow",
+     "pages/StatusBarPage",
+     "pages/EmbeddedWindow",

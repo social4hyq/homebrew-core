@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.0.tar.gz"
   sha256 "a194796ab2d1d295d70f1a976b2a46ca7e0afd9c8d12ef5ec494f49b4e78ef21"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "99b0c6f896a707ad5597c0b59f795b0e6a984d87e6435fb82965ed45093b47d0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "d542b6d385f972dbe528ad1c84223b87ba89adaf923a2c74d1e99e09638ac457"
   end
 
   depends_on "gnu-tar" => :build
@@ -46,6 +46,7 @@ class MulticaDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
+    Resources/multica-desktop/platform-source/libelectron/ohos_hap/electron/src/main/ets/pages/PermissionGuide.ets
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/system-theme/system-theme.cjs
@@ -55,6 +56,7 @@ class MulticaDesktop < Formula
     Resources/multica-desktop/assets/tray-icon.png
     Resources/multica-desktop/embedded/main.cjs
     Resources/multica-desktop/tests/close-handler.test.cjs
+    Resources/multica-desktop/tests/sideload.test.cjs
   ].freeze
 
   def patch
@@ -65,8 +67,10 @@ class MulticaDesktop < Formula
     # Normalize CRLF to LF so patches match the template lines consistently.
     %w[
       libelectron/ohos_hap/build-profile.json5
+      libelectron/ohos_hap/electron/src/main/ets/entryability/EntryAbility.ets
       libelectron/ohos_hap/electron/src/main/module.json5
       libelectron/ohos_hap/electron/src/main/resources/base/element/string.json
+      libelectron/ohos_hap/electron/src/main/resources/base/profile/main_pages.json
       libelectron/ohos_hap/electron/src/main/resources/en_US/element/string.json
       libelectron/ohos_hap/electron/src/main/resources/zh_CN/element/string.json
       libelectron/ohos_hap/web_engine/src/main/module.json5
@@ -111,8 +115,8 @@ class MulticaDesktop < Formula
                                            '"bundleName": "com.social4hyq.multica"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -235,11 +239,13 @@ class MulticaDesktop < Formula
            "--spec", embed_spec
     libexec.install embedded_hap
 
-    # The ACL variant also requests the ACL-gated permissions; the descriptor
-    # makes it the default.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"multica-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.MICROPHONE].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
@@ -285,6 +291,9 @@ class MulticaDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install multica-desktop --ensure-acl
+
+      On first launch of a Developer ID .app, allow full-disk file access in
+      System Settings; Multica then starts normally.
     EOS
   end
 
@@ -302,6 +311,7 @@ class MulticaDesktop < Formula
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.multica", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 17000
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     assert_nil descriptor["personalization"]
@@ -311,6 +321,7 @@ class MulticaDesktop < Formula
     assert_match "libs/arm64-v8a/libelectron.so", listing
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--test", tap_root/"Resources/multica-desktop/tests/close-handler.test.cjs"
+    system "node", "--test", tap_root/"Resources/multica-desktop/tests/sideload.test.cjs"
     system "node", "--test", tap_root/"Resources/_shared/system-theme/system-theme.test.cjs"
     assert_includes (tap_root/"Resources/multica-desktop/embedded/main.cjs").read, "installSystemThemeBridge"
     assert_match "resources/resfile/resources/app/out/main/index.js", listing
@@ -352,13 +363,21 @@ class MulticaDesktop < Formula
     end
     assert_includes schemes, "multica"
     permissions = profile.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET], permissions.sort
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], permissions.sort
+    full_disk_permission = profile.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl_module.fetch("module").fetch("requestPermissions").map do |permission|
       permission.fetch("name")
     end
     assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE ohos.permission.READ_WRITE_USER_FILE], acl_permissions.sort
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal profile.fetch("module").except("requestPermissions"),
                  acl_module.fetch("module").except("requestPermissions")
     assert_equal %w[@electron-toolkit/utils electron-updater], package.fetch("dependencies").keys.sort
@@ -367,12 +386,18 @@ class MulticaDesktop < Formula
     system "node", "--check", tap_root/"Resources/multica-desktop/embedded/main.cjs"
     package_spec = JSON.parse((tap_root/"Resources/multica-desktop/app-package.json").read)
     assert_equal "libexec/multica-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/multica-desktop/module-acl.json",
-                 package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
     assert_equal "main.cjs", package_spec.fetch("main")
     assert_equal %w[multica.bin],
                  package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     assert_equal %w[main.cjs], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "multicaPermissionGranted"
     assert_path_exists formula_opt_libexec("multica")/"multica-cli"
 
     system "unzip", "-tq", hap

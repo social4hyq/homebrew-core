@@ -1,4 +1,4 @@
-OHOS: label the Electron ability as Multica (base).
+OHOS: label the Electron ability as Multica and add sideload permission reasons.
 
 --- a/libelectron/ohos_hap/electron/src/main/resources/base/element/string.json
 +++ b/libelectron/ohos_hap/electron/src/main/resources/base/element/string.json
@@ -11,8 +11,18 @@ OHOS: label the Electron ability as Multica (base).
      },
      {
        "name": "BrowserAbility_desc",
-@@ -49,4 +49,4 @@
+@@ -47,6 +47,14 @@
+     {
+       "name": "OpenNewWindow_label",
        "value": "OpenNewWindow"
++    },
++    {
++      "name": "microphone_reason",
++      "value": "Multica 使用麦克风进行语音输入"
++    },
++    {
++      "name": "reason_full_disk",
++      "value": "Multica 需要访问本机用户目录以读写本地配置并启动内置 CLI"
      }
    ]
 -}
