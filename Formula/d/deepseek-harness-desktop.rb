@@ -7,7 +7,7 @@ class DeepseekHarnessDesktop < Formula
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -15,8 +15,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.3.0-rc.4-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ea4f5e8551918b170cff52315c6c0d0eaf0a583365949871273613f0cbc7ebf0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.3.0-rc.4-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c7f32dd6d1222b0e0947052874447bf17c96a89535e4f4f1e6789c6d5c431477"
   end
 
   depends_on "gnu-tar" => :build
@@ -61,6 +61,8 @@ class DeepseekHarnessDesktop < Formula
     Resources/deepseek-harness-desktop/assets/tray-icon.png
     Resources/deepseek-harness-desktop/embedded/config.json
     Resources/deepseek-harness-desktop/embedded/waiting.html
+    Resources/deepseek-harness-desktop/ohos/EntryAbility.ets
+    Resources/deepseek-harness-desktop/ohos/PermissionGuide.ets
     Resources/deepseek-harness-desktop/personalize/prepare.cjs
     Resources/deepseek-harness-desktop/tests/test-proxy.cjs
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
@@ -102,8 +104,10 @@ class DeepseekHarnessDesktop < Formula
                                           '"bundleName": "com.social4hyq.deepseekharness"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -122,14 +126,45 @@ class DeepseekHarnessDesktop < Formula
       File.write(file.to_s, JSON.pretty_generate(strings) + "\n")
     end
 
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    unless pages.fetch("src").include?("pages/PermissionGuide")
+      pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "DeepSeek Harness 需要访问本机用户目录以读写本地配置并启动内置运行时",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
     inreplace shell/"build-profile.json5", /[ \t]*"signingConfig": "default",[ \t]*\r?\n/, ""
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
+    # The shell only talks to the runtime over loopback. The base HAP declares
+    # the Developer ID sideload sandbox permissions; restricted debug ACL
+    # permissions go into module-acl.json.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
-                      { "name": "ohos.permission.GET_NETWORK_INFO" }
+                      { "name": "ohos.permission.GET_NETWORK_INFO" },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -171,6 +206,10 @@ class DeepseekHarnessDesktop < Formula
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"deepseek-harness-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     # READ_PASTEBOARD is required for pasting into the shell.
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.READ_PASTEBOARD
@@ -224,6 +263,9 @@ class DeepseekHarnessDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install deepseek-harness-desktop --ensure-acl
+
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to DeepSeek Harness.
     EOS
   end
 
@@ -249,8 +291,10 @@ class DeepseekHarnessDesktop < Formula
     assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     assert_equal "libpcre2-8.so.0", package_spec.fetch("libs").last.fetch("name")
-    assert_equal "share/deepseek-harness-desktop/module-acl.json",
-                 package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 package_spec.fetch("sideload_permissions").sort
     assert_equal "dsh", package_spec.fetch("trees").first.fetch("target")
     assert_equal %w[config.json waiting.html], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
     system "node", "--test", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
@@ -271,8 +315,27 @@ class DeepseekHarnessDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal profile.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal profile.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    permissions = profile.fetch("module").fetch("requestPermissions").map { |entry| entry.fetch("name") }
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET], permissions.sort
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 300
+    permissions = profile.fetch("module").fetch("requestPermissions")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    acl_module = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "deepseekPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     system "unzip", "-tq", hap
   end
 end
