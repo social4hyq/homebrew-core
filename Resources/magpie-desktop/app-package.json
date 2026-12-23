@@ -6,12 +6,10 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE"
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
-  "module_overlay": {
-    "formula": "magpie-desktop",
-    "path": "share/magpie-desktop/module-acl.json"
-  },
   "cli": [
     {"formula": "magpie", "path": "libexec/bin/magpie", "name": "magpie.bin"}
   ],
