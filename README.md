@@ -64,7 +64,7 @@ ohos-app install obsidian-desktop
 | [`ohos-hap`](Formula/o/ohos-hap.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | HAP 签名、验证、检查与构建工具 |
 | [`ohos-compat-shim`](Formula/o/ohos-compat-shim.rb) | 部分鸿蒙系统调用与运行库差异的兼容层 |
 | [`avalonia-openharmony`](Formula/a/avalonia-openharmony.rb)、[`qt-ohos-sdk`](Formula/q/qt-ohos-sdk.rb) | Avalonia 与 Qt 的 OpenHarmony 开发支持 |
-| [`opencv`](Formula/o/opencv.rb)、[`lunasvg`](Formula/l/lunasvg.rb)、[`snow-shot-opencv`](Formula/s/snow-shot-opencv.rb) | 图像处理与桌面应用构建依赖 |
+| [`opencv`](Formula/o/opencv.rb)、[`snow-shot-opencv`](Formula/s/snow-shot-opencv.rb) | 图像处理与桌面应用构建依赖 |
 | [`hishell-font`](Formula/h/hishell-font.rb) | 为 HiShell 终端安装与配置 Nerd Font |
 
 ## 官方 core 迁移
