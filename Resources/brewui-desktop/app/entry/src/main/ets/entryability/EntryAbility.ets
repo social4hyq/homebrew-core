@@ -1,4 +1,4 @@
-import { AbilityConstant, Permissions, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, Permissions, Want } from '@kit.AbilityKit';
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import bundleManager from '@ohos.bundle.bundleManager';
 import cryptoFramework from '@ohos.security.cryptoFramework';
@@ -9,6 +9,7 @@ import { window } from '@kit.ArkUI';
 import connection from '@ohos.net.connection';
 import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
+import i18n from '@ohos.i18n';
 import { LazyPlugin, NativeAbility } from '@ohos-rs/ability';
 import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
 import { ClipboardPlugin } from '@ohos-rs/ability-plugin-clipboard';
@@ -209,6 +210,24 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
+  private systemLocaleFilePath(): string {
+    return `${this.context.filesDir}/brewui-system-locale`;
+  }
+
+  private refreshSystemLocale(configLanguage?: string): void {
+    let locale = (configLanguage ?? this.context.config?.language ?? '').trim();
+    if (locale.length === 0) {
+      try {
+        locale = i18n.System.getSystemLanguage().trim();
+      } catch (error) {
+        locale = '';
+      }
+    }
+    if (locale.length > 0) {
+      this.writeSandboxFileAtomic(this.systemLocaleFilePath(), locale);
+    }
+  }
+
   private proxyFilePath(): string {
     return `${this.context.filesDir}/brewui-proxy.json`;
   }
@@ -396,7 +415,6 @@ export default class EntryAbility extends NativeAbility {
       env['LOGNAME'] = 'currentUser';
       env['HOMEBREW_PREFIX'] = prefix;
       env['PATH'] = prefix + '/bin:' + prefix + '/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
-      env['HOMEBREW_XDG_CONFIG_HOME'] = this.context.getApplicationContext().filesDir + '/homebrew';
       env['XDG_CACHE_HOME'] = HOST_HOME + '/.cache';
       env['XDG_DATA_HOME'] = HOST_HOME + '/.local/share';
       env['TMPDIR'] = this.context.cacheDir;
@@ -540,6 +558,7 @@ export default class EntryAbility extends NativeAbility {
     this.pendingWant = want;
     this.pendingLaunchParam = launchParam;
     this.grantedAtLaunch = this.injectedHostToken().length > 0 || this.hasWeakSandboxAccess();
+    this.refreshSystemLocale();
     this.refreshSystemProxy();
     this.refreshUserCaBundle();
     this.context.eventHub.on('brewuiPermissionGranted', this.onPermissionGrantedEvent);
@@ -586,10 +605,18 @@ export default class EntryAbility extends NativeAbility {
     this.windowStageStarted = false;
   }
 
+  override onConfigurationUpdate(newConfig: Configuration): void {
+    this.refreshSystemLocale(newConfig.language);
+    if (this.nativeCreated) {
+      super.onConfigurationUpdate(newConfig);
+    }
+  }
+
   override onForeground(): void {
     if (this.nativeCreated) {
       super.onForeground();
     }
+    this.refreshSystemLocale();
     this.refreshSystemProxy();
     this.refreshUserCaBundle();
     this.activateNative(true);

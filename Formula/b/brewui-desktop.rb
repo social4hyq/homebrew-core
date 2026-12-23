@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 41
+  revision 42
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r44"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cb21474ccfd5c216d581951786c4a106ab36c878abfa6770f4147cc12f192a13"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r45"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e5341b7f24720126612990e09b3a8f9f1834814c9b6f0ae4002380e9eca6a2ab"
   end
 
   depends_on "node" => :build
@@ -166,7 +166,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -334,7 +334,9 @@ class BrewuiDesktop < Formula
     assert_includes bytecode, "openPermissionOnSetting"
     assert_includes bytecode, "selfPermissionStateChange"
     assert_includes bytecode, "windowStageEvent"
+    assert_includes bytecode, "brewui-system-locale"
     refute_includes bytecode, "brewui-sideload-token"
+    refute_includes bytecode, "HOMEBREW_XDG_CONFIG_HOME"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
@@ -371,7 +373,7 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_operator descriptor.dig("artifact", "version_code"), :>, 4002
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4003
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }
