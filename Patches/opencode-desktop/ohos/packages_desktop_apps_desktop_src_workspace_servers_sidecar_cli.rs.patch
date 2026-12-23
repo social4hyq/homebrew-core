@@ -1,0 +1,120 @@
+diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
+--- a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
++++ b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
+@@ -355,6 +355,12 @@
+     // 2. Bundled opencode-cli shipped alongside this app (desktop-cli.ts:74-86).
+     if let Some(bundled) = find_bundled_cli(isolated) {
+         let version = bundled_version(&bundled)?;
++        // OHOS installs the CLI into the HAP's declared executableBinaryPaths
++        // directory (libs/<abi>/opencode.bin); staging it into app data would move it
++        // away from the location the runtime allows the app to execute.
++        #[cfg(target_env = "ohos")]
++        let (binary, staged) = (bundled.clone(), None);
++        #[cfg(not(target_env = "ohos"))]
+         let (binary, staged) = if packaged() || isolated {
+             match stage_cli(&bundled, &version) {
+                 Ok(dest) => (dest.clone(), Some(dest)),
+@@ -364,12 +370,12 @@
+                         "opencode-rune: failed to stage bundled CLI ({err}); falling back to {}",
+                         bundled.display()
+                     );
+-                    (bundled, None)
++                    (bundled.clone(), None)
+                 }
+                 Err(err) => return Err(err),
+             }
+         } else {
+-            (bundled, None)
++            (bundled.clone(), None)
+         };
+         return Ok(ResolvedCli {
+             version: Some(version),
+@@ -388,28 +394,67 @@
+ }
+ 
+ fn find_bundled_cli(isolated: bool) -> Option<PathBuf> {
+-    let exe = std::env::current_exe().ok()?;
+-    let exe_dir = exe.parent()?;
+     let name = if !packaged() && isolated { dev_executable_name() } else { executable_name() };
+-    let mut candidates = Vec::new();
+-    #[cfg(target_os = "macos")]
+-    if let Some(contents) = exe_dir.parent() {
+-        candidates.push(contents.join("Resources").join(name));
+-    }
+-    candidates.push(exe_dir.join(name));
+-    #[cfg(target_os = "linux")]
+-    if let Some(prefix) = exe_dir.parent() {
+-        if let Some(stem) = exe.file_stem().and_then(|s| s.to_str()) {
+-            candidates.push(prefix.join("share").join(stem).join(name));
+-        }
+-        if build_channel() == "stable" {
+-            candidates.push(prefix.join("share").join("opencode").join(name));
+-        } else {
+-            candidates.push(prefix.join("share").join("opencode-dev").join(name));
+-        }
+-        candidates.push(prefix.join("share").join("opencode-rune").join(name));
+-    }
+-    candidates.into_iter().find(|p| p.is_file())
++    // OHOS loads the app as a library inside the Ability host, so current_exe()
++    // points at the host rather than the app. Use the path passed by EntryAbility
++    // and fall back to the directory of the loaded libopencode_desktop_ohos.so.
++    #[cfg(target_env = "ohos")]
++    {
++        let mut candidates = Vec::new();
++        if let Some(explicit) = std::env::var_os("OPENCODE_DESKTOP_BUNDLED_CLI") {
++            let path = PathBuf::from(explicit);
++            if path.is_file() {
++                return Some(path);
++            }
++            if let Some(parent) = path.parent() {
++                candidates.push(parent.to_path_buf());
++            }
++        }
++        if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
++            for line in maps.lines() {
++                let Some(path) = line.split_whitespace().last() else { continue };
++                if path.ends_with("/libopencode_desktop_ohos.so") {
++                    if let Some(parent) = Path::new(path).parent() {
++                        candidates.push(parent.to_path_buf());
++                    }
++                    break;
++                }
++            }
++        }
++        for dir in candidates {
++            for candidate in [name, "opencode.bin", "opencode-cli.bin"] {
++                let path = dir.join(candidate);
++                if path.is_file() {
++                    return Some(path);
++                }
++            }
++        }
++        return None;
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        let exe = std::env::current_exe().ok()?;
++        let exe_dir = exe.parent()?;
++        let mut candidates = Vec::new();
++        #[cfg(target_os = "macos")]
++        if let Some(contents) = exe_dir.parent() {
++            candidates.push(contents.join("Resources").join(name));
++        }
++        candidates.push(exe_dir.join(name));
++        #[cfg(target_os = "linux")]
++        if let Some(prefix) = exe_dir.parent() {
++            if let Some(stem) = exe.file_stem().and_then(|s| s.to_str()) {
++                candidates.push(prefix.join("share").join(stem).join(name));
++            }
++            if build_channel() == "stable" {
++                candidates.push(prefix.join("share").join("opencode").join(name));
++            } else {
++                candidates.push(prefix.join("share").join("opencode-dev").join(name));
++            }
++            candidates.push(prefix.join("share").join("opencode-rune").join(name));
++        }
++        candidates.into_iter().find(|p| p.is_file())
++    }
+ }
+ 
+ fn read_bundled_version_file(bundled: &Path) -> Option<String> {

@@ -57,10 +57,11 @@ fn opencode_app(app: OpenHarmonyApp) {
         }
     }
     log::info!(
-        "OpenCode Desktop: env HOME={:?} PATH={:?} RUNE_DIRS_ROOT={:?}",
+        "OpenCode Desktop: env HOME={:?} PATH={:?} RUNE_DIRS_ROOT={:?} BUNDLED_CLI={:?}",
         std::env::var("HOME").ok(),
         std::env::var("PATH").ok(),
         std::env::var("RUNE_DIRS_ROOT").ok(),
+        std::env::var("OPENCODE_DESKTOP_BUNDLED_CLI").ok(),
     );
     log::info!("OpenCode Desktop: installing Rune OHOS app");
     rune::ohos::install_app(app);
@@ -85,9 +86,20 @@ pub fn init<'a>(
     log::info!("OpenCode Desktop: init bridge session");
     openharmony_ability::attach_bridge_session(env, bindings, &bridge_owner, &APP)?;
     (*APP).set_init_context(init_context);
-    APP_CONFIGURED.get_or_init(|| opencode_app((*APP).clone()));
     let lifecycle_handle = openharmony_ability::create_lifecycle_handle(env, (*APP).clone())?;
     Ok(lifecycle_handle)
+}
+
+#[napi_derive_ohos::napi]
+pub fn start_desktop(bundled_cli: String) {
+    if !bundled_cli.trim().is_empty() {
+        // SAFETY: called once on the ArkTS UI thread after the permission gate,
+        // before Rune resolves its dirs or spawns threads.
+        unsafe {
+            std::env::set_var("OPENCODE_DESKTOP_BUNDLED_CLI", bundled_cli);
+        }
+    }
+    APP_CONFIGURED.get_or_init(|| opencode_app((*APP).clone()));
 }
 
 #[napi_derive_ohos::napi]

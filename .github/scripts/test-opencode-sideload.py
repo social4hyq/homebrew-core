@@ -6,20 +6,38 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 spec = json.loads((ROOT / "Resources/opencode-desktop/app-package.json").read_text())
 native = (ROOT / "Resources/opencode-desktop/ohos/native/src/lib.rs").read_text()
+ability = (ROOT / "Resources/opencode-desktop/ohos/hap/entry/src/main/ets/entryability/EntryAbility.ets").read_text()
 index = (ROOT / "Resources/opencode-desktop/ohos/hap/entry/src/main/ets/pages/Index.ets").read_text()
+module = (ROOT / "Resources/opencode-desktop/ohos/hap/entry/src/main/module.json5").read_text()
+cli_patch = (ROOT / "Patches/opencode-desktop/ohos/"
+             "packages_desktop_apps_desktop_src_workspace_servers_sidecar_cli.rs.patch").read_text()
 pack = (ROOT / ".github/scripts/pack-app.sh").read_text()
 workflow = (ROOT / ".github/workflows/bottle-build.yml").read_text()
 
 assert spec["cli"][0]["name"] == "opencode.bin"
 assert "app_files" not in spec
+assert "module_overlay" not in spec
 assert set(spec["sideload_permissions"]) == {
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK",
 }
 assert "rune::ohos::install_app(app);" in native
 assert "opencode_desktop::run_native();" in native
-assert "DefaultXComponent({ moduleName: 'opencode_desktop_ohos' })" in index
+assert "pub fn start_desktop(bundled_cli: String)" in native
+assert "OPENCODE_DESKTOP_BUNDLED_CLI" in native
+assert "startDesktop(cli)" in ability
+assert "/libs/arm64/opencode.bin" in ability
+assert "ACCESS_USER_FULL_DISK" in ability
+assert "openPermissionOnSetting" in index
+assert "opencodePermissionGranted" in index
+assert "ACCESS_USER_FULL_DISK" in module
+assert "CUSTOM_SANDBOX" in module
+assert 'target_env = "ohos"' in cli_patch
+assert "OPENCODE_DESKTOP_BUNDLED_CLI" in cli_patch
+assert "opencode.bin" in cli_patch
 assert "ohos-app install" not in native
 
 # CI signs both the embedded HAP and the outer .app with the configured

@@ -4,6 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
   sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -169,8 +170,8 @@ class OpencodeDesktop < Formula
     hap = buildpath/"hap"
     cp_r res/"ohos/hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 
@@ -227,9 +228,11 @@ class OpencodeDesktop < Formula
       odie "opencode-desktop: HAP versionName does not match formula"
     end
 
-    # The ACL variant requests the weak-sandbox and clipboard permissions so
-    # the native app can reach host files and the local opencode service.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.READ_PASTEBOARD
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
@@ -299,8 +302,11 @@ class OpencodeDesktop < Formula
     assert_equal 26, descriptor.dig("artifact", "api")
     assert_equal ["arm64-v8a"], descriptor.dig("artifact", "abis")
 
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 20006000
+
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], permissions.sort
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl.dig("module", "requestPermissions").map { |permission| permission["name"] }
@@ -310,6 +316,7 @@ class OpencodeDesktop < Formula
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
       assert_includes acl_permissions, name
     end
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libopencode_desktop_ohos.so", listing
@@ -321,13 +328,19 @@ class OpencodeDesktop < Formula
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
     assert_nil package_spec["app_files"]
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
 
     ohos_patch = (tap_root/"Patches/opencode-desktop/rune/ohos.patch").read
     assert_match "crates/rune-window/src/ohos.rs", ohos_patch
     assert_match "set_ime_cursor_area", ohos_patch
     assert_match "Box::leak", ohos_patch
+    cli_patch_name = "packages_desktop_apps_desktop_src_workspace_servers_sidecar_cli.rs.patch"
+    cli_patch = (tap_root/"Patches/opencode-desktop/ohos"/cli_patch_name).read
+    assert_match 'target_env = "ohos"', cli_patch
+    assert_match "OPENCODE_DESKTOP_BUNDLED_CLI", cli_patch
+    assert_match "opencode.bin", cli_patch
     system "unzip", "-tq", hap
   end
 end

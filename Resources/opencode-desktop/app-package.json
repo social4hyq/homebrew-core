@@ -3,14 +3,12 @@
   "id": "OpenCode",
   "bundle_id": "com.social4hyq.opencode",
   "base_hap": "libexec/opencode-desktop-unsigned.hap",
-  "module_overlay": {
-    "formula": "opencode-desktop",
-    "path": "share/opencode-desktop/module-acl.json"
-  },
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE"
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
   "cli": [
     {
