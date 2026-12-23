@@ -2,8 +2,6 @@
   "allowToBackupRestore": true,
   "excludes": [
     "data/storage/el2/base/haps/entry/files/brewui-direct-token",
-    "data/storage/el2/base/haps/entry/files/brewui-host-token",
-    "data/storage/el2/base/haps/entry/files/brewui-sideload-token",
-    "data/storage/el2/base/haps/entry/files/brewui-sideload-token.tmp"
+    "data/storage/el2/base/haps/entry/files/brewui-host-token"
   ]
 }

@@ -184,7 +184,7 @@ class BrewuiDesktop < Formula
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
     # The HAP embeds its own host under libs for sideload .app builds; debug
-    # installs also keep the formula-installed host for the user service.
+    # installs launch the formula-installed host directly.
     host_src = buildpath/"brewui-host-src"
     %w[
       Resources/brewui-desktop/host/Cargo.lock
@@ -303,11 +303,6 @@ class BrewuiDesktop < Formula
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
-  service do
-    run [opt_bin/"brewui-host"]
-    environment_variables HOMEBREW_PREFIX: HOMEBREW_PREFIX.to_s
-  end
-
   def caveats
     <<~EOS
       Check the device and signing prerequisites first:
@@ -317,10 +312,7 @@ class BrewuiDesktop < Formula
         ohos-app install brewui-desktop
 
       On first launch of a Developer ID .app, allow full-disk file access in
-      System Settings; BrewUI then starts its embedded host directly. As a
-      fallback, start the user service and enter the pairing token in BrewUI:
-        brew-services start brewui-desktop
-        brewui-host --pair
+      System Settings; BrewUI then starts its embedded host directly.
     EOS
   end
 
@@ -338,16 +330,17 @@ class BrewuiDesktop < Formula
     assert_match "libs/arm64-v8a/libbrewui_bridge.so", listing
     assert_match "libs/arm64-v8a/libopenharmony_ability.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
+    refute_includes bytecode, "brewui-sideload-token"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
     assert_match "BREWUI_HOST_TOKEN", host_help
     assert_match "Allowlisted Homebrew", host_help
-    ENV["HOME"] = testpath.to_s
-    token = shell_output("#{host} --pair").strip
-    assert_match(/\A[0-9a-f]{64}\z/, token)
-    assert_equal token, shell_output("#{host} --pair").strip
-    assert_equal 0600, (testpath/".config/brewui-host/token").stat.mode & 0777
+    refute_includes host_help, "--pair"
 
     model_tests = testpath/"brewui-model-tests"
     system "rustc", "--edition", "2024", "--test",

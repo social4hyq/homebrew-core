@@ -2345,7 +2345,7 @@ fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error.to_string()),
     }
-    // The service, --pair and the debug personalizer can all start at once.
+    // The debug personalizer and host can start at once.
     for attempt in 0..=5 {
         let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
         if let Ok(token) = validate_token(&raw) {
@@ -2361,7 +2361,7 @@ fn pairing_file(paths: &HostPaths) -> Result<(PathBuf, String), String> {
 fn usage() -> String {
     "Run BrewUI's fixed Homebrew and ohos-app operations for the desktop app.\n\n\
 Allowlisted Homebrew package operations and the desktop HAP deployment subset\nof ohos-app (state / install / start / stop / uninstall) share one job model.\n\n\
-Usage: brewui-host [OPTIONS]\n\nOptions:\n  -h, --help  show this help\n  --pair      print the local token to enter in BrewUI\n\n\
+Usage: brewui-host [OPTIONS]\n\nOptions:\n  -h, --help  show this help\n\n\
 Environment:\n  BREWUI_HOST_TOKEN  optional 64-hex pairing token supplied by the HAP\n  BREWUI_HOST_PORT   optional localhost port override\n"
         .to_string()
 }
@@ -2369,7 +2369,6 @@ Environment:\n  BREWUI_HOST_TOKEN  optional 64-hex pairing token supplied by the
 #[derive(Default)]
 struct Cli {
     help: bool,
-    pair: bool,
 }
 
 fn parse_cli(args: &[String]) -> Result<Cli, String> {
@@ -2377,7 +2376,6 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => cli.help = true,
-            "--pair" => cli.pair = true,
             other => return Err(format!("unrecognized arguments: {other}")),
         }
     }
@@ -2414,16 +2412,6 @@ fn main() {
         umask(0o002);
     }
     let paths = HostPaths::from_env();
-    if cli.pair {
-        match pairing_file(&paths) {
-            Ok((_, token)) => println!("{token}"),
-            Err(error) => {
-                eprintln!("brewui-host: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     let token = match env::var("BREWUI_HOST_TOKEN") {
         Ok(raw) if !raw.trim().is_empty() => match validate_token(&raw) {
             Ok(token) => token,

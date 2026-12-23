@@ -70,13 +70,9 @@ impl HostEnv {
         } else {
             read_token_file(&Path::new(&resource_dir).join("resources/app/brewui-host-token"))
         };
-        let local_token_file = match field("hostMode").as_deref() {
-            Some("direct") => "brewui-direct-token",
-            _ => "brewui-sideload-token",
-        };
         let token = injected_token
-            .or_else(|| read_token_file(&Path::new(&files_dir).join(local_token_file)))
-            .ok_or_else(|| "BrewUI 尚未与本机宿主配对。".to_string())?;
+            .or_else(|| read_token_file(&Path::new(&files_dir).join("brewui-direct-token")))
+            .ok_or_else(|| "BrewUI 尚未初始化本机执行端令牌。".to_string())?;
         Ok(Self {
             home: home.into(),
             prefix: prefix.into(),

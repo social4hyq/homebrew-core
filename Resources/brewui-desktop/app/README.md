@@ -4,8 +4,8 @@
 
 ## 架构
 - **GPUI 界面**：Rust cdylib `libbrewui_ui.so` 通过 `gpui-ohos` + `openharmony-ability` 在 XComponent 中渲染，复用 Herdr 验证过的 OHOS GPUI 平台补丁（输入/IME/文本/渲染/窗口），并修正了 monochrome sprite 颜色编码问题；界面采用官方 BrewUI 设计令牌、右侧详情栏和可折叠底部控制台。
-- **ArkTS 壳**：调试安装使用已注入的令牌；`.app` 与调试安装声明 `CUSTOM_SANDBOX` 和 `ACCESS_USER_FULL_DISK`，本地安装首次在系统设置中开启一次“允许访问全盘文件”后，应用在自己的沙箱里生成令牌并直接启动 HAP 内嵌的执行端（`libs/arm64/brewui-host.bin`），不依赖额外安装 `brewui-desktop` formula。也可以在引导页切换为配对码连接用户服务。应用自己的配置和令牌留在沙箱内。
-- **宿主桥**：`brewui-host` 会随 `.app` 打进 HAP 的 `libs/arm64/brewui-host.bin`，同时随 Homebrew formula 安装供用户服务模式使用，监听 `127.0.0.1:19877`，使用随机令牌鉴权。宿主的令牌保存在 `~/.config/brewui-host/token`；应用不会再向 `~/.local/state/brewui` 释放执行端或写运行日志。
+- **ArkTS 壳**：调试安装使用已注入的令牌；`.app` 与调试安装声明 `CUSTOM_SANDBOX` 和 `ACCESS_USER_FULL_DISK`，本地安装首次在系统设置中开启一次“允许访问全盘文件”后，应用会自动感知授权状态并在沙箱内生成令牌、直接启动 HAP 内嵌的执行端（`libs/arm64/brewui-host.bin`），不依赖额外安装 `brewui-desktop` formula。应用自己的配置和令牌留在沙箱内。
+- **宿主桥**：`brewui-host` 会随 `.app` 打进 HAP 的 `libs/arm64/brewui-host.bin`，调试安装时则直接启动 formula 安装的 `brewui-host`，监听 `127.0.0.1:19877`，使用随机令牌鉴权；应用不会再向 `~/.local/state/brewui` 释放执行端或写运行日志。
 
 ## 页面与能力
 - **已安装 / 升级**：统一管理 Formula 与 Cask，支持搜索、全部/Formulae/Casks 本地筛选、隐藏依赖、排序、安装状态与详情、升级/确认卸载/重装/固定、Formula 和 Cask 两阶段汇总升级及 `--dry-run` 预览。详情页提供命令复制、依赖跳转、被依赖关系与卸载保护。
@@ -22,14 +22,4 @@ brew install social4hyq/core/brewui-desktop
 ohos-app install brewui-desktop
 ```
 
-双击安装 Developer ID `.app` 时，本地安装应用无需申请 ACL：首次打开 BrewUI 会引导到系统设置开启“允许访问全盘文件”，返回后会自动启动 HAP 内嵌的执行端并进入主界面，无需额外安装 `brewui-desktop` formula。后续打开直接连接，不再显示引导页。
-
-如不开启全盘文件权限，也可在本机终端启动用户服务并用配对码连接：
-
-```sh
-brew install social4hyq/core/brewui-desktop
-brew-services start brewui-desktop
-brewui-host --pair
-```
-
-把最后一条命令输出的配对码填入 BrewUI 的配对入口。首次配对完成后，重开应用时会自动连接。
+双击安装 Developer ID `.app` 时，本地安装应用无需申请 ACL：首次打开 BrewUI 会引导到系统设置开启“允许访问全盘文件”，开启后应用自动检测权限并启动 HAP 内嵌的执行端进入主界面，无需额外安装 `brewui-desktop` formula。后续打开直接进入主界面，不再显示引导页。
