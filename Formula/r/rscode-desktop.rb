@@ -4,6 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.5.tar.gz"
   sha256 "99d58c67dc9d67bff9852513ed579d6aebea936a55468e9208f78607974a4a2e"
   license "Apache-2.0"
+  revision 1
 
   livecheck do
     url :stable
@@ -212,14 +213,14 @@ class RscodeDesktop < Formula
     %w[package.json build/package.json remote/package.json].each do |manifest|
       inreplace "upstream/#{manifest}",
                 '"packageManager": "pnpm@12.26.0"',
-                '"packageManager": "pnpm@12.29.0"'
+                '"packageManager": "pnpm@12.30.1"'
     end
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/tsgo.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/compile-extensions-esbuild.patch").to_s
     system "patch", "-p1", "-d", "upstream",
-           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.29.patch").to_s
+           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.30.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/webview-localhost.patch").to_s
     system "patch", "-p1", "-d", "upstream",
@@ -304,7 +305,9 @@ class RscodeDesktop < Formula
 
     hap = buildpath/"hap"
     cp_r res/"hap", hap
-    version_code = version.to_s.delete(".").to_i
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = version.to_s.delete(".").to_i + 2
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
@@ -373,6 +376,11 @@ class RscodeDesktop < Formula
     if app_manifest.fetch("versionName") != version.to_s
       odie "rscode-desktop: HAP versionName does not match formula"
     end
+    # The base HAP declares ACCESS_USER_FULL_DISK for Developer ID sideload
+    # installs, where READ_WRITE_USER_FILE is unavailable. Drop it from the ACL
+    # overlay used by debug profiles, which keep READ_WRITE_USER_FILE.
+    requested = module_json.fetch("module").fetch("requestPermissions", [])
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     (pkgshare/"module-acl.json").write JSON.generate(module_json)
     descriptor = {
       "schema_version" => 1,
@@ -411,10 +419,14 @@ class RscodeDesktop < Formula
       against the HAP. The weak-sandbox permissions expose host-installed
       toolchains (Git, Rust, Go, Clang, Python and others under
       ~/.harmonybrew/bin) to terminals and language tools.
+
+      On first launch of a Developer ID .app, allow full-disk file access for
+      RSCode in System Settings; RSCode then opens the workbench.
     EOS
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/rscode-desktop", descriptor["id"]
@@ -436,11 +448,23 @@ class RscodeDesktop < Formula
       ohos.permission.READ_PASTEBOARD
       ohos.permission.READ_WRITE_USER_FILE
       ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.ACCESS_USER_FULL_DISK
       ohos.permission.WINDOW_TOPMOST
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
       ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
     ].each { |name| assert_includes permissions, name }
+    full_disk_permission = manifest.dig("module", "requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    acl_manifest = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl_manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
+    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    assert_includes acl_permissions, "ohos.permission.READ_PASTEBOARD"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     uris = manifest.dig("module", "abilities").flat_map do |ability|
       (ability["skills"] || []).flat_map { |skill| skill["uris"] || [] }
     end
@@ -450,6 +474,26 @@ class RscodeDesktop < Formula
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_equal version.to_s.delete(".").to_i + 2, descriptor.dig("artifact", "version_code")
+
+    package_spec = JSON.parse((tap_root/"Resources/rscode-desktop/app-package.json").read)
+    assert_equal "libexec/rscode-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.FILE_ACCESS_PERSIST
+      ohos.permission.GET_NETWORK_INFO
+      ohos.permission.INTERNET
+      ohos.permission.WINDOW_TOPMOST
+    ], package_spec.fetch("sideload_permissions").sort
+
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode, "hasWeakSandboxAccess"
+    assert_includes bytecode, "rscodePermissionGranted"
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "startDesktop"
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/librscode_app.so", listing

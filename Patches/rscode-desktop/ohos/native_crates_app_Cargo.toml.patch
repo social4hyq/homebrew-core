@@ -1,8 +1,6 @@
-diff --git a/native/crates/app/Cargo.toml b/native/crates/app/Cargo.toml
-index b95af9e..c57f244 100644
 --- a/native/crates/app/Cargo.toml
 +++ b/native/crates/app/Cargo.toml
-@@ -8,6 +8,11 @@ license.workspace = true
+@@ -8,6 +8,11 @@
  name = "rscode"
  path = "src/main.rs"
  
@@ -14,7 +12,7 @@ index b95af9e..c57f244 100644
  [lints]
  workspace = true
  
-@@ -33,8 +38,7 @@ ttf-parser = "0.25"
+@@ -34,7 +39,6 @@
  wuff = "0.2"
  raw-window-handle = "0.6"
  gpui.workspace = true
@@ -22,8 +20,7 @@ index b95af9e..c57f244 100644
  gpui_sum_tree.workspace = true
  icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
  serde.workspace = true
- pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-@@ -106,7 +110,7 @@ windows-sys = { version = "0.61", features = [
+@@ -109,7 +113,7 @@
      "Win32_UI_WindowsAndMessaging",
  ] }
  
@@ -32,7 +29,7 @@ index b95af9e..c57f244 100644
  # The zbus gpui_platform_linux's ashpd and oo7 use.
  zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
  ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "global_shortcuts", "raw_handle", "wayland"] }
-@@ -121,8 +125,26 @@ x11 = { version = "2", features = ["xlib"] }
+@@ -124,8 +128,26 @@
  x11rb = { version = "0.13", features = ["allow-unsafe-code", "xkb", "xtest"] }
  xkbcommon = { version = "0.9", features = ["x11"] }
  

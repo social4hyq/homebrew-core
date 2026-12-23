@@ -25,6 +25,11 @@
       { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
       { "name": "ohos.permission.READ_WRITE_USER_FILE" },
       { "name": "ohos.permission.CUSTOM_SANDBOX" },
+      {
+        "name": "ohos.permission.ACCESS_USER_FULL_DISK",
+        "reason": "$string:reason_full_disk",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
       { "name": "ohos.permission.WINDOW_TOPMOST" }
     ],
     "abilities": [

@@ -177,17 +177,7 @@ mod panic_log {
     }
 }
 
-#[openharmony_ability_derive::ability]
-fn openharmony_app(app: OpenHarmonyApp) {
-    sigsys::install();
-    ohos_hilog_binding::log::init_once(ohos_hilog_binding::log::Config::default());
-    panic_log::install();
-    let _ = tracing_log::LogTracer::init();
-    crate::ohos_platform::install(&app);
-    if let Err(error) = app.register_plugin(openharmony_ability_plugin_global_shortcut::GlobalShortcutBridgePlugin) {
-        log::warn!("Failed to register OHOS global-shortcut plugin: {error}");
-    }
-
+fn prepare_environment(app: &OpenHarmonyApp) {
     // Keep all mutable state inside the application sandbox and expose the bundled app files.
     if let Some(base) = app.base_path() {
         let home = format!("{base}/home");
@@ -201,7 +191,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
         ] {
             let _ = std::fs::create_dir_all(&dir);
         }
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("HOME", &home) };
         unsafe { std::env::set_var("TMPDIR", &tmp) };
         unsafe { std::env::set_var("XDG_CONFIG_HOME", format!("{home}/.config")) };
@@ -219,12 +209,12 @@ fn openharmony_app(app: OpenHarmonyApp) {
         if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
             lib_entries.push(existing.to_string_lossy().into_owned());
         }
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("LD_LIBRARY_PATH", lib_entries.join(":")) };
     }
     configure_host_path();
     if std::path::Path::new("/data/service/hnp/bin/rscode-sh").is_file() {
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("SHELL", "/data/service/hnp/bin/rscode-sh") };
     } else if std::env::var_os("SHELL").is_none() {
         let shell = if std::path::Path::new("/system/bin/sh").is_file() {
@@ -235,16 +225,16 @@ fn openharmony_app(app: OpenHarmonyApp) {
             ""
         };
         if !shell.is_empty() {
-            // SAFETY: entry runs before any worker thread starts.
+            // SAFETY: called after the permission gate, before any worker thread starts.
             unsafe { std::env::set_var("SHELL", shell) };
         }
     }
     if std::env::var_os("SSL_CERT_FILE").is_none() && std::path::Path::new("/etc/ssl/certs/cacert.pem").is_file() {
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("SSL_CERT_FILE", "/etc/ssl/certs/cacert.pem") };
     }
     if std::env::var_os("SSL_CERT_DIR").is_none() && std::path::Path::new("/etc/security/certificates").is_dir() {
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("SSL_CERT_DIR", "/etc/security/certificates") };
     }
 
@@ -260,14 +250,40 @@ fn openharmony_app(app: OpenHarmonyApp) {
     });
     if let Some(root) = app_root {
         log::info!("rscode app root: {}", root.display());
-        // SAFETY: entry runs before any worker thread starts.
+        // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("RSCODE_APP_ROOT", &root) };
     } else {
         log::warn!("rscode app root not found under {}", hnp_root.display());
     }
+}
+
+#[openharmony_ability_derive::ability]
+fn openharmony_app(app: OpenHarmonyApp) {
+    sigsys::install();
+    ohos_hilog_binding::log::init_once(ohos_hilog_binding::log::Config::default());
+    panic_log::install();
+    let _ = tracing_log::LogTracer::init();
+    crate::ohos_platform::install(&app);
+    if let Err(error) = app.register_plugin(openharmony_ability_plugin_global_shortcut::GlobalShortcutBridgePlugin) {
+        log::warn!("Failed to register OHOS global-shortcut plugin: {error}");
+    }
     APP_HANDLE.with(|slot| *slot.borrow_mut() = Some(app.clone()));
     APP.with(|slot| *slot.borrow_mut() = Some(app));
-    if let Err(error) = crate::run_app() {
-        log::error!("rscode startup failed: {error:#}");
-    }
+}
+
+/// Starts the RSCode workbench after ArkTS confirms weak-sandbox access. NAPI init only registers
+/// plugins and stores the ability handle; a Developer ID sideload .app must show its permission
+/// guide before touching the host filesystem or bundled HNPs.
+#[napi_derive_ohos::napi]
+pub fn start_desktop() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        if let Some(app) = APP_HANDLE.with(|slot| slot.borrow().clone()) {
+            prepare_environment(&app);
+        }
+        log::info!("rscode desktop starting");
+        if let Err(error) = crate::run_app() {
+            log::error!("rscode startup failed: {error:#}");
+        }
+    });
 }
