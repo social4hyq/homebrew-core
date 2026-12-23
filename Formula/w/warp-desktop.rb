@@ -405,6 +405,7 @@ class WarpDesktop < Formula
     refute_includes overlay_permissions.map { |permission| permission["name"] },
                     "ohos.permission.ACCESS_USER_FULL_DISK"
 
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/warp-desktop/app-package.json").read)
     assert_equal "libexec/warp-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
