@@ -1,6 +1,6 @@
---- a/native/crates/app/src/main.rs	2026-12-18 23:03:12.459772344 +0800
-+++ b/native/crates/app/src/main.rs	2026-12-18 23:03:12.487777032 +0800
-@@ -1,10 +1,14 @@
+--- a/native/crates/app/src/main.rs
++++ b/native/crates/app/src/main.rs
+@@ -1,9 +1,13 @@
 -//! The native app: the workbench, themed from the built-in theme files, over the running extension host.
 -//! Usage: rscode [folder or .code-workspace file [file]] [--theme <settings id>] [--user-data-dir <dir>] [--screenshot <png>]
 -//! [--screenshot-keys "<keystroke> ..."] [--screenshot-input <steps>] [--node] [--export-default-keybindings [<folder>]]
@@ -11,16 +11,15 @@
 +//   [--extensionDevelopmentPath=<dir> [--extensionTestsPath=<path>]]: the app exits with the test runner's code.
  // A GUI binary as Electron's, so a start from Explorer opens no console; cli::route_stdio_to_console finds the terminal's.
 -#![cfg_attr(windows, windows_subsystem = "windows")]
- 
++
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +mod ohos_entry;
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +mod ohos_platform;
-+
+ 
  #[cfg_attr(not(test), expect(dead_code, reason = "the code action menu of milestone 13 is its first desktop caller"))]
  mod action_list;
- mod app_icon;
-@@ -141,7 +145,7 @@
+@@ -143,12 +147,12 @@
  mod windows_state;
  mod workbench;
  mod workspace_trust;
@@ -29,17 +28,16 @@
  mod x11;
  
  /// The display server GPUI's Linux platform picks before it connects: Wayland, then X11, else headless
-@@ -148,5 +152,5 @@
  /// (gpui_platform_linux `current_platform` and `select_backend`), as gpui's `guess_compositor` did before gpui-fast dropped it.
 -#[cfg(target_os = "linux")]
 +#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
  pub(crate) fn guess_compositor() -> &'static str {
      let environment = gpui::GraphicalEnvironment::detect();
      let is_set = |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
-@@ -176,7 +180,31 @@
+@@ -178,7 +182,31 @@
  use exthost::session::SessionPaths;
  use exthost::Runtime;
- use gpui::{App, Bounds, Keystroke, TitlebarOptions, Window, WindowOptions, point, prelude::*, px, size};
+ use gpui::{App, Bounds, Keystroke, TitlebarOptions, Window, WindowBounds, WindowOptions, point, prelude::*, px, size};
 +#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
  use gpui_platform::application;
 +
@@ -68,7 +66,7 @@
  use serde_json::json;
  use anyhow::Context as _;
  use extension_host_start::{HostLaunch, HostProcess, HostStart};
-@@ -186,6 +214,24 @@
+@@ -188,6 +216,24 @@
  
  fn main() -> anyhow::Result<()> {
      perf::mark("code/didStartMain");
@@ -93,19 +91,8 @@
      let args: Vec<String> = std::env::args().collect();
      let cli_start = cli::is_cli_start(std::env::var_os("ELECTRON_RUN_AS_NODE").is_some(), &args);
      if !cli_start {
-@@ -209,6 +255,11 @@
-         None => default_user_data()?,
-     };
-     std::fs::create_dir_all(&user_data).with_context(|| format!("creating {}", user_data.display()))?;
-+    #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+    // SAFETY: set before any worker thread starts, for terminal children and the OHOS CLI launcher.
-+    unsafe {
-+        std::env::set_var("RSCODE_USER_DATA", &user_data);
-+    }
-     workbench::command_line::USER_DATA.set(user_data.clone()).expect("set once");
-     // Packaged (product::BUNDLED_APP) the app files sit beside the binary's folder; run from the
+@@ -209,8 +255,10 @@
      // checkout they are the VS Code tree (VSCODE_SRC, native/vscode_src.rs).
-@@ -215,7 +266,9 @@
      #[cfg(target_os = "macos")]
      let bundled = std::env::current_exe()?.parent().and_then(|macos| macos.parent()).map(|contents| contents.join("Resources/app"));
 -    #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -114,9 +101,21 @@
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +    let bundled = std::env::var_os("RSCODE_APP_ROOT").map(PathBuf::from).filter(|root| root.join("product.json").is_file());
      let bundled = bundled.filter(|app| app.join("product.json").is_file());
-     // process.ts `cwd()`: cli.rs passes its folder in `VSCODE_CWD`, `open` starts the app in `/`.
-     let working_dir = match std::env::var_os("VSCODE_CWD") {
-@@ -284,7 +337,7 @@
+     let packaged = bundled.is_some();
+     let app_root = bundled.unwrap_or_else(|| std::env::var_os("VSCODE_SRC").map_or_else(|| PathBuf::from(env!("VSCODE_SRC")), PathBuf::from));
+@@ -232,6 +280,11 @@
+         std::process::exit(cli::main(args, &working_dir, &app_root));
+     }
+     let user_data = prepare_user_data(argv::user_data_dir(&args[1..]).as_deref())?;
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    // SAFETY: set before any worker thread starts, for terminal children and the OHOS CLI launcher.
++    unsafe {
++        std::env::set_var("RSCODE_USER_DATA", &user_data);
++    }
+     workbench::command_line::USER_DATA.set(user_data.clone()).expect("set once");
+     treesitter::set_module_cache_directory(user_data.join("CachedData/tree-sitter"));
+     log_panics_to(exthost::session::window_logs_path(&user_data).parent().expect("a session folder").join("main.log"));
+@@ -287,7 +340,7 @@
      // An unbundled build gets no `open-url` event: `--open-url <url>` hands the url in.
      let open_url = flag_value("--open-url");
      let shell_env_error = apply_shell_env(args.iter().any(|arg| arg == "--force-disable-user-env"), &user_data);
@@ -125,7 +124,7 @@
      use_shared_memory_webview_frames();
      // main.ts: `--export-default-keybindings [folder]`, a folder relative to the working directory, else `<appRoot>/doc`.
      // keybindingsExport.contribution.ts ignores it on a stable build.
-@@ -327,10 +380,10 @@
+@@ -331,11 +384,11 @@
      let (url_sender, mut urls) = futures::channel::mpsc::unbounded::<Vec<String>>();
      application.on_open_urls(move |opened| drop(url_sender.unbounded_send(opened)));
      let no_cli_paths = positional.is_empty() && parsed.strings("folder-uri").is_empty();
@@ -133,12 +132,13 @@
 +    run_application(application, move |cx: &mut App| {
          perf::mark("code/mainAppReady");
          workbench::accessibility::watch_assistive_apps(cx);
+         full_screen::watch_closed_windows(cx);
 -        #[cfg(target_os = "linux")]
 +        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
          {
              webview::pump_gtk(cx);
              workbench::warm_linux_monospace(cx);
-@@ -394,6 +447,47 @@
+@@ -401,6 +454,47 @@
      Ok(())
  }
  
@@ -186,21 +186,16 @@
  /// What every window shares: the command line, the folders, the built-in extensions scanned at startup and the
  /// application storage.
  pub(crate) struct AppState {
-@@ -1018,9 +1112,11 @@
+@@ -1242,7 +1336,7 @@
  
  /// main.ts `resolveShellEnv` merged into `process.env`: a Dock launch gets the login shell's PATH for the host,
  /// terminals and tasks. Runs before the host and the UI start.
 -#[cfg(unix)]
 +#[cfg(all(unix, not(all(target_os = "linux", target_env = "ohos"))))]
  fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
--    let env: std::collections::HashMap<String, String> = std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).collect();
-+    let env: std::collections::HashMap<String, String> = std::env::vars_os()
-+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
-+        .collect();
-     let user_settings = Settings::load(Registry::with_extensions(&[]), user_data.join("User"), None);
-     let timeout = shell_env::resolution_timeout(user_settings.get_value(Some("application.shellEnvironmentResolutionTimeout"), &Overrides::default()));
-     match shell_env::resolve_shell_env(&env, force_disable, timeout) {
-@@ -1039,6 +1135,12 @@
+     let env: std::collections::HashMap<String, String> = std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).collect();
+     let timeout = shell_env::resolution_timeout(startup_settings(user_data).get_value(Some("application.shellEnvironmentResolutionTimeout")));
+@@ -1262,11 +1356,17 @@
      }
  }
  
@@ -213,14 +208,13 @@
  /// Each Linux webview paints in a GtkOffscreenWindow, which has no GL. WebKitGTK's default DMA-BUF frames make the
  /// view ask GDK for a GL context on that window, and GDK's `g_error` aborts the editor (rscode#327, #369, #494).
  /// Shared-memory frames are drawn with cairo, the surface `pump_gtk` reads back; the web process keeps its GPU.
-@@ -1045,5 +1147,5 @@
  /// Set before GTK starts, unless the user set it.
 -#[cfg(target_os = "linux")]
 +#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
  fn use_shared_memory_webview_frames() {
      const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
      if std::env::var_os(FORCE_SHM).is_none() {
-@@ -1083,6 +1185,17 @@
+@@ -1306,6 +1406,17 @@
      std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
  }
  
@@ -235,6 +229,6 @@
 +    home_dir()
 +}
 +
- fn default_user_data() -> anyhow::Result<PathBuf> {
-     let home = home_dir().ok_or_else(|| anyhow::anyhow!("HOME or USERPROFILE is not set"))?;
-     // Artur: all user data lives in ~/.rscode, product.json `dataFolderName`.
+ fn prepare_user_data(override_dir: Option<&str>) -> anyhow::Result<PathBuf> {
+     let dir = match (override_dir, portable::data()) {
+         (Some(dir), _) => PathBuf::from(dir),

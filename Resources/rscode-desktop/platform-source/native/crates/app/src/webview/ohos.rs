@@ -131,7 +131,9 @@ pub(super) struct Native {
 impl Native {
     pub(super) fn new(_window: &Window, resources: Rc<Resources>, url: String) -> Self {
         let id = format!("rscode-webview-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
-        let host_page_protocol = super::https_url_parts(&url).and_then(|(host, _, _)| host.split('.').next().map(str::to_owned));
+        let host_page_protocol = super::webview_url_parts(&url)
+            .filter(|(scheme, ..)| *scheme == "https")
+            .and_then(|(_, host, _, _)| host.split('.').next().map(str::to_owned));
         let mut protocols: HashSet<String> = host_page_protocol.into_iter().collect();
         protocols.extend(resource_protocols(&resources.roots.borrow()));
         let protocols: Vec<String> = protocols.into_iter().collect();
@@ -242,7 +244,7 @@ fn resource_protocols(roots: &[files::Resource]) -> HashSet<String> {
 }
 
 fn serve_https(id: &str, request: WebviewHttpsInterceptRequest) -> WebviewHttpsInterceptResponse {
-    let Some((host, path, query)) = super::https_url_parts(&request.url) else {
+    let Some((scheme, host, path, query)) = super::webview_url_parts(&request.url) else {
         return WebviewHttpsInterceptResponse::passthrough();
     };
     let Some(resources) = WEBVIEWS.with(|views| views.borrow().get(id).cloned()) else {
@@ -250,7 +252,7 @@ fn serve_https(id: &str, request: WebviewHttpsInterceptRequest) -> WebviewHttpsI
     };
     let response: Arc<Mutex<Option<super::Response>>> = Arc::new(Mutex::new(None));
     let slot = response.clone();
-    let served = resources.serve(&host, &path, &query, None, move |answer| {
+    let served = resources.serve(scheme, &host, &path, &query, None, move |answer| {
         *slot.lock().unwrap() = Some(answer);
     });
     if !served {
