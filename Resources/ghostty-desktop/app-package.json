@@ -6,10 +6,8 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.SET_WINDOW_TRANSPARENT",
-    "ohos.permission.WINDOW_TOPMOST"
-  ],
-  "module_overlay": {
-    "formula": "ghostty-desktop",
-    "path": "share/ghostty-desktop/module-acl.json"
-  }
+    "ohos.permission.WINDOW_TOPMOST",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }

@@ -17,6 +17,20 @@
         "name": "ohos.permission.READ_WRITE_USER_FILE"
       },
       {
+        "name": "ohos.permission.ACCESS_USER_FULL_DISK",
+        "reason": "$string:reason_full_disk",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility",
+            "WindowAbility1",
+            "WindowAbility2",
+            "WindowAbility3",
+            "WindowAbility4"
+          ],
+          "when": "inuse"
+        }
+      },
+      {
         "name": "ohos.permission.INTERNET"
       },
       {

@@ -1,1 +1,12 @@
-{"string":[{"name":"app_name","value":"Ghostty"}]}
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "Ghostty"
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "Ghostty 需要访问本机用户目录以读取配置并启动终端"
+    }
+  ]
+}
