@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 77
+  revision 78
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r61"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e1d2b7581693fcfe11e7f7880e335f02c981fc96f6335f9c32138f5d3bf26e98"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r62"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "47e8faa1491b5c81ddd190a77122ded0edfc02cefa0b048ea43ff2e00b764903"
   end
 
   depends_on "node" => :build
@@ -36,6 +36,7 @@ class GhosttyDesktop < Formula
     Resources/ghostty-desktop/platform-source/ohos/entry/oh-package.json5
     Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/pages/Index.ets
+    Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/pages/PermissionGuide.ets
     Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/types/ghostty_prototype/Index.d.ts
     Resources/ghostty-desktop/platform-source/ohos/entry/src/main/ets/types/ghostty_prototype/oh-package.json5
     Resources/ghostty-desktop/platform-source/ohos/entry/src/main/module.json5
@@ -298,7 +299,9 @@ class GhosttyDesktop < Formula
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (major * 10_000) + (minor * 100) + patch
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (major * 10_000) + (minor * 100) + patch + 2
     app_json = buildpath/"ohos/AppScope/app.json5"
     inreplace app_json, '"versionCode": 10000', "\"versionCode\": #{version_code}"
     inreplace app_json, '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
@@ -371,10 +374,12 @@ class GhosttyDesktop < Formula
     app_manifest = module_json.fetch("app")
     odie "ghostty: HAP versionName does not match formula" if app_manifest.fetch("versionName") != version.to_s
 
-    # READ_PASTEBOARD is a user_grant ACL permission. Keep it out of the base
-    # module.json5 so hvigor build does not require an ACL profile; the ACL
-    # variant adds it via the ohos-app module overlay at install time.
+    # The base HAP declares ACCESS_USER_FULL_DISK for Developer ID sideload
+    # installs, where READ_WRITE_USER_FILE is unavailable. Drop it from the ACL
+    # overlay used by debug profiles, and add READ_PASTEBOARD there via the
+    # ohos-app module overlay at install time.
     requested = module_json.fetch("module").fetch("requestPermissions", [])
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     unless requested.any? { |permission| permission["name"] == "ohos.permission.READ_PASTEBOARD" }
       requested << {
         "name"      => "ohos.permission.READ_PASTEBOARD",
@@ -516,6 +521,9 @@ class GhosttyDesktop < Formula
       Install the HAP on a connected device:
         ohos-app install ghostty-desktop --ensure-acl
 
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to Ghostty.
+
       Launch or control Ghostty from the host:
         ghostty-desktop
         ghostty-desktop +new-window
@@ -524,6 +532,7 @@ class GhosttyDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     cli = bin/"ghostty-desktop"
     assert_predicate cli, :executable?
     cli_content = cli.read
@@ -560,9 +569,11 @@ class GhosttyDesktop < Formula
                  module_json.dig("module", "abilities").map { |ability| ability["name"] }
     assert_equal ":window1", module_json.dig("module", "abilities", 1, "process")
     assert module_json.fetch("module").fetch("extractNativeLibs")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 10400
     expected_permissions = %w[
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.READ_WRITE_USER_FILE
+      ohos.permission.ACCESS_USER_FULL_DISK
       ohos.permission.INTERNET
       ohos.permission.SET_WINDOW_TRANSPARENT
       ohos.permission.WINDOW_TOPMOST
@@ -570,12 +581,20 @@ class GhosttyDesktop < Formula
     assert_equal expected_permissions,
                  module_json.fetch("module").fetch("requestPermissions", []).map { |permission| permission["name"] }
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
     acl_permission = acl_module.dig("module", "requestPermissions").find do |permission|
       permission["name"] == "ohos.permission.READ_PASTEBOARD"
     end
     refute_nil acl_permission
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_includes acl_permission.fetch("reason"), "clipboard"
     assert_equal ["EntryAbility"], acl_permission.dig("usedScene", "abilities")
+    app_spec = JSON.parse((tap_root/"Resources/ghostty-desktop/app-package.json").read)
+    refute app_spec.key?("module_overlay")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.INTERNET ohos.permission.SET_WINDOW_TRANSPARENT
+                    ohos.permission.WINDOW_TOPMOST],
+                 app_spec.fetch("sideload_permissions").sort
     assert_equal "singleton", module_json.dig("module", "abilities", 0, "launchType")
 
     listing = shell_output("unzip -Z1 #{hap}")
@@ -766,6 +785,11 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "Open Configuration in OS Editor"
     assert_includes bytecode, "requestClipboardPermission"
     assert_includes bytecode, "READ_PASTEBOARD"
+    assert_includes bytecode, "hasWeakSandboxAccess"
+    assert_includes bytecode, "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode, "ghosttyPermissionGranted"
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "PermissionGuide"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
     assert_includes bytecode, "nushell/vendor/autoload/ghostty.nu"
     assert_includes bytecode, "media_play_pause"
