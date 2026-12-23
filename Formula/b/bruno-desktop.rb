@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 15
+  revision 16
 
   livecheck do
     url :stable
@@ -42,8 +42,11 @@ class BrunoDesktop < Formula
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/bruno-desktop/app/bruno-bootstrap.cjs
     Resources/bruno-desktop/assets/icon.png
+    Resources/bruno-desktop/ohos/EntryAbility.ets
+    Resources/bruno-desktop/ohos/PermissionGuide.ets
     Resources/bruno-desktop/support/stage-vendor.py
     Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs
+    Resources/bruno-desktop/tests/sideload.test.cjs
   ].freeze
 
   def install
@@ -97,8 +100,10 @@ class BrunoDesktop < Formula
                                           '"bundleName": "com.social4hyq.bruno"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -107,17 +112,17 @@ class BrunoDesktop < Formula
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
 
-    # The ACL variant is the default: Bruno runs under the weak sandbox, where
-    # it reads and writes the host home and execs host binaries. READ_PASTEBOARD
-    # is user_grant and needs a reason string that would fail the build, so it
-    # goes into the overlay only.
+    # The base HAP declares the Developer ID sideload sandbox permissions:
+    # Bruno runs under the weak sandbox, where it reads and writes the host
+    # home and execs host binaries. The ACL variant adds debug-profile
+    # READ_WRITE_USER_FILE access and drops the manual full-disk permission.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
                       { "name": "ohos.permission.CUSTOM_SANDBOX" },
-                      { "name": "ohos.permission.READ_WRITE_USER_FILE" }
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -133,9 +138,35 @@ class BrunoDesktop < Formula
       rm file
       file.write JSON.pretty_generate(strings) + "\n"
     end
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "Bruno 需要访问本机用户目录以读写本地配置并运行",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
     %w[app_icon.png icon.png].each do |name|
       cp res/"assets/icon.png", shell/"AppScope/resources/base/media"/name
     end
+
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    unless pages.fetch("src").include?("pages/PermissionGuide")
+      pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
 
     # windowStageClose hides the ability and returns true, which tells the system
     # not to close the window, so the window goes to the tray. Returning false let
@@ -205,13 +236,18 @@ class BrunoDesktop < Formula
     libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
     pkgshare.mkpath
 
-    # READ_PASTEBOARD is user_grant and needs a reason string in module.json5,
-    # which would fail the build; add it to the overlay only.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover. READ_PASTEBOARD is
+    # user_grant and needs a reason string in module.json5, which would fail
+    # the build, so it goes into the overlay only.
     shell_module = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"bruno-desktop-unsigned.hap", "module.json"),
     )
     requested = shell_module.fetch("module").fetch("requestPermissions")
-    %w[ohos.permission.READ_PASTEBOARD].each do |name|
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
+    %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
+       ohos.permission.READ_PASTEBOARD].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
     (pkgshare/"module-acl.json").write JSON.generate(shell_module)
@@ -255,6 +291,9 @@ class BrunoDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install bruno-desktop --ensure-acl
+
+      On first launch of a Developer ID .app, allow full-disk file access in
+      System Settings; Bruno then starts normally.
     EOS
   end
 
@@ -280,16 +319,42 @@ class BrunoDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    permissions = module_json.dig("module", "requestPermissions").map { |item| item.fetch("name") }
-    assert_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
-    assert_includes permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 40_004_001
+    permissions = module_json.dig("module", "requestPermissions")
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 permissions.map { |item| item.fetch("name") }.sort
+    full_disk_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl.dig("module", "requestPermissions").map { |item| item.fetch("name") }
-    assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.READ_PASTEBOARD
+                    ohos.permission.READ_WRITE_USER_FILE], acl_permissions.sort
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     # READ_PASTEBOARD is user_grant; the ACL variant carries it because a
     # reason string in module.json5 would fail the build.
     assert_includes acl_permissions, "ohos.permission.READ_PASTEBOARD"
+    assert_equal module_json.fetch("module").except("requestPermissions"),
+                 acl.fetch("module").except("requestPermissions")
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "brunoPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     system "unzip", "-tq", hap
+
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/bruno-desktop/app-package.json").read)
+    assert_equal "libexec/bruno-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 package_spec.fetch("sideload_permissions").sort
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/bruno-bootstrap.cjs"
     assert_includes listing, "resources/resfile/resources/vendor/src/index.js"
@@ -297,7 +362,7 @@ class BrunoDesktop < Formula
     assert_includes listing, "resources/resfile/resources/data/sample-collection.json"
     refute_match(/\.node(?:\s|$)|\.deb(?:\s|$)|import-local\.py/, listing)
 
-    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--test", tap_root/"Resources/bruno-desktop/tests/bruno-bootstrap.test.cjs"
+    system "node", "--test", tap_root/"Resources/bruno-desktop/tests/sideload.test.cjs"
   end
 end
