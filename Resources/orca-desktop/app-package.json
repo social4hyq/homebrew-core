@@ -6,12 +6,10 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE"
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
-  "module_overlay": {
-    "formula": "orca-desktop",
-    "path": "share/orca-desktop/module-acl.json"
-  },
   "cli": [
     {"formula": "node", "path": "bin/node", "name": "node.bin"},
     {"formula": "ripgrep", "path": "bin/rg", "name": "rg.bin"}
@@ -29,7 +27,7 @@
     },
     {
       "formula": "pcre2",
-      "path": "lib/libpcre2-8.so.0.16.1",
+      "path": "lib/libpcre2-8.so.0.17.0",
       "name": "libpcre2-8.so.0"
     }
   ],

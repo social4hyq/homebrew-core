@@ -8,6 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -46,6 +47,8 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
     Resources/orca-desktop/embedded/native-preload.cjs
+    Resources/orca-desktop/ohos/EntryAbility.ets
+    Resources/orca-desktop/ohos/PermissionGuide.ets
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
     Resources/orca-desktop/tests/embedded-readiness.test.cjs
@@ -94,8 +97,10 @@ class OrcaDesktop < Formula
                                           '"bundleName": "com.social4hyq.orca"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -116,6 +121,32 @@ class OrcaDesktop < Formula
       file.write JSON.pretty_generate(strings) + "\n"
     end
 
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    unless pages.fetch("src").include?("pages/PermissionGuide")
+      pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+    shell.glob("web_engine/src/main/resources/*/element/string.json").each do |file|
+      strings = JSON.parse(file.read)
+      entries = strings.fetch("string")
+      unless entries.any? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "Orca 需要访问本机用户目录以启动运行时并打开项目",
+        }
+      end
+      rm file
+      file.write JSON.pretty_generate(strings) + "\n"
+    end
+
     # Remove template signing settings and select the shared toolchain's SDK;
     # this profile is strict JSON.
     profile = JSON.parse((shell/"build-profile.json5").read)
@@ -130,14 +161,17 @@ class OrcaDesktop < Formula
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
 
-    # The shell only talks to the runtime over loopback; restricted
-    # permissions go into the ACL variant (module-acl.json).
+    # The shell only talks to the runtime over loopback. The base HAP declares
+    # the Developer ID sideload sandbox permissions; restricted debug ACL
+    # permissions go into module-acl.json.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
-                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -177,10 +211,13 @@ class OrcaDesktop < Formula
 
     # ACL variant: CUSTOM_SANDBOX and READ_WRITE_USER_FILE let the shell spawn
     # `orca` and read the host profile; the kernel ACLs keep WebAssembly and
-    # READ_PASTEBOARD makes paste work.
+    # READ_PASTEBOARD makes paste work. Drop the manual full-disk permission
+    # reserved for Developer ID sideload installs, which the debug signing
+    # profile does not cover.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"orca-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX
        ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
@@ -235,6 +272,9 @@ class OrcaDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install orca-desktop --ensure-acl
+
+      On first launch of a sideloaded .app, allow full-disk file access in
+      System Settings, then return to Orca.
     EOS
   end
 
@@ -262,7 +302,10 @@ class OrcaDesktop < Formula
     system "node", "--check", tap_root/"Resources/orca-desktop/app/ready.cjs"
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "share/orca-desktop/module-acl.json", package_spec.dig("module_overlay", "path")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     assert_equal %w[node.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     # The addons live in the signed libs directory; the preload redirects their
     # loads there because app resources are mounted noexec. Ripgrep and its
@@ -289,10 +332,16 @@ class OrcaDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 10_004_003
     permissions = module_json.fetch("module").fetch("requestPermissions")
-                             .map { |permission| permission.fetch("name") }
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
-                    ohos.permission.MICROPHONE], permissions.sort
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], permissions.map { |permission| permission.fetch("name") }.sort
+    full_disk_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
 
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_requested = acl.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }
@@ -301,7 +350,15 @@ class OrcaDesktop < Formula
                     ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_requested.sort
+    refute_includes acl_requested, "ohos.permission.ACCESS_USER_FULL_DISK"
     system "unzip", "-tq", hap
+
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "orcaPermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
 
     tests = tap_root/"Resources/orca-desktop/tests"
     system "node", "--test", tests/"attach.test.cjs", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
