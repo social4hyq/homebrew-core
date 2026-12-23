@@ -1,0 +1,101 @@
+OHOS: gate Electron startup on weak-sandbox access for Developer ID sideload installs.
+
+--- a/libelectron/ohos_hap/electron/src/main/ets/entryability/EntryAbility.ets
++++ b/libelectron/ohos_hap/electron/src/main/ets/entryability/EntryAbility.ets
+@@ -6,15 +6,57 @@
+ import Want from '@ohos.app.ability.Want';
+ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+ import { Configuration } from '@ohos.app.ability.Configuration';
++import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
++import bundleManager from '@ohos.bundle.bundleManager';
++import { BusinessError } from '@kit.BasicServicesKit';
+ 
+ import { WebAbility } from 'web_engine';
+ 
++const TAG: string = 'MulticaEntryAbility';
++
+ export default class EntryAbility extends WebAbility {
++  private entryWindowStage: window.WindowStage | null = null;
++  private electronStarted: boolean = false;
++
++  private hasWeakSandboxAccess(): boolean {
++    try {
++      const bundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
++      // Developer ID release profiles have an empty allowed-acls list, so
++      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
++      // manual_settings permission that local-install apps may declare and the
++      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
++      const tokenId = bundle.appInfo.accessTokenId;
++      const manager = abilityAccessCtrl.createAtManager();
++      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
++        return false;
++      }
++      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
++        manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
++        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
++    } catch (error) {
++      return false;
++    }
++  }
++
++  private startElectron(): boolean {
++    if (this.electronStarted || this.entryWindowStage === null || !this.hasWeakSandboxAccess()) {
++      return false;
++    }
++    this.electronStarted = true;
++    super.onWindowStageCreate(this.entryWindowStage);
++    return true;
++  }
++
+   onConfigurationUpdate(config: Configuration) {
+     super.onConfigurationUpdate(config);
+   }
+ 
+   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
++    this.context.eventHub.on('multicaPermissionGranted', () => {
++      this.startElectron();
++    });
+     super.onCreate(want, launchParam);
+   }
+ 
+@@ -23,22 +65,35 @@
+   }
+ 
+   onWindowStageCreate(windowStage: window.WindowStage) {
+-    super.onWindowStageCreate(windowStage);
++    this.entryWindowStage = windowStage;
++    if (this.startElectron()) {
++      return;
++    }
++    windowStage.loadContent('pages/PermissionGuide', (err) => {
++      if (err) {
++        const failure = err as BusinessError;
++        console.error(TAG, 'load permission guide failed: ' + JSON.stringify(failure));
++      }
++    });
+   }
+ 
+   onWindowStageDestroy() {
+-    super.onWindowStageDestroy();
++    if (this.electronStarted) {
++      super.onWindowStageDestroy();
++    }
++    this.entryWindowStage = null;
+   }
+ 
+   onForeground() {
+     super.onForeground();
++    this.startElectron();
+   }
+ 
+   onBackground() {
+     super.onBackground();
+   }
++
+   protected isAppEntry(): boolean {
+     return true;
+   }
+-
+ };
