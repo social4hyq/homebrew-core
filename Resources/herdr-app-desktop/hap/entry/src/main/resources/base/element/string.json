@@ -7,6 +7,10 @@
     {
       "name": "reason_writable_code",
       "value": "Herdr runs its JavaScript UI mods, which the engine compiles to native code in memory."
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "Herdr 需要访问本机用户目录以读取配置并启动终端"
     }
   ]
 }

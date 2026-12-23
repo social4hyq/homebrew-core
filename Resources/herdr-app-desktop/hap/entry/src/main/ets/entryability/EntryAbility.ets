@@ -1,6 +1,10 @@
 import { AbilityConstant, Want } from "@kit.AbilityKit";
 import { util } from "@kit.ArkTS";
 import { fileIo as fs } from "@kit.CoreFileKit";
+import { window } from "@kit.ArkUI";
+import abilityAccessCtrl from "@ohos.abilityAccessCtrl";
+import bundleManager from "@ohos.bundle.bundleManager";
+import { BusinessError } from "@kit.BasicServicesKit";
 import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 import { ClipboardPlugin } from "@ohos-rs/ability-plugin-clipboard";
@@ -33,6 +37,33 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new AudioPlugin()),
     new LazyPlugin(() => new BadgePlugin()),
   ];
+
+  private nativeStarted: boolean = false;
+  private pendingWant: Want | null = null;
+  private pendingLaunchParam: AbilityConstant.LaunchParam | null = null;
+  private windowStage: window.WindowStage | null = null;
+
+  private hasWeakSandboxAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      // Developer ID release profiles have an empty allowed-acls list, so
+      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
+      // manual_settings permission that local-install apps may declare and the
+      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
+      const tokenId = bundle.appInfo.accessTokenId;
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(tokenId, "ohos.permission.CUSTOM_SANDBOX") !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, "ohos.permission.ACCESS_USER_FULL_DISK") ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
+        manager.checkAccessTokenSync(tokenId, "ohos.permission.READ_WRITE_USER_FILE") ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
 
   /**
    * The native entry reads `host-home` from the app's files directory and points
@@ -189,13 +220,70 @@ export default class EntryAbility extends NativeAbility {
     setTimeout(poll, 100);
   }
 
+  /**
+   * Developer ID sideload installs only get host access after the user enables
+   * ACCESS_USER_FULL_DISK in System Settings. Delay native initialization until
+   * hasWeakSandboxAccess() is true; otherwise the native entry would read the
+   * host home before it is writable and fall back to the sandbox config,
+   * skipping the one-time host config migration.
+   */
+  private startNative(): boolean {
+    if (this.nativeStarted) {
+      return true;
+    }
+    const want = this.pendingWant;
+    const launchParam = this.pendingLaunchParam;
+    if (!this.hasWeakSandboxAccess() || want === null || launchParam === null) {
+      return false;
+    }
+    this.nativeStarted = true;
+    this.publishHostHome();
+    this.publishResourceDir();
+    super.onCreate(want, launchParam);
+    const windowStage = this.windowStage;
+    if (windowStage !== null) {
+      super.onWindowStageCreate(windowStage);
+    }
+    return true;
+  }
+
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (typeof nativeModule.init !== "function") {
       throw new Error("GPUI example native module is unavailable");
     }
-    this.publishHostHome();
-    this.publishResourceDir();
+    this.pendingWant = want;
+    this.pendingLaunchParam = launchParam;
     this.dispatchPendingProviderWant();
-    super.onCreate(want, launchParam);
+    this.context.eventHub.on("herdrPermissionGranted", () => {
+      this.startNative();
+    });
+    this.startNative();
+  }
+
+  override onWindowStageCreate(windowStage: window.WindowStage): void {
+    this.windowStage = windowStage;
+    if (this.nativeStarted) {
+      super.onWindowStageCreate(windowStage);
+      return;
+    }
+    if (this.startNative()) {
+      return;
+    }
+    console.info("Herdr waiting for full-disk file access permission");
+    windowStage.loadContent("pages/Index").catch((error: BusinessError) => {
+      console.error(`Herdr load permission guide failed: ${error.message ? error.message : JSON.stringify(error)}`);
+    });
+  }
+
+  override onWindowStageDestroy(): void {
+    if (this.nativeStarted) {
+      super.onWindowStageDestroy();
+    }
+    this.windowStage = null;
+  }
+
+  override onForeground(): void {
+    super.onForeground();
+    this.startNative();
   }
 }
