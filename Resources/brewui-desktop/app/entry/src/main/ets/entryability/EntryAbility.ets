@@ -115,11 +115,38 @@ export default class EntryAbility extends NativeAbility {
     return token;
   }
 
+  private embeddedHostPath(): string {
+    try {
+      const nativeLibraryPath = this.context.applicationInfo.nativeLibraryPath;
+      const directories: string[] = [];
+      if (nativeLibraryPath.startsWith('/')) {
+        directories.push(nativeLibraryPath);
+      } else if (nativeLibraryPath.length > 0) {
+        directories.push(`${this.context.bundleCodeDir}/${nativeLibraryPath}`);
+      }
+      directories.push(`${this.context.bundleCodeDir}/libs/arm64`);
+      directories.push(`${this.context.bundleCodeDir}/libs/arm64-v8a`);
+      for (const directory of directories) {
+        const candidate = `${directory}/brewui-host.bin`;
+        try {
+          if (fs.accessSync(candidate)) {
+            return candidate;
+          }
+        } catch (error) {
+          // Try the next native library directory.
+        }
+      }
+    } catch (error) {
+      // Debug HAPs built without the embedded host fall back to the formula.
+    }
+    return '';
+  }
+
   private resolveBrewPrefix(): string {
     const candidates: string[] = [HOST_HOME + '/.harmonybrew', '/opt/harmonybrew'];
     for (const prefix of candidates) {
       try {
-        if (fs.accessSync(`${prefix}/opt/brewui-desktop/bin/brewui-host`)) {
+        if (fs.accessSync(`${prefix}/bin/brew`)) {
           return prefix;
         }
       } catch (error) {
@@ -318,7 +345,7 @@ export default class EntryAbility extends NativeAbility {
     this.writeSandboxFile(`${this.context.filesDir}/brewui-env.json`, JSON.stringify(payload));
   }
 
-  private startLocalHost(prefix: string, token: string): void {
+  private startLocalHost(hostPath: string, prefix: string, token: string): void {
     try {
       const env: Record<string, string> = {};
       env['HOME'] = HOST_HOME;
@@ -333,10 +360,10 @@ export default class EntryAbility extends NativeAbility {
       env['LANG'] = 'zh_CN.UTF-8';
       env['BREWUI_HOST_TOKEN'] = token;
       env['BREWUI_PROXY_FILE'] = this.proxyFilePath();
-      const result = brewuiBridge.spawn(`${prefix}/opt/brewui-desktop/bin/brewui-host`, '[]',
+      const result = brewuiBridge.spawn(hostPath, '[]',
         `${this.context.cacheDir}/brewui-host.log`, '',
         JSON.stringify(env));
-      hilog.info(0x0000, TAG, 'local brewui-host spawn result=%{public}d', result);
+      hilog.info(0x0000, TAG, 'local brewui-host spawn host=%{public}s result=%{public}d', hostPath, result);
     } catch (error) {
       const failure = error as BusinessError;
       hilog.error(0x0000, TAG, 'start local brewui-host failed: %{public}s',
@@ -355,8 +382,10 @@ export default class EntryAbility extends NativeAbility {
     this.launchLocalHost = true;
     try {
       const prefix = this.resolveBrewPrefix();
+      const embeddedHost = this.embeddedHostPath();
+      const hostPath = embeddedHost.length > 0 ? embeddedHost : `${prefix}/opt/brewui-desktop/bin/brewui-host`;
       this.publishHostEnv(prefix, 'direct');
-      this.startLocalHost(prefix, token.length > 0 ? token : this.localHostToken());
+      this.startLocalHost(hostPath, prefix, token.length > 0 ? token : this.localHostToken());
     } catch (error) {
       const failure = error as BusinessError;
       hilog.error(0x0000, TAG, 'prepare host env failed: %{public}s',
