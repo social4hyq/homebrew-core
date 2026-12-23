@@ -122,7 +122,7 @@ index f018a7e..f1f8bc5 100644
 +    ) -> Result<Self> {
 +        // OHOS signs executable code at package installation. Downloading an ELF into app data
 +        // cannot replace the HNP shipped by the application, even if its target is OHOS.
-+        let node_binary = fs::canonicalize("/data/service/hnp/bin/zed-node")
++        let node_binary = fs::canonicalize("/data/app/bin/zed-node")
 +            .await
 +            .context("The OHOS application has no packaged Node.js runtime. Install a Zed HAP containing the Node HNP, or configure node.path and node.npm_path")?;
 +        let installation_path = node_binary
@@ -198,7 +198,7 @@ index f018a7e..f1f8bc5 100644
 +    #[cfg(target_env = "ohos")]
 +    {
 +        let mut paths: Vec<PathBuf> = env::split_paths(&env_path).collect();
-+        for directory in ["/data/service/hnp/bin", "/system/bin", "/vendor/bin"] {
++        for directory in ["/data/app/bin", "/system/bin", "/vendor/bin"] {
 +            let directory = PathBuf::from(directory);
 +            if !paths.contains(&directory) {
 +                paths.push(directory);

@@ -100,7 +100,7 @@ index 8559bba..bbf00cf 100644
 +        } else {
 +            // OHOS loads Zed as a library; current_exe points to the Ability host.
 +            #[cfg(target_env = "ohos")]
-+            let program = fs::canonicalize("/data/service/hnp/bin/zed-askpass")
++            let program = fs::canonicalize("/data/app/bin/zed-askpass")
 +                .await
 +                .context("The OHOS application has no packaged Zed authentication helper")?;
 +            #[cfg(not(target_env = "ohos"))]
