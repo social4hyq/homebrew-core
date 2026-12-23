@@ -5,6 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.7"
   sha256 "6bc863db5da0664feb3811e27d04a9afe6ae617d3ed7516b092d773bc7d44ac7"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -82,6 +83,8 @@ class ClaudeCodeDesktop < Formula
     Resources/_shared/system-theme/system-theme.test.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
+    Resources/claude-code-desktop/ohos/EntryAbility.ets
+    Resources/claude-code-desktop/ohos/PermissionGuide.ets
     Resources/claude-code-desktop/personalize/prepare.cjs
     Resources/claude-code-desktop/app/claude-bootstrap.cjs
     Resources/claude-code-desktop/app/claude-host-config.cjs
@@ -128,7 +131,9 @@ class ClaudeCodeDesktop < Formula
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
     # monotonic above it while fitting under INT32_MAX for hundreds of majors.
-    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 2
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -170,7 +175,23 @@ class ClaudeCodeDesktop < Formula
     ].join("\n")
     inreplace module_file, old_scheme_skill, new_scheme_skill
 
-    # The strong-sandbox shell needs network and microphone.
+    # Guide a Developer ID sideload install to grant full-disk file access
+    # before Electron starts; debug ACL HAPs start directly.
+    cp res/"ohos/EntryAbility.ets",
+       shell/"electron/src/main/ets/entryability/EntryAbility.ets"
+    cp res/"ohos/PermissionGuide.ets",
+       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
+    pages = JSON.parse(pages_file.read)
+    unless pages.fetch("src").include?("pages/PermissionGuide")
+      pages.fetch("src") << "pages/PermissionGuide"
+    end
+    rm pages_file
+    pages_file.write JSON.pretty_generate(pages) + "\n"
+
+    # Base HAP permissions serve Developer ID sideload .app installs, which
+    # cannot use debug-profile READ_WRITE_USER_FILE ACLs. Debug ACL installs
+    # get READ_WRITE_USER_FILE through the module overlay generated below.
     microphone = '{ "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": ' \
                  '{ "abilities": ["EntryAbility"], "when": "inuse" } }'
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
@@ -178,18 +199,31 @@ class ClaudeCodeDesktop < Formula
                 "requestPermissions": [
                       { "name": "ohos.permission.INTERNET" },
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
-                      #{microphone}
+                      #{microphone},
+                      { "name": "ohos.permission.CUSTOM_SANDBOX" },
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
     # Locale overrides would otherwise keep the Electron launcher label.
     (shell.glob("AppScope/resources/*/element/string.json") +
-     shell.glob("electron/src/main/resources/*/element/string.json")).each do |file|
+     shell.glob("electron/src/main/resources/*/element/string.json") +
+     shell.glob("web_engine/src/main/resources/*/element/string.json")).each do |file|
       strings = JSON.parse(file.read)
-      strings.fetch("string").each do |entry|
+      entries = strings.fetch("string")
+      entries.each do |entry|
         case entry["name"]
         when "app_name", "EntryAbility_label" then entry["value"] = "Hybrora CC"
+        when "reason_full_disk"
+          entry["value"] = "Hybrora CC 需要访问本机用户目录以读取导入的 Claude 组件并启动内置 CLI"
         end
+      end
+      if file.to_s.include?("/web_engine/") &&
+         entries.none? { |entry| entry["name"] == "reason_full_disk" }
+        entries << {
+          "name"  => "reason_full_disk",
+          "value" => "Hybrora CC 需要访问本机用户目录以读取导入的 Claude 组件并启动内置 CLI",
+        }
       end
       rm file
       file.write JSON.pretty_generate(strings) + "\n"
@@ -320,13 +354,15 @@ class ClaudeCodeDesktop < Formula
            encrypted_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "claude-code-desktop-unsigned.hap"
 
-    # Spawning the host CLI and reading the host profile need the local ACLs;
-    # the base HAP keeps the upstream strong-sandbox permission set.
+    # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
+    # manual full-disk permission reserved for Developer ID sideload installs,
+    # which the debug signing profile does not cover.
     pkgshare.mkpath
     module_json = JSON.parse(
       Utils.safe_popen_read("unzip", "-p", libexec/"claude-code-desktop-unsigned.hap", "module.json"),
     )
     requested = module_json.fetch("module").fetch("requestPermissions")
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE
        ohos.permission.READ_PASTEBOARD ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
        ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].each do |name|
@@ -385,6 +421,9 @@ class ClaudeCodeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install claude-code-desktop --ensure-acl
+
+      On first launch of a sideloaded Developer ID .app, allow full-disk file
+      access in System Settings, then return to Hybrora CC.
     EOS
   end
 
@@ -439,15 +478,37 @@ class ClaudeCodeDesktop < Formula
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
     # monotonic above it while fitting under INT32_MAX for hundreds of majors.
-    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch
+    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs of the same upstream version.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 2
     assert_equal version_code, module_json.dig("app", "versionCode")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 1_860_000_000
     permissions = module_json.dig("module", "requestPermissions").map { |entry| entry.fetch("name") }
-    assert_includes permissions, "ohos.permission.INTERNET"
-    assert_includes permissions, "ohos.permission.MICROPHONE"
-    refute_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], permissions.sort
+    full_disk_permission = module_json.dig("module", "requestPermissions").find do |entry|
+      entry["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    acl_module = JSON.parse((pkgshare/"module-acl.json").read)
+    acl_permissions = acl_module.dig("module", "requestPermissions").map { |entry| entry.fetch("name") }
+    assert_equal %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.MICROPHONE
+                    ohos.permission.READ_PASTEBOARD ohos.permission.READ_WRITE_USER_FILE
+                    ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+                    ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort, acl_permissions.sort
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    package_spec = JSON.parse((tap_root/"Resources/claude-code-desktop/app-package.json").read)
+    assert_equal "libexec/claude-code-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
+                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     assert_equal true, module_json.dig("module", "extractNativeLibs")
     executable_paths = module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
     assert_includes executable_paths, "libs/arm64-v8a/selfsign.bin"
@@ -472,6 +533,12 @@ class ClaudeCodeDesktop < Formula
     assert_includes listing, "resources/resfile/resources/app/node_modules/tar-stream/package.json"
     assert_includes listing, "libs/arm64-v8a/selfsign.bin"
     assert_includes listing, "libs/arm64-v8a/libohos_compat.so"
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "claudePermissionGranted"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     refute_match(/import-local\.py|import-cli\.py/, listing)
     assert_match "import.html", listing
     refute_match(%r{\.asar(?:\s|/)|\.deb\s}, listing)

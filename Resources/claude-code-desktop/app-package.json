@@ -6,12 +6,10 @@
   "sideload_permissions": [
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
-    "ohos.permission.MICROPHONE"
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ],
-  "module_overlay": {
-    "formula": "claude-code-desktop",
-    "path": "share/claude-code-desktop/module-acl.json"
-  },
   "app_files": [
     {"source": "app/claude-host-config.cjs", "target": "claude-host-config.cjs"}
   ]
