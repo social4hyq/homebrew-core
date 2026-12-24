@@ -47,6 +47,11 @@ test('EntryAbility waits for weak-sandbox access before starting Electron', () =
   assert.match(abilityPatch, /ACCESS_USER_FULL_DISK/);
   assert.match(abilityPatch, /READ_WRITE_USER_FILE/);
   assert.match(abilityPatch, /multicaPermissionGranted/);
+  assert.match(abilityPatch, /multicaRestartRequired/);
+  assert.match(abilityPatch, /multicaRestartApp/);
+  assert.match(abilityPatch, /selfPermissionStateChange/);
+  assert.match(abilityPatch, /windowStageEvent/);
+  assert.match(abilityPatch, /restartApp/);
   assert.match(abilityPatch, /loadContent\('pages\/PermissionGuide'/);
   assert.match(abilityPatch, /super\.onWindowStageCreate\(this\.entryWindowStage\)/);
   assert.match(pagesPatch, /"pages\/PermissionGuide"/);
@@ -56,4 +61,8 @@ test('permission guide opens the full-disk setting and notifies the ability', ()
   assert.match(guide, /openPermissionOnSetting/);
   assert.match(guide, /ohos\.permission\.ACCESS_USER_FULL_DISK/);
   assert.match(guide, /multicaPermissionGranted/);
+  assert.match(guide, /multicaRestartRequired/);
+  assert.match(guide, /multicaRestartApp/);
+  assert.match(guide, /setInterval/);
+  assert.match(guide, /clearInterval/);
 });
