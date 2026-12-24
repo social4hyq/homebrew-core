@@ -10,7 +10,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
  #include "snow_shot/app/edition.h"
  #include "snow_shot/app/applicationcontroller.h"
  #ifdef Q_OS_WIN
-@@ -236,11 +240,16 @@
+@@ -250,11 +254,16 @@
                           [this]() { ensureMainWindow().showScreenshotSettings(); });
          QObject::connect(&systemTray, &presentation::SystemTrayController::openAboutRequested, &q,
                           [this]() { ensureMainWindow().showAbout(); });
@@ -31,7 +31,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          QObject::connect(&systemTray, &presentation::SystemTrayController::exitRequested, &q, []() {
              if (storage::ApplicationStorage::instance().directoryChanging())
                  return;
-@@ -412,6 +421,18 @@
+@@ -426,6 +435,18 @@
  #endif
          ocrOptions.offlineRoot =
              QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
@@ -50,7 +50,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          if (applicationStorage.isInitialized() &&
              !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
              ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1163,8 +1184,10 @@
+@@ -1177,8 +1198,10 @@
      }
  
      void reconcileMcpConfiguration() {
@@ -63,7 +63,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          if (!enabled)
              app.setProperty("snowShotMcpStartError", QVariant());
          if (mcpLifecycle)
-@@ -1484,7 +1507,11 @@
+@@ -1506,7 +1529,11 @@
                           &permissions, &presentation::AppPermissionService::refresh);
          permissions.refresh();
  #endif
@@ -75,7 +75,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          globalShortcutManager.initialize();
          globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
          globalMouseManager.setRadialMenuAvailable(actionsAvailable());
-@@ -2363,6 +2390,14 @@
+@@ -2390,6 +2417,14 @@
          if (storage::ApplicationStorage::instance().directoryChanging())
              return;
          ensureMainWindow().showAndActivate();

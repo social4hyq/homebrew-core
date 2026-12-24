@@ -2,13 +2,13 @@ OHOS: adapt snow-crates/crates/snow-capture-c/src/lib.rs for OHOS window capture
 
 --- a/snow-crates/crates/snow-capture-c/src/lib.rs
 +++ b/snow-crates/crates/snow-capture-c/src/lib.rs
-@@ -1052,8 +1052,16 @@
+@@ -921,7 +921,15 @@
              .map(WindowId::from_macos_id)
              .ok_or_else(|| "invalid macOS window ID".into())
      }
 -    #[cfg(not(target_os = "macos"))]
 +    #[cfg(target_env = "ohos")]
-     {
++    {
 +        i32::try_from(value)
 +            .ok()
 +            .filter(|id| *id > 0)
@@ -16,7 +16,6 @@ OHOS: adapt snow-crates/crates/snow-capture-c/src/lib.rs for OHOS window capture
 +            .ok_or_else(|| "invalid OHOS window ID".into())
 +    }
 +    #[cfg(not(any(target_os = "macos", target_env = "ohos")))]
-+    {
+     {
          Ok(WindowId::from_windows_handle(value))
      }
- }

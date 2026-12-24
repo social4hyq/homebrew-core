@@ -1,8 +1,6 @@
-diff --git a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
-index 2f2e9b9..42cabd6 100644
 --- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
 +++ b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
-@@ -62,6 +62,9 @@
+@@ -63,6 +63,9 @@
  #include "pinnedwindowplatform.h"
  #include "screenshotpintoperfinstrumentation.h"
  #include "snow_shot/platform/physicalcursor.h"
@@ -12,7 +10,7 @@ index 2f2e9b9..42cabd6 100644
  #include "snow_shot/presentation/components/icons/snowshoticons.h"
  #include "snow_shot/presentation/screenshotcanvasrenderer.h"
  #include "snow_shot/presentation/screenshotcanvastoolstyles.h"
-@@ -127,6 +130,7 @@
+@@ -129,6 +132,7 @@
  #include <QEnterEvent>
  #include <QFrame>
  #include <QFileDialog>
@@ -20,7 +18,7 @@ index 2f2e9b9..42cabd6 100644
  #include <QFileInfo>
  #include <QGuiApplication>
  #include <QHBoxLayout>
-@@ -153,6 +157,7 @@
+@@ -155,6 +159,7 @@
  #include <QWheelEvent>
  #include <QWindow>
  #include <QUrl>
@@ -28,7 +26,7 @@ index 2f2e9b9..42cabd6 100644
  #include <QUuid>
  
  #include <algorithm>
-@@ -165,6 +170,17 @@
+@@ -167,6 +172,17 @@
  #include <limits>
  
  namespace {
@@ -46,7 +44,7 @@ index 2f2e9b9..42cabd6 100644
  QRectF contentViewport(const QRect& nativeContent, qreal scale) {
      if (!nativeContent.isValid())
          return {};
-@@ -989,7 +1005,16 @@ ScreenshotPinnedWindow::ScreenshotPinnedWindow(QWidget* parent)
+@@ -983,7 +999,16 @@
          reconcilePlatformEnvironment(layoutChanged);
      };
      livePinnedWindows().push_back(QPointer<ScreenshotPinnedWindow>(this));
@@ -64,7 +62,7 @@ index 2f2e9b9..42cabd6 100644
      // Pins may overlap the macOS menu bar and notch band. Keep the layout-managed
      // canvas aligned with the full-window border and image coordinates there.
      setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-@@ -1457,8 +1482,9 @@ void ScreenshotPinnedWindow::registerWindowShortcuts() {
+@@ -1455,8 +1480,9 @@
          {"close_other_windows", MenuCommand::CloseOtherWindows},
          {"close_all_windows", MenuCommand::CloseAllWindows},
      };
@@ -76,7 +74,7 @@ index 2f2e9b9..42cabd6 100644
          ShortcutManager::Binding binding;
          binding.id = QStringLiteral("pinned.") + actionId;
          binding.priority = ShortcutManager::StandardPriority::ContextualFallback;
-@@ -7713,30 +7739,151 @@ void ScreenshotPinnedWindow::quickSavePreparedImage(
+@@ -7780,30 +7806,151 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
  void ScreenshotPinnedWindow::saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot,
@@ -236,7 +234,7 @@ index 2f2e9b9..42cabd6 100644
      // Table ZIP/XML expansion varies with cell text. Admit it exclusively until streaming
      // workbook serialization provides a tighter bound; text exports have bounded UTF-8 copies.
      const qint64 workingBytes =
-@@ -8615,6 +8762,78 @@ void ScreenshotPinnedWindow::saveAsFile() {
+@@ -8681,6 +8828,78 @@
                                                                timestamp),
                  QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(fileSnapshot->kind)));
          const QPointer<ScreenshotPinnedWindow> lifetime(this);
@@ -315,7 +313,7 @@ index 2f2e9b9..42cabd6 100644
          setProperty("saveDialogOpen", true);
          QString selectedFilter;
          QString selectedPath = QFileDialog::getSaveFileName(
-@@ -8636,6 +8855,7 @@ void ScreenshotPinnedWindow::saveAsFile() {
+@@ -8702,6 +8921,7 @@
              return;
          saveRecognitionSnapshot(*fileSnapshot, primaryPath);
          return;
@@ -323,7 +321,7 @@ index 2f2e9b9..42cabd6 100644
      }
  #endif
      requestImageOutputArtifact([receiver = QPointer(this)](auto artifact) {
-@@ -8686,6 +8906,60 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
+@@ -8752,6 +8972,60 @@
      QString selectedFilter = defaults.selectedFilter;
      const QPointer<ScreenshotPinnedWindow> dialogLifetime(this);
      setProperty("saveDialogOpen", true);
@@ -384,7 +382,7 @@ index 2f2e9b9..42cabd6 100644
      const QString selectedPath = QFileDialog::getSaveFileName(
          this, translatePinnedText("Save as file"), defaults.initialPath,
          ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
-@@ -8697,22 +8971,86 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
+@@ -8763,22 +9037,86 @@
      if (selectedPath.isEmpty()) {
          return;
      }
@@ -473,7 +471,7 @@ index 2f2e9b9..42cabd6 100644
                  m_exportArtifact.reset();
                  if (result.succeeded()) {
                      static_cast<void>(
-@@ -8729,6 +9067,10 @@ void ScreenshotPinnedWindow::saveImageAsFile(std::shared_ptr<ScreenshotExportArt
+@@ -8795,6 +9133,10 @@
                  }
              },
              pdf, {}, tasks.cloud.has_value())) {

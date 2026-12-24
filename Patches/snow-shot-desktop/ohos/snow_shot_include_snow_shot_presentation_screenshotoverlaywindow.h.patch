@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h t
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h
-@@ -103,6 +103,10 @@
+@@ -104,6 +104,10 @@
      void setCanvasClearBackgroundEnabled(bool enabled);
      [[nodiscard]] QJsonObject scrollingDiagnostics() const;
      void setScrollingCaptureMode(bool enabled, const QRectF& viewport = {});
@@ -13,7 +13,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotoverlaywindow.h t
      [[nodiscard]] QRect initialScrollingThumbnailGeometry(const QRect& localSelection,
                                                            ScreenshotScrollingRecognitionMode mode,
                                                            const QSize& viewportSize) const;
-@@ -205,6 +209,7 @@
+@@ -216,6 +220,7 @@
      ScreenshotScrollingRecognitionMode m_scrollingThumbnailMode =
          ScreenshotScrollingRecognitionMode::Vertical;
      bool m_scrollingCaptureMode = false;

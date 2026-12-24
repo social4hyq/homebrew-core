@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshottoolpalette.h to 
 
 --- a/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshottoolpalette.h
-@@ -388,6 +388,7 @@
+@@ -399,6 +399,7 @@
      [[nodiscard]] bool activateScreenshotShortcut(const QString& actionId);
      [[nodiscard]] bool activateRememberedDrawingTool();
      void setScrollingAutoScrollIntervalMs(int milliseconds);

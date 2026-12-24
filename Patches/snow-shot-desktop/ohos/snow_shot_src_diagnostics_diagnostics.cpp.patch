@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/diagnostics/diagnostics.cpp to integrate the OHOS appl
 
 --- a/snow_shot/src/diagnostics/diagnostics.cpp
 +++ b/snow_shot/src/diagnostics/diagnostics.cpp
-@@ -814,6 +814,7 @@
+@@ -816,6 +816,7 @@
                                             QStringLiteral("exit_signal"),
                                             QStringLiteral("native_exit_reason"),
                                             QStringLiteral("outcome"),
