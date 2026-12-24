@@ -2,17 +2,20 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
 
 --- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
 +++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
-@@ -20,6 +20,9 @@
+@@ -20,6 +20,12 @@
  #include "snow_shot/platform/screenshotnative.h"
  #include <unistd.h>
  #endif
 +#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
 +#include <window_manager/oh_window.h>
 +#endif
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++#include <QPointer>
++#endif
  #include <QGuiApplication>
  #include <QImage>
  #include <QScreen>
-@@ -120,7 +123,16 @@
+@@ -120,7 +126,21 @@
  ScreenshotOverlayWindow::ScreenshotOverlayWindow(ScreenshotOverlayEventSink& eventSink,
                                                   SnowCanvasWidget* canvas, QWidget* parent)
      : QWidget(parent), m_eventSink(eventSink), m_canvas(canvas) {
@@ -23,6 +26,11 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
 +    // updates are rejected for this app by the system window manager. Keep the
 +    // capture surface an ordinary app window instead.
 +    flags |= Qt::Window;
++    // Native key events stay on the application's main window while this
++    // overlay is shown in its own subwindow. Redirect host-window keys to the
++    // capture surface so Esc and capture shortcuts work while it is visible.
++    if (auto* application = QCoreApplication::instance())
++        application->installEventFilter(this);
 +#else
 +    flags |= Qt::Tool;
 +#endif
@@ -30,7 +38,18 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #ifdef Q_OS_MACOS
      setWindowFlag(Qt::NoDropShadowWindowHint);
      snow_shot::mouse::initializeNativeButtonInput();
-@@ -490,17 +502,50 @@
+@@ -161,6 +181,10 @@
+ }
+ 
+ ScreenshotOverlayWindow::~ScreenshotOverlayWindow() {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (auto* application = QCoreApplication::instance())
++        application->removeEventFilter(this);
++#endif
+     cancelBackingStorePreparation();
+     setScrollingCaptureMode(false);
+     if (m_canvas != nullptr) {
+@@ -490,17 +514,50 @@
      return {scrollingThumbnailPosition(mode, bounds, anchor, size) + display.topLeft(), size};
  }
  
@@ -81,7 +100,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
          m_scrollingThumbnail->setAttribute(Qt::WA_ShowWithoutActivating);
          m_scrollingThumbnail->setAttribute(Qt::WA_TranslucentBackground);
          m_scrollingThumbnail->hide();
-@@ -528,7 +573,12 @@
+@@ -528,7 +585,12 @@
      if (!preview.patch)
          return;
      layoutScrollingThumbnail();
@@ -95,7 +114,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #ifdef Q_OS_MACOS
          snow_shot::platform::configureScreenshotToolbarWindow(m_scrollingThumbnail);
  #endif
-@@ -568,6 +618,12 @@
+@@ -568,6 +630,12 @@
      }
      m_scrollingResultPreviewCanvasRect = canvasRect.normalized();
      m_scrollingResultPreviewStatusVisible = showStatus;
@@ -108,7 +127,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
      updateScrollingResultPreviewReadout();
  }
  
-@@ -593,6 +649,11 @@
+@@ -593,6 +661,11 @@
          repaint(canvasDamage.translated(m_canvas->pos()));
          m_canvas->repaint(canvasDamage);
      }
@@ -120,7 +139,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  }
  
  void ScreenshotOverlayWindow::updateScrollingResultPreviewReadout() {
-@@ -633,6 +694,10 @@
+@@ -633,6 +706,10 @@
          snow_shot::platform::windows::setWindowInputTransparent(this, m_scrollingCaptureMode));
  #elif defined(Q_OS_MACOS)
      snow_shot::platform::setScreenshotInputTransparent(this, m_scrollingCaptureMode);
@@ -131,7 +150,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #endif
  }
  
-@@ -864,6 +929,10 @@
+@@ -864,6 +941,10 @@
  }
  
  void ScreenshotOverlayWindow::setVisible(bool visible) {
@@ -142,3 +161,44 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
      // Consume the prepared show's reservation before Qt dispatches Show/focus events;
      // a reentrant public show() must acquire its own generation.
      const bool showingPreparedFrame = visible && std::exchange(m_showingPreparedFrame, false);
+@@ -1067,6 +1148,40 @@
+ }
+ 
+ bool ScreenshotOverlayWindow::eventFilter(QObject* watched, QEvent* event) {
++#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    if (isVisible() && event != nullptr &&
++        (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
++        const auto hostWindow = [&]() -> QWidget* {
++            if (auto* application = QCoreApplication::instance()) {
++                const QPointer<QObject> host =
++                    application->property("snowOhosMainWindow").value<QPointer<QObject>>();
++                return qobject_cast<QWidget*>(host.data());
++            }
++            return nullptr;
++        }();
++        QWidget* widget = qobject_cast<QWidget*>(watched);
++        QWindow* window = qobject_cast<QWindow*>(watched);
++        const bool fromHostWindow =
++            hostWindow != nullptr &&
++            ((widget != nullptr && widget->window() == hostWindow) ||
++             (window != nullptr && hostWindow->windowHandle() == window));
++        if (fromHostWindow) {
++            QScreen* cursorScreen = QGuiApplication::screenAt(QCursor::pos());
++            if (cursorScreen == nullptr || screen() == cursorScreen) {
++                auto* keyEvent = static_cast<QKeyEvent*>(event);
++                QWidget* target = m_canvas != nullptr ? static_cast<QWidget*>(m_canvas) : this;
++                QKeyEvent forwarded(keyEvent->type(), keyEvent->key(), keyEvent->modifiers(),
++                                    keyEvent->nativeScanCode(), keyEvent->nativeVirtualKey(),
++                                    keyEvent->nativeModifiers(), keyEvent->text(),
++                                    keyEvent->isAutoRepeat(),
++                                    static_cast<quint16>(keyEvent->count()));
++                QCoreApplication::sendEvent(target, &forwarded);
++                keyEvent->accept();
++                return true;
++            }
++        }
++    }
++#endif
+     if (watched == m_regionTypeControl && event != nullptr && event->type() == QEvent::Resize)
+         layoutRegionTypeControl();
+     if (watched == m_canvas && event != nullptr) {
