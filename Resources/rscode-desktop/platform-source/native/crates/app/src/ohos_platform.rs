@@ -133,6 +133,10 @@ impl BridgePlugin for PlatformStateBridgePlugin {
 
 pub(crate) fn install(app: &OpenHarmonyApp) {
     let _ = APP.set(app.clone());
+    // GPUI registers its bridge plugins when the platform starts, but the
+    // Ability snapshots plugin declarations before the deferred startup runs.
+    // Register them here so ohos.files and the rest are declared for ArkTS.
+    gpui_ohos::register_bridge_plugins(app);
     if let Err(error) = app.register_plugin(PlatformStateBridgePlugin) {
         log::warn!("Failed to register OHOS platform-state plugin: {error}");
     }

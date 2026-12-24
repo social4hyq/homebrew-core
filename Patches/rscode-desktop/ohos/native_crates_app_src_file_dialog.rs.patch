@@ -1,9 +1,9 @@
---- a/native/crates/app/src/file_dialog.rs	2026-12-18 22:52:48.463774375 +0800
-+++ b/native/crates/app/src/file_dialog.rs	2026-12-18 22:52:48.467775625 +0800
+--- a/native/crates/app/src/file_dialog.rs
++++ b/native/crates/app/src/file_dialog.rs
 @@ -13,8 +13,10 @@
  use futures::channel::oneshot;
  use gpui::{App, PathPromptOptions};
- 
+
 -#[cfg(target_os = "linux")]
 +#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
  mod linux;
@@ -24,7 +24,7 @@
      let prompt = dialog.button_label.map(|label| label.replace("&&", "_").into());
      let picked = cx.prompt_for_paths(PathPromptOptions { files: dialog.files, directories: dialog.folders, multiple: dialog.multiple, prompt });
 @@ -53,7 +59,7 @@
- 
+
  /// The portal's answer to the open dialog, for a caller that tells a failure from a cancel: `Err` when no chooser could
  /// show (no xdg-desktop-portal backend runs), where `show_open_dialog` reads it as nothing picked.
 -#[cfg(target_os = "linux")]
@@ -32,20 +32,13 @@
  pub fn try_show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<anyhow::Result<Vec<PathBuf>>> {
      let picked = linux::prompt_for_paths(dialog, cx);
      let (sender, receiver) = oneshot::channel();
-@@ -68,8 +74,20 @@
+@@ -68,8 +74,13 @@
      receiver
  }
- 
+
 +#[cfg(all(target_os = "linux", target_env = "ohos"))]
 +pub fn try_show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<anyhow::Result<Vec<PathBuf>>> {
-+    let picked = ohos::show_open_dialog(dialog, cx);
-+    let (sender, receiver) = oneshot::channel();
-+    cx.foreground_executor()
-+        .spawn(async move {
-+            let _ = sender.send(Ok(picked.await.unwrap_or_default()));
-+        })
-+        .detach();
-+    receiver
++    ohos::try_show_open_dialog(dialog, cx)
 +}
 +
  /// A cancelled chooser or a dropped sender returns no paths. Portal errors reach the caller.
@@ -54,7 +47,7 @@
  fn portal_picked(answer: Result<anyhow::Result<Option<Vec<PathBuf>>>, oneshot::Canceled>) -> anyhow::Result<Vec<PathBuf>> {
      match answer {
          Ok(picked) => picked.map(Option::unwrap_or_default),
-@@ -87,7 +105,7 @@
+@@ -87,10 +98,14 @@
      if !cfg!(test) {
          return windows::show_save_dialog(dialog, cx);
      }
@@ -63,7 +56,6 @@
      if !cfg!(test) {
          return gpui_prompt(linux::prompt_for_new_path(dialog, cx), cx, |picked| picked.and_then(|paths| paths.into_iter().next()));
      }
-@@ -94,3 +112,7 @@
 +    #[cfg(all(target_os = "linux", target_env = "ohos"))]
 +    if !cfg!(test) {
 +        return ohos::show_save_dialog(dialog, cx);
