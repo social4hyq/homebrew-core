@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.5.tar.gz"
   sha256 "99d58c67dc9d67bff9852513ed579d6aebea936a55468e9208f78607974a4a2e"
   license "Apache-2.0"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class RscodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.5-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef23487ea26eb6126ffc960ab12af00003a05ff3f4fdd64dda9e18383480c3ea"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/rscode-desktop-v1.151.0.5-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8a7af4153b394fe45ba563c7ff4e126f5afe8652038d5fe9de8957749b6e9f38"
   end
 
   depends_on "bash" => :build
@@ -305,9 +305,9 @@ class RscodeDesktop < Formula
 
     hap = buildpath/"hap"
     cp_r res/"hap", hap
-    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
-    version_code = version.to_s.delete(".").to_i + 3
+    version_code = version.to_s.delete(".").to_i + 4
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
@@ -474,7 +474,7 @@ class RscodeDesktop < Formula
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_equal version.to_s.delete(".").to_i + 3, descriptor.dig("artifact", "version_code")
+    assert_equal version.to_s.delete(".").to_i + 4, descriptor.dig("artifact", "version_code")
 
     package_spec = JSON.parse((tap_root/"Resources/rscode-desktop/app-package.json").read)
     assert_equal "libexec/rscode-desktop-unsigned.hap", package_spec.fetch("base_hap")
@@ -506,8 +506,10 @@ class RscodeDesktop < Formula
     assert_match %r{hnp/arm64-v8a/rscode-shell\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/rscode-bun\.hnp}, listing
     assert_match %r{hnp/arm64-v8a/rscode-rg\.hnp}, listing
-    assert_equal 4, manifest.dig("module", "hnpPackages").length
-    assert manifest.dig("module", "hnpPackages").all? { |package| package["independentSign"] == true }
+    hnp_packages = manifest.dig("module", "hnpPackages")
+    assert_equal 4, hnp_packages.length
+    assert hnp_packages.all? { |package| package["type"] == "private" }
+    assert hnp_packages.all? { |package| package["independentSign"] == true }
     system "unzip", "-tq", hap
   end
 end

@@ -187,7 +187,7 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
             "  app_root=\"$RSCODE_APP_ROOT\"\n"
             "else\n"
             "  app_root=\"\"\n"
-            "  for candidate in /data/service/hnp/rscode-app.org/rscode-app_*/resources/app; do\n"
+            "  for candidate in /data/app/rscode-app.org/rscode-app_*/resources/app /data/service/hnp/rscode-app.org/rscode-app_*/resources/app; do\n"
             "    if [ -f \"$candidate/bin/rscode-cli.js\" ]; then app_root=\"$candidate\"; fi\n"
             "  done\n"
             "fi\n"
@@ -198,7 +198,13 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
             "if command -v bun >/dev/null 2>&1; then\n"
             "  exec bun \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
             "fi\n"
-            "exec /data/service/hnp/bin/bun \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
+            "for bun_bin in /data/app/bin/bun /data/service/hnp/bin/bun; do\n"
+            "  if [ -x \"$bun_bin\" ]; then\n"
+            "    exec \"$bun_bin\" \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
+            "  fi\n"
+            "done\n"
+            "echo \"rscode: bun not found\" >&2\n"
+            "exit 1\n"
         )
         wrapper.chmod(0o755)
     # Bun on OHOS reports process.platform == "openharmony"; point the npm
@@ -212,7 +218,7 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
         text = index.read_text()
         old_fn = "export function binPathFor({ os, arch }) {\n"
         if old_fn in text and "openharmony" not in text:
-            text = text.replace(old_fn, old_fn + "    if (os === 'openharmony') return '/data/service/hnp/bin/rg';\n", 1)
+            text = text.replace(old_fn, old_fn + "    if (os === 'openharmony') return '/data/app/bin/rg';\n", 1)
             index.write_text(text)
     links = [{"source": "/resources/app/bin/rscode", "target": "rscode"}] if (stage / "resources/app/bin/rscode").is_file() else []
     (stage / "hnp.json").write_text(json.dumps({
@@ -285,7 +291,7 @@ def attach(hnps: list[tuple[str, Path]], hap: Path, output: Path, sdk: Path):
                 config = json.loads(source.read("module.json"))
                 packages = config["module"].setdefault("hnpPackages", [])
                 packages[:] = [p for p in packages if p["package"] != f"{name}.hnp"]
-                packages.append({"package": f"{name}.hnp", "type": "public"})
+                packages.append({"package": f"{name}.hnp", "type": "private"})
                 for p in packages:
                     p["independentSign"] = True
                 for entry in source.infolist():
