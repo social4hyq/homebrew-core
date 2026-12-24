@@ -9,8 +9,8 @@ class ObsidianDesktop < Formula
   revision 42
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r45"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2dfc14f9f75f4863504530af43ad8abe47ac36116882a9e53776830502c6f505"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r46"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aaf2cff7becb4cd838cf4ad8fb162e90d8b17b60ecac42706b3e13a2b5d32b35"
   end
 
   depends_on "gnu-tar" => :build
