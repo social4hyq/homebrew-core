@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 38
+  revision 39
 
   livecheck do
     skip "Source lives in this tap"
@@ -87,8 +87,10 @@ class HarborDesktop < Formula
     cp runtime_bin, rawfile_dir/"ohos-systemd.bin"
     chmod 0755, rawfile_dir/"ohos-systemd.bin"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    # Reserve +2 for Developer ID sideload .app installs so they can replace
+    # debug ACL HAPs of the same upstream version.
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch).to_i / 100) + 2
     inreplace hap_dir/"AppScope/app.json5", /"versionCode":\s*\d+/,
               "\"versionCode\": #{version_code}"
     inreplace hap_dir/"AppScope/app.json5", /"versionName":\s*"[^"]+"/,
@@ -146,6 +148,10 @@ class HarborDesktop < Formula
     %w[ohos.permission.CUSTOM_SANDBOX ohos.permission.READ_WRITE_USER_FILE].each do |name|
       requested << { "name" => name } unless requested.any? { |permission| permission["name"] == name }
     end
+    # The base HAP declares ACCESS_USER_FULL_DISK for Developer ID sideload
+    # installs, where READ_WRITE_USER_FILE is unavailable. Drop it from the ACL
+    # overlay used by debug profiles, which keep READ_WRITE_USER_FILE.
+    requested.reject! { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     (pkgshare/"ohos").mkpath
     (pkgshare/"module-acl.json").write JSON.generate(module_json)
 
@@ -184,6 +190,9 @@ class HarborDesktop < Formula
         ohos-app install harbor-desktop --ensure-acl
       To move an already-running shell-hosted daemon into the HAP, run:
         systemctl --user migrate-hap
+
+      On first launch of a Developer ID .app, allow full-disk file access for
+      Harbor in System Settings; Harbor then starts normally.
     EOS
   end
 
@@ -208,6 +217,14 @@ class HarborDesktop < Formula
     permissions = module_data.fetch("requestPermissions").map { |permission| permission["name"] }
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.KEEP_BACKGROUND_RUNNING"
+    assert_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert_includes permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    assert_includes permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    full_disk_permission = module_data.fetch("requestPermissions").find do |permission|
+      permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
+    end
+    assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
+    assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     ability = module_data.fetch("abilities").find { |item| item["name"] == "EntryAbility" }
     assert_includes ability.fetch("backgroundModes"), "taskKeeping"
     extension = module_data.fetch("extensionAbilities").find { |item| item["name"] == "StatusBarAbility" }
@@ -225,10 +242,21 @@ class HarborDesktop < Formula
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }
     assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
     assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
+    refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
+    assert_equal 1002, descriptor.dig("artifact", "version_code")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/harbor-desktop/app-package.json").read)
+    assert_equal "libexec/harbor-desktop-unsigned.hap", package_spec.fetch("base_hap")
+    assert_nil package_spec["module_overlay"]
+    assert_equal %w[
+      ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.CUSTOM_SANDBOX
+      ohos.permission.INTERNET
+      ohos.permission.KEEP_BACKGROUND_RUNNING
+    ], package_spec.fetch("sideload_permissions").sort
     ability_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
     assert_match "AUTO_STARTUP", ability_source
     assert_match "startBackgroundRunning", ability_source
@@ -255,6 +283,11 @@ class HarborDesktop < Formula
     assert_match "installRuntime", ability_source
     assert_match "keepAliveStarting", ability_source
     assert_match "loadContent OK", ability_source
+    assert_match "hasWeakSandboxAccess", ability_source
+    assert_match "harborPermissionGranted", ability_source
+    assert_match "openPermissionOnSetting", ability_source
+    assert_match "ACCESS_USER_FULL_DISK", ability_source
+    assert_match "restartApp", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
     assert_match "errorText", daemon_source
     assert_match "lastError", daemon_source
@@ -345,5 +378,9 @@ class HarborDesktop < Formula
     assert_match "createNewUnit", index_source
     assert_match "unitDeleteConfirm", index_source
     assert_match "deleteCurrentUnit", index_source
+    assert_match "hasWeakSandboxAccess", index_source
+    assert_match "harborPermissionGranted", index_source
+    assert_match "openPermissionOnSetting", index_source
+    assert_match "ACCESS_USER_FULL_DISK", index_source
   end
 end

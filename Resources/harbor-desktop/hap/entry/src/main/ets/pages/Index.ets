@@ -1,4 +1,6 @@
 import { common } from '@kit.AbilityKit';
+import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
 import { BusinessError } from '@ohos.base';
 import pasteboard from '@ohos.pasteboard';
 import preferences from '@ohos.data.preferences';
@@ -86,6 +88,13 @@ struct Index {
   @StorageLink('harborDaemonError') daemonError: string = '';
   @StorageLink('harborSystemDark') systemDark: boolean = false;
   @State themeMode: string = 'system';
+  @State permissionGranted: boolean = false;
+  @State permissionBusy: boolean = false;
+  @State waitingForGrant: boolean = false;
+  @State needsRestart: boolean = false;
+  @State permissionError: string = '';
+  private permissionPollTimer: number = -1;
+  private serviceMonitoringStarted: boolean = false;
   private daemon: DaemonController = new DaemonController();
   private refreshTimer: number = -1;
   private startupPollTimer: number = -1;
@@ -97,22 +106,28 @@ struct Index {
   private logPrefs: preferences.Preferences | undefined = undefined;
   private themePrefs: preferences.Preferences | undefined = undefined;
 
+  private readonly onRestartRequired = (): void => {
+    this.stopPermissionPolling();
+    this.waitingForGrant = false;
+    this.needsRestart = true;
+    this.permissionError = '';
+  };
+
   aboutToAppear(): void {
     this.loadHistory();
     this.loadLogPrefs();
     this.loadThemePrefs();
-    this.refresh(true);
-    this.pollDaemonStartup();
-    this.refreshTimer = setInterval(() => {
-      const currentSystemDark = this.detectSystemDark();
-      if (currentSystemDark !== this.systemDark) {
-        this.systemDark = currentSystemDark;
-      }
-      this.refresh(false);
-    }, 5000);
+    const context = getContext(this) as common.UIAbilityContext;
+    context.eventHub.on('harborRestartRequired', this.onRestartRequired);
+    if (this.checkAndNotify(false)) {
+      this.startServiceMonitoring();
+    }
   }
 
   aboutToDisappear(): void {
+    this.stopPermissionPolling();
+    const context = getContext(this) as common.UIAbilityContext;
+    context.eventHub.off('harborRestartRequired', this.onRestartRequired);
     if (this.refreshTimer >= 0) {
       clearInterval(this.refreshTimer);
       this.refreshTimer = -1;
@@ -124,7 +139,111 @@ struct Index {
   }
 
   onPageShow(): void {
-    this.refresh(false);
+    if (this.checkAndNotify(false)) {
+      this.refresh(false);
+    }
+  }
+
+  private hasWeakSandboxAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
+      );
+      const tokenId = bundle.appInfo.accessTokenId;
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
+        manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
+          abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private startPermissionPolling(): void {
+    if (this.permissionPollTimer >= 0) {
+      return;
+    }
+    this.permissionPollTimer = setInterval(() => {
+      if (this.hasWeakSandboxAccess()) {
+        this.checkAndNotify(false);
+      }
+    }, 1000);
+  }
+
+  private stopPermissionPolling(): void {
+    if (this.permissionPollTimer >= 0) {
+      clearInterval(this.permissionPollTimer);
+      this.permissionPollTimer = -1;
+    }
+  }
+
+  private checkAndNotify(showHint: boolean): boolean {
+    if (this.hasWeakSandboxAccess()) {
+      this.stopPermissionPolling();
+      this.permissionGranted = true;
+      this.permissionError = '';
+      this.waitingForGrant = false;
+      this.startServiceMonitoring();
+      const context = getContext(this) as common.UIAbilityContext;
+      context.eventHub.emit('harborPermissionGranted');
+      return true;
+    }
+    this.permissionGranted = false;
+    if (showHint) {
+      this.permissionError = '尚未检测到已开启“允许访问全盘文件”，请确认系统设置中的开关已打开。';
+    }
+    return false;
+  }
+
+  private async requestFullDiskPermission(): Promise<void> {
+    if (this.permissionBusy) {
+      return;
+    }
+    this.permissionBusy = true;
+    this.permissionError = '';
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      const result = await abilityAccessCtrl.createAtManager()
+        .openPermissionOnSetting(context, 'ohos.permission.ACCESS_USER_FULL_DISK');
+      if (result === abilityAccessCtrl.SelectedResult.GRANTED || this.hasWeakSandboxAccess()) {
+        this.checkAndNotify(false);
+      } else if (result === abilityAccessCtrl.SelectedResult.OPENED) {
+        this.waitingForGrant = true;
+        this.startPermissionPolling();
+      }
+    } catch (error) {
+      const failure = error as BusinessError;
+      this.permissionError = '无法打开权限设置：' +
+        (failure.message ? failure.message : JSON.stringify(error));
+    } finally {
+      this.permissionBusy = false;
+    }
+  }
+
+  private requestRestart(): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    context.eventHub.emit('harborRestartApp');
+  }
+
+  private startServiceMonitoring(): void {
+    if (this.serviceMonitoringStarted) {
+      return;
+    }
+    this.serviceMonitoringStarted = true;
+    this.refresh(true);
+    this.pollDaemonStartup();
+    this.refreshTimer = setInterval(() => {
+      const currentSystemDark = this.detectSystemDark();
+      if (currentSystemDark !== this.systemDark) {
+        this.systemDark = currentSystemDark;
+      }
+      this.refresh(false);
+    }, 5000);
   }
 
   private detectSystemDark(): boolean {
@@ -2909,8 +3028,73 @@ struct Index {
     .backgroundColor(this.color('#0E1D2A'))
   }
 
+  @Builder
+  permissionGuide() {
+    Column({ space: 14 }) {
+      Image($r('app.media.startIcon'))
+        .width(64)
+        .height(64)
+        .borderRadius(14)
+      Text('授予文件访问权限')
+        .fontSize(24)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.color(COLOR_INK))
+      Text('服务坞需要访问本机用户目录以托管服务与定时器。请在系统设置中开启“允许访问全盘文件”后返回。')
+        .fontSize(14)
+        .fontColor(this.color(COLOR_MUTED))
+        .textAlign(TextAlign.Center)
+      if (this.needsRestart) {
+        Text('权限已开启，请重新启动服务坞以应用新的沙箱权限。')
+          .fontSize(13)
+          .fontColor(this.color(COLOR_WARNING))
+          .textAlign(TextAlign.Center)
+        Button('重新启动服务坞')
+          .fontSize(15)
+          .fontColor('#FFFFFF')
+          .backgroundColor(this.color(COLOR_ACCENT))
+          .height(40)
+          .borderRadius(10)
+          .onClick(() => {
+            this.requestRestart();
+          })
+      } else {
+        Button(this.permissionBusy ? '正在打开设置…' : '去设置开启')
+          .fontSize(15)
+          .fontColor('#FFFFFF')
+          .backgroundColor(this.color(COLOR_ACCENT))
+          .height(40)
+          .borderRadius(10)
+          .enabled(!this.permissionBusy)
+          .onClick(() => {
+            this.requestFullDiskPermission();
+          })
+      }
+      if (this.waitingForGrant) {
+        Text('已打开系统设置，请开启“允许访问全盘文件”后返回。')
+          .fontSize(12)
+          .fontColor(this.color(COLOR_MUTED))
+          .textAlign(TextAlign.Center)
+      }
+      if (this.permissionError.length > 0) {
+        Text(this.permissionError)
+          .fontSize(12)
+          .fontColor(this.color(COLOR_DANGER))
+          .textAlign(TextAlign.Center)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding(24)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor(this.color(COLOR_CANVAS))
+  }
+
   build() {
     Stack() {
+      if (!this.permissionGranted || this.needsRestart) {
+        this.permissionGuide()
+      } else {
       Row() {
       // Sidebar
       Column({ space: 12 }) {
@@ -3332,6 +3516,7 @@ struct Index {
       }
       if (this.depGraphOpen) {
         this.dependencyGraphPane()
+      }
       }
     }
     .width('100%')

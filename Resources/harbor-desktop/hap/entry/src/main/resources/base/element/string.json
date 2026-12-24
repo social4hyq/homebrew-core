@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "服务坞"
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "服务坞需要访问用户目录以托管服务与定时器"
     }
   ]
 }
