@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 44
+  revision 45
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -227,10 +227,10 @@ class HerdrAppDesktop < Formula
     hap = buildpath/"hap"
     cp_r res/"hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # Reserve +3 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -436,6 +436,8 @@ class HerdrAppDesktop < Formula
     assert_match "hasWeakSandboxAccess", ability_source
     assert_match "herdrPermissionGranted", ability_source
     assert_match "ACCESS_USER_FULL_DISK", ability_source
+    assert_match "selfPermissionStateChange", ability_source
+    assert_match "windowStageEvent", ability_source
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
     # OHOS apps only report the system font scale in Ability configuration when
     # they opt in to followSystem; first_zoom depends on that value.
@@ -620,6 +622,8 @@ class HerdrAppDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "herdrPermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     assert_includes library, "Terminals and agents keep running in Harbor".b
   end
 end
