@@ -1,0 +1,90 @@
+OHOS: resolve OHOS key codes from nativeVirtualKey when nativeScanCode is zero
+
+--- a/snow_shot/src/shortcuts/physicalkeyboard.cpp
++++ b/snow_shot/src/shortcuts/physicalkeyboard.cpp
+@@ -4,6 +4,9 @@
+ #include <QGuiApplication>
+ #include <QKeyEvent>
+ #include <array>
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++#include <multimodalinput/oh_key_code.h>
++#endif
+ 
+ namespace snow_shot::shortcuts::keyboard {
+ namespace {
+@@ -212,6 +215,62 @@
+     return key;
+ }
+ 
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++// The OHOS Qt platform plugin leaves nativeScanCode() at zero and reports the
++// OHOS KEYCODE_* value in nativeVirtualKey(). Map it to the Windows Set-1
++// positions of positions[] so non-macOS shortcut matching resolves events.
++quint32 ohosWindowsScanCode(quint32 keyCode) {
++    struct Entry {
++        quint32 ohos;
++        quint32 windows;
++    };
++    static constexpr Entry entries[] = {
++        {KEYCODE_ESCAPE, 0x01}, {KEYCODE_1, 0x02}, {KEYCODE_2, 0x03}, {KEYCODE_3, 0x04},
++        {KEYCODE_4, 0x05}, {KEYCODE_5, 0x06}, {KEYCODE_6, 0x07}, {KEYCODE_7, 0x08},
++        {KEYCODE_8, 0x09}, {KEYCODE_9, 0x0a}, {KEYCODE_0, 0x0b}, {KEYCODE_MINUS, 0x0c},
++        {KEYCODE_EQUALS, 0x0d}, {KEYCODE_DEL, 0x0e}, {KEYCODE_TAB, 0x0f},
++        {KEYCODE_Q, 0x10}, {KEYCODE_W, 0x11}, {KEYCODE_E, 0x12}, {KEYCODE_R, 0x13},
++        {KEYCODE_T, 0x14}, {KEYCODE_Y, 0x15}, {KEYCODE_U, 0x16}, {KEYCODE_I, 0x17},
++        {KEYCODE_O, 0x18}, {KEYCODE_P, 0x19}, {KEYCODE_LEFT_BRACKET, 0x1a},
++        {KEYCODE_RIGHT_BRACKET, 0x1b}, {KEYCODE_ENTER, 0x1c}, {KEYCODE_CTRL_LEFT, 0x1d},
++        {KEYCODE_A, 0x1e}, {KEYCODE_S, 0x1f}, {KEYCODE_D, 0x20}, {KEYCODE_F, 0x21},
++        {KEYCODE_G, 0x22}, {KEYCODE_H, 0x23}, {KEYCODE_J, 0x24}, {KEYCODE_K, 0x25},
++        {KEYCODE_L, 0x26}, {KEYCODE_SEMICOLON, 0x27}, {KEYCODE_APOSTROPHE, 0x28},
++        {KEYCODE_GRAVE, 0x29}, {KEYCODE_SHIFT_LEFT, 0x2a}, {KEYCODE_BACKSLASH, 0x2b},
++        {KEYCODE_Z, 0x2c}, {KEYCODE_X, 0x2d}, {KEYCODE_C, 0x2e}, {KEYCODE_V, 0x2f},
++        {KEYCODE_B, 0x30}, {KEYCODE_N, 0x31}, {KEYCODE_M, 0x32}, {KEYCODE_COMMA, 0x33},
++        {KEYCODE_PERIOD, 0x34}, {KEYCODE_SLASH, 0x35}, {KEYCODE_SHIFT_RIGHT, 0x36},
++        {KEYCODE_NUMPAD_MULTIPLY, 0x37}, {KEYCODE_ALT_LEFT, 0x38}, {KEYCODE_SPACE, 0x39},
++        {KEYCODE_CAPS_LOCK, 0x3a}, {KEYCODE_F1, 0x3b}, {KEYCODE_F2, 0x3c},
++        {KEYCODE_F3, 0x3d}, {KEYCODE_F4, 0x3e}, {KEYCODE_F5, 0x3f}, {KEYCODE_F6, 0x40},
++        {KEYCODE_F7, 0x41}, {KEYCODE_F8, 0x42}, {KEYCODE_F9, 0x43}, {KEYCODE_F10, 0x44},
++        {KEYCODE_NUMPAD_7, 0x47}, {KEYCODE_NUMPAD_8, 0x48}, {KEYCODE_NUMPAD_9, 0x49},
++        {KEYCODE_NUMPAD_SUBTRACT, 0x4a}, {KEYCODE_NUMPAD_4, 0x4b}, {KEYCODE_NUMPAD_5, 0x4c},
++        {KEYCODE_NUMPAD_6, 0x4d}, {KEYCODE_NUMPAD_ADD, 0x4e}, {KEYCODE_NUMPAD_1, 0x4f},
++        {KEYCODE_NUMPAD_2, 0x50}, {KEYCODE_NUMPAD_3, 0x51}, {KEYCODE_NUMPAD_0, 0x52},
++        {KEYCODE_NUMPAD_DOT, 0x53}, {KEYCODE_F11, 0x57}, {KEYCODE_F12, 0x58},
++        {KEYCODE_NUMPAD_EQUALS, 0x59}, {KEYCODE_CTRL_RIGHT, 0xe01d},
++        {KEYCODE_NUMPAD_ENTER, 0xe01c}, {KEYCODE_NUMPAD_DIVIDE, 0xe035},
++        {KEYCODE_PRINT, 0xe037}, {KEYCODE_ALT_RIGHT, 0xe038}, {KEYCODE_NUM_LOCK, 0xe045},
++        {KEYCODE_SCROLL_LOCK, 0x46}, {KEYCODE_MOVE_HOME, 0xe047}, {KEYCODE_DPAD_UP, 0xe048},
++        {KEYCODE_PAGE_UP, 0xe049}, {KEYCODE_DPAD_LEFT, 0xe04b}, {KEYCODE_DPAD_RIGHT, 0xe04d},
++        {KEYCODE_MOVE_END, 0xe04f}, {KEYCODE_DPAD_DOWN, 0xe050},
++        {KEYCODE_PAGE_DOWN, 0xe051}, {KEYCODE_INSERT, 0xe052},
++        {KEYCODE_FORWARD_DEL, 0xe053}, {KEYCODE_META_LEFT, 0xe05b},
++        {KEYCODE_META_RIGHT, 0xe05c}, {KEYCODE_MENU, 0xe05d},
++        {KEYCODE_F13, 0x64}, {KEYCODE_F14, 0x65}, {KEYCODE_F15, 0x66},
++        {KEYCODE_F16, 0x67}, {KEYCODE_F17, 0x68}, {KEYCODE_F18, 0x69},
++        {KEYCODE_F19, 0x6a}, {KEYCODE_F20, 0x6b}, {KEYCODE_F21, 0x6c},
++        {KEYCODE_F22, 0x6d}, {KEYCODE_F23, 0x6e}, {KEYCODE_F24, 0x76},
++    };
++    for (const auto& entry : entries) {
++        if (entry.ohos == keyCode)
++            return entry.windows;
++    }
++    return 0;
++}
++#endif
++
+ } // namespace
+ 
+ bool validCode(ShortcutPlatform system, quint32 code) {
+@@ -237,7 +296,11 @@
+         return std::nullopt;
+     const auto code = event.nativeVirtualKey();
+ #else
+-    const auto code = event.nativeScanCode();
++    quint32 code = event.nativeScanCode();
++#if defined(Q_OS_HARMONY) || defined(Q_OS_OHOS)
++    if (const quint32 mapped = ohosWindowsScanCode(event.nativeVirtualKey()); mapped != 0)
++        code = mapped;
++#endif
+ #endif
+     if (!validCode(platform, code))
+         return std::nullopt;

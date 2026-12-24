@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.5_snow-shot.tar.gz"
   sha256 "d8eb1f135fd489d0daf2eda5bd5966e1e98e5b6f9f8e55c0c1d76d5770eb3273"
   license "GPL-3.0-or-later"
-  revision 1
+  revision 2
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
