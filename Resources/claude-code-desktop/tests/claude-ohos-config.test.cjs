@@ -87,3 +87,25 @@ test('fails closed if Electron cannot supply a private config path', () => {
   assert.throws(() => configureClaudeConfigDir({ getPath: () => 'relative/path' }, env), /app-private userData/);
   assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
 });
+
+test('the sideloaded CLI resolves inside userData before and after import', (t) => {
+  const host = tempDir(t, 'claude-sideload-host-');
+  const userData = path.join(host, 'app-private');
+  const oldCli = path.join(host, '.local/share/claude-code-desktop/bin/claude');
+  fs.mkdirSync(path.dirname(oldCli), { recursive: true });
+  fs.writeFileSync(oldCli, '');
+  const loadHostConfig = require('./claude-host-config.cjs');
+  const app = { getPath(name) { return name === 'userData' ? userData : host; } };
+  const existsSync = fs.existsSync;
+  const bundled = path.join(path.dirname(process.execPath), 'claude.bin');
+  t.mock.method(fs, 'existsSync', filename => filename !== bundled && existsSync(filename));
+
+  const cli = path.join(userData, 'cli', 'bin', 'claude');
+  assert.equal(loadHostConfig(app, userData).claude, cli);
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, '');
+  const config = loadHostConfig(app, userData);
+  assert.equal(config.claude, cli);
+  assert.equal(config.cliDir, path.dirname(cli));
+  assert.equal(config.path.split(path.delimiter)[0], config.cliDir);
+});
