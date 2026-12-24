@@ -1652,12 +1652,133 @@ struct Index {
     return this.color(COLOR_ACCENT);
   }
 
+  private isSelectedUnitRunning(): boolean {
+    const state = this.selectedUnit().active_state;
+    return state === 'active' || state === 'activating';
+  }
+
+  private detailMoreMenu(): Array<MenuElement> {
+    const unit = this.selectedUnit();
+    const items: Array<MenuElement> = [
+      {
+        value: '查看 / 编辑 Unit 文件',
+        action: () => {
+          this.openUnitViewer(unit);
+        }
+      },
+      {
+        value: '查看环境变量',
+        action: () => {
+          this.openEnvViewer();
+        }
+      },
+      {
+        value: '查看依赖图',
+        action: () => {
+          this.openDependencyGraph();
+        }
+      },
+      {
+        value: '复制 Unit 路径',
+        action: () => {
+          this.copyText(unit.source, ' Unit 路径');
+        }
+      },
+      {
+        value: '复制日志路径',
+        action: () => {
+          this.copyText(unit.log_path, '日志路径');
+        }
+      }
+    ];
+    return items;
+  }
+
+  private logMoreMenu(): Array<MenuElement> {
+    const items: Array<MenuElement> = [
+      {
+        value: '刷新日志',
+        action: () => {
+          this.loadLog(true);
+          this.statusMessage = '已刷新日志';
+        }
+      },
+      {
+        value: '复制全部日志',
+        action: () => {
+          this.copyText(this.logDisplayText(), '日志');
+        }
+      },
+      {
+        value: '滚动到顶部',
+        action: () => {
+          this.logScroller.scrollEdge(Edge.Top);
+        }
+      },
+      {
+        value: '滚动到底部',
+        action: () => {
+          this.logScroller.scrollEdge(Edge.Bottom);
+        }
+      },
+      {
+        value: '显示最近 80 行' + (this.logLineLimit === 80 ? ' ✓' : ''),
+        action: () => {
+          this.logLineLimit = 80;
+          this.saveLogPrefs();
+          this.loadLog(true);
+        }
+      },
+      {
+        value: '显示最近 200 行' + (this.logLineLimit === 200 ? ' ✓' : ''),
+        action: () => {
+          this.logLineLimit = 200;
+          this.saveLogPrefs();
+          this.loadLog(true);
+        }
+      },
+      {
+        value: '显示最近 500 行' + (this.logLineLimit === 500 ? ' ✓' : ''),
+        action: () => {
+          this.logLineLimit = 500;
+          this.saveLogPrefs();
+          this.loadLog(true);
+        }
+      },
+      {
+        value: '增大字号（当前 ' + this.logFontSize + 'px）',
+        action: () => {
+          this.logFontSize = Math.min(18, this.logFontSize + 1);
+          this.saveLogPrefs();
+        }
+      },
+      {
+        value: '减小字号（当前 ' + this.logFontSize + 'px）',
+        action: () => {
+          this.logFontSize = Math.max(9, this.logFontSize - 1);
+          this.saveLogPrefs();
+        }
+      },
+      {
+        value: '清空日志',
+        action: () => {
+          this.clearCurrentLog();
+        }
+      }
+    ];
+    return items;
+  }
+
   @Builder
   actionButton(action: string) {
     Button(this.actionButtonLabel(action))
       .fontSize(13)
-      .fontColor(this.actionButtonEnabled(action) ? '#FFFFFF' : this.color('#9AA8AB'))
-      .backgroundColor(this.actionButtonEnabled(action) ? this.actionButtonAccent(action) : this.color('#E6ECEB'))
+      .fontColor(action === 'start'
+        ? (this.actionButtonEnabled(action) ? '#FFFFFF' : this.color('#9AA8AB'))
+        : (this.actionButtonEnabled(action) ? this.color(COLOR_INK) : this.color('#9AA8AB')))
+      .backgroundColor(action === 'start'
+        ? (this.actionButtonEnabled(action) ? this.color(COLOR_ACCENT) : this.color('#E6ECEB'))
+        : this.color('#EEF3F2'))
       .height(34)
       .padding({ left: 14, right: 14 })
       .borderRadius(9)
@@ -1704,19 +1825,51 @@ struct Index {
       .width('100%')
 
       Row({ space: 8 }) {
-        this.actionButton('start')
-        this.actionButton('stop')
-        this.actionButton('restart')
-        this.actionButton('toggle')
+        if (!this.isTemplateUnit(this.selectedUnit())) {
+          if (this.isSelectedUnitRunning()) {
+            this.actionButton('stop')
+            this.actionButton('restart')
+          } else {
+            this.actionButton('start')
+          }
+          Row({ space: 6 }) {
+            Text('开机自启')
+              .fontSize(12)
+              .fontColor(this.color(COLOR_MUTED))
+            Toggle({
+              type: ToggleType.Switch,
+              isOn: this.selectedUnit().enabled === 'enabled'
+            })
+              .selectedColor(this.color(COLOR_ACCENT))
+              .onChange((isOn: boolean) => {
+                const currentlyEnabled = this.selectedUnit().enabled === 'enabled';
+                if (isOn !== currentlyEnabled) {
+                  this.runAction(this.actionButtonRealAction('toggle'), this.selectedUnit().name);
+                }
+              })
+          }
+          .padding({ left: 6 })
+          .alignItems(VerticalAlign.Center)
+        }
         Blank()
-        Text('来源 · ' + this.unitSourceLabel(this.selectedUnit()))
-          .fontSize(10)
+        Text(this.unitSourceLabel(this.selectedUnit()))
+          .fontSize(11)
           .fontColor(this.color(COLOR_MUTED))
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .backgroundColor(this.color('#F1F6F5'))
+          .borderRadius(7)
+        Button('···')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color('#EEF3F2'))
+          .height(32)
+          .padding({ left: 10, right: 10 })
           .borderRadius(8)
+          .bindMenu(this.detailMoreMenu())
       }
       .width('100%')
+      .alignItems(VerticalAlign.Center)
 
       if (this.isTemplateUnit(this.selectedUnit())) {
         Column({ space: 8 }) {
@@ -1880,27 +2033,6 @@ struct Index {
 
       if (this.detailTab === 'logs') {
         Column({ space: 8 }) {
-          Row({ space: 8 }) {
-            Text('实时日志')
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.color(COLOR_INK))
-            Text(this.logMetaText())
-              .fontSize(10)
-              .fontColor(this.color(COLOR_MUTED))
-            Blank()
-            Button('刷新')
-              .fontSize(10)
-              .height(26)
-              .fontColor(this.color(COLOR_ACCENT))
-              .backgroundColor(this.color('#E4F2EF'))
-              .borderRadius(7)
-              .onClick(() => {
-                this.loadLog(true);
-                this.statusMessage = '已刷新日志';
-              })
-          }
-          .width('100%')
           this.logToolbarCompact()
           this.logBody(false)
         }
@@ -2038,10 +2170,16 @@ struct Index {
                 .fontColor(this.color(COLOR_INK))
                 .width('100%')
               Column({ space: 4 }) {
-                Text('Unit 文件')
-                  .fontSize(10)
-                  .fontColor(this.color(COLOR_MUTED))
-                  .width('100%')
+                Row() {
+                  Text('Unit 文件')
+                    .fontSize(10)
+                    .fontColor(this.color(COLOR_MUTED))
+                  Blank()
+                  Text('点击复制')
+                    .fontSize(10)
+                    .fontColor(this.color(COLOR_ACCENT))
+                }
+                .width('100%')
                 Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
                   .fontSize(11)
                   .fontColor(this.color(COLOR_INK))
@@ -2055,11 +2193,22 @@ struct Index {
               .padding(10)
               .backgroundColor(this.color('#F1F6F5'))
               .borderRadius(8)
+              .onClick(() => {
+                if (this.selectedUnit().source.length > 0) {
+                  this.copyText(this.selectedUnit().source, ' Unit 路径');
+                }
+              })
               Column({ space: 4 }) {
-                Text('日志文件')
-                  .fontSize(10)
-                  .fontColor(this.color(COLOR_MUTED))
-                  .width('100%')
+                Row() {
+                  Text('日志文件')
+                    .fontSize(10)
+                    .fontColor(this.color(COLOR_MUTED))
+                  Blank()
+                  Text('点击复制')
+                    .fontSize(10)
+                    .fontColor(this.color(COLOR_ACCENT))
+                }
+                .width('100%')
                 Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
                   .fontSize(11)
                   .fontColor(this.color(COLOR_INK))
@@ -2073,46 +2222,29 @@ struct Index {
               .padding(10)
               .backgroundColor(this.color('#F1F6F5'))
               .borderRadius(8)
-              Flex({ wrap: FlexWrap.Wrap }) {
-                Button('查看 Unit 文件')
+              .onClick(() => {
+                if (this.selectedUnit().log_path.length > 0) {
+                  this.copyText(this.selectedUnit().log_path, '日志路径');
+                }
+              })
+              Row({ space: 8 }) {
+                Button('编辑 Unit 文件')
                   .fontSize(11)
                   .height(30)
                   .fontColor(this.color(COLOR_INK))
                   .backgroundColor(this.color('#E7F0EF'))
                   .borderRadius(8)
-                  .margin({ right: 8, bottom: 4 })
                   .onClick(() => {
                     this.openUnitViewer(this.selectedUnit());
                   })
-                Button('查看环境变量')
+                Button('环境变量')
                   .fontSize(11)
                   .height(30)
                   .fontColor(this.color(COLOR_INK))
                   .backgroundColor(this.color('#E7F0EF'))
                   .borderRadius(8)
-                  .margin({ right: 8, bottom: 4 })
                   .onClick(() => {
                     this.openEnvViewer();
-                  })
-                Button('复制 Unit 路径')
-                  .fontSize(11)
-                  .height(30)
-                  .fontColor(this.color(COLOR_INK))
-                  .backgroundColor(this.color('#E7F0EF'))
-                  .borderRadius(8)
-                  .margin({ right: 8, bottom: 4 })
-                  .onClick(() => {
-                    this.copyText(this.selectedUnit().source, ' Unit 路径');
-                  })
-                Button('复制日志路径')
-                  .fontSize(11)
-                  .height(30)
-                  .fontColor(this.color(COLOR_INK))
-                  .backgroundColor(this.color('#E7F0EF'))
-                  .borderRadius(8)
-                  .margin({ right: 8, bottom: 4 })
-                  .onClick(() => {
-                    this.copyText(this.selectedUnit().log_path, '日志路径');
                   })
               }
               .width('100%')
@@ -2187,190 +2319,112 @@ struct Index {
 
   @Builder
   logToolbarCompact() {
-    Column({ space: 6 }) {
-      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-        TextInput({ placeholder: '搜索日志...', text: this.logQuery })
-          .width(200)
-          .height(30)
+    Row({ space: 6 }) {
+      TextInput({ placeholder: '搜索日志...', text: this.logQuery })
+        .layoutWeight(1)
+        .constraintSize({ minWidth: 120 })
+        .height(30)
+        .fontSize(12)
+        .onChange((value: string) => {
+          this.logQuery = value;
+        })
+      if (this.logQuery.length > 0) {
+        Button('×')
           .fontSize(12)
-          .margin({ right: 6, bottom: 4 })
-          .onChange((value: string) => {
-            this.logQuery = value;
+          .height(28)
+          .padding({ left: 8, right: 8 })
+          .fontColor(this.color(COLOR_MUTED))
+          .backgroundColor(Color.Transparent)
+          .borderRadius(7)
+          .onClick(() => {
+            this.logQuery = '';
           })
-        if (this.logQuery.length > 0) {
-          Button('清除')
-            .fontSize(10)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logQuery = '';
-            })
-        }
+      }
+      Row({ space: 2 }) {
         Button('全部')
           .fontSize(10)
-          .height(28)
-          .fontColor(this.logLevelFilter === 'all' ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logLevelFilter === 'all' ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontColor(this.logLevelFilter === 'all' ? '#FFFFFF' : this.color(COLOR_MUTED))
+          .backgroundColor(this.logLevelFilter === 'all' ? this.color(COLOR_ACCENT) : Color.Transparent)
+          .borderRadius(6)
           .onClick(() => {
             this.logLevelFilter = 'all';
             this.saveLogPrefs();
           })
-        Button('错误')
-          .fontSize(10)
-          .height(28)
-          .fontColor(this.logLevelFilter === 'error' ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logLevelFilter === 'error' ? this.color(COLOR_DANGER) : this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
-          .onClick(() => {
-            this.logLevelFilter = 'error';
-            this.saveLogPrefs();
-          })
         Button('警告')
           .fontSize(10)
-          .height(28)
-          .fontColor(this.logLevelFilter === 'warn' ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logLevelFilter === 'warn' ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontColor(this.logLevelFilter === 'warn' ? '#FFFFFF' : this.color(COLOR_MUTED))
+          .backgroundColor(this.logLevelFilter === 'warn' ? this.color(COLOR_WARNING) : Color.Transparent)
+          .borderRadius(6)
           .onClick(() => {
             this.logLevelFilter = 'warn';
             this.saveLogPrefs();
           })
-        Button(this.logPaused ? '继续' : '暂停')
+        Button('错误')
           .fontSize(10)
-          .height(28)
-          .fontColor(this.logPaused ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontColor(this.logLevelFilter === 'error' ? '#FFFFFF' : this.color(COLOR_MUTED))
+          .backgroundColor(this.logLevelFilter === 'error' ? this.color(COLOR_DANGER) : Color.Transparent)
+          .borderRadius(6)
           .onClick(() => {
-            this.logPaused = !this.logPaused;
-            if (!this.logPaused) {
-              this.loadLog(true);
-            }
-            this.statusMessage = this.logPaused ? '已暂停日志刷新' : '已继续日志刷新';
-          })
-        Button(this.logFollow ? '跟随:开' : '跟随:关')
-          .fontSize(10)
-          .height(28)
-          .fontColor(this.logFollow ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logFollow ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
-          .onClick(() => {
-            this.logFollow = !this.logFollow;
+            this.logLevelFilter = 'error';
             this.saveLogPrefs();
-            if (this.logFollow) {
-              this.logScroller.scrollEdge(Edge.Bottom);
-            }
-          })
-        Button(this.logMoreOpen ? '收起' : '更多')
-          .fontSize(10)
-          .height(28)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
-          .onClick(() => {
-            this.logMoreOpen = !this.logMoreOpen;
           })
       }
-      .width('100%')
-      if (this.logMoreOpen) {
-        Flex({ wrap: FlexWrap.Wrap }) {
-          this.lineLimitChip(80)
-          this.lineLimitChip(200)
-          this.lineLimitChip(500)
-          Button('A-')
-            .fontSize(11)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logFontSize = Math.max(9, this.logFontSize - 1);
-              this.saveLogPrefs();
-            })
-          Button('A+')
-            .fontSize(11)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logFontSize = Math.min(18, this.logFontSize + 1);
-              this.saveLogPrefs();
-            })
-          Button('顶部')
-            .fontSize(11)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logScroller.scrollEdge(Edge.Top);
-            })
-          Button('底部')
-            .fontSize(11)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logScroller.scrollEdge(Edge.Bottom);
-            })
-          Button('复制全部')
-            .fontSize(11)
-            .height(28)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.copyText(this.logDisplayText(), '日志');
-            })
-          Button('清空日志')
-            .fontSize(11)
-            .height(28)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color(COLOR_DANGER))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.clearCurrentLog();
-            })
-          Button('放大')
-            .fontSize(11)
-            .height(28)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color('#245A5F'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logMoreOpen = false;
-              this.logExpanded = true;
-              if (this.logFollow) {
-                setTimeout(() => {
-                  this.expandedLogScroller.scrollEdge(Edge.Bottom);
-                }, 60);
-              }
-            })
-        }
-        .width('100%')
-      }
+      .padding(2)
+      .backgroundColor(this.color('#E7F0EF'))
+      .borderRadius(8)
+
+      Button(this.logPaused ? '继续' : '暂停')
+        .fontSize(10)
+        .height(28)
+        .padding({ left: 10, right: 10 })
+        .fontColor(this.logPaused ? '#FFFFFF' : this.color(COLOR_INK))
+        .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
+        .borderRadius(7)
+        .onClick(() => {
+          this.logPaused = !this.logPaused;
+          this.logFollow = !this.logPaused;
+          this.saveLogPrefs();
+          if (!this.logPaused) {
+            this.loadLog(true);
+            this.logScroller.scrollEdge(Edge.Bottom);
+          }
+          this.statusMessage = this.logPaused ? '已暂停日志刷新' : '已继续日志刷新';
+        })
+      Button('放大')
+        .fontSize(10)
+        .height(28)
+        .padding({ left: 10, right: 10 })
+        .fontColor(this.color(COLOR_INK))
+        .backgroundColor(this.color('#E7F0EF'))
+        .borderRadius(7)
+        .onClick(() => {
+          this.logMoreOpen = false;
+          this.logExpanded = true;
+          if (this.logFollow) {
+            setTimeout(() => {
+              this.expandedLogScroller.scrollEdge(Edge.Bottom);
+            }, 60);
+          }
+        })
+      Button('···')
+        .fontSize(12)
+        .fontWeight(FontWeight.Bold)
+        .height(28)
+        .padding({ left: 8, right: 8 })
+        .fontColor(this.color(COLOR_INK))
+        .backgroundColor(this.color('#E7F0EF'))
+        .borderRadius(7)
+        .bindMenu(this.logMoreMenu())
     }
     .width('100%')
-    .padding(8)
+    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .alignItems(VerticalAlign.Center)
     .backgroundColor(this.color('#F1F6F5'))
     .borderRadius(10)
   }
@@ -3155,29 +3209,19 @@ struct Index {
         this.filterItem('active', '运行中')
         this.filterItem('stopped', '已停止')
         this.filterItem('enabled', '开机自启')
-        this.filterItem('failed', '异常服务')
-        this.filterItem('readonly', '只读 Unit')
+        if (this.countFailed() > 0 || this.filter === 'failed') {
+          this.filterItem('failed', '异常服务')
+        }
+        if (this.filter === 'readonly') {
+          this.filterItem('readonly', '只读 Unit')
+        }
 
         Blank()
 
         Column({ space: 6 }) {
           Row({ space: 8 }) {
-            Text(this.autoStartupMark())
-              .fontSize(12)
-              .fontColor(this.autoStartupColor())
-            Text('开机自启')
-              .fontSize(11)
-              .fontColor(this.color('#B8C9CE'))
-            Blank()
-            Text(this.autoStartupLabel())
-              .fontSize(11)
-              .fontColor(this.autoStartupColor())
-              .fontWeight(FontWeight.Medium)
-          }
-          .width('100%')
-          Row({ space: 8 }) {
             Text(this.daemonPid > 0 ? '●' : '○')
-              .fontSize(12)
+              .fontSize(11)
               .fontColor(this.daemonPid > 0 ? this.color('#4CE0B8') : this.color('#8BA7AE'))
             Text(this.daemonStatusLabel())
               .fontSize(11)
@@ -3187,23 +3231,24 @@ struct Index {
               .layoutWeight(1)
           }
           .width('100%')
-          Text(this.daemonDetailText() + ' · 托盘驻留')
-            .fontSize(9)
-            .fontColor(this.color('#6F8E96'))
-            .width('100%')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .copyOption(CopyOptions.LocalDevice)
           if (this.autoStartupState === 'disabled') {
-            Text('点击去系统设置开启开机自启')
-              .fontSize(9)
+            Text('开机自启未开启 · 点击去设置')
+              .fontSize(10)
               .fontColor(this.color('#F5C77E'))
               .width('100%')
+          } else {
+            Text(this.daemonDetailText() + ' · 托盘驻留')
+              .fontSize(9)
+              .fontColor(this.color('#6F8E96'))
+              .width('100%')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
           }
         }
-        .padding(12)
+        .padding(10)
         .backgroundColor(this.color('#162F3D'))
-        .borderRadius(12)
+        .borderRadius(10)
         .width('100%')
         .onClick(() => {
           if (this.autoStartupState === 'disabled') {
@@ -3214,228 +3259,104 @@ struct Index {
         Row({ space: 6 }) {
           Button('主题 · ' + this.themeModeLabel())
             .fontSize(10)
-            .height(30)
+            .height(28)
             .fontColor(this.color('#B8C9CE'))
             .backgroundColor(this.color('#162F3D'))
-            .borderRadius(9)
+            .borderRadius(8)
             .layoutWeight(1)
             .onClick(() => {
               this.cycleThemeMode();
             })
-          Button('操作历史')
+          Button('历史')
             .fontSize(10)
-            .height(30)
+            .height(28)
             .fontColor(this.color('#B8C9CE'))
             .backgroundColor(this.color('#162F3D'))
-            .borderRadius(9)
-            .layoutWeight(1)
+            .borderRadius(8)
             .onClick(() => {
               this.openHistory();
             })
         }
         .width('100%')
       }
-      .width(210)
+      .width(196)
       .height('100%')
-      .padding(16)
+      .padding(14)
       .backgroundColor(this.color(COLOR_SIDEBAR))
 
       // Main content
-      Column({ space: 14 }) {
-        Row({ space: 12 }) {
-          Column({ space: 3 }) {
-            Text('SERVICE WORKSPACE')
-              .fontSize(9)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.color(COLOR_ACCENT))
-              .letterSpacing(1.5)
-            Text(this.filterTitle())
-              .fontSize(25)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_INK))
-            Text('管理用户态服务、开机自启与实时日志')
-              .fontSize(12)
-              .fontColor(this.color(COLOR_MUTED))
-          }
-          .alignItems(HorizontalAlign.Start)
+      Column({ space: 12 }) {
+        Row({ space: 10 }) {
+          Text(this.filterTitle())
+            .fontSize(20)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.color(COLOR_INK))
+          Text(this.units.length + ' 个服务 · ' + this.countActive() + ' 运行中')
+            .fontSize(12)
+            .fontColor(this.color(COLOR_MUTED))
           Blank()
-          Button('刷新')
-            .fontSize(13)
-            .fontColor(this.color(COLOR_ACCENT))
-            .backgroundColor(this.color('#E4F2EF'))
-            .height(36)
-            .borderRadius(10)
-            .onClick(() => {
-              this.refresh(true);
-            })
-          Button(this.startEnabledButtonLabel())
-            .fontSize(13)
-            .fontColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? '#FFFFFF' : this.color(COLOR_MUTED))
-            .backgroundColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-            .height(36)
-            .borderRadius(10)
-            .enabled(!this.startingEnabled && this.pendingEnabledCount() > 0)
-            .onClick(() => {
-              this.startAllEnabled();
-            })
-        }
-        .width('100%')
-
-        if (this.countFailed() > 0) {
-          Row({ space: 12 }) {
-            Text('!')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
-              .width(32)
-              .height(32)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(this.color(COLOR_DANGER))
-              .borderRadius(16)
-            Column({ space: 3 }) {
-              Text('有 ' + this.countFailed() + ' 个服务处于异常状态')
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.color('#8B1E14'))
-              Text('点击查看异常服务并打开日志排查')
-                .fontSize(12)
-                .fontColor(this.color('#A84235'))
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button('查看异常')
+          if (this.countFailed() > 0 && this.filter !== 'failed') {
+            Button('查看异常 (' + this.countFailed() + ')')
               .fontSize(12)
               .fontColor('#FFFFFF')
               .backgroundColor(this.color(COLOR_DANGER))
               .height(32)
+              .padding({ left: 12, right: 12 })
               .borderRadius(8)
               .onClick(() => {
                 this.filter = 'failed';
               })
           }
-          .width('100%')
-          .padding(14)
-          .backgroundColor(this.color('#FDECEA'))
-          .borderRadius(12)
-          .border({ width: 1, color: this.color('#F5B7B1') })
-        }
-
-        if (this.autoStartupState === 'disabled') {
-          Row({ space: 12 }) {
-            Text('!')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color('#B45309'))
-              .width(32)
-              .height(32)
-              .textAlign(TextAlign.Center)
-              .backgroundColor(this.color('#FDE9C8'))
-              .borderRadius(16)
-            Column({ space: 3 }) {
-              Text('开机自启未开启')
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.color('#8A4B00'))
-              Text('重启后 Magpie 等服务不会自动恢复。请打开设置 → 应用启动管理 → 添加应用 → 勾选服务坞。')
-                .fontSize(12)
-                .fontColor(this.color('#8A5A1A'))
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button('打开设置')
+          if (this.pendingEnabledCount() > 0 || this.startingEnabled) {
+            Button(this.startEnabledButtonLabel())
               .fontSize(12)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color('#C77A12'))
+              .fontColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? '#FFFFFF' : this.color(COLOR_MUTED))
+              .backgroundColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
               .height(32)
+              .padding({ left: 12, right: 12 })
               .borderRadius(8)
+              .enabled(!this.startingEnabled && this.pendingEnabledCount() > 0)
               .onClick(() => {
-                this.openAutoStartSettings();
+                this.startAllEnabled();
               })
           }
-          .width('100%')
-          .padding(14)
-          .backgroundColor(this.color('#FFF6E5'))
-          .borderRadius(12)
-          .border({ width: 1, color: this.color('#F0D39A') })
-        }
-
-        Row() {
-          Row({ space: 6 }) {
-            Text('' + this.units.length)
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_INK))
-            Text('个服务')
-              .fontSize(11)
-              .fontColor(this.color(COLOR_MUTED))
-          }
-          .alignItems(VerticalAlign.Bottom)
-          Row().width(1).height(20).backgroundColor(this.color(COLOR_LINE)).margin({ left: 16, right: 16 })
-          Row({ space: 6 }) {
-            Text('' + this.countActive())
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_RUNNING))
-            Text('运行中')
-              .fontSize(11)
-              .fontColor(this.color(COLOR_MUTED))
-          }
-          .alignItems(VerticalAlign.Bottom)
-          Row().width(1).height(20).backgroundColor(this.color(COLOR_LINE)).margin({ left: 16, right: 16 })
-          Row({ space: 6 }) {
-            Text('' + this.countEnabled())
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_ACCENT))
-            Text('开机自启')
-              .fontSize(11)
-              .fontColor(this.color(COLOR_MUTED))
-          }
-          .alignItems(VerticalAlign.Bottom)
-          Row().width(1).height(20).backgroundColor(this.color(COLOR_LINE)).margin({ left: 16, right: 16 })
-          Row({ space: 6 }) {
-            Text('' + this.countFailed())
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_DANGER))
-            Text('异常')
-              .fontSize(11)
-              .fontColor(this.color(COLOR_MUTED))
-          }
-          .alignItems(VerticalAlign.Bottom)
-          Blank()
-          Text('最近刷新 ' + this.lastRefresh)
-            .fontSize(11)
+          Button('刷新')
+            .fontSize(12)
             .fontColor(this.color(COLOR_MUTED))
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(8)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            .onClick(() => {
+              this.refresh(true);
+            })
         }
         .width('100%')
-        .height(46)
-        .padding({ left: 16, right: 16 })
         .alignItems(VerticalAlign.Center)
-        .backgroundColor(this.color(COLOR_SURFACE))
-        .borderRadius(12)
-        .border({ width: 1, color: this.color(COLOR_LINE) })
 
         Row({ space: 14 }) {
           // Service list
           Column({ space: 10 }) {
             Row({ space: 8 }) {
               TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
-                .height(40)
+                .height(36)
                 .fontSize(13)
                 .layoutWeight(1)
                 .backgroundColor(this.color(COLOR_SURFACE))
-                .borderRadius(10)
+                .borderRadius(9)
                 .border({ width: 1, color: this.color(COLOR_LINE) })
                 .onChange((value: string) => {
                   this.query = value;
                 })
-              Button('新建')
+              Button('+ 新建')
                 .fontSize(12)
-                .height(40)
-                .fontColor('#FFFFFF')
-                .backgroundColor(this.color(COLOR_ACCENT))
-                .borderRadius(10)
+                .height(36)
+                .padding({ left: 12, right: 12 })
+                .fontColor(this.color(COLOR_INK))
+                .backgroundColor(this.color(COLOR_SURFACE))
+                .borderRadius(9)
+                .border({ width: 1, color: this.color(COLOR_LINE) })
                 .onClick(() => {
                   this.openNewUnit();
                 })
