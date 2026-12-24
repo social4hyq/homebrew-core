@@ -127,7 +127,7 @@
       "zh_TW": "無法將用戶檔案導出任務加入隊列"
     }
   },
-  "ImageEditingWindow": {
+  "snow_shot::presentation::ImageEditingWindow": {
     "No valid document was selected for the recognition result": {
       "en_US": "No valid document was selected for the recognition result",
       "ru": "No valid document was selected for the recognition result",

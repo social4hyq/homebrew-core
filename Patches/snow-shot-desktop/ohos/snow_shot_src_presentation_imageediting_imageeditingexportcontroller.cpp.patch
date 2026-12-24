@@ -236,14 +236,14 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +        request->userFileExportRequestId = primaryId;
 +        if (primaryId == 0)
 +            finishPublication(
-+                false, QCoreApplication::translate("ImageEditingWindow",
++                false, ImageEditingWindow::tr(
 +                                                   "The user-file export queue is unavailable"));
 +    }
 +#endif
      void confirmOverwrite(QPointer<Request> request, const QStringList& paths,
                            std::function<void()> write) {
          QStringList existing;
-@@ -210,17 +397,37 @@
+@@ -210,17 +397,36 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
      void saveRecognition(QPointer<Request> request, Operation operation,
@@ -264,8 +264,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                path = stagedUserFilePath(extension);
 +                if (path.isEmpty()) {
 +                    finish(request, false,
-+                           ImageEditingError(QCoreApplication::translate(
-+                               "ImageEditingWindow",
++                           ImageEditingError(ImageEditingWindow::tr(
 +                               "The recognition result could not be staged for saving")));
 +                    return;
 +                }
@@ -283,7 +282,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  if (!request || active != request)
                      return;
                  submit(
-@@ -246,9 +453,18 @@
+@@ -246,9 +452,18 @@
                                               : ScreenshotExportFailureStage::File,
                                           result.error);
                      },
@@ -304,7 +303,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  confirmOverwrite(request, paths, std::move(submitSnapshot));
              else
                  submitSnapshot();
-@@ -257,6 +473,44 @@
+@@ -257,6 +472,43 @@
              write({});
              return;
          }
@@ -329,8 +328,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                            lifetime->m_impl->finish(
 +                                request, false,
 +                                ImageEditingError(
-+                                    error.isEmpty() ? QCoreApplication::translate(
-+                                                          "ImageEditingWindow",
++                                    error.isEmpty() ? ImageEditingWindow::tr(
 +                                                          "No valid document was selected for the "
 +                                                          "recognition result")
 +                                                    : std::move(error)));
@@ -342,14 +340,14 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +            });
 +        if (request->userFilePickerRequestId == 0)
 +            finish(request, false,
-+                   ImageEditingError(QCoreApplication::translate(
-+                       "ImageEditingWindow", "The document picker could not be opened")));
++                   ImageEditingError(ImageEditingWindow::tr(
++                       "The document picker could not be opened")));
 +        return;
 +#else
          auto* dialog = new QFileDialog(owner, ImageEditingWindow::tr("Save as file"));
          request->dialog = dialog;
          dialog->setObjectName(QStringLiteral("imageEditingRecognitionSaveDialog"));
-@@ -294,6 +548,7 @@
+@@ -294,6 +546,7 @@
                  finish(request, false);
          });
          dialog->show();
@@ -357,7 +355,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
      }
  #endif
      void image(QPointer<Request> request, Operation operation, ScreenshotExportSource source,
-@@ -505,6 +760,18 @@
+@@ -505,6 +758,18 @@
      [[maybe_unused]] const auto completion = std::move(request->completion);
      request->job.cancel();
      request->save.cancel();
