@@ -32,7 +32,6 @@ const hostPrefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybr
 const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin', 'brew')))
   || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
   || hostPrefixes[hostPrefixes.length - 1];
-const hostBin = path.join(hostPrefix, 'bin');
 const dirs = embedded ? ready.sandboxDirs(userData) : {};
 const home = embedded ? dirs.HOME : hostHome;
 const cacheDir = !embedded && hostHome ? path.join(hostHome, '.cache', 'orca-desktop') : path.join(userData, 'orca-desktop');
@@ -41,29 +40,51 @@ const configured = embedded ? fs.existsSync(runtimePath) && fs.existsSync(cliPat
   && fs.existsSync(path.join(webRoot, 'web-index.html')) : Boolean(fixedOrigin);
 const canAutoStart = configured && (embedded || (typeof config.orca === 'string' && config.orca.length > 0));
 
-// Orca resolves its search tool as bare `rg` when no packaged resource is
-// found. App resources are mounted noexec on OHOS, so ripgrep is staged in
-// libs and exposed through a shim directory ahead of the host bin; the host
-// bin remains the fallback for installs that predate the bundled copy.
+// Orca resolves its search tool as bare `rg` and its Git tooling as bare
+// `git`. OHOS only lets the app exec binaries staged in the signed libs
+// directory, so ripgrep and the brew git runtime are staged there and exposed
+// through a shim directory. Git's exec path points at the same directory so
+// its helpers resolve to the staged copies rather than the host prefix.
 const shimDir = path.join(userData, 'bin');
-const rgTarget = path.join(libs, 'rg.bin');
-if (embedded && fs.existsSync(rgTarget)) {
-  const link = path.join(shimDir, 'rg');
-  try {
-    fs.mkdirSync(shimDir, { recursive: true });
-    fs.rmSync(link, { force: true });
-    fs.symlinkSync(rgTarget, link);
-  } catch (error) {
-    console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
+const bundledGit = path.join(libs, 'git.bin');
+const bundledGitRemote = path.join(libs, 'git-remote-http.bin');
+const shimLinks = [
+  ['rg', path.join(libs, 'rg.bin')],
+  ['git', bundledGit],
+  ['git-upload-pack', bundledGit],
+  ['git-receive-pack', bundledGit],
+  ['git-upload-archive', bundledGit],
+  ['git-remote-http', bundledGitRemote],
+  ['git-remote-https', bundledGitRemote],
+  ['git-remote-ftp', bundledGitRemote],
+  ['git-remote-ftps', bundledGitRemote],
+  ['git-submodule', path.join(libs, 'git-submodule.bin')],
+  ['git-sh-setup', path.join(libs, 'git-sh-setup.bin')],
+  ['git-sh-i18n', path.join(libs, 'git-sh-i18n.bin')],
+  ['git-sh-i18n--envsubst', path.join(libs, 'git-sh-i18n--envsubst.bin')],
+];
+if (embedded) {
+  for (const [name, target] of shimLinks) {
+    if (!fs.existsSync(target)) continue;
+    const link = path.join(shimDir, name);
     try {
+      fs.mkdirSync(shimDir, { recursive: true });
       fs.rmSync(link, { force: true });
-      fs.copyFileSync(rgTarget, link);
-      fs.chmodSync(link, 0o755);
-    } catch (copyError) {
-      console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
+      fs.symlinkSync(target, link);
+    } catch (error) {
+      console.error(`ORCA_DESKTOP cannot link bundled ${name}: ` + String(error));
+      try {
+        fs.rmSync(link, { force: true });
+        fs.copyFileSync(target, link);
+        fs.chmodSync(link, 0o755);
+      } catch (copyError) {
+        console.error(`ORCA_DESKTOP cannot copy bundled ${name}: ` + String(copyError));
+      }
     }
   }
 }
+const gitTemplates = path.join(__dirname, 'git-templates');
+const hostGitConfig = '/storage/Users/currentUser/.gitconfig';
 
 const useTray = process.env.ORCA_DESKTOP_NO_TRAY !== '1' && config.tray !== false;
 let trayReady = false;
@@ -138,7 +159,7 @@ function hostEnv() {
 function childEnv() {
   if (!embedded) return hostEnv();
   const env = Object.assign({}, process.env, dirs, {
-    PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
+    PATH: [libs, shimDir, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
@@ -150,6 +171,11 @@ function childEnv() {
     OPENSSL_armcap: '0',
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
+  if (fs.existsSync(bundledGit)) {
+    env.GIT_EXEC_PATH = shimDir;
+    if (fs.existsSync(gitTemplates)) env.GIT_TEMPLATE_DIR = gitTemplates;
+    if (fs.existsSync(hostGitConfig)) env.GIT_CONFIG_GLOBAL = hostGitConfig;
+  }
   delete env.ELECTRON_RUN_AS_NODE;
   return env;
 }

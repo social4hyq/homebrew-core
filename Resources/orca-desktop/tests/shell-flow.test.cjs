@@ -215,11 +215,37 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
   fs.writeFileSync(path.join(libs, 'node.bin'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
-  const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
+  for (const name of ['git.bin', 'git-remote-http.bin', 'git-submodule.bin', 'git-sh-setup.bin',
+    'git-sh-i18n.bin', 'git-sh-i18n--envsubst.bin']) {
+    fs.writeFileSync(path.join(libs, name), 'stub');
+  }
+  fs.mkdirSync(path.join(ctx.app, 'git-templates'));
+  const fakeLog = path.join(ctx.dir, 'fake-orca.log');
+  const run = ctx.start({
+    FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1',
+    FAKE_ORCA_LOG: fakeLog,
+  });
   const event = await until(() => run.events.find(isLink), 'embedded pairing link');
   const profile = path.join(ctx.dir, 'userData/orca-data/orca-runtime.json');
   assert.equal(JSON.parse(fs.readFileSync(profile)).transports[0].port, Number(new URL(event.url).port));
   assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), path.join(libs, 'rg.bin'));
+  for (const name of ['git', 'git-upload-pack', 'git-receive-pack', 'git-upload-archive']) {
+    assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin', name)), path.join(libs, 'git.bin'));
+  }
+  for (const name of ['git-remote-http', 'git-remote-https', 'git-remote-ftp', 'git-remote-ftps']) {
+    assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin', name)), path.join(libs, 'git-remote-http.bin'));
+  }
+  for (const name of ['git-submodule', 'git-sh-setup', 'git-sh-i18n', 'git-sh-i18n--envsubst']) {
+    assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin', name)), path.join(libs, `${name}.bin`));
+  }
+  const runtimeLog = JSON.parse(fs.readFileSync(fakeLog, 'utf8').trim().split('\n').at(-1));
+  assert.equal(runtimeLog.gitExecPath, path.join(ctx.dir, 'userData/bin'));
+  assert.equal(runtimeLog.gitTemplateDir, path.join(ctx.app, 'git-templates'));
+  assert.equal(runtimeLog.path.split(':')[0], libs);
+  assert.equal(runtimeLog.path.split(':')[1], path.join(ctx.dir, 'userData/bin'));
+  if (fs.existsSync('/storage/Users/currentUser/.gitconfig')) {
+    assert.equal(runtimeLog.gitConfigGlobal, '/storage/Users/currentUser/.gitconfig');
+  }
   assert.deepEqual(run.events.filter(event => ['tray-menu', 'window'].includes(event.type)).map(event => event.type), ['tray-menu', 'window']);
   run.send('quit');
   await run.exited;

@@ -11,7 +11,16 @@ const http = require('node:http');
 const path = require('node:path');
 
 const args = process.argv.slice(2);
-if (process.env.FAKE_ORCA_LOG) fs.appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify({ args, profile: process.env.ORCA_USER_DATA_PATH || null }) + '\n');
+if (process.env.FAKE_ORCA_LOG) {
+  fs.appendFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify({
+    args,
+    profile: process.env.ORCA_USER_DATA_PATH || null,
+    path: process.env.PATH || null,
+    gitExecPath: process.env.GIT_EXEC_PATH || null,
+    gitTemplateDir: process.env.GIT_TEMPLATE_DIR || null,
+    gitConfigGlobal: process.env.GIT_CONFIG_GLOBAL || null,
+  }) + '\n');
+}
 
 function pairingLink(port, installation) {
   const payload = { v: 2, endpoint: `ws://127.0.0.1:${port}`, deviceToken: 'tok', publicKeyB64: 'key-' + installation,

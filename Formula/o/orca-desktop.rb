@@ -8,6 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -22,6 +23,7 @@ class OrcaDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "openjdk" => :build
+  depends_on "git"
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "orca"
@@ -305,13 +307,25 @@ class OrcaDesktop < Formula
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
-    assert_equal %w[node.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
+    assert_equal %w[node.bin rg.bin git.bin git-remote-http.bin git-submodule.bin
+                    git-sh-setup.bin git-sh-i18n.bin git-sh-i18n--envsubst.bin],
+                 package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     # The addons live in the signed libs directory; the preload redirects their
-    # loads there because app resources are mounted noexec. Ripgrep and its
-    # pcre2 dependency are staged there for the same reason.
-    assert_equal %w[pty.node watcher.node libpcre2-8.so.0],
-                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
-    assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
+    # loads there because app resources are mounted noexec. Ripgrep, the staged
+    # brew git runtime and their shared libraries are staged there for the same
+    # reason.
+    expected_libs = %w[
+      pty.node watcher.node libpcre2-8.so.0 libz.so.1 libintl.so.8 libiconv.so.2
+      libcurl.so.4 libexpat.so.1 libbrotlicommon.so.1 libbrotlidec.so.1
+      libsasl2.so.3 libcom_err.so.3 libgssapi_krb5.so.2 libk5crypto.so.3
+      libkrb5.so.3 libkrb5support.so.0 libidn2.so.0 libnghttp2.so.14
+      libnghttp3.so.9 libngtcp2.so.16 libngtcp2_crypto_ossl.so.0 libpsl.so.5
+      libssh2.so.1 libunistring.so.5 libmuslext.so.1 liblber.so.2 libldap.so.2
+      libcrypto.so.4 libssl.so.4 libzstd.so.1
+    ]
+    assert_equal expected_libs.sort,
+                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }.sort
+    assert_equal %w[orca git-templates], package_spec.fetch("trees").map { |entry| entry.fetch("target") }
     assert_equal ["native-preload.cjs"],
                  package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
 
