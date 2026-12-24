@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 4
+  revision 5
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -284,10 +284,10 @@ class ZedDesktop < Formula
     cp res/"livekit/client_sdk.har", hap/"hars/client_sdk.har"
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs and earlier sideload builds of the same version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -529,6 +529,8 @@ class ZedDesktop < Formula
     assert_includes bytecode, "CUSTOM_SANDBOX"
     assert_includes bytecode, "zedPermissionGranted"
     assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
     # Sideload .app profiles cannot grant ALLOW_WRITABLE_CODE_MEMORY, so
     # Wasmtime must run tree-sitter and extensions through Pulley.
     assert_match '"pulley"', (tap_root/"Patches/zed-desktop/ohos/Cargo.toml.patch").read
