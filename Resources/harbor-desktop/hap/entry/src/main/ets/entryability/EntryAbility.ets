@@ -1,4 +1,7 @@
 import UIAbility from '@ohos.app.ability.UIAbility';
+import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
+import fileIo from '@ohos.file.fs';
 import systemdBridge from 'libsystemd_bridge.so';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
@@ -12,12 +15,15 @@ import { BusinessError } from '@ohos.base';
 import image from '@ohos.multimedia.image';
 import emitter from '@ohos.events.emitter';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
-import { autoStartupManager } from '@kit.AbilityKit';
+import { autoStartupManager, Permissions } from '@kit.AbilityKit';
 import { DaemonController, RUNTIME_BIN_PATH, ServiceUnit } from '../daemon/DaemonController';
 
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemd';
 const BUNDLE_NAME = 'com.social4hyq.harbor';
+const HOST_HOME = '/storage/Users/currentUser';
+const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
+const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
@@ -40,6 +46,164 @@ export default class EntryAbility extends UIAbility {
   private unitStates: Map<string, string> = new Map<string, string>();
   private unitStatesPrimed: boolean = false;
   private notificationPermissionRequested: boolean = false;
+  private activated: boolean = false;
+  private windowStage: window.WindowStage | undefined = undefined;
+  private grantedAtLaunch: boolean = false;
+  private restartRequested: boolean = false;
+  private permissionWatcherRegistered: boolean = false;
+  private windowStageEventWatched: boolean = false;
+
+  private readonly onPermissionGrantedEvent = (): void => {
+    this.activateIfPermitted(true);
+  };
+
+  private readonly onRestartAppEvent = (): void => {
+    this.restartForFreshSandbox();
+  };
+
+  private readonly onPermissionStateChange = (info: abilityAccessCtrl.PermissionStateChangeInfo): void => {
+    if (info.change === abilityAccessCtrl.PermissionStateChangeType.PERMISSION_GRANTED_OPER) {
+      hilog.info(DOMAIN, TAG, 'full-disk permission state changed to granted');
+      this.activateIfPermitted(true);
+    }
+  };
+
+  private readonly handlePermissionWindowStageEvent = (event: window.WindowStageEventType): void => {
+    if (event === window.WindowStageEventType.ACTIVE || event === window.WindowStageEventType.SHOWN) {
+      this.activateIfPermitted(true);
+    }
+  };
+
+  private hasWeakSandboxAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
+      );
+      // Developer ID release profiles have an empty allowed-acls list, so
+      // READ_WRITE_USER_FILE is unavailable there. ACCESS_USER_FULL_DISK is a
+      // manual_settings permission that local-install apps may declare and the
+      // user enables once in Settings; debug ACL HAPs keep READ_WRITE_USER_FILE.
+      const tokenId = bundle.appInfo.accessTokenId;
+      const manager = abilityAccessCtrl.createAtManager();
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, FULL_DISK_PERMISSION) ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
+        manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
+          abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private hasHostDirectoryAccess(): boolean {
+    try {
+      return fileIo.listFileSync(HOST_HOME, { listNum: 1 }).length > 0;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private registerPermissionWatcher(): void {
+    if (this.permissionWatcherRegistered) {
+      return;
+    }
+    try {
+      abilityAccessCtrl.createAtManager().on(
+        'selfPermissionStateChange',
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+      this.permissionWatcherRegistered = true;
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'watch full-disk permission failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+  }
+
+  private unregisterPermissionWatcher(): void {
+    if (!this.permissionWatcherRegistered) {
+      return;
+    }
+    this.permissionWatcherRegistered = false;
+    try {
+      abilityAccessCtrl.createAtManager().off(
+        'selfPermissionStateChange',
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private unregisterWindowStageWatcher(): void {
+    if (!this.windowStageEventWatched || this.windowStage === undefined) {
+      this.windowStageEventWatched = false;
+      return;
+    }
+    this.windowStageEventWatched = false;
+    try {
+      this.windowStage.off('windowStageEvent', this.handlePermissionWindowStageEvent);
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private restartForFreshSandbox(): boolean {
+    if (this.restartRequested) {
+      return true;
+    }
+    try {
+      const restartWant: Want = {
+        bundleName: this.context.abilityInfo.bundleName,
+        abilityName: this.context.abilityInfo.name,
+      };
+      this.restartRequested = true;
+      this.context.getApplicationContext().restartApp(restartWant);
+      return true;
+    } catch (error) {
+      this.restartRequested = false;
+      const failure = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'restartApp deferred: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+      this.context.eventHub.emit('harborRestartRequired');
+      return false;
+    }
+  }
+
+  private activateIfPermitted(allowRestart: boolean): boolean {
+    if (this.activated) {
+      return true;
+    }
+    if (!this.hasWeakSandboxAccess()) {
+      return false;
+    }
+    if (!this.grantedAtLaunch && !this.hasHostDirectoryAccess()) {
+      hilog.info(DOMAIN, TAG, 'full-disk permission granted mid-session but host directory is not yet mounted');
+      if (allowRestart) {
+        this.restartForFreshSandbox();
+      } else {
+        this.context.eventHub.emit('harborRestartRequired');
+      }
+      return false;
+    }
+    this.activated = true;
+    this.unregisterPermissionWatcher();
+    this.unregisterWindowStageWatcher();
+    this.ensureDaemonTracked();
+    if (!this.trayRegistered) {
+      this.setupTray();
+    }
+    this.startKeepAlive().catch((error: BusinessError) => {
+      hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
+    });
+    this.refreshAutoStartupStatus();
+    return true;
+  }
 
   private saveWindowRect(rect: window.Rect): void {
     if (this.restoringWindow || this.windowPrefs === undefined) {
@@ -138,11 +302,10 @@ export default class EntryAbility extends UIAbility {
       launchParam !== undefined ? launchParam.launchReason : -1,
       autoStartup ? 'true' : 'false',
       this.startHidden ? 'true' : 'false');
-    this.ensureDaemonTracked();
-    this.startKeepAlive().catch((error: BusinessError) => {
-      hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
-    });
-    this.refreshAutoStartupStatus();
+    this.grantedAtLaunch = this.hasWeakSandboxAccess();
+    this.context.eventHub.on('harborPermissionGranted', this.onPermissionGrantedEvent);
+    this.context.eventHub.on('harborRestartApp', this.onRestartAppEvent);
+    this.registerPermissionWatcher();
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -152,8 +315,10 @@ export default class EntryAbility extends UIAbility {
     this.startHidden = false;
     hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d',
       launchParam !== undefined ? launchParam.launchReason : -1);
-    this.ensureDaemonTracked();
-    this.handleProviderWant(want);
+    if (this.activateIfPermitted(true)) {
+      this.ensureDaemonTracked();
+      this.handleProviderWant(want);
+    }
     this.refreshAutoStartupStatus();
   }
 
@@ -655,15 +820,19 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, 'onWindowStageCreate');
-    // Register the status bar icon first; hideAbility() requires it.
-    this.setupTray();
-
-    if (this.startHidden) {
-      // Boot/tray launch: start keep-alive while still foreground, then hide
-      // before loading UI so the main window never appears on startup.
-      this.startKeepAlive().catch((error: BusinessError) => {
-        hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
-      });
+    this.windowStage = windowStage;
+    const active = this.activateIfPermitted(false);
+    if (!active) {
+      try {
+        windowStage.on('windowStageEvent', this.handlePermissionWindowStageEvent);
+        this.windowStageEventWatched = true;
+      } catch (error) {
+        const failure = error as BusinessError;
+        hilog.warn(DOMAIN, TAG, 'watch windowStageEvent failed: %{public}s',
+          failure.message ? failure.message : JSON.stringify(error));
+      }
+    } else if (this.startHidden) {
+      // Boot/tray launch: hide before loading UI so the main window never appears.
       this.hideToTray();
     }
 
@@ -673,7 +842,7 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent OK');
-      if (this.startHidden && !this.cleanedUp) {
+      if (this.startHidden && this.activated && !this.cleanedUp) {
         this.hideToTray();
       }
     });
@@ -699,10 +868,12 @@ export default class EntryAbility extends UIAbility {
           } catch (error) {
             hilog.warn(DOMAIN, TAG, 'init window prefs failed: %{public}s', JSON.stringify(error));
           }
-          this.startKeepAlive().catch((error: BusinessError) => {
-            hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
-          });
-          if (this.startHidden && !this.cleanedUp) {
+          if (this.activated) {
+            this.startKeepAlive().catch((error: BusinessError) => {
+              hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
+            });
+          }
+          if (this.startHidden && this.activated && !this.cleanedUp) {
             this.hideToTray();
           }
         }
@@ -714,7 +885,10 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'onForeground');
-    if (this.daemon.pid() <= 0) {
+    if (!this.activated) {
+      this.activateIfPermitted(true);
+    }
+    if (this.activated && this.daemon.pid() <= 0) {
       this.ensureDaemonTracked();
     }
     this.refreshAutoStartupStatus();
@@ -738,8 +912,17 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  onWindowStageDestroy(): void {
+    this.unregisterWindowStageWatcher();
+    this.windowStage = undefined;
+  }
+
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, 'onDestroy');
+    this.unregisterPermissionWatcher();
+    this.unregisterWindowStageWatcher();
+    this.context.eventHub.off('harborPermissionGranted', this.onPermissionGrantedEvent);
+    this.context.eventHub.off('harborRestartApp', this.onRestartAppEvent);
     this.cleanup();
   }
 }

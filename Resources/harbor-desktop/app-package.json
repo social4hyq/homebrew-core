@@ -5,10 +5,8 @@
   "base_hap": "libexec/harbor-desktop-unsigned.hap",
   "sideload_permissions": [
     "ohos.permission.INTERNET",
-    "ohos.permission.KEEP_BACKGROUND_RUNNING"
-  ],
-  "module_overlay": {
-    "formula": "harbor-desktop",
-    "path": "share/harbor-desktop/module-acl.json"
-  }
+    "ohos.permission.KEEP_BACKGROUND_RUNNING",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
+  ]
 }
