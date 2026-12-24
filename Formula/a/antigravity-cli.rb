@@ -1,9 +1,9 @@
 class AntigravityCli < Formula
   desc "Google Antigravity CLI"
   homepage "https://antigravity.google/product/antigravity-cli"
-  url "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.3-6436761342181376/linux-arm/cli_linux_arm64.tar.gz"
-  version "1.6.3"
-  sha256 "5706f8bdf8214035790e93fd4c334a330c139fe1b1812ec56eb41c0d322e6fac"
+  url "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz"
+  version "1.6.4"
+  sha256 "eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
 
   livecheck do
@@ -12,8 +12,8 @@ class AntigravityCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.3-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "be5ba118e398603ebee985372ce03fbbad4726bf9e41f6adebe41ef65670f995"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.4-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "916800c500336ef1f68c513b914828cd607764c0aa36acf0766ea2f44766cb4b"
   end
 
   depends_on "ohos-sdk" => :build
