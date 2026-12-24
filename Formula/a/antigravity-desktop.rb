@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 17
+  revision 18
 
   livecheck do
     url :homepage
@@ -13,9 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r25"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1b0087beb2c013f1f652129435bc059a20ea40ab4a3a3e5cb9348ce8612d3308"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r26"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0c19ef524c725fb15a2a51a9e03462ed0873d7ff887b6948e1f63a0401e572ba"
   end
 
   depends_on "glibc" => :build
@@ -101,10 +100,10 @@ class AntigravityDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.agy"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 so Developer ID sideload .app installs supersede earlier
+    # builds of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -466,6 +465,8 @@ class AntigravityDesktop < Formula
     assert_includes bytecode, "CUSTOM_SANDBOX"
     assert_includes bytecode, "agyPermissionGranted"
     assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
     assert_includes bytecode, "PermissionGuide"
   end
 end
