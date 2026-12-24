@@ -418,7 +418,7 @@
 +            fs::write(&user, format!("@pnpm:registry={scoped}/\n@ohos-npm-ports:registry={scoped}/\n")).unwrap();
 +            fs::write(project.cwd.join(".npmrc"), format!("@pnpm:registry={TEST_REGISTRY}\n@ohos-npm-ports:registry={TEST_REGISTRY}\n")).unwrap();
 +        }
-         let env = project.env(Some(("npm_config_userconfig", user.to_str().unwrap())));
+         let env = project.env(Some(("NPM_CONFIG_USERCONFIG", user.to_str().unwrap())));
          EnvConfig::with_vars_async(env, |_| async {
              let resolve = || {
 @@ -3290,6 +3505,8 @@
