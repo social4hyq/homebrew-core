@@ -1,15 +1,14 @@
 class VitePlus < Formula
   desc "Unified toolchain and entry point for web development"
   homepage "https://viteplus.dev"
-  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.11.1.tar.gz"
-  sha256 "45492facc6b43d99adf6ad549eb6bd2b49345ee3b72bce61a4612608fadddbc8"
+  url "https://github.com/voidzero-dev/vite-plus/archive/refs/tags/v1.12.0.tar.gz"
+  sha256 "1917e31c00add4918a56d9c502c29f36d9af2aa67edfeafce91fbfee7cf8dbc8"
   license "MIT"
-  revision 1
   head "https://github.com/voidzero-dev/vite-plus.git", branch: "main"
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.11.1-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "97a8caadb17d462a69e1d0e9703cecef01bacb434e15ee2fe63a477a2fe899f1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vite-plus-v1.12.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "01450ec3863645a77c95835e6ea9d2b91e643e4d840576067d5b34fd155e6bc8"
   end
 
   depends_on "cmake" => :build
@@ -35,8 +34,8 @@ class VitePlus < Formula
 
   resource "vite" do
     url "https://github.com/vitejs/vite.git",
-        revision: "c88b7c42d606c79af71a43bb9275f72fdd1145ab"
-    version "c88b7c42d606c79af71a43bb9275f72fdd1145ab"
+        revision: "1fe551f1c791a0495f9a32ad041f88d9a4680203"
+    version "1fe551f1c791a0495f9a32ad041f88d9a4680203"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -48,8 +47,8 @@ class VitePlus < Formula
 
   resource "oxc-node" do
     url "https://github.com/oxc-project/oxc-node.git",
-        revision: "41c81c3d543446724507d60415b98d5bc137e8db"
-    version "41c81c3d543446724507d60415b98d5bc137e8db"
+        revision: "2792491121db09ba654cfa9b764eeb640e00826a"
+    version "2792491121db09ba654cfa9b764eeb640e00826a"
 
     livecheck do
       url "https://raw.githubusercontent.com/voidzero-dev/vite-plus/refs/tags/v#{LATEST_VERSION}/packages/tools/.upstream-versions.json"
@@ -67,8 +66,8 @@ class VitePlus < Formula
 
     resource "vite-task-src" do
       url "https://github.com/voidzero-dev/vite-task.git",
-          revision: "dc93ae146496d765d71b0be343b3286bc0a61ab4"
-      version "dc93ae146496d765d71b0be343b3286bc0a61ab4"
+          revision: "dcb0254a24fc47990605f331be952e5bfc3e1162"
+      version "dcb0254a24fc47990605f331be952e5bfc3e1162"
 
       Dir[(patch_root/"Patches/vite-plus/vite-task/*.patch").to_s].each do |path|
         patch :p1 do

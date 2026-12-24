@@ -1,12 +1,10 @@
 OHOS: allow VT_CLIENT_NAPI_PREBUILT to supply locally built vt_client_napi.
 
-diff --git a/crates/vt/build.rs b/crates/vt/build.rs
-index e9ffb3c..72261e8 100644
 --- a/crates/vt/build.rs
 +++ b/crates/vt/build.rs
-@@ -55,6 +55,12 @@ fn main() {
- /// `artifact!` embeds it unchanged. Source checkouts have no `prebuilt.txt`
- /// and build the addon through the artifact dependency.
+@@ -54,6 +54,12 @@
+ /// `prebuilt.txt` that lists nothing, and build the addon through the artifact
+ /// dependency.
  fn publish_prebuilt_napi_client(target_os: &str) {
 +    println!("cargo::rerun-if-env-changed=VT_CLIENT_NAPI_PREBUILT");
 +    if let Some(prebuilt) = env::var_os("VT_CLIENT_NAPI_PREBUILT") {
@@ -14,6 +12,6 @@ index e9ffb3c..72261e8 100644
 +        println!("cargo::rustc-env=CARGO_CDYLIB_FILE_VT_CLIENT_NAPI={prebuilt}");
 +        return;
 +    }
-     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("prebuilt.txt");
-     if !manifest.is_file() {
-         return;
+     // The file always exists, so watching it doesn't rerun this script on every
+     // build, as watching a missing file would. Switching to or from a
+     // `prebuilt-*` commit, or between two of them, changes it.
