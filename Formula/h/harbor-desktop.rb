@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 39
+  revision 40
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r40"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "737519ab2a7d81be595fb4183c1b1371f0a8828cc1a4f43deed6d44240679175"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r41"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8fa28244c4d97124a9967a8baa14f93e858612d5dbd9c06791e4fb6e72dff929"
   end
 
   depends_on "node" => :build
@@ -90,7 +90,7 @@ class HarborDesktop < Formula
     # Reserve +2 for Developer ID sideload .app installs so they can replace
     # debug ACL HAPs of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace hap_dir/"AppScope/app.json5", /"versionCode":\s*\d+/,
               "\"versionCode\": #{version_code}"
     inreplace hap_dir/"AppScope/app.json5", /"versionName":\s*"[^"]+"/,
@@ -245,7 +245,7 @@ class HarborDesktop < Formula
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
-    assert_equal 1002, descriptor.dig("artifact", "version_code")
+    assert_equal 1003, descriptor.dig("artifact", "version_code")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/harbor-desktop/app-package.json").read)
@@ -285,6 +285,7 @@ class HarborDesktop < Formula
     assert_match "loadContent OK", ability_source
     assert_match "hasWeakSandboxAccess", ability_source
     assert_match "harborPermissionGranted", ability_source
+    assert_match "harborPermissionActivated", ability_source
     assert_match "ACCESS_USER_FULL_DISK", ability_source
     assert_match "restartApp", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
@@ -379,6 +380,7 @@ class HarborDesktop < Formula
     assert_match "deleteCurrentUnit", index_source
     assert_match "hasWeakSandboxAccess", index_source
     assert_match "harborPermissionGranted", index_source
+    assert_match "harborPermissionActivated", index_source
     assert_match "openPermissionOnSetting", index_source
     assert_match "ACCESS_USER_FULL_DISK", index_source
   end

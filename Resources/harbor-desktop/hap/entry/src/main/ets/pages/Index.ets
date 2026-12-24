@@ -113,13 +113,27 @@ struct Index {
     this.permissionError = '';
   };
 
+  private readonly onPermissionActivated = (): void => {
+    this.stopPermissionPolling();
+    this.permissionGranted = true;
+    this.needsRestart = false;
+    this.waitingForGrant = false;
+    this.permissionError = '';
+    this.startServiceMonitoring();
+  };
+
   aboutToAppear(): void {
     this.loadHistory();
     this.loadLogPrefs();
     this.loadThemePrefs();
     const context = getContext(this) as common.UIAbilityContext;
     context.eventHub.on('harborRestartRequired', this.onRestartRequired);
-    if (this.checkAndNotify(false)) {
+    context.eventHub.on('harborPermissionActivated', this.onPermissionActivated);
+    if (AppStorage.get<boolean>('harborPermissionActivated') === true) {
+      this.onPermissionActivated();
+    } else if (AppStorage.get<boolean>('harborNeedsRestart') === true) {
+      this.onRestartRequired();
+    } else if (this.checkAndNotify(false)) {
       this.startServiceMonitoring();
     }
   }
@@ -128,6 +142,7 @@ struct Index {
     this.stopPermissionPolling();
     const context = getContext(this) as common.UIAbilityContext;
     context.eventHub.off('harborRestartRequired', this.onRestartRequired);
+    context.eventHub.off('harborPermissionActivated', this.onPermissionActivated);
     if (this.refreshTimer >= 0) {
       clearInterval(this.refreshTimer);
       this.refreshTimer = -1;
@@ -3044,11 +3059,11 @@ struct Index {
         .fontColor(this.color(COLOR_MUTED))
         .textAlign(TextAlign.Center)
       if (this.needsRestart) {
-        Text('权限已开启，请重新启动服务坞以应用新的沙箱权限。')
+        Text('权限已开启，需要重新加载应用沙箱以立即生效。')
           .fontSize(13)
           .fontColor(this.color(COLOR_WARNING))
           .textAlign(TextAlign.Center)
-        Button('重新启动服务坞')
+        Button('立即启动服务坞')
           .fontSize(15)
           .fontColor('#FFFFFF')
           .backgroundColor(this.color(COLOR_ACCENT))
@@ -3057,8 +3072,28 @@ struct Index {
           .onClick(() => {
             this.requestRestart();
           })
+      } else if (this.waitingForGrant) {
+        Text('请在系统设置中开启“允许访问全盘文件”，开启后会自动进入服务坞。')
+          .fontSize(13)
+          .fontColor(this.color(COLOR_MUTED))
+          .textAlign(TextAlign.Center)
+        Button('我已开启，立即继续')
+          .fontSize(15)
+          .fontColor('#FFFFFF')
+          .backgroundColor(this.color(COLOR_ACCENT))
+          .height(40)
+          .borderRadius(10)
+          .onClick(() => {
+            this.checkAndNotify(true);
+          })
+        Text(this.permissionBusy ? '正在打开设置…' : '重新打开系统设置')
+          .fontSize(13)
+          .fontColor(this.color(COLOR_ACCENT))
+          .onClick(() => {
+            this.requestFullDiskPermission();
+          })
       } else {
-        Button(this.permissionBusy ? '正在打开设置…' : '去设置开启')
+        Button(this.permissionBusy ? '正在打开设置…' : '前往系统设置开启')
           .fontSize(15)
           .fontColor('#FFFFFF')
           .backgroundColor(this.color(COLOR_ACCENT))
@@ -3068,12 +3103,6 @@ struct Index {
           .onClick(() => {
             this.requestFullDiskPermission();
           })
-      }
-      if (this.waitingForGrant) {
-        Text('已打开系统设置，请开启“允许访问全盘文件”后返回。')
-          .fontSize(12)
-          .fontColor(this.color(COLOR_MUTED))
-          .textAlign(TextAlign.Center)
       }
       if (this.permissionError.length > 0) {
         Text(this.permissionError)
