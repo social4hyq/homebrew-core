@@ -430,6 +430,18 @@ app.on('quit', () => {
   try { fs.unlinkSync(cliConfigPath); } catch {}
 });
 
+// Sideloaded .app installs do not link Homebrew's bin/obsidian. Manage
+// ~/.local/bin/obsidian from Obsidian's own CLI toggle and Register button so
+// terminals find `obsidian` without shell startup file edits. Installed before
+// main.js runs so its IPC handlers are intercepted at registration time.
+require('./cli-host.cjs').installCliHost({
+  electron,
+  app,
+  homeDir: os.homedir(),
+  userDataDir: app.getPath('userData'),
+  log,
+});
+
 const updateEvents = new EventEmitter();
 const pin = require('./vendor.json');
 const asarPath = path.join(app.getPath('userData'), 'desktop-components', `${pin.sha256}.asar`);
