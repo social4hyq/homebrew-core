@@ -342,10 +342,10 @@ index d455143d3..3af9c9cbb 100644
  #[cfg(all(target_os = "windows", feature = "windows"))]
 diff --git a/crates/rune-window/src/ohos.rs b/crates/rune-window/src/ohos.rs
 new file mode 100644
-index 000000000..062d7ae9c
+index 000000000..6ad3dd25d
 --- /dev/null
 +++ b/crates/rune-window/src/ohos.rs
-@@ -0,0 +1,1489 @@
+@@ -0,0 +1,1499 @@
 +//! OpenHarmony windowing backend (OHOS NAPI + XComponent via `openharmony-ability`).
 +//!
 +//! The ArkTS UI thread owns the native XComponent surface. `openharmony-ability` delivers
@@ -765,9 +765,18 @@ index 000000000..062d7ae9c
 +    }
 +}
 +
++fn update_window_geometry(shared: &OhosShared, size: PhysicalSize<u32>, scale: f64) {
++    let windows = shared.windows.lock().unwrap_or_else(|e| e.into_inner());
++    for window in windows.iter().filter_map(Weak::upgrade) {
++        *window.size.lock().unwrap_or_else(|e| e.into_inner()) = size;
++        *window.scale.lock().unwrap_or_else(|e| e.into_inner()) = scale;
++    }
++}
++
 +fn on_surface_created(shared: &Arc<OhosShared>) {
 +    update_surface(shared, true);
-+    let (size, _scale) = surface_size(shared);
++    let (size, scale) = surface_size(shared);
++    update_window_geometry(shared, size, scale);
 +    let first_resume = !shared.resumed.swap(true, Ordering::AcqRel);
 +    DISPATCH_DEPTH.with(|d| d.set(d.get() + 1));
 +    struct DepthGuard;
@@ -828,6 +837,7 @@ index 000000000..062d7ae9c
 +        surface.size = new_size;
 +        surface.scale = scale;
 +    }
++    update_window_geometry(shared, new_size, scale);
 +    if let Some(id) = shared.first_window() {
 +        dispatch_window_events(shared, id, vec![WindowEvent::Resized(new_size)]);
 +    }

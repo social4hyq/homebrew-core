@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
   sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -171,7 +171,7 @@ class OpencodeDesktop < Formula
     cp_r res/"ohos/hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 
@@ -338,6 +338,7 @@ class OpencodeDesktop < Formula
 
     ohos_patch = (tap_root/"Patches/opencode-desktop/rune/ohos.patch").read
     assert_match "crates/rune-window/src/ohos.rs", ohos_patch
+    assert_match "update_window_geometry", ohos_patch
     assert_match "set_ime_cursor_area", ohos_patch
     assert_match "Box::leak", ohos_patch
     cli_patch_name = "packages_desktop_apps_desktop_src_workspace_servers_sidecar_cli.rs.patch"
