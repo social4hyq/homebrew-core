@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -43,6 +43,7 @@ class T3CodeDesktop < Formula
     Resources/t3-code-desktop/ohos/PermissionGuide.ets
     Resources/t3-code-desktop/personalize/prepare.cjs
     Resources/t3-code-desktop/tests/backend.test.cjs
+    Resources/t3-code-desktop/tests/main.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
     Resources/t3-code-desktop/tests/personalize.test.cjs
     Resources/t3-code-desktop/tests/sideload.test.cjs
@@ -89,10 +90,10 @@ class T3CodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.t3code"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs and earlier sideload builds of the same version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -297,7 +298,7 @@ class T3CodeDesktop < Formula
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
            testpath/"resources/resfile/resources/app/window-tray.cjs"
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/backend.cjs"
-    %w[backend pairing personalize sideload].each do |test_file|
+    %w[backend main pairing personalize sideload].each do |test_file|
       system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
     end
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"

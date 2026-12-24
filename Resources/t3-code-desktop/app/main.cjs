@@ -192,6 +192,7 @@ async function connect(window) {
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({
+    title: 'T3 Code',
     backgroundColor: '#11141b',
     width: 1280,
     height: 800,
@@ -203,6 +204,14 @@ app.whenReady().then(async () => {
     },
   });
   mainWindow = window;
+  // Without desktopBridge branding the web build titles itself with its Beta
+  // stage label; keep the native window title fixed to the shell name.
+  const keepWindowTitle = (event) => {
+    event?.preventDefault();
+    if (!window.isDestroyed()) window.setTitle('T3 Code');
+  };
+  window.on('page-title-updated', keepWindowTitle);
+  window.on('show', () => keepWindowTitle());
   const config = embedded ? configured && embeddedConfig() : readHostConfig();
   if (config) backendController = createBackendController(config, embedded ? { spawn: spawnLogged } : undefined);
 
