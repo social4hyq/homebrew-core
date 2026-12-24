@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 40
+  revision 41
 
   livecheck do
     skip "Source lives in this tap"
@@ -90,7 +90,7 @@ class HarborDesktop < Formula
     # Reserve +2 for Developer ID sideload .app installs so they can replace
     # debug ACL HAPs of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace hap_dir/"AppScope/app.json5", /"versionCode":\s*\d+/,
               "\"versionCode\": #{version_code}"
     inreplace hap_dir/"AppScope/app.json5", /"versionName":\s*"[^"]+"/,
@@ -245,7 +245,7 @@ class HarborDesktop < Formula
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
-    assert_equal 1003, descriptor.dig("artifact", "version_code")
+    assert_equal 1004, descriptor.dig("artifact", "version_code")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/harbor-desktop/app-package.json").read)
@@ -381,6 +381,8 @@ class HarborDesktop < Formula
     assert_match "hasWeakSandboxAccess", index_source
     assert_match "harborPermissionGranted", index_source
     assert_match "harborPermissionActivated", index_source
+    assert_match "detailMoreMenu", index_source
+    assert_match "logMoreMenu", index_source
     assert_match "openPermissionOnSetting", index_source
     assert_match "ACCESS_USER_FULL_DISK", index_source
   end
