@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
   sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
   license "MIT"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -171,7 +171,7 @@ class OpencodeDesktop < Formula
     cp_r res/"ohos/hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 
@@ -323,6 +323,10 @@ class OpencodeDesktop < Formula
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
     assert_match "ets/modules.abc", listing
     assert_match "resources/base/media/icon.png", listing
+    bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
+    assert_includes bytecode, "openPermissionOnSetting"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
 
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
