@@ -59,9 +59,30 @@ fn picker_kind(dialog: &FileDialog) -> &'static str {
 }
 
 pub(super) fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    let picked = try_show_open_dialog(dialog, cx);
+    let (sender, receiver) = oneshot::channel();
+    cx.foreground_executor()
+        .spawn(async move {
+            let paths = match picked.await {
+                Ok(Ok(paths)) => paths,
+                Ok(Err(error)) => {
+                    log::warn!("[file dialog] {error:#}");
+                    Vec::new()
+                }
+                Err(_) => Vec::new(),
+            };
+            let _ = sender.send(paths);
+        })
+        .detach();
+    receiver
+}
+
+pub(super) fn try_show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Result<Vec<PathBuf>>> {
     let (sender, receiver) = oneshot::channel();
     let Some(app) = crate::ohos_entry::dialog_app() else {
-        let _ = sender.send(Vec::new());
+        let _ = sender.send(Err(anyhow::anyhow!(
+            "OpenHarmony ability handle is unavailable for the file dialog"
+        )));
         return receiver;
     };
     let mut options = FileDialogOptions::new(picker_kind(&dialog))
@@ -73,17 +94,15 @@ pub(super) fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receive
     }
     cx.background_executor()
         .spawn(async move {
-            let paths = match app.show_file_dialog(options).await {
-                Ok(response) => resolve_paths(response.files).unwrap_or_else(|error| {
-                    eprintln!("[file dialog] {error:#}");
-                    Vec::new()
-                }),
-                Err(error) => {
-                    eprintln!("[file dialog] {error:#}");
-                    Vec::new()
-                }
-            };
-            let _ = sender.send(paths);
+            let result = app
+                .show_file_dialog(options)
+                .await
+                .map_err(|error| anyhow::anyhow!("OpenHarmony file dialog failed: {error}"))
+                .and_then(|response| resolve_paths(response.files));
+            if let Err(error) = &result {
+                log::warn!("[file dialog] {error:#}");
+            }
+            let _ = sender.send(result);
         })
         .detach();
     receiver
@@ -92,6 +111,7 @@ pub(super) fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receive
 pub(super) fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Option<PathBuf>> {
     let (sender, receiver) = oneshot::channel();
     let Some(app) = crate::ohos_entry::dialog_app() else {
+        log::warn!("[file dialog] OpenHarmony ability handle is unavailable for the save dialog");
         let _ = sender.send(None);
         return receiver;
     };
@@ -109,13 +129,13 @@ pub(super) fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receive
             let path = match app.show_file_dialog(options).await {
                 Ok(response) => resolve_paths(response.files)
                     .unwrap_or_else(|error| {
-                        eprintln!("[file dialog] {error:#}");
+                        log::warn!("[file dialog] {error:#}");
                         Vec::new()
                     })
                     .into_iter()
                     .next(),
                 Err(error) => {
-                    eprintln!("[file dialog] {error:#}");
+                    log::warn!("[file dialog] OpenHarmony save dialog failed: {error}");
                     None
                 }
             };

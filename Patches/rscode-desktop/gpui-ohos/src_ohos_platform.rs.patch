@@ -1,6 +1,6 @@
 --- a/src/ohos/platform.rs
 +++ b/src/ohos/platform.rs
-@@ -5,9 +5,9 @@
+@@ -5,16 +5,16 @@
      collections::{HashMap, VecDeque},
      path::{Component, Path, PathBuf},
      rc::{Rc, Weak},
@@ -10,8 +10,17 @@
 -    time::Duration,
 +    time::{Duration, Instant},
  };
- 
+
  use anyhow::{Context as _, Result};
+ use futures::channel::oneshot;
+ use openharmony_ability::{
+-    ColorMode, Event, OpenHarmonyApp, TouchInputDelivery, WindowCreateParams, create_os_window,
+-    drain_pending_window_closes, drain_pending_window_status,
++    BridgePlugin, ColorMode, Event, OpenHarmonyApp, TouchInputDelivery, WindowCreateParams,
++    create_os_window, drain_pending_window_closes, drain_pending_window_status,
+ };
+ use openharmony_ability_plugin_app_control::{
+     AppControlBridgePlugin, RestartRequest, RestartResponse, SetColorModeRequest,
 @@ -64,7 +64,6 @@
      dispatcher::OhosDispatcher,
      display::OhosDisplay,
@@ -20,10 +29,42 @@
      text_system::OhosTextSystem,
      wgpu_context::WgpuContext,
      window::{OhosWindow, OhosWindowContext},
-@@ -88,6 +87,93 @@
+@@ -72,6 +71,31 @@
+
+ const FILE_ACCESS_LAUNCH_TIMEOUT: Duration = Duration::from_secs(2);
+
++fn register_bridge_plugin<P: BridgePlugin>(app: &OpenHarmonyApp, name: &str, plugin: P) {
++    match app.registered_plugin::<P>() {
++        Ok(Some(_)) => {}
++        Ok(None) => {
++            if let Err(error) = app.register_plugin(plugin) {
++                warn!("Failed to register OpenHarmony {name} plugin: {error}");
++            }
++        }
++        Err(error) => warn!("Failed to inspect OpenHarmony {name} plugin registration: {error}"),
++    }
++}
++
++/// Registers the OHOS bridge plugins used by the platform. Embedders that
++/// defer GPUI startup must call this before the Ability's plugin declarations
++/// are snapshotted.
++pub fn register_bridge_plugins(app: &OpenHarmonyApp) {
++    register_bridge_plugin(app, "app-control", AppControlBridgePlugin);
++    register_bridge_plugin(app, "URL", UrlBridgePlugin);
++    register_bridge_plugin(app, "clipboard", ClipboardBridgePlugin);
++    register_bridge_plugin(app, "files", FilesBridgePlugin);
++    register_bridge_plugin(app, "notification", NotificationBridgePlugin);
++    register_bridge_plugin(app, "system-state", SystemStateBridgePlugin);
++    register_bridge_plugin(app, "window", WindowBridgePlugin);
++}
++
+ struct WakeGuard<'a>(&'a OhosDispatcher);
+
+ impl Drop for WakeGuard<'_> {
+@@ -88,6 +112,93 @@
  type MenuValidationCallback = Box<dyn FnMut(&dyn Action) -> bool>;
  type MenuActionCallback = Box<dyn FnMut(&dyn Action)>;
- 
+
 +thread_local! {
 +    static TOPMOST_TARGETS: RefCell<HashMap<gpui::WindowId, (i64, OpenHarmonyApp, BackgroundExecutor)>> =
 +        RefCell::new(HashMap::new());
@@ -114,19 +155,44 @@
  pub(crate) struct OhosPlatform {
      app: Rc<RefCell<Option<OpenHarmonyApp>>>,
      form_factor: super::device::DeviceFormFactor,
-@@ -650,6 +736,8 @@
+@@ -650,6 +761,8 @@
      }
- 
+
      pub(crate) fn set_app(&self, app: OpenHarmonyApp) {
 +        let _ = WAKE_LOCK_TARGET.set((app.clone(), self.background_executor.clone()));
 +        init_idle_clock();
          let windows = self.windows.clone();
          app.on_back_press_intercept(move || {
              let handler = windows
-@@ -2157,48 +2245,6 @@
+@@ -686,23 +799,7 @@
+         {
+             warn!("Using raw OHOS keyboard input: {error}");
+         }
+-        if let Err(error) = app.register_plugin(AppControlBridgePlugin) {
+-            warn!("Failed to register OpenHarmony app-control plugin: {error}");
+-        }
+-        if let Err(error) = app.register_plugin(UrlBridgePlugin) {
+-            warn!("Failed to register OpenHarmony URL plugin: {error}");
+-        }
+-        for result in [
+-            app.register_plugin(ClipboardBridgePlugin),
+-            app.register_plugin(FilesBridgePlugin),
+-            app.register_plugin(NotificationBridgePlugin),
+-            app.register_plugin(SystemStateBridgePlugin),
+-            app.register_plugin(WindowBridgePlugin),
+-        ] {
+-            if let Err(error) = result {
+-                warn!("Failed to register OpenHarmony platform plugin: {error}");
+-            }
+-        }
++        register_bridge_plugins(&app);
+         if self.native_menus {
+             if let Err(error) = app.register_plugin(MenuBridgePlugin) {
+                 warn!("Failed to register OpenHarmony menu plugin: {error}");
+@@ -2157,48 +2254,6 @@
          )
      }
- 
+
 -    fn is_screen_capture_supported(&self) -> bool {
 -        if !super::device::can_i_use("SystemCapability.Multimedia.Media.AVScreenCapture") {
 -            return false;
@@ -172,7 +238,7 @@
      fn open_window(
          &self,
          handle: AnyWindowHandle,
-@@ -2247,7 +2293,7 @@
+@@ -2247,7 +2302,7 @@
                      .atlas()
                      .ok_or_else(|| anyhow::anyhow!("Primary OHOS window has no GPU atlas"))?;
                  let scale = display.scale_factor();
@@ -181,7 +247,7 @@
                  let display_id = options
                      .display_id
                      .map(|id| i64::try_from(u64::from(id)))
-@@ -2276,6 +2322,7 @@
+@@ -2276,6 +2331,7 @@
                  );
                  (0, None)
              };
@@ -189,7 +255,7 @@
              let window = OhosWindow::new(OhosWindowContext {
                  form_factor: self.form_factor,
                  native_menus: self.native_menus,
-@@ -2297,6 +2344,12 @@
+@@ -2297,6 +2353,12 @@
                  window_id,
                  fallback_atlas,
              })?;
@@ -199,13 +265,13 @@
 +                app.clone(),
 +                self.background_executor.clone(),
 +            );
- 
+
              if let Some(status) = self.pending_window_status.borrow_mut().remove(&window_id) {
                  let _ = window.apply_window_status(status);
-@@ -2791,6 +2844,23 @@
+@@ -2791,6 +2853,23 @@
              .detach();
      }
- 
+
 +    fn write_clipboard_format(&self, format: &str, data: Vec<u8>, beside_text: bool) {
 +        let write = self
 +            .clipboard

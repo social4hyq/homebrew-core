@@ -9,10 +9,10 @@
  mod scroll_input;
  mod scroll_packet;
 @@ -47,6 +46,7 @@
- 
+
  use openharmony_ability::OpenHarmonyApp;
- 
-+pub use platform::{idle_duration, set_keep_screen_on, set_window_topmost};
+
++pub use platform::{idle_duration, register_bridge_plugins, set_keep_screen_on, set_window_topmost};
  pub use platform_options::PlatformOptions;
- 
+
  pub fn try_current_platform(
