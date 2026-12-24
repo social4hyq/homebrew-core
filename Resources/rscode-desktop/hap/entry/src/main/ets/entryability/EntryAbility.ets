@@ -1,9 +1,10 @@
-import { AbilityConstant, Permissions, Want } from "@kit.AbilityKit";
+import { AbilityConstant, Configuration, Permissions, Want } from "@kit.AbilityKit";
 import abilityAccessCtrl from "@ohos.abilityAccessCtrl";
 import bundleManager from "@ohos.bundle.bundleManager";
 import { BusinessError } from "@kit.BasicServicesKit";
+import { window } from "@kit.ArkUI";
+import fs from "@ohos.file.fs";
 import { hilog } from "@kit.PerformanceAnalysisKit";
-import window from "@ohos.window";
 import { LazyPlugin, NativeAbility } from "@ohos-rs/ability";
 import { AppControlPlugin } from "@ohos-rs/ability-plugin-app-control";
 import { AudioPlugin } from "@ohos-rs/ability-plugin-audio";
@@ -20,6 +21,11 @@ import { WindowPlugin } from "@ohos-rs/ability-plugin-window";
 import { PlatformStatePlugin } from "../plugins/PlatformStatePlugin";
 import { WebviewLayoutPlugin } from "../plugins/WebviewLayoutPlugin";
 import * as nativeModule from "librscode_app.so";
+
+const TAG = "RscodeEntry";
+const HOST_HOME = "/storage/Users/currentUser";
+const FULL_DISK_PERMISSION: Permissions = "ohos.permission.ACCESS_USER_FULL_DISK";
+const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
 
 export default class EntryAbility extends NativeAbility {
   public moduleName: string = "rscode_app";
@@ -42,10 +48,37 @@ export default class EntryAbility extends NativeAbility {
   ];
 
   private clipboardPermissionRequested: boolean = false;
-  private nativeReady: boolean = false;
-  private launchNative: boolean = false;
-  private mainWindow: window.Window | null = null;
+  private nativeCreated: boolean = false;
+  private windowStageStarted: boolean = false;
+  private grantedAtLaunch: boolean = false;
+  private restartRequested: boolean = false;
+  private pendingWant: Want | null = null;
+  private pendingLaunchParam: AbilityConstant.LaunchParam | null = null;
+  private windowStage: window.WindowStage | null = null;
+  private permissionWatcherRegistered: boolean = false;
+  private windowStageEventWatched: boolean = false;
   private pendingNewWants: string[] = [];
+
+  private readonly onPermissionGrantedEvent = (): void => {
+    this.activateNative(true);
+  };
+
+  private readonly onRestartAppEvent = (): void => {
+    this.restartForFreshSandbox();
+  };
+
+  private readonly onPermissionStateChange = (info: abilityAccessCtrl.PermissionStateChangeInfo): void => {
+    if (info.change === abilityAccessCtrl.PermissionStateChangeType.PERMISSION_GRANTED_OPER) {
+      hilog.info(0x0000, TAG, "full-disk permission state changed to granted");
+      this.activateNative(true);
+    }
+  };
+
+  private readonly handlePermissionWindowStageEvent = (event: window.WindowStageEventType): void => {
+    if (event === window.WindowStageEventType.ACTIVE || event === window.WindowStageEventType.SHOWN) {
+      this.activateNative(true);
+    }
+  };
 
   private hasWeakSandboxAccess(): boolean {
     try {
@@ -62,10 +95,18 @@ export default class EntryAbility extends NativeAbility {
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
         return false;
       }
-      return manager.checkAccessTokenSync(tokenId, "ohos.permission.ACCESS_USER_FULL_DISK") ===
+      return manager.checkAccessTokenSync(tokenId, FULL_DISK_PERMISSION) ===
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
         manager.checkAccessTokenSync(tokenId, "ohos.permission.READ_WRITE_USER_FILE") ===
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private hasHostDirectoryAccess(): boolean {
+    try {
+      return fs.listFileSync(HOST_HOME, { listNum: 1 }).length > 0;
     } catch (error) {
       return false;
     }
@@ -100,23 +141,116 @@ export default class EntryAbility extends NativeAbility {
     }, 500);
   }
 
-  private activateNativeIfPossible(switchContent: boolean): boolean {
-    if (this.launchNative) {
+  private registerPermissionWatcher(): void {
+    if (this.permissionWatcherRegistered) {
+      return;
+    }
+    try {
+      abilityAccessCtrl.createAtManager().on(
+        "selfPermissionStateChange",
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+      this.permissionWatcherRegistered = true;
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, "watch full-disk permission failed: %{public}s",
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+  }
+
+  private unregisterPermissionWatcher(): void {
+    if (!this.permissionWatcherRegistered) {
+      return;
+    }
+    this.permissionWatcherRegistered = false;
+    try {
+      abilityAccessCtrl.createAtManager().off(
+        "selfPermissionStateChange",
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private unregisterWindowStageWatcher(): void {
+    if (!this.windowStageEventWatched || this.windowStage === null) {
+      this.windowStageEventWatched = false;
+      return;
+    }
+    this.windowStageEventWatched = false;
+    try {
+      this.windowStage.off("windowStageEvent", this.handlePermissionWindowStageEvent);
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private restartForFreshSandbox(): boolean {
+    if (this.restartRequested) {
       return true;
     }
-    if (!this.nativeReady || !this.hasWeakSandboxAccess()) {
+    try {
+      const restartWant: Want = {
+        bundleName: this.context.abilityInfo.bundleName,
+        abilityName: this.context.abilityInfo.name,
+      };
+      this.restartRequested = true;
+      this.context.getApplicationContext().restartApp(restartWant);
+      return true;
+    } catch (error) {
+      this.restartRequested = false;
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, "restartApp deferred: %{public}s",
+        failure.message ? failure.message : JSON.stringify(error));
+      this.context.eventHub.emit("rscodeRestartRequired");
       return false;
     }
-    this.launchNative = true;
+  }
+
+  private ensureNativeCreated(allowRestart: boolean): boolean {
+    if (this.nativeCreated) {
+      return true;
+    }
+    if (!this.hasWeakSandboxAccess()) {
+      return false;
+    }
+    if (!this.grantedAtLaunch && !this.hasHostDirectoryAccess()) {
+      hilog.info(0x0000, TAG, "full-disk permission granted mid-session but host directory is not yet mounted");
+      if (allowRestart) {
+        this.restartForFreshSandbox();
+      } else {
+        this.context.eventHub.emit("rscodeRestartRequired");
+      }
+      return false;
+    }
+    const want = this.pendingWant;
+    const launchParam = this.pendingLaunchParam;
+    if (want === null || launchParam === null) {
+      return false;
+    }
+    if (typeof nativeModule.init !== "function") {
+      throw new Error("RSCode native module is unavailable");
+    }
+    this.nativeCreated = true;
+    this.unregisterPermissionWatcher();
+    // Hand the cold-start Want parameters to the native module before init()
+    // starts the workbench, so a launcher can pass command-line arguments.
+    if (typeof nativeModule.setLaunchWant === "function") {
+      nativeModule.setLaunchWant(JSON.stringify(want.parameters ?? {}));
+    }
+    super.onCreate(want, launchParam);
     try {
       if (typeof nativeModule.startDesktop !== "function") {
         throw new Error("startDesktop is unavailable");
       }
-      hilog.info(0x0000, "RscodeEntry", "weak sandbox access granted; starting native workbench");
+      hilog.info(0x0000, TAG, "weak sandbox access granted; starting native workbench");
       nativeModule.startDesktop();
     } catch (error) {
       const failure = error as BusinessError;
-      hilog.error(0x0000, "RscodeEntry", "start native workbench failed: %{public}s",
+      hilog.error(0x0000, TAG, "start native workbench failed: %{public}s",
         failure.message ? failure.message : JSON.stringify(error));
     }
     if (this.pendingNewWants.length > 0 && typeof nativeModule.handleNewWant === "function") {
@@ -125,60 +259,100 @@ export default class EntryAbility extends NativeAbility {
         nativeModule.handleNewWant(payload);
       }
     }
-    const mainWindow = this.mainWindow;
-    if (switchContent && mainWindow !== null) {
-      mainWindow.loadContentByName("NativeAbility").catch((error: BusinessError) => {
-        hilog.error(0x0000, "RscodeEntry", "load RSCode content failed: %{public}s", JSON.stringify(error));
-      });
+    return true;
+  }
+
+  private activateNative(allowRestart: boolean): boolean {
+    if (!this.ensureNativeCreated(allowRestart)) {
+      return false;
     }
-    this.scheduleClipboardPermission();
+    const windowStage = this.windowStage;
+    if (windowStage !== null && !this.windowStageStarted) {
+      this.windowStageStarted = true;
+      this.unregisterWindowStageWatcher();
+      super.onWindowStageCreate(windowStage);
+      this.scheduleClipboardPermission();
+    }
     return true;
   }
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    if (typeof nativeModule.init !== "function") {
-      throw new Error("RSCode native module is unavailable");
+    this.pendingWant = want;
+    this.pendingLaunchParam = launchParam;
+    this.grantedAtLaunch = this.hasWeakSandboxAccess();
+    this.context.eventHub.on("rscodePermissionGranted", this.onPermissionGrantedEvent);
+    this.context.eventHub.on("rscodeRestartApp", this.onRestartAppEvent);
+    if (!this.ensureNativeCreated(false)) {
+      this.registerPermissionWatcher();
     }
-    this.context.eventHub.on("rscodePermissionGranted", () => {
-      this.activateNativeIfPossible(true);
-    });
-    // Hand the cold-start Want parameters to the native module before init()
-    // starts the workbench, so a launcher can pass command-line arguments.
-    if (typeof nativeModule.setLaunchWant === "function") {
-      nativeModule.setLaunchWant(JSON.stringify(want.parameters ?? {}));
-    }
-    super.onCreate(want, launchParam);
   }
 
   override onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     const payload = JSON.stringify(want.parameters ?? {});
-    if (this.launchNative && typeof nativeModule.handleNewWant === "function") {
-      nativeModule.handleNewWant(payload);
-    } else {
+    if (!this.nativeCreated) {
       this.pendingNewWants.push(payload);
+      if (this.pendingWant === null) {
+        this.pendingWant = want;
+        this.pendingLaunchParam = launchParam;
+      }
+      this.activateNative(true);
+      return;
+    }
+    if (typeof nativeModule.handleNewWant === "function") {
+      nativeModule.handleNewWant(payload);
     }
     super.onNewWant(want, launchParam);
   }
 
-  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+  override onWindowStageCreate(windowStage: window.WindowStage): void {
+    this.windowStage = windowStage;
+    if (this.activateNative(false)) {
+      return;
+    }
     try {
-      this.mainWindow = windowStage.getMainWindowSync();
+      windowStage.on("windowStageEvent", this.handlePermissionWindowStageEvent);
+      this.windowStageEventWatched = true;
     } catch (error) {
       const failure = error as BusinessError;
-      hilog.warn(0x0000, "RscodeEntry", "resolve main window failed: %{public}s",
+      hilog.warn(0x0000, TAG, "watch windowStageEvent failed: %{public}s",
         failure.message ? failure.message : JSON.stringify(error));
     }
-    this.nativeReady = true;
-    if (this.activateNativeIfPossible(false)) {
-      await super.loadWindowStageContent(windowStage);
-    } else {
-      await windowStage.loadContent("pages/Index");
+    windowStage.loadContent("pages/Index").catch((error: BusinessError) => {
+      hilog.error(0x0000, TAG, "load permission guide failed: %{public}s", JSON.stringify(error));
+    });
+  }
+
+  override onWindowStageDestroy(): void {
+    this.unregisterWindowStageWatcher();
+    if (this.windowStageStarted) {
+      super.onWindowStageDestroy();
+    }
+    this.windowStage = null;
+    this.windowStageStarted = false;
+  }
+
+  override onConfigurationUpdate(newConfig: Configuration): void {
+    if (this.nativeCreated) {
+      super.onConfigurationUpdate(newConfig);
     }
   }
 
   override onForeground(): void {
-    super.onForeground();
-    this.activateNativeIfPossible(true);
+    if (this.nativeCreated) {
+      super.onForeground();
+    }
+    this.activateNative(true);
+  }
+
+  override onDestroy(): Promise<void> {
+    this.unregisterPermissionWatcher();
+    this.unregisterWindowStageWatcher();
+    this.context.eventHub.off("rscodePermissionGranted", this.onPermissionGrantedEvent);
+    this.context.eventHub.off("rscodeRestartApp", this.onRestartAppEvent);
+    if (this.nativeCreated) {
+      return super.onDestroy();
+    }
+    return Promise.resolve();
   }
 
   private async requestClipboardPermission(): Promise<void> {
@@ -190,10 +364,10 @@ export default class EntryAbility extends NativeAbility {
       );
       const code = result.authResults?.[0] ?? -1;
       if (code !== 0) {
-        hilog.warn(0x0000, "RscodeEntry", "READ_PASTEBOARD request returned %{public}d", code);
+        hilog.warn(0x0000, TAG, "READ_PASTEBOARD request returned %{public}d", code);
       }
     } catch (error) {
-      hilog.warn(0x0000, "RscodeEntry", "READ_PASTEBOARD request failed: %{public}s", String(error));
+      hilog.warn(0x0000, TAG, "READ_PASTEBOARD request failed: %{public}s", String(error));
     }
   }
 }
