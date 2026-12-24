@@ -169,6 +169,19 @@ fn warp_ohos_ability(app: OpenHarmonyApp) {
         diag_info(format!("HOME set to {}", home.display()));
     }
 
+    let default_working_dir = Path::new("/storage/Users/currentUser");
+    if default_working_dir.is_dir() {
+        unsafe {
+            std::env::set_var("WARP_INITIAL_WORKING_DIR", default_working_dir);
+        }
+        diag_info(format!(
+            "default shell working directory set to {}",
+            default_working_dir.display()
+        ));
+    } else {
+        diag_error("default shell working directory /storage/Users/currentUser is unavailable");
+    }
+
     if let Err(error) = app.set_touch_input_delivery(
         winit_ohos::ability::TouchInputDelivery::ArkUiGestures,
     ) {

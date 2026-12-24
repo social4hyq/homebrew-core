@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 36
+  revision 37
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r39"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "318b03b3c7c060724fd06ea6c879d2eaf735dd6a719c55a41b75ec5ab7fde196"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r40"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aeba225c4970bb87a5aa65f1bcace59ec1b8c606f335509712453638f0f3fde7"
   end
 
   depends_on "cmake" => :build
@@ -453,6 +453,8 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OH_AudioCapturer_Start failed"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS in-app application menu opened"
     assert_includes library.force_encoding(Encoding::BINARY), "startup timing:"
+    assert_includes library.force_encoding(Encoding::BINARY),
+                    "default shell working directory set to"
     system "unzip", "-tq", hap
   end
 end
