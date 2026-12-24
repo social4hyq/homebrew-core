@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 20
+  revision 21
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r28"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fbdf35e5cd5cb8fd196a83fa54823f5e3f648b156422b39845ca1d620ae99dfd"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r29"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "dd8c34c971ac5f06d6646dc969ad854ab28847f07404f6388606808d3026be76"
   end
 
   depends_on "glibc" => :build
