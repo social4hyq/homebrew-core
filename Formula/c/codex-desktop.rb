@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.61830"
   sha256 "3c188d1671d4f4624c256d310526eca1a595fcf5362082f455a4079794e9d13e"
   license :cannot_represent # OpenAI service and software terms
-  revision 1
+  revision 2
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -333,7 +333,7 @@ class CodexDesktop < Formula
     assert_equal "com.social4hyq.hybrora.gpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     major, minor, build = version.to_s.split(".").map(&:to_i)
-    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000) + 2
+    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000) + 3
     assert_operator code, :<=, (2**31) - 1
     assert_equal code, descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -385,6 +385,8 @@ class CodexDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "codexPermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     executable_paths = embedded_module.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
     assert_includes executable_paths, "libs/arm64-v8a/codex.bin"
     assert_includes executable_paths, "libs/arm64-v8a/node.bin"

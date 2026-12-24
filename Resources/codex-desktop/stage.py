@@ -33,9 +33,9 @@ def stage(template, destination):
     major, minor, patch = map(int, version.split('.'))
     # OHOS caps versionCode at 2**31 - 1. The upstream patch component has six
     # digits, so fold it into thousands instead of concatenating it whole.
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = major * 10_000_000 + minor * 1_000 + patch // 1_000 + 2
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier HAPs of the same upstream version.
+    version_code = major * 10_000_000 + minor * 1_000 + patch // 1_000 + 3
     for key, value in {'bundleName': BUNDLE, 'versionCode': version_code, 'versionName': version}.items():
         config, count = re.subn(rf'("{key}"\s*:\s*)("[^"]*"|\d+)', rf'\g<1>{json.dumps(value)}', config)
         if count != 1:
