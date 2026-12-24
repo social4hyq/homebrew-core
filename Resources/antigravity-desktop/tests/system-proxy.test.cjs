@@ -83,13 +83,15 @@ test('closing the Antigravity window asks before terminating its engine', async 
   assert.equal(server.killed, true);
 });
 
-test('a loaded Hub clears the startup marker without browser-window-created', (t) => {
+test('the sideloaded Hub loads from userData and clears the startup marker without browser-window-created', (t) => {
   const file = path.join(path.dirname(process.env.ANTIGRAVITY_TEST_PROXY || __filename), 'antigravity-bootstrap.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agy-startup-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const data = path.join(dir, 'data');
-  const engine = path.join(dir, 'engine.bin');
-  const main = path.join(dir, 'engine.asar/dist/main.js');
+  const host = path.join(dir, 'host');
+  const root = path.join(data, '.local/share/antigravity-desktop');
+  const engine = path.join(root, 'test.bin');
+  const main = path.join(root, 'test.asar/dist/main.js');
   const pending = path.join(data, 'desktop-start-pending-hub');
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(data, 'desktop-start-pending'), '');
@@ -110,15 +112,20 @@ test('a loaded Hub clears the startup marker without browser-window-created', (t
     contents.getType = () => 'window';
     contents.getURL = () => url;
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), {
-      __dirname: path.dirname(file), console: { log() {} }, process: { env: {} },
+      __dirname: path.dirname(file), console: { log() {} }, process: { env: { HOME: host } },
       require(name) {
         if (name === 'electron') return { app };
         if (name === 'child_process') return {};
         if (name === 'fs') {
-          return { ...fs, readFileSync: () => JSON.stringify({ home: dir, engine, proxy: {} }) };
+          return { ...fs, readFileSync(filename) {
+            if (path.basename(filename) === 'engine-pin.json') {
+              return JSON.stringify({ sha256: 'test' });
+            }
+            throw Object.assign(new Error('No personalized host config'), { code: 'ENOENT' });
+          } };
         }
         if (name === 'original-fs') return fs;
-        if (name === './system-proxy.cjs') return { proxyEnvironment };
+        if (name === './system-proxy.cjs') return { readSystemProxy: async () => null, proxyEnvironment };
         if (name === './quit-confirmation.cjs') return { createQuitConfirmation: () => ({}) };
         if (name === main) return app.emit('web-contents-created', {}, contents);
         return require(name);

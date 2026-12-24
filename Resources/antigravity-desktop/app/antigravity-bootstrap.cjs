@@ -1,7 +1,5 @@
-// Antigravity OHOS shell: spawns the official language server on the HOST and
-// loads its loopback UI. The HAP sandbox cannot exec a binary under libs/, so
-// the engine is prepared on the host by `antigravity-desktop-import`;
-// this shell reads that path from the injected host config.
+// The sideloaded shell imports its Antigravity runtime into private userData.
+// Personalized HAP deployments can supply a host engine through their config.
 const { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, systemPreferences } = require('electron');
 require('./system-theme.cjs').installSystemThemeBridge({
   log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
@@ -28,6 +26,10 @@ const VERSION = '2.34.0';
 app.commandLine.appendSwitch('ignore-certificate-errors');
 const CONFIG = path.join(__dirname, 'antigravity-host-config.json');
 let hasHostConfig = true;
+const privateDataBase = app.getPath('userData');
+if (typeof privateDataBase !== 'string' || !path.isAbsolute(privateDataBase)) {
+  throw new Error('Electron did not provide a private userData path');
+}
 
 let server = null;
 let window;
@@ -44,13 +46,10 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
   hasHostConfig = false;
-  const detectedHome = process.env.HOME && !process.env.HOME.startsWith('/data/') ?
-    process.env.HOME : app.getPath('home');
-  const home = detectedHome && !detectedHome.startsWith('/data/') ?
-    detectedHome : '/storage/Users/currentUser';
+  const home = privateDataBase;
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
   const fallbackPath = [
-    path.join(home, '.harmonybrew', 'bin'),
+    path.join('/storage/Users/currentUser', '.harmonybrew', 'bin'),
     process.env.PATH,
   ].filter(Boolean).join(path.delimiter);
   cfg = {
@@ -78,10 +77,6 @@ const asarPath = engine.replace(/\.bin$/, '.asar');
 const officialIcon = engine.replace(/\.bin$/, '.icon.png');
 console.log('AGY shell: engine=' + engine + ' exists=' + fs.existsSync(engine) + ' asar=' + rawFs.existsSync(asarPath));
 
-const privateDataBase = app.getPath('userData');
-if (typeof privateDataBase !== 'string' || !path.isAbsolute(privateDataBase)) {
-  throw new Error('Electron did not provide a private userData path');
-}
 fs.mkdirSync(privateDataBase, { recursive: true, mode: 0o700 });
 app.setPath('appData', privateDataBase);
 // Older shells could leave their marker behind after a successful launch.
@@ -118,7 +113,7 @@ async function startServer() {
     '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com',
     '--enable_sidecars',
   ];
-  // The spawned engine must see the host environment, not the HAP sandbox.
+  // Use the same home and runtime paths as the selected engine.
   const env = {
     ...process.env,
     HOME: hostHome,
