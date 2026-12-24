@@ -48,34 +48,12 @@ const selected = fs.existsSync(active) ? fs.readFileSync(active, 'utf8') : '';
 const payload = /^[\da-f-]{36}$/.test(selected) ? path.join(root, selected) : null;
 let desktopImported = Boolean(payload && fs.existsSync(path.join(payload, 'vendor.asar')));
 
-function resolveHostConfig() {
-  try {
-    return require('./claude-host-config.cjs')(app, __dirname);
-  } catch {
-    return {
-      home: app.getPath('userData'),
-      claude: '',
-      path: '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin',
-    };
-  }
-}
-
-const initialHost = resolveHostConfig();
-if (typeof initialHost?.home === 'string' && path.isAbsolute(initialHost.home)) {
-  try {
-    require('./claude-import.cjs').ensureCompatShim(
-      path.join(initialHost.home, '.local', 'share', 'claude-code-desktop', 'bin'),
-      path.dirname(process.execPath),
-    );
-  } catch (error) {
-    console.warn('[claude-import] compat shim migration:', error.message);
-  }
-}
-let cliImported = Boolean(
-  typeof initialHost?.claude === 'string' &&
-  initialHost.claude.length > 0 &&
-  fs.existsSync(initialHost.claude)
-);
+const host = require('./claude-host-config.cjs')(app, __dirname);
+const cliDir = host.cliDir || path.dirname(host.claude);
+require('./claude-import.cjs').ensureCompatShim(cliDir, path.dirname(process.execPath)).catch(error => {
+  console.warn('[claude-import] compat shim migration:', error.message);
+});
+let cliImported = fs.existsSync(host.claude);
 
 const CLI_TARBALL_FALLBACK_URL =
   'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.341.tgz';
@@ -215,8 +193,6 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
         });
         if (selection.canceled) return;
         sendProgress('cli-progress', 0, '准备导入 CLI');
-        const host = resolveHostConfig();
-        const cliDir = path.join(host.home, '.local', 'share', 'claude-code-desktop', 'bin');
         await require('./claude-import.cjs').importCli(
           selection.filePaths[0], cliDir,
           {
