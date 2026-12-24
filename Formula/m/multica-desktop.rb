@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.0.tar.gz"
   sha256 "a194796ab2d1d295d70f1a976b2a46ca7e0afd9c8d12ef5ec494f49b4e78ef21"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -12,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d542b6d385f972dbe528ad1c84223b87ba89adaf923a2c74d1e99e09638ac457"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0051baa61a18079f8a670ba38213b9977d1774f0bbbb009c69a19e056298c063"
   end
 
   depends_on "gnu-tar" => :build
@@ -116,7 +116,7 @@ class MulticaDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -396,6 +396,8 @@ class MulticaDesktop < Formula
                     ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
     assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "multicaPermissionGranted"
     assert_path_exists formula_opt_libexec("multica")/"multica-cli"
