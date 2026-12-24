@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -89,10 +89,10 @@ class T3CodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.t3code"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace debug ACL HAPs and earlier sideload builds of the same version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -327,6 +327,8 @@ class T3CodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "t3codePermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
 
     system "unzip", "-tq", hap
