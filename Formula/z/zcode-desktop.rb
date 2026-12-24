@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -101,10 +101,10 @@ class ZcodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.zcode"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier HAP and .app builds of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -391,6 +391,8 @@ class ZcodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "zcodePermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"

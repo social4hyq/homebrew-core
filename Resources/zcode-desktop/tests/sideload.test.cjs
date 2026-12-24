@@ -38,6 +38,12 @@ test('EntryAbility waits for weak-sandbox access before starting Electron', () =
   assert.match(ability, /ACCESS_USER_FULL_DISK/);
   assert.match(ability, /READ_WRITE_USER_FILE/);
   assert.match(ability, /zcodePermissionGranted/);
+  assert.match(ability, /zcodeRestartRequired/);
+  assert.match(ability, /zcodeRestartApp/);
+  assert.match(ability, /selfPermissionStateChange/);
+  assert.match(ability, /windowStageEvent/);
+  assert.match(ability, /hasHostDirectoryAccess/);
+  assert.match(ability, /restartApp/);
   assert.match(ability, /loadContent\('pages\/PermissionGuide'/);
   assert.match(ability, /super\.onWindowStageCreate\(stage\)/);
   assert.match(formula, /"pages\/PermissionGuide"/);
@@ -47,4 +53,8 @@ test('permission guide opens the full-disk setting and notifies the ability', ()
   assert.match(guide, /openPermissionOnSetting/);
   assert.match(guide, /ohos\.permission\.ACCESS_USER_FULL_DISK/);
   assert.match(guide, /zcodePermissionGranted/);
+  assert.match(guide, /zcodeRestartRequired/);
+  assert.match(guide, /zcodeRestartApp/);
+  assert.match(guide, /setInterval/);
+  assert.match(guide, /clearInterval/);
 });
