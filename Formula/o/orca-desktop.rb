@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -97,10 +97,10 @@ class OrcaDesktop < Formula
                                           '"bundleName": "com.social4hyq.orca"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier builds of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -359,6 +359,8 @@ class OrcaDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "orcaPermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
 
     tests = tap_root/"Resources/orca-desktop/tests"
     system "node", "--test", tests/"attach.test.cjs", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
