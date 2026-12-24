@@ -99,4 +99,4 @@ bottle 在 PR 合入时由 CI 构建并发布到公开 atomgit release，formula
 2. **GitHub 镜像** 提供 `<formula>-<version>-app.tar.xz`（GitHub Release 不允许直接上传 `.app` 扩展名），解压后双击其中的 `.app`；
 3. 可对照页面或 release 中的 SHA-256 校验下载文件。
 
-`.app` 采用 DevEco Studio installerMode 的安装器兼容布局（`manifest.json` + `Contents/<bundle_下划线>/<module>-default.hap`）并带外层签名。发布流水线把直接 `.app` 上传到 AtomGit 主 release，把 `.tar.xz` 镜像与 `<formula>-<version>.app.json` 元数据上传到 GitHub 版本镜像 release；下载页（workflow `desktop-downloads`）定时读取元数据生成静态页面、`index.json` 与 `SHA256SUMS`。使用 `ohos-app` 或 `brew install` 的部署流程不受影响。
+`.app` 采用 DevEco Studio installerMode 的安装器兼容布局（`manifest.json` + `Contents/<bundle_下划线>/<module>-default.hap`）并带外层签名。发布流水线把直接 `.app` 上传到 AtomGit 主 release，把 `.tar.xz` 镜像与 `<formula>-<version>.app.json` 元数据上传到 GitHub 版本镜像 release；下载页（workflow `desktop-downloads`）在 desktop `.app` 发布并校验通过后通过 `repository_dispatch` 触发重建（密集触发由同一 concurrency group 自动合并排队任务），并以每 10 分钟定时任务兜底（catalog 相比线上 `index.json` 无变化时跳过 Pages 部署），生成静态页面、`index.json` 与 `SHA256SUMS`。使用 `ohos-app` 或 `brew install` 的部署流程不受影响。

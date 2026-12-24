@@ -867,6 +867,39 @@ def cmd_index(args):
           f"{sum(1 for a in catalog['apps'] if not a['available'])} unavailable)")
 
 
+def catalog_changed(local_catalog, live_text):
+    if not live_text:
+        return True
+    try:
+        live_catalog = json.loads(live_text)
+    except ValueError:
+        return True
+    if not isinstance(live_catalog, dict):
+        return True
+    local_body = {k: v for k, v in local_catalog.items() if k != "generated_at"}
+    live_body = {k: v for k, v in live_catalog.items() if k != "generated_at"}
+    return local_body != live_body
+
+
+def cmd_changed(args):
+    local_catalog = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
+    live_text = None
+    try:
+        req = urllib.request.Request(args.live_url, headers={
+            "User-Agent": "harmonybrew-desktop-downloads",
+            "Cache-Control": "no-cache",
+        })
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status == 200:
+                live_text = resp.read().decode("utf-8")
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"live index.json fetch failed ({exc}); deploying", file=sys.stderr)
+    changed = catalog_changed(local_catalog, live_text)
+    print("catalog changed; deploying" if changed else "catalog unchanged; skipping deploy",
+          file=sys.stderr)
+    print(f"changed={'true' if changed else 'false'}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -894,6 +927,11 @@ def main():
     index.add_argument("--root", default=".")
     index.add_argument("--out-dir", required=True)
     index.set_defaults(func=cmd_index)
+
+    changed = sub.add_parser("changed", help="check whether catalog differs from the live index.json")
+    changed.add_argument("--catalog", required=True)
+    changed.add_argument("--live-url", required=True)
+    changed.set_defaults(func=cmd_changed)
 
     args = parser.parse_args()
     args.func(args)

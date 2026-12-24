@@ -175,11 +175,36 @@ def test_repo_content_catalog():
     assert (root / "docs" / "desktop-apps" / "THIRD_PARTY_NOTICES.md").is_file()
 
 
+def test_catalog_changed():
+    local = {
+        "schema_version": 1,
+        "generated_at": "2026-12-24T00:00:00Z",
+        "apps": [{"formula": "alpha-desktop", "version": "1.0.1", "sha256": "bb"}],
+    }
+    live_same = json.dumps({
+        "apps": [{"sha256": "bb", "version": "1.0.1", "formula": "alpha-desktop"}],
+        "generated_at": "2026-12-23T23:00:00Z",
+        "schema_version": 1,
+    })
+    assert desktop_apps.catalog_changed(local, live_same) is False
+
+    live_old_version = json.dumps({
+        "schema_version": 1,
+        "generated_at": "2026-12-23T23:00:00Z",
+        "apps": [{"formula": "alpha-desktop", "version": "1.0.0", "sha256": "aa"}],
+    })
+    assert desktop_apps.catalog_changed(local, live_old_version) is True
+    assert desktop_apps.catalog_changed(local, "") is True
+    assert desktop_apps.catalog_changed(local, "not json") is True
+    assert desktop_apps.catalog_changed(local, "[]") is True
+
+
 def main():
     test_canonical_names()
     test_bundle_writes_archive_and_metadata()
     test_build_catalog_and_html()
     test_repo_content_catalog()
+    test_catalog_changed()
     print("test-desktop-apps: ok")
 
 

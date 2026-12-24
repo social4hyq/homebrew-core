@@ -306,6 +306,24 @@ jobs:
         if: inputs.upload
         run: .github/scripts/verify-poured.sh
 
+      # Desktop sidecars are on GitHub Releases and the bottle passed verify.
+      # GITHUB_TOKEN releases/pushes never fire release/push workflows, but an
+      # explicit repository_dispatch via GITHUB_TOKEN does (needs contents:write,
+      # already granted to every caller of this workflow). desktop-downloads
+      # serializes runs in one concurrency group and collapses queued pending
+      # runs, so bursts of desktop releases coalesce instead of stacking up.
+      - name: Notify desktop download index
+        if: success() && inputs.upload && steps.publish.outputs.desktop_app_published == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORMULA: ${{ inputs.formula }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/dispatches" \
+            -f event_type=desktop-app-published \
+            -f "client_payload[formula]=$FORMULA" >/dev/null \
+            || echo "::warning::could not dispatch desktop-downloads refresh"
+
       # publish failed before the bottle commit reached main → the release is
       # orphaned and safe to delete
       - name: Roll back atomgit release
