@@ -49,6 +49,7 @@ export default class EntryAbility extends NativeAbility {
 
   private clipboardPermissionRequested: boolean = false;
   private nativeCreated: boolean = false;
+  private nativeStarted: boolean = false;
   private windowStageStarted: boolean = false;
   private grantedAtLaunch: boolean = false;
   private restartRequested: boolean = false;
@@ -242,6 +243,14 @@ export default class EntryAbility extends NativeAbility {
       nativeModule.setLaunchWant(JSON.stringify(want.parameters ?? {}));
     }
     super.onCreate(want, launchParam);
+    return true;
+  }
+
+  private startNativeWorkbench(): void {
+    if (this.nativeStarted) {
+      return;
+    }
+    this.nativeStarted = true;
     try {
       if (typeof nativeModule.startDesktop !== "function") {
         throw new Error("startDesktop is unavailable");
@@ -259,7 +268,6 @@ export default class EntryAbility extends NativeAbility {
         nativeModule.handleNewWant(payload);
       }
     }
-    return true;
   }
 
   private activateNative(allowRestart: boolean): boolean {
@@ -320,6 +328,17 @@ export default class EntryAbility extends NativeAbility {
     windowStage.loadContent("pages/Index").catch((error: BusinessError) => {
       hilog.error(0x0000, TAG, "load permission guide failed: %{public}s", JSON.stringify(error));
     });
+  }
+
+  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    if (!this.nativeCreated) {
+      await windowStage.loadContent("pages/Index");
+      return;
+    }
+    // NativeAbility.onWindowStageCreate runs after the asynchronous NAPI init
+    // transaction, so startDesktop() must wait until this lifecycle stage.
+    this.startNativeWorkbench();
+    await super.loadWindowStageContent(windowStage);
   }
 
   override onWindowStageDestroy(): void {

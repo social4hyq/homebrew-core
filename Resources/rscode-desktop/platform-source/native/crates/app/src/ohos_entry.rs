@@ -105,10 +105,24 @@ pub(crate) fn apply_command_environment(env: &mut std::collections::HashMap<Stri
     env.remove("XDG_DATA_HOME");
 }
 
+fn hnp_org_roots(org: &str) -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(home) = std::env::var_os("HNP_PRIVATE_HOME") {
+        roots.push(std::path::PathBuf::from(home).join(org));
+    }
+    for base in ["/data/app", "/data/app/el1/bundle/100/hnp/com.social4hyq.rscode", "/data/service/hnp"] {
+        let root = std::path::Path::new(base).join(org);
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
 fn configure_host_path() {
     let Some(host_home) = host_home() else { return };
     let mut paths: Vec<std::path::PathBuf> = vec![
-        std::path::PathBuf::from("/data/service/hnp/bin"),
+        std::path::PathBuf::from("/data/app/bin"),
         host_home.join(".harmonybrew/bin"),
         host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
         host_home.join(".harmonybrew/sbin"),
@@ -119,7 +133,7 @@ fn configure_host_path() {
     if let Some(current) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&current));
     }
-    for entry in ["/usr/local/bin", "/usr/bin", "/bin", "/system/bin", "/vendor/bin", "/data/app/bin"] {
+    for entry in ["/usr/local/bin", "/usr/bin", "/bin", "/system/bin", "/vendor/bin", "/data/service/hnp/bin"] {
         paths.push(std::path::PathBuf::from(entry));
     }
     let mut seen = std::collections::HashSet::new();
@@ -199,11 +213,12 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("XDG_DATA_HOME", format!("{home}/.local/share")) };
     }
     let mut lib_entries = Vec::new();
-    let hnp_root = std::path::Path::new("/data/service/hnp/rscode-rg.org");
-    if let Ok(dirs) = std::fs::read_dir(hnp_root) {
-        let mut libs: Vec<String> = dirs.flatten().map(|entry| entry.path().join("lib")).filter(|lib| lib.is_dir()).map(|lib| lib.to_string_lossy().into_owned()).collect();
-        libs.sort();
-        lib_entries.extend(libs);
+    for hnp_root in hnp_org_roots("rscode-rg.org") {
+        if let Ok(dirs) = std::fs::read_dir(hnp_root) {
+            let mut libs: Vec<String> = dirs.flatten().map(|entry| entry.path().join("lib")).filter(|lib| lib.is_dir()).map(|lib| lib.to_string_lossy().into_owned()).collect();
+            libs.sort();
+            lib_entries.extend(libs);
+        }
     }
     if !lib_entries.is_empty() {
         if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
@@ -213,9 +228,12 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("LD_LIBRARY_PATH", lib_entries.join(":")) };
     }
     configure_host_path();
-    if std::path::Path::new("/data/service/hnp/bin/rscode-sh").is_file() {
+    let packaged_shell = ["/data/app/bin/rscode-sh", "/data/service/hnp/bin/rscode-sh"]
+        .into_iter()
+        .find(|path| std::path::Path::new(path).is_file());
+    if let Some(shell) = packaged_shell {
         // SAFETY: called after the permission gate, before any worker thread starts.
-        unsafe { std::env::set_var("SHELL", "/data/service/hnp/bin/rscode-sh") };
+        unsafe { std::env::set_var("SHELL", shell) };
     } else if std::env::var_os("SHELL").is_none() {
         let shell = if std::path::Path::new("/system/bin/sh").is_file() {
             "/system/bin/sh"
@@ -238,29 +256,37 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("SSL_CERT_DIR", "/etc/security/certificates") };
     }
 
-    // The app files ship as the rscode-app HNP, installed under /data/service/hnp/rscode-app.org/rscode-app_<version>/resources/app.
-    let hnp_root = std::path::Path::new("/data/service/hnp/rscode-app.org");
+    // The app files ship as the private rscode-app HNP, installed under /data/app/rscode-app.org/rscode-app_<version>/resources/app.
+    let app_roots = hnp_org_roots("rscode-app.org");
     let app_root = std::env::var_os("RSCODE_APP_ROOT").map(std::path::PathBuf::from).or_else(|| {
-        let mut dirs: Vec<_> = std::fs::read_dir(hnp_root).ok()?.filter_map(|entry| entry.ok()).map(|entry| entry.path()).filter(|path| {
-            path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("rscode-app_"))
-                && path.join("resources/app/product.json").is_file()
-        }).collect();
-        dirs.sort();
-        dirs.pop().map(|dir| dir.join("resources/app"))
+        for hnp_root in &app_roots {
+            let Ok(entries) = std::fs::read_dir(hnp_root) else { continue };
+            let mut dirs: Vec<_> = entries.filter_map(|entry| entry.ok()).map(|entry| entry.path()).filter(|path| {
+                path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("rscode-app_"))
+                    && path.join("resources/app/product.json").is_file()
+            }).collect();
+            dirs.sort();
+            if let Some(dir) = dirs.pop() {
+                return Some(dir.join("resources/app"));
+            }
+        }
+        None
     });
     if let Some(root) = app_root {
         log::info!("rscode app root: {}", root.display());
         // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("RSCODE_APP_ROOT", &root) };
     } else {
-        log::warn!("rscode app root not found under {}", hnp_root.display());
+        log::warn!("rscode app root not found under {:?}", app_roots);
     }
 }
 
 #[openharmony_ability_derive::ability]
 fn openharmony_app(app: OpenHarmonyApp) {
     sigsys::install();
-    ohos_hilog_binding::log::init_once(ohos_hilog_binding::log::Config::default());
+    ohos_hilog_binding::log::init_once(
+        ohos_hilog_binding::log::Config::default().with_max_level(log::LevelFilter::Info),
+    );
     panic_log::install();
     let _ = tracing_log::LogTracer::init();
     crate::ohos_platform::install(&app);
