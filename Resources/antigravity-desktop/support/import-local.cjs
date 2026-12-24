@@ -159,8 +159,11 @@ async function extractTarGz(snapshot, wanted, onExtract, prefixDir) {
           if (type === 'L' || type === 'x' || type === 'g') {
             current = { metadata: type, size, remaining: size, chunks: [], padding: null };
           } else {
-            let target = (type === '0' || type === '\0' || type === '') ? wanted[normalized] : null;
-            if (!target && prefixDir && normalized.startsWith(prefixDir.tarPrefix)) {
+            const isRegularFile = type === '0' || type === '\0' || type === '';
+            let target = isRegularFile ? wanted[normalized] : null;
+            // GNU tar directory entries may omit the trailing slash. Let file
+            // extraction create parent directories as needed.
+            if (isRegularFile && !target && prefixDir && normalized.startsWith(prefixDir.tarPrefix)) {
               const relative = normalized.slice(prefixDir.tarPrefix.length);
               const parts = relative.split('/');
               if (relative && !relative.includes('\\') &&
@@ -581,4 +584,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { importLocal, prepareRuntime, ensureEngineRuntimeSync, extractAsarFile };
+module.exports = { importLocal, prepareRuntime, ensureEngineRuntimeSync, extractAsarFile, extractTarGz };

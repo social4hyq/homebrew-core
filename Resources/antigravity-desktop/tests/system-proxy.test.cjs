@@ -146,3 +146,30 @@ test('the sideloaded Hub loads from userData and clears the startup marker witho
   assert.equal(fs.existsSync(pending), false);
   launch();
 });
+
+test('unpacks files beneath tar directory entries without a trailing slash', async (t) => {
+  const { extractTarGz } = require('./import-local.cjs');
+  const { gzipSync } = require('node:zlib');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'agy-extract-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const archive = path.join(dir, 'vendor.tar.gz');
+  const unpacked = path.join(dir, 'app.asar.unpacked');
+  const file = Buffer.from('skill content');
+  const header = (name, type, size) => {
+    const block = Buffer.alloc(512);
+    block.write(name);
+    block.write(size.toString(8).padStart(11, '0'), 124);
+    block.write(type, 156);
+    return block;
+  };
+  const prefix = 'app.asar.unpacked/';
+  fs.writeFileSync(archive, gzipSync(Buffer.concat([
+    header(prefix + 'a11y-debugging', '5', 0),
+    header(prefix + 'a11y-debugging/SKILL.md', '0', file.length),
+    file,
+    Buffer.alloc(512 - file.length),
+  ])));
+
+  await extractTarGz(archive, {}, undefined, { tarPrefix: prefix, outDir: unpacked });
+  assert.deepEqual(fs.readFileSync(path.join(unpacked, 'a11y-debugging', 'SKILL.md')), file);
+});
