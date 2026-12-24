@@ -1,13 +1,11 @@
 class DeepseekHarnessDesktop < Formula
   desc "Desktop shell for the DeepSeek Harness agent (Electron window on local dsh web)"
   homepage "https://github.com/deepseek-ai/deepseek-harness"
-  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.3.0-rc.4.tar.gz"
-  sha256 "b572e809f36f597a37d9a4fb6071e75f808b499607458b6e5708f4e910fdb35e"
+  url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.4.0-alpha.1.tar.gz"
+  sha256 "54f88676a275fcf847f66d04784f1e52c0f1bc71323c5a00c09ba0d55fc821f9"
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-
-  revision 3
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
