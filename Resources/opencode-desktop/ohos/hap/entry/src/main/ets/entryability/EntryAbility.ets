@@ -1,4 +1,4 @@
-import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, Permissions, Want } from '@kit.AbilityKit';
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import bundleManager from '@ohos.bundle.bundleManager';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -10,14 +10,46 @@ import * as nativeModule from 'libopencode_desktop_ohos.so';
 
 const TAG = 'OpenCode';
 
+const HOST_HOME = '/storage/Users/currentUser';
+const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
+const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
+
 export default class EntryAbility extends NativeAbility {
   public moduleName: string = 'opencode_desktop_ohos';
   public defaultPage: boolean = true;
   public bridgePlugins = [];
 
-  private nativeReady: boolean = false;
+  private nativeCreated: boolean = false;
+  private windowStageStarted: boolean = false;
   private launchNative: boolean = false;
-  private mainWindow: window.Window | null = null;
+  private grantedAtLaunch: boolean = false;
+  private restartRequested: boolean = false;
+  private pendingWant: Want | null = null;
+  private pendingLaunchParam: AbilityConstant.LaunchParam | null = null;
+  private windowStage: window.WindowStage | null = null;
+  private permissionWatcherRegistered: boolean = false;
+  private windowStageEventWatched: boolean = false;
+
+  private readonly onPermissionGrantedEvent = (): void => {
+    this.activateNative(true);
+  };
+
+  private readonly onRestartAppEvent = (): void => {
+    this.restartForFreshSandbox();
+  };
+
+  private readonly onPermissionStateChange = (info: abilityAccessCtrl.PermissionStateChangeInfo): void => {
+    if (info.change === abilityAccessCtrl.PermissionStateChangeType.PERMISSION_GRANTED_OPER) {
+      hilog.info(0x0000, TAG, 'full-disk permission state changed to granted');
+      this.activateNative(true);
+    }
+  };
+
+  private readonly handlePermissionWindowStageEvent = (event: window.WindowStageEventType): void => {
+    if (event === window.WindowStageEventType.ACTIVE || event === window.WindowStageEventType.SHOWN) {
+      this.activateNative(true);
+    }
+  };
 
   private hasWeakSandboxAccess(): boolean {
     try {
@@ -32,10 +64,25 @@ export default class EntryAbility extends NativeAbility {
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
         return false;
       }
-      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+      return manager.checkAccessTokenSync(tokenId, FULL_DISK_PERMISSION) ===
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED ||
         manager.checkAccessTokenSync(tokenId, 'ohos.permission.READ_WRITE_USER_FILE') ===
         abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  private hasHostDirectoryAccess(): boolean {
+    try {
+      if (fs.accessSync(`${HOST_HOME}/Documents`)) {
+        return true;
+      }
+    } catch (error) {
+      // Fall through to check home directory visibility.
+    }
+    try {
+      return fs.listFileSync(HOST_HOME, { listNum: 1 }).length > 0;
     } catch (error) {
       return false;
     }
@@ -81,52 +128,189 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  private activateNativeIfPossible(switchContent: boolean): boolean {
-    if (this.launchNative) {
+  private registerPermissionWatcher(): void {
+    if (this.permissionWatcherRegistered) {
+      return;
+    }
+    try {
+      abilityAccessCtrl.createAtManager().on(
+        'selfPermissionStateChange',
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+      this.permissionWatcherRegistered = true;
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, 'watch full-disk permission failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+  }
+
+  private unregisterPermissionWatcher(): void {
+    if (!this.permissionWatcherRegistered) {
+      return;
+    }
+    this.permissionWatcherRegistered = false;
+    try {
+      abilityAccessCtrl.createAtManager().off(
+        'selfPermissionStateChange',
+        WATCHED_PERMISSIONS,
+        this.onPermissionStateChange,
+      );
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private unregisterWindowStageWatcher(): void {
+    if (!this.windowStageEventWatched || this.windowStage === null) {
+      this.windowStageEventWatched = false;
+      return;
+    }
+    this.windowStageEventWatched = false;
+    try {
+      this.windowStage.off('windowStageEvent', this.handlePermissionWindowStageEvent);
+    } catch (error) {
+      // Ignore cleanup failures.
+    }
+  }
+
+  private restartForFreshSandbox(): boolean {
+    if (this.restartRequested) {
       return true;
     }
-    if (!this.nativeReady || !this.hasWeakSandboxAccess()) {
+    try {
+      const restartWant: Want = {
+        bundleName: this.context.abilityInfo.bundleName,
+        abilityName: this.context.abilityInfo.name,
+      };
+      this.restartRequested = true;
+      this.context.getApplicationContext().restartApp(restartWant);
+      return true;
+    } catch (error) {
+      this.restartRequested = false;
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, 'restartApp deferred: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+      this.context.eventHub.emit('opencodeRestartRequired');
       return false;
     }
+  }
+
+  private ensureNativeCreated(allowRestart: boolean): boolean {
+    if (this.nativeCreated) {
+      return true;
+    }
+    if (!this.hasWeakSandboxAccess()) {
+      return false;
+    }
+    if (!this.grantedAtLaunch && !this.hasHostDirectoryAccess()) {
+      hilog.info(0x0000, TAG, 'full-disk permission granted mid-session but host directory is not yet mounted');
+      if (allowRestart) {
+        this.restartForFreshSandbox();
+      } else {
+        this.context.eventHub.emit('opencodeRestartRequired');
+      }
+      return false;
+    }
+    const want = this.pendingWant;
+    const launchParam = this.pendingLaunchParam;
+    if (want === null || launchParam === null) {
+      return false;
+    }
+    if (typeof nativeModule.init !== 'function') {
+      throw new Error('OpenCode native module is unavailable');
+    }
+    this.nativeCreated = true;
+    this.unregisterPermissionWatcher();
+    hilog.info(0x0000, TAG, 'EntryAbility native start');
+    super.onCreate(want, launchParam);
     this.startNative();
-    const mainWindow = this.mainWindow;
-    if (switchContent && mainWindow !== null) {
-      mainWindow.loadContentByName('NativeAbility').catch((error: BusinessError) => {
-        hilog.error(0x0000, TAG, 'load OpenCode content failed: %{public}s', JSON.stringify(error));
-      });
+    return true;
+  }
+
+  private activateNative(allowRestart: boolean): boolean {
+    if (!this.ensureNativeCreated(allowRestart)) {
+      return false;
+    }
+    const windowStage = this.windowStage;
+    if (windowStage !== null && !this.windowStageStarted) {
+      this.windowStageStarted = true;
+      this.unregisterWindowStageWatcher();
+      super.onWindowStageCreate(windowStage);
     }
     return true;
   }
 
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    if (typeof nativeModule.init !== 'function') {
-      throw new Error('OpenCode native module is unavailable');
+    this.pendingWant = want;
+    this.pendingLaunchParam = launchParam;
+    this.grantedAtLaunch = this.hasWeakSandboxAccess();
+    this.context.eventHub.on('opencodePermissionGranted', this.onPermissionGrantedEvent);
+    this.context.eventHub.on('opencodeRestartApp', this.onRestartAppEvent);
+    if (!this.ensureNativeCreated(false)) {
+      this.registerPermissionWatcher();
     }
-    this.context.eventHub.on('opencodePermissionGranted', () => {
-      this.activateNativeIfPossible(true);
-    });
-    hilog.info(0x0000, TAG, 'EntryAbility onCreate');
-    super.onCreate(want, launchParam);
   }
 
-  protected override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+  override onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    if (!this.nativeCreated) {
+      this.pendingWant = want;
+      this.pendingLaunchParam = launchParam;
+      this.activateNative(true);
+      return;
+    }
+    super.onNewWant(want, launchParam);
+  }
+
+  override onWindowStageCreate(windowStage: window.WindowStage): void {
+    this.windowStage = windowStage;
+    if (this.activateNative(false)) {
+      return;
+    }
     try {
-      this.mainWindow = windowStage.getMainWindowSync();
+      windowStage.on('windowStageEvent', this.handlePermissionWindowStageEvent);
+      this.windowStageEventWatched = true;
     } catch (error) {
       const failure = error as BusinessError;
-      hilog.warn(0x0000, TAG, 'resolve main window failed: %{public}s',
+      hilog.warn(0x0000, TAG, 'watch windowStageEvent failed: %{public}s',
         failure.message ? failure.message : JSON.stringify(error));
     }
-    this.nativeReady = true;
-    if (this.activateNativeIfPossible(false)) {
-      await super.loadWindowStageContent(windowStage);
-    } else {
-      await windowStage.loadContent('pages/Index');
+    windowStage.loadContent('pages/Index').catch((error: BusinessError) => {
+      hilog.error(0x0000, TAG, 'load permission guide failed: %{public}s', JSON.stringify(error));
+    });
+  }
+
+  override onWindowStageDestroy(): void {
+    this.unregisterWindowStageWatcher();
+    if (this.windowStageStarted) {
+      super.onWindowStageDestroy();
+    }
+    this.windowStage = null;
+    this.windowStageStarted = false;
+  }
+
+  override onConfigurationUpdate(newConfig: Configuration): void {
+    if (this.nativeCreated) {
+      super.onConfigurationUpdate(newConfig);
     }
   }
 
   override onForeground(): void {
-    super.onForeground();
-    this.activateNativeIfPossible(true);
+    if (this.nativeCreated) {
+      super.onForeground();
+    }
+    this.activateNative(true);
+  }
+
+  override onDestroy(): Promise<void> {
+    this.unregisterPermissionWatcher();
+    this.unregisterWindowStageWatcher();
+    this.context.eventHub.off('opencodePermissionGranted', this.onPermissionGrantedEvent);
+    this.context.eventHub.off('opencodeRestartApp', this.onRestartAppEvent);
+    if (this.nativeCreated) {
+      return super.onDestroy();
+    }
+    return Promise.resolve();
   }
 }

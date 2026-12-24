@@ -2,8 +2,12 @@
   "color": [
     { "name": "start_window_background", "value": "#17191D" },
     { "name": "window_base", "value": "#17191D" },
+    { "name": "surface", "value": "#1F242B" },
+    { "name": "border_default", "value": "#2E3540" },
+    { "name": "brand_primary", "value": "#3B82F6" },
     { "name": "text_primary", "value": "#F1F5F9" },
     { "name": "text_secondary", "value": "#94A3B8" },
+    { "name": "text_link", "value": "#60A5FA" },
     { "name": "status_error", "value": "#F87171" }
   ]
 }
