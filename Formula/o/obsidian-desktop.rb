@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 41
+  revision 42
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r45"
@@ -113,10 +113,10 @@ class ObsidianDesktop < Formula
     # The shared Electron template ships version 1.0.1/1000001. Write the real
     # formula version into the HAP so device status and upgrades are meaningful.
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
+    # Reserve +3 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -462,6 +462,8 @@ class ObsidianDesktop < Formula
     assert_match "obsidianPermissionGranted", entry_abc
     assert_match "openPermissionOnSetting", entry_abc
     assert_match "PermissionGuide", entry_abc
+    assert_match "selfPermissionStateChange", entry_abc
+    assert_match "windowStageEvent", entry_abc
 
     # The CLI bridge propagates a half-close from the host wrapper, so piped
     # stdin (`echo x | obsidian read`) ends the upstream instead of hanging.
