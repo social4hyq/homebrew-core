@@ -1,4 +1,27 @@
 #[derive(Clone, Debug, Default)]
+pub struct SideloadApp {
+    pub available: bool,
+    pub formula: String,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+    pub version_code: i64,
+    pub bundle_id: String,
+    pub size: u64,
+    pub sha256: String,
+    pub download_url: String,
+    pub mirror_url: String,
+    pub detail_url: String,
+    pub published_at: String,
+    pub category: String,
+    pub compat: String,
+    pub install_note: String,
+    pub features: Vec<String>,
+    pub license: String,
+    pub homepage: String,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct DesktopApp {
     pub id: String,
     pub name: String,
@@ -25,6 +48,7 @@ pub struct DesktopApp {
     pub state: String,
     pub reason: String,
     pub error_detail: String,
+    pub sideload: Option<SideloadApp>,
 }
 
 impl DesktopApp {
@@ -70,9 +94,27 @@ impl DesktopApp {
 
     pub fn is_self_managed(&self) -> bool {
         matches!(
-            self.name.as_str(),
+            short_formula(&self.id),
             "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
         )
+    }
+
+    /// The local Formula / `ohos-app` debug channel is present when the app was
+    /// discovered from a local tap or has an installed descriptor on this host.
+    pub fn has_debug_channel(&self) -> bool {
+        !self.tap.is_empty() || self.formula_installed
+    }
+
+    pub fn sideload_available(&self) -> bool {
+        self.sideload.as_ref().is_some_and(|app| app.available)
+    }
+
+    pub fn sideload_downloadable(&self) -> bool {
+        self.sideload_available()
+            && self
+                .sideload
+                .as_ref()
+                .is_some_and(|app| !app.download_url.is_empty() || !app.detail_url.is_empty())
     }
 
     pub fn has_update(&self) -> bool {
@@ -271,6 +313,10 @@ pub fn desktop_action_refresh(action: DesktopAppAction, success: bool) -> Deskto
     plan
 }
 
+fn short_formula(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
 pub fn merge_desktop_inventory(
     catalogue: Vec<DesktopApp>,
     delivered: Vec<DesktopApp>,
@@ -290,6 +336,68 @@ pub fn merge_desktop_inventory(
         }
     }
     apps.sort_by(|left, right| left.name.cmp(&right.name));
+    apps
+}
+
+/// Merge the website's sideload `.app` catalogue into the local debug
+/// catalogue. Apps are matched by Formula name so both channels appear on one
+/// row; sideload-only apps remain visible even without a local tap entry.
+pub fn merge_sideload_catalogue(
+    mut apps: Vec<DesktopApp>,
+    sideload: Vec<SideloadApp>,
+) -> Vec<DesktopApp> {
+    for entry in sideload {
+        let formula = entry.formula.clone();
+        if let Some(app) = apps
+            .iter_mut()
+            .find(|app| short_formula(&app.id) == formula.as_str())
+        {
+            if !entry.name.is_empty() {
+                app.name = entry.name.clone();
+            }
+            if app.desc.is_empty() {
+                app.desc = entry.description.clone();
+            }
+            if app.bundle_id.is_empty() {
+                app.bundle_id = entry.bundle_id.clone();
+            }
+            if app.homepage.is_empty() {
+                app.homepage = entry.homepage.clone();
+            }
+            if app.license.is_empty() {
+                app.license = entry.license.clone();
+            }
+            app.sideload = Some(entry);
+        } else {
+            let sideload_state = if entry.available {
+                "sideload".to_string()
+            } else {
+                "unavailable".to_string()
+            };
+            apps.push(DesktopApp {
+                id: format!("social4hyq/core/{formula}"),
+                name: if entry.name.is_empty() {
+                    formula.clone()
+                } else {
+                    entry.name.clone()
+                },
+                desc: entry.description.clone(),
+                license: entry.license.clone(),
+                homepage: entry.homepage.clone(),
+                bundle_id: entry.bundle_id.clone(),
+                can_install: false,
+                state: sideload_state,
+                sideload: Some(entry),
+                ..DesktopApp::default()
+            });
+        }
+    }
+    apps.sort_by(|left, right| {
+        left.name
+            .to_lowercase()
+            .cmp(&right.name.to_lowercase())
+            .then_with(|| left.id.cmp(&right.id))
+    });
     apps
 }
 
@@ -560,5 +668,73 @@ mod tests {
         let found = filtered_desktop_apps(&apps, "editor", 0);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "available-desktop");
+    }
+
+    fn sideload(formula: &str, title: &str, version: &str) -> SideloadApp {
+        SideloadApp {
+            available: true,
+            formula: formula.to_string(),
+            name: title.to_string(),
+            description: "Website description".into(),
+            version: version.to_string(),
+            version_code: 4004,
+            bundle_id: "com.example.demo".into(),
+            size: 9_674_396,
+            sha256: "abc123".into(),
+            download_url: "https://atomgit.com/social4hyq/homebrew-core/releases/download/demo.app"
+                .into(),
+            mirror_url: "https://github.com/social4hyq/homebrew-core/releases/download/demo.tar.xz"
+                .into(),
+            detail_url: "https://social4hyq.github.io/homebrew-core/apps/demo-desktop.html".into(),
+            ..SideloadApp::default()
+        }
+    }
+
+    #[test]
+    fn sideload_catalogue_merges_by_formula_and_keeps_channels_separate() {
+        let mut debug = app("social4hyq/core/demo-desktop");
+        debug.tap = "social4hyq/core".into();
+        debug.formula_installed = true;
+        debug.installed = Some(true);
+        debug.running = Some(false);
+        let merged =
+            merge_sideload_catalogue(vec![debug], vec![sideload("demo-desktop", "Demo", "1.2.0")]);
+        assert_eq!(merged.len(), 1);
+        let demo = &merged[0];
+        assert_eq!(demo.name, "Demo");
+        assert!(demo.has_debug_channel());
+        assert!(demo.sideload_downloadable());
+        assert_eq!(demo.sideload.as_ref().unwrap().version, "1.2.0");
+        assert_eq!(demo.installed, Some(true));
+        assert_eq!(demo.primary_action(), Some(DesktopPrimaryAction::Start));
+    }
+
+    #[test]
+    fn website_only_apps_are_visible_without_debug_installation() {
+        let merged =
+            merge_sideload_catalogue(Vec::new(), vec![sideload("demo-desktop", "Demo", "1.2.0")]);
+        assert_eq!(merged.len(), 1);
+        let demo = &merged[0];
+        assert_eq!(demo.id, "social4hyq/core/demo-desktop");
+        assert_eq!(demo.name, "Demo");
+        assert_eq!(demo.desc, "Website description");
+        assert!(!demo.has_debug_channel());
+        assert!(demo.sideload_downloadable());
+        assert_eq!(demo.primary_action(), None);
+        assert!(demo.complete_uninstall_steps().is_empty());
+    }
+
+    #[test]
+    fn self_managed_detection_uses_formula_id_not_website_title() {
+        let sideload = sideload("brewui-desktop", "BrewUI", "0.4.0");
+        let mut brewui = app("social4hyq/core/brewui-desktop");
+        brewui.tap = "social4hyq/core".into();
+        brewui.formula_installed = true;
+        brewui.installed = Some(true);
+        brewui.running = Some(true);
+        let merged = merge_sideload_catalogue(vec![brewui], vec![sideload]);
+        assert_eq!(merged[0].name, "BrewUI");
+        assert_eq!(merged[0].primary_action(), None);
+        assert!(merged[0].complete_uninstall_steps().is_empty());
     }
 }

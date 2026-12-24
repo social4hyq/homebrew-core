@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 //! Host bridge client and data parsing for the GPUI interface.
 
-pub use crate::desktop::{DesktopApp, DesktopState};
+pub use crate::desktop::{DesktopApp, DesktopState, SideloadApp};
 use crate::links;
 use crate::proxy::{self, SystemProxy};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const HOST_ADDR: &str = "127.0.0.1:19877";
+const DESKTOP_SIDELOAD_SITE: &str = "https://social4hyq.github.io/homebrew-core/";
+const DESKTOP_SIDELOAD_INDEX_URL: &str = "https://social4hyq.github.io/homebrew-core/index.json";
+const DESKTOP_SIDELOAD_CACHE_AGE: Duration = Duration::from_secs(10 * 60);
 const FALLBACK_HOME: &str = "/storage/Users/currentUser";
 const SANDBOX_FILES: &str = "/data/storage/el2/base/haps/entry/files";
 const SANDBOX_CACHE: &str = "/data/storage/el2/base/haps/entry/cache";
@@ -991,6 +994,163 @@ pub fn load_desktop_catalogue(
     }
 }
 
+fn resolve_sideload_url(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if raw.starts_with("https://") {
+        return raw.to_string();
+    }
+    if raw.starts_with("http://") || raw.starts_with("//") {
+        return String::new();
+    }
+    format!("{DESKTOP_SIDELOAD_SITE}{}", raw.trim_start_matches('/'))
+}
+
+pub fn parse_sideload_catalogue(json: &str) -> Result<Vec<SideloadApp>, String> {
+    let value: Value =
+        serde_json::from_str(json).map_err(|error| format!("侧载应用目录解析失败：{error}"))?;
+    let schema_version = value
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if schema_version != 1 {
+        return Err(format!("不支持的侧载应用目录版本：{schema_version}"));
+    }
+    let mut apps = Vec::new();
+    for item in value
+        .get("apps")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let formula = str_of(item, "formula");
+        if formula.is_empty() {
+            continue;
+        }
+        let atomgit_url = str_of(item, "atomgit_url");
+        let github_url = str_of(item, "github_url");
+        let download_url = if atomgit_url.starts_with("https://") {
+            atomgit_url
+        } else if github_url.starts_with("https://") {
+            github_url.clone()
+        } else {
+            String::new()
+        };
+        let homepage = str_of(item, "homepage");
+        let homepage = if homepage.starts_with("https://") || homepage.starts_with("http://") {
+            homepage
+        } else {
+            String::new()
+        };
+        apps.push(SideloadApp {
+            available: item
+                .get("available")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            formula,
+            name: str_of(item, "name"),
+            description: str_of(item, "description"),
+            version: str_of(item, "version"),
+            version_code: json_i64(item.get("version_code")),
+            bundle_id: str_of(item, "bundle_id"),
+            size: item
+                .get("size")
+                .and_then(Value::as_u64)
+                .or_else(|| {
+                    item.get("size")
+                        .and_then(Value::as_str)
+                        .and_then(|text| text.parse().ok())
+                })
+                .unwrap_or(0),
+            sha256: str_of(item, "sha256"),
+            download_url,
+            mirror_url: if github_url.starts_with("https://") {
+                github_url
+            } else {
+                String::new()
+            },
+            detail_url: resolve_sideload_url(&str_of(item, "detail_url")),
+            published_at: str_of(item, "published_at"),
+            category: str_of(item, "category"),
+            compat: str_of(item, "compat"),
+            install_note: str_of(item, "install_note"),
+            features: string_array(item.get("features")),
+            license: str_of(item, "license"),
+            homepage,
+        });
+    }
+    Ok(apps)
+}
+
+#[derive(Serialize, Deserialize)]
+struct CachedSideloadCatalogue {
+    fetched_at: u64,
+    raw: String,
+}
+
+fn read_cached_sideload_catalogue(cache_file: &Path) -> Option<CachedSideloadCatalogue> {
+    let raw = fs::read_to_string(cache_file).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn fetch_sideload_catalogue(env: &HostEnv) -> Result<String, String> {
+    let mut cmd = Command::new("/usr/bin/curl");
+    cmd.args([
+        "-fsSL",
+        "--connect-timeout",
+        "8",
+        "--max-time",
+        "25",
+        "--max-filesize",
+        "2097152",
+        "-H",
+        "Cache-Control: no-cache",
+    ]);
+    let ca_args = proxy::curl_ca_args(available_ca_bundle(&env.ca_cert_file).as_deref());
+    cmd.args(&ca_args);
+    cmd.arg(DESKTOP_SIDELOAD_INDEX_URL);
+    apply_proxy_env(&mut cmd, &system_proxy_environment(env));
+    let output = cmd.output().map_err(|e| format!("无法启动 curl：{e}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "侧载应用目录请求失败：{}。若为企业代理环境，请在系统设置中安装企业网关 CA 证书后重试",
+            detail.trim()
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|error| format!("侧载应用目录编码无效：{error}"))
+}
+
+pub fn load_sideload_catalogue(env: &HostEnv, refresh: bool) -> Result<Vec<SideloadApp>, String> {
+    let cache_file = env.cache_dir.join("brewui-gpui-desktop-sideload-v1.json");
+    let cached = read_cached_sideload_catalogue(&cache_file);
+    if !refresh
+        && let Some(cached) = &cached
+        && now_millis().saturating_sub(cached.fetched_at)
+            < DESKTOP_SIDELOAD_CACHE_AGE.as_millis() as u64
+        && let Ok(apps) = parse_sideload_catalogue(&cached.raw)
+    {
+        return Ok(apps);
+    }
+    match fetch_sideload_catalogue(env) {
+        Ok(raw) => {
+            let apps = parse_sideload_catalogue(&raw)?;
+            let snapshot = CachedSideloadCatalogue {
+                fetched_at: now_millis(),
+                raw,
+            };
+            if let Ok(serialized) = serde_json::to_string(&snapshot) {
+                let _ = fs::write(&cache_file, serialized);
+            }
+            Ok(apps)
+        }
+        Err(error) => cached
+            .and_then(|cached| parse_sideload_catalogue(&cached.raw).ok())
+            .ok_or(error),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ConfigItem {
     pub key: String,
@@ -1565,5 +1725,52 @@ mod tests {
     #[test]
     fn desktop_catalogue_rejects_invalid_json() {
         assert!(parse_desktop_catalogue("not json", &[]).is_err());
+    }
+
+    #[test]
+    fn sideload_catalogue_reads_website_index() {
+        let raw = r#"{
+          "schema_version": 1,
+          "generated_at": "2026-12-24T08:49:30Z",
+          "apps": [
+            {
+              "available": true,
+              "formula": "brewui-desktop",
+              "name": "BrewUI",
+              "description": "Homebrew GUI",
+              "version": "0.4.0",
+              "version_code": 4004,
+              "bundle_id": "com.social4hyq.brewui",
+              "size": 9674396,
+              "sha256": "abc123",
+              "detail_url": "apps/brewui-desktop.html",
+              "atomgit_url": "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r45/brewui-desktop-0.4.0.app",
+              "github_url": "https://github.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0/brewui-desktop-0.4.0-app.tar.xz",
+              "published_at": "2026-12-23T16:06:23Z",
+              "features": ["Homebrew GUI", "Desktop apps"]
+            }
+          ]
+        }"#;
+        let apps = parse_sideload_catalogue(raw).unwrap();
+        assert_eq!(apps.len(), 1);
+        let app = &apps[0];
+        assert!(app.available);
+        assert_eq!(app.formula, "brewui-desktop");
+        assert_eq!(app.name, "BrewUI");
+        assert_eq!(app.version_code, 4004);
+        assert_eq!(app.size, 9_674_396);
+        assert_eq!(
+            app.detail_url,
+            "https://social4hyq.github.io/homebrew-core/apps/brewui-desktop.html"
+        );
+        assert!(app.download_url.ends_with(".app"));
+        assert!(app.mirror_url.ends_with(".tar.xz"));
+        assert_eq!(app.features, vec!["Homebrew GUI", "Desktop apps"]);
+    }
+
+    #[test]
+    fn sideload_catalogue_rejects_unknown_schema() {
+        assert!(parse_sideload_catalogue(r#"{"schema_version":2,"apps":[]}"#).is_err());
+        assert!(parse_sideload_catalogue("not json").is_err());
     }
 }

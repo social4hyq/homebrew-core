@@ -5,7 +5,8 @@ pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
 use crate::desktop::{
     DesktopAppAction, DesktopCompletionRefresh, DesktopTaskStep, desktop_action_refresh,
-    desktop_completion_refresh, filtered_desktop_apps, merge_desktop_inventory, next_desktop_steps,
+    desktop_completion_refresh, filtered_desktop_apps, merge_desktop_inventory,
+    merge_sideload_catalogue, next_desktop_steps,
 };
 use crate::edit::{EditHistory, TextEditState};
 use crate::host::{
@@ -70,8 +71,8 @@ impl Page {
                 "Available upgrades and version previews",
             ),
             Page::DesktopApps => l10n::text(
-                "发现、安装和管理 OHOS 桌面应用",
-                "Discover, install and manage OHOS desktop apps",
+                "浏览侧载下载并管理调试签名安装的 OHOS 桌面应用",
+                "Browse sideload downloads and manage debug-signed OHOS desktop apps",
             ),
             Page::Discover => l10n::text(
                 "浏览 Harmonybrew 软件源目录",
@@ -104,8 +105,8 @@ impl Page {
                 "Search Harmonybrew packages",
             )),
             Page::DesktopApps => Some(l10n::text(
-                "搜索桌面应用、应用 ID 或包名",
-                "Search desktop apps, app IDs or packages",
+                "搜索桌面应用、侧载目录或调试 Formula",
+                "Search desktop apps, sideload catalogue or debug formulae",
             )),
             _ => None,
         }
@@ -1513,13 +1514,38 @@ impl BrewUi {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let snapshot = host::query_desktop_apps(&env2)?;
-                    match host::load_desktop_catalogue(&env2, &snapshot.formula_ids, refresh) {
-                        Ok(catalogue) => {
-                            Ok((merge_desktop_inventory(catalogue, snapshot.apps), None))
+                    let mut warnings = Vec::new();
+                    let snapshot = match host::query_desktop_apps(&env2) {
+                        Ok(snapshot) => snapshot,
+                        Err(error) => {
+                            warnings.push(format!("本地桌面应用状态：{error}"));
+                            host::DesktopSnapshot {
+                                apps: Vec::new(),
+                                formula_ids: Vec::new(),
+                            }
                         }
-                        Err(error) => Ok((snapshot.apps, Some(error))),
-                    }
+                    };
+                    let debug_catalogue =
+                        match host::load_desktop_catalogue(&env2, &snapshot.formula_ids, refresh) {
+                            Ok(catalogue) => catalogue,
+                            Err(error) => {
+                                warnings.push(format!("调试目录：{error}"));
+                                Vec::new()
+                            }
+                        };
+                    let sideload_catalogue = match host::load_sideload_catalogue(&env2, refresh) {
+                        Ok(catalogue) => catalogue,
+                        Err(error) => {
+                            warnings.push(format!("侧载目录：{error}"));
+                            Vec::new()
+                        }
+                    };
+                    let apps = merge_sideload_catalogue(
+                        merge_desktop_inventory(debug_catalogue, snapshot.apps),
+                        sideload_catalogue,
+                    );
+                    let warning = (!warnings.is_empty()).then(|| warnings.join("；"));
+                    Ok((apps, warning))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -1544,7 +1570,9 @@ impl BrewUi {
                         this.desktop_apps = apps;
                         this.desktop_catalogue_error = warning.unwrap_or_default();
                         this.ensure_selection();
-                        if refresh_states && !this.desktop_apps.is_empty() {
+                        let has_installed_debug =
+                            this.desktop_apps.iter().any(|app| app.formula_installed);
+                        if refresh_states && has_installed_debug {
                             this.refresh_desktop_state(window, cx);
                         } else if let Some(id) = after_app {
                             this.refresh_desktop_app_quiet(id, window, cx);
@@ -3102,10 +3130,7 @@ impl BrewUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let self_managed = matches!(
-            app.name.as_str(),
-            "brewui-desktop" | "brewui-app" | "harbor-app" | "harbor-desktop"
-        );
+        let self_managed = app.is_self_managed();
         if !app.formula_installed
             || app.installed != Some(true)
             || self.task_phase.is_running()
