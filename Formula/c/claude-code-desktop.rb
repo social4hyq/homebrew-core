@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.7"
   sha256 "6bc863db5da0664feb3811e27d04a9afe6ae617d3ed7516b092d773bc7d44ac7"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class ClaudeCodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v19.39161.7-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "39b75f46bc67642554b31af987f6b7a368ef7965f80b110a388e899ba3ccfeaf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v19.39161.7-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6d0dca9308361ba44dc866142eb2ccdcbbb6985e347675fa5d831515587c8b50"
   end
 
   depends_on "gnu-tar" => :build
@@ -131,9 +131,9 @@ class ClaudeCodeDesktop < Formula
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
     # monotonic above it while fitting under INT32_MAX for hundreds of majors.
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 2
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier builds of the same upstream version.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -478,9 +478,9 @@ class ClaudeCodeDesktop < Formula
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     # 18.57950.2 overflowed %04d into 1857950000; offset from 1_860_000_000 stays
     # monotonic above it while fitting under INT32_MAX for hundreds of majors.
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 2
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier builds of the same upstream version.
+    version_code = 1_860_000_000 + ((major - 19) * 1_000_000) + (minor * 10) + patch + 3
     assert_equal version_code, module_json.dig("app", "versionCode")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
@@ -538,6 +538,8 @@ class ClaudeCodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "claudePermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     refute_match(/import-local\.py|import-cli\.py/, listing)
     assert_match "import.html", listing
