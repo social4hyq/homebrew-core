@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 19
+  revision 20
 
   livecheck do
     url :homepage
@@ -13,8 +13,8 @@ class AntigravityDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r27"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8d8f5cbea574aa4018a07503a6890ad18bf1d5464b92a5c3782e6848ee6827b8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.42.0-r28"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fbdf35e5cd5cb8fd196a83fa54823f5e3f648b156422b39845ca1d620ae99dfd"
   end
 
   depends_on "glibc" => :build
@@ -401,7 +401,7 @@ class AntigravityDesktop < Formula
     assert_includes listing, "libs/arm64-v8a/ld-linux-aarch64.so.1"
     assert_includes listing, "libs/arm64-v8a/libc.so.6"
     refute_match(/import-local\.py/, listing)
-    app_files = %w[antigravity-bootstrap.cjs quit-confirmation.cjs system-proxy.cjs system-theme.cjs]
+    app_files = %w[antigravity-bootstrap.cjs import-local.cjs quit-confirmation.cjs system-proxy.cjs system-theme.cjs]
     system "unzip", "-q", hap, *app_files.map { |name| "resources/resfile/resources/app/#{name}" }
     app = testpath/"resources/resfile/resources/app"
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
