@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -50,7 +50,6 @@
+@@ -50,12 +50,10 @@
  #include "snow_shot/presentation/styles/themecolorscheme.h"
  #include "snow_shot/presentation/screenrecordingfolder.h"
  
@@ -10,13 +10,12 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
  #include "snow_shot/platform/windowcaptureexclusion.h"
  #if defined(Q_OS_WIN) || defined(_WIN32)
  #include "snow_shot/platform/windows/windowchrome.h"
-@@ -57,5 +56,4 @@
  #endif
 -#endif
  
  #include "snow_capture.h"
  #include "snow_recording.h"
-@@ -71,6 +69,7 @@
+@@ -74,6 +72,7 @@
  #include <QApplication>
  #include <QClipboard>
  #include <QDir>
@@ -24,7 +23,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
  #include <QFileInfo>
  #include <QPushButton>
  #include <QMimeData>
-@@ -428,6 +427,7 @@
+@@ -447,6 +446,7 @@
          postProcessingEffect = settings.postProcessingEffect();
          progressBarSize = settings.progressBarSize();
          progressBarColor = settings.progressBarColor();
@@ -32,7 +31,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          QObject::connect(
              &snow_shot::storage::ApplicationStorage::instance().configuration(),
              &snow_shot::storage::ConfigurationStore::valueChanged, &owner,
-@@ -725,6 +725,19 @@
+@@ -746,10 +746,24 @@
      }
  
      void showRecordingControls() {
@@ -52,13 +51,12 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          toolbarWindow->showWithoutActivating();
          if (!areaWindow->activateInput()) {
              toolbarWindow->showAndActivate();
-@@ -731,4 +744,5 @@
          }
 +#endif
      }
  
      RecordingInputs inputs() const {
-@@ -936,6 +950,21 @@
+@@ -957,6 +971,21 @@
          automationRevision = snow_shot::presentation::nextAutomationRevision();
      }
  
@@ -80,7 +78,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      void connectToolbar() {
          ScreenshotToolPalette* palette =
              toolbarWindow != nullptr ? toolbarWindow->palette() : nullptr;
-@@ -1514,6 +1543,7 @@
+@@ -1535,12 +1564,48 @@
              postProcessingEffect = settings.postProcessingEffect();
              progressBarSize = settings.progressBarSize();
              progressBarColor = settings.progressBarColor();
@@ -88,7 +86,6 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
              // Restore saved follow options while startup is still editable.
              if (uiSession)
                  syncUi();
-@@ -1520,6 +1550,41 @@
          }
      }
  
@@ -130,7 +127,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      StartResult start() {
          if (sessionEnding)
              return StartResult::Unavailable;
-@@ -1545,6 +1610,10 @@
+@@ -1566,6 +1631,10 @@
              setCaptureActivity(false);
              return StartResult::PermissionDenied;
          }
@@ -141,7 +138,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          setCaptureActivity(true);
          if (!uiSession)
              return StartResult::Unavailable;
-@@ -1840,6 +1909,19 @@
+@@ -1861,6 +1930,19 @@
                  config.follow_mouse_smooth_movement = followMouseSmoothMovement;
                  config.follow_mouse_reduce_jitter = followMouseReduceJitter;
                  config.follow_mouse_optimize_full_screen = followMouseOptimizeFullScreen;
@@ -161,7 +158,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
              }
              const QDateTime outputTimestamp = QDateTime::currentDateTime();
              const QString directoryTemplate = settings.videoSaveDirectory();
-@@ -2144,6 +2226,18 @@
+@@ -2169,6 +2251,18 @@
              QStringLiteral("recording.export_finished"), {},
              {{QStringLiteral("operation"), request.recordingId},
               {QStringLiteral("task_id"), request.id}});
@@ -180,7 +177,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          if (request.copy)
              copyFileToClipboard(request.destination);
          if (guard)
-@@ -2333,6 +2427,21 @@
+@@ -2358,6 +2452,21 @@
              emit owner.exportNotificationRequested(path);
      }
  
@@ -202,7 +199,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      bool pollSessionLiveness() {
          if (recordingSession == nullptr || sessionStatus.busy() ||
              sessionStatus.state() == ScreenshotToolPalette::RecordingState::Idle) {
-@@ -2891,8 +3000,9 @@
+@@ -2918,8 +3027,9 @@
          if (areaWindow)
              areaWindow->cancelWebcamInteraction();
          const snow_shot::storage::RecordingSettings saved;
@@ -214,7 +211,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          setOption(webcamSize, saved.webcamSize());
          setOption(webcamFrameRate, saved.webcamFrameRate());
          setOption(webcamOffset, QPoint(saved.webcamOffsetLeft(), saved.webcamOffsetBottom()));
-@@ -3120,7 +3230,9 @@
+@@ -3147,7 +3257,9 @@
              recordingOptionsEditable()) {
              followSettingsRefreshPending = false;
              const snow_shot::storage::RecordingSettings settings;
@@ -225,7 +222,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
              setOption(followMouseSmoothMovement, settings.followMouseSmoothMovement());
              setOption(followMouseReduceJitter, settings.followMouseReduceJitter());
              setOption(followMouseOptimizeFullScreen, settings.followMouseOptimizeFullScreen());
-@@ -3235,6 +3347,7 @@
+@@ -3262,6 +3374,7 @@
      }
  
      PermissionCheck permissionCheck;
@@ -233,7 +230,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      bool sessionEnding = false;
      QJsonObject automationOptions;
      QString automationError;
-@@ -3477,6 +3590,10 @@
+@@ -3505,6 +3618,10 @@
  }
  #endif
  

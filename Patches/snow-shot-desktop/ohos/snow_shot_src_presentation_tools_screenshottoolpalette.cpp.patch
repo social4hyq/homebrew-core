@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          emit scrollingAutoScrollChanged(false);
      }
      if (enabled) {
-@@ -2503,9 +2502,10 @@
+@@ -2507,9 +2506,10 @@
      setCloudUploadBusy(m_cloudUploadBusy);
      updateScrollingRecognitionButtons();
      const bool saveInLayout =
@@ -23,10 +23,10 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 +                    [](const auto& items) {
 +                        return items.contains(QStringLiteral("save-as-file"));
 +                    });
-     if (m_saveButton && !saveInLayout)
+     if (layoutChanged && m_saveButton && !saveInLayout)
          applyMainToolbarLayout(true);
      else
-@@ -3010,6 +3010,15 @@
+@@ -3014,6 +3014,15 @@
      m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
      m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
      m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
@@ -42,7 +42,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
-@@ -3029,10 +3038,17 @@
+@@ -3033,10 +3042,17 @@
      m_recordLettersAndSymbolsCheckbox->setChecked(m_recordingRecordLettersAndSymbols);
      m_recordControlKeysCheckbox->setChecked(m_recordingRecordControlKeys);
      m_recordPreserveKeyboardShortcutsCheckbox->setChecked(m_recordingPreserveKeyboardShortcuts);
@@ -61,7 +61,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          checkbox->setAccessibleName(checkbox->text());
      }
  }
-@@ -3051,6 +3067,8 @@
+@@ -3055,6 +3071,8 @@
          checkbox->setAccessibleDescription(description);
          checkbox->setChecked(checked);
      };
@@ -70,7 +70,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
                     tr("Animate the recording area as it follows the cursor."),
                     m_recordingFollowMouseSmoothMovement);
-@@ -3063,6 +3081,14 @@
+@@ -3067,6 +3085,14 @@
          m_recordFollowMouseOptimizeFullScreenCheckbox, tr("Optimize full-screen recording"),
          tr("When recording a full monitor, capture the entire monitor under the cursor."),
          m_recordingFollowMouseOptimizeFullScreen);
@@ -85,7 +85,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingOptionRadio(adqt::widgets::AdRadio* radio,
-@@ -3203,6 +3229,11 @@
+@@ -3207,6 +3233,11 @@
      }
  }
  
@@ -97,10 +97,10 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
      m_scrollingAutoScrollIntervalMs =
          std::clamp(milliseconds, kScreenshotScrollingAutoScrollIntervalMinimum,
-@@ -6117,9 +6148,10 @@
-         if (group.itemIds.contains(save)) {
+@@ -6125,9 +6156,10 @@
              entryItemId = save;
-         } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
+         } else if (snow_shot::presentation::captureActionBlockedByImage(entryItemId,
+                                                                         m_imageAvailability)) {
 -            const auto enabled = std::ranges::find_if(
 -                group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
 -            if (enabled != group.itemIds.end())
@@ -111,10 +111,10 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
                  entryItemId = *enabled;
          }
      }
-@@ -6550,8 +6582,8 @@
+@@ -6558,8 +6590,8 @@
      auto actionPositions = m_actionToolsLayout.positions;
      const QString save = QStringLiteral("save-as-file");
-     if (m_scrollingFileOnly && m_saveButton &&
+     if (m_imageAvailability == ScreenshotImageAvailability::FileOnly && m_saveButton &&
 -        std::ranges::none_of(actionPositions,
 -                             [&save](const auto& items) { return items.contains(save); }))
 +        std::none_of(actionPositions.cbegin(), actionPositions.cend(),
@@ -122,7 +122,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          actionPositions.push_back({save});
      for (const QStringList& position : std::as_const(actionPositions)) {
          if (std::any_of(position.cbegin(), position.cend(), toolbar_layout::isSeparator)) {
-@@ -8505,31 +8537,75 @@
+@@ -8515,31 +8547,75 @@
      const bool visualEditable =
          editable && snow_shot::presentation::recordingMedia(m_recordingOutputFormat) !=
                          snow_shot::presentation::RecordingMedia::AudioOnly;
@@ -205,7 +205,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          if (!visualEditable) {
              if (m_recordHighlightColorPicker) {
                  m_recordHighlightColorPicker->setPopupVisible(false);
-@@ -8549,12 +8625,18 @@
+@@ -8559,12 +8635,18 @@
          m_recordOutputFormatSelect->setDisabled(!editable);
      }
      if (m_recordMouseTrailColorPicker != nullptr) {
@@ -226,7 +226,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          static_cast<ColorSwatchButton*>(m_recordMouseClickColorPicker->triggerContent())
              ->setSwatchColor(m_recordingMouseClickColor);
      }
-@@ -8569,8 +8651,12 @@
+@@ -8579,8 +8661,12 @@
          setScreenshotToolPaletteButtonActive(m_recordCursorButton, m_recordingCursorVisible);
      }
      if (m_recordKeyboardButton != nullptr) {
@@ -240,7 +240,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      }
      if (m_recordPostProcessingButton != nullptr) {
          m_recordPostProcessingButton->setEnabled(visualEditable);
-@@ -10420,8 +10506,7 @@
+@@ -10430,8 +10516,7 @@
      m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
      updateActionCheckboxMetrics();
      connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {

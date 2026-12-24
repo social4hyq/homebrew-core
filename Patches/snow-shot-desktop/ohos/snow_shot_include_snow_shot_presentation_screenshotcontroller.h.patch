@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotcontroller.h to s
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
-@@ -158,6 +158,9 @@
+@@ -167,6 +167,9 @@
      void captureAndStartScreenRecording();
      void startOrStopScreenRecordingAndCopy();
      void openScreenRecordingFolder();
@@ -10,5 +10,5 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotcontroller.h to s
 +    void exportScreenRecordingToUserFile(const QString& path);
 +#endif
      void editHistoryRecord(const QString& recordId);
-     void pinDirectCapture(const QImage& image, const QRect& logicalBounds);
      void pinHistoryRecord(const QString& recordId);
+     void pinClipboardContentToScreen();

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 
 --- a/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
 +++ b/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
-@@ -6,6 +6,9 @@
+@@ -7,12 +7,22 @@
  #include "snow_shot/presentation/screenshotmanualsave.h"
  #include "snow_shot/presentation/screenshotprintservice.h"
  #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
@@ -12,13 +12,11 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  #include <QApplication>
  #include <QAbstractButton>
  #include <QClipboard>
-@@ -12,3 +15,5 @@
 +#include <QDir>
 +#include <QFile>
  #include <QFileDialog>
  #include <QFileInfo>
  #include <QMessageBox>
-@@ -15,3 +20,8 @@
 +#ifdef Q_OS_HARMONY
 +#include <QStandardPaths>
 +#include <QUrl>
@@ -27,7 +25,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  #include <utility>
  
  namespace snow_shot::presentation {
-@@ -32,6 +42,10 @@
+@@ -33,6 +43,10 @@
      QPointer<QWidget> owner;
      std::unique_ptr<ScreenshotPrintInteractionGuard> interaction;
      bool destinationChosen = false;
@@ -38,7 +36,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  };
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-@@ -52,6 +66,24 @@
+@@ -53,6 +67,24 @@
                                                        timestamp)};
  }
  #endif
@@ -63,7 +61,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  } // namespace
  
  struct ImageEditingExportController::Impl {
-@@ -83,6 +115,10 @@
+@@ -84,6 +116,10 @@
          return request;
      }
  
@@ -71,7 +69,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +         ScreenshotAirDropService* airDropService, Pin action)
 +        : q(controller), printing(printService), airDrop(airDropService), pin(std::move(action)) {}
 +
-     void finish(QPointer<Request> request, bool success, QString error = {}) {
+     void finish(QPointer<Request> request, bool success, ImageEditingError error = {}) {
          if (!current(request))
              return;
 @@ -149,10 +185,33 @@
@@ -100,7 +98,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                        for (const QString& stagingPath : stagingPaths)
 +                            QFile::remove(stagingPath);
 +                        if (request && active == request)
-+                            finish(request, false, result.error);
++                            finish(request, false, ImageEditingError(result.error));
 +                        return;
 +                    }
 +                    publishUserFileResult(request, std::move(userFileUri), std::move(stagingPaths));
@@ -110,9 +108,9 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  if (!request || active != request)
                      return;
                  if (result.succeeded() && operation == Operation::Save)
-@@ -165,6 +224,134 @@
-                    QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
-                                                "Export could not be started"));
+@@ -163,6 +222,134 @@
+         if (!request->job.isValid())
+             startFailed(request);
      }
 +#ifdef Q_OS_HARMONY
 +    void publishUserFileResult(QPointer<Request> request, QString primaryUri,
@@ -131,7 +129,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                        return;
 +                    request->userFileExportRequestId = 0;
 +                    request->userFilePickerRequestId = 0;
-+                    lifetime->m_impl->finish(request, succeeded, std::move(error));
++                    lifetime->m_impl->finish(request, succeeded, ImageEditingError(std::move(error)));
 +                },
 +                Qt::QueuedConnection);
 +        };
@@ -245,7 +243,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
      void confirmOverwrite(QPointer<Request> request, const QStringList& paths,
                            std::function<void()> write) {
          QStringList existing;
-@@ -212,7 +399,7 @@
+@@ -210,17 +397,37 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
      void saveRecognition(QPointer<Request> request, Operation operation,
@@ -254,7 +252,6 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
          const auto output = destination(operation);
          const auto kind = snapshot.kind;
          const auto write = [this, request, operation, output,
-@@ -219,6 +406,22 @@
                              snapshot = std::move(snapshot)](QString path) {
              if (!request || active != request)
                  return;
@@ -267,9 +264,9 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                path = stagedUserFilePath(extension);
 +                if (path.isEmpty()) {
 +                    finish(request, false,
-+                           QCoreApplication::translate(
++                           ImageEditingError(QCoreApplication::translate(
 +                               "ImageEditingWindow",
-+                               "The recognition result could not be staged for saving"));
++                               "The recognition result could not be staged for saving")));
 +                    return;
 +                }
 +            }
@@ -277,7 +274,6 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
              if (operation == Operation::Save)
                  path = ScreenshotRecognitionFileExport::normalizedPath(path, snapshot.kind);
              const auto paths = ScreenshotRecognitionFileExport::outputPaths(path, snapshot);
-@@ -225,4 +428,8 @@
 -            auto submitSnapshot = [this, request, snapshot, output, path, operation] {
 +            auto submitSnapshot = [this, request, snapshot, output, path, operation
 +#ifdef Q_OS_HARMONY
@@ -287,7 +283,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  if (!request || active != request)
                      return;
                  submit(
-@@ -248,9 +455,18 @@
+@@ -246,9 +453,18 @@
                                               : ScreenshotExportFailureStage::File,
                                           result.error);
                      },
@@ -308,7 +304,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  confirmOverwrite(request, paths, std::move(submitSnapshot));
              else
                  submitSnapshot();
-@@ -259,6 +475,43 @@
+@@ -257,6 +473,44 @@
              write({});
              return;
          }
@@ -332,11 +328,12 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +                        if (!platform::ohos::isDocumentViewPickerUri(uri)) {
 +                            lifetime->m_impl->finish(
 +                                request, false,
-+                                error.isEmpty() ? QCoreApplication::translate(
-+                                                      "ImageEditingWindow",
-+                                                      "No valid document was selected for the "
-+                                                      "recognition result")
-+                                                : std::move(error));
++                                ImageEditingError(
++                                    error.isEmpty() ? QCoreApplication::translate(
++                                                          "ImageEditingWindow",
++                                                          "No valid document was selected for the "
++                                                          "recognition result")
++                                                    : std::move(error)));
 +                            return;
 +                        }
 +                        write(std::move(uri));
@@ -345,14 +342,14 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 +            });
 +        if (request->userFilePickerRequestId == 0)
 +            finish(request, false,
-+                   QCoreApplication::translate("ImageEditingWindow",
-+                                               "The document picker could not be opened"));
++                   ImageEditingError(QCoreApplication::translate(
++                       "ImageEditingWindow", "The document picker could not be opened")));
 +        return;
 +#else
-         auto* dialog = new QFileDialog(
-             owner, QCoreApplication::translate("snow_shot::presentation::ImageEditingWindow",
-                                                "Save as file"));
-@@ -298,6 +551,7 @@
+         auto* dialog = new QFileDialog(owner, ImageEditingWindow::tr("Save as file"));
+         request->dialog = dialog;
+         dialog->setObjectName(QStringLiteral("imageEditingRecognitionSaveDialog"));
+@@ -294,6 +548,7 @@
                  finish(request, false);
          });
          dialog->show();
@@ -360,7 +357,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
      }
  #endif
      void image(QPointer<Request> request, Operation operation, ScreenshotExportSource source,
-@@ -533,6 +787,18 @@
+@@ -505,6 +760,18 @@
      [[maybe_unused]] const auto completion = std::move(request->completion);
      request->job.cancel();
      request->save.cancel();

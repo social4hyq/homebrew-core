@@ -2,7 +2,7 @@ OHOS: declare scrolling capture presentation restoration for OHOS external dialo
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotscrollingcapturecontroller.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotscrollingcapturecontroller.h
-@@ -79,6 +79,7 @@
+@@ -81,6 +81,7 @@
      [[nodiscard]] bool requestTrimmedSnapshot(SnapshotResultCallback callback,
                                                SnapshotCancellationCallback cancelled = {});
      void detachPendingResultRequest();

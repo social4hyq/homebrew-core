@@ -2,8 +2,8 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotselectorcoordinat
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotselectorcoordinator.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotselectorcoordinator.h
-@@ -37,6 +37,9 @@
-     void resetHitTestState();
+@@ -38,6 +38,9 @@
+     void discardInitialResult() override;
      void releaseCache();
      void destroyService();
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/services/globalshortcutmanager.cpp to int
 
 --- a/snow_shot/src/presentation/services/globalshortcutmanager.cpp
 +++ b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
-@@ -493,7 +493,7 @@
+@@ -502,7 +502,7 @@
          for (GlobalShortcutAction action : ALL_ACTIONS) {
              const auto& desired = m_shortcuts[actionIndex(action)];
              if (registrationEligible(action) &&

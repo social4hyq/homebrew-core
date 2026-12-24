@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/app/main.cpp to integrate the OHOS application lifecyc
 
 --- a/snow_shot/src/app/main.cpp
 +++ b/snow_shot/src/app/main.cpp
-@@ -537,8 +537,8 @@
+@@ -542,8 +542,8 @@
          snow_shot::diagnostics::DiagnosticsService::instance().startPrepared(prepareDiagnostics());
      }
  

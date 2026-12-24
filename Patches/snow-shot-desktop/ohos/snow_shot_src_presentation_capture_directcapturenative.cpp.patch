@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
 
 --- a/snow_shot/src/presentation/capture/directcapturenative.cpp
 +++ b/snow_shot/src/presentation/capture/directcapturenative.cpp
-@@ -7,10 +7,43 @@
+@@ -8,9 +8,42 @@
  #include <limits>
  #include <memory>
  #include <QCoreApplication>
@@ -21,7 +21,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +struct OhosWindowGeometryHint {
 +    int32_t windowId = 0;
- 
++
 +    ~OhosWindowGeometryHint() {
 +        if (windowId > 0)
 +            snow_capture_ohos_clear_window_geometry(windowId);
@@ -42,12 +42,11 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
 +};
 +#endif
 +} // namespace
-+
+ 
  DirectCaptureFrame captureDirectTarget(const DirectCaptureRequest& request) {
      DirectCaptureFrame result;
-     const bool focusedWindow = request.target == DirectCaptureTarget::FocusedWindow;
-@@ -18,6 +51,10 @@
-     if (focusedWindow ? request.window == 0 : request.monitorName.isEmpty()) {
+@@ -24,6 +57,10 @@
+         (request.target == DirectCaptureTarget::CurrentMonitor && request.monitorName.isEmpty())) {
          return result;
      }
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
@@ -57,7 +56,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
      SnowCaptureDesktopSessionConfig config{};
      config.capture_retry_count = 1;
      if (!focusedWindow)
-@@ -111,7 +148,7 @@
+@@ -120,7 +157,7 @@
              capture::FrameAlphaMode::Opaque);
          display.physicalBounds =
              QRect(info.x, info.y, static_cast<int>(info.width), static_cast<int>(info.height));
@@ -66,7 +65,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
          SnowCaptureFrameGeometry geometry{};
          geometry.version = SNOW_CAPTURE_FRAME_GEOMETRY_VERSION;
          geometry.struct_size = sizeof(geometry);
-@@ -119,6 +156,7 @@
+@@ -128,6 +165,7 @@
              result.failure = lastCaptureFailure();
              break;
          }
@@ -74,15 +73,15 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturenative.cpp to suppor
          const auto logicalBounds = capture::logicalFrameRect(geometry);
          if (!logicalBounds) {
              result.failure = QCoreApplication::translate(
-@@ -126,6 +164,7 @@
+@@ -135,6 +173,7 @@
              break;
          }
          display.logicalBounds = *logicalBounds;
 +#endif
          display.nativeDisplayId = geometry.display_id;
+         display.backingScale = geometry.backing_scale;
  #endif
-         display.stableId = QString::fromUtf8(info.stable_id);
-@@ -132,7 +171,7 @@
+@@ -142,7 +181,7 @@
          display.name = QString::fromUtf8(info.name);
          bool currentMonitor =
              display.name == request.monitorName || display.stableId == request.monitorName;

@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorcoordinator.cp
  
  #include <QMetaObject>
  
-@@ -117,6 +120,31 @@
+@@ -124,6 +127,31 @@
      m_serviceClient->destroyService();
  }
  
@@ -44,7 +44,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorcoordinator.cp
  bool ScreenshotSelectorCoordinator::dispatchRefresh(const QVector<std::uintptr_t>& excludedHwnds,
                                                      const QVector<CapturedDisplayModel>* displays) {
      if (m_configuredMode() == snow_shot::SmartSelectionMode::Disabled || m_refreshInFlight ||
-@@ -126,6 +154,13 @@
+@@ -133,6 +161,13 @@
      m_lastExcludedHwnds = excludedHwnds;
      m_lastDisplays = displays != nullptr ? screenshotSelectorDisplayGeometry(*displays)
                                           : QVector<CapturedDisplayModel>{};
@@ -58,7 +58,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorcoordinator.cp
      const quint64 requestId = ++m_refreshRequestId;
      m_refreshInFlight = true;
      m_ready = false;
-@@ -253,7 +288,8 @@
+@@ -260,7 +295,8 @@
          return;
      }
      m_refinementSubmitted = true;
@@ -68,7 +68,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorcoordinator.cp
  }
  
  void ScreenshotSelectorCoordinator::handleResult(const ScreenshotSelectorResult& result) {
-@@ -275,7 +311,7 @@
+@@ -282,7 +318,7 @@
              return;
          m_hitTestInFlight = false;
          bool superseded = result.mode != m_pendingHitTestMode;
