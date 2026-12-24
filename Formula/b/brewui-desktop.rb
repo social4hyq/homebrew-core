@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 42
+  revision 43
 
   livecheck do
     skip "Source lives in this tap"
@@ -311,6 +311,9 @@ class BrewuiDesktop < Formula
       profile refreshes automatically when needed):
         ohos-app install brewui-desktop
 
+      Sideload .app packages are available from:
+        https://social4hyq.github.io/homebrew-core/
+
       On first launch of a Developer ID .app, allow full-disk file access in
       System Settings; BrewUI then starts its embedded host directly.
     EOS
@@ -337,6 +340,8 @@ class BrewuiDesktop < Formula
     assert_includes bytecode, "brewui-system-locale"
     refute_includes bytecode, "brewui-sideload-token"
     refute_includes bytecode, "HOMEBREW_XDG_CONFIG_HOME"
+    ui_lib = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libopenharmony_ability.so").force_encoding(Encoding::BINARY)
+    assert_includes ui_lib, "https://social4hyq.github.io/homebrew-core/index.json"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
