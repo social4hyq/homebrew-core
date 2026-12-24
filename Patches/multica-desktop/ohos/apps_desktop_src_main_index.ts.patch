@@ -8,7 +8,7 @@
  import {
    createWindowChromeOptions,
    installWindowFullScreenEvents,
-@@ -179,7 +180,7 @@
+@@ -188,7 +189,7 @@
  // before any child_process.spawn / execFile call in the main process —
  // ES module imports are hoisted, so this block executes before createMainWindow
  // or any daemon-manager spawn.
@@ -17,15 +17,15 @@
    fixPath();
    // Fallback: ensure common install locations are on PATH when fix-path came
    // up short (broken shell rc, non-interactive $SHELL, missing entries).
-@@ -208,6 +209,7 @@
+@@ -217,6 +218,7 @@
  }
  
  const mainWindows = new MainWindowRegistry<BrowserWindow>();
 +let ohosTrayReady = false;
- const issueWindows = new Set<BrowserWindow>();
- const issueWindowPaths = new WeakMap<BrowserWindow, string>();
+ const entityWindows = new Set<BrowserWindow>();
+ const entityWindowStates = new WeakMap<BrowserWindow, ParsedEntityWindowPath>();
  const authSessionCoordinator = new AuthSessionCoordinator<BrowserWindow>(
-@@ -1312,6 +1314,10 @@
+@@ -1376,6 +1378,10 @@
        daemonTrayController?.setLocale(effective);
      });
  
@@ -36,13 +36,16 @@
      desktopInitialized = true;
      for (const saved of loadWindowSession(windowStateFile())) {
        createMainWindow(saved);
-@@ -1495,4 +1501,4 @@
+@@ -1556,7 +1562,7 @@
+       void daemonController.stop();
+     };
+ 
 -    daemonTrayController = setupDaemonTray({
 +    if (process.platform !== "openharmony") daemonTrayController = setupDaemonTray({
        appName: app.getName(),
        initialLocale: getEffectiveLocale(),
        initialIsDark: isSystemTrayDark(),
-@@ -1554,5 +1560,5 @@
+@@ -1618,5 +1624,5 @@
  }
  
  app.on("window-all-closed", () => {

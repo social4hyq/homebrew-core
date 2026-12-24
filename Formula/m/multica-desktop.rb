@@ -81,7 +81,7 @@ class MulticaDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "594ce5991b11a282313fb66d04cb66c9f3c56beab018a6cf37a7c27faeb2eca9"
+    upstream_lock_sha = "833d42a0d43501ad01b492afde966f33f54d02771c8ac18915ee0df7ff7ad853"
     if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
@@ -141,7 +141,7 @@ class MulticaDesktop < Formula
     odie "pnpm lockfile missing packages or snapshots section" if packages_start.nil? || snapshots_start.nil?
     packages = lines[packages_start...snapshots_start]
                .reject { |line| line.start_with?("    deprecated: ") }.join
-    ohos_packages_sha = "2cf6bf6df3899d1f8f9211ba6f69757edc5364d770a9a7030c5bad38ed76a684"
+    ohos_packages_sha = "8f0dd7ee0192abba8462def9b9b614f42275be4c05ced2e636ed1f58fe75dc79"
     if Digest::SHA256.hexdigest(packages) != ohos_packages_sha
       odie "OHOS pnpm resolved packages changed"
     end
