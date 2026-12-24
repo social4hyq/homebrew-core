@@ -64,6 +64,23 @@ if (embedded && fs.existsSync(rgTarget)) {
     }
   }
 }
+// childEnv points LD_LIBRARY_PATH at the bundle's libs for rg.bin and the
+// native addons; that directory's libpcre2-8.so.0 cannot satisfy the Homebrew
+// git binary and makes every git spawn fail to load. Wrap only git in shimDir
+// (ahead of hostBin on PATH, where preflight's first candidate finds it) to
+// clear LD_LIBRARY_PATH for git and its children; the runtime keeps libs.
+const hostGit = path.join(hostBin, 'git');
+if (embedded && fs.existsSync(hostGit)) {
+  const gitShim = path.join(shimDir, 'git');
+  try {
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.rmSync(gitShim, { force: true });
+    fs.writeFileSync(gitShim, `#!/bin/sh\nunset LD_LIBRARY_PATH\nexec "${hostGit}" "$@"\n`, { mode: 0o755 });
+    fs.chmodSync(gitShim, 0o755);
+  } catch (error) {
+    console.error('ORCA_DESKTOP cannot write git shim: ' + String(error));
+  }
+}
 
 const useTray = process.env.ORCA_DESKTOP_NO_TRAY !== '1' && config.tray !== false;
 let trayReady = false;

@@ -215,11 +215,27 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
   fs.writeFileSync(path.join(libs, 'node.bin'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
-  const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
+  const fakeLog = path.join(ctx.dir, 'fake-orca.log');
+  const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1', FAKE_ORCA_LOG: fakeLog });
   const event = await until(() => run.events.find(isLink), 'embedded pairing link');
   const profile = path.join(ctx.dir, 'userData/orca-data/orca-runtime.json');
   assert.equal(JSON.parse(fs.readFileSync(profile)).transports[0].port, Number(new URL(event.url).port));
-  assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), path.join(libs, 'rg.bin'));
+  const shimDir = path.join(ctx.dir, 'userData/bin');
+  assert.equal(fs.readlinkSync(path.join(shimDir, 'rg')), path.join(libs, 'rg.bin'));
+  const childStart = JSON.parse(fs.readFileSync(fakeLog, 'utf8').trim().split('\n')[0]);
+  const pathDirs = childStart.path.split(':');
+  assert.deepEqual(pathDirs.slice(0, 3), [libs, shimDir, pathDirs[2]]);
+  assert.equal(childStart.ldLibraryPath, libs);
+  const hostGit = path.join(pathDirs[2], 'git');
+  if (fs.existsSync(hostGit)) {
+    const gitShim = path.join(shimDir, 'git');
+    assert.equal((fs.statSync(gitShim).mode & 0o111) !== 0, true);
+    assert.equal(fs.readFileSync(gitShim, 'utf8'), `#!/bin/sh\nunset LD_LIBRARY_PATH\nexec "${hostGit}" "$@"\n`);
+    const version = childProcess.execFileSync(gitShim, ['--version'], {
+      env: { PATH: childStart.path, LD_LIBRARY_PATH: libs }, encoding: 'utf8',
+    });
+    assert.match(version, /^git version /);
+  }
   assert.deepEqual(run.events.filter(event => ['tray-menu', 'window'].includes(event.type)).map(event => event.type), ['tray-menu', 'window']);
   run.send('quit');
   await run.exited;
