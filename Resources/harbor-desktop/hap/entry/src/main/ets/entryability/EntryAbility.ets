@@ -184,16 +184,19 @@ export default class EntryAbility extends UIAbility {
     }
     if (!this.grantedAtLaunch && !this.hasHostDirectoryAccess()) {
       hilog.info(DOMAIN, TAG, 'full-disk permission granted mid-session but host directory is not yet mounted');
+      AppStorage.setOrCreate('harborNeedsRestart', true);
+      this.context.eventHub.emit('harborRestartRequired');
       if (allowRestart) {
         this.restartForFreshSandbox();
-      } else {
-        this.context.eventHub.emit('harborRestartRequired');
       }
       return false;
     }
     this.activated = true;
     this.unregisterPermissionWatcher();
     this.unregisterWindowStageWatcher();
+    AppStorage.setOrCreate('harborNeedsRestart', false);
+    AppStorage.setOrCreate('harborPermissionActivated', true);
+    this.context.eventHub.emit('harborPermissionActivated');
     this.ensureDaemonTracked();
     if (!this.trayRegistered) {
       this.setupTray();
@@ -202,6 +205,9 @@ export default class EntryAbility extends UIAbility {
       hilog.error(DOMAIN, TAG, 'startKeepAlive failed: %{public}s', JSON.stringify(error));
     });
     this.refreshAutoStartupStatus();
+    if (this.startHidden && !this.cleanedUp) {
+      this.hideToTray();
+    }
     return true;
   }
 
@@ -289,6 +295,8 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     AppStorage.setOrCreate('harborAutoStartupState', 'unknown');
     AppStorage.setOrCreate('harborDaemonError', '');
+    AppStorage.setOrCreate('harborPermissionActivated', false);
+    AppStorage.setOrCreate('harborNeedsRestart', false);
     const autoStartup = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
     let hideRequested = false;
