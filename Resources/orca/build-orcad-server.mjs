@@ -65,6 +65,15 @@ for (const pkg of ['node-pty', '@parcel/watcher']) {
   copyDir(join(ROOT, 'node_modules', pkg), join(nm, pkg))
 }
 for (const sub of ['prebuilds', 'build']) rmSync(join(nm, 'node-pty', sub), { recursive: true, force: true })
+// The staged OpenHarmony node-pty addon has stock 3-argument resize; Orca's JS
+// passes pixel dimensions too, which the addon rejects by argument count.
+const unixTerminalPath = join(nm, 'node-pty', 'lib', 'unixTerminal.js')
+const unixTerminal = readFileSync(unixTerminalPath, 'utf8')
+const fiveArgResize = 'pty.resize(this._fd, cols, rows, pixels?.[0] ?? 0, pixels?.[1] ?? 0);'
+if (!unixTerminal.includes(fiveArgResize)) {
+  throw new Error(`unexpected node-pty resize call in ${unixTerminalPath}`)
+}
+writeFileSync(unixTerminalPath, unixTerminal.replace(fiveArgResize, 'pty.resize(this._fd, cols, rows);'))
 for (const [src, dst] of [
   [PTY, join(nm, 'node-pty', 'build', 'orca-napi-openharmony-arm64', 'pty.node')],
   [WATCHER, join(nm, '@parcel', 'watcher', 'build', 'Release', 'watcher.node')],

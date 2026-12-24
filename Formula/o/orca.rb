@@ -4,6 +4,7 @@ class Orca < Formula
   url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.321.tar.gz"
   sha256 "6c3ed4ec7e7fc9d4d842c236fb842b3d04caafbbf26ec02209f930deb220b65b"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -11,35 +12,23 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.321-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4444ff550afd44babe8abdd136baf5392e59536026adff308856c4561413f894"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.321-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5706f73f324b7d826bcb833c85aa1a80177dea44956325fdab25237ba1d988fb"
   end
 
   depends_on "bun" => :build
-  depends_on "ohos-sdk-native" => :build
   depends_on "pnpm" => :build
   depends_on "node"
   depends_on "ripgrep"
-  # node-gyp drives the node-pty build and needs a Python interpreter.
-  uses_from_macos "python" => :build
 
   # The server loads two native addons that upstream ships no OpenHarmony
-  # prebuild for: node-pty backs terminals, @parcel/watcher backs file watching.
-  # node-pty is compiled here with the OpenHarmony SDK; the watcher uses the
-  # community OpenHarmony build of the same release.
-  resource "node-addon-api" do
-    url "https://registry.npmjs.org/node-addon-api/-/node-addon-api-7.1.1.tgz"
-    sha256 "b10455d15a977c0cd17a1cb0eb679e03d939f8ef8d4302eb33e1f78dacc71f82"
-  end
-
-  resource "node-gyp" do
-    url "https://registry.npmjs.org/node-gyp/-/node-gyp-12.4.0.tgz"
-    sha256 "c5651a4fa92942a36cf30e0f043119d4889e26e25f30ae28b8cecc16e705bf29"
-  end
-
+  # prebuild for: node-pty backs terminals and @parcel/watcher backs file
+  # watching. Both use the community OpenHarmony build of the same release.
+  # Orca's own node-pty pnpm patch pins glibc symbol versions that musl lacks;
+  # its 5-argument JS resize call is adapted to the stock 3-argument one.
   resource "node-pty" do
-    url "https://registry.npmjs.org/node-pty/-/node-pty-1.1.0.tgz"
-    sha256 "c7517f19083ddcb05f276904680eb2b11a6b5ecab778b8e4e5685a6d645b3f60"
+    url "https://registry.npmjs.org/@ohos-npm-ports/node-pty/-/node-pty-1.1.0-1.tgz"
+    sha256 "56620596ffa3f888844e1ab630e83dd550fc50339e62b46ced20c8b77ad73cd8"
   end
 
   resource "parcel-watcher" do
@@ -93,10 +82,6 @@ class Orca < Formula
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
     end
 
-    sdk = formula_opt_prefix("ohos-sdk-native")
-    toolchain = sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang"
-    odie "the OpenHarmony native SDK toolchain is missing" unless toolchain.exist?
-
     # package.json pins pnpm 12.14.0, which ships no openharmony-arm64 build; the
     # installed pnpm resolves this lockfile as-is, so keep it instead of letting
     # the version switch fail.
@@ -149,7 +134,10 @@ class Orca < Formula
     system "pnpm", "run", "build:cli"
     system "pnpm", "run", "build:web"
 
-    build_node_pty(sdk, buildpath/"node-pty/build/Release/pty.node")
+    (buildpath/"node-pty").mkpath
+    resource("node-pty").stage do
+      cp "prebuilds/openharmony-arm64/pty.node", buildpath/"node-pty/pty.node"
+    end
     (buildpath/"parcel-watcher").mkpath
     resource("parcel-watcher").stage do
       (buildpath/"parcel-watcher").install Dir["*"]
@@ -158,7 +146,7 @@ class Orca < Formula
     ENV["ORCA_SRC"] = buildpath.to_s
     ENV["ORCA_OUT"] = (buildpath/"orcad").to_s
     ENV["ORCA_WEB"] = (buildpath/"out/web").to_s
-    ENV["ORCA_PTY"] = (buildpath/"node-pty/build/Release/pty.node").to_s
+    ENV["ORCA_PTY"] = (buildpath/"node-pty/pty.node").to_s
     ENV["ORCA_WATCHER"] = (buildpath/"parcel-watcher/build/Release/watcher.node").to_s
     # The OpenHarmony esbuild package is a WASM shim; a larger heap target keeps
     # its Go GC from growing into the mark-assertion that killed one bundle.
@@ -172,31 +160,6 @@ class Orca < Formula
     chmod 0755, libexec/"orca.sh"
     path = "#{formula_opt_bin("node")}:#{formula_opt_bin("ripgrep")}:$PATH"
     (bin/"orca").write_env_script libexec/"orca.sh", { ORCA_ROOT: libexec, PATH: path }
-  end
-
-  def build_node_pty(sdk, output)
-    (buildpath/"node-pty").mkpath
-    resource("node-pty").stage do
-      (buildpath/"node-pty").install Dir["*"]
-    end
-    (buildpath/"node-pty/node_modules/node-addon-api").mkpath
-    resource("node-addon-api").stage do
-      (buildpath/"node-pty/node_modules/node-addon-api").install Dir["*"]
-    end
-    (buildpath/"node-gyp").mkpath
-    resource("node-gyp").stage do
-      (buildpath/"node-gyp").install Dir["*"]
-    end
-
-    ENV["CC_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
-    ENV["CXX_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
-    ENV["LINK_target"] = (sdk/"llvm/bin/aarch64-unknown-linux-ohos-clang++").to_s
-    ENV["AR_target"] = (sdk/"llvm/bin/llvm-ar").to_s
-    cd buildpath/"node-pty" do
-      system "node", buildpath/"node-gyp/bin/node-gyp.js", "rebuild",
-             "--nodedir=#{formula_opt_prefix("node")}", "--arch=arm64"
-    end
-    odie "node-pty did not build the OpenHarmony addon" unless output.exist?
   end
 
   def caveats
@@ -217,16 +180,17 @@ class Orca < Formula
     pty = libexec/"orcad/node_modules/node-pty"
     (testpath/"pty-probe.cjs").write <<~JS
       const pty = require(#{pty.to_s.inspect})
-      const child = pty.spawn("/bin/sh", ["-c", "echo pty-ok"], {})
+      const child = pty.spawn("/bin/sh", ["-c", "sleep 1; stty size; echo pty-ok"], { cols: 80, rows: 24 })
       let out = ""
       child.onData((data) => { out += data })
       child.onExit(() => {
         process.stdout.write(out)
-        process.exit(out.includes("pty-ok") ? 0 : 1)
+        process.exit(out.includes("45 123") && out.includes("pty-ok") ? 0 : 1)
       })
+      try { child.resize(123, 45) } catch (error) { console.error(error); process.exit(3) }
       setTimeout(() => process.exit(2), 15000)
     JS
-    assert_match "pty-ok", shell_output("node #{testpath}/pty-probe.cjs")
+    assert_match "45 123\npty-ok", shell_output("node #{testpath}/pty-probe.cjs").delete("\r")
 
     watcher = libexec/"orcad/node_modules/@parcel/watcher"
     (testpath/"watcher-probe.cjs").write <<~JS
