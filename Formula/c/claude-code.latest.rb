@@ -1,8 +1,8 @@
 class ClaudeCodeLatest < Formula
   desc "Anthropic Claude Code CLI (latest release channel)"
   homepage "https://code.claude.com/docs/en/overview"
-  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.356.tgz"
-  sha256 "382341dfc2dd3d163e1ccf5c9bf8e4b04dbd7282d6036b51a83699458e927c4e"
+  url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.357.tgz"
+  sha256 "1e18831ba695120ca3ccb07ddb3e395097d5c92c4a4902959d22f58c89e8b147"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
 
   livecheck do
