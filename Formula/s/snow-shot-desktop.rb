@@ -102,18 +102,18 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow-shot-updater" do
-    url "https://github.com/mg-chao/snow-updater/archive/24969956c0d834625d8e566118f4d1aae8ed630d.tar.gz"
-    sha256 "92c7c74c1d2750cbc582c77e3b93acd92d0aede66f6df6092787835fb0b575e3"
+    url "https://github.com/mg-chao/snow-updater/archive/b216af15f7425744a9dea28478ac50a8c5b40899.tar.gz"
+    sha256 "076ef4e61793638e0f2e24055a3cfaf6a678e485a69490cd96997a156e20bae4"
   end
 
   resource "snow-draw-engine" do
-    url "https://github.com/mg-chao/snow-draw-engine/archive/dbb4144ad4eb8fda013748056bf6acdc848c5b16.tar.gz"
-    sha256 "232ffc89e63dec77e8a135159b4f6496658b3b3271faebbdbd39f729d80f858f"
+    url "https://github.com/mg-chao/snow-draw-engine/archive/f4bcfe2b7d3798b11c66622b9ee88263e7cd65e2.tar.gz"
+    sha256 "70327f39be4a5fddb6b1935f9912ed33e86b6261996944e8d9e92b3b9ce30a64"
   end
 
   resource "snow_draw_qt" do
-    url "https://github.com/mg-chao/snow_draw_qt/archive/1b76256190fb3651a0061ca4cedc5dacbe997e24.tar.gz"
-    sha256 "c54677e9cdb91975d4156fe37a335cbcea7308a6752a731d33d3eb5f67378809"
+    url "https://github.com/mg-chao/snow_draw_qt/archive/b8130ffa621435f1e46bfd619d394254d24edc76.tar.gz"
+    sha256 "7b2f4bdf2bd8e8a595770cc92187586c69b0c24a79ebf7b92faffa40b4f7dca3"
 
     if OS.ohos?
       patch do
