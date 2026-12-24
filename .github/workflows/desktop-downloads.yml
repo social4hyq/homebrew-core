@@ -2,12 +2,23 @@ name: desktop-downloads
 
 # Render the public desktop .app download page from GitHub Releases metadata.
 # Release publishing uploads <formula>-<version>.app.json sidecars alongside
-# the .app.tar.xz archives; this workflow only reads those releases and has no
-# write access to the repository or release assets.
+# the GitHub .tar.xz mirror archives (the signed .app itself goes to AtomGit);
+# this workflow only reads those releases and has no write access to the
+# repository or release assets.
 on:
   schedule:
-    - cron: '11,41 * * * *'
+    # Fallback when dispatch is missed or sidecars are backfilled out of band.
+    # Unchanged catalogs skip the Pages deploy.
+    - cron: '7-57/10 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/desktop-apps/**'
+      - '.github/scripts/desktop_apps.py'
+      - '.github/workflows/desktop-downloads.yml'
+  repository_dispatch:
+    types: [desktop-app-published]
 
 defaults:
   run:
@@ -19,6 +30,10 @@ permissions:
   id-token: write
 
 concurrency:
+  # cancel-in-progress: false never aborts an in-flight Pages deploy, while
+  # GitHub still keeps at most one pending run per group (new triggers evict
+  # older pending runs). Bursts of desktop releases therefore coalesce to the
+  # latest release state instead of stacking up deploys.
   group: desktop-downloads
   cancel-in-progress: false
 
@@ -26,22 +41,42 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build desktop download catalog
+        id: build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 -I .github/scripts/desktop_apps.py index \
             --repo "${{ github.repository }}" --out-dir _site
           ls -la _site
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - name: Check whether public catalog changed
+        id: diff
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push|workflow_dispatch)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              python3 -I .github/scripts/desktop_apps.py changed \
+                --catalog _site/index.json \
+                --live-url "https://social4hyq.github.io/homebrew-core/index.json" \
+                >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

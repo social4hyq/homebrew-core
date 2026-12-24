@@ -264,6 +264,9 @@ publish_desktop_app() { # $1 = GitHub mirror tag
   fi
   if gh release upload "$mirror_tag" "$github_archive" "$metadata" --clobber -R "$MIRROR_REPO"; then
     echo "uploaded desktop app archive to GitHub release $mirror_tag: $(basename "$github_archive")"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then
+      echo "desktop_app_published=true" >> "$GITHUB_OUTPUT"
+    fi
   else
     echo "::warning::could not upload $(basename "$github_archive") to GitHub release $mirror_tag"
   fi
