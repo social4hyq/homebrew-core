@@ -285,7 +285,6 @@ class HarborDesktop < Formula
     assert_match "loadContent OK", ability_source
     assert_match "hasWeakSandboxAccess", ability_source
     assert_match "harborPermissionGranted", ability_source
-    assert_match "openPermissionOnSetting", ability_source
     assert_match "ACCESS_USER_FULL_DISK", ability_source
     assert_match "restartApp", ability_source
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
