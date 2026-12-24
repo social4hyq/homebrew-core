@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 78
+  revision 79
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r62"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "47e8faa1491b5c81ddd190a77122ded0edfc02cefa0b048ea43ff2e00b764903"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r63"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "caa68ecaaf7ee70905084ce615ad62c6cb27031b6794d37c69273acc5a6d0f1d"
   end
 
   depends_on "node" => :build
@@ -299,9 +299,9 @@ class GhosttyDesktop < Formula
     system hap_clt.to_s, "stage", clt.to_s, archive.cached_download.to_s
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = (major * 10_000) + (minor * 100) + patch + 2
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier HAPs of the same upstream version.
+    version_code = (major * 10_000) + (minor * 100) + patch + 3
     app_json = buildpath/"ohos/AppScope/app.json5"
     inreplace app_json, '"versionCode": 10000', "\"versionCode\": #{version_code}"
     inreplace app_json, '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
@@ -788,6 +788,10 @@ class GhosttyDesktop < Formula
     assert_includes bytecode, "hasWeakSandboxAccess"
     assert_includes bytecode, "ACCESS_USER_FULL_DISK"
     assert_includes bytecode, "ghosttyPermissionGranted"
+    assert_includes bytecode, "ghosttyRestartRequired"
+    assert_includes bytecode, "ghosttyRestartApp"
+    assert_includes bytecode, "selfPermissionStateChange"
+    assert_includes bytecode, "windowStageEvent"
     assert_includes bytecode, "openPermissionOnSetting"
     assert_includes bytecode, "PermissionGuide"
     assert_includes bytecode, "elvish/lib/ghostty-integration.elv"
