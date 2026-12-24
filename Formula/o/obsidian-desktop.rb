@@ -6,11 +6,11 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 43
+  revision 44
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r47"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "75db154fa112bab66a52f43073c64a45dcac9bf562552593740d85c81ef9af28"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r48"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "abb516bbbd9dd4e501d27aef5a448f956b723e22d4f8d54cc7b39fc3dd65939e"
   end
 
   depends_on "gnu-tar" => :build
@@ -33,6 +33,8 @@ class ObsidianDesktop < Formula
     Resources/obsidian-desktop/README.md
     Resources/obsidian-desktop/app-package.json
     Resources/obsidian-desktop/app/bootstrap.cjs
+    Resources/obsidian-desktop/app/cli-host.cjs
+    Resources/obsidian-desktop/app/cli-host.test.cjs
     Resources/obsidian-desktop/app/import-renderer.js
     Resources/obsidian-desktop/app/import.html
     Resources/obsidian-desktop/app/node_modules/@electron/remote/LICENSE
@@ -98,7 +100,7 @@ class ObsidianDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    app_files = %w[bootstrap.cjs import-renderer.js import.html package.json shell.cjs vendor.json]
+    app_files = %w[bootstrap.cjs cli-host.cjs import-renderer.js import.html package.json shell.cjs vendor.json]
     app_files.each do |name|
       cp res/"app"/name, app/name
     end
@@ -472,6 +474,14 @@ class ObsidianDesktop < Formula
     assert_match "clientEnded", host_bootstrap
     assert_match "cli.json", (libexec/"obsidian-cli.js").read
     assert_match "obsidian-cli.js", (bin/"obsidian").read
+    assert_match "resources/resfile/resources/app/cli-host.cjs", listing
+    assert_match "installCliHost", host_bootstrap
+    cli_dir = testpath/"obsidian-cli-host-test"
+    cli_dir.mkpath
+    system "unzip", "-q", hap, "resources/resfile/resources/app/cli-host.cjs", "-d", cli_dir
+    cp tap_root/"Resources/obsidian-desktop/app/cli-host.test.cjs",
+       cli_dir/"resources/resfile/resources/app/cli-host.test.cjs"
+    system "node", "--test", cli_dir/"resources/resfile/resources/app/cli-host.test.cjs"
     theme_dir = testpath/"obsidian-theme-test"
     theme_dir.mkpath
     system "unzip", "-q", hap, "resources/resfile/resources/app/system-theme.cjs", "-d", theme_dir
