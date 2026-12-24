@@ -7,7 +7,7 @@ class DeepseekHarnessDesktop < Formula
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -15,8 +15,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.3.0-rc.4-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c7f32dd6d1222b0e0947052874447bf17c96a89535e4f4f1e6789c6d5c431477"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.3.0-rc.4-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9832e6c9197e0e5e1c48ee89c1cf9493a38f078d187fae1488df65fc4929569d"
   end
 
   depends_on "gnu-tar" => :build
@@ -104,10 +104,10 @@ class DeepseekHarnessDesktop < Formula
                                           '"bundleName": "com.social4hyq.deepseekharness"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
+    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # replace earlier HAPs of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 2
+                           major: major, minor: minor, patch: patch).to_i / 100) + 3
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -336,6 +336,8 @@ class DeepseekHarnessDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "deepseekPermissionGranted"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "openPermissionOnSetting"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
+    assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     system "unzip", "-tq", hap
   end
 end
