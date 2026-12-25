@@ -1,5 +1,4 @@
 diff --git a/src/core_bin.rs b/src/core_bin.rs
-index a0ce378..e7a58bd 100644
 --- a/src/core_bin.rs
 +++ b/src/core_bin.rs
 @@ -138,8 +138,23 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
@@ -27,7 +26,7 @@ index a0ce378..e7a58bd 100644
      let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| version(c).is_some());
      if let Some(found) = pick(configured.map(|c| vec![expand(c, &home)]).unwrap_or_default()) {
          return Some(found);
-@@ -148,6 +163,12 @@ fn find_host(configured: Option<&str>) -> Option<PathBuf> {
+@@ -148,6 +163,18 @@ fn find_host(configured: Option<&str>) -> Option<PathBuf> {
      if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
          return pick(std::env::split_paths(&dirs).flat_map(|d| names(&d)).collect());
      }
@@ -37,10 +36,16 @@ index a0ce378..e7a58bd 100644
 +            return Some(found);
 +        }
 +    }
++    // On OHOS, default to the bundled core from the HAP so brew installs or upgrades
++    // never change which herdr-core the app runs; explicit choices above still win.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    if let Ok(bundled) = install_ohos() {
++        return Some(bundled);
++    }
      // The quick places first; the login shell (slow) only if they have none.
      let path = std::env::var_os("PATH").unwrap_or_default();
      let quick: Vec<PathBuf> = dirs_on(&path).chain(usual_dirs(&home)).flat_map(|d| names(&d)).collect();
-@@ -232,9 +253,46 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
+@@ -232,9 +259,57 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
      (!path.is_empty() && path != "$PATH").then(|| path.into())
  }
  
@@ -48,20 +53,31 @@ index a0ce378..e7a58bd 100644
 +fn install_ohos() -> Result<PathBuf, String> {
 +    use std::os::unix::fs::PermissionsExt;
 +
-+    let resource_dir = std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/herdr-app/resource-dir")
-+        .ok()
-+        .map(|text| text.trim().to_string())
-+        .filter(|text| text.starts_with('/'))
-+        .unwrap_or_else(|| "/data/storage/el1/bundle/entry/resources/resfile".to_string());
-+    let bundled = PathBuf::from(resource_dir).join("herdr-core");
-+    if !bundled.is_file() {
-+        return Err(format!("bundled herdr-core not found at {}", bundled.display()));
++    let mut bundled_candidates = Vec::new();
++    // The native library lives at <module>/libs/<abi>/libopenharmony_ability.so,
++    // so its module dir holds the unpacked HAP resources/resfile/herdr-core.
++    if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") {
++        for line in maps.lines() {
++            let Some(path) = line.split_whitespace().last() else { continue };
++            if path.ends_with("/libopenharmony_ability.so") {
++                if let Some(module_dir) = Path::new(path).parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
++                    bundled_candidates.push(module_dir.join("resources/resfile/herdr-core"));
++                }
++            }
++        }
 +    }
++    if let Ok(hint) = std::fs::read_to_string("/data/storage/el2/base/haps/entry/files/herdr-app/resource-dir") {
++        bundled_candidates.push(PathBuf::from(hint.trim()).join("herdr-core"));
++    }
++    bundled_candidates.push(PathBuf::from("/data/storage/el1/bundle/entry/resources/resfile/herdr-core"));
++    let bundled = bundled_candidates.into_iter().find(|p| p.is_file())
++        .ok_or_else(|| "bundled herdr-core not found next to the module".to_string())?;
++
 +    let home = install_home();
 +    let dir = std::env::var_os("HC_INSTALL_DIR")
 +        .filter(|v| !v.is_empty())
 +        .map(|v| expand(&v.to_string_lossy(), &home))
-+        .unwrap_or_else(|| home.join(".local/bin"));
++        .unwrap_or_else(|| crate::mods::app_dir().join("core"));
 +    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
 +    let bin = dir.join("hc");
 +    let tmp = dir.join(format!(".hc.tmp.{}", std::process::id()));
@@ -87,7 +103,7 @@ index a0ce378..e7a58bd 100644
      let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
      if crate::wsl::active().is_some() {
          return crate::wsl::install_core(&releases);
-@@ -269,7 +327,21 @@ pub fn install() -> Result<PathBuf, String> {
+@@ -269,7 +344,21 @@ pub fn install() -> Result<PathBuf, String> {
  /// terminals kept). Ok: the version it runs now. Err: what it said, e.g.
  /// "belongs to Homebrew: brew upgrade herdr-core".
  pub fn update() -> Result<String, String> {

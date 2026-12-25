@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 45
+  revision 46
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,20 +13,19 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r53"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e52d75c73b710cbdf885a1698a1ff4a37ad699c308448352fba896794cffe18c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r54"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bad1e295ff27f65ade91fedd18f09c91ca2f1515cc022e55ce6efb1c1117359b"
   end
 
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
+  depends_on "python@3.15" => [:build, :test]
   depends_on "rust" => :build
+  depends_on "social4hyq/core/herdr-core" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
-  depends_on "brew-services"
   depends_on "ohos-sdk-toolchains"
-  depends_on "python@3.15"
-  depends_on "social4hyq/core/herdr-core"
 
   patch_root = Pathname(__dir__).parent.parent
 
@@ -328,18 +327,13 @@ class HerdrAppDesktop < Formula
 
   def caveats
     <<~EOS
-      With Harbor running on this PC, upgrade the core and open the installed
-      HAP so it can export any existing terminal state:
-        brew upgrade herdr-core
+      Herdr runs its bundled herdr-core by default and does not need the
+      herdr-core Homebrew formula at runtime. Deploy the HAP with:
         ohos-app install herdr-app-desktop --ensure-acl
         ohos-app start herdr-app-desktop
 
       On first launch of a sideloaded .app, allow full-disk file access in
       System Settings, then return to Herdr.
-
-      Start the services and press Retry if the app is waiting for the core:
-        brew-services start herdr-core
-        brew-services start herdr-app-desktop
     EOS
   end
 
@@ -549,6 +543,11 @@ class HerdrAppDesktop < Formula
     core_bin_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_core_bin.rs.patch").read
     assert_match "remember_core(bin.to_string_lossy().as_ref())", core_bin_patch
+    bundled_idx = core_bin_patch.index("if let Ok(bundled) = install_ohos()")
+    path_idx = core_bin_patch.index('let path = std::env::var_os("PATH")')
+    assert_operator bundled_idx, :<, path_idx
+    assert_includes core_bin_patch, "libopenharmony_ability.so"
+    assert_includes core_bin_patch, "mods::app_dir().join(\"core\")"
     # OHOS app-icon badges use a bridge plugin in the HAP; keyboard defaults add
     # desktop window shortcuts; remote hc put goes through the host channel.
     assert_match "new LazyPlugin(() => new BadgePlugin())", ability_source
