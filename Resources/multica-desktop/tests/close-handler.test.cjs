@@ -59,7 +59,7 @@ test('tray exit invokes the upstream daemon quit gate before app.exit', () => {
   const tray = fs.readFileSync(path.join(__dirname, '../platform-source/apps/desktop/src/main/ohos-tray.ts'), 'utf8');
   assert.match(tray, /label: "退出应用", click: \(\) => app.quit\(\)/);
   assert.match(managerPatch, /loadPrefs: async \(\) => process.platform === "openharmony" \? \{ autoStop: true \}/);
-  assert.match(managerPatch, /\? process.platform === "openharmony" \|\| activeRuns !== 0/);
+  assert.doesNotMatch(managerPatch, /process\.platform === "openharmony" \|\| activeRuns/, "healthy daemon with zero active runs must not force busy");
   assert.match(managerPatch, /quit: \(\) => \{\n\+      stopLogTail\(\);\n\+      if \(process.platform === "openharmony"\) app.exit\(0\)/);
 });
 

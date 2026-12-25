@@ -65,15 +65,6 @@
      pause: () => {
        desiredBeforeQuit = desiredDaemonRunning;
        quitting = true;
-@@ -2022,7 +2028,7 @@
-       const activeRuns = healthy && typeof reportedRuns === "number"
-         && Number.isSafeInteger(reportedRuns) && reportedRuns >= 0 ? reportedRuns : null;
-       let busy = healthy
--        ? activeRuns !== 0
-+        ? process.platform === "openharmony" || activeRuns !== 0
-         : currentState === "running" || currentState === "starting";
-       if (!healthy && !busy) {
-         busy = !await daemonProcessIsConfirmedAbsent(active.name);
 @@ -2055,7 +2061,11 @@
          && await daemonProcessIsConfirmedAbsent(active.name));
        return (await show(quitFailureOptions(currentLanguage(), daemonStopped))).response === 1;
