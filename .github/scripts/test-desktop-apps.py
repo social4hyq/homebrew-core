@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -77,10 +78,13 @@ def test_build_catalog_and_html():
             "formula_url": "https://github.example/Formula/a/alpha-desktop.rb",
             "patches_url": "https://github.example/Patches/alpha-desktop",
             "icon": "assets/desktop-apps/alpha-desktop/icon.png",
+            "icon_source_url": "https://github.example/icon.png",
+            "icon_terms": "测试原创图标",
+            "icon_terms_url": "https://github.example/icon-license",
             "bundle_id": "com.example.alpha", "has_spec": True,
         },
         "beta-desktop": {
-            "formula": "beta-desktop", "name": "Beta <untouched>", "category": "pending",
+            "formula": "beta-desktop", "name": "Beta <untouched>", "category": "oss",
             "description": "应用说明 Beta", "homepage": "https://beta.example/",
             "homepage_label": "官方仓库", "features": ["Beta 特性"],
             "license": "MIT（详见上游仓库 LICENSE）",
@@ -125,6 +129,10 @@ def test_build_catalog_and_html():
     assert "非官方兼容层（不含原厂安装包）" in page
     assert "暂未提供安装包" in page
     assert "本地安装与运行指南" in page and "允许非应用市场的应用" in page
+    assert "id=\"sideload-requirements\"" in page
+    assert "侧载安装前必查" in page and "缺一不可" in page
+    assert desktop_apps.MIN_OS_VERSION in page and desktop_apps.MIN_APP_GALLERY_VERSION in page
+    assert "侧载需系统 ≥" in page
     assert "apps/alpha-desktop.html" in page and "apps/beta-desktop.html" in page
 
     alpha_page = desktop_apps.render_detail(alpha, catalog)
@@ -140,10 +148,16 @@ def test_build_catalog_and_html():
     assert "https://github.example/Patches/alpha-desktop" in alpha_page
     assert "THIRD_PARTY_NOTICES.md" in alpha_page
     assert "签名提示" in alpha_page
+    assert "图标来源与条款" in alpha_page
     assert "../index.html#install-guide" in alpha_page
+    assert "侧载安装前必查" in alpha_page and desktop_apps.MIN_OS_VERSION in alpha_page
+    assert desktop_apps.MIN_APP_GALLERY_VERSION in alpha_page
 
     beta_page = desktop_apps.render_detail(beta, catalog)
+    assert "侧载安装前必查" not in beta_page
     assert "暂未提供安装包" in beta_page
+    assert "非官方社区移植" in beta_page
+    assert "侧载需系统 ≥" not in beta_page
     assert "https://beta.example/" in beta_page
     assert "应用说明 Beta" in beta_page
     assert "MIT" in beta_page
@@ -159,7 +173,15 @@ def test_repo_content_catalog():
         assert info["description"], f"{formula} missing description"
         assert info["homepage"], f"{formula} missing homepage"
         assert info["icon"], f"{formula} missing icon"
-        assert (root / desktop_apps.CONTENT_DIR / "assets" / formula / "icon.png").is_file(), formula
+        asset_dir = root / desktop_apps.CONTENT_DIR / "assets" / formula
+        present = [fn for fn in ("icon.svg", "icon.png") if (asset_dir / fn).is_file()]
+        assert present == [Path(info["icon"]).name], (formula, present)
+        if present[0].endswith(".svg"):
+            root_tag = ET.parse(asset_dir / present[0]).getroot()
+            assert not list(root_tag.iter("{http://www.w3.org/2000/svg}text")), formula
+        assert info["icon_source_url"], f"{formula} missing icon source"
+        assert info["icon_terms"], f"{formula} missing icon terms"
+        assert info["icon_terms_url"], f"{formula} missing icon terms URL"
     assert formulas["codex-desktop"]["name"] == "Hybrora GPT"
     assert "ChatGPT" in formulas["codex-desktop"]["compat"]
     assert formulas["claude-code-desktop"]["name"] == "Hybrora CC"
@@ -170,6 +192,15 @@ def test_repo_content_catalog():
     assert formulas["bruno-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["homepage"].startswith("https://")
+    assert formulas["deepseek-harness-desktop"]["name"] == "DSH 社区桌面版"
+    assert formulas["deepseek-harness-desktop"]["icon"].endswith("icon.svg")
+    assert formulas["t3-code-desktop"]["name"] == "社区桌面版（基于 T3 Code）"
+    assert formulas["t3-code-desktop"]["icon"].endswith("icon.svg")
+    assert formulas["zcode-desktop"]["icon"].endswith("icon.svg")
+    for formula in ("antigravity-desktop", "claude-code-desktop", "codex-desktop", "obsidian-desktop"):
+        assert "官方 Logo" in formulas[formula]["icon_terms"], formula
+    assert "CC BY-SA 4.0" in formulas["bruno-desktop"]["icon_terms"]
+    assert "zed.dev/brand" in formulas["zed-desktop"]["icon_terms_url"]
     assert all(info["license"] for info in formulas.values())
     assert all(info["formula_url"] for info in formulas.values())
     assert (root / "docs" / "desktop-apps" / "THIRD_PARTY_NOTICES.md").is_file()

@@ -15,7 +15,10 @@
         "使用须遵守 Google 的服务条款与许可要求"
       ],
       "install_note": "本安装包为独立第三方非官方兼容层，与 Google 无隶属、合作或授权关系；不包含 Antigravity 官方程序，请自行从官方渠道获取并导入。",
-      "license": "仅兼容层；原厂软件为闭源商业软件（Google 服务条款）"
+      "license": "仅兼容层；原厂软件为闭源商业软件（Google 服务条款）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/antigravity-desktop/assets/icon.png",
+      "icon_terms": "兼容外壳自有原创霓虹符号图标，非 Google 官方 Logo",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "brewui-desktop",
@@ -29,7 +32,10 @@
         "软件包详情、依赖关系、服务与 Doctor 诊断",
         "纯 ArkTS 构建的原生鸿蒙 HAP"
       ],
-      "license": "MIT"
+      "license": "MIT",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/brewui-desktop/ui/assets/app-icon.png",
+      "icon_terms": "本项目自有应用图标（BrewUI，MIT）",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "bruno-desktop",
@@ -43,7 +49,10 @@
         "支持 REST、GraphQL、gRPC 与 WebSocket 等 API 调试流程",
         "本地优先使用，源码与构建补丁见本仓库"
       ],
-      "license": "详见上游仓库 LICENSE"
+      "license": "详见上游仓库 LICENSE",
+      "icon_source_url": "https://github.com/usebruno/bruno/blob/4874a453e8977bd5d74451c9a77fb8039473e8fd/packages/bruno-electron/resources/icons/png/256x256.png",
+      "icon_terms": "Bruno 上游应用图标（图案源自 OpenMoji，CC BY-SA 4.0，未修改；Bruno 名称商标归 Anoop M D）",
+      "icon_terms_url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     {
       "formula": "claude-code-desktop",
@@ -59,7 +68,10 @@
         "使用须遵守 Anthropic 的服务条款与许可要求"
       ],
       "install_note": "本安装包为独立第三方非官方兼容层，与 Anthropic 无隶属、合作或授权关系；不包含 Claude 官方组件，请自行从官方渠道获取并导入。",
-      "license": "仅兼容层；原厂软件为闭源商业软件（Anthropic 法律协议）"
+      "license": "仅兼容层；原厂软件为闭源商业软件（Anthropic 法律协议）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/claude-code-desktop/assets/icon.png",
+      "icon_terms": "兼容外壳自有原创终端符号图标，非 Anthropic / Claude 官方 Logo",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "codex-desktop",
@@ -75,11 +87,14 @@
         "使用须遵守 OpenAI 的服务条款与许可要求"
       ],
       "install_note": "本安装包为独立第三方非官方兼容层，与 OpenAI 无隶属、合作或授权关系；不包含 ChatGPT 官方程序，请自行从官方渠道获取并导入。",
-      "license": "仅兼容层；原厂软件为闭源商业软件（OpenAI 服务与软件条款）"
+      "license": "仅兼容层；原厂软件为闭源商业软件（OpenAI 服务与软件条款）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/codex-desktop/assets/icon.png",
+      "icon_terms": "兼容外壳自有原创声波符号图标，非 OpenAI / ChatGPT 官方 Logo",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "deepseek-harness-desktop",
-      "title": "DeepSeek Harness",
+      "title": "DSH 社区桌面版",
       "category": "oss",
       "description": "基于 DeepSeek Harness（dsh）开源项目的 HarmonyOS PC 社区桌面封装，提供本地 Web UI 窗口与智能体框架运行入口，非 DeepSeek 官方发布。",
       "homepage": "https://github.com/deepseek-ai/deepseek-harness",
@@ -89,7 +104,10 @@
         "采用插件化架构，本地运行 dsh 服务",
         "源码、构建配方与补丁见本仓库"
       ],
-      "license": "详见上游仓库 LICENSE"
+      "license": "详见上游仓库 LICENSE",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/deepseek-harness-desktop/icon.svg",
+      "icon_terms": "本站原创节点编排图形图标，未使用 DeepSeek 官方标识；命名遵循 DeepSeek Harness 品牌指南",
+      "icon_terms_url": "https://github.com/deepseek-ai/deepseek-harness/blob/master/BRAND_GUIDELINES.md"
     },
     {
       "formula": "genoffice-desktop",
@@ -103,7 +121,10 @@
         "覆盖文档、表格、演示、PDF、Markdown 与 HTML 编辑",
         "源码与构建补丁见本仓库"
       ],
-      "license": "上游仓库声明 Apache-2.0；另见仓库 LICENSE 与 NOTICE"
+      "license": "上游仓库声明 Apache-2.0；另见仓库 LICENSE 与 NOTICE",
+      "icon_source_url": "https://github.com/genspark-ai/genoffice/blob/61b91fd83270145623e78a6e59476d2d885dae65/apps/shell/build/icons/256x256.png",
+      "icon_terms": "上游应用图标（Apache-2.0 仓库原图，未修改；仅标识对应的非官方社区移植）",
+      "icon_terms_url": "https://github.com/genspark-ai/genoffice/blob/main/LICENSE"
     },
     {
       "formula": "herdr-app-desktop",
@@ -117,7 +138,10 @@
         "支持在本地终端环境中运行和管理编程 Agent",
         "源码与构建补丁见本仓库"
       ],
-      "license": "Apache-2.0（详见上游仓库 LICENSE）"
+      "license": "Apache-2.0（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/herdrdev/herdr-app/blob/3178841720b12451d9a09e21ec2a09a6b5279776/assets/icons/herdr-ui-icon-clean.png",
+      "icon_terms": "上游应用图标（Apache-2.0 仓库原图，未修改；仅标识对应的非官方社区移植）",
+      "icon_terms_url": "https://github.com/herdrdev/herdr-app/blob/master/LICENSE"
     },
     {
       "formula": "magpie-desktop",
@@ -131,7 +155,10 @@
         "用于管理模型提供商与 Agent 接入配置",
         "不改变各模型服务商的账号、订阅与服务条款"
       ],
-      "license": "MIT（详见上游仓库 LICENSE）"
+      "license": "MIT（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/yetone/magpie/blob/70f5e378db73db272317096a4f24131411a27006/internal/gui/icon-256.png",
+      "icon_terms": "上游应用图标（MIT，Copyright (c) 2026 yetone，未修改；仅标识对应的非官方社区移植）",
+      "icon_terms_url": "https://github.com/yetone/magpie/blob/main/LICENSE"
     },
     {
       "formula": "multica-desktop",
@@ -145,7 +172,10 @@
         "用于团队协作、任务看板与编程 Agent 工作流",
         "源码与构建补丁见本仓库"
       ],
-      "license": "Multica License（Apache-2.0 附加条件，详见上游仓库）"
+      "license": "Multica License（Apache-2.0 附加条件，详见上游仓库）",
+      "icon_source_url": "https://github.com/multica-ai/multica/blob/838263313c86561dac5d5611fef4c0e952843266/apps/desktop/build/icon.png",
+      "icon_terms": "上游应用图标（Multica License，未修改并保留品牌归属；仅标识对应的非官方社区移植）",
+      "icon_terms_url": "https://github.com/multica-ai/multica/blob/main/LICENSE"
     },
     {
       "formula": "obsidian-desktop",
@@ -161,7 +191,10 @@
         "使用须遵守 Obsidian 的许可条款"
       ],
       "install_note": "本安装包为独立第三方非官方兼容层，与 Obsidian 无隶属、合作或授权关系；不包含 Obsidian 官方程序，请自行从官方渠道获取并导入。",
-      "license": "仅兼容层；原厂软件为闭源商业软件（Obsidian 许可条款）"
+      "license": "仅兼容层；原厂软件为闭源商业软件（Obsidian 许可条款）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/obsidian-desktop/assets/icon.png",
+      "icon_terms": "兼容外壳自有原创节点符号图标，非 Obsidian 官方 Logo",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "opencode-desktop",
@@ -175,7 +208,10 @@
         "通过本地服务提供 OpenCode 编程 Agent 界面",
         "源码与构建补丁见本仓库"
       ],
-      "license": "详见上游仓库 LICENSE"
+      "license": "详见上游仓库 LICENSE",
+      "icon_source_url": "https://github.com/anomalyco/opencode/blob/16cf4bee32b7d609fbd7e6116464d10e2fff60dc/packages/desktop/apps/desktop/assets/icon-prod/icon.png",
+      "icon_terms": "OpenCode 上游应用图标（MIT 仓库原图，未修改；遵循 OpenCode 品牌指南）",
+      "icon_terms_url": "https://opencode.ai/brand"
     },
     {
       "formula": "orca-desktop",
@@ -189,7 +225,10 @@
         "支持并行运行多个编程 Agent 工作区",
         "源码与构建补丁见本仓库"
       ],
-      "license": "MIT（详见上游仓库 LICENSE）"
+      "license": "MIT（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/stablyai/orca/blob/3d477a5f275123fd8edbc783c3b324f18efab300/resources/build/icon.png",
+      "icon_terms": "上游应用图标（MIT，Copyright (c) 2026 Lovecast Inc.，未修改；仅标识对应的非官方社区移植）",
+      "icon_terms_url": "https://github.com/stablyai/orca/blob/main/LICENSE"
     },
     {
       "formula": "snow-shot-desktop",
@@ -203,11 +242,14 @@
         "提供截图、标注、滚动截图、OCR 与录屏能力",
         "源码与构建补丁见本仓库"
       ],
-      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）"
+      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/mg-chao/snow-shot/blob/7413717f19ddbb6a69e355794f07251f147b683b/snow_shot/resources/app-icon.svg",
+      "icon_terms": "上游应用图标（snow_shot/ 目录为 GPL-3.0-or-later，Copyright (C) 2025-2026 mg-chao，原图未修改）",
+      "icon_terms_url": "https://github.com/mg-chao/snow-shot/blob/main/LICENSE.md"
     },
     {
       "formula": "t3-code-desktop",
-      "title": "T3 Code",
+      "title": "社区桌面版（基于 T3 Code）",
       "category": "oss",
       "description": "基于 T3 Code 开源项目的 HarmonyOS PC 社区桌面封装，用于在本地运行与连接 T3 Code 服务，非 T3 Code 官方发布。",
       "homepage": "https://t3.codes/",
@@ -217,7 +259,10 @@
         "在本地启动 T3 Code 服务并加载其 Web 界面",
         "源码与构建补丁见本仓库"
       ],
-      "license": "详见上游仓库 LICENSE"
+      "license": "详见上游仓库 LICENSE",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/t3-code-desktop/icon.svg",
+      "icon_terms": "本站原创多窗口图形图标，未使用 T3 Code Logo/图标；遵循上游商标与品牌政策",
+      "icon_terms_url": "https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md"
     },
     {
       "formula": "zcode-desktop",
@@ -231,7 +276,10 @@
         "在本机启动 zcode --web 并加载桌面窗口",
         "源码与构建补丁见本仓库"
       ],
-      "license": "详见上游仓库 LICENSE"
+      "license": "详见上游仓库 LICENSE",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/zcode-desktop/icon.svg",
+      "icon_terms": "本站原创编辑器图形图标，未使用 ZCode 官方 Logo（上游 NOTICE 声明图标适用独立条款）",
+      "icon_terms_url": "https://github.com/zai-org/ZCode/blob/main/NOTICE.md"
     },
     {
       "formula": "ghostty-desktop",
@@ -245,7 +293,10 @@
         "提供本地终端模拟与多标签、分屏等窗口操作",
         "源码与构建补丁见本仓库"
       ],
-      "license": "MIT（详见上游仓库 LICENSE）"
+      "license": "MIT（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/ghostty-org/ghostty/blob/44d45fd828674ec65077366c9aa725a7e4741c71/images/icons/icon_256.png",
+      "icon_terms": "上游应用图标（MIT，Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors，未修改）",
+      "icon_terms_url": "https://github.com/ghostty-org/ghostty/blob/main/LICENSE"
     },
     {
       "formula": "harbor-desktop",
@@ -259,7 +310,10 @@
         "常驻系统托盘，展示守护进程状态与错误提示",
         "源码与构建说明见本仓库"
       ],
-      "license": "MIT（本项目）"
+      "license": "MIT（本项目）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/Resources/harbor-desktop/hap/entry/src/main/resources/base/media/startIcon.png",
+      "icon_terms": "本项目自有应用图标（Harbor，MIT）",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     },
     {
       "formula": "rscode-desktop",
@@ -273,7 +327,10 @@
         "提供代码编辑、终端与 VS Code 兼容配置体验",
         "源码与构建补丁见本仓库"
       ],
-      "license": "Apache-2.0（详见上游仓库 LICENSE）"
+      "license": "Apache-2.0（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/rokartur/rscode/blob/dafea1fcdf7d9282d90fbd74d361bcbfd6827402/port/assets/icon.png",
+      "icon_terms": "上游应用图标（Apache-2.0，Artur Rok；另含 RSCode NOTICE，未修改）",
+      "icon_terms_url": "https://github.com/rokartur/rscode/blob/main/NOTICE.txt"
     },
     {
       "formula": "warp-desktop",
@@ -287,7 +344,10 @@
         "提供本地终端与开发环境图形界面",
         "源码与构建补丁见本仓库"
       ],
-      "license": "AGPL-3.0-only（详见上游仓库 LICENSE）"
+      "license": "AGPL-3.0-only（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/warpdotdev/brand-assets/blob/22c8994a3efd8631638b96685d98acb445b0ca9b/Logos/Warp-App-Icon.svg",
+      "icon_terms": "Warp 官方品牌素材库应用图标（MIT，Copyright (c) 2025 Warp，未修改）",
+      "icon_terms_url": "https://github.com/warpdotdev/brand-assets/blob/main/LICENSE"
     },
     {
       "formula": "zed-desktop",
@@ -301,7 +361,10 @@
         "提供本地代码编辑界面与协作功能",
         "源码与构建补丁见本仓库"
       ],
-      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）"
+      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/zed/resources/app-icon.png",
+      "icon_terms": "Zed 官方应用图标（未修改；商标归 Zed Industries，按官方品牌指南作社区移植标识）",
+      "icon_terms_url": "https://zed.dev/brand"
     }
   ]
 }

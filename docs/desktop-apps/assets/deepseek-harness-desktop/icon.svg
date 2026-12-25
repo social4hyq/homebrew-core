@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="DSH 社区桌面版图标">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f2b3d"/>
+      <stop offset="1" stop-color="#0d4f52"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <g stroke="#6ee7d8" stroke-width="5" stroke-linecap="round" opacity="0.85">
+    <path d="M64 30L32 52M64 30l32 22M32 52l8 38M96 52l-8 38M40 90h48"/>
+    <path d="M64 30l-24 60M64 30l24 60" stroke="#38bdf8" opacity="0.6"/>
+  </g>
+  <g fill="#f8fafc" stroke="#14b8a6" stroke-width="4">
+    <circle cx="64" cy="28" r="10"/>
+    <circle cx="29" cy="53" r="9"/>
+    <circle cx="99" cy="53" r="9"/>
+    <circle cx="39" cy="92" r="9"/>
+    <circle cx="89" cy="92" r="9"/>
+  </g>
+  <path d="M64 50l15 9v18l-15 9-15-9V59z" fill="#f59e0b" stroke="#fff7ed" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="64" cy="68" r="5" fill="#7c2d12"/>
+</svg>
