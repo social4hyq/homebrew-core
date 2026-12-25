@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { queryActiveSessionCount } = require('./active-sessions.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const serverAuth = require('./server-auth.cjs');
 const startup = require('./startup.cjs');
@@ -252,7 +253,21 @@ async function drive(win) {
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
   dialog, name: 'ZCode', manualCommand: embedded ? undefined : 'zcode --web',
   getWindow: () => shellWindow, showWindow: tray.showWindow,
-  running: async () => embedded ? Boolean(serveChild?.pid) : lifecycle.shouldConfirmQuit({ startedService, serviceUp: startedService && await serverUp(2000) }),
+  running: async () => {
+    const serviceUp = await serverUp(1500);
+    if (!lifecycle.shouldConfirmQuit({ startedService: embedded || startedService, serviceUp })) return false;
+    try {
+      return await queryActiveSessionCount({
+        origin,
+        token: currentToken(),
+        workspaces: embedded ? [home] : (config.workspace ? [String(config.workspace)] : []),
+        timeoutMs: 2000,
+      });
+    } catch (error) {
+      console.error('ZCODE_DESKTOP active session query failed: ' + String(error));
+      return true;
+    }
+  },
   quit: () => app.exit(0),
 });
 
@@ -305,15 +320,9 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', (event) => {
-  // A system-level close request (dock "close", session end) reaches Electron
-  // as before-quit; veto it and hide to the tray instead of exiting. Hiding
-  // does not touch the service; only an actual exit (tray quit, force-stop)
-  // ends a service this shell started.
-  if (trayReady && !tray.isQuitting()) {
-    event.preventDefault();
-    if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
-    return;
-  }
+  // Window close already hides to the tray via tray.attach; before-quit comes
+  // from explicit quit requests (menu Quit, Cmd+Q, dock Quit) and must run the
+  // same confirmation instead of vetoing app.quit() forever.
   quit.guard(event);
 });
 
