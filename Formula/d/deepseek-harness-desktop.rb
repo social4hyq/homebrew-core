@@ -6,7 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -18,15 +18,17 @@ class DeepseekHarnessDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "e76ad6ea46ace6280f9a8a9121be54abcb205407bcc336ea537b28206cc6f98d"
   end
 
+  depends_on "bash" => :build
+  depends_on "deepseek-harness" => :build
   depends_on "gnu-tar" => :build
+  depends_on "ncurses" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "coreutils"
-  depends_on "curl"
-  depends_on "deepseek-harness"
+  depends_on "pcre2" => :build
+  depends_on "readline" => :build
+  depends_on "ripgrep" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "unzip"
-  depends_on "util-linux"
   depends_on "zip"
 
   resource "electron-ohos" do
