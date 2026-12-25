@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { inspectQuitWork } = require('./active-tasks.cjs');
 const { isServerUrl, createUrlCollector } = require('./startup.cjs');
 const { normalizeProxySettings, toElectronProxyConfig } = require('./proxy.cjs');
 const tray = require('./tray.cjs');
@@ -242,7 +243,7 @@ function stopServer() {
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
   dialog, name: 'DeepSeek Harness', manualCommand: embedded ? undefined : 'dsh web',
   getWindow: () => shellWindow, showWindow: tray.showWindow,
-  running: () => Boolean(serveChild?.pid && serveChild.exitCode === null && !serveChild.killed),
+  running: () => inspectQuitWork({ serverUrl: readServerUrl(), timeoutMs: 2500 }),
   quit: () => { stopServer(); app.exit(0); },
 });
 
@@ -363,13 +364,9 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
-  // A system-level close request (dock "close", session end) reaches Electron
-  // as before-quit; veto it and hide to the tray instead of exiting.
-  if (trayReady && !tray.isQuitting()) {
-    event.preventDefault();
-    if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
-    return;
-  }
+  // Window close already hides to the tray via tray.attach; before-quit comes
+  // from explicit quit requests (menu Quit, Cmd+Q, dock Quit) and must run the
+  // same confirmation instead of vetoing app.quit() forever.
   quit.guard(event);
 });
 
