@@ -4,6 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.2.tar.gz"
   sha256 "55a9bd465ceaee3563779002b82b61be46fb39aa6e59c6125bc656f9c3c2c114"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.2-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2849e808b286dbab506f3f4f81fdcff4f2cd72e9f9587ce4bc2b0b29b81b4497"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.2-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5885847bdb35e8a131218859b635aaab7b18d7e1a5875eb8cb6a2a2a6fc1497e"
   end
 
   depends_on "gnu-tar" => :build
