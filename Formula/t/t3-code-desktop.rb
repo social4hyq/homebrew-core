@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -20,11 +20,11 @@ class T3CodeDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
+  depends_on "t3-code-cli" => [:build, :test]
   depends_on "unzip" => [:build, :test]
   depends_on "zip" => :build
   depends_on "ohos-app"
   depends_on "ohos-sdk-toolchains"
-  depends_on "t3-code-cli"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
