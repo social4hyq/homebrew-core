@@ -1,0 +1,27 @@
+--- a/crates/warp_terminal/src/local_tty/unix.rs
++++ b/crates/warp_terminal/src/local_tty/unix.rs
+@@ -433,6 +433,24 @@
+     // a blocking filesystem call on the main thread, and the initial
+     // directory could be on a network filesystem; deferring the `cd` to
+     // shell bootstrap avoids that.
++    #[cfg(target_env = "ohos")]
++    let start_dir = {
++        let default_dir = PathBuf::from("/storage/Users/currentUser");
++        if default_dir.is_dir()
++            && start_dir
++                .as_ref()
++                .map_or(true, |dir| dir.starts_with(Path::new(&home_dir)))
++        {
++            log::info!(
++                "OHOS using default shell working directory {}",
++                default_dir.display()
++            );
++            Some(default_dir)
++        } else {
++            start_dir
++        }
++    };
++
+     if let Some(start_dir) = start_dir {
+         builder.env("WARP_INITIAL_WORKING_DIR", start_dir);
+     }

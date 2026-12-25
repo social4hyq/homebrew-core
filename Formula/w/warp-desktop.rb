@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 37
+  revision 38
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r40"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "aeba225c4970bb87a5aa65f1bcace59ec1b8c606f335509712453638f0f3fde7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r41"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ca16a7bbc6d318655668240c7046d35e0eaca6dc67671bb84a85132a1a089861"
   end
 
   depends_on "cmake" => :build
@@ -46,6 +46,10 @@ class WarpDesktop < Formula
 
   patch do
     file "Patches/warp-desktop/0001-warp-ohos-desktop.patch"
+  end
+
+  patch do
+    file "Patches/warp-desktop/0005-warp-ohos-default-working-dir.patch"
   end
 
   # The unused-resource audit requires literal tap paths.
@@ -454,7 +458,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS in-app application menu opened"
     assert_includes library.force_encoding(Encoding::BINARY), "startup timing:"
     assert_includes library.force_encoding(Encoding::BINARY),
-                    "default shell working directory set to"
+                    "OHOS using default shell working directory"
     system "unzip", "-tq", hap
   end
 end
