@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,18 +19,17 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "000c124fa3aaa47013d329c8b06ee6a5b4ec88bbb0ebe94495875915796432f3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a2db7cc3346eef8f97cf34c61e5e9d6a0f17bf7cf52d76b3211f43b26744a432"
   end
 
+  depends_on "bun" => :build
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "bun"
-  depends_on "curl"
+  depends_on "zcode" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
   depends_on "unzip"
-  depends_on "zcode"
   depends_on "zip"
 
   # The unused-resource audit requires literal tap paths.
