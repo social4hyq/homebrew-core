@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const ready = require(process.env.ORCA_APP_READY_HELPER || '../app/ready.cjs');
@@ -87,6 +88,66 @@ test('sandboxDirs keeps every path under userData and creates it', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+async function withFakeRuntimeSocket(initialWorkspaceDir, run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-rt-'));
+  const orcaDataDir = path.join(root, 'orca-data');
+  fs.mkdirSync(orcaDataDir, { recursive: true });
+  const socketPath = path.join(root, 'r.sock');
+  const seen = [];
+  const updates = [];
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8');
+    let buffer = '';
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        const msg = JSON.parse(line);
+        seen.push(msg.method);
+        let result = {};
+        if (msg.method === 'status.get') result = { graphStatus: 'ready' };
+        if (msg.method === 'settings.get') result = { settings: { workspaceDir: initialWorkspaceDir } };
+        if (msg.method === 'settings.update') { updates.push(msg.params); result = { ok: true }; }
+        socket.write(JSON.stringify({ id: msg.id, ok: true, result, _meta: { runtimeId: 'rt-fake' } }) + '\n');
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(socketPath, resolve));
+  try {
+    fs.writeFileSync(path.join(orcaDataDir, 'orca-runtime.json'), JSON.stringify({
+      runtimeId: 'rt-fake', authToken: 'tok-1', transports: [{ kind: 'unix', endpoint: socketPath }],
+    }));
+    await run({ orcaDataDir, seen, updates });
+  } finally {
+    server.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('configureHostWorkspaceDir migrates a sandbox default workspaceDir to host home', async () => {
+  const sandboxHome = path.join('/sandbox', 'files', 'home');
+  await withFakeRuntimeSocket(path.join(sandboxHome, 'orca', 'workspaces'), async ({ orcaDataDir, seen, updates }) => {
+    const hostHome = '/storage/Users/currentUser';
+    const res = await ready.configureHostWorkspaceDir(orcaDataDir, sandboxHome, hostHome);
+    assert.deepEqual(res, { updated: true, workspaceDir: hostHome });
+    assert.deepEqual(updates, [{ workspaceDir: hostHome }]);
+    assert.ok(seen.indexOf('settings.get') < seen.indexOf('settings.update'));
+  });
+});
+
+test('configureHostWorkspaceDir keeps a custom workspaceDir untouched', async () => {
+  const sandboxHome = path.join('/sandbox', 'files', 'home');
+  const custom = '/storage/Users/currentUser/my-repos';
+  await withFakeRuntimeSocket(custom, async ({ orcaDataDir, updates }) => {
+    const res = await ready.configureHostWorkspaceDir(orcaDataDir, sandboxHome, '/storage/Users/currentUser');
+    assert.deepEqual(res, { updated: false, workspaceDir: custom });
+    assert.deepEqual(updates, []);
+  });
 });
 
 test('sandboxDirs keeps an explicit host HOME without creating or chmodding it', () => {

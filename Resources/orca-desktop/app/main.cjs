@@ -207,12 +207,28 @@ function spawnServer() {
     return;
   }
   serveChild = child;
+  let workspaceSyncAttempts = 0;
   const onReady = (found) => {
     if (targetUrl || (fixedOrigin && found.origin !== fixedOrigin)) return;
     origin = found.origin;
     targetUrl = found.url;
     runtimeId = found.runtimeId;
     logServeLine(`ready ${origin} runtime=${runtimeId}`);
+    // A profile created with the sandbox HOME still persists the old sandbox
+    // workspaceDir; move that default under the host home once runtime is up.
+    if (embedded && home === hostUserHome) {
+      const orcaData = env.ORCA_USER_DATA;
+      const syncWorkspace = () => {
+        ready.configureHostWorkspaceDir(orcaData, path.join(userData, 'home'), home)
+          .then((res) => logServeLine(`workspace default ${res.updated ? 'updated' : 'kept'}: ${res.workspaceDir}`))
+          .catch((error) => {
+            workspaceSyncAttempts += 1;
+            if (workspaceSyncAttempts < 6) setTimeout(syncWorkspace, 1500).unref();
+            else logServeLine('workspace default sync failed: ' + String(error));
+          });
+      };
+      syncWorkspace();
+    }
   };
   // The last lines the runtime wrote are the only clue when it dies before the
   // readiness record; keep a bounded tail for the exit log.
