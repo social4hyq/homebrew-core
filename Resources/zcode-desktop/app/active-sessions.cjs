@@ -4,6 +4,10 @@
 // quitting. It speaks the subset of ZCode's RPC framing needed for one
 // sessions-index snapshot per workspace and closes the socket immediately after.
 
+const net = require('node:net');
+const tls = require('node:tls');
+const crypto = require('node:crypto');
+
 const MAX_WORKSPACES = 16;
 
 function writeVql(out, value) {
@@ -96,6 +100,201 @@ function encodeFrame(header, data) {
   return Buffer.concat([frameHeader, body]);
 }
 
+// Minimal RFC 6455 client over node:net (or node:tls for wss:). Electron's main
+// process disables Node's global WebSocket, so the shell owns its transport.
+function wsWireFrame(data, opcode = 2) {
+  const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  const mask = crypto.randomBytes(4);
+  let header;
+  if (payload.length < 126) {
+    header = Buffer.from([0x80 | opcode, 0x80 | payload.length]);
+  } else if (payload.length < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(payload.length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 127;
+    header.writeBigUInt64BE(BigInt(payload.length), 2);
+  }
+  const masked = Buffer.allocUnsafe(payload.length);
+  for (let i = 0; i < payload.length; i += 1) masked[i] = payload[i] ^ mask[i & 3];
+  return Buffer.concat([header, mask, masked]);
+}
+
+function openTcpWebSocket(targetUrl) {
+  const url = new URL(targetUrl);
+  const secure = url.protocol === 'wss:';
+  const port = Number(url.port || (secure ? 443 : 80));
+  const key = crypto.randomBytes(16).toString('base64');
+  const expectAccept = crypto.createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+
+  let messageHandler = null;
+  const earlyMessages = [];
+  let socket = null;
+  let closed = false;
+  let handshaked = false;
+  let headBuf = Buffer.alloc(0);
+  let frameBuf = Buffer.alloc(0);
+  let fragments = [];
+
+  const notifyClose = () => {
+    if (closed) return;
+    closed = true;
+    try { if (typeof ws.onclose === 'function') ws.onclose(); } catch {}
+  };
+  const deliver = (data) => {
+    if (messageHandler) {
+      try { messageHandler({ data }); } catch {}
+    } else {
+      earlyMessages.push(data);
+    }
+  };
+  const handleFrames = () => {
+    while (frameBuf.length >= 2) {
+      const b0 = frameBuf[0];
+      const b1 = frameBuf[1];
+      const fin = (b0 & 0x80) !== 0;
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f;
+      let off = 2;
+      if (len === 126) {
+        if (frameBuf.length < 4) return;
+        len = frameBuf.readUInt16BE(2);
+        off = 4;
+      } else if (len === 127) {
+        if (frameBuf.length < 10) return;
+        len = Number(frameBuf.readBigUInt64BE(2));
+        off = 10;
+      }
+      if (masked) off += 4;
+      if (frameBuf.length < off + len) return;
+      let payload = frameBuf.subarray(off, off + len);
+      if (masked) {
+        const mask = frameBuf.subarray(off - 4, off);
+        const unmasked = Buffer.allocUnsafe(payload.length);
+        for (let i = 0; i < payload.length; i += 1) unmasked[i] = payload[i] ^ mask[i & 3];
+        payload = unmasked;
+      }
+      frameBuf = frameBuf.subarray(off + len);
+
+      if (opcode === 8) {
+        try { socket.end(wsWireFrame(Buffer.alloc(0), 8)); } catch {}
+        notifyClose();
+        return;
+      }
+      if (opcode === 9) {
+        try { socket.write(wsWireFrame(payload, 10)); } catch {}
+        continue;
+      }
+      if (opcode === 10) continue;
+      if (opcode !== 0) fragments = [];
+      fragments.push(payload);
+      if (fin) {
+        const full = Buffer.concat(fragments);
+        fragments = [];
+        deliver(full);
+      }
+    }
+  };
+
+  const onHeadData = (chunk) => {
+    headBuf = Buffer.concat([headBuf, chunk]);
+    const idx = headBuf.indexOf('\r\n\r\n');
+    if (idx < 0) return;
+    socket.off('data', onHeadData);
+    const headerText = headBuf.subarray(0, idx).toString('latin1');
+    const lines = headerText.split('\r\n');
+    if (!/HTTP\/1\.1 101\b/.test(lines[0] || '')) {
+      socket.destroy();
+      if (typeof ws.onerror === 'function') ws.onerror(new Error(`zcode ws upgrade failed: ${lines[0]}`));
+      notifyClose();
+      return;
+    }
+    let accept = '';
+    for (const line of lines.slice(1)) {
+      const colon = line.indexOf(':');
+      if (colon > 0 && line.slice(0, colon).trim().toLowerCase() === 'sec-websocket-accept') {
+        accept = line.slice(colon + 1).trim();
+      }
+    }
+    if (accept !== expectAccept) {
+      socket.destroy();
+      if (typeof ws.onerror === 'function') ws.onerror(new Error('zcode ws invalid Sec-WebSocket-Accept'));
+      notifyClose();
+      return;
+    }
+    handshaked = true;
+    socket.on('data', (data) => {
+      frameBuf = Buffer.concat([frameBuf, data]);
+      handleFrames();
+    });
+    socket.on('end', notifyClose);
+    const leftover = headBuf.subarray(idx + 4);
+    if (leftover.length > 0) {
+      frameBuf = leftover;
+      handleFrames();
+    }
+    try { if (typeof ws.onopen === 'function') ws.onopen(); } catch {}
+  };
+
+  socket = secure
+    ? tls.connect({ host: url.hostname, port, servername: url.hostname })
+    : net.createConnection({ host: url.hostname, port });
+  socket.setNoDelay(true);
+  socket.on(secure ? 'secureConnect' : 'connect', () => {
+    socket.write(
+      `GET ${url.pathname}${url.search} HTTP/1.1\r\n` +
+      `Host: ${url.hostname}:${port}\r\n` +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Key: ${key}\r\n` +
+      'Sec-WebSocket-Version: 13\r\n\r\n',
+    );
+  });
+  socket.on('data', onHeadData);
+  socket.on('error', (error) => {
+    if (typeof ws.onerror === 'function') ws.onerror(error);
+    notifyClose();
+  });
+  socket.on('close', notifyClose);
+
+  const ws = {
+    binaryType: 'arraybuffer',
+    onopen: null,
+    onclose: null,
+    onerror: null,
+    send(data) {
+      if (!handshaked || closed) throw new Error('zcode ws socket not ready');
+      socket.write(wsWireFrame(data, 2));
+    },
+    close() {
+      if (closed) return;
+      try { socket.write(wsWireFrame(Buffer.alloc(0), 8)); } catch {}
+      try { socket.end(); } catch {}
+      const t = setTimeout(() => socket.destroy(), 200);
+      if (t.unref) t.unref();
+      notifyClose();
+    },
+  };
+  Object.defineProperty(ws, 'onmessage', {
+    get() { return messageHandler; },
+    set(fn) {
+      messageHandler = fn;
+      while (earlyMessages.length && messageHandler) {
+        const item = earlyMessages.shift();
+        messageHandler({ data: item });
+      }
+    },
+  });
+  return ws;
+}
+
 function isActiveSession(summary) {
   return Boolean(summary) && (
     summary.phase === 'prewarming' ||
@@ -116,10 +315,10 @@ function countActiveSessionIds(lists) {
   return active.size;
 }
 
-function queryActiveSessionCount({ origin, token, workspaces = [], timeoutMs = 2000, WebSocketImpl = globalThis.WebSocket }) {
+function queryActiveSessionCount({ origin, token, workspaces = [], timeoutMs = 2000, WebSocketImpl }) {
   return new Promise((resolve, reject) => {
-    if (!origin || !token || typeof WebSocketImpl !== 'function') {
-      reject(new Error('zcode active sessions: missing origin, token or WebSocket'));
+    if (!origin || !token) {
+      reject(new Error('zcode active sessions: missing origin or token'));
       return;
     }
     const url = new URL('/ws', origin);
@@ -128,12 +327,11 @@ function queryActiveSessionCount({ origin, token, workspaces = [], timeoutMs = 2
 
     let ws;
     try {
-      ws = new WebSocketImpl(url.toString());
+      ws = typeof WebSocketImpl === 'function' ? new WebSocketImpl(url.toString()) : openTcpWebSocket(url.toString());
     } catch (error) {
       reject(error);
       return;
     }
-    if ('binaryType' in ws) ws.binaryType = 'arraybuffer';
 
     let incoming = Buffer.alloc(0);
     let nextId = 1;
@@ -301,4 +499,4 @@ function queryActiveSessionCount({ origin, token, workspaces = [], timeoutMs = 2
   });
 }
 
-module.exports = { countActiveSessionIds, isActiveSession, queryActiveSessionCount };
+module.exports = { countActiveSessionIds, createReader, isActiveSession, queryActiveSessionCount, serialize };
