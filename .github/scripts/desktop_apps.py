@@ -31,6 +31,8 @@ REPO = "social4hyq/homebrew-core"
 ATOMGIT_RELEASE_BASE = "https://atomgit.com/social4hyq/homebrew-core/releases/download"
 GITHUB_RELEASE_BASE = f"https://github.com/{REPO}/releases/download"
 CONTENT_DIR = "docs/desktop-apps"
+MIN_OS_VERSION = "7.0.0.130SP7"
+MIN_APP_GALLERY_VERSION = "7.10.1.300"
 CATEGORY_ORDER = [
     ("self", "自有应用", "Harmonybrew 维护的应用。"),
     ("oss", "开源项目社区移植（非官方构建）", "基于对应上游项目由社区适配和构建，非上游官方发布；请遵守对应许可证与品牌政策。"),
@@ -183,7 +185,8 @@ def discover_formulas(root):
         spec_path = root / "Resources" / name / "app-package.json"
         spec = read_spec(spec_path)
         item = content.get(name, {})
-        icon_path = root / CONTENT_DIR / "assets" / name / "icon.png"
+        icon_dir = root / CONTENT_DIR / "assets" / name
+        icon_file = next((fn for fn in ("icon.svg", "icon.png") if (icon_dir / fn).is_file()), "")
         repo_blob = f"https://github.com/{REPO}/blob/main"
         patches_dir = root / "Patches" / name
         formulas[name] = {
@@ -200,7 +203,10 @@ def discover_formulas(root):
             "license": item.get("license") or "详见上游仓库许可条款",
             "formula_url": f"{repo_blob}/Formula/{name[:1]}/{name}.rb",
             "patches_url": f"{repo_blob}/Patches/{name}" if patches_dir.is_dir() else "",
-            "icon": f"assets/desktop-apps/{name}/icon.png" if icon_path.is_file() else "",
+            "icon": f"assets/desktop-apps/{name}/{icon_file}" if icon_file else "",
+            "icon_source_url": item.get("icon_source_url") or "",
+            "icon_terms": item.get("icon_terms") or "",
+            "icon_terms_url": item.get("icon_terms_url") or "",
             "has_spec": bool(spec),
             "has_content": name in content,
         }
@@ -237,6 +243,9 @@ def build_catalog(metadata_docs, formulas):
             "formula_url": info.get("formula_url") or "",
             "patches_url": info.get("patches_url") or "",
             "icon": info.get("icon") or "",
+            "icon_source_url": info.get("icon_source_url") or "",
+            "icon_terms": info.get("icon_terms") or "",
+            "icon_terms_url": info.get("icon_terms_url") or "",
             "bundle_id": info.get("bundle_id"),
             "has_spec": info.get("has_spec", False),
             "detail_url": f"apps/{formula}.html",
@@ -336,6 +345,7 @@ BASE_CSS = """
       --bg: #f5f7fb; --card: #ffffff; --text: #172033; --muted: #667085;
       --line: #e3e7ef; --primary: #0a59f7; --primary-ink: #ffffff;
       --code: #f1f4f9; --soft: #eef4ff; --warn-bg: #fff7e8; --warn: #9a5b13;
+      --req-bg: #fff8e8; --req-border: #e59a12; --req-accent: #8a4b08; --req-soft: #ffefc9;
       --badge: #e9edf5;
     }
     @media (prefers-color-scheme: dark) {
@@ -343,6 +353,7 @@ BASE_CSS = """
         --bg: #0e1117; --card: #171b24; --text: #e8ebf2; --muted: #98a2b3;
         --line: #29303d; --primary: #4c8dff; --primary-ink: #0b1020;
         --code: #11151d; --soft: #14213a; --warn-bg: #2b2113; --warn: #f2c98a;
+        --req-bg: #261d10; --req-border: #d48b16; --req-accent: #ffd082; --req-soft: #382915;
         --badge: #252c39;
       }
     }
@@ -365,6 +376,34 @@ BASE_CSS = """
     .notice strong { color: var(--text); }
     .notice.strong { border-color: var(--primary); background: var(--soft); color: var(--text); }
     .notice.strong p { margin: 6px 0 0; color: var(--muted); }
+    .sideload-requirement {
+      margin: 22px 0; padding: 20px 22px; border: 2px solid var(--req-border);
+      border-radius: 16px; background: var(--req-bg); color: var(--text);
+    }
+    .req-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .req-pill {
+      display: inline-flex; padding: 2px 10px; border-radius: 999px;
+      background: var(--req-soft); color: var(--req-accent);
+      border: 1px solid var(--req-border); font-size: 12px; font-weight: 700;
+    }
+    .sideload-requirement h2 { margin: 0; font-size: 21px; line-height: 1.35; }
+    .sideload-requirement p { margin: 10px 0 0; color: var(--text); font-size: 14px; }
+    .req-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 14px; }
+    @media (max-width: 560px) {
+      .sideload-requirement { padding: 16px; }
+      .req-value { font-size: 21px; }
+    }
+    .req-card { padding: 14px 16px; background: var(--card); border: 1px solid var(--req-border); border-radius: 12px; }
+    .req-label { font-size: 14px; font-weight: 700; }
+    .req-value { margin-top: 3px; color: var(--req-accent); font-size: 24px; font-weight: 800; line-height: 1.35; font-variant-numeric: tabular-nums; }
+    .req-how { margin-top: 6px; color: var(--muted); font-size: 13px; }
+    .req-warning { margin-top: 12px !important; font-weight: 600; }
+    .req-guide-link { display: inline-block; margin-top: 10px; font-size: 13px; font-weight: 600; }
+    .sideload-mini {
+      display: block; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45;
+      background: var(--req-bg); color: var(--req-accent); border: 1px solid var(--req-border);
+    }
+    .sideload-mini:hover { text-decoration: underline; }
     .app-group { margin-top: 30px; }
     .group-head h2 { margin: 0 0 4px; font-size: 22px; }
     .group-head p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
@@ -383,8 +422,8 @@ BASE_CSS = """
     .card.is-unavailable { opacity: 0.88; }
     .card-top { display: flex; gap: 12px; align-items: flex-start; }
     .app-icon {
-      width: 56px; height: 56px; border-radius: 13px; object-fit: cover;
-      background: var(--code); flex: 0 0 auto; border: 1px solid var(--line);
+      width: 60px; height: 60px; border-radius: 14px; object-fit: contain;
+      background: #ffffff; flex: 0 0 auto; border: 1px solid var(--line);
     }
     .app-icon.fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
     .card-title { min-width: 0; flex: 1; }
@@ -395,7 +434,7 @@ BASE_CSS = """
       background: var(--badge); color: var(--muted); font-size: 12px; white-space: nowrap;
     }
     .badge.compat { background: var(--soft); color: var(--primary); }
-    .badge.pending { background: var(--warn-bg); color: var(--warn); }
+    .badge.unofficial, .badge.pending { background: var(--warn-bg); color: var(--warn); }
     .desc { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
     .card-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; }
@@ -413,6 +452,8 @@ BASE_CSS = """
     .guide-item { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
     .guide-item .step { color: var(--primary); font-weight: 700; font-size: 13px; }
     .guide-item h3 { margin: 2px 0 8px; font-size: 17px; }
+    .guide-item.guide-req { border: 2px solid var(--req-border); background: var(--req-bg); }
+    .guide-item.guide-req h3, .guide-item.guide-req ul { color: var(--text); }
     .guide-item ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
     .guide-item li { margin: 5px 0; }
     .faq { margin-top: 22px; }
@@ -493,6 +534,32 @@ def _version_badge(app):
     return f"v{app.get('version')}"
 
 
+def _sideload_requirements_block(guide_href="#install-guide"):
+    esc = html.escape
+    return f"""
+  <section class="sideload-requirement" id="sideload-requirements" aria-labelledby="sideload-requirements-title">
+    <div class="req-top">
+      <span class="req-pill">安装前必查</span>
+      <h2 id="sideload-requirements-title">侧载安装前必查：系统与应用市场版本缺一不可</h2>
+    </div>
+    <p>本地安装（侧载）由应用市场安装器完成整包签名与安全校验，因此同时依赖鸿蒙系统版本和应用市场版本；仅升级其中一项仍可能无法安装。</p>
+    <div class="req-grid">
+      <div class="req-card">
+        <div class="req-label">HarmonyOS 系统版本</div>
+        <div class="req-value">≥ {esc(MIN_OS_VERSION)}</div>
+        <div class="req-how">设置 → 搜索“软件更新” → 检查更新 → 下载并安装</div>
+      </div>
+      <div class="req-card">
+        <div class="req-label">应用市场版本</div>
+        <div class="req-value">≥ {esc(MIN_APP_GALLERY_VERSION)}</div>
+        <div class="req-how">应用市场 → 搜索“应用市场” → 打开详情页 → 更新</div>
+      </div>
+    </div>
+    <p class="req-warning">低于上述任一版本，双击 .app 可能无法唤起安装器或直接安装失败。请先升级两项版本，再下载安装。</p>
+    <a class="req-guide-link" href="{esc(guide_href, quote=True)}">查看完整侧载步骤与开关位置 →</a>
+  </section>"""
+
+
 def _icon_html(app, css_class="app-icon", detail=False):
     esc = html.escape
     icon = app.get("icon") or ""
@@ -545,6 +612,8 @@ def render_index(catalog):
             badges = []
             if app.get("compat"):
                 badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
+            if app.get("category") == "oss":
+                badges.append('<span class="badge unofficial">非官方社区移植</span>')
             if is_available:
                 badges.append(f'<span class="badge">{esc(_version_badge(app))}</span>')
             else:
@@ -565,6 +634,10 @@ def render_index(catalog):
                 app.get("compat") or "", app.get("description") or "",
                 key,
             ]).lower()
+            sideload_mini = (
+                f'<a class="sideload-mini" href="#sideload-requirements">'
+                f'侧载需系统 ≥ {esc(MIN_OS_VERSION)} · 应用市场 ≥ {esc(MIN_APP_GALLERY_VERSION)}</a>'
+            ) if is_available else ""
             cards.append(f"""
         <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
           <div class="card-top">
@@ -575,6 +648,7 @@ def render_index(catalog):
             </div>
           </div>
           <p class="desc">{esc(app.get("description") or "")}</p>
+          {sideload_mini}
           <div class="card-links">
             <a href="{esc(app["detail_url"], quote=True)}">查看详情 →</a>
             {official}
@@ -605,16 +679,15 @@ def render_index(catalog):
     <h1>鸿蒙 PC 桌面应用索引</h1>
     <p>Harmonybrew 收录的 HarmonyOS PC 桌面应用、兼容层与已签名安装包。</p>
   </header>
+  {_sideload_requirements_block()}
   <div class="notice strong">
     <strong>非官方社区项目说明</strong>
     <p>Harmonybrew 为个人/社区维护的第三方索引站，与华为（Huawei）、Homebrew 及本页提及的任何软件原厂均无隶属、合作或官方授权关系。
     标注「兼容层」的应用仅为运行环境外壳，不包含原厂专有安装包；用户须自行从官方渠道获取合法组件并遵守对应许可与服务条款。
-    标注「非官方移植」的应用由社区基于对应项目自行编译打包，源码与修改说明见各详情页。</p>
+    标注「非官方社区移植」的应用由社区基于对应项目自行编译打包，与上游官方无隶属或授权关系，源码与修改说明见各详情页。</p>
   </div>
   <div class="notice">
-    <strong>本地安装（侧载）：</strong>鸿蒙 PC 已开放本地安装能力，也叫侧载，能让用户从应用市场以外的渠道获取应用并安装在鸿蒙 PC 上运行。
-    本页提供 Harmonybrew 索引应用的 <code>.app</code> 安装包，下载免登录；安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
-    AtomGit 提供可直接双击的 <code>.app</code>，GitHub 镜像因扩展名限制提供 <code>.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。
+    <strong>下载格式说明：</strong>AtomGit 提供可直接双击的 <code>.app</code>（免登录），GitHub 镜像因扩展名限制提供 <code>.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
   </div>
   <div class="toolbar">
     <input id="app-search" type="search" placeholder="搜索应用、包名或介绍…" aria-label="搜索应用">
@@ -626,13 +699,14 @@ def render_index(catalog):
     <h2>本地安装与运行指南</h2>
     <p class="muted">从确认设备与版本要求，到安装、启动验证、更新与卸载的完整流程。</p>
     <div class="guide-grid">
-      <div class="guide-item">
+      <div class="guide-item guide-req" id="version-requirements">
         <div class="step">01</div>
-        <h3>确认设备与版本要求</h3>
+        <h3>确认设备与版本要求（两项缺一不可）</h3>
         <ul>
           <li>机型要求：本地安装功能支持鸿蒙 PC 机型，包括 HUAWEI MateBook Pro、MateBook Pro S、MateBook Fold 非凡大师、MateBook 14 鸿蒙版及华为擎云系列鸿蒙电脑等，具体以华为官网在售机型为准。</li>
-          <li>将系统升级至 <strong>7.0.0.130SP7</strong> 及以上版本：设置 &gt; 搜索“软件更新” &gt; 检查更新 &gt; 下载并安装。</li>
-          <li>将应用市场升级到 <strong>7.10.1.300</strong> 及以上版本：应用市场 &gt; 搜索“应用市场” &gt; 打开详情页 &gt; 更新。</li>
+          <li>将系统升级至 <strong>{esc(MIN_OS_VERSION)}</strong> 及以上版本：设置 &gt; 搜索“软件更新” &gt; 检查更新 &gt; 下载并安装。</li>
+          <li>将应用市场升级到 <strong>{esc(MIN_APP_GALLERY_VERSION)}</strong> 及以上版本：应用市场 &gt; 搜索“应用市场” &gt; 打开详情页 &gt; 更新。</li>
+          <li><strong>两项版本需同时达标</strong>：版本不足时双击 .app 可能无响应、无法唤起安装器或安装失败。</li>
           <li>据目前公开信息及实际测试，平板（MatePad 系列）与手机暂不支持本地安装。</li>
         </ul>
       </div>
@@ -698,8 +772,12 @@ def render_index(catalog):
         <p>不是。Harmonybrew 为个人/社区维护的第三方索引站，与华为、Homebrew 及各应用原厂均无隶属、合作或官方授权关系。标注「兼容层」的应用不包含原厂安装包，需用户自行从官方渠道获取；开源项目移植为社区非官方构建。</p>
       </details>
       <details>
-        <summary>安装时出现安全风险提示或无法安装怎么办？</summary>
-        <p>请先确认已开启「允许非应用市场的应用」并升级系统与应用市场。安装前核对页面 SHA-256、安装器显示的开发者信息与官方链接；确认来源可信后自行决定是否继续，并自行承担侧载风险。</p>
+        <summary>双击 .app 没反应或安装失败怎么办？</summary>
+        <p>请按顺序检查：① 系统版本是否 ≥ {esc(MIN_OS_VERSION)}；② 应用市场版本是否 ≥ {esc(MIN_APP_GALLERY_VERSION)}（两项缺一不可）；③ 是否已开启「设置 → 隐私和安全 → 高级 → 允许非应用市场的应用」。版本或开关不满足时，升级/开启后重新下载双击安装。</p>
+      </details>
+      <details>
+        <summary>安装时出现安全风险提示怎么办？</summary>
+        <p>请先确认安装包版本门槛与本地安装开关已满足，再核对页面 SHA-256、安装器显示的开发者信息与官方链接；确认来源可信后自行决定是否继续，并自行承担侧载风险。</p>
       </details>
       <details>
         <summary>如何反馈问题或申请下架？</summary>
@@ -716,7 +794,7 @@ def render_index(catalog):
     <p>生成时间：{esc(catalog["generated_at"])} ·
     <a href="index.json">index.json</a> ·
     <a href="SHA256SUMS">SHA256SUMS</a> ·
-    <a href="https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/THIRD_PARTY_NOTICES.md">第三方声明</a> ·
+    <a href="https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/THIRD_PARTY_NOTICES.md">第三方声明与图标来源</a> ·
     仓库：<a href="https://github.com/social4hyq/homebrew-core">GitHub</a> / <a href="https://atomgit.com/social4hyq/homebrew-core">AtomGit</a></p>
   </footer>
 </main>
@@ -731,6 +809,8 @@ def render_detail(app, catalog):
     badges = [f'<span class="badge">{esc(_category_label(app.get("category") or ""))}</span>']
     if app.get("compat"):
         badges.append(f'<span class="badge compat">{esc(app["compat"])}</span>')
+    if app.get("category") == "oss":
+        badges.append('<span class="badge unofficial">非官方社区移植</span>')
     if app["available"]:
         badges.append(f'<span class="badge">{esc(_version_badge(app))}</span>')
     else:
@@ -757,6 +837,16 @@ def render_detail(app, catalog):
         source_rows.append(
             f'<dt>移植补丁</dt><dd><a href="{esc(app["patches_url"], quote=True)}" target="_blank" rel="noopener noreferrer">Patches 目录</a></dd>'
         )
+    icon_links = []
+    if app.get("icon_source_url"):
+        icon_links.append(f'<a href="{esc(app["icon_source_url"], quote=True)}" target="_blank" rel="noopener noreferrer">图标源文件</a>')
+    if app.get("icon_terms_url"):
+        icon_links.append(f'<a href="{esc(app["icon_terms_url"], quote=True)}" target="_blank" rel="noopener noreferrer">许可 / 品牌条款</a>')
+    icon_value = esc(app.get("icon_terms") or "")
+    if icon_links:
+        icon_value += ("；" if icon_value else "") + " / ".join(icon_links)
+    if icon_value:
+        source_rows.append(f'<dt>图标来源与条款</dt><dd>{icon_value}</dd>')
     source_rows.append(
         f'<dt>第三方声明</dt><dd><a href="{esc(notices_url, quote=True)}" target="_blank" rel="noopener noreferrer">THIRD_PARTY_NOTICES.md</a></dd>'
     )
@@ -777,12 +867,15 @@ def render_detail(app, catalog):
                 f'<dt>GitHub 镜像文件</dt><dd class="mono">{esc(app["github_file"])}</dd>'
             )
         download_html = f"""
+    {_sideload_requirements_block(guide_href="../index.html#install-guide")}
     <section class="section panel" id="download">
       <h2>下载与安装</h2>
       {note_html}
       <div class="actions" style="margin-top: 12px">{_download_buttons(app, detail=True)}</div>
       <dl class="meta-grid">
         <dt>版本</dt><dd>{esc(_version_badge(app))}</dd>
+        <dt>侧载最低系统版本</dt><dd><strong>{esc(MIN_OS_VERSION)}</strong> 及以上</dd>
+        <dt>侧载最低应用市场版本</dt><dd><strong>{esc(MIN_APP_GALLERY_VERSION)}</strong> 及以上</dd>
         <dt>安装包</dt><dd class="mono">{esc(app.get("file") or "")}</dd>
         {github_row}
         <dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd>
@@ -793,9 +886,8 @@ def render_detail(app, catalog):
         <code class="hash">{esc(app.get("sha256") or "")}</code>
         <button class="copy" data-hash="{esc(app.get("sha256") or "", quote=True)}">复制 SHA-256</button>
       </div>
-      <p class="muted">安装步骤：下载 <code>.app</code> 后直接双击，在应用市场安装器中确认应用信息并继续安装。
-      完整流程（开启「允许非应用市场的应用」、系统版本要求、卸载方式等）见
-      <a href="../index.html#install-guide">本地安装与运行指南</a>。</p>
+      <p class="muted">安装步骤：确认上述两项版本均达标并开启「允许非应用市场的应用」后，下载 <code>.app</code> 直接双击，在应用市场安装器中确认应用信息并继续安装。
+      完整流程见 <a href="../index.html#install-guide">本地安装与运行指南</a>。</p>
       <p class="muted">签名提示：本站 <code>.app</code> 由独立开发者个人证书签名，未经应用市场审核上架；安装前请核对 SHA-256 与安装器显示的开发者信息，并自行评估侧载风险。</p>
     </section>"""
     else:

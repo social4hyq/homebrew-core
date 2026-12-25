@@ -18,7 +18,7 @@ ohos-app install obsidian-desktop
 
 `brew install <name>-desktop` 只交付 HAP 和描述文件，不会自动安装到设备。应用安装、升级与卸载方式见[桌面应用部署说明](docs/desktop-app-release-notes.md)。
 
-不想安装 brew 时，可以直接从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载已签名的 `.app`（AtomGit 直链，GitHub 镜像为 `.tar.xz` 压缩包）：双击后按系统提示即可侧载安装。下载页由 CI 根据 release 元数据自动生成，AtomGit 与 GitHub 双源提供下载。
+不想安装 brew 时，可以直接从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载已签名的 `.app`（AtomGit 直链，GitHub 镜像为 `.tar.xz` 压缩包）进行侧载安装。**侧载同时要求 HarmonyOS 系统版本 ≥ 7.0.0.130SP7 且应用市场版本 ≥ 7.10.1.300（两项缺一不可）**，并在「设置 → 隐私和安全 → 高级」开启「允许非应用市场的应用」，满足后双击 `.app` 按提示安装。下载页由 CI 根据 release 元数据自动生成，AtomGit 与 GitHub 双源提供下载。
 
 ## 桌面应用
 
