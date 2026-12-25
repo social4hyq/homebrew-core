@@ -226,6 +226,16 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   const pathDirs = childStart.path.split(':');
   assert.deepEqual(pathDirs.slice(0, 3), [libs, shimDir, pathDirs[2]]);
   assert.equal(childStart.ldLibraryPath, libs);
+  const userData = path.join(ctx.dir, 'userData');
+  if (fs.existsSync('/storage/Users/currentUser')) {
+    assert.equal(childStart.home, '/storage/Users/currentUser');
+    assert.equal(childStart.cwd, '/storage/Users/currentUser');
+  } else {
+    assert.equal(childStart.home, path.join(userData, 'home'));
+    assert.equal(childStart.cwd, path.join(userData, 'home'));
+  }
+  assert.equal(childStart.tmpdir, path.join(userData, 'tmp'));
+  assert.equal(childStart.orcaUserData, path.join(userData, 'orca-data'));
   const hostGit = path.join(pathDirs[2], 'git');
   if (fs.existsSync(hostGit)) {
     const gitShim = path.join(shimDir, 'git');
