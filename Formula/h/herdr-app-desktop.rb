@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 46
+  revision 47
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -239,11 +239,6 @@ class HerdrAppDesktop < Formula
     system ndk/"llvm/bin/llvm-strip", "--strip-unneeded", libs/"libopenharmony_ability.so"
     cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs
 
-    resfile = hap/"entry/src/main/resources/resfile"
-    resfile.mkpath
-    cp formula_opt_bin("herdr-core")/"herdr-core", resfile/"herdr-core"
-    chmod 0755, resfile/"herdr-core"
-
     # ohpm and ohos_packing_tool need the staged SDK libraries on the search
     # path; the hvigor wrapper extends this same value for the assemble step.
     clang_lib = (clt/"sdk/default/openharmony/native/llvm/lib").glob("clang/*/lib/aarch64-linux-ohos").first
@@ -263,8 +258,18 @@ class HerdrAppDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install hap/"entry/build/default/outputs/default/entry-default-unsigned.hap" =>
-                    "herdr-app-desktop-unsigned.hap"
+    built_hap = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
+    embed_spec = buildpath/"herdr-core-embed.json"
+    embed_spec.write JSON.generate("files" => [
+      { "source" => (formula_opt_bin("herdr-core")/"herdr-core").to_s,
+        "target" => "libs/arm64-v8a/herdr-core.bin", "mode" => 0755,
+        "stored" => true, "executable" => true },
+    ])
+    embedded_hap = buildpath/"herdr-app-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           built_hap, embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "herdr-app-desktop-unsigned.hap"
     cp res/"scripts/herdr-app", libexec/"herdr-app.sh"
     cp res/"scripts/herdr-app-control.py", libexec/"herdr-app-control.py"
     cp res/"scripts/harbor-bridge.py", libexec/"harbor-bridge.py"
@@ -391,6 +396,9 @@ class HerdrAppDesktop < Formula
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal "entry", manifest.dig("module", "name")
+    assert manifest.dig("module", "extractNativeLibs")
+    assert_includes manifest.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/herdr-core.bin"
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     assert_includes permissions, "ohos.permission.INTERNET"
     assert_includes permissions, "ohos.permission.PREPARE_APP_TERMINATE"
@@ -432,7 +440,8 @@ class HerdrAppDesktop < Formula
     assert_match "ACCESS_USER_FULL_DISK", ability_source
     assert_match "selfPermissionStateChange", ability_source
     assert_match "windowStageEvent", ability_source
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "libs/arm64-v8a/herdr-core.bin"
+    refute_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/herdr-core"
     # OHOS apps only report the system font scale in Ability configuration when
     # they opt in to followSystem; first_zoom depends on that value.
     app_config = Pathname(__FILE__).expand_path.dirname.parent.parent/
@@ -539,15 +548,16 @@ class HerdrAppDesktop < Formula
     assert_match "pub fn restore_ohos", place_patch
     assert_match "restore_native_window_state(&bytes)", place_patch
     # Setup's Update on OHOS refreshes a remembered custom core choice to the
-    # bundled herdr-core it installs, so the next start does not reopen Setup.
+    # bundled herdr-core in libs/arm64, so the next start does not reopen Setup.
     core_bin_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                       "Patches/herdr-app-desktop/ohos/src_core_bin.rs.patch").read
     assert_match "remember_core(bin.to_string_lossy().as_ref())", core_bin_patch
-    bundled_idx = core_bin_patch.index("if let Ok(bundled) = install_ohos()")
+    bundled_idx = core_bin_patch.index("if let Some(bundled) = bundled_ohos()")
     path_idx = core_bin_patch.index('let path = std::env::var_os("PATH")')
     assert_operator bundled_idx, :<, path_idx
     assert_includes core_bin_patch, "libopenharmony_ability.so"
-    assert_includes core_bin_patch, "mods::app_dir().join(\"core\")"
+    assert_includes core_bin_patch, "libs/arm64/herdr-core.bin"
+    refute_includes core_bin_patch, "std::fs::copy"
     # OHOS app-icon badges use a bridge plugin in the HAP; keyboard defaults add
     # desktop window shortcuts; remote hc put goes through the host channel.
     assert_match "new LazyPlugin(() => new BadgePlugin())", ability_source
