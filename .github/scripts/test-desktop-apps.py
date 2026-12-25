@@ -134,6 +134,15 @@ def test_build_catalog_and_html():
     assert desktop_apps.MIN_OS_VERSION in page and desktop_apps.MIN_APP_GALLERY_VERSION in page
     assert "侧载需系统 ≥" in page
     assert "apps/alpha-desktop.html" in page and "apps/beta-desktop.html" in page
+    assert 'class="card-links"' not in page
+    cards_html = page.split('<article class="card')[1:]
+    assert len(cards_html) == 2
+    for chunk in cards_html:
+        card = chunk.split("</article>", 1)[0]
+        assert card.count(">查看详情</a>") == 1
+        assert card.count('class="actions"') == 1
+        assert card.count('>官方网站 ↗</a>') + card.count('>官方仓库 ↗</a>') == 1
+        assert card.index('class="actions"') > card.index("desc")
 
     alpha_page = desktop_apps.render_detail(alpha, catalog)
     assert "应用说明 Alpha &lt;demo&gt;" in alpha_page

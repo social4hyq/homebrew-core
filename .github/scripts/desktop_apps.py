@@ -436,16 +436,29 @@ BASE_CSS = """
     .badge.compat { background: var(--soft); color: var(--primary); }
     .badge.unofficial, .badge.pending { background: var(--warn-bg); color: var(--warn); }
     .desc { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
-    .card-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
-    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 8px 13px; border-radius: 9px; font-size: 14px; border: 1px solid var(--line);
-      color: var(--text); background: var(--card); cursor: pointer;
+    .actions {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px; margin-top: auto;
     }
-    .btn:hover { text-decoration: none; border-color: var(--primary); }
-    .btn.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-    .btn.disabled { opacity: 0.55; cursor: not-allowed; }
+    .actions .btn { width: 100%; }
+    .actions .span-all, .actions .btn:only-child { grid-column: 1 / -1; }
+    .download-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .download-buttons .btn { font-size: 14px; padding: 8px 14px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      min-height: 36px; padding: 7px 12px; border-radius: 9px;
+      font-size: 13px; font-weight: 500; line-height: 1.25; white-space: nowrap;
+      border: 1px solid var(--line); color: var(--text); background: var(--card);
+      cursor: pointer; text-decoration: none;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--primary); color: var(--primary); }
+    .btn.primary {
+      background: var(--primary); color: var(--primary-ink); border-color: var(--primary);
+      font-weight: 600;
+    }
+    .btn.primary:hover { color: var(--primary-ink); border-color: var(--primary); filter: brightness(1.07); }
+    .btn.disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn.disabled:hover { border-color: var(--line); color: var(--muted); }
     .guide { margin-top: 42px; }
     .guide h2 { font-size: 23px; margin: 0 0 6px; }
     .guide-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 16px; }
@@ -468,6 +481,7 @@ BASE_CSS = """
     .detail-title h1 { margin: 0 0 6px; font-size: 30px; }
     .detail-title p { margin: 8px 0 0; font-size: 16px; color: var(--muted); }
     .detail-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .detail-actions .btn { font-size: 14px; padding: 8px 14px; }
     .section { margin-top: 26px; }
     .section h2 { font-size: 20px; margin: 0 0 10px; }
     .features { margin: 0; padding-left: 22px; }
@@ -576,7 +590,7 @@ def _download_buttons(app, detail=False):
     buttons = []
     if app.get("atomgit_url"):
         buttons.append(
-            f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+            f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
         )
     if app.get("github_url"):
         label = ("GitHub 镜像（.tar.xz）"
@@ -587,7 +601,7 @@ def _download_buttons(app, detail=False):
         )
     if buttons:
         return "".join(buttons)
-    return '<span class="btn disabled" aria-disabled="true">暂不可下载</span>'
+    return '<span class="btn disabled span-all" aria-disabled="true">暂不可下载</span>'
 
 
 def _official_link(app):
@@ -621,14 +635,18 @@ def render_index(catalog):
             card_actions = []
             if is_available and app.get("atomgit_url"):
                 card_actions.append(
-                    f'<a class="btn primary" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+                    f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
                 )
             else:
-                card_actions.append('<span class="btn disabled" aria-disabled="true">暂未提供安装包</span>')
+                card_actions.append('<span class="btn disabled span-all" aria-disabled="true">暂未提供安装包</span>')
             card_actions.append(
                 f'<a class="btn" href="{esc(app["detail_url"], quote=True)}">查看详情</a>'
             )
             official = _official_link(app)
+            if official:
+                card_actions.append(official)
+            elif len(card_actions) == 2:
+                card_actions[1] = card_actions[1].replace('class="btn"', 'class="btn span-all"', 1)
             search_text = " ".join([
                 app.get("name") or "", app.get("formula") or "",
                 app.get("compat") or "", app.get("description") or "",
@@ -649,10 +667,6 @@ def render_index(catalog):
           </div>
           <p class="desc">{esc(app.get("description") or "")}</p>
           {sideload_mini}
-          <div class="card-links">
-            <a href="{esc(app["detail_url"], quote=True)}">查看详情 →</a>
-            {official}
-          </div>
           <div class="actions">{''.join(card_actions)}</div>
         </article>""")
         groups.append(f"""
@@ -871,7 +885,7 @@ def render_detail(app, catalog):
     <section class="section panel" id="download">
       <h2>下载与安装</h2>
       {note_html}
-      <div class="actions" style="margin-top: 12px">{_download_buttons(app, detail=True)}</div>
+      <div class="download-buttons">{_download_buttons(app, detail=True)}</div>
       <dl class="meta-grid">
         <dt>版本</dt><dd>{esc(_version_badge(app))}</dd>
         <dt>侧载最低系统版本</dt><dd><strong>{esc(MIN_OS_VERSION)}</strong> 及以上</dd>
