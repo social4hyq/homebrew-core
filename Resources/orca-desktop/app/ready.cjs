@@ -12,7 +12,9 @@
 // `--port 0` is new each time, and the link is single use. The collector hands
 // back the runtime id and the http origin the window can load.
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 
 const READY_MARK = 'orca_server_ready';
@@ -83,4 +85,77 @@ function sandboxDirs(userData, homeDir) {
   return dirs;
 }
 
-module.exports = { createReadyCollector, parseReadyLine, sandboxDirs, READY_MARK };
+// Minimal newline-delimited JSON client for the local runtime socket, using
+// the same authToken and metadata file as the bundled orca CLI.
+function callLocalRuntime(orcaDataDir, method, params, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    let meta;
+    try {
+      meta = JSON.parse(fs.readFileSync(path.join(orcaDataDir, 'orca-runtime.json'), 'utf8'));
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const transports = Array.isArray(meta.transports) ? meta.transports : (meta.transport ? [meta.transport] : []);
+    const transport = transports.find((entry) => entry && entry.kind === 'unix' && typeof entry.endpoint === 'string');
+    if (!transport || !meta.authToken) {
+      reject(new Error('unix runtime transport unavailable in orca-runtime.json'));
+      return;
+    }
+    const id = crypto.randomUUID();
+    const socket = net.createConnection(transport.endpoint);
+    let buffer = '';
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.destroy();
+      fn(value);
+    };
+    const timer = setTimeout(() => finish(reject, new Error(`timeout calling ${method}`)), timeoutMs);
+    socket.setEncoding('utf8');
+    socket.on('connect', () => {
+      socket.write(JSON.stringify({ id, authToken: meta.authToken, method, params }) + '\n');
+    });
+    socket.on('error', (error) => finish(reject, error));
+    socket.on('close', () => finish(reject, new Error(`runtime closed socket before ${method} replied`)));
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line) continue;
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (!message || message._keepalive || message.id !== id) continue;
+        if (message.ok === false) {
+          const detail = message.error && message.error.message ? message.error.message : message.error;
+          finish(reject, new Error(`${method}: ${String(detail || 'failed')}`));
+        } else finish(resolve, message);
+        return;
+      }
+    });
+  });
+}
+
+// Redirect only an unset or legacy sandbox-home workspaceDir to the host home,
+// leaving a custom directory chosen by the user in Settings untouched.
+async function configureHostWorkspaceDir(orcaDataDir, sandboxHome, hostHome) {
+  const status = await callLocalRuntime(orcaDataDir, 'status.get', { probe: true });
+  if (status.ok === false || (status.result && status.result.graphStatus && status.result.graphStatus !== 'ready')) {
+    throw new Error('runtime graph is not ready yet');
+  }
+  const got = await callLocalRuntime(orcaDataDir, 'settings.get');
+  const current = got && got.result && got.result.settings && got.result.settings.workspaceDir;
+  const isSandboxDefault = typeof current === 'string' && current.startsWith(sandboxHome + path.sep);
+  if (current && !isSandboxDefault) return { updated: false, workspaceDir: current };
+  await callLocalRuntime(orcaDataDir, 'settings.update', { workspaceDir: hostHome });
+  return { updated: true, workspaceDir: hostHome };
+}
+
+module.exports = {
+  createReadyCollector, parseReadyLine, sandboxDirs,
+  callLocalRuntime, configureHostWorkspaceDir, READY_MARK,
+};

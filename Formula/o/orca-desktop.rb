@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -16,8 +16,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.321-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0f620a4d129de3de385ca4ae57d1cf56ca6458c1fcb232f8344a533f9a50995c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.321-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "bab4292f4582c423aaaeffb7f1972c0a4b43ac45d0e877ec52cdf0b41ae5bf00"
   end
 
   depends_on "gnu-tar" => :build
