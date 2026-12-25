@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.61830"
   sha256 "3c188d1671d4f4624c256d310526eca1a595fcf5362082f455a4079794e9d13e"
   license :cannot_represent # OpenAI service and software terms
-  revision 2
+  revision 3
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.61830-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a743ad6ea1f50cf8a31d8bab36ac38a2cc611d0948f0e6e2fbf5ee74e679e83b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.61830-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "42b1db5777384ecfcadaae76c4fec3bcf8acb3fab58d1a14d73acf91fbdbc1af"
   end
 
   depends_on "bzip2" => :build
@@ -91,6 +91,7 @@ class CodexDesktop < Formula
     Resources/codex-desktop/renderer.js
     Resources/codex-desktop/stage.py
     Resources/codex-desktop/vendor.json
+    Resources/codex-desktop/test/desktop-quit.test.cjs
     Resources/codex-desktop/test/import.test.cjs
     Resources/codex-desktop/test/sideload.test.cjs
     Resources/codex-desktop/test/system-proxy.test.cjs
@@ -419,6 +420,7 @@ class CodexDesktop < Formula
     cp tap_root/"Resources/codex-desktop/test/system-proxy.test.cjs", app/"test/system-proxy.test.cjs"
     system "node", "--test", app/"test/system-proxy.test.cjs"
     system "node", "--test", tap_root/"Resources/codex-desktop/test/sideload.test.cjs"
+    system "node", "--test", tap_root/"Resources/codex-desktop/test/desktop-quit.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app/"system-theme.test.cjs"
     system "node", "--test", app/"system-theme.test.cjs"
 
