@@ -88,3 +88,24 @@ test('sandboxDirs keeps every path under userData and creates it', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('sandboxDirs keeps an explicit host HOME without creating or chmodding it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-sandbox-'));
+  try {
+    const userData = path.join(root, 'userData');
+    const hostHome = path.join(root, 'host-home');
+    fs.mkdirSync(hostHome, { recursive: true, mode: 0o755 });
+    fs.chmodSync(hostHome, 0o755);
+    const dirs = ready.sandboxDirs(userData, hostHome);
+    assert.equal(dirs.HOME, hostHome);
+    assert.equal(fs.statSync(hostHome).mode & 0o777, 0o755);
+    for (const [key, dir] of Object.entries(dirs)) {
+      if (key === 'HOME') continue;
+      assert.ok(dir.startsWith(userData + path.sep), `${key} stays under userData`);
+      assert.ok(fs.statSync(dir).isDirectory());
+      assert.equal(fs.statSync(dir).mode & 0o006, 0);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

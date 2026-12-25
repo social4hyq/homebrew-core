@@ -33,7 +33,12 @@ const hostPrefix = hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix,
   || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
   || hostPrefixes[hostPrefixes.length - 1];
 const hostBin = path.join(hostPrefix, 'bin');
-const dirs = embedded ? ready.sandboxDirs(userData) : {};
+// Terminals inherit HOME for ~, dotfiles and default cwd. Use the host user
+// home when its mount is visible (sideloaded apps with full-disk access) so
+// new terminals open in /storage/Users/currentUser instead of the app sandbox;
+// sandboxDirs keeps state, XDG config and sockets in the app sandbox.
+const hostUserHome = '/storage/Users/currentUser';
+const dirs = embedded ? ready.sandboxDirs(userData, fs.existsSync(hostUserHome) ? hostUserHome : undefined) : {};
 const home = embedded ? dirs.HOME : hostHome;
 const cacheDir = !embedded && hostHome ? path.join(hostHome, '.cache', 'orca-desktop') : path.join(userData, 'orca-desktop');
 const attachStateFile = path.join(cacheDir, 'attach.json');

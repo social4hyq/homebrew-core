@@ -63,10 +63,11 @@ function createReadyCollector(onReady) {
 }
 
 // The runtime's profile, state and sockets all live in the app sandbox; the
-// private-directory check wants 0700 directories owned by the app's uid.
-function sandboxDirs(userData) {
+// private-directory check wants 0700 directories owned by the app's uid. An
+// explicit homeDir (the shared host home) is never created or chmodded here.
+function sandboxDirs(userData, homeDir) {
   const dirs = {
-    HOME: path.join(userData, 'home'),
+    HOME: homeDir || path.join(userData, 'home'),
     TMPDIR: path.join(userData, 'tmp'),
     XDG_CONFIG_HOME: path.join(userData, 'config'),
     XDG_DATA_HOME: path.join(userData, 'data'),
@@ -75,6 +76,7 @@ function sandboxDirs(userData) {
     ORCA_USER_DATA: path.join(userData, 'orca-data'),
   };
   for (const dir of Object.values(dirs)) {
+    if (homeDir && dir === dirs.HOME) continue;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);
   }
