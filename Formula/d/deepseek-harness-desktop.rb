@@ -6,6 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -48,6 +49,7 @@ class DeepseekHarnessDesktop < Formula
     Resources/_shared/waiting-page/waiting.html.in
     Resources/_shared/web-shell/tray.cjs
     Resources/deepseek-harness-desktop/app-package.json
+    Resources/deepseek-harness-desktop/app/active-tasks.cjs
     Resources/deepseek-harness-desktop/app/config.json
     Resources/deepseek-harness-desktop/app/main.cjs
     Resources/deepseek-harness-desktop/app/package.json
@@ -62,6 +64,7 @@ class DeepseekHarnessDesktop < Formula
     Resources/deepseek-harness-desktop/ohos/EntryAbility.ets
     Resources/deepseek-harness-desktop/ohos/PermissionGuide.ets
     Resources/deepseek-harness-desktop/personalize/prepare.cjs
+    Resources/deepseek-harness-desktop/tests/test-active-tasks.cjs
     Resources/deepseek-harness-desktop/tests/test-proxy.cjs
     Resources/deepseek-harness-desktop/tests/test-startup.cjs
   ].freeze
@@ -84,6 +87,7 @@ class DeepseekHarnessDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     cp res/"app/main.cjs", app
+    cp res/"app/active-tasks.cjs", app
     cp res/"app/proxy-preload.cjs", app
     cp res/"app/proxy.cjs", app
     cp res/"app/startup.cjs", app
@@ -285,6 +289,8 @@ class DeepseekHarnessDesktop < Formula
     assert_match "libs/arm64-v8a/libelectron.so", shell_output("unzip -Z1 #{hap}")
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/app/main.cjs"
+    system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/app/active-tasks.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/active-tasks.cjs"
     package_spec = JSON.parse((tap_root/"Resources/deepseek-harness-desktop/app-package.json").read)
     assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
@@ -297,7 +303,8 @@ class DeepseekHarnessDesktop < Formula
     assert_equal %w[config.json waiting.html], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
     system "node", "--test", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
-           tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs"
+           tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs",
+           tap_root/"Resources/deepseek-harness-desktop/tests/test-active-tasks.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")
     assert_match "createQuitConfirmation",
                  shell_output("unzip -p #{hap} resources/resfile/resources/app/quit-confirmation.cjs")
