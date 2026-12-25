@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.2.tar.gz"
   sha256 "55a9bd465ceaee3563779002b82b61be46fb39aa6e59c6125bc656f9c3c2c114"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -12,12 +12,12 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.2-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7e4eb852e3a40b7639cb863fefdb1c580b1dabc6c3110da3a388c6457db2576e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.2-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "31ae30ac12dcd646dd5efdd1f29f781a3c4470c8442b8268d8497823ba91a0de"
   end
 
   depends_on "gnu-tar" => :build
-  depends_on "multica" => [:build, :test]
+  depends_on "multica" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
@@ -400,7 +400,7 @@ class MulticaDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "multicaPermissionGranted"
-    assert_path_exists formula_opt_libexec("multica")/"multica-cli"
+    assert_includes listing, "libs/arm64-v8a/multica.bin"
 
     system "unzip", "-tq", hap
   end
