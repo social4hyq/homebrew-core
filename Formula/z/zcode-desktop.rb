@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -40,6 +40,7 @@ class ZcodeDesktop < Formula
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/zcode-desktop/app-package.json
+    Resources/zcode-desktop/app/active-sessions.cjs
     Resources/zcode-desktop/app/config.json
     Resources/zcode-desktop/app/lifecycle.cjs
     Resources/zcode-desktop/app/main.cjs
@@ -53,6 +54,7 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/assets/tray-icon.png
     Resources/zcode-desktop/ohos/EntryAbility.ets
     Resources/zcode-desktop/ohos/PermissionGuide.ets
+    Resources/zcode-desktop/tests/active-sessions.test.cjs
     Resources/zcode-desktop/tests/close-handler.test.cjs
     Resources/zcode-desktop/tests/embedded-startup.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
@@ -85,7 +87,7 @@ class ZcodeDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs lifecycle.cjs server-auth.cjs startup.cjs package.json config.json].each do |name|
+    %w[main.cjs active-sessions.cjs lifecycle.cjs server-auth.cjs startup.cjs package.json config.json].each do |name|
       cp res/"app"/name, app/name
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
@@ -335,6 +337,7 @@ class ZcodeDesktop < Formula
     listing = shell_output("unzip -l #{hap}")
     %w[
       libs/arm64-v8a/libelectron.so
+      resources/resfile/resources/app/active-sessions.cjs
       resources/resfile/resources/app/lifecycle.cjs
       resources/resfile/resources/app/server-auth.cjs
       resources/resfile/resources/app/startup.cjs
@@ -373,6 +376,7 @@ class ZcodeDesktop < Formula
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/main.cjs"
+    system "node", "--check", tap_root/"Resources/zcode-desktop/app/active-sessions.cjs"
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/startup.cjs"
     package_spec = JSON.parse((tap_root/"Resources/zcode-desktop/app-package.json").read)
     assert_equal "libexec/zcode-desktop-unsigned.hap", package_spec.fetch("base_hap")
@@ -393,6 +397,7 @@ class ZcodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "PermissionGuide"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "selfPermissionStateChange"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/active-sessions.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
