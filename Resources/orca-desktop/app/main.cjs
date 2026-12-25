@@ -396,22 +396,30 @@ async function drive(win) {
   }
 }
 
-function terminalCount() {
+// Plain Quit on macOS leaves sessions running; on OpenHarmony quitting ends the
+// shell's own runtime, so ask only when open agent turns would be interrupted
+// (state != 'done'), never merely because idle terminals exist. A runtime
+// started from a terminal is not touched by quitting and never prompts.
+function activeAgentCount() {
   if (!serveChild) return null;
   const env = childEnv();
   env.ORCA_USER_DATA_PATH = env.ORCA_USER_DATA;
   return new Promise((resolve, reject) => {
-    const args = ['terminal', 'list', '--json'];
+    const args = ['agent', 'list', '--json'];
     if (embedded) args.unshift(terminalCli);
     execFile(embedded ? runtimePath : config.orca, args, { env, cwd: home, timeout: 5000 }, (error, stdout) => {
       if (error) return reject(error);
-      try { resolve(JSON.parse(stdout).result.totalCount); } catch (error) { reject(error); }
+      try {
+        const agents = JSON.parse(stdout).result.agents;
+        if (!Array.isArray(agents)) throw new Error('missing agents array');
+        resolve(agents.filter((agent) => agent && agent.state !== 'done').length);
+      } catch (parseError) { reject(parseError); }
     });
   });
 }
 
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'Orca', running: terminalCount,
+  dialog, name: 'Orca', running: activeAgentCount,
   manualCommand: embedded ? undefined : 'orca serve --port 6768 --json',
   getWindow: () => shellWindow, showWindow: tray.showWindow,
   quit: () => { stopServer(); app.exit(0); },
@@ -462,13 +470,9 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', (event) => {
-  // A system-level close request (dock "close", session end) reaches Electron
-  // as before-quit; veto it and hide to the tray instead of exiting.
-  if (trayReady && !tray.isQuitting()) {
-    event.preventDefault();
-    if (shellWindow && !shellWindow.isDestroyed()) shellWindow.hide();
-    return;
-  }
+  // Window close already hides to the tray via tray.attach; before-quit comes
+  // from explicit quit requests (menu Quit, Cmd+Q, dock Quit) and must run the
+  // same confirmation instead of vetoing app.quit() forever.
   quit.guard(event);
 });
 

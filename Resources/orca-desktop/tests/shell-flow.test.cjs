@@ -170,6 +170,50 @@ test('a second click while the question is open quits anyway', async (t) => {
   assert.ok(run.events.some((event) => event.type === 'exit'));
 });
 
+test('menu Quit with tray enabled prompts for active agents and exits on confirm', async (t) => {
+  const ctx = await setup(t);
+  const agents = JSON.stringify([{ state: 'working' }, { state: 'done' }, { state: 'waiting' }]);
+  const run = ctx.start({ FAKE_AGENTS: agents, FAKE_TERMINALS: '5', DIALOG_RESPONSE: '1' });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  run.send('app-quit');
+  const dialog = await until(() => run.events.find((event) => event.type === 'dialog'), 'the question');
+  assert.equal(dialog.options.message, '有 2 个任务正在运行');
+  await run.exited;
+  assert.ok(run.events.some((event) => event.type === 'exit' && event.code === 0));
+});
+
+test('menu Quit with tray enabled does not prompt when only idle terminals or done agents exist', async (t) => {
+  const ctx = await setup(t);
+  const agents = JSON.stringify([{ state: 'done' }, { state: 'done' }]);
+  const run = ctx.start({ FAKE_AGENTS: agents, FAKE_TERMINALS: '6' });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  run.send('app-quit');
+  await run.exited;
+  assert.equal(run.events.some((event) => event.type === 'dialog'), false);
+  assert.ok(run.events.some((event) => event.type === 'exit' && event.code === 0));
+});
+
+test('tray Quit does not prompt for idle terminals when agents are done', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start({ FAKE_AGENTS: JSON.stringify([{ state: 'done' }]), FAKE_TERMINALS: '4' });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  run.send('quit');
+  await run.exited;
+  assert.equal(run.events.some((event) => event.type === 'dialog'), false);
+});
+
+test('canceling menu Quit keeps the window runtime alive', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start({ FAKE_AGENTS: JSON.stringify([{ state: 'blocked' }]), DIALOG_RESPONSE: '0' });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  run.send('app-quit');
+  await until(() => run.events.some((event) => event.type === 'dialog'), 'the question');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(run.events.some((event) => event.type === 'exit'), false);
+  run.send('end');
+  await run.exited;
+});
+
 test('a CLI that does not answer does not block quitting', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ FAKE_TERMINALS: 'fail' });
