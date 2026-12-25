@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -21,7 +21,7 @@ class T3CodeDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
-  depends_on "t3-code-cli" => [:build, :test]
+  depends_on "t3-code-cli" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zip" => :build
   depends_on "ohos-app"
@@ -303,9 +303,9 @@ class T3CodeDesktop < Formula
     end
     assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
 
-    # The embedded package stages the hoisted CLI tree from the dependency keg
-    # and copies the two native addons into the signed libs directory; make
-    # sure those packer inputs exist in the installed keg.
+    # The embedded package stages the hoisted CLI tree from the build-only
+    # dependency keg and copies the two native addons into the signed libs
+    # directory when building the sideload .app.
     package_spec = JSON.parse((tap_root/"Resources/t3-code-desktop/app-package.json").read)
     assert_equal "libexec/t3-code-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
@@ -318,10 +318,6 @@ class T3CodeDesktop < Formula
     assert_equal "t3", package_spec.fetch("trees").first.fetch("target")
     assert_equal %w[native-preload.cjs],
                  package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
-    cli_prefix = formula_opt_prefix("t3-code-cli")
-    package_spec.fetch("libs").each do |entry|
-      assert_path_exists cli_prefix/entry.fetch("path")
-    end
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
