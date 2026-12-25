@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, systemPreferences } = require('electron');
+const { app, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const raw = require('original-fs');
@@ -137,14 +137,6 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
   // Electron initialized the version from the importer before handing off to this archive.
   app.setVersion(version);
   let trayWindow;
-  const share = require(path.join(shims, 'owl-share.cjs'));
-  const quitWindow = () => BrowserWindow.getFocusedWindow() ?? trayWindow;
-  const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-    dialog, name: 'Hybrora GPT', manualCommand: 'codex-app serve',
-    getWindow: quitWindow,
-    running: () => share.hasOwnedAppServer(shims, config.quitRun, raw),
-    quit: () => app.quit(),
-  });
   const officialIcon = path.join(directory, 'icon-chatgpt.png');
   app.on('browser-window-created', (_event, window) => {
     const applyOfficialChrome = () => {
@@ -168,8 +160,9 @@ function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
       if (!contents.getURL().startsWith('app://')) return;
       if (!trayWindow || trayWindow.isDestroyed()) {
         trayWindow = window;
-        const hasTray = require('./window-tray.cjs').attachWindowTray(window, 'Hybrora GPT', () => void quit.confirmQuit());
-        if (!hasTray) window.on('close', quit.guard);
+        // Route tray Quit to vendor's app.quit() so vendor's own quit guard is
+        // the only prompt (matching menu Quit on macOS), never a server-alive one.
+        require('./window-tray.cjs').attachWindowTray(window, 'Hybrora GPT', () => app.quit());
       }
       onWindowReady();
     });
