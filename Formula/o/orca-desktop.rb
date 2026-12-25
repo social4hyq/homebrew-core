@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -23,9 +23,10 @@ class OrcaDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "openjdk" => :build
+  depends_on "orca" => :build
+  depends_on "pcre2" => :build
   depends_on "node"
   depends_on "ohos-sdk-toolchains"
-  depends_on "orca"
   depends_on "unzip"
   depends_on "zip"
 
