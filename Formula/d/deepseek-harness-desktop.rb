@@ -14,8 +14,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.0-alpha.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9c257a74ab3c6fc684b9c457f7cbbdbd0d23710a0f8cd980198f2bef8705a42f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.0-alpha.1-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e76ad6ea46ace6280f9a8a9121be54abcb205407bcc336ea537b28206cc6f98d"
   end
 
   depends_on "gnu-tar" => :build
