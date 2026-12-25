@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
   sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
   license "MIT"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -13,18 +13,18 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.4-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b7567bf2b08487aaa250cba8d5388515c952ca7c500a583999a3c81c0325366b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.4-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9578d0c706ff46c77b932467926df6b66c8fca10d0de6a7b600f2e70083da3e3"
   end
 
   depends_on "node" => :build
   depends_on "ohos-sdk" => :build
+  depends_on "opencode" => :build
   depends_on "rust" => :build
   depends_on "social4hyq/core/libghostty-vt" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "opencode"
 
   patch_root = Pathname(__dir__).parent.parent
 
