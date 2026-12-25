@@ -217,22 +217,23 @@ test('terminates active host CLI children when the shell quits', () => {
   fs.rmSync(state.workspace, { recursive: true, force: true });
 });
 
-test('the main tray confirms before running the vendor quit handler', async (t) => {
-  for (const quitResponse of [0, 1]) {
-    const state = runLaunch('spawn', { keepOpen: true, quitResponse });
-    t.after(() => {
-      fs.rmSync(state.userData, { recursive: true, force: true });
-      fs.rmSync(state.workspace, { recursive: true, force: true });
-    });
-    const tray = new state.Tray();
-    tray.setToolTip(state.app.getName());
-    const item = { label: 'Quit', click: () => state.app.emit('will-quit') };
-    tray.setContextMenu({ items: [item] });
-    item.click();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(state.warnings[0].title, '退出 Hybrora CC');
-    assert.equal(state.child.signalCode, quitResponse === 1 ? 'SIGTERM' : null);
-  }
+test('the main tray runs the vendor quit handler directly without a wrapper prompt', async (t) => {
+  const state = runLaunch('spawn', { keepOpen: true });
+  t.after(() => {
+    fs.rmSync(state.userData, { recursive: true, force: true });
+    fs.rmSync(state.workspace, { recursive: true, force: true });
+  });
+  const tray = new state.Tray();
+  tray.setToolTip(state.app.getName());
+  let vendorQuitCalls = 0;
+  const item = { label: 'Quit', click: () => { vendorQuitCalls += 1; state.app.emit('will-quit'); } };
+  tray.setContextMenu({ items: [item] });
+  assert.equal(item.click, tray.menu.items[0].click, 'tray Quit item click is not wrapped');
+  item.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(vendorQuitCalls, 1);
+  assert.equal(state.warnings.length, 0, 'no wrapper dialog stacks on the vendor quit guard');
+  assert.equal(state.child.signalCode, 'SIGTERM', 'will-quit child cleanup still runs');
 });
 
 test('runs an optional side-effect-free host CLI version preflight and redacts output to the version', async () => {
