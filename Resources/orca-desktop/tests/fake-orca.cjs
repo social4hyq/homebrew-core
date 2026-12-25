@@ -4,6 +4,7 @@
 //   fake-orca.cjs serve --port N --json     serves /web-index.html on N, prints the ready record,
 //                                           writes orca-runtime.json into ORCA_USER_DATA
 //   fake-orca.cjs terminal list --json      prints how many terminals there are (FAKE_TERMINALS)
+//   fake-orca.cjs agent list --json         prints agent states (FAKE_AGENTS JSON, else FAKE_TERMINALS working)
 //   fake-orca.cjs status                    prints which profile it was pointed at
 // FAKE_INSTALLATION decides the host the link is for; FAKE_ORCA_LOG gets one JSON line per start.
 const fs = require('node:fs');
@@ -43,6 +44,15 @@ if (args[0] === 'serve' || path.basename(process.argv[1]) === 'orcad-server.js')
     }) + '\n');
   });
   process.on('SIGTERM', () => process.exit(0));
+} else if (args[0] === 'agent' && args[1] === 'list') {
+  if (process.env.FAKE_AGENTS === 'fail' || process.env.FAKE_TERMINALS === 'fail') process.exit(1);
+  let agents;
+  if (process.env.FAKE_AGENTS !== undefined) {
+    agents = JSON.parse(process.env.FAKE_AGENTS);
+  } else {
+    agents = Array.from({ length: Number(process.env.FAKE_TERMINALS || 0) }, () => ({ state: 'working' }));
+  }
+  process.stdout.write(JSON.stringify({ ok: true, result: { agents, truncated: false } }) + '\n');
 } else if (args[0] === 'terminal' && args[1] === 'list') {
   if (process.env.FAKE_TERMINALS === 'fail') process.exit(1);
   process.stdout.write(JSON.stringify({ ok: true, result: { terminals: [], totalCount: Number(process.env.FAKE_TERMINALS || 0) } }) + '\n');

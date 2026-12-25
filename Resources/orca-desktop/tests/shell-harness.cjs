@@ -3,7 +3,7 @@
 // Runs the shell's real main.cjs against a stand-in for electron and reports what it did
 // as `@@EVENT@@ {json}` lines: pages loaded, scripts run in the page, dialogs shown,
 // app.exit. argv[2] is a directory holding a copy of the app files. stdin takes the
-// commands "quit" (click the tray's 退出应用) and "end" (stop).
+// commands "quit" (click the tray's 退出应用), "app-quit" (app.quit() menu Quit), "close" and "end".
 const Module = require('node:module');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -75,6 +75,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (item) item.click();
   } else if (line === 'close') {
     windowHandlers.close?.({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+  } else if (line === 'app-quit') {
+    const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    if (handlers['before-quit']) handlers['before-quit'](event);
+    if (!event.defaultPrevented) electron.app.exit(0);
   } else if (line === 'end') {
     if (handlers['will-quit']) handlers['will-quit']();
     process.exit(0);
