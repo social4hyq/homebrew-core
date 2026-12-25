@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 17
+  revision 18
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r27"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0edfb40bece3d37ac5c20346ff6efdf4c9109c403758771228e90ea9b38b75a6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r28"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6771afa2c095fc151ed1ebc59c1ab16fa41ded7df58bbf63c176b5dae2b30a14"
   end
 
   depends_on "gnu-tar" => :build
@@ -168,29 +168,10 @@ class BrunoDesktop < Formula
     rm pages_file
     pages_file.write JSON.pretty_generate(pages) + "\n"
 
-    # windowStageClose hides the ability and returns true, which tells the system
-    # not to close the window, so the window goes to the tray. Returning false let
-    # the system close it right after the hide: the ability's session was destroyed
-    # and the whole app was killed and relaunched. The tray quit calls app.exit()
-    # to bypass this handler.
-    close_handler = [
-      "    super.onWindowStageCreate(windowStage);",
-      "    try {",
-      "      windowStage.on('windowStageClose', () => {",
-      "        if (CheckEmptyUtils.isEmpty(this.xcomponentId)) {",
-      "          return false;",
-      "        }",
-      "        const widgetId = Number(this.xcomponentId.substring(ConfigData.WINDOW_PREFIX.length));",
-      "        Inject.getOrCreate(AppWindowAdapter).hideWindow(widgetId);",
-      "        return true;",
-      "      });",
-      "    } catch (exception) {",
-      "      LogUtil.error(TAG, 'Failed to register window close handler: ' + JSON.stringify(exception));",
-      "    }",
-      "",
-    ].join("\n")
-    inreplace shell/"web_engine/src/main/ets/ability/WebAbility.ets",
-              "    super.onWindowStageCreate(windowStage);\n", close_handler
+    # Bruno has no tray and its own BrowserWindow "close" handler already runs
+    # the unsaved-drafts quit flow (or clean exit cleanup). Do not intercept
+    # windowStageClose to hide the window: that bypasses the modal and strands
+    # the app in the background with no status bar icon.
 
     resfile_resources = shell/"web_engine/src/main/resources/resfile/resources"
     app = resfile_resources/"app"
