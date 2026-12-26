@@ -684,14 +684,14 @@ def render_index(catalog):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>鸿蒙 PC 桌面应用索引 · Harmonybrew</title>
+  <title>鸿蒙 PC 开发者工具与桌面应用</title>
   <style>{BASE_CSS}</style>
 </head>
 <body>
 <main>
   <header class="hero">
-    <h1>鸿蒙 PC 桌面应用索引</h1>
-    <p>Harmonybrew 收录的 HarmonyOS PC 桌面应用、兼容层与已签名安装包。</p>
+    <h1>鸿蒙 PC 开发者工具与桌面应用</h1>
+    <p>面向开发场景的 HarmonyOS PC 桌面工具，由 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植、适配与构建，涵盖编辑器、终端、接口调试、AI 编程工具及配套兼容层，提供已签名安装包。</p>
   </header>
   {_sideload_requirements_block()}
   <div class="notice strong">
@@ -786,6 +786,10 @@ def render_index(catalog):
         <p>不是。Harmonybrew 为个人/社区维护的第三方索引站，与华为、Homebrew 及各应用原厂均无隶属、合作或官方授权关系。标注「兼容层」的应用不包含原厂安装包，需用户自行从官方渠道获取；开源项目移植为社区非官方构建。</p>
       </details>
       <details>
+        <summary>本站与 hmapp.atomgit.com（鸿蒙 PC 开源软件索引）是什么关系？</summary>
+        <p>两者是相互独立的第三方社区站点，彼此无隶属或合作关系，也都不是华为官方站点。hmapp.atomgit.com 以社区投稿收录为主，汇集具备公开仓库与开源许可证的鸿蒙 PC 应用和游戏（含课程实践项目），安装包由投稿者提供；本站的工具软件则通过 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植——在其中维护 Formula 配方与移植补丁，经构建和签名后提供安装包，此外还提供自研配套应用与兼容层外壳（不含原厂安装包）。两边同名应用的移植改动、版本节奏和签名证书可能不同，建议固定在一个渠道下载更新；如遇安装冲突，先备份数据并卸载旧包。想找更多社区收录的开源应用和游戏，可访问 <a href="https://hmapp.atomgit.com/" target="_blank" rel="noopener noreferrer">鸿蒙 PC 开源软件索引</a>（外部独立站点）。</p>
+      </details>
+      <details>
         <summary>双击 .app 没反应或安装失败怎么办？</summary>
         <p>请按顺序检查：① 系统版本是否 ≥ {esc(MIN_OS_VERSION)}；② 应用市场版本是否 ≥ {esc(MIN_APP_GALLERY_VERSION)}（两项缺一不可）；③ 是否已开启「设置 → 隐私和安全 → 高级 → 允许非应用市场的应用」。版本或开关不满足时，升级/开启后重新下载双击安装。</p>
       </details>
@@ -809,7 +813,8 @@ def render_index(catalog):
     <a href="index.json">index.json</a> ·
     <a href="SHA256SUMS">SHA256SUMS</a> ·
     <a href="https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/THIRD_PARTY_NOTICES.md">第三方声明与图标来源</a> ·
-    仓库：<a href="https://github.com/social4hyq/homebrew-core">GitHub</a> / <a href="https://atomgit.com/social4hyq/homebrew-core">AtomGit</a></p>
+    仓库：<a href="https://github.com/social4hyq/homebrew-core">GitHub</a> / <a href="https://atomgit.com/social4hyq/homebrew-core">AtomGit</a><br>
+    相关站点：<a href="https://hmapp.atomgit.com/" target="_blank" rel="noopener noreferrer">鸿蒙 PC 开源软件索引</a>（独立第三方站点）</p>
   </footer>
 </main>
 <script>{INDEX_JS}{COPY_JS}</script>
@@ -917,7 +922,7 @@ def render_detail(app, catalog):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{esc(name)} · 鸿蒙 PC 桌面应用索引</title>
+  <title>{esc(name)} · 鸿蒙 PC 开发者工具与桌面应用</title>
   <style>{BASE_CSS}</style>
 </head>
 <body>
@@ -936,7 +941,7 @@ def render_detail(app, catalog):
   {source_html}
   {download_html}
   <footer>
-    <a href="../index.html">桌面应用索引</a> ·
+    <a href="../index.html">开发者工具与桌面应用</a> ·
     Formula：<span class="mono">{esc(app["formula"])}</span> ·
     生成时间：{esc(catalog["generated_at"])}
   </footer>
