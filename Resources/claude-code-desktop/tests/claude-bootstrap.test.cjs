@@ -89,8 +89,6 @@ function runLaunch(api = 'spawn', {
     if (name === 'node:path') return path;
     if (name === 'node:fs') return fakeFs;
     if (name === 'node:child_process') return childProcess;
-    if (name === './quit-confirmation.cjs') return require(fs.existsSync(path.join(__dirname, name))
-      ? name : '../../_shared/hap-app/quit-confirmation.cjs');
     if (name === './claude-ohos-config.cjs') return {
       configureClaudeConfigDir(target, env, options) {
         configCalls.push({ env, options });
