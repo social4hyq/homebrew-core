@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 39
+  revision 40
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r42"
@@ -148,6 +148,8 @@ class WarpDesktop < Formula
     end
     resource("winit-ohos").stage do
       system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0004-winit-ohos-window-drag.patch"
+      system "patch", "-p1", "-i",
+             tap_root/"Patches/warp-desktop/0006-winit-ohos-keep-key-events.patch"
       cp_r ".", buildpath/"vendor/winit-ohos"
     end
     resource("bert-tiny-v3").stage do
@@ -442,6 +444,10 @@ class WarpDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     library = Utils.safe_popen_read("unzip", "-p", hap, "libs/arm64-v8a/libwarp_ohos.so")
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
+    assert_includes library.force_encoding(Encoding::BINARY),
+                    "OHOS IME hardware key consumption disabled without reattach"
+    refute_includes library.force_encoding(Encoding::BINARY),
+                    "OHOS IME reattach after disabling key consumption"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system"
     assert_includes library.force_encoding(Encoding::BINARY), "warp.system.AnnounceRequest"
