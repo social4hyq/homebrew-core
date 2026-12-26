@@ -11,10 +11,13 @@ index = (ROOT / "Resources/opencode-desktop/ohos/hap/entry/src/main/ets/pages/In
 module = (ROOT / "Resources/opencode-desktop/ohos/hap/entry/src/main/module.json5").read_text()
 cli_patch = (ROOT / "Patches/opencode-desktop/ohos/"
              "packages_desktop_apps_desktop_src_workspace_servers_sidecar_cli.rs.patch").read_text()
+dirs_patch = (ROOT / "Patches/opencode-desktop/ohos/"
+              "packages_desktop_apps_desktop_src_workspace_system_dirs.rs.patch").read_text()
 pack = (ROOT / ".github/scripts/pack-app.sh").read_text()
 workflow = (ROOT / ".github/workflows/bottle-build.yml").read_text()
 
-assert spec["cli"][0]["name"] == "opencode.bin"
+assert [item["name"] for item in spec["cli"]] == ["opencode.bin"]
+assert [item["target"] for item in spec["trees"]] == ["hex-model"]
 assert "app_files" not in spec
 assert "module_overlay" not in spec
 assert set(spec["sideload_permissions"]) == {
@@ -26,10 +29,13 @@ assert set(spec["sideload_permissions"]) == {
 }
 assert "rune::ohos::install_app(app);" in native
 assert "opencode_desktop::run_native();" in native
-assert "pub fn start_desktop(bundled_cli: String)" in native
+assert "pub fn start_desktop(bundled_cli: String, bundled_hex: String)" in native
 assert "OPENCODE_DESKTOP_BUNDLED_CLI" in native
-assert "startDesktop(cli)" in ability
-assert "/libs/arm64/opencode.bin" in ability
+assert "startDesktop(cli, hex)" in ability
+assert "bundledBinaryPath('opencode.bin')" in ability
+assert "bundledBinaryPath('libopencode_hex.so')" in ability
+assert "nativeModule.hexEnabled()" in ability
+assert "requestPermissionsFromUser(this.context, [MICROPHONE_PERMISSION])" in ability
 assert "ACCESS_USER_FULL_DISK" in ability
 assert "openPermissionOnSetting" in index
 assert "opencodePermissionGranted" in index
@@ -38,6 +44,7 @@ assert "CUSTOM_SANDBOX" in module
 assert 'target_env = "ohos"' in cli_patch
 assert "OPENCODE_DESKTOP_BUNDLED_CLI" in cli_patch
 assert "opencode.bin" in cli_patch
+assert 'var_os("HEX_APPLICATION_SUPPORT_DIR")' in dirs_patch
 assert "ohos-app install" not in native
 
 # CI signs both the embedded HAP and the outer .app with the configured

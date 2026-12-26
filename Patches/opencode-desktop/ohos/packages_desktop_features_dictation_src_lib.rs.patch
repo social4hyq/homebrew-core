@@ -1,0 +1,38 @@
+OHOS: Offer bundled Hex installation from the composer and its repair action.
+
+--- a/packages/desktop/features/dictation/src/lib.rs
++++ b/packages/desktop/features/dictation/src/lib.rs
+@@ -315,6 +315,13 @@
+ 
+     /// The mic shows while Hex is present, a recording is active, or a failure still stands.
+     pub(crate) fn shows_mic(&self, backend: &Backend) -> bool {
++        #[cfg(target_env = "ohos")]
++        if matches!(backend, Backend::Hex { .. })
++            && std::env::var_os("OPENCODE_DESKTOP_BUNDLED_HEX")
++                .is_some_and(|library| PathBuf::from(library).is_file())
++        {
++            return true;
++        }
+         self.active()
+             || matches!(self.phase, Phase::Failed { .. })
+             || matches!(backend, Backend::Fake)
+@@ -445,6 +452,19 @@
+     };
+     match fix {
+         Fix::Install => {
++            #[cfg(target_env = "ohos")]
++            {
++                if let Err(why) = hex_client::enable_bundled(&support) {
++                    host.dictation_mut().fail(Problem { says: why, fix: None }, tx.clock());
++                    sync_wake(host.dictation(), tx.clock(), tx);
++                    return;
++                }
++                dismiss_notice(host);
++                host.dictation_mut().presence = Some(Presence::Stopped);
++                toggle(host, tx);
++                return;
++            }
++            #[cfg(not(target_env = "ohos"))]
+             harness_log::open_url(tx, hex_client::DOWNLOAD);
+         }
+         Fix::OpenHex => {

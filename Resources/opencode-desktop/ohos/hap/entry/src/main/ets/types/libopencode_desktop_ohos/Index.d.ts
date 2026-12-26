@@ -1,6 +1,7 @@
 export declare function onBackPressIntercept(): boolean
 export declare function init(bindings: object, bridgeOwner: string, context?: object): object
-export declare function startDesktop(bundledCli: string): void
+export declare function startDesktop(bundledCli: string, bundledHex: string): void
+export declare function hexEnabled(): boolean
 export declare function disposeBridge(bridgeOwner: string): void
 export declare function onBridgeSyncEvent(pluginId: string, event: string, requestTypeName: string, responseTypeName: string, value: unknown): unknown
 export declare function onBridgeLifecycle(kind: string): void

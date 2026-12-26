@@ -258,7 +258,7 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
             add_file(dest, target, source_file, 0o644)
 
     with ZipFile(output) as archive:
-        for source_file, target in cli_targets + lib_targets + app_targets:
+        for source_file, target in cli_targets + lib_targets + app_targets + tree_targets:
             with archive.open(target) as packaged, source_file.open('rb') as original:
                 if hashlib.file_digest(packaged, 'sha256').digest() != \
                         hashlib.file_digest(original, 'sha256').digest():

@@ -1,0 +1,81 @@
+OHOS: Resolve CJK fallbacks using the system font files.
+
+--- a/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
++++ b/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
+@@ -294,11 +294,44 @@
+         .clone()
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn ohos_cjk_files(script: [u8; 4], locale: Option<Language>) -> Vec<PathBuf> {
++    let locale = locale.map(|language| language.to_string());
++    let locale = locale.as_deref().unwrap_or_default();
++    let chinese = match locale {
++        "zh-Hant" | "zh-HK" | "zh-MO" | "zh-TW" => "HarmonyOS_Sans_TC.ttf",
++        _ => "HarmonyOS_Sans_SC.ttf",
++    };
++    let files: &[&str] = match &script {
++        b"Hani" if !locale.starts_with("ja") && !locale.starts_with("ko") => {
++            &[chinese, "NotoSansCJK-Regular.ttc"]
++        }
++        b"Bopo" => &["HarmonyOS_Sans_TC.ttf", "NotoSansCJK-Regular.ttc"],
++        b"Hani" | b"Hira" | b"Kana" | b"Hang" => &["NotoSansCJK-Regular.ttc"],
++        _ => &[],
++    };
++    files
++        .iter()
++        .map(|file| std::path::Path::new("/system/fonts").join(file))
++        .filter(|path| path.is_file())
++        .collect()
++}
++
++fn fallback_scripts(chars: &[char]) -> Vec<[u8; 4]> {
++    let scripts = script_tags(chars);
++    #[cfg(target_env = "ohos")]
++    if scripts.is_empty() && chars.iter().copied().any(super::is_cjk) {
++        // CJK punctuation and fullwidth forms often have the Unicode Common script.
++        return vec![*b"Hani"];
++    }
++    scripts
++}
++
+ pub fn try_cached_fallback_family_files(
+     chars: &[char],
+     locale: Option<&str>,
+ ) -> Option<Vec<PathBuf>> {
+-    let scripts = script_tags(chars);
++    let scripts = fallback_scripts(chars);
+     if scripts.is_empty() {
+         return Some(Vec::new());
+     }
+@@ -313,7 +346,7 @@
+ }
+ 
+ pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBuf> {
+-    let scripts = script_tags(chars);
++    let scripts = fallback_scripts(chars);
+     if scripts.is_empty() {
+         return Vec::new();
+     }
+@@ -330,9 +363,18 @@
+         let paths = match cached {
+             Some(paths) => paths,
+             None => {
+-                let resolved = with_system(|system| {
+-                    system.fallback_family_files(Script::from_bytes(script), key.1)
+-                });
++                #[cfg(target_env = "ohos")]
++                // OHOS provides its system fonts independently of Fontconfig.
++                let resolved = ohos_cjk_files(script, key.1);
++                #[cfg(not(target_env = "ohos"))]
++                let resolved: Vec<PathBuf> = Vec::new();
++                let resolved = if resolved.is_empty() {
++                    with_system(|system| {
++                        system.fallback_family_files(Script::from_bytes(script), key.1)
++                    })
++                } else {
++                    resolved
++                };
+                 script_cache()
+                     .lock()
+                     .unwrap_or_else(|e| e.into_inner())

@@ -1,0 +1,12 @@
+OHOS: Let the bundled Hex microphone offer installation on first use.
+
+--- a/packages/desktop/features/dictation/src/machine.rs
++++ b/packages/desktop/features/dictation/src/machine.rs
+@@ -176,6 +176,7 @@
+             d.phase = Phase::Failed { problem, until, notice: Notice::Shown };
+             (notice != Notice::Shown, None)
+         }
++        #[cfg(not(target_env = "ohos"))]
+         (Phase::Idle, Event::Start { .. }) if d.presence == Some(Presence::Missing) => {
+             d.phase = Phase::Idle;
+             (false, None)

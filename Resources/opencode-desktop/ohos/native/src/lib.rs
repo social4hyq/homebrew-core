@@ -45,6 +45,12 @@ fn opencode_app(app: OpenHarmonyApp) {
             log::info!("OpenCode Desktop: using host home {}", host_home.display());
             std::env::set_var("HOME", host_home);
             std::env::remove_var("RUNE_DIRS_ROOT");
+            let data = std::env::var_os("XDG_DATA_HOME")
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| host_home.join(".local/share"));
+            std::env::set_var("HEX_APPLICATION_SUPPORT_DIR", data.join("rune-opencode/hex"));
             let brew = "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin";
             let path = std::env::var_os("PATH").unwrap_or_default();
             let path = path.to_string_lossy();
@@ -53,15 +59,18 @@ fn opencode_app(app: OpenHarmonyApp) {
             }
         } else if let Some(base) = sandbox_base {
             log::info!("OpenCode Desktop: host home unavailable; using sandbox root {base}");
+            std::env::set_var("HEX_APPLICATION_SUPPORT_DIR", std::path::Path::new(&base).join("data/hex"));
             std::env::set_var("RUNE_DIRS_ROOT", base);
         }
     }
     log::info!(
-        "OpenCode Desktop: env HOME={:?} PATH={:?} RUNE_DIRS_ROOT={:?} BUNDLED_CLI={:?}",
+        "OpenCode Desktop: env HOME={:?} PATH={:?} RUNE_DIRS_ROOT={:?} BUNDLED_CLI={:?} BUNDLED_HEX={:?} HEX_SUPPORT={:?}",
         std::env::var("HOME").ok(),
         std::env::var("PATH").ok(),
         std::env::var("RUNE_DIRS_ROOT").ok(),
         std::env::var("OPENCODE_DESKTOP_BUNDLED_CLI").ok(),
+        std::env::var("OPENCODE_DESKTOP_BUNDLED_HEX").ok(),
+        std::env::var("HEX_APPLICATION_SUPPORT_DIR").ok(),
     );
     log::info!("OpenCode Desktop: installing Rune OHOS app");
     rune::ohos::install_app(app);
@@ -91,15 +100,25 @@ pub fn init<'a>(
 }
 
 #[napi_derive_ohos::napi]
-pub fn start_desktop(bundled_cli: String) {
-    if !bundled_cli.trim().is_empty() {
-        // SAFETY: called once on the ArkTS UI thread after the permission gate,
-        // before Rune resolves its dirs or spawns threads.
+pub fn start_desktop(bundled_cli: String, bundled_hex: String) {
+    APP_CONFIGURED.get_or_init(|| {
+        // SAFETY: the initial ArkTS call sets these before spawning Rune threads.
         unsafe {
-            std::env::set_var("OPENCODE_DESKTOP_BUNDLED_CLI", bundled_cli);
+            if !bundled_cli.is_empty() {
+                std::env::set_var("OPENCODE_DESKTOP_BUNDLED_CLI", bundled_cli);
+            }
+            if !bundled_hex.is_empty() {
+                std::env::set_var("OPENCODE_DESKTOP_BUNDLED_HEX", bundled_hex);
+            }
         }
-    }
-    APP_CONFIGURED.get_or_init(|| opencode_app((*APP).clone()));
+        opencode_app((*APP).clone());
+    });
+}
+
+#[napi_derive_ohos::napi]
+pub fn hex_enabled() -> bool {
+    std::env::var_os("HEX_APPLICATION_SUPPORT_DIR")
+        .is_some_and(|dir| std::path::Path::new(&dir).join("enabled").is_file())
 }
 
 #[napi_derive_ohos::napi]
