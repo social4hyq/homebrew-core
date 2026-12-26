@@ -12,6 +12,7 @@ const fs = require('fs');
 let rawFs = fs;
 try { rawFs = require('original-fs'); } catch (_) { /* vm test fallback */ }
 const { readSystemProxy, proxyEnvironment } = require('./system-proxy.cjs');
+const { createBrowserBridge, writeXdgOpenShim } = require('./oauth-opener.cjs');
 if (typeof app.setAsDefaultProtocolClient === 'function') {
   const register = app.setAsDefaultProtocolClient.bind(app);
   app.setAsDefaultProtocolClient = (scheme, ...args) => scheme === 'antigravity' && register(scheme, ...args);
@@ -215,6 +216,14 @@ function launchHostedAsar() {
   } catch (err) {
     dlog('host bin setup failed: ' + (err && err.message ? err.message : err));
   }
+  createBrowserBridge((url) => shell.openExternal(url), dlog)
+    .then((bridge) => {
+      writeXdgOpenShim(rawFs, binDir, bridge);
+      dlog('xdg-open browser bridge ready');
+    })
+    .catch((err) => {
+      dlog('browser bridge setup failed: ' + (err && err.message ? err.message : err));
+    });
   const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'engine-pin.json'), 'utf8'));
   if (typeof app.setName === 'function') app.setName('Antigravity');
   if (typeof app.setVersion === 'function' && pin.version) app.setVersion(pin.version);

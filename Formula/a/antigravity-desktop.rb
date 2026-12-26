@@ -5,7 +5,7 @@ class AntigravityDesktop < Formula
       using: :nounzip
   sha256 "0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
-  revision 22
+  revision 23
 
   livecheck do
     url :homepage
@@ -55,6 +55,7 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/README.md
     Resources/antigravity-desktop/app/antigravity-bootstrap.cjs
     Resources/antigravity-desktop/app/import-renderer.js
+    Resources/antigravity-desktop/app/oauth-opener.cjs
     Resources/antigravity-desktop/app/sideload-waiting.html
     Resources/antigravity-desktop/app/system-proxy.cjs
     Resources/antigravity-desktop/assets/icon.png
@@ -65,6 +66,7 @@ class AntigravityDesktop < Formula
     Resources/antigravity-desktop/support/agy-compat.c
     Resources/antigravity-desktop/support/import-local.cjs
     Resources/antigravity-desktop/support/vendor.json
+    Resources/antigravity-desktop/tests/oauth-opener.test.cjs
     Resources/antigravity-desktop/tests/system-proxy.test.cjs
   ].freeze
 
@@ -99,10 +101,10 @@ class AntigravityDesktop < Formula
     inreplace shell/"AppScope/app.json5", '"com.huawei.ohos_electron"', '"com.social4hyq.hybrora.agy"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 so Developer ID sideload .app installs supersede earlier
+    # Reserve +4 so Developer ID sideload .app installs supersede earlier
     # builds of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -392,6 +394,7 @@ class AntigravityDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     assert_includes listing, "resources/resfile/resources/app/antigravity-bootstrap.cjs"
     assert_includes listing, "resources/resfile/resources/app/import-local.cjs"
+    assert_includes listing, "resources/resfile/resources/app/oauth-opener.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-proxy.cjs"
     assert_includes listing, "resources/resfile/resources/app/system-theme.cjs"
     assert_includes listing, "libs/arm64-v8a/patchelf.bin"
@@ -400,12 +403,21 @@ class AntigravityDesktop < Formula
     assert_includes listing, "libs/arm64-v8a/ld-linux-aarch64.so.1"
     assert_includes listing, "libs/arm64-v8a/libc.so.6"
     refute_match(/import-local\.py/, listing)
-    app_files = %w[antigravity-bootstrap.cjs import-local.cjs quit-confirmation.cjs system-proxy.cjs system-theme.cjs]
+    app_files = %w[
+      antigravity-bootstrap.cjs
+      import-local.cjs
+      oauth-opener.cjs
+      quit-confirmation.cjs
+      system-proxy.cjs
+      system-theme.cjs
+    ]
     system "unzip", "-q", hap, *app_files.map { |name| "resources/resfile/resources/app/#{name}" }
     app = testpath/"resources/resfile/resources/app"
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     cp tap_root/"Resources/antigravity-desktop/tests/system-proxy.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-proxy.test.cjs"
+    cp tap_root/"Resources/antigravity-desktop/tests/oauth-opener.test.cjs", app
+    system formula_opt_bin("node")/"node", "--test", app/"oauth-opener.test.cjs"
     cp tap_root/"Resources/_shared/system-theme/system-theme.test.cjs", app
     system formula_opt_bin("node")/"node", "--test", app/"system-theme.test.cjs"
     system formula_opt_bin("node")/"node", "--check",
