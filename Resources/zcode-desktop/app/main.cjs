@@ -205,6 +205,12 @@ function spawnService() {
   });
 }
 
+function stopServer() {
+  if (!serveChild) return;
+  try { serveChild.kill(); } catch (error) { console.error('ZCODE_DESKTOP kill failed: ' + String(error)); }
+  serveChild = null;
+}
+
 function showWaiting(win, state) {
   return win.loadFile(path.join(__dirname, 'waiting.html'), {
     query: { state, origin, workspace: embedded ? home : String(config.workspace || '') },
@@ -268,7 +274,7 @@ const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
       return true;
     }
   },
-  quit: () => app.exit(0),
+  quit: () => { stopServer(); app.exit(0); },
 });
 
 app.whenReady().then(() => {
@@ -325,6 +331,8 @@ app.on('before-quit', (event) => {
   // same confirmation instead of vetoing app.quit() forever.
   quit.guard(event);
 });
+
+app.on('will-quit', stopServer);
 
 app.on('window-all-closed', () => {
   // With a tray the window is only hidden, never closed.

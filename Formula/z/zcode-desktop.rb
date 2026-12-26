@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 7
+  revision 8
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,8 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a2db7cc3346eef8f97cf34c61e5e9d6a0f17bf7cf52d76b3211f43b26744a432"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6aba87488260a661861d38895d56ab1396c413b19127f5e87147cbc520850265"
   end
 
   depends_on "bun" => :build
@@ -57,6 +57,7 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/tests/close-handler.test.cjs
     Resources/zcode-desktop/tests/embedded-startup.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
+    Resources/zcode-desktop/tests/quit-cleanup.test.cjs
     Resources/zcode-desktop/tests/server-auth.test.cjs
     Resources/zcode-desktop/tests/sideload.test.cjs
     Resources/zcode-desktop/tests/tray.test.cjs
@@ -398,6 +399,7 @@ class ZcodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/active-sessions.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/quit-cleanup.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/close-handler.test.cjs"
