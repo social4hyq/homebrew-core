@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     skip "Source lives in this tap"
@@ -325,6 +325,12 @@ class BrewuiDesktop < Formula
     host_cli = package_spec.fetch("cli").find { |item| item["name"] == "brewui-host.bin" }
     assert_equal "brewui-desktop", host_cli.fetch("formula")
     assert_equal "bin/brewui-host", host_cli.fetch("path")
+    assert_equal %w[ohos.permission.ACCESS_CERT_MANAGER ohos.permission.ACCESS_USER_FULL_DISK
+                    ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.READ_PASTEBOARD
+                    ohos.permission.SET_WINDOW_TRANSPARENT
+                    ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY],
+                 package_spec.fetch("sideload_permissions").sort
 
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_path_exists hap
