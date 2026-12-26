@@ -1,8 +1,6 @@
-diff --git a/packages/desktop/crates/hex-client/src/install.rs b/packages/desktop/crates/hex-client/src/install.rs
-index c0b0f5d..20fa4ef 100644
 --- a/packages/desktop/crates/hex-client/src/install.rs
 +++ b/packages/desktop/crates/hex-client/src/install.rs
-@@ -22,12 +22,33 @@ pub enum Presence {
+@@ -22,12 +22,33 @@
  
  /// Where Hex is, from its endpoint file `file` (`discovery`) and its data folder `support`.
  pub fn presence(file: &Path, support: &Path) -> Presence {
@@ -36,21 +34,24 @@ index c0b0f5d..20fa4ef 100644
  /// The Hex app the installer laid out under `support`.
  #[cfg(windows)]
  pub fn app(support: &Path) -> Option<PathBuf> {
-@@ -36,7 +57,12 @@ pub fn app(support: &Path) -> Option<PathBuf> {
+@@ -36,7 +57,15 @@
      exe.is_file().then_some(exe)
  }
  
 -#[cfg(not(windows))]
 +#[cfg(target_env = "ohos")]
 +pub fn app(support: &Path) -> Option<PathBuf> {
-+    support.join("enabled").is_file().then(bundled_library).flatten()
++    if !support.join("enabled").is_file() || !models_available(support) {
++        return None;
++    }
++    bundled_library()
 +}
 +
 +#[cfg(all(not(windows), not(target_env = "ohos")))]
  pub fn app(_support: &Path) -> Option<PathBuf> {
      None
  }
-@@ -77,7 +103,85 @@ pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
+@@ -77,7 +106,321 @@
      cmd.args(["-a", "Hex"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(drop).map_err(|e| format!("Couldn't open Hex: {e}"))
  }
  
@@ -64,12 +65,20 @@ index c0b0f5d..20fa4ef 100644
 +    if enabled.is_file() && endpoint_alive(&support.join("local-api.json")) {
 +        return Ok(());
 +    }
++    if !models_available(support) {
++        start_model_download(support);
++        return Err("Downloading the Hex speech model (~850 MB); Hex will start once it finishes".into());
++    }
++    start_service(support)
++}
++
++#[cfg(target_env = "ohos")]
++fn start_service(support: &Path) -> Result<(), String> {
 +    let library = bundled_library().ok_or("Bundled Hex library is missing")?;
 +    std::fs::create_dir_all(support)
 +        .map_err(|e| format!("Couldn't create Hex data folder: {e}"))?;
-+
 +    start_library(support, &library)?;
-+    std::fs::write(enabled, b"bundled\n")
++    std::fs::write(support.join("enabled"), b"bundled\n")
 +        .map_err(|e| format!("Couldn't enable bundled Hex: {e}"))?;
 +    Ok(())
 +}
@@ -124,7 +133,11 @@ index c0b0f5d..20fa4ef 100644
 +/// Enables and starts the Hex service bundled inside the OHOS app.
 +#[cfg(target_env = "ohos")]
 +pub fn enable_bundled(support: &Path) -> Result<(), String> {
-+    launch(support, false)
++    if !models_available(support) {
++        start_model_download(support);
++        return Ok(());
++    }
++    start_service(support)
 +}
 +
 +/// Enables the bundled OHOS Hex service in its default per-user data folder.
@@ -133,11 +146,235 @@ index c0b0f5d..20fa4ef 100644
 +    enable_bundled(&crate::installed::support_dir())
 +}
 +
++// Model files live under `<support>/models` like Hex for macOS and are fetched on
++// demand from Hugging Face (or `HF_ENDPOINT`) with pinned SHA-256 verification.
++#[cfg(target_env = "ohos")]
++struct ModelArtifact {
++    repository: &'static str,
++    revision: &'static str,
++    filename: &'static str,
++    bytes: u64,
++    sha256: &'static str,
++}
++
++#[cfg(target_env = "ohos")]
++const ASR_MODEL: ModelArtifact = ModelArtifact {
++    repository: "handy-computer/Qwen3-ASR-0.6B-gguf",
++    revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
++    filename: "Qwen3-ASR-0.6B-Q8_0.gguf",
++    bytes: 850_423_456,
++    sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
++};
++
++#[cfg(target_env = "ohos")]
++const VAD_MODEL: ModelArtifact = ModelArtifact {
++    repository: "handy-computer/silero-vad-v6.2-gguf",
++    revision: "a9b2d61c20ae4ddf3644edb34969e8185a485448",
++    filename: "silero-vad-v6.2-F32.gguf",
++    bytes: 1_241_056,
++    sha256: "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6",
++};
++
++#[cfg(any(target_env = "ohos", test))]
++fn hf_endpoint_from(raw: Option<&str>) -> String {
++    const DEFAULT: &str = "https://huggingface.co";
++    let Some(raw) = raw else { return DEFAULT.to_owned() };
++    let trimmed = raw.trim().trim_end_matches('/');
++    let Some(rest) = trimmed.strip_prefix("https://") else { return DEFAULT.to_owned() };
++    let host = rest.split('/').next().unwrap_or("");
++    if host.is_empty() || rest.contains('@') || rest.contains('?') || rest.contains('#') || rest.chars().any(char::is_whitespace) {
++        return DEFAULT.to_owned();
++    }
++    trimmed.to_owned()
++}
++
++#[cfg(any(target_env = "ohos", test))]
++fn model_url(endpoint: &str, artifact_repo: &str, revision: &str, filename: &str) -> String {
++    format!("{endpoint}/{artifact_repo}/resolve/{revision}/{filename}")
++}
++
++#[cfg(target_env = "ohos")]
++fn hf_endpoints() -> Vec<String> {
++    if std::env::var_os("HF_ENDPOINT").is_some() {
++        return vec![hf_endpoint_from(std::env::var("HF_ENDPOINT").ok().as_deref())];
++    }
++    vec![hf_endpoint_from(None), "https://hf-mirror.com".to_owned()]
++}
++
++#[cfg(target_env = "ohos")]
++fn managed_artifact_path(support: &Path, artifact: &ModelArtifact) -> PathBuf {
++    support.join("models").join(artifact.filename)
++}
++
++#[cfg(target_env = "ohos")]
++fn managed_artifact_present(support: &Path, artifact: &ModelArtifact) -> bool {
++    std::fs::metadata(managed_artifact_path(support, artifact))
++        .is_ok_and(|meta| meta.is_file() && meta.len() == artifact.bytes)
++}
++
++#[cfg(target_env = "ohos")]
++fn legacy_bundled_models() -> bool {
++    let Some(library) = bundled_library() else { return false };
++    let Some(dir) = library.parent() else { return false };
++    let models = dir.join("hex-model");
++    models.join("hex-model.bin").is_file() && models.join("silero-vad.bin").is_file()
++}
++
++#[cfg(target_env = "ohos")]
++pub fn models_available(support: &Path) -> bool {
++    (managed_artifact_present(support, &ASR_MODEL) && managed_artifact_present(support, &VAD_MODEL))
++        || legacy_bundled_models()
++}
++
++#[cfg(target_env = "ohos")]
++fn start_model_download(support: &Path) {
++    use std::sync::atomic::{AtomicBool, Ordering};
++    static DOWNLOADING: AtomicBool = AtomicBool::new(false);
++    if DOWNLOADING.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    let dir = support.to_path_buf();
++    std::thread::spawn(move || {
++        let result = download_models(&dir);
++        if let Err(error) = &result {
++            eprintln!("hex model download: {error}");
++            let _ = std::fs::create_dir_all(&dir);
++            let _ = std::fs::write(dir.join("model-download-error.log"), error.as_bytes());
++        } else {
++            let _ = std::fs::remove_file(dir.join("model-download-error.log"));
++            if let Err(error) = start_service(&dir) {
++                eprintln!("hex bundled service start after model download: {error}");
++            }
++        }
++        DOWNLOADING.store(false, Ordering::Release);
++    });
++}
++
++#[cfg(target_env = "ohos")]
++fn download_models(support: &Path) -> Result<(), String> {
++    use std::time::Duration;
++    std::fs::create_dir_all(support.join("models"))
++        .map_err(|e| format!("Couldn't create model directory: {e}"))?;
++    let agent = net_trust::build_agent(
++        net_trust::with_external_buffers(net_trust::agent_config())
++            .http_status_as_error(false)
++            .timeout_connect(Some(Duration::from_secs(30)))
++            .timeout_recv_response(Some(Duration::from_secs(30)))
++            .timeout_recv_body(Some(Duration::from_secs(7200)))
++            .build(),
++    );
++    let endpoints = hf_endpoints();
++    for artifact in [&VAD_MODEL, &ASR_MODEL] {
++        download_artifact(&agent, support, artifact, &endpoints)?;
++    }
++    Ok(())
++}
++
++#[cfg(target_env = "ohos")]
++fn download_artifact(
++    agent: &ureq::Agent,
++    support: &Path,
++    artifact: &ModelArtifact,
++    endpoints: &[String],
++) -> Result<(), String> {
++    use std::io::{Read, Write};
++
++    if managed_artifact_present(support, artifact) {
++        return Ok(());
++    }
++    let mut last_error = String::from("model download failed");
++    for endpoint in endpoints {
++        let url = model_url(endpoint, artifact.repository, artifact.revision, artifact.filename);
++        let attempt = (|| -> Result<(), String> {
++            let dest = managed_artifact_path(support, artifact);
++            let partial = dest.with_file_name(format!("{}.partial", artifact.filename));
++            let mut offset = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
++            if offset > artifact.bytes {
++                std::fs::remove_file(&partial).map_err(|e| e.to_string())?;
++                offset = 0;
++            }
++            if offset < artifact.bytes {
++                let mut req = agent
++                    .get(&url)
++                    .header("Accept-Encoding", "identity")
++                    .header("User-Agent", "opencode-ohos-hex/1.0");
++                if offset > 0 {
++                    req = req.header("Range", format!("bytes={offset}-"));
++                }
++                let mut resp = req.call().map_err(|e| format!("request failed: {e}"))?;
++                let status = resp.status().as_u16();
++                let mut file = match (status, offset) {
++                    (206, off) if off > 0 => std::fs::OpenOptions::new()
++                        .append(true)
++                        .open(&partial)
++                        .map_err(|e| format!("open partial: {e}"))?,
++                    (200, _) | (206, 0) => {
++                        offset = 0;
++                        std::fs::File::create(&partial).map_err(|e| format!("create partial: {e}"))?
++                    }
++                    _ => return Err(format!("HTTP {status} from {endpoint}")),
++                };
++                let mut reader = resp.body_mut().as_reader();
++                let mut buf = vec![0u8; 1024 * 1024];
++                loop {
++                    let n = reader.read(&mut buf).map_err(|e| format!("read body: {e}"))?;
++                    if n == 0 {
++                        break;
++                    }
++                    offset = offset.saturating_add(n as u64);
++                    if offset > artifact.bytes {
++                        return Err("model response larger than expected".into());
++                    }
++                    file.write_all(&buf[..n]).map_err(|e| format!("write partial: {e}"))?;
++                }
++                file.sync_all().map_err(|e| format!("sync partial: {e}"))?;
++            }
++            if offset != artifact.bytes {
++                return Err(format!("incomplete download ({offset} of {} bytes)", artifact.bytes));
++            }
++            let actual = sha256_file(&partial).map_err(|e| format!("hash partial: {e}"))?;
++            if !actual.eq_ignore_ascii_case(artifact.sha256) {
++                let _ = std::fs::remove_file(&partial);
++                return Err("downloaded model failed SHA-256 verification".into());
++            }
++            std::fs::rename(&partial, &dest).map_err(|e| format!("promote model: {e}"))?;
++            Ok(())
++        })();
++        match attempt {
++            Ok(()) => return Ok(()),
++            Err(error) => last_error = error,
++        }
++    }
++    Err(last_error)
++}
++
++#[cfg(target_env = "ohos")]
++fn sha256_file(path: &Path) -> Result<String, std::io::Error> {
++    use std::io::Read;
++    let mut file = std::fs::File::open(path)?;
++    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
++    let mut buf = vec![0u8; 1024 * 1024];
++    loop {
++        let n = file.read(&mut buf)?;
++        if n == 0 {
++            break;
++        }
++        context.update(&buf[..n]);
++    }
++    let digest = context.finish();
++    let mut hex = String::with_capacity(digest.as_ref().len() * 2);
++    for byte in digest.as_ref() {
++        hex.push_str(&format!("{byte:02x}"));
++    }
++    Ok(hex)
++}
++
++
 +#[cfg(all(not(any(windows, target_os = "macos")), not(target_env = "ohos")))]
  pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
      if recorded_launch(show) {
          return Ok(());
-@@ -126,6 +230,7 @@ pub enum Fix {
+@@ -126,9 +469,32 @@
  impl Fix {
      pub fn label(self) -> &'static str {
          match self {
@@ -145,3 +382,28 @@ index c0b0f5d..20fa4ef 100644
              Fix::Install => "Get Hex",
              Fix::OpenHex => "Open Hex",
              Fix::MicSettings => "Microphone settings",
+         }
+     }
+ }
++
++#[cfg(test)]
++mod ohos_model_tests {
++    use super::{hf_endpoint_from, model_url};
++
++    #[test]
++    fn hf_endpoint_defaults_and_validates() {
++        assert_eq!(hf_endpoint_from(None), "https://huggingface.co");
++        assert_eq!(hf_endpoint_from(Some("  ")), "https://huggingface.co");
++        assert_eq!(hf_endpoint_from(Some("http://mirror.example")), "https://huggingface.co");
++        assert_eq!(hf_endpoint_from(Some("https://user@hf-mirror.com")), "https://huggingface.co");
++        assert_eq!(hf_endpoint_from(Some("https://hf-mirror.com/")), "https://hf-mirror.com");
++    }
++
++    #[test]
++    fn model_url_matches_hex_resolve_layout() {
++        assert_eq!(
++            model_url("https://huggingface.co", "handy-computer/Qwen3-ASR-0.6B-gguf", "abc123", "model.gguf"),
++            "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/abc123/model.gguf"
++        );
++    }
++}

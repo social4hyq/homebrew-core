@@ -17,11 +17,5 @@
       "name": "opencode.bin"
     }
   ],
-  "trees": [
-    {
-      "formula": "social4hyq/core/opencode-desktop",
-      "path": "share/opencode-desktop/hex-model",
-      "target": "hex-model"
-    }
-  ]
+  "trees": []
 }

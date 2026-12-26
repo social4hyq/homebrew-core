@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.7.tar.gz"
   sha256 "0f77d5d2b259c8149bc89bbb5ef4d18cc659f336c64bca553aa8f103f2ef1f1c"
   license "MIT"
-  revision 7
+  revision 8
 
   livecheck do
     url :stable
@@ -60,16 +60,6 @@ class OpencodeDesktop < Formula
         file Pathname(path).relative_path_from(patch_root).to_s
       end
     end
-  end
-
-  resource "qwen3-asr-model" do
-    url "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/e4e16599b900eb0cb36e524514756bb92eb092b7/Qwen3-ASR-0.6B-Q8_0.gguf"
-    sha256 "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
-  end
-
-  resource "silero-vad-model" do
-    url "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/a9b2d61c20ae4ddf3644edb34969e8185a485448/silero-vad-v6.2-F32.gguf"
-    sha256 "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6"
   end
 
   Dir[(patch_root/"Patches/opencode-desktop/ohos/*.patch").to_s].each do |path|
@@ -321,13 +311,6 @@ class OpencodeDesktop < Formula
     built_hap = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     odie "hvigor did not produce #{built_hap}" unless built_hap.file?
     libexec.install built_hap => "opencode-desktop-unsigned.hap"
-    model = resource("qwen3-asr-model")
-    model.fetch
-    vad_model = resource("silero-vad-model")
-    vad_model.fetch
-    (pkgshare/"hex-model").mkpath
-    cp model.cached_download, pkgshare/"hex-model/hex-model.bin"
-    cp vad_model.cached_download, pkgshare/"hex-model/silero-vad.bin"
 
     hap_file = libexec/"opencode-desktop-unsigned.hap"
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, "module.json"))
@@ -443,8 +426,7 @@ class OpencodeDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal ["opencode.bin"], package_spec.fetch("cli").map { |item| item.fetch("name") }
-    assert_equal ["share/opencode-desktop/hex-model"],
-                 package_spec.fetch("trees").map { |item| item.fetch("path") }
+    assert_equal [], package_spec.fetch("trees")
     assert_nil package_spec["app_files"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
@@ -460,22 +442,21 @@ class OpencodeDesktop < Formula
     assert_match 'target_env = "ohos"', cli_patch
     assert_match "OPENCODE_DESKTOP_BUNDLED_CLI", cli_patch
     assert_match "opencode.bin", cli_patch
-    assert_equal "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
-                 Digest::SHA256.file(pkgshare/"hex-model/hex-model.bin").hexdigest
-    assert_equal "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6",
-                 Digest::SHA256.file(pkgshare/"hex-model/silero-vad.bin").hexdigest
+    refute_match "hex-model", listing
     hex_install_name = "packages_desktop_crates_hex-client_src_install.rs.patch"
     hex_install_patch = (tap_root/"Patches/opencode-desktop/ohos"/hex_install_name).read
     assert_match "enable_bundled", hex_install_patch
     assert_match "OPENCODE_DESKTOP_BUNDLED_HEX", hex_install_patch
     assert_match "opencode_hex_start", hex_install_patch
     assert_match "Install Hex", hex_install_patch
+    assert_match "Qwen3-ASR-0.6B-Q8_0.gguf", hex_install_patch
     transcribe_patch = (tap_root/"Patches/opencode-desktop/hex/transcribe-ohos.patch").read
     assert_match "__OHOS__", transcribe_patch
     hex_source = (tap_root/"Resources/opencode-desktop/hex/main.cpp").read
     assert_match "transcribe_run", hex_source
     assert_match "transcribe_vad_run", hex_source
     assert_match "hex_cjk_format_simplified", hex_source
+    assert_match "Qwen3-ASR-0.6B-Q8_0.gguf", hex_source
     assert_match "Phase::Finished", hex_source
     system "unzip", "-tq", hap
   end
