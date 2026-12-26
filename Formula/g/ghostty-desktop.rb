@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 79
+  revision 80
 
   livecheck do
     url :stable
@@ -22,7 +22,6 @@ class GhosttyDesktop < Formula
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig" => :build
-  depends_on "social4hyq/core/ohos-app"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
