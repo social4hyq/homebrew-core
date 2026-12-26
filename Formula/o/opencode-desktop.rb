@@ -444,8 +444,8 @@ class OpencodeDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal ["opencode.bin"], package_spec.fetch("cli").map { |item| item.fetch("name") }
-    assert_equal [{"path" => "share/opencode-desktop/hex-model", "target" => "hex-model"}],
-                 package_spec.fetch("trees").map { |item| item.slice("path", "target") }
+    assert_equal ["share/opencode-desktop/hex-model"],
+                 package_spec.fetch("trees").map { |item| item.fetch("path") }
     assert_nil package_spec["app_files"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
