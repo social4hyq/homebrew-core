@@ -33,12 +33,33 @@ GITHUB_RELEASE_BASE = f"https://github.com/{REPO}/releases/download"
 CONTENT_DIR = "docs/desktop-apps"
 MIN_OS_VERSION = "7.0.0.130SP7"
 MIN_APP_GALLERY_VERSION = "7.10.1.300"
+CLOUDFLARE_BEACON_TOKEN = "745af2d2fe534ddc94ca5387f5d1420d"
 CATEGORY_ORDER = [
     ("self", "自有应用", "Harmonybrew 维护的应用。"),
     ("oss", "开源项目社区移植（非官方构建）", "基于对应上游项目由社区适配和构建，非上游官方发布；请遵守对应许可证与品牌政策。"),
     ("compat", "非官方兼容层（不含原厂安装包）", "仅提供运行兼容外壳，不包含原厂专有安装包；用户需自行从官方渠道获取并导入合法组件。"),
     ("pending", "暂未提供安装包", "仅作资料收录与官方链接，当前不提供可侧载 .app 安装包。"),
 ]
+
+
+def _analytics_html():
+    if not CLOUDFLARE_BEACON_TOKEN:
+        return ""
+    beacon = html.escape(json.dumps({"token": CLOUDFLARE_BEACON_TOKEN}), quote=True)
+    return (
+        "<!-- Cloudflare Web Analytics -->"
+        "<script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' "
+        f"data-cf-beacon='{beacon}'></script><!-- End Cloudflare Web Analytics -->"
+    )
+
+
+def _analytics_footer_note():
+    if not CLOUDFLARE_BEACON_TOKEN:
+        return ""
+    return (
+        '<p><strong>访问统计：</strong>本站使用 Cloudflare Web Analytics '
+        '进行无 Cookie 匿名访问统计，用于了解页面访问量与来源。</p>\n    '
+    )
 
 
 def sha256_file(path):
@@ -806,7 +827,7 @@ def render_index(catalog):
   </section>
 
   <footer>
-    <p>本页不提供破解工具、签名代办或商业闭源安装包托管。页面提及的 HarmonyOS、OpenHarmony、Homebrew、Google、Gemini、OpenAI、ChatGPT、Anthropic、Claude、Obsidian、Microsoft、Visual Studio Code 及其他第三方产品名称与商标均归各自权利人所有，此处仅作兼容性与事实性说明用途。</p>
+    {_analytics_footer_note()}<p>本页不提供破解工具、签名代办或商业闭源安装包托管。页面提及的 HarmonyOS、OpenHarmony、Homebrew、Google、Gemini、OpenAI、ChatGPT、Anthropic、Claude、Obsidian、Microsoft、Visual Studio Code 及其他第三方产品名称与商标均归各自权利人所有，此处仅作兼容性与事实性说明用途。</p>
     <p><strong>异议与下架联系：</strong>如您是相关软件的版权或商标权利人，认为本页收录内容、图标、名称或下载包存在不当之处，请通过 <a href="https://github.com/social4hyq/homebrew-core/issues">GitHub Issues</a> 告知，核实后我们将尽快调整或下架。</p>
     <p><strong>签名与校验：</strong>本站 <code>.app</code> 包由独立开发者个人证书签名，未经应用市场审核上架。安装前建议核对页尾 <a href="SHA256SUMS">SHA256SUMS</a> 与安装器显示的开发者信息；如系统提示安全风险，请仅在充分确认来源可信且自担风险的前提下操作。</p>
     <p>生成时间：{esc(catalog["generated_at"])} ·
@@ -818,6 +839,7 @@ def render_index(catalog):
   </footer>
 </main>
 <script>{INDEX_JS}{COPY_JS}</script>
+{_analytics_html()}
 </body>
 </html>
 """
@@ -947,6 +969,7 @@ def render_detail(app, catalog):
   </footer>
 </main>
 <script>{COPY_JS}</script>
+{_analytics_html()}
 </body>
 </html>
 """

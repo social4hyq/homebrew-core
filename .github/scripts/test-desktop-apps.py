@@ -161,6 +161,23 @@ def test_build_catalog_and_html():
     assert "../index.html#install-guide" in alpha_page
     assert "侧载安装前必查" in alpha_page and desktop_apps.MIN_OS_VERSION in alpha_page
     assert desktop_apps.MIN_APP_GALLERY_VERSION in alpha_page
+    original_cf_token = desktop_apps.CLOUDFLARE_BEACON_TOKEN
+    try:
+        desktop_apps.CLOUDFLARE_BEACON_TOKEN = ""
+        untracked_index = desktop_apps.render_index(catalog)
+        untracked_detail = desktop_apps.render_detail(alpha, catalog)
+        assert "beacon.min.js" not in untracked_index and "beacon.min.js" not in untracked_detail
+        assert "用于了解页面访问量与来源" not in untracked_index
+        desktop_apps.CLOUDFLARE_BEACON_TOKEN = "0123456789abcdef0123456789abcdef"
+        tracked_index = desktop_apps.render_index(catalog)
+        tracked_detail = desktop_apps.render_detail(alpha, catalog)
+        for tracked in (tracked_index, tracked_detail):
+            assert "static.cloudflareinsights.com/beacon.min.js" in tracked
+            assert "0123456789abcdef0123456789abcdef" in tracked
+        assert "用于了解页面访问量与来源" in tracked_index
+        assert "用于了解页面访问量与来源" not in tracked_detail
+    finally:
+        desktop_apps.CLOUDFLARE_BEACON_TOKEN = original_cf_token
 
     beta_page = desktop_apps.render_detail(beta, catalog)
     assert "侧载安装前必查" not in beta_page
