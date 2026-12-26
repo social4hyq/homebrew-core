@@ -133,7 +133,7 @@ def test_build_catalog_and_html():
     assert "id=\"sideload-requirements\"" in page
     assert "侧载安装前必查" in page and "缺一不可" in page
     assert desktop_apps.MIN_OS_VERSION in page and desktop_apps.MIN_APP_GALLERY_VERSION in page
-    assert "侧载需系统 ≥" in page
+    assert "sideload-mini" not in page and "侧载需系统 ≥" not in page
     assert "apps/alpha-desktop.html" in page and "apps/beta-desktop.html" in page
     assert 'class="card-links"' not in page
     cards_html = page.split('<article class="card')[1:]
@@ -144,6 +144,7 @@ def test_build_catalog_and_html():
         assert card.count('class="actions"') == 1
         assert card.count('>官方网站 ↗</a>') + card.count('>官方仓库 ↗</a>') == 1
         assert card.index('class="actions"') > card.index("desc")
+        assert "侧载需系统" not in card and "sideload-requirements" not in card
 
     alpha_page = desktop_apps.render_detail(alpha, catalog)
     assert "应用说明 Alpha &lt;demo&gt;" in alpha_page
