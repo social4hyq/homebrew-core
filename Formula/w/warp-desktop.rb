@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 38
+  revision 39
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r41"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ca16a7bbc6d318655668240c7046d35e0eaca6dc67671bb84a85132a1a089861"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r42"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ab9c7c786891617657d46c8bbc51adf283d28f73fde4b48f0bba61f9396f0c04"
   end
 
   depends_on "cmake" => :build
@@ -21,8 +21,6 @@ class WarpDesktop < Formula
   depends_on "rust" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zlib-ng-compat" => :build
-  depends_on "ohos-sdk-toolchains"
-  depends_on "social4hyq/core/ohos-app"
 
   resource "command-line-tools" do
     url "https://s3.oheco.org/command-line-tools/26.0.0.201/commandline-tools-harmonyos-26.0.0.201.tar.gz"
