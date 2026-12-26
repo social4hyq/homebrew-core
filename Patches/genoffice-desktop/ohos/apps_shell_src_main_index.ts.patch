@@ -1,10 +1,8 @@
 OHOS: Support custom caption buttons, the signed sidecar and startup on electron-ohos.
 
-diff --git a/apps/shell/src/main/index.ts b/apps/shell/src/main/index.ts
-index a7b2a07..ca62454 100644
 --- a/apps/shell/src/main/index.ts
 +++ b/apps/shell/src/main/index.ts
-@@ -547,8 +547,10 @@ if (headlessArgv.kind !== 'none') {
+@@ -553,8 +553,10 @@
    app.dock?.hide()
  }
 
@@ -16,7 +14,7 @@ index a7b2a07..ca62454 100644
    const oldDir = join(app.getPath('appData'), 'AI Office')
    const newDir = app.getPath('userData')
    const newEmpty = !existsSync(newDir) || readdirSync(newDir).length === 0
-@@ -558,7 +560,8 @@ if (app.isPackaged) {
+@@ -564,7 +566,8 @@
  // module build outputs: packaged builds carry them as extraResources
  // (resources/modules/*, resources/native/*); dev/unpacked resolves them
  // relative to apps/shell in the monorepo layout.
@@ -26,7 +24,22 @@ index a7b2a07..ca62454 100644
  const APPS_ROOT = join(app.getAppPath(), '..')
  const DOCS_OUT = app.isPackaged
    ? join(process.resourcesPath, 'modules', 'docs')
-@@ -6812,6 +6815,31 @@ function tabMenuActions(): TabMenuActions {
+@@ -601,9 +604,11 @@
+ const HTML_OUT = app.isPackaged
+   ? join(process.resourcesPath, 'modules', 'html')
+   : join(APPS_ROOT, 'html', 'out')
+-const SIDECAR_BIN = app.isPackaged
+-  ? join(process.resourcesPath, 'native', SIDECAR_EXE)
+-  : join(APPS_ROOT, 'sheets', 'native', 'xlsx-engine', 'target', 'release', SIDECAR_EXE)
++const SIDECAR_BIN = IS_OPENHARMONY
++  ? join(dirname(process.execPath), SIDECAR_EXE)
++  : app.isPackaged
++    ? join(process.resourcesPath, 'native', SIDECAR_EXE)
++    : join(APPS_ROOT, 'sheets', 'native', 'xlsx-engine', 'target', 'release', SIDECAR_EXE)
+
+ configureDocsRuntime({
+   preloadPath: join(DOCS_OUT, 'preload', 'index.js'),
+@@ -6827,6 +6832,31 @@
  }
 
  function registerTabsIpc(): void {
