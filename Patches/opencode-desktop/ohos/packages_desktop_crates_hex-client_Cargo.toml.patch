@@ -1,0 +1,12 @@
+--- a/packages/desktop/crates/hex-client/Cargo.toml
++++ b/packages/desktop/crates/hex-client/Cargo.toml
+@@ -19,6 +19,9 @@
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
+ ureq-web = { path = "../ureq-web" }
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++ring = "0.17"
++
+ # A Windows Hex without the capture API needs the app to record the microphone (WASAPI) for its streams.
+ [target.'cfg(windows)'.dependencies]
+ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Variant"] }

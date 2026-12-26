@@ -1355,8 +1355,13 @@ int opencode_hex_start(const char* support, const char* library) noexcept {
         return 0;
     }
     try {
-        std::string model = parent_dir(library) + "/hex-model/hex-model.bin";
-        std::string vad_model = parent_dir(library) + "/hex-model/silero-vad.bin";
+        std::string support_models = std::string(support) + "/models/";
+        std::string model = support_models + "Qwen3-ASR-0.6B-Q8_0.gguf";
+        std::string vad_model = support_models + "silero-vad-v6.2-F32.gguf";
+        if (access(model.c_str(), R_OK) != 0 || access(vad_model.c_str(), R_OK) != 0) {
+            model = parent_dir(library) + "/hex-model/hex-model.bin";
+            vad_model = parent_dir(library) + "/hex-model/silero-vad.bin";
+        }
         if (access(model.c_str(), R_OK) != 0 || access(vad_model.c_str(), R_OK) != 0) {
             g_started.store(false);
             return 1;

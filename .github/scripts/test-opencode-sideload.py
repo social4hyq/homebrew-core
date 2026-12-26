@@ -17,7 +17,7 @@ pack = (ROOT / ".github/scripts/pack-app.sh").read_text()
 workflow = (ROOT / ".github/workflows/bottle-build.yml").read_text()
 
 assert [item["name"] for item in spec["cli"]] == ["opencode.bin"]
-assert [item["target"] for item in spec["trees"]] == ["hex-model"]
+assert spec["trees"] == []  # speech model downloads on demand instead of shipping in the HAP
 assert "app_files" not in spec
 assert "module_overlay" not in spec
 assert set(spec["sideload_permissions"]) == {
