@@ -1,8 +1,8 @@
-OHOS: Enable and start the in-process bundled Hex service, with an Install Hex label.
-
+diff --git a/packages/desktop/crates/hex-client/src/install.rs b/packages/desktop/crates/hex-client/src/install.rs
+index c0b0f5d..20fa4ef 100644
 --- a/packages/desktop/crates/hex-client/src/install.rs
 +++ b/packages/desktop/crates/hex-client/src/install.rs
-@@ -22,10 +22,31 @@
+@@ -22,12 +22,33 @@ pub enum Presence {
  
  /// Where Hex is, from its endpoint file `file` (`discovery`) and its data folder `support`.
  pub fn presence(file: &Path, support: &Path) -> Presence {
@@ -15,8 +15,8 @@ OHOS: Enable and start the in-process bundled Hex service, with an Install Hex l
          return Presence::Running;
      }
      if app(support).is_some() { Presence::Stopped } else { Presence::Missing }
-+}
-+
+ }
+ 
 +/// A bundled service publishes discovery only after it can accept requests.
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn endpoint_alive(file: &Path) -> bool {
@@ -31,10 +31,12 @@ OHOS: Enable and start the in-process bundled Hex service, with an Install Hex l
 +pub(crate) fn bundled_library() -> Option<PathBuf> {
 +    let path = PathBuf::from(std::env::var_os("OPENCODE_DESKTOP_BUNDLED_HEX")?);
 +    path.is_file().then_some(path)
- }
- 
++}
++
  /// The Hex app the installer laid out under `support`.
-@@ -36,7 +57,12 @@
+ #[cfg(windows)]
+ pub fn app(support: &Path) -> Option<PathBuf> {
+@@ -36,7 +57,12 @@ pub fn app(support: &Path) -> Option<PathBuf> {
      exe.is_file().then_some(exe)
  }
  
@@ -48,7 +50,7 @@ OHOS: Enable and start the in-process bundled Hex service, with an Install Hex l
  pub fn app(_support: &Path) -> Option<PathBuf> {
      None
  }
-@@ -77,7 +103,85 @@
+@@ -77,7 +103,85 @@ pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
      cmd.args(["-a", "Hex"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(drop).map_err(|e| format!("Couldn't open Hex: {e}"))
  }
  
@@ -135,7 +137,7 @@ OHOS: Enable and start the in-process bundled Hex service, with an Install Hex l
  pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
      if recorded_launch(show) {
          return Ok(());
-@@ -126,6 +230,7 @@
+@@ -126,6 +230,7 @@ pub enum Fix {
  impl Fix {
      pub fn label(self) -> &'static str {
          match self {

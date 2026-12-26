@@ -51,6 +51,10 @@ fn opencode_app(app: OpenHarmonyApp) {
                 .filter(|path| path.is_absolute())
                 .unwrap_or_else(|| host_home.join(".local/share"));
             std::env::set_var("HEX_APPLICATION_SUPPORT_DIR", data.join("rune-opencode/hex"));
+            // Avoid partial-damage swapchain artifacts on the OHOS Vulkan backend.
+            if std::env::var_os("RUNE_WHOLE_FRAMES").is_none() {
+                std::env::set_var("RUNE_WHOLE_FRAMES", "1");
+            }
             let brew = "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin";
             let path = std::env::var_os("PATH").unwrap_or_default();
             let path = path.to_string_lossy();

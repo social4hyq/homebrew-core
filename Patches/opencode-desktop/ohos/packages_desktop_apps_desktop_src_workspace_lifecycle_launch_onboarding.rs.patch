@@ -1,7 +1,8 @@
 diff --git a/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs b/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
+index b822048..cfceb5e 100644
 --- a/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
 +++ b/packages/desktop/apps/desktop/src/workspace/lifecycle/launch/onboarding.rs
-@@ -340,7 +340,12 @@
+@@ -512,7 +512,12 @@ fn documents_dir() -> Option<PathBuf> {
      if let Some(root) = std::env::var_os("RUNE_DIRS_ROOT").filter(|v| !v.is_empty()) {
          return Some(PathBuf::from(root).join("Documents"));
      }

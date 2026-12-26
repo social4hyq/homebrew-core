@@ -1,7 +1,8 @@
 diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
+index cce89cc..733c49d 100644
 --- a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
 +++ b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
-@@ -355,6 +355,12 @@
+@@ -355,6 +355,12 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
      // 2. Bundled opencode-cli shipped alongside this app (desktop-cli.ts:74-86).
      if let Some(bundled) = find_bundled_cli(isolated) {
          let version = bundled_version(&bundled)?;
@@ -14,7 +15,7 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
          let (binary, staged) = if packaged() || isolated {
              match stage_cli(&bundled, &version) {
                  Ok(dest) => (dest.clone(), Some(dest)),
-@@ -364,12 +370,12 @@
+@@ -364,12 +370,12 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
                          "opencode-rune: failed to stage bundled CLI ({err}); falling back to {}",
                          bundled.display()
                      );
@@ -29,7 +30,7 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
          };
          return Ok(ResolvedCli {
              version: Some(version),
-@@ -388,28 +394,67 @@
+@@ -388,28 +394,67 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
  }
  
  fn find_bundled_cli(isolated: bool) -> Option<PathBuf> {
@@ -40,21 +41,6 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
 -    #[cfg(target_os = "macos")]
 -    if let Some(contents) = exe_dir.parent() {
 -        candidates.push(contents.join("Resources").join(name));
--    }
--    candidates.push(exe_dir.join(name));
--    #[cfg(target_os = "linux")]
--    if let Some(prefix) = exe_dir.parent() {
--        if let Some(stem) = exe.file_stem().and_then(|s| s.to_str()) {
--            candidates.push(prefix.join("share").join(stem).join(name));
--        }
--        if build_channel() == "stable" {
--            candidates.push(prefix.join("share").join("opencode").join(name));
--        } else {
--            candidates.push(prefix.join("share").join("opencode-dev").join(name));
--        }
--        candidates.push(prefix.join("share").join("opencode-rune").join(name));
--    }
--    candidates.into_iter().find(|p| p.is_file())
 +    // OHOS loads the app as a library inside the Ability host, so current_exe()
 +    // points at the host rather than the app. Use the path passed by EntryAbility
 +    // and fall back to the directory of the loaded libopencode_desktop_ohos.so.
@@ -90,7 +76,12 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
 +            }
 +        }
 +        return None;
-+    }
+     }
+-    candidates.push(exe_dir.join(name));
+-    #[cfg(target_os = "linux")]
+-    if let Some(prefix) = exe_dir.parent() {
+-        if let Some(stem) = exe.file_stem().and_then(|s| s.to_str()) {
+-            candidates.push(prefix.join("share").join(stem).join(name));
 +    #[cfg(not(target_env = "ohos"))]
 +    {
 +        let exe = std::env::current_exe().ok()?;
@@ -99,7 +90,11 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
 +        #[cfg(target_os = "macos")]
 +        if let Some(contents) = exe_dir.parent() {
 +            candidates.push(contents.join("Resources").join(name));
-+        }
+         }
+-        if build_channel() == "stable" {
+-            candidates.push(prefix.join("share").join("opencode").join(name));
+-        } else {
+-            candidates.push(prefix.join("share").join("opencode-dev").join(name));
 +        candidates.push(exe_dir.join(name));
 +        #[cfg(target_os = "linux")]
 +        if let Some(prefix) = exe_dir.parent() {
@@ -112,9 +107,11 @@ diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs 
 +                candidates.push(prefix.join("share").join("opencode-dev").join(name));
 +            }
 +            candidates.push(prefix.join("share").join("opencode-rune").join(name));
-+        }
+         }
+-        candidates.push(prefix.join("share").join("opencode-rune").join(name));
 +        candidates.into_iter().find(|p| p.is_file())
-+    }
+     }
+-    candidates.into_iter().find(|p| p.is_file())
  }
  
  fn read_bundled_version_file(bundled: &Path) -> Option<String> {

@@ -1,8 +1,8 @@
-OHOS: Resolve CJK fallbacks using the system font files.
-
+diff --git a/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs b/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
+index 21949df3e..12b3d6900 100644
 --- a/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
 +++ b/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
-@@ -294,11 +294,44 @@
+@@ -327,11 +327,44 @@ pub fn emoji() -> Option<(String, Vec<PathBuf>)> {
          .clone()
  }
  
@@ -48,7 +48,7 @@ OHOS: Resolve CJK fallbacks using the system font files.
      if scripts.is_empty() {
          return Some(Vec::new());
      }
-@@ -313,7 +346,7 @@
+@@ -346,7 +379,7 @@ pub fn try_cached_fallback_family_files(
  }
  
  pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBuf> {
@@ -57,7 +57,7 @@ OHOS: Resolve CJK fallbacks using the system font files.
      if scripts.is_empty() {
          return Vec::new();
      }
-@@ -330,9 +363,18 @@
+@@ -363,9 +396,18 @@ pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBu
          let paths = match cached {
              Some(paths) => paths,
              None => {

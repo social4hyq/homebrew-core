@@ -1,8 +1,8 @@
-OHOS: Use the same bundled Hex directory for discovery, capture and permission requests.
-
+diff --git a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+index dfbbaef..48acf00 100644
 --- a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
 +++ b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
-@@ -159,6 +159,10 @@
+@@ -160,6 +160,10 @@ pub fn engine() -> Option<AppDirs> {
  /// The folder the Hex dictation app writes its endpoint file to.
  #[cfg(not(target_arch = "wasm32"))]
  pub fn hex_support() -> Option<PathBuf> {

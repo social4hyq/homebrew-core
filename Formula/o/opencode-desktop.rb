@@ -1,10 +1,10 @@
 class OpencodeDesktop < Formula
   desc "Native Rune desktop client for the OpenCode coding agent"
   homepage "https://opencode.ai"
-  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
-  sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
+  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.7.tar.gz"
+  sha256 "0f77d5d2b259c8149bc89bbb5ef4d18cc659f336c64bca553aa8f103f2ef1f1c"
   license "MIT"
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.4-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "33d3c5c7f011e8c5da36e982c9893fbbedb7173be816b31295e30e51a36f6123"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.7-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "652ae57595eab408e0ec40ad72b936d72ff096660eb3f9f1460685d75f7c3624"
   end
 
   depends_on "cmake" => :build
@@ -39,8 +39,8 @@ class OpencodeDesktop < Formula
   # OpenCode pins Rune at this revision in Cargo.toml. The OHOS Vulkan and
   # windowing backend lives in Patches/opencode-desktop/rune.
   resource "rune" do
-    url "https://github.com/anomalyco/rune/archive/0762f0724dee1661040455f44d7d7178e71410d8.tar.gz"
-    sha256 "ae2991b7e3e661edbf6dd746748c562112e90b280d9bb598905eca15c2eeac63"
+    url "https://github.com/anomalyco/rune/archive/591bc516d500b169855c176a50eab40f38c11dec.tar.gz"
+    sha256 "88349379e4df24ece71fdf4375fe1ef4baf43a64070d77d4ee5380ff6f3ce2da"
 
     Dir[(patch_root/"Patches/opencode-desktop/rune/*.patch").to_s].each do |path|
       patch do
@@ -272,7 +272,7 @@ class OpencodeDesktop < Formula
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 5
+                           major: major, minor: minor, patch: patch).to_i / 100) + revision
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 

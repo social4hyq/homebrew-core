@@ -1,4 +1,5 @@
 diff --git a/packages/desktop/Cargo.toml b/packages/desktop/Cargo.toml
+index a96cb58..d202ce6 100644
 --- a/packages/desktop/Cargo.toml
 +++ b/packages/desktop/Cargo.toml
 @@ -2,6 +2,7 @@
@@ -9,7 +10,7 @@ diff --git a/packages/desktop/Cargo.toml b/packages/desktop/Cargo.toml
      "apps/desktop-library",
      "apps/desktop-thin",
      "apps/installer",
-@@ -149,6 +150,28 @@
+@@ -166,6 +167,32 @@ url = "2"
  # to what `mimalloc` asks for.
  libmimalloc-sys = { path = "vendor/libmimalloc-sys" }
  
@@ -34,6 +35,10 @@ diff --git a/packages/desktop/Cargo.toml b/packages/desktop/Cargo.toml
 +rune-register = { path = "../../rune-src/crates/rune-register" }
 +rune-psychoscript = { path = "../../rune-src/crates/rune-psychoscript" }
 +rune-update = { path = "../../rune-src/crates/rune-update" }
++rune-dbus = { path = "../../rune-src/crates/rune-dbus" }
++rune-text-raster = { path = "../../rune-src/crates/rune-text-raster" }
++rune-sha = { path = "../../rune-src/crates/rune-sha" }
++rune-toml = { path = "../../rune-src/crates/rune-toml" }
 +
  # Keep workspace dev debuginfo to line tables: preserves file:line backtraces while cutting
  # DWARF/CodeView size and linker RAM across all workspace crates.

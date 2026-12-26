@@ -1,8 +1,8 @@
-OHOS: Enable bundled Hex from the Hex tip instead of opening a download page.
-
+diff --git a/packages/desktop/features/tips/src/lib.rs b/packages/desktop/features/tips/src/lib.rs
+index 3f85b91..f4787b6 100644
 --- a/packages/desktop/features/tips/src/lib.rs
 +++ b/packages/desktop/features/tips/src/lib.rs
-@@ -227,6 +227,15 @@
+@@ -301,6 +301,15 @@ pub fn dismissed(host: &mut dyn TipsHost, toast: u64, _tx: &mut Tx) {
  
  /// The tip's Install: it's done, and its page opens.
  pub fn installed(host: &mut dyn TipsHost, toast: u64, tip: Tip, tx: &mut Tx) {
