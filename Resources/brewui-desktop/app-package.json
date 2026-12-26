@@ -9,5 +9,15 @@
       "path": "bin/brewui-host",
       "name": "brewui-host.bin"
     }
+  ],
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.ACCESS_CERT_MANAGER",
+    "ohos.permission.SET_WINDOW_TRANSPARENT",
+    "ohos.permission.READ_PASTEBOARD",
+    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ]
 }

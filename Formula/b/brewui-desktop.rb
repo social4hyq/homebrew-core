@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r46"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "96a5c27bcb21da9b5bfa97a1b854adf022b04e9ef5de67aabbee970f37595caf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r47"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "91c66186440116813468d928170b8d327d80bffc166b4a3ecd7c9fd0113ad00c"
   end
 
   depends_on "node" => :build
@@ -325,6 +325,12 @@ class BrewuiDesktop < Formula
     host_cli = package_spec.fetch("cli").find { |item| item["name"] == "brewui-host.bin" }
     assert_equal "brewui-desktop", host_cli.fetch("formula")
     assert_equal "bin/brewui-host", host_cli.fetch("path")
+    assert_equal %w[ohos.permission.ACCESS_CERT_MANAGER ohos.permission.ACCESS_USER_FULL_DISK
+                    ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.READ_PASTEBOARD
+                    ohos.permission.SET_WINDOW_TRANSPARENT
+                    ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY],
+                 package_spec.fetch("sideload_permissions").sort
 
     hap = libexec/"brewui-desktop-unsigned.hap"
     assert_path_exists hap
