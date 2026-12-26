@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 18
+  revision 19
 
   livecheck do
     url :stable
@@ -23,7 +23,6 @@ class BrunoDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
