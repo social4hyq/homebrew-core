@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
   sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
   license "MIT"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -13,10 +13,12 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.4-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9578d0c706ff46c77b932467926df6b66c8fca10d0de6a7b600f2e70083da3e3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.4-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "33d3c5c7f011e8c5da36e982c9893fbbedb7173be816b31295e30e51a36f6123"
   end
 
+  depends_on "cmake" => :build
+  depends_on "ninja" => :build
   depends_on "node" => :build
   depends_on "ohos-sdk" => :build
   depends_on "opencode" => :build
@@ -47,6 +49,30 @@ class OpencodeDesktop < Formula
     end
   end
 
+  # OHOS Hex speech engine matching Hex's Chinese recommendation on desktop:
+  # transcribe.cpp runs Qwen3-ASR 0.6B locally, with Silero VAD gating and OpenCC
+  # Simplified Chinese formatting after decoding.
+  resource "transcribe-cpp" do
+    url "https://github.com/anomalyco/transcribe.cpp/archive/e5570b1e4584eacfb075d245366dc22a940e0f6e.tar.gz"
+    sha256 "bf3057dfcc8f30fb6a65037429923876ac93822a171c4ad92f56b2a7b1fd0b96"
+
+    Dir[(patch_root/"Patches/opencode-desktop/hex/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
+  end
+
+  resource "qwen3-asr-model" do
+    url "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/e4e16599b900eb0cb36e524514756bb92eb092b7/Qwen3-ASR-0.6B-Q8_0.gguf"
+    sha256 "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
+  end
+
+  resource "silero-vad-model" do
+    url "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/a9b2d61c20ae4ddf3644edb34969e8185a485448/silero-vad-v6.2-F32.gguf"
+    sha256 "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6"
+  end
+
   Dir[(patch_root/"Patches/opencode-desktop/ohos/*.patch").to_s].each do |path|
     patch do
       file Pathname(path).relative_path_from(patch_root).to_s
@@ -58,6 +84,13 @@ class OpencodeDesktop < Formula
     Resources/opencode-desktop/Cargo.lock
     Resources/opencode-desktop/app-package.json
     Resources/opencode-desktop/assets/icon.png
+    Resources/opencode-desktop/hex/main.cpp
+    Resources/opencode-desktop/hex-cjk/Cargo.lock
+    Resources/opencode-desktop/hex-cjk/Cargo.toml
+    Resources/opencode-desktop/hex-cjk/src/lib.rs
+    Resources/opencode-desktop/licenses/apache-2.0.txt
+    Resources/opencode-desktop/licenses/hex.txt
+    Resources/opencode-desktop/licenses/transcribe-cpp.txt
     Resources/opencode-desktop/ohos/hap/AppScope/app.json5
     Resources/opencode-desktop/ohos/hap/AppScope/resources/base/element/string.json
     Resources/opencode-desktop/ohos/hap/build-profile.json5
@@ -167,17 +200,86 @@ class OpencodeDesktop < Formula
     built = buildpath.glob("packages/desktop/target/**/libopencode_desktop_ohos.so").max_by(&:mtime)
     odie "cargo did not produce libopencode_desktop_ohos.so" if built.nil?
 
+    # Build the bundled OHOS Hex capture service and Qwen3-ASR engine.
+    transcribe_src = buildpath/"transcribe.cpp"
+    resource("transcribe-cpp").stage(transcribe_src)
+    transcribe_build = buildpath/"transcribe-build"
+    cmake = formula_opt_bin("cmake")/"cmake"
+    ninja = formula_opt_bin("ninja")/"ninja"
+    system cmake.to_s, "-S", transcribe_src.to_s, "-B", transcribe_build.to_s,
+           "-G", "Ninja",
+           "-DCMAKE_TOOLCHAIN_FILE=#{ndk}/build/cmake/ohos.toolchain.cmake",
+           "-DCMAKE_MAKE_PROGRAM=#{ninja}",
+           "-DCMAKE_BUILD_TYPE=Release",
+           "-DCMAKE_C_FLAGS=-march=armv8.2-a+dotprod+fp16",
+           "-DCMAKE_CXX_FLAGS=-march=armv8.2-a+dotprod+fp16",
+           "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+           "-DTRANSCRIBE_BUILD_TESTS=OFF",
+           "-DTRANSCRIBE_BUILD_EXAMPLES=OFF",
+           "-DTRANSCRIBE_BUILD_TOOLS=OFF",
+           "-DTRANSCRIBE_METAL=OFF",
+           "-DTRANSCRIBE_VULKAN=OFF",
+           "-DTRANSCRIBE_CUDA=OFF",
+           "-DTRANSCRIBE_BUILD_SHARED=OFF",
+           "-DTRANSCRIBE_INSTALL=OFF",
+           "-DTRANSCRIBE_LTO=OFF",
+           "-DTRANSCRIBE_CPU_DISPATCH=OFF",
+           "-DTRANSCRIBE_USE_OPENMP=OFF",
+           "-DGGML_NATIVE=OFF",
+           "-DGGML_OPENMP=OFF",
+           "-DGGML_BLAS=OFF",
+           "-DGGML_LLAMAFILE=OFF"
+    system cmake.to_s, "--build", transcribe_build.to_s, "--target", "transcribe",
+           "--parallel", ENV.make_jobs.to_s
+
+    cjk_src = buildpath/"hex-cjk-src"
+    cp_r res/"hex-cjk", cjk_src
+    cjk_target = buildpath/"hex-cjk-target"
+    cd cjk_src do
+      retrying do
+        system "cargo", "build", "--lib", "--release", "--locked",
+               "--target", "aarch64-unknown-linux-ohos",
+               "--target-dir", cjk_target.to_s
+      end
+    end
+    cjk_lib = cjk_target/"aarch64-unknown-linux-ohos/release/libhex_cjk_post.a"
+    odie "cjk postprocessor staticlib was not built" unless cjk_lib.file?
+
+    hex_library = buildpath/"libopencode_hex.so"
+    system (llvm/"aarch64-unknown-linux-ohos-clang++").to_s,
+           "-std=c++17", "-O2", "-DNDEBUG", "-fPIC", "-shared", "-fvisibility=hidden",
+           "-Wl,--exclude-libs,ALL", "-Wl,-soname,libopencode_hex.so", "-Wl,--gc-sections",
+           "-I#{transcribe_src}/include",
+           (res/"hex/main.cpp").to_s,
+           "-Wl,--start-group",
+           (transcribe_build/"src/libtranscribe.a").to_s,
+           (transcribe_build/"ggml/src/libggml.a").to_s,
+           (transcribe_build/"ggml/src/libggml-cpu.a").to_s,
+           (transcribe_build/"ggml/src/libggml-base.a").to_s,
+           cjk_lib.to_s,
+           "-Wl,--end-group",
+           "-lohaudio", "-ldl", "-lm", "-lpthread",
+           "-o", hex_library.to_s
+    system (llvm/"llvm-strip").to_s, "--strip-unneeded", hex_library.to_s
+
     hap = buildpath/"hap"
     cp_r res/"ohos/hap", hap
+    notices = hap/"entry/src/main/resources/rawfile/licenses"
+    notices.mkpath
+    %w[transcribe-cpp.txt hex.txt apache-2.0.txt].each do |name|
+      cp res/"licenses"/name, notices/name
+    end
+
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 4
+                           major: major, minor: minor, patch: patch).to_i / 100) + 5
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 
     libs = hap/"entry/libs/arm64-v8a"
     libs.mkpath
     cp built, libs/"libopencode_desktop_ohos.so"
+    cp hex_library, libs
     system llvm/"llvm-strip", "--strip-unneeded", libs/"libopencode_desktop_ohos.so"
     cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs
     %w[
@@ -220,6 +322,13 @@ class OpencodeDesktop < Formula
     built_hap = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     odie "hvigor did not produce #{built_hap}" unless built_hap.file?
     libexec.install built_hap => "opencode-desktop-unsigned.hap"
+    model = resource("qwen3-asr-model")
+    model.fetch
+    vad_model = resource("silero-vad-model")
+    vad_model.fetch
+    (pkgshare/"hex-model").mkpath
+    cp model.cached_download, pkgshare/"hex-model/hex-model.bin"
+    cp vad_model.cached_download, pkgshare/"hex-model/silero-vad.bin"
 
     hap_file = libexec/"opencode-desktop-unsigned.hap"
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, "module.json"))
@@ -320,9 +429,13 @@ class OpencodeDesktop < Formula
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libopencode_desktop_ohos.so", listing
+    assert_match "libs/arm64-v8a/libopencode_hex.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
     assert_match "ets/modules.abc", listing
     assert_match "resources/base/media/icon.png", listing
+    assert_match "resources/rawfile/licenses/transcribe-cpp.txt", listing
+    assert_match "resources/rawfile/licenses/hex.txt", listing
+    assert_match "resources/rawfile/licenses/apache-2.0.txt", listing
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
     assert_includes bytecode, "openPermissionOnSetting"
     assert_includes bytecode, "selfPermissionStateChange"
@@ -330,7 +443,9 @@ class OpencodeDesktop < Formula
 
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "opencode.bin", package_spec.fetch("cli").first.fetch("name")
+    assert_equal ["opencode.bin"], package_spec.fetch("cli").map { |item| item.fetch("name") }
+    assert_equal ["share/opencode-desktop/hex-model"],
+                 package_spec.fetch("trees").map { |item| item.fetch("path") }
     assert_nil package_spec["app_files"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
@@ -346,6 +461,23 @@ class OpencodeDesktop < Formula
     assert_match 'target_env = "ohos"', cli_patch
     assert_match "OPENCODE_DESKTOP_BUNDLED_CLI", cli_patch
     assert_match "opencode.bin", cli_patch
+    assert_equal "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
+                 Digest::SHA256.file(pkgshare/"hex-model/hex-model.bin").hexdigest
+    assert_equal "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6",
+                 Digest::SHA256.file(pkgshare/"hex-model/silero-vad.bin").hexdigest
+    hex_install_name = "packages_desktop_crates_hex-client_src_install.rs.patch"
+    hex_install_patch = (tap_root/"Patches/opencode-desktop/ohos"/hex_install_name).read
+    assert_match "enable_bundled", hex_install_patch
+    assert_match "OPENCODE_DESKTOP_BUNDLED_HEX", hex_install_patch
+    assert_match "opencode_hex_start", hex_install_patch
+    assert_match "Install Hex", hex_install_patch
+    transcribe_patch = (tap_root/"Patches/opencode-desktop/hex/transcribe-ohos.patch").read
+    assert_match "__OHOS__", transcribe_patch
+    hex_source = (tap_root/"Resources/opencode-desktop/hex/main.cpp").read
+    assert_match "transcribe_run", hex_source
+    assert_match "transcribe_vad_run", hex_source
+    assert_match "hex_cjk_format_simplified", hex_source
+    assert_match "Phase::Finished", hex_source
     system "unzip", "-tq", hap
   end
 end

@@ -12,6 +12,7 @@ const TAG = 'OpenCode';
 
 const HOST_HOME = '/storage/Users/currentUser';
 const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
+const MICROPHONE_PERMISSION: Permissions = 'ohos.permission.MICROPHONE';
 const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
 
 export default class EntryAbility extends NativeAbility {
@@ -29,6 +30,8 @@ export default class EntryAbility extends NativeAbility {
   private windowStage: window.WindowStage | null = null;
   private permissionWatcherRegistered: boolean = false;
   private windowStageEventWatched: boolean = false;
+  private micPermissionRequested: boolean = false;
+  private micPermissionTimer: number = -1;
 
   private readonly onPermissionGrantedEvent = (): void => {
     this.activateNative(true);
@@ -88,16 +91,24 @@ export default class EntryAbility extends NativeAbility {
     }
   }
 
-  private bundledCliPath(): string {
+  private bundledBinaryPath(name: string): string {
     // OHOS installs the HAP's libs/<abi> entries under the normalized
     // <bundleCodeDir>/libs/arm64 directory on this device.
+    const nativeLibraryPath = this.context.applicationInfo?.nativeLibraryPath ?? '';
+    const nativeDir = nativeLibraryPath.startsWith('/')
+      ? nativeLibraryPath
+      : `${this.context.bundleCodeDir}/${nativeLibraryPath}`;
     const candidates = [
-      `${this.context.bundleCodeDir}/libs/arm64/opencode.bin`,
-      `${this.context.bundleCodeDir}/libs/arm64-v8a/opencode.bin`,
-      `${this.context.filesDir}/../libs/arm64/opencode.bin`,
-      `${this.context.filesDir}/../libs/arm64-v8a/opencode.bin`,
+      nativeLibraryPath.length > 0 ? `${nativeDir}/${name}` : '',
+      `${this.context.bundleCodeDir}/libs/arm64/${name}`,
+      `${this.context.bundleCodeDir}/libs/arm64-v8a/${name}`,
+      `${this.context.filesDir}/../libs/arm64/${name}`,
+      `${this.context.filesDir}/../libs/arm64-v8a/${name}`,
     ];
     for (const path of candidates) {
+      if (path.length === 0) {
+        continue;
+      }
       try {
         if (fs.accessSync(path)) {
           return path;
@@ -107,6 +118,14 @@ export default class EntryAbility extends NativeAbility {
       }
     }
     return '';
+  }
+
+  private bundledCliPath(): string {
+    return this.bundledBinaryPath('opencode.bin');
+  }
+
+  private bundledHexPath(): string {
+    return this.bundledBinaryPath('libopencode_hex.so');
   }
 
   private startNative(): void {
@@ -119,8 +138,10 @@ export default class EntryAbility extends NativeAbility {
         throw new Error('startDesktop is unavailable');
       }
       const cli = this.bundledCliPath();
+      const hex = this.bundledHexPath();
       hilog.info(0x0000, TAG, 'start native desktop, bundled CLI=%{public}s', cli);
-      nativeModule.startDesktop(cli);
+      hilog.info(0x0000, TAG, 'start native desktop, bundled Hex=%{public}s', hex);
+      nativeModule.startDesktop(cli, hex);
     } catch (error) {
       const failure = error as BusinessError;
       hilog.error(0x0000, TAG, 'start native desktop failed: %{public}s',
@@ -229,6 +250,55 @@ export default class EntryAbility extends NativeAbility {
     return true;
   }
 
+  private stopHexPermissionWatch(): void {
+    if (this.micPermissionTimer !== -1) {
+      clearInterval(this.micPermissionTimer);
+      this.micPermissionTimer = -1;
+    }
+  }
+
+  private requestMicrophoneWhenHexEnabled(): void {
+    if (this.micPermissionRequested || this.micPermissionTimer !== -1) {
+      return;
+    }
+    const check = (): void => {
+      if (this.micPermissionRequested) {
+        return;
+      }
+      if (!nativeModule.hexEnabled()) {
+        return;
+      }
+      this.micPermissionRequested = true;
+      this.stopHexPermissionWatch();
+      try {
+        const manager = abilityAccessCtrl.createAtManager();
+        const bundle = bundleManager.getBundleInfoForSelfSync(
+          bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+        if (manager.checkAccessTokenSync(bundle.appInfo.accessTokenId, MICROPHONE_PERMISSION) ===
+          abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+          hilog.info(0x0000, TAG, 'microphone permission already granted');
+          return;
+        }
+        manager.requestPermissionsFromUser(this.context, [MICROPHONE_PERMISSION])
+          .then((result) => {
+            const granted = result.authResults.length > 0 && result.authResults[0] === 0;
+            hilog.info(0x0000, TAG, 'microphone permission granted=%{public}s',
+              granted ? 'true' : 'false');
+          })
+          .catch((error: BusinessError) => {
+            hilog.warn(0x0000, TAG, 'microphone permission request failed: %{public}s',
+              error.message ? error.message : JSON.stringify(error));
+          });
+      } catch (error) {
+        const failure = error as BusinessError;
+        hilog.warn(0x0000, TAG, 'microphone permission check failed: %{public}s',
+          failure.message ? failure.message : JSON.stringify(error));
+      }
+    };
+    this.micPermissionTimer = setInterval(check, 250);
+    check();
+  }
+
   private activateNative(allowRestart: boolean): boolean {
     if (!this.ensureNativeCreated(allowRestart)) {
       return false;
@@ -238,6 +308,7 @@ export default class EntryAbility extends NativeAbility {
       this.windowStageStarted = true;
       this.unregisterWindowStageWatcher();
       super.onWindowStageCreate(windowStage);
+      this.requestMicrophoneWhenHexEnabled();
     }
     return true;
   }
@@ -304,6 +375,7 @@ export default class EntryAbility extends NativeAbility {
   }
 
   override onDestroy(): Promise<void> {
+    this.stopHexPermissionWatch();
     this.unregisterPermissionWatcher();
     this.unregisterWindowStageWatcher();
     this.context.eventHub.off('opencodePermissionGranted', this.onPermissionGrantedEvent);

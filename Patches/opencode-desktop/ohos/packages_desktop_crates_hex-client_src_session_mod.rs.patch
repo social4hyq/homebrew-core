@@ -1,0 +1,32 @@
+OHOS: Offer the bundled Hex installer when dictation has no Hex.
+
+--- a/packages/desktop/crates/hex-client/src/session/mod.rs
++++ b/packages/desktop/crates/hex-client/src/session/mod.rs
+@@ -88,7 +88,13 @@
+ /// throws them away.
+ pub fn dictate(file: &Path, support: &Path, source: &str, cmds: &Receiver<Cmd>, heard: &mut dyn FnMut(Heard)) {
+     let warming = match crate::install::presence(file, support) {
+-        Presence::Missing => return heard(Heard::Failed(Problem::of(NOT_RUNNING))),
++        Presence::Missing => {
++            #[cfg(target_env = "ohos")]
++            let says = NOT_INSTALLED;
++            #[cfg(not(target_env = "ohos"))]
++            let says = NOT_RUNNING;
++            return heard(Heard::Failed(Problem::of(says)));
++        }
+         Presence::Stopped => match start_hex(file, support, cmds) {
+             Some(Ok(())) => true,
+             Some(Err(p)) => return heard(Heard::Failed(p)),
+@@ -124,7 +130,11 @@
+         return Some(Err(Problem { says: why, fix: Some(Fix::OpenHex) }));
+     }
+     let since = Instant::now();
+-    while !file.exists() {
++    #[cfg(target_env = "ohos")]
++    let endpoint_ready = || crate::install::endpoint_alive(file);
++    #[cfg(not(target_env = "ohos"))]
++    let endpoint_ready = || file.exists();
++    while !endpoint_ready() {
+         if since.elapsed() > LAUNCH_WAIT {
+             return Some(Err(Problem::of(NOT_RUNNING)));
+         }

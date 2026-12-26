@@ -1,0 +1,25 @@
+OHOS: Skip glibc CPU affinity setup in ggml.
+
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index edb900f..dcf4893 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -2721,6 +2721,10 @@ static bool ggml_thread_apply_priority(int32_t prio) {
+ // TODO: this may not work on BSD, to be verified
+ 
+ static bool ggml_thread_apply_affinity(const bool * mask) {
++#if defined(__OHOS__)
++    UNUSED(mask);
++    return true;
++#else
+     cpu_set_t cpuset;
+     int err;
+ 
+@@ -2747,6 +2751,7 @@ static bool ggml_thread_apply_affinity(const bool * mask) {
+     }
+ 
+     return true;
++#endif
+ }
+ 
+ static bool ggml_thread_apply_priority(int32_t prio) {

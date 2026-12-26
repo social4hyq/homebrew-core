@@ -1,0 +1,15 @@
+OHOS: Use the same bundled Hex directory for discovery, capture and permission requests.
+
+--- a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
++++ b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+@@ -159,6 +159,10 @@
+ /// The folder the Hex dictation app writes its endpoint file to.
+ #[cfg(not(target_arch = "wasm32"))]
+ pub fn hex_support() -> Option<PathBuf> {
++    #[cfg(target_env = "ohos")]
++    if let Some(path) = std::env::var_os("HEX_APPLICATION_SUPPORT_DIR").filter(|path| !path.is_empty()) {
++        return Some(PathBuf::from(path));
++    }
+     Some(app()?.sibling("hex").data().to_owned())
+ }
+ 

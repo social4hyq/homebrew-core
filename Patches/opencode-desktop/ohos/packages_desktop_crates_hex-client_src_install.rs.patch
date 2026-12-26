@@ -1,0 +1,145 @@
+OHOS: Enable and start the in-process bundled Hex service, with an Install Hex label.
+
+--- a/packages/desktop/crates/hex-client/src/install.rs
++++ b/packages/desktop/crates/hex-client/src/install.rs
+@@ -22,10 +22,31 @@
+ 
+ /// Where Hex is, from its endpoint file `file` (`discovery`) and its data folder `support`.
+ pub fn presence(file: &Path, support: &Path) -> Presence {
++    #[cfg(target_env = "ohos")]
++    if endpoint_alive(file) {
++        return Presence::Running;
++    }
++    #[cfg(not(target_env = "ohos"))]
+     if file.exists() {
+         return Presence::Running;
+     }
+     if app(support).is_some() { Presence::Stopped } else { Presence::Missing }
++}
++
++/// A bundled service publishes discovery only after it can accept requests.
++#[cfg(target_env = "ohos")]
++pub(crate) fn endpoint_alive(file: &Path) -> bool {
++    let Ok(contents) = std::fs::read(file) else { return false };
++    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&contents) else { return false };
++    value["pid"].as_u64() == Some(u64::from(std::process::id()))
++        && value["port"].as_u64().is_some_and(|port| (1..=65535).contains(&port))
++        && value["token"].as_str().is_some_and(|token| !token.is_empty())
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn bundled_library() -> Option<PathBuf> {
++    let path = PathBuf::from(std::env::var_os("OPENCODE_DESKTOP_BUNDLED_HEX")?);
++    path.is_file().then_some(path)
+ }
+ 
+ /// The Hex app the installer laid out under `support`.
+@@ -36,7 +57,12 @@
+     exe.is_file().then_some(exe)
+ }
+ 
+-#[cfg(not(windows))]
++#[cfg(target_env = "ohos")]
++pub fn app(support: &Path) -> Option<PathBuf> {
++    support.join("enabled").is_file().then(bundled_library).flatten()
++}
++
++#[cfg(all(not(windows), not(target_env = "ohos")))]
+ pub fn app(_support: &Path) -> Option<PathBuf> {
+     None
+ }
+@@ -77,7 +103,85 @@
+     cmd.args(["-a", "Hex"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(drop).map_err(|e| format!("Couldn't open Hex: {e}"))
+ }
+ 
+-#[cfg(not(any(windows, target_os = "macos")))]
++#[cfg(target_env = "ohos")]
++pub fn launch(support: &Path, show: bool) -> Result<(), String> {
++    if recorded_launch(show) {
++        return Ok(());
++    }
++    let enabled = support.join("enabled");
++    if enabled.is_file() && endpoint_alive(&support.join("local-api.json")) {
++        return Ok(());
++    }
++    let library = bundled_library().ok_or("Bundled Hex library is missing")?;
++    std::fs::create_dir_all(support)
++        .map_err(|e| format!("Couldn't create Hex data folder: {e}"))?;
++
++    start_library(support, &library)?;
++    std::fs::write(enabled, b"bundled\n")
++        .map_err(|e| format!("Couldn't enable bundled Hex: {e}"))?;
++    Ok(())
++}
++
++/// Load once and keep the library resident for the native worker's lifetime.
++#[cfg(target_env = "ohos")]
++fn start_library(support: &Path, library: &Path) -> Result<(), String> {
++    use std::ffi::{CString, c_char, c_int, c_void};
++    use std::os::unix::ffi::OsStrExt;
++    use std::sync::Mutex;
++
++    type Start = unsafe extern "C" fn(*const c_char, *const c_char) -> c_int;
++    static ENTRY: Mutex<Option<Start>> = Mutex::new(None);
++    const RTLD_NOW: c_int = 2;
++    #[link(name = "dl")]
++    unsafe extern "C" {
++        fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
++        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
++        fn dlclose(handle: *mut c_void) -> c_int;
++    }
++
++    let support = CString::new(support.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
++    let library = CString::new(library.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
++    let mut entry = ENTRY.lock().map_err(|e| e.to_string())?;
++    let start = if let Some(start) = *entry {
++        start
++    } else {
++        // SAFETY: the path names the installed HAP library, and the symbol has type Start.
++        unsafe {
++            let handle = dlopen(library.as_ptr(), RTLD_NOW);
++            if handle.is_null() {
++                return Err("Couldn't load bundled Hex".into());
++            }
++            let symbol = dlsym(handle, c"opencode_hex_start".as_ptr());
++            if symbol.is_null() {
++                dlclose(handle);
++                return Err("Bundled Hex has no service entry point".into());
++            }
++            let start: Start = std::mem::transmute(symbol);
++            *entry = Some(start);
++            start
++        }
++    };
++    // SAFETY: Hex copies both strings before returning and the library remains loaded.
++    if unsafe { start(support.as_ptr(), library.as_ptr()) } == 0 {
++        Ok(())
++    } else {
++        Err("Couldn't start bundled Hex. Check that the speech model is installed.".into())
++    }
++}
++
++/// Enables and starts the Hex service bundled inside the OHOS app.
++#[cfg(target_env = "ohos")]
++pub fn enable_bundled(support: &Path) -> Result<(), String> {
++    launch(support, false)
++}
++
++/// Enables the bundled OHOS Hex service in its default per-user data folder.
++#[cfg(target_env = "ohos")]
++pub fn enable_bundled_default() -> Result<(), String> {
++    enable_bundled(&crate::installed::support_dir())
++}
++
++#[cfg(all(not(any(windows, target_os = "macos")), not(target_env = "ohos")))]
+ pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
+     if recorded_launch(show) {
+         return Ok(());
+@@ -126,6 +230,7 @@
+ impl Fix {
+     pub fn label(self) -> &'static str {
+         match self {
++            Fix::Install if cfg!(target_env = "ohos") => "Install Hex",
+             Fix::Install => "Get Hex",
+             Fix::OpenHex => "Open Hex",
+             Fix::MicSettings => "Microphone settings",

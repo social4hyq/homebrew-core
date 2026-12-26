@@ -1,0 +1,20 @@
+OHOS: Enable bundled Hex from the Hex tip instead of opening a download page.
+
+--- a/packages/desktop/features/tips/src/lib.rs
++++ b/packages/desktop/features/tips/src/lib.rs
+@@ -227,6 +227,15 @@
+ 
+ /// The tip's Install: it's done, and its page opens.
+ pub fn installed(host: &mut dyn TipsHost, toast: u64, tip: Tip, tx: &mut Tx) {
++    #[cfg(target_env = "ohos")]
++    if tip == Tip::Hex {
++        if let Err(why) = hex_client::enable_bundled_default() {
++            eprintln!("hex: {why}");
++            return;
++        }
++        dismissed(host, toast, tx);
++        return;
++    }
+     dismissed(host, toast, tx);
+     host.open_tip_target(tip, tx);
+ }

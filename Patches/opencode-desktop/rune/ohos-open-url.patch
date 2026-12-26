@@ -1,0 +1,58 @@
+--- a/crates/rune-shell/src/open_url.rs
++++ b/crates/rune-shell/src/open_url.rs
+@@ -56,6 +56,12 @@
+ /// Opens `link` on Unix desktop with an optional Wayland `XDG_ACTIVATION_TOKEN` and logs failures.
+ #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+ #[doc(hidden)] pub fn open_system_with_token(link: &Link, token: Option<&str>) -> Result<(), OpenUrlError> {
++    #[cfg(target_env = "ohos")]
++    let opened = {
++        let _ = token;
++        open_ohos(&link.url)
++    };
++    #[cfg(not(target_env = "ohos"))]
+     let opened = wayland::open_xdg(&link.url, token);
+     if let Err(e) = &opened {
+         eprintln!("{}", format_failure_log(&link.url, link.redact_logs, e));
+@@ -63,6 +69,26 @@
+     opened
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn open_ohos(url: &str) -> Result<(), OpenUrlError> {
++    let url = check(url)?;
++    if !url.starts_with("http://") && !url.starts_with("https://") {
++        let scheme = url.split_once(':').map_or_else(String::new, |(scheme, _)| scheme.to_owned());
++        return Err(OpenUrlError::UnsupportedScheme(scheme));
++    }
++    let mut child = std::process::Command::new("/system/bin/aa")
++        .args(["start", "-b", "com.huawei.hmos.browser", "-a", "MainAbility", "-U", url.as_str()])
++        .stdin(std::process::Stdio::null())
++        .stdout(std::process::Stdio::null())
++        .stderr(std::process::Stdio::null())
++        .spawn()
++        .map_err(|e| OpenUrlError::Failed(e.to_string()))?;
++    std::thread::spawn(move || {
++        child.wait().ok();
++    });
++    Ok(())
++}
++
+ #[cfg(target_arch = "wasm32")]
+ #[doc(hidden)] pub fn open(url: &str) -> Result<(), OpenUrlError> {
+     rune_host::platform::target_hooks::web_open_url(url).map_err(OpenUrlError::Failed)
+@@ -137,7 +163,14 @@
+ 
+ #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+ #[doc(hidden)] pub fn open(url: &str) -> Result<(), OpenUrlError> {
+-    wayland::open_xdg(url, None)
++    #[cfg(target_env = "ohos")]
++    {
++        open_ohos(url)
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        wayland::open_xdg(url, None)
++    }
+ }
+ 
+ #[cfg(target_os = "android")]

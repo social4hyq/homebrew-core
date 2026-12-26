@@ -342,10 +342,10 @@ index d455143d3..3af9c9cbb 100644
  #[cfg(all(target_os = "windows", feature = "windows"))]
 diff --git a/crates/rune-window/src/ohos.rs b/crates/rune-window/src/ohos.rs
 new file mode 100644
-index 000000000..6ad3dd25d
+index 000000000..be8144815
 --- /dev/null
 +++ b/crates/rune-window/src/ohos.rs
-@@ -0,0 +1,1499 @@
+@@ -0,0 +1,1553 @@
 +//! OpenHarmony windowing backend (OHOS NAPI + XComponent via `openharmony-ability`).
 +//!
 +//! The ArkTS UI thread owns the native XComponent surface. `openharmony-ability` delivers
@@ -825,15 +825,19 @@ index 000000000..6ad3dd25d
 +    }
 +}
 +
-+fn on_resize(shared: &Arc<OhosShared>, size: Option<(i32, i32)>) {
-+    let (new_size, scale) = if let Some((w, h)) = size {
-+        let s = f64::from(shared.app.scale());
-+        let scale = if s.is_finite() && s > 0.0 { s } else { 1.0 };
-+        (PhysicalSize::new(w.max(1) as u32, h.max(1) as u32), scale)
-+    } else {
-+        surface_size(shared)
-+    };
-+    if let Some(surface) = shared.surface.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
++fn on_resize(shared: &Arc<OhosShared>) {
++    // Window stage notifications include decorations and can arrive before XComponent resizes.
++    let rect = shared.app.content_rect();
++    if rect.width <= 0 || rect.height <= 0 {
++        return;
++    }
++    let (new_size, scale) = surface_size(shared);
++    {
++        let mut surface = shared.surface.lock().unwrap_or_else(|e| e.into_inner());
++        let Some(surface) = surface.as_mut() else { return };
++        if surface.size == new_size && surface.scale == scale {
++            return;
++        }
 +        surface.size = new_size;
 +        surface.scale = scale;
 +    }
@@ -848,7 +852,17 @@ index 000000000..6ad3dd25d
 +    if let Some(window) = find_window(shared, id) {
 +        window.focused.store(focused, Ordering::Release);
 +    }
-+    dispatch_window_events(shared, id, vec![WindowEvent::Focused(focused)]);
++    let mut events = Vec::new();
++    if !focused {
++        shared.pressed_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
++        let mut mods = shared.modifiers.lock().unwrap_or_else(|e| e.into_inner());
++        if !mods.is_empty() {
++            *mods = ModifiersState::empty();
++            events.push(WindowEvent::ModifiersChanged(Modifiers::from(*mods)));
++        }
++    }
++    events.push(WindowEvent::Focused(focused));
++    dispatch_window_events(shared, id, events);
 +}
 +
 +fn find_window(shared: &OhosShared, id: WindowId) -> Option<Arc<OhosWindowState>> {
@@ -879,15 +893,8 @@ index 000000000..6ad3dd25d
 +    match event {
 +        AbilityEvent::SurfaceCreate => on_surface_created(shared),
 +        AbilityEvent::SurfaceDestroy => on_surface_destroyed(shared),
-+        AbilityEvent::WindowResize { window_id, size } if window_id == 0 => {
-+            on_resize(shared, Some((size.width, size.height)));
-+        }
-+        AbilityEvent::ContentRectChange(change) => {
-+            // Content rect changes may carry zero before layout; ignore empty.
-+            if change.rect.width > 0 && change.rect.height > 0 {
-+                on_resize(shared, None);
-+            }
-+        }
++        AbilityEvent::WindowResize { window_id: 0, .. } => on_resize(shared),
++        AbilityEvent::ContentRectChange(change) if change.window_id == 0 => on_resize(shared),
 +        AbilityEvent::GainedFocus => on_focus(shared, true),
 +        AbilityEvent::LostFocus | AbilityEvent::Stop | AbilityEvent::Pause => on_focus(shared, false),
 +        AbilityEvent::WindowFocusChanged { window_id, focused } if window_id == 0 => {
@@ -936,7 +943,7 @@ index 000000000..6ad3dd25d
 +    let mut events = Vec::new();
 +    match input {
 +        InputEvent::XComponent(XComponentInputEvent::Key(key)) => {
-+            handle_key(shared, key.code.into(), key.action, 0, false, &mut events);
++            handle_key(shared, key.code.into(), key.action, 0, None, false, &mut events);
 +        }
 +        InputEvent::XComponent(XComponentInputEvent::Mouse(mouse)) => {
 +            handle_mouse(shared, mouse, &mut events);
@@ -946,31 +953,29 @@ index 000000000..6ad3dd25d
 +        }
 +        InputEvent::XComponent(XComponentInputEvent::Hover(_)) => {}
 +        InputEvent::ArkUi(ArkUiInputEvent::Key(key)) => {
++            key.response.consume();
 +            handle_key(
 +                shared,
 +                key.code,
 +                key.action,
 +                key.unicode,
++                key.pressed_keys.as_deref(),
 +                key.ime_consumed,
 +                &mut events,
 +            );
 +        }
 +        InputEvent::ArkUi(ArkUiInputEvent::Axis(axis)) => handle_axis(axis, &mut events),
 +        InputEvent::ArkUi(ArkUiInputEvent::FocusChanged(focused)) => {
-+            events.push(WindowEvent::Focused(focused));
++            on_focus(shared, focused);
 +        }
 +        InputEvent::ArkUi(ArkUiInputEvent::Pointer(_)) => {}
 +        InputEvent::ArkUi(ArkUiInputEvent::Gesture(_)) => {}
-+        InputEvent::Ime(ime) => handle_ime(ime, &mut events),
++        InputEvent::Ime(ime) => handle_ime(shared, ime, &mut events),
 +        _ => {}
 +    }
 +    if !events.is_empty() {
 +        dispatch_window_events(shared, id, events);
 +    }
-+}
-+
-+fn keycode_of(code: OhosKeyCode) -> u32 {
-+    code as u32
 +}
 +
 +fn map_physical_key(code: OhosKeyCode) -> PhysicalKey {
@@ -1242,6 +1247,7 @@ index 000000000..6ad3dd25d
 +    code: OhosKeyCode,
 +    action: OhosKeyAction,
 +    unicode: u32,
++    held_keys: Option<&[OhosKeyCode]>,
 +    ime_consumed: bool,
 +    out: &mut Vec<WindowEvent>,
 +) {
@@ -1250,10 +1256,15 @@ index 000000000..6ad3dd25d
 +        OhosKeyAction::Up => ElementState::Released,
 +        _ => return,
 +    };
-+    let raw = keycode_of(code);
++    // The enum discriminants differ from OHOS key codes used to restore held modifiers.
++    let raw = u32::from(code);
 +    let repeat = {
 +        let mut pressed = shared.pressed_keys.lock().unwrap_or_else(|e| e.into_inner());
 +        let was = pressed.contains(&raw);
++        if let Some(held) = held_keys {
++            pressed.clear();
++            pressed.extend(held.iter().copied().map(u32::from));
++        }
 +        match state {
 +            ElementState::Pressed => {
 +                pressed.insert(raw);
@@ -1291,6 +1302,20 @@ index 000000000..6ad3dd25d
 +    if changed {
 +        out.push(WindowEvent::ModifiersChanged(Modifiers::from(mods)));
 +    }
++    // Rune can insert a logical character even when KeyEvent::text is absent.
++    if !ime_consumed {
++        emit_key(code, state, unicode, mods, repeat, out);
++    }
++}
++
++fn emit_key(
++    code: OhosKeyCode,
++    state: ElementState,
++    unicode: u32,
++    mods: ModifiersState,
++    repeat: bool,
++    out: &mut Vec<WindowEvent>,
++) {
 +    let shift = mods.shift_key();
 +    let physical_key = map_physical_key(code);
 +    let logical_key = if let Some(named) = named_for(code) {
@@ -1311,7 +1336,6 @@ index 000000000..6ad3dd25d
 +    };
 +    let text = if state == ElementState::Pressed
 +        && !is_modifier(code)
-+        && !ime_consumed
 +        && !mods.control_key()
 +        && !mods.alt_key()
 +        && !mods.super_key()
@@ -1419,7 +1443,12 @@ index 000000000..6ad3dd25d
 +    });
 +}
 +
-+fn handle_ime(ime: openharmony_ability::ImeEvent, out: &mut Vec<WindowEvent>) {
++fn emit_ime_key(code: OhosKeyCode, mods: ModifiersState, out: &mut Vec<WindowEvent>) {
++    emit_key(code, ElementState::Pressed, 0, mods, false, out);
++    emit_key(code, ElementState::Released, 0, mods, false, out);
++}
++
++fn handle_ime(shared: &OhosShared, ime: openharmony_ability::ImeEvent, out: &mut Vec<WindowEvent>) {
 +    use openharmony_ability::ImeEvent;
 +    match ime {
 +        ImeEvent::TextInputEvent(data) => {
@@ -1433,7 +1462,32 @@ index 000000000..6ad3dd25d
 +        ImeEvent::FinishPreviewEvent => {
 +            out.push(WindowEvent::Ime(crate::event::Ime::Commit(String::new())));
 +        }
-+        ImeEvent::BackspaceEvent(_) | ImeEvent::DeleteForwardEvent(_) => {}
++        ImeEvent::EnterEvent(_) => {
++            let mods = *shared.modifiers.lock().unwrap_or_else(|e| e.into_inner());
++            emit_ime_key(OhosKeyCode::Enter, mods, out);
++        }
++        ImeEvent::BackspaceEvent(count) | ImeEvent::DeleteForwardEvent(count) => {
++            let code = if matches!(ime, ImeEvent::BackspaceEvent(_)) {
++                OhosKeyCode::Del
++            } else {
++                OhosKeyCode::ForwardDel
++            };
++            for _ in 0..count {
++                emit_ime_key(code, ModifiersState::empty(), out);
++            }
++        }
++        ImeEvent::ExtendActionEvent(openharmony_ability::ime::Action::SelectAll) => {
++            // The IME may consume Ctrl+A and deliver SelectAll in place of the key.
++            let previous = *shared.modifiers.lock().unwrap_or_else(|e| e.into_inner());
++            let control = ModifiersState::CONTROL;
++            if previous != control {
++                out.push(WindowEvent::ModifiersChanged(Modifiers::from(control)));
++            }
++            emit_ime_key(OhosKeyCode::A, control, out);
++            if previous != control {
++                out.push(WindowEvent::ModifiersChanged(Modifiers::from(previous)));
++            }
++        }
 +        _ => {}
 +    }
 +}
