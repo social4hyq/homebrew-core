@@ -744,7 +744,94 @@ fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String
     envs
 }
 
+const TRUST_SETTING_KEYS: [&str; 4] = [
+    "trustedtaps",
+    "trustedformulae",
+    "trustedcasks",
+    "trustedcommands",
+];
+
+fn trust_entries_for(value: Option<&Json>, key: &str) -> Vec<String> {
+    value
+        .and_then(|entry| entry.get(key))
+        .and_then(Json::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn merged_trust_store(host: Option<&Json>, private: Option<&Json>) -> Json {
+    let mut entries: Vec<(String, Json)> = Vec::new();
+    for key in TRUST_SETTING_KEYS {
+        let mut items = trust_entries_for(private, key);
+        items.extend(trust_entries_for(host, key));
+        items.sort();
+        items.dedup();
+        entries.push((
+            key.to_string(),
+            Json::Arr(items.into_iter().map(Json::Str).collect()),
+        ));
+    }
+    if let Some(Json::Obj(private_entries)) = private {
+        for (key, value) in private_entries {
+            if !TRUST_SETTING_KEYS.contains(&key.as_str()) {
+                entries.push((key.clone(), value.clone()));
+            }
+        }
+    }
+    Json::Obj(entries)
+}
+
+fn ensure_user_trust_store_at(home: &Path, user_config_home: &Path) {
+    if user_config_home == home.join(".homebrew") {
+        return;
+    }
+    if fs::create_dir_all(user_config_home).is_err()
+        || fs::set_permissions(user_config_home, fs::Permissions::from_mode(0o700)).is_err()
+    {
+        return;
+    }
+    let trust_path = user_config_home.join("trust.json");
+    let private_json = fs::read_to_string(&trust_path)
+        .ok()
+        .and_then(|text| JsonParser::parse(&text).ok());
+    let host_json = fs::read_to_string(home.join(".homebrew/trust.json"))
+        .ok()
+        .and_then(|text| JsonParser::parse(&text).ok());
+    let merged = merged_trust_store(host_json.as_ref(), private_json.as_ref());
+    if private_json.as_ref() == Some(&merged) {
+        let _ = fs::set_permissions(&trust_path, fs::Permissions::from_mode(0o600));
+        return;
+    }
+    let temp_path = user_config_home.join(format!(".trust.json.{}.tmp", random_hex(4)));
+    let write_result = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temp_path)
+        .and_then(|mut file| file.write_all(merged.to_compact().as_bytes()));
+    match write_result {
+        Ok(()) => {
+            if fs::rename(&temp_path, &trust_path).is_ok() {
+                let _ = fs::set_permissions(&trust_path, fs::Permissions::from_mode(0o600));
+            } else {
+                let _ = fs::remove_file(&temp_path);
+            }
+        }
+        Err(_) => {
+            let _ = fs::remove_file(&temp_path);
+        }
+    }
+}
+
 fn apply_brew_env(command: &mut Command, paths: &HostPaths, interactive: bool) {
+    ensure_user_trust_store_at(&paths.home, &brew_user_config_home(&paths.home));
     command.current_dir(&paths.home);
     command.env_clear();
     for (key, value) in brew_environment(paths, interactive) {
@@ -2970,5 +3057,69 @@ mod tests {
         );
         assert!(lookup("PATH").unwrap().starts_with("/opt/harmonybrew/bin"));
         assert_eq!(lookup("HOME").as_deref(), Some("/home/test"));
+    }
+
+    #[test]
+    fn ensure_user_trust_store_merges_host_entries_privately() {
+        let root = make_temp_dir("brewui-trust-store-test-").unwrap();
+        let home = root.join("home");
+        let host_config = home.join(".homebrew");
+        fs::create_dir_all(&host_config).unwrap();
+        fs::write(
+            host_config.join("trust.json"),
+            r#"{"trustedtaps":["social4hyq/core"],"trustedformulae":["social4hyq/core/magpie"]}"#,
+        )
+        .unwrap();
+        let config_home = root.join("private/.config/homebrew");
+        fs::create_dir_all(&config_home).unwrap();
+        fs::write(
+            config_home.join("trust.json"),
+            r#"{"trustedformulae":["social4hyq/core/llvm@21"],"trustedcommands":["custom/cmd"]}"#,
+        )
+        .unwrap();
+
+        ensure_user_trust_store_at(&home, &config_home);
+
+        let trust_path = config_home.join("trust.json");
+        let text = fs::read_to_string(&trust_path).unwrap();
+        let value = JsonParser::parse(&text).unwrap();
+        let strings = |key: &str| -> Vec<String> {
+            value
+                .get(key)
+                .and_then(Json::as_array)
+                .unwrap()
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(strings("trustedtaps"), vec!["social4hyq/core"]);
+        assert_eq!(
+            strings("trustedformulae"),
+            vec!["social4hyq/core/llvm@21", "social4hyq/core/magpie"]
+        );
+        assert_eq!(strings("trustedcommands"), vec!["custom/cmd"]);
+        assert_eq!(
+            fs::metadata(&config_home).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(&trust_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        ensure_user_trust_store_at(&home, &config_home);
+        assert_eq!(fs::read_to_string(&trust_path).unwrap(), text);
+
+        let shared = home.join(".homebrew");
+        ensure_user_trust_store_at(&home, &shared);
+        assert!(fs::read_to_string(shared.join("trust.json"))
+            .unwrap()
+            .contains("social4hyq/core/magpie"));
+        assert!(!fs::read_to_string(shared.join("trust.json"))
+            .unwrap()
+            .contains("custom/cmd"));
+
+        let _ = fs::remove_dir_all(root);
     }
 }
