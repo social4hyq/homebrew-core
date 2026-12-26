@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 79
+  revision 80
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class GhosttyDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r63"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "caa68ecaaf7ee70905084ce615ad62c6cb27031b6794d37c69273acc5a6d0f1d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ghostty-desktop-v1.4.0-r64"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7fb82aa048861cc428b32bd95f74bfb5ef93faa8a0c1fce690fed9b391f624ec"
   end
 
   depends_on "node" => :build
@@ -22,7 +22,6 @@ class GhosttyDesktop < Formula
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig" => :build
-  depends_on "social4hyq/core/ohos-app"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
