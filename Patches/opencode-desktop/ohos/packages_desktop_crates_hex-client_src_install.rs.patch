@@ -51,7 +51,7 @@
  pub fn app(_support: &Path) -> Option<PathBuf> {
      None
  }
-@@ -77,7 +106,321 @@
+@@ -77,7 +106,451 @@
      cmd.args(["-a", "Hex"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(drop).map_err(|e| format!("Couldn't open Hex: {e}"))
  }
  
@@ -227,27 +227,141 @@
 +}
 +
 +#[cfg(target_env = "ohos")]
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum ModelDownloadStage {
++    Downloading,
++    Verifying,
++    Starting,
++}
++
++#[cfg(target_env = "ohos")]
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct ModelDownloadProgress {
++    pub stage: ModelDownloadStage,
++    pub done_bytes: u64,
++    pub total_bytes: u64,
++    pub error: Option<String>,
++}
++
++#[cfg(target_env = "ohos")]
++static DOWNLOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++#[cfg(target_env = "ohos")]
++static DOWNLOAD_STATE: std::sync::Mutex<Option<(PathBuf, ModelDownloadProgress)>> = std::sync::Mutex::new(None);
++
++#[cfg(target_env = "ohos")]
++fn put_download_progress(support: &Path, progress: ModelDownloadProgress) {
++    if let Ok(mut slot) = DOWNLOAD_STATE.lock() {
++        *slot = Some((support.to_path_buf(), progress));
++    }
++}
++
++/// Snapshot for the dictation download card; no file I/O except while Hex's service starts.
++#[cfg(target_env = "ohos")]
++pub fn model_download_progress(support: &Path) -> Option<ModelDownloadProgress> {
++    let mut slot = DOWNLOAD_STATE.lock().ok()?;
++    let (dir, progress) = slot.as_ref()?;
++    if dir != support {
++        return None;
++    }
++    if progress.error.is_none()
++        && progress.stage == ModelDownloadStage::Starting
++        && endpoint_alive(&support.join("local-api.json"))
++    {
++        *slot = None;
++        return None;
++    }
++    Some(progress.clone())
++}
++
++#[cfg(target_env = "ohos")]
++pub fn model_download_active() -> bool {
++    DOWNLOAD_STATE
++        .lock()
++        .ok()
++        .and_then(|slot| slot.as_ref().map(|(_, p)| p.error.is_none()))
++        .unwrap_or(false)
++}
++
++#[cfg(target_env = "ohos")]
 +fn start_model_download(support: &Path) {
-+    use std::sync::atomic::{AtomicBool, Ordering};
-+    static DOWNLOADING: AtomicBool = AtomicBool::new(false);
++    use std::sync::atomic::Ordering;
 +    if DOWNLOADING.swap(true, Ordering::AcqRel) {
 +        return;
 +    }
++    let vad_done = if managed_artifact_present(support, &VAD_MODEL) { VAD_MODEL.bytes } else { 0 };
++    put_download_progress(
++        support,
++        ModelDownloadProgress {
++            stage: ModelDownloadStage::Downloading,
++            done_bytes: vad_done,
++            total_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++            error: None,
++        },
++    );
 +    let dir = support.to_path_buf();
-+    std::thread::spawn(move || {
-+        let result = download_models(&dir);
-+        if let Err(error) = &result {
-+            eprintln!("hex model download: {error}");
-+            let _ = std::fs::create_dir_all(&dir);
-+            let _ = std::fs::write(dir.join("model-download-error.log"), error.as_bytes());
-+        } else {
-+            let _ = std::fs::remove_file(dir.join("model-download-error.log"));
-+            if let Err(error) = start_service(&dir) {
-+                eprintln!("hex bundled service start after model download: {error}");
++    let spawned = std::thread::Builder::new().name("hex-model-download".into()).spawn(move || {
++        struct Reset;
++        impl Drop for Reset {
++            fn drop(&mut self) {
++                DOWNLOADING.store(false, Ordering::Release);
 +            }
 +        }
-+        DOWNLOADING.store(false, Ordering::Release);
++        let _reset = Reset;
++        let result = download_models(&dir);
++        match result {
++            Ok(()) => {
++                let _ = std::fs::remove_file(dir.join("model-download-error.log"));
++                put_download_progress(
++                    &dir,
++                    ModelDownloadProgress {
++                        stage: ModelDownloadStage::Starting,
++                        done_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                        total_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                        error: None,
++                    },
++                );
++                if let Err(error) = start_service(&dir) {
++                    eprintln!("hex bundled service start after model download: {error}");
++                    put_download_progress(
++                        &dir,
++                        ModelDownloadProgress {
++                            stage: ModelDownloadStage::Starting,
++                            done_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                            total_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                            error: Some(error),
++                        },
++                    );
++                }
++            }
++            Err(error) => {
++                eprintln!("hex model download: {error}");
++                let _ = std::fs::create_dir_all(&dir);
++                let _ = std::fs::write(dir.join("model-download-error.log"), error.as_bytes());
++                let prev = model_download_progress(&dir);
++                put_download_progress(
++                    &dir,
++                    ModelDownloadProgress {
++                        stage: ModelDownloadStage::Downloading,
++                        done_bytes: prev.as_ref().map(|p| p.done_bytes).unwrap_or(0),
++                        total_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                        error: Some(error),
++                    },
++                );
++            }
++        }
 +    });
++    if spawned.is_err() {
++        put_download_progress(
++            support,
++            ModelDownloadProgress {
++                stage: ModelDownloadStage::Downloading,
++                done_bytes: 0,
++                total_bytes: VAD_MODEL.bytes + ASR_MODEL.bytes,
++                error: Some("Couldn't start model download thread".into()),
++            },
++        );
++        DOWNLOADING.store(false, Ordering::Release);
++    }
 +}
 +
 +#[cfg(target_env = "ohos")]
@@ -264,8 +378,10 @@
 +            .build(),
 +    );
 +    let endpoints = hf_endpoints();
++    let mut base = 0;
 +    for artifact in [&VAD_MODEL, &ASR_MODEL] {
-+        download_artifact(&agent, support, artifact, &endpoints)?;
++        download_artifact(&agent, support, artifact, &endpoints, base)?;
++        base += artifact.bytes;
 +    }
 +    Ok(())
 +}
@@ -276,8 +392,10 @@
 +    support: &Path,
 +    artifact: &ModelArtifact,
 +    endpoints: &[String],
++    base: u64,
 +) -> Result<(), String> {
 +    use std::io::{Read, Write};
++    let total = VAD_MODEL.bytes + ASR_MODEL.bytes;
 +
 +    if managed_artifact_present(support, artifact) {
 +        return Ok(());
@@ -294,6 +412,10 @@
 +                offset = 0;
 +            }
 +            if offset < artifact.bytes {
++                put_download_progress(
++                    support,
++                    ModelDownloadProgress { stage: ModelDownloadStage::Downloading, done_bytes: base + offset, total_bytes: total, error: None },
++                );
 +                let mut req = agent
 +                    .get(&url)
 +                    .header("Accept-Encoding", "identity")
@@ -326,12 +448,20 @@
 +                        return Err("model response larger than expected".into());
 +                    }
 +                    file.write_all(&buf[..n]).map_err(|e| format!("write partial: {e}"))?;
++                    put_download_progress(
++                        support,
++                        ModelDownloadProgress { stage: ModelDownloadStage::Downloading, done_bytes: base + offset, total_bytes: total, error: None },
++                    );
 +                }
 +                file.sync_all().map_err(|e| format!("sync partial: {e}"))?;
 +            }
 +            if offset != artifact.bytes {
 +                return Err(format!("incomplete download ({offset} of {} bytes)", artifact.bytes));
 +            }
++            put_download_progress(
++                support,
++                ModelDownloadProgress { stage: ModelDownloadStage::Verifying, done_bytes: base + artifact.bytes, total_bytes: total, error: None },
++            );
 +            let actual = sha256_file(&partial).map_err(|e| format!("hash partial: {e}"))?;
 +            if !actual.eq_ignore_ascii_case(artifact.sha256) {
 +                let _ = std::fs::remove_file(&partial);
@@ -374,7 +504,7 @@
  pub fn launch(_support: &Path, show: bool) -> Result<(), String> {
      if recorded_launch(show) {
          return Ok(());
-@@ -126,9 +469,32 @@
+@@ -126,9 +599,32 @@
  impl Fix {
      pub fn label(self) -> &'static str {
          match self {
