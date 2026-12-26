@@ -415,6 +415,7 @@ export default class EntryAbility extends NativeAbility {
       env['LOGNAME'] = 'currentUser';
       env['HOMEBREW_PREFIX'] = prefix;
       env['PATH'] = prefix + '/bin:' + prefix + '/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+      env['XDG_CONFIG_HOME'] = this.context.filesDir + '/.config';
       env['XDG_CACHE_HOME'] = HOST_HOME + '/.cache';
       env['XDG_DATA_HOME'] = HOST_HOME + '/.local/share';
       env['TMPDIR'] = this.context.cacheDir;
