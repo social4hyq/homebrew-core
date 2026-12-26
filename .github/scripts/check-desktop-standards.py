@@ -7,6 +7,8 @@ Warn-only unless --strict is given. Hard checks live in check-hap-formulae.py.
   2. Every `resource "command-line-tools"` matches the ohos-hap-clt formula.
   3. Files listed in a formula's `VERSION_PINS = %w[...]` carry its version, and a
      pinned `url`/`sha256` match the formula's own.
+  4. `depends_on "zip"` is only declared when the formula invokes the zip binary.
+  5. A formula packing `quit-confirmation.cjs` has a non-test JS/TS reference to it.
 """
 import argparse
 import json
@@ -76,6 +78,30 @@ def check_version_source(name, rel, text):
         report(rel, f"{name}: stable url is the electron-ohos release zip")
 
 
+ZIP_DEP = re.compile(r'^  depends_on "zip"(?: => [^\n]+)?$', re.M)
+ZIP_CALL = re.compile(r'(?:system|shell_output|safe_popen_read)\s*\(?\s*["\']zip(?:["\']|\s)')
+JS_EXTS = (".cjs", ".js", ".mjs", ".ts")
+
+
+def check_zip_dependency(rel, text):
+    if ZIP_DEP.search(text) and not ZIP_CALL.search(text):
+        report(rel, 'declares depends_on "zip" but never invokes the zip binary')
+
+
+def check_quit_confirmation_ref(name, rel, text, root):
+    if "quit-confirmation.cjs" not in text:
+        return
+    for current, dirs, files in os.walk(os.path.join(root, "Resources", name)):
+        dirs[:] = [d for d in dirs if d not in ("test", "tests")]
+        for fname in files:
+            if not fname.endswith(JS_EXTS) or ".test." in fname:
+                continue
+            with open(os.path.join(current, fname), encoding="utf-8", errors="ignore") as fh:
+                if "quit-confirmation" in fh.read():
+                    return
+    report(rel, f"{name}: packs quit-confirmation.cjs but no non-test JS/TS file references it")
+
+
 def check_clt(root, formulae):
     pins = {}
     for name, rel in formulae.items():
@@ -135,6 +161,8 @@ def main():
         text = read(root, formulae[name])
         check_version_source(name, formulae[name], text)
         check_version_pins(name, formulae[name], text, root)
+        check_zip_dependency(formulae[name], text)
+        check_quit_confirmation_ref(name, formulae[name], text, root)
     check_clt(root, formulae)
 
     print(f"check-desktop-standards: {len(wanted & set(formulae))} formula(e) checked, {len(findings)} finding(s)")

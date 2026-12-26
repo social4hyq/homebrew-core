@@ -80,6 +80,52 @@ def main():
         print(("ok   - " if ok else "FAIL - "), label, f"({len(got)} finding(s))")
         for line in got if not ok else []:
             print("        ", line)
+    rule_cases = [
+        ("unused zip depends_on", '  depends_on "zip"\n', {}, 1),
+        ("unused zip build depends_on", '  depends_on "zip" => :build\n', {}, 1),
+        ("zip invoked by system passes", '  depends_on "zip"\n', {"body": '  def install\n    system "zip", "-r", "a.zip", "b"\n  end\n'}, 0),
+        ("zip invoked via shell_output passes", '  depends_on "zip" => [:build, :test]\n', {"body": '  def test\n    shell_output("zip -tq x.zip")\n  end\n'}, 0),
+        ("zip extension in url is not a call", '  url "https://example.com/a-1.0.zip"\n  depends_on "zip"\n', {}, 1),
+        ("quit-confirmation wired in main.cjs", '  # quit-confirmation.cjs\n', {"js": "require('./quit-confirmation.cjs')\n"}, 0),
+        ("quit-confirmation only in stage.py and tests", '  # quit-confirmation.cjs\n',
+         {"stage": "'quit-confirmation.cjs'\n", "test_js": "require('./quit-confirmation.cjs')\n"}, 1),
+        ("quit-confirmation only in test file", '  # quit-confirmation.cjs\n', {"test_js": "quit-confirmation\n"}, 1),
+        ("no quit-confirmation mention passes", "", {}, 0),
+    ]
+    for label, extra, opts, expect in rule_cases:
+        opts = opts or {}
+        root = tempfile.mkdtemp(prefix="desktop-standards-rules.")
+        try:
+            os.makedirs(os.path.join(root, "Formula/o"))
+            os.makedirs(os.path.join(root, "Formula/t"))
+            app_dir = os.path.join(root, "Resources/t-desktop/app")
+            os.makedirs(app_dir)
+            os.makedirs(os.path.join(root, "Resources/t-desktop/tests"))
+            clt_url, clt_sha = "https://example.com/clt.tar.gz", "1" * 64
+            with open(os.path.join(root, "Formula/o/ohos-hap-clt.rb"), "w") as fh:
+                fh.write(f'class OhosHapClt < Formula\n  url "{clt_url}"\n  sha256 "{clt_sha}"\nend\n')
+            body = opts.get("body", '  def install\n  end\n')
+            with open(os.path.join(root, "Formula/t/t-desktop.rb"), "w") as fh:
+                fh.write(f'class TDesktop < Formula\n  url "{RELEASE_ASSET}"\n  sha256 "{SHA}"\n{extra}{body}end\n')
+            with open(os.path.join(app_dir, "main.cjs"), "w") as fh:
+                fh.write(opts.get("js", ""))
+            if "stage" in opts:
+                with open(os.path.join(root, "Resources/t-desktop/stage.py"), "w") as fh:
+                    fh.write(opts["stage"])
+            if "test_js" in opts:
+                with open(os.path.join(root, "Resources/t-desktop/tests/main.test.cjs"), "w") as fh:
+                    fh.write(opts["test_js"])
+            out = subprocess.run([sys.executable, SCRIPT, "--strict", "--changed", '["t-desktop"]', "--root", root],
+                                 capture_output=True, text=True)
+            got = [line for line in out.stdout.splitlines() if line.startswith("::error")]
+            ok = out.returncode == (1 if expect else 0) and len(got) == expect
+        finally:
+            shutil.rmtree(root)
+        if ok:
+            passed += 1
+        else:
+            failed += 1
+        print(("ok   - " if ok else "FAIL - "), label, f"({len(got)} finding(s), rc={out.returncode})")
     print(f"{passed} passed, {failed} failed")
     return 1 if failed else 0
 
