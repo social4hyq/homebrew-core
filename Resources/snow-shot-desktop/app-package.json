@@ -2,5 +2,17 @@
   "schema_version": 1,
   "id": "SnowShot",
   "bundle_id": "com.social4hyq.snowshot",
-  "base_hap": "libexec/snow-shot-desktop-unsigned.hap"
+  "base_hap": "libexec/snow-shot-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.CUSTOM_SCREEN_CAPTURE",
+    "ohos.permission.PRIVACY_WINDOW",
+    "ohos.permission.SET_WINDOW_TRANSPARENT",
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CAMERA",
+    "ohos.permission.READ_PASTEBOARD",
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY",
+    "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY"
+  ]
 }
