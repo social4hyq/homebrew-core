@@ -5,7 +5,7 @@ class T3CodeDesktop < Formula
   sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -22,6 +22,7 @@ class T3CodeDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "t3-code-cli" => :build
   depends_on "unzip" => [:build, :test]
+  depends_on "zip" => :build
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
@@ -38,10 +39,8 @@ class T3CodeDesktop < Formula
     Resources/t3-code-desktop/embedded/native-preload.cjs
     Resources/t3-code-desktop/ohos/EntryAbility.ets
     Resources/t3-code-desktop/ohos/PermissionGuide.ets
-    Resources/t3-code-desktop/personalize/prepare.cjs
     Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
-    Resources/t3-code-desktop/tests/personalize.test.cjs
     Resources/t3-code-desktop/tests/sideload.test.cjs
   ].freeze
   APP_LABELS = %w[app_name EntryAbility_label].freeze
@@ -81,6 +80,25 @@ class T3CodeDesktop < Formula
     cp buildpath/"apps/web/public/icon-512x512.png", app/"app-icon.png"
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp res/"embedded/native-preload.cjs", app/"native-preload.cjs"
+
+    # Bundle the production CLI tree and native runtime inside the HAP so the
+    # desktop app never needs an external t3-code-cli installation at runtime.
+    cli_libexec = formula_opt_prefix("t3-code-cli")/"libexec"
+    odie "missing bundled t3 server entry" unless (cli_libexec/"dist/bin.mjs").file?
+    t3_tree = app/"t3"
+    t3_tree.mkpath
+    Find.find(cli_libexec.to_s) do |entry|
+      next if entry == cli_libexec.to_s || File.symlink?(entry)
+
+      destination = t3_tree/Pathname(entry).relative_path_from(cli_libexec)
+      if File.directory?(entry)
+        destination.mkpath
+      else
+        cp entry, destination
+        chmod 0644, destination
+      end
+    end
 
     inreplace shell/"AppScope/app.json5", '"bundleName": "com.huawei.ohos_electron"',
                                           '"bundleName": "com.social4hyq.t3code"'
@@ -173,6 +191,27 @@ class T3CodeDesktop < Formula
     end
 
     hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
+    # Inject executables after hvigor: DoNativeStrip breaks both node.bin and
+    # the .node addons. The sideload .app packer uses this same libs layout.
+    inject = buildpath/"hap-libs-inject"
+    (inject/"libs/arm64-v8a").mkpath
+    cp formula_opt_bin("node")/"node", inject/"libs/arm64-v8a/node.bin"
+    cp cli_libexec/"node_modules/node-pty/prebuilds/openharmony-arm64/pty.node",
+       inject/"libs/arm64-v8a/pty.node"
+    cp cli_libexec/"node_modules/@ohos-ports/yuuang-ffi-rs-openharmony-arm64/ffi-rs.openharmony-arm64.node",
+       inject/"libs/arm64-v8a/ffi-rs.openharmony-arm64.node"
+    chmod 0755, inject/"libs/arm64-v8a/node.bin"
+    chmod 0644, inject/"libs/arm64-v8a/pty.node"
+    chmod 0644, inject/"libs/arm64-v8a/ffi-rs.openharmony-arm64.node"
+    built_module = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
+    built_module.fetch("module")["executableBinaryPaths"] = [{ "path" => "libs/arm64-v8a/node.bin" }]
+    (inject/"module.json").write JSON.generate(built_module)
+    chmod 0644, inject/"module.json"
+    cd inject do
+      system "zip", "-q", "-0", hap, "libs/arm64-v8a/node.bin"
+      system "zip", "-q", hap, "libs/arm64-v8a/pty.node",
+             "libs/arm64-v8a/ffi-rs.openharmony-arm64.node", "module.json"
+    end
     libexec.install hap => "t3-code-desktop-unsigned.hap"
     manifest_json = Utils.safe_popen_read("unzip", "-p", libexec/"t3-code-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(manifest_json)
@@ -209,7 +248,6 @@ class T3CodeDesktop < Formula
       },
     }
     descriptor["launch"] = launch
-    descriptor["personalization"] = { "protocol" => 1, "plugin" => "personalize/prepare.cjs" }
     descriptor["variants"] = {
       "default"     => "acl",
       "definitions" => {
@@ -220,8 +258,6 @@ class T3CodeDesktop < Formula
         },
       },
     }
-    (pkgshare/"ohos/personalize").mkpath
-    cp res/"personalize/prepare.cjs", pkgshare/"ohos/personalize/prepare.cjs"
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
   end
 
@@ -229,6 +265,9 @@ class T3CodeDesktop < Formula
     <<~EOS
       Install the HAP on a connected device:
         ohos-app install t3-code-desktop --ensure-acl
+
+      The T3 server runtime is embedded in the package; an external
+      t3-code-cli installation is not required.
 
       On first launch of a sideloaded .app, allow full-disk file access in
       System Settings, then return to T3 Code.
@@ -243,7 +282,7 @@ class T3CodeDesktop < Formula
 
     assert_equal "social4hyq/core/t3-code-desktop", descriptor["id"]
     assert_equal "acl", descriptor.dig("variants", "default")
-    assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
+    assert_nil descriptor["personalization"]
     acl_overlay = JSON.parse((pkgshare/"ohos/module-acl.json").read)
     acl_permissions = acl_overlay.dig("module", "requestPermissions").map { |permission| permission["name"] }
     assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
@@ -261,6 +300,9 @@ class T3CodeDesktop < Formula
     listing = shell_output("unzip -Z1 #{hap}")
     %w[
       libs/arm64-v8a/libelectron.so
+      libs/arm64-v8a/node.bin
+      libs/arm64-v8a/pty.node
+      libs/arm64-v8a/ffi-rs.openharmony-arm64.node
       resources/resfile/resources/app/backend.cjs
       resources/resfile/resources/app/main.cjs
       resources/resfile/resources/app/pairing.cjs
@@ -268,9 +310,15 @@ class T3CodeDesktop < Formula
       resources/resfile/resources/app/app-icon.png
       resources/resfile/resources/app/window-tray.cjs
       resources/resfile/resources/app/quit-confirmation.cjs
+      resources/resfile/resources/app/native-preload.cjs
+      resources/resfile/resources/app/t3/dist/bin.mjs
+      resources/resfile/resources/app/t3/dist/client/index.html
+      resources/resfile/resources/app/t3/node_modules/node-pty/package.json
     ].each { |entry| assert_match entry, listing }
-    refute_includes listing, "resources/resfile/resources/app/native-preload.cjs"
+    refute_includes listing, "host-config.json"
     module_data = module_json.fetch("module")
+    assert_includes module_data.fetch("executableBinaryPaths"),
+                    { "path" => "libs/arm64-v8a/node.bin" }
     permissions = module_data.fetch("requestPermissions")
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
@@ -294,26 +342,20 @@ class T3CodeDesktop < Formula
     system "node", tap_root/"Resources/_shared/hap-app/window-tray.test.cjs",
            testpath/"resources/resfile/resources/app/window-tray.cjs"
     system "node", "--check", tap_root/"Resources/t3-code-desktop/app/backend.cjs"
-    %w[backend pairing personalize sideload].each do |test_file|
+    %w[backend pairing sideload].each do |test_file|
       system "node", "--test", tap_root/"Resources/t3-code-desktop/tests/#{test_file}.test.cjs"
     end
-    assert_path_exists pkgshare/"ohos/personalize/prepare.cjs"
+    refute_includes (tap_root/"Resources/t3-code-desktop/app/main.cjs").read, "host-config.json"
 
-    # The embedded package stages the hoisted CLI tree from the build-only
-    # dependency keg and copies the two native addons into the signed libs
-    # directory when building the sideload .app.
+    # The base HAP already embeds node.bin, native addons and the CLI tree;
+    # the sideload .app reuses that HAP without staging external formula trees.
     package_spec = JSON.parse((tap_root/"Resources/t3-code-desktop/app-package.json").read)
     assert_equal "libexec/t3-code-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
+    %w[cli libs trees app_files].each { |key| assert_nil package_spec[key] }
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
                  package_spec.fetch("sideload_permissions").sort
-    assert_equal %w[node.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
-    assert_equal %w[pty.node ffi-rs.openharmony-arm64.node],
-                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
-    assert_equal "t3", package_spec.fetch("trees").first.fetch("target")
-    assert_equal %w[native-preload.cjs],
-                 package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"

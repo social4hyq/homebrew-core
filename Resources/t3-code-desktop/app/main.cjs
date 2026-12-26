@@ -7,15 +7,14 @@ const path = require('node:path');
 const { createBackendController } = require('./backend.cjs');
 const { attachWindowTray } = require('./window-tray.cjs');
 
-// The CLI tree and native preload distinguish the standalone package from
-// the base HAP. A partial standalone payload cannot fall back to the host.
+// The CLI tree and native preload are embedded in the HAP package; an
+// incomplete payload never falls back to an external host CLI.
 const libs = path.dirname(process.execPath);
 const runtimePath = path.join(libs, 'node.bin');
 const cliScript = path.join(__dirname, 't3', 'dist', 'bin.mjs');
 const preloadPath = path.join(__dirname, 'native-preload.cjs');
 const hasCli = fs.existsSync(cliScript);
 const hasPreload = fs.existsSync(preloadPath);
-const embedded = hasCli || hasPreload;
 const configured = hasCli && hasPreload && fs.existsSync(runtimePath);
 const waitingPage = path.join(__dirname, 'waiting.html');
 
@@ -131,19 +130,11 @@ function logTail(maxBytes) {
 let backendController;
 let mainWindow;
 const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
-  dialog, name: 'T3 Code', manualCommand: embedded ? undefined : 't3 serve',
+  dialog, name: 'T3 Code',
   getWindow: () => mainWindow,
   running: () => backendController?.ownsRunningServer(),
   quit: () => app.quit(),
 });
-
-function readHostConfig() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(__dirname, 'host-config.json'), 'utf8'));
-  } catch {
-    return null;
-  }
-}
 
 async function setStatus(window, text, isError = false, diagnostics = '') {
   if (window.isDestroyed()) return;
@@ -159,34 +150,33 @@ async function setStatus(window, text, isError = false, diagnostics = '') {
 }
 
 function showWaiting(window) {
-  return window.loadFile(waitingPage, embedded ? { query: { mode: 'embedded' } } : undefined);
+  return window.loadFile(waitingPage, { query: { mode: 'embedded' } });
 }
 
 async function connect(window) {
   let phase = 'pair-or-start';
   try {
-    if (embedded) logLine(`connect from ${__dirname}`);
-    await setStatus(window, embedded ? '正在启动内置 T3 运行时并准备连接…' : '正在检测本机 T3 服务并准备连接…');
+    logLine(`connect from ${__dirname}`);
+    await setStatus(window, '正在启动内置 T3 运行时并准备连接…');
     const result = await backendController.connect();
     if (window.isDestroyed()) return;
     phase = 'open-server-page';
-    if (embedded) logLine(`pairing url ready (startedByApp=${result.startedByApp})`);
+    logLine(`pairing url ready (startedByApp=${result.startedByApp})`);
     await window.loadURL(result.pairingUrl);
   } catch (error) {
     const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
       ? error.code : 'UNKNOWN';
     console.error(`T3_CODE_DESKTOP auto-connect failed at ${phase} (${code})`);
-    if (embedded) logLine(`startup failed at ${phase}: ${code}`);
+    logLine(`startup failed at ${phase}: ${code}`);
     const failedToOpen = phase === 'open-server-page';
     let message;
     if (failedToOpen) {
       message = `已完成配对，但无法打开 T3 服务页面（诊断码：${code}）。请检查本机回环连接，或手动粘贴 Pairing URL。`;
       await showWaiting(window).catch(() => {});
     } else {
-      message = embedded ? `内置 T3 运行时启动失败（诊断码：${code}）。`
-        : `自动发现或启动 T3 服务失败（诊断码：${code}）。请检查 t3-code-cli 和弱沙箱 ACL，或手动粘贴 Pairing URL。`;
+      message = `内置 T3 运行时启动失败（诊断码：${code}）。`;
     }
-    await setStatus(window, message, true, embedded ? logTail(6000) : '').catch(() => {});
+    await setStatus(window, message, true, logTail(6000)).catch(() => {});
   }
 }
 
@@ -203,14 +193,14 @@ app.whenReady().then(async () => {
     },
   });
   mainWindow = window;
-  const config = embedded ? configured && embeddedConfig() : readHostConfig();
-  if (config) backendController = createBackendController(config, embedded ? { spawn: spawnLogged } : undefined);
+  const config = configured ? embeddedConfig() : null;
+  if (config) backendController = createBackendController(config, { spawn: spawnLogged });
 
   window.setWindowButtonVisibility(true);
   const hasTray = attachWindowTray(window, 'T3 Code', () => void quit.confirmQuit());
   if (!hasTray) window.on('close', quit.guard);
   await showWaiting(window);
-  if (embedded && !configured) {
+  if (!configured) {
     await setStatus(window, '打包内容不完整：缺少内置 node、t3 CLI 或预加载脚本。', true, logTail(6000));
   } else if (backendController) {
     await connect(window);

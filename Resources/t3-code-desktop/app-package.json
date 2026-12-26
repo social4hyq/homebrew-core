@@ -8,31 +8,5 @@
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.CUSTOM_SANDBOX",
     "ohos.permission.ACCESS_USER_FULL_DISK"
-  ],
-  "cli": [
-    {"formula": "node", "path": "bin/node", "name": "node.bin"}
-  ],
-  "libs": [
-    {
-      "formula": "t3-code-cli",
-      "path": "libexec/node_modules/node-pty/prebuilds/openharmony-arm64/pty.node",
-      "name": "pty.node"
-    },
-    {
-      "formula": "t3-code-cli",
-      "path": "libexec/node_modules/@ohos-ports/yuuang-ffi-rs-openharmony-arm64/ffi-rs.openharmony-arm64.node",
-      "name": "ffi-rs.openharmony-arm64.node"
-    }
-  ],
-  "trees": [
-    {
-      "formula": "t3-code-cli",
-      "path": "libexec",
-      "target": "t3",
-      "root": "app"
-    }
-  ],
-  "app_files": [
-    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"}
   ]
 }
