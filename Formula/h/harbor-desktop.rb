@@ -5,22 +5,22 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 41
+  revision 42
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r42"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1aa08628fa076fbff6ddcd473e9ee4826714f6366bb4efacb2655383cfad2009"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r43"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "dfd5a53bdf9c4f2025f6a706f32b1ba34d06910bc2933e9969fa1b8e5969e81c"
   end
 
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
   depends_on "ohos-systemd" => :build
-  depends_on "unzip" => :build
+  depends_on "unzip" => [:build, :test]
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
