@@ -6,6 +6,7 @@ class GenofficeDesktop < Formula
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
@@ -13,8 +14,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.549-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fee82db8725db038d375affd294323c09ea173dd0b9a2aa5718e6c2620776717"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.549-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef6cdf975a4573a6e19685e01e8e540e8570e3e9d6898e8e362808952537f7c3"
   end
 
   depends_on "genoffice" => :build
@@ -23,7 +24,6 @@ class GenofficeDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
