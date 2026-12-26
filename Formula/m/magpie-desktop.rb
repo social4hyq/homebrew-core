@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -19,12 +19,11 @@ class MagpieDesktop < Formula
   end
 
   depends_on "gnu-tar" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "social4hyq/core/magpie" => :build
-  depends_on "node"
+  depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
-  depends_on "zip"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
