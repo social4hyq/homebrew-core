@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,6 +35,9 @@ CONTENT_DIR = "docs/desktop-apps"
 MIN_OS_VERSION = "7.0.0.130SP7"
 MIN_APP_GALLERY_VERSION = "7.10.1.300"
 CLOUDFLARE_BEACON_TOKEN = "745af2d2fe534ddc94ca5387f5d1420d"
+DOWNLOAD_COUNTER_BASE_URL = os.environ.get(
+    "DOWNLOAD_COUNTER_BASE_URL", "https://harmonybrew-dl.pages.dev"
+)
 CATEGORY_ORDER = [
     ("self", "自有应用", "Harmonybrew 维护的应用。"),
     ("oss", "开源项目社区移植（非官方构建）", "基于对应上游项目由社区适配和构建，非上游官方发布；请遵守对应许可证与品牌政策。"),
@@ -60,6 +64,106 @@ def _analytics_footer_note():
         '<p><strong>访问统计：</strong>本站使用 Cloudflare Web Analytics '
         '进行无 Cookie 匿名访问统计，用于了解页面访问量与来源。</p>\n    '
     )
+
+
+DOWNLOAD_TRACK_JS = """
+  (function () {
+    var endpoint = __COUNTER_BASE__ + '/hit';
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[data-dl-app]') : null;
+      if (!a) return;
+      var body = JSON.stringify({
+        app: a.getAttribute('data-dl-app') || '',
+        v: a.getAttribute('data-dl-v') || '',
+        src: a.getAttribute('data-dl-src') || ''
+      });
+      try {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon(endpoint, body);
+        } else if (window.fetch) {
+          fetch(endpoint, {
+            method: 'POST', body: body,
+            headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+            keepalive: true, credentials: 'omit'
+          }).catch(function () {});
+        }
+      } catch (_) {}
+    });
+  })();
+"""
+
+
+def _download_attrs(app, src):
+    if not DOWNLOAD_COUNTER_BASE_URL or not app.get("version"):
+        return ""
+    esc = html.escape
+    return (
+        f' data-dl-app="{esc(app["formula"], quote=True)}"'
+        f' data-dl-v="{esc(str(app["version"]), quote=True)}"'
+        f' data-dl-src="{esc(src, quote=True)}"'
+    )
+
+
+def _download_track_html():
+    if not DOWNLOAD_COUNTER_BASE_URL:
+        return ""
+    js = DOWNLOAD_TRACK_JS.replace("__COUNTER_BASE__", json.dumps(DOWNLOAD_COUNTER_BASE_URL))
+    return f"<script>{js}</script>"
+
+
+def _download_faq_html():
+    if not DOWNLOAD_COUNTER_BASE_URL:
+        return ""
+    return (
+        "      <details>\n"
+        "        <summary>页面上的「下载次数」是怎么统计的？</summary>\n"
+        "        <p>按本站页面上的下载按钮点击上报统计，汇总 AtomGit 与 GitHub 镜像入口，用于反映大致下载热度。"
+        "同一用户多次点击会重复计数，直接复制安装包直链下载以及被浏览器拦截插件拦截的上报不计入，"
+        "因此不完全等同于安装包文件下载完成次数或安装成功次数。计数仅保存应用、版本、渠道与次数，不记录访问者 IP 或个人身份信息。</p>\n"
+        "      </details>\n"
+    )
+
+
+def fetch_download_stats(base_url, retries=2):
+    if not base_url:
+        return None
+    url = base_url.rstrip("/") + "/stats.json"
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "harmonybrew-desktop-downloads",
+                "Cache-Control": "no-cache",
+            })
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            apps = data.get("apps") if isinstance(data, dict) else None
+            if isinstance(apps, dict):
+                return apps
+        except Exception as exc:
+            print(f"::warning::download stats fetch failed (attempt {attempt + 1}): {exc}", file=sys.stderr)
+        if attempt < retries:
+            time.sleep(3)
+    return None
+
+
+def _fallback_previous_download_stats():
+    live_url = "https://social4hyq.github.io/homebrew-core/index.json"
+    try:
+        req = urllib.request.Request(live_url, headers={"User-Agent": "harmonybrew-desktop-downloads"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        stats = {}
+        for item in data.get("apps") or []:
+            if item.get("download_count") is not None:
+                stats[item["formula"]] = {
+                    "total": item.get("download_count") or 0,
+                    "atomgit": item.get("download_atomgit") or 0,
+                    "github": item.get("download_github") or 0,
+                }
+        return stats
+    except Exception as exc:
+        print(f"::warning::fallback download stats fetch failed: {exc}", file=sys.stderr)
+        return {}
 
 
 def sha256_file(path):
@@ -234,7 +338,7 @@ def discover_formulas(root):
     return formulas
 
 
-def build_catalog(metadata_docs, formulas):
+def build_catalog(metadata_docs, formulas, download_stats=None):
     """Pick the newest metadata document per formula and produce a catalog."""
     latest = {}
     for doc in metadata_docs:
@@ -288,6 +392,11 @@ def build_catalog(metadata_docs, formulas):
                 "atomgit_release_tag": doc.get("atomgit_release_tag"),
                 "github_release_tag": doc.get("github_release_tag"),
             })
+            if DOWNLOAD_COUNTER_BASE_URL and download_stats is not None:
+                stats = download_stats.get(formula) or {}
+                entry["download_count"] = int(stats.get("total") or 0)
+                entry["download_atomgit"] = int(stats.get("atomgit") or 0)
+                entry["download_github"] = int(stats.get("github") or 0)
         apps.append(entry)
     apps.sort(key=lambda app: (not app["available"], (app.get("name") or "").lower(), app["formula"]))
     return {
@@ -425,6 +534,8 @@ BASE_CSS = """
       background: var(--req-bg); color: var(--req-accent); border: 1px solid var(--req-border);
     }
     .sideload-mini:hover { text-decoration: underline; }
+    .dl-count { font-size: 12px; margin-top: -4px; }
+    .dl-count strong { color: var(--text); }
     .app-group { margin-top: 30px; }
     .group-head h2 { margin: 0 0 4px; font-size: 22px; }
     .group-head p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
@@ -611,14 +722,14 @@ def _download_buttons(app, detail=False):
     buttons = []
     if app.get("atomgit_url"):
         buttons.append(
-            f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+            f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}"{_download_attrs(app, "atomgit")}>AtomGit 下载 .app</a>'
         )
     if app.get("github_url"):
         label = ("GitHub 镜像（.tar.xz）"
                  if app.get("github_file") and app.get("github_file") != app.get("file")
                  else "GitHub 镜像")
         buttons.append(
-            f'<a class="btn" href="{esc(app["github_url"], quote=True)}">{label}</a>'
+            f'<a class="btn" href="{esc(app["github_url"], quote=True)}"{_download_attrs(app, "github")}>{label}</a>'
         )
     if buttons:
         return "".join(buttons)
@@ -656,7 +767,7 @@ def render_index(catalog):
             card_actions = []
             if is_available and app.get("atomgit_url"):
                 card_actions.append(
-                    f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}">AtomGit 下载 .app</a>'
+                    f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}"{_download_attrs(app, "atomgit")}>AtomGit 下载 .app</a>'
                 )
             else:
                 card_actions.append('<span class="btn disabled span-all" aria-disabled="true">暂未提供安装包</span>')
@@ -677,6 +788,10 @@ def render_index(catalog):
                 f'<a class="sideload-mini" href="#sideload-requirements">'
                 f'侧载需系统 ≥ {esc(MIN_OS_VERSION)} · 应用市场 ≥ {esc(MIN_APP_GALLERY_VERSION)}</a>'
             ) if is_available else ""
+            dl_count_html = (
+                f'<div class="dl-count muted" title="按本站下载按钮点击统计，含 AtomGit 与 GitHub 镜像">'
+                f'↓ 下载 <strong>{app["download_count"]:,}</strong> 次</div>'
+            ) if is_available and app.get("download_count") is not None else ""
             cards.append(f"""
         <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
           <div class="card-top">
@@ -688,6 +803,7 @@ def render_index(catalog):
           </div>
           <p class="desc">{esc(app.get("description") or "")}</p>
           {sideload_mini}
+          {dl_count_html}
           <div class="actions">{''.join(card_actions)}</div>
         </article>""")
         groups.append(f"""
@@ -802,6 +918,7 @@ def render_index(catalog):
         <summary>AtomGit 下载和 GitHub 镜像有什么区别？</summary>
         <p>两者内容一致。AtomGit 直接提供可双击安装的 <code>.app</code>；GitHub Release 不允许直接上传 <code>.app</code> 扩展名，因此镜像提供 <code>-app.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。</p>
       </details>
+{_download_faq_html()}
       <details>
         <summary>这些应用是华为或各原厂官方应用吗？</summary>
         <p>不是。Harmonybrew 为个人/社区维护的第三方索引站，与华为、Homebrew 及各应用原厂均无隶属、合作或官方授权关系。标注「兼容层」的应用不包含原厂安装包，需用户自行从官方渠道获取；开源项目移植为社区非官方构建。</p>
@@ -839,6 +956,7 @@ def render_index(catalog):
   </footer>
 </main>
 <script>{INDEX_JS}{COPY_JS}</script>
+{_download_track_html()}
 {_analytics_html()}
 </body>
 </html>
@@ -907,6 +1025,12 @@ def render_detail(app, catalog):
             github_row = (
                 f'<dt>GitHub 镜像文件</dt><dd class="mono">{esc(app["github_file"])}</dd>'
             )
+        download_count_row = ""
+        if app.get("download_count") is not None:
+            download_count_row = (
+                f'<dt>累计下载</dt><dd><strong>{app["download_count"]:,}</strong> 次'
+                f'（AtomGit {app.get("download_atomgit", 0):,} · GitHub 镜像 {app.get("download_github", 0):,}）</dd>'
+            )
         download_html = f"""
     {_sideload_requirements_block(guide_href="../index.html#install-guide")}
     <section class="section panel" id="download">
@@ -915,6 +1039,7 @@ def render_detail(app, catalog):
       <div class="download-buttons">{_download_buttons(app, detail=True)}</div>
       <dl class="meta-grid">
         <dt>版本</dt><dd>{esc(_version_badge(app))}</dd>
+        {download_count_row}
         <dt>侧载最低系统版本</dt><dd><strong>{esc(MIN_OS_VERSION)}</strong> 及以上</dd>
         <dt>侧载最低应用市场版本</dt><dd><strong>{esc(MIN_APP_GALLERY_VERSION)}</strong> 及以上</dd>
         <dt>安装包</dt><dd class="mono">{esc(app.get("file") or "")}</dd>
@@ -969,6 +1094,7 @@ def render_detail(app, catalog):
   </footer>
 </main>
 <script>{COPY_JS}</script>
+{_download_track_html()}
 {_analytics_html()}
 </body>
 </html>
@@ -979,7 +1105,10 @@ def cmd_index(args):
     root = Path(args.root).resolve()
     formulas = discover_formulas(root)
     docs = fetch_metadata_docs(args.repo, token)
-    catalog = build_catalog(docs, formulas)
+    download_stats = fetch_download_stats(DOWNLOAD_COUNTER_BASE_URL)
+    if download_stats is None and DOWNLOAD_COUNTER_BASE_URL:
+        download_stats = _fallback_previous_download_stats()
+    catalog = build_catalog(docs, formulas, download_stats=download_stats)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "index.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")

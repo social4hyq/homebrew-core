@@ -7,6 +7,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("desktop_apps", HERE / "desktop_apps.py")
@@ -190,6 +191,69 @@ def test_build_catalog_and_html():
     assert "AtomGit 下载 .app" not in beta_page
 
 
+def test_download_counter_display():
+    formulas = {
+        "alpha-desktop": {"formula": "alpha-desktop", "name": "Alpha", "category": "oss", "description": "d", "features": [], "has_spec": True},
+        "beta-desktop": {"formula": "beta-desktop", "name": "Beta", "category": "oss", "description": "d2", "features": [], "has_spec": True},
+    }
+    docs = [{
+        "schema_version": 1, "formula": "alpha-desktop", "name": "Alpha", "version": "1.0.0",
+        "version_code": 1, "bundle_id": "com.example.a", "file": "alpha.app", "size": 1,
+        "sha256": "aa" * 32, "published_at": "2026-12-10T00:00:00Z",
+        "atomgit_url": "https://atomgit.example/alpha.app",
+        "github_url": "https://github.example/alpha-app.tar.xz",
+        "github_file": "alpha-app.tar.xz",
+    }]
+    stats = {"alpha-desktop": {"total": 1234, "atomgit": 1200, "github": 34}}
+    original_base = desktop_apps.DOWNLOAD_COUNTER_BASE_URL
+    try:
+        desktop_apps.DOWNLOAD_COUNTER_BASE_URL = ""
+        plain = desktop_apps.render_index(desktop_apps.build_catalog(docs, formulas, download_stats=stats))
+        assert "data-dl-app" not in plain and 'class="dl-count' not in plain
+        assert "/hit" not in plain and "页面上的「下载次数」是怎么统计的？" not in plain
+
+        desktop_apps.DOWNLOAD_COUNTER_BASE_URL = "https://counter.example.workers.dev"
+        catalog = desktop_apps.build_catalog(docs, formulas, download_stats=stats)
+        page = desktop_apps.render_index(catalog)
+        alpha_chunk = page.split('data-search=')[1].split('</article>', 1)[0]
+        beta_chunk = page.split('data-search=')[2].split('</article>', 1)[0]
+        assert 'data-dl-app="alpha-desktop"' in alpha_chunk and 'data-dl-src="atomgit"' in alpha_chunk
+        assert 'href="https://atomgit.example/alpha.app"' in alpha_chunk
+        assert '↓ 下载 <strong>1,234</strong> 次' in alpha_chunk
+        assert 'class="dl-count' not in beta_chunk and "data-dl-app" not in beta_chunk
+        assert "https://counter.example.workers.dev" in page and "/hit" in page
+        assert "页面上的「下载次数」是怎么统计的？" in page
+
+        alpha_page = desktop_apps.render_detail(catalog["apps"][0], catalog)
+        assert "<dt>累计下载</dt>" in alpha_page and "1,234" in alpha_page
+        assert "AtomGit 1,200" in alpha_page and "GitHub 镜像 34" in alpha_page
+        assert 'data-dl-src="github"' in alpha_page
+        assert 'href="https://atomgit.example/alpha.app"' in alpha_page
+        assert "https://counter.example.workers.dev" in alpha_page
+
+        zero_catalog = desktop_apps.build_catalog(docs, formulas, download_stats={})
+        assert "↓ 下载 <strong>0</strong> 次" in desktop_apps.render_index(zero_catalog)
+    finally:
+        desktop_apps.DOWNLOAD_COUNTER_BASE_URL = original_base
+
+    class FakeResp:
+        def __init__(self, body):
+            self.body = body
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return self.body
+
+    with mock.patch("urllib.request.urlopen", return_value=FakeResp(json.dumps({"apps": stats}).encode())):
+        assert desktop_apps.fetch_download_stats("https://counter.example.workers.dev/") == stats
+    with mock.patch("urllib.request.urlopen", return_value=FakeResp(b"not json")), \
+            mock.patch("time.sleep"):
+        assert desktop_apps.fetch_download_stats("https://counter.example.workers.dev", retries=1) is None
+    assert desktop_apps.fetch_download_stats("") is None
+
+
 def test_repo_content_catalog():
     root = HERE.parents[1]
     formulas = desktop_apps.discover_formulas(root)
@@ -260,6 +324,7 @@ def main():
     test_canonical_names()
     test_bundle_writes_archive_and_metadata()
     test_build_catalog_and_html()
+    test_download_counter_display()
     test_repo_content_catalog()
     test_catalog_changed()
     print("test-desktop-apps: ok")

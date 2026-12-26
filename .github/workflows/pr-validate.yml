@@ -39,6 +39,8 @@ on:
             '.github/scripts/test-opencode-sideload.py',
             '.github/scripts/test-desktop-standards.py',
             '.github/scripts/desktop_apps.py', '.github/scripts/test-desktop-apps.py',
+            '.github/scripts/download_counter_worker.mjs', '.github/scripts/test-download-counter-worker.mjs',
+            '.github/scripts/download_counter_schema.sql', '.github/scripts/deploy-download-counter.py',
             '.github/scripts/backfill_desktop_apps.py', '.github/scripts/atomgit-upload.sh',
             '.github/scripts/detect-changes.sh', '.github/scripts/test-detect-changes.sh',
             '.github/scripts/test-waiting-page.sh', '.github/scripts/publish.sh',
@@ -114,9 +116,10 @@ jobs:
       - name: Test desktop download tooling
         run: |
           python3 .github/scripts/test-desktop-apps.py
+          node .github/scripts/test-download-counter-worker.mjs
           bash -n .github/scripts/publish.sh
           bash -n .github/scripts/atomgit-upload.sh
-          python3 -I -c 'import ast, pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in [".github/scripts/desktop_apps.py", ".github/scripts/backfill_desktop_apps.py"]]'
+          python3 -I -c 'import ast, pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in [".github/scripts/desktop_apps.py", ".github/scripts/backfill_desktop_apps.py", ".github/scripts/deploy-download-counter.py"]]'
       - name: Test change detection
         run: .github/scripts/test-detect-changes.sh
       - name: Test the shared waiting page
