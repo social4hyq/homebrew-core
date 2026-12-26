@@ -177,14 +177,12 @@ struct PendingImeKeyConsumptionFix {
 #[cfg(target_env = "ohos")]
 struct ImeKeyConsumptionFixState {
     pending: Vec<PendingImeKeyConsumptionFix>,
-    applied: Vec<i64>,
 }
 
 #[cfg(target_env = "ohos")]
 static IME_KEY_CONSUMPTION_FIX_STATE: Mutex<ImeKeyConsumptionFixState> =
     Mutex::new(ImeKeyConsumptionFixState {
         pending: Vec::new(),
-        applied: Vec::new(),
     });
 
 #[cfg(target_env = "ohos")]
@@ -209,13 +207,13 @@ pub(crate) fn is_ime_open() -> bool {
     IME_OPEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Queues an IME reattach with API-26 hardware key consumption disabled.
+/// Queues a deferred assertion that API-26 IME hardware key consumption is off.
 ///
-/// winit-ohos enables key consumption whenever it attaches (or re-attaches on
-/// window focus) the native IME. On HarmonyOS PC that causes plain Enter
-/// presses to be consumed by the IME without delivering an IME enter callback,
-/// so the window never receives Enter. The fix runs after winit's own IME
-/// attachment (asynchronously after window/surface creation and focus gain).
+/// Plain Enter presses on HarmonyOS PC can be consumed by the IME without an
+/// IME enter callback when hardware-key consumption is enabled. Vendored
+/// winit-ohos configures `consume_key_events(false)` on every attach; this
+/// queue re-asserts that setting on window creation, focus gain and `Ime::Enabled`
+/// without detaching or re-attaching the IME.
 #[cfg(target_env = "ohos")]
 pub(crate) fn request_ime_key_consumption_fix(
     window_id: i64,
@@ -244,13 +242,7 @@ pub(crate) fn request_ime_key_consumption_fix_if_needed(
     window_id: i64,
     delay: std::time::Duration,
 ) {
-    let applied = IME_KEY_CONSUMPTION_FIX_STATE
-        .lock()
-        .applied
-        .contains(&window_id);
-    if !applied {
-        request_ime_key_consumption_fix(window_id, delay);
-    }
+    request_ime_key_consumption_fix(window_id, delay);
 }
 
 #[cfg(target_env = "ohos")]
@@ -318,22 +310,9 @@ pub(crate) fn disable_ime_key_consumption(window_id: i64) -> bool {
     {
         return false;
     }
-    if app.try_detach_ime_for(window_id).is_err() {
-        return false;
-    }
-    if app.try_attach_ime_for(window_id).is_err() {
-        return false;
-    }
-    if let Err(error) = app.try_show_keyboard_for(window_id) {
-        log::warn!(
-            "OHOS IME reattach after disabling key consumption for window {window_id}: {error}"
-        );
-    }
-    let mut state = IME_KEY_CONSUMPTION_FIX_STATE.lock();
-    if !state.applied.contains(&window_id) {
-        state.applied.push(window_id);
-    }
-    log::info!("OHOS IME hardware key consumption disabled for window {window_id}");
+    log::info!(
+        "OHOS IME hardware key consumption disabled without reattach for window {window_id}"
+    );
     true
 }
 
