@@ -1,8 +1,8 @@
 class T3CodeCli < Formula
   desc "CLI and local server for the T3 Code coding agent"
   homepage "https://github.com/pingdotgg/t3code"
-  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.17.tar.gz"
-  sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
+  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.18.tar.gz"
+  sha256 "45d356f07dbad7db6ab1e25adcba296fa3895f819643e7ef7a8f619396209a90"
   license "MIT"
 
   livecheck do
