@@ -14,8 +14,8 @@ class ZedDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "8c87d5171557071a057b7a201daeba1e0e9cac440fbfc7c2f3d1ea40d2e3000c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zed-desktop-v1.33.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "edfed6b3b5f5a4e1ed6c04e8167575e4066a7b2d1343eea7704d4866a933c74d"
   end
 
   depends_on "cmake" => :build
