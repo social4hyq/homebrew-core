@@ -1,8 +1,8 @@
 class Multica < Formula
   desc "CLI and local daemon for the Multica AI agent workspace"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.3.tar.gz"
-  sha256 "30ccce6feac9894eb1dc5f4944f979966e2416d06adff0e5f6efd252a8feff82"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.4.tar.gz"
+  sha256 "dbc6400ac1c3a3e93716f62dea4d81681da686e818ba2c6f617fee334f54f2bb"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
   livecheck do
