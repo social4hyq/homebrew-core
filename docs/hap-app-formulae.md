@@ -160,10 +160,10 @@ version_code = format("%<major>02d%<minor>04d%<patch>05d",
 
 ## Electron 壳 formula 骨架
 
-底本是 `Formula/m/multica-desktop.rb`：它同时有源码构建、`Resources/`、补丁、personalizer 和宿主 bridge。段落顺序固定：
+底本是 `Formula/m/multica-desktop.rb`：它有源码构建、`Resources/`、补丁和放进 `libs/arm64-v8a` 的内嵌 CLI（无 personalizer 和宿主 bridge；需要 personalizer/bridge 的形态参考其它桌面 formula）。段落顺序固定：
 
 1. 头部：`desc / homepage / url / sha256 / license / revision / livecheck / bottle`
-2. `depends_on`：`ohos-hap-clt => :build`、`node`、`ohos-sdk-toolchains`、上游 CLI（与官方 core 重名时写全限定名），以及实际调用到的每个工具
+2. `depends_on`：带 `:build`/`:test` 标签的依赖在前、无标签运行时依赖在后，各组内按完整字符串字母序排列。`ohos-hap-clt => :build`、上游 CLI 的 `:build` 依赖、`ohos-sdk-toolchains` 以及构建/测试实际调用的工具（如 `unzip`/`node` 标 `[:build, :test]`）；只有运行期真的调用 brew `node` 时才写无标签 `depends_on "node"`。不声明从不调用的 `zip`
 3. `resource "electron-ohos"`：所有 formula 用同一个版本 pin
 4. `resource "command-line-tools"`：url 和 sha256 与 `Formula/o/ohos-hap-clt.rb` 一致
 5. `patch` 块：遍历 `Patches/<name>-desktop/ohos/*.patch` 动态挂载

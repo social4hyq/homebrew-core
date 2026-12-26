@@ -186,9 +186,17 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
    `cli[].formula` 用 `brew --prefix` 定位（也允许不写 formula、给 spec 目录内
    的相对路径）；`libs[]` 同样按 formula 定位，`name` 是装进 HAP 后的文件名；
    `app_files[].target` 相对 HAP 的
-   `resources/resfile/resources/app/`。`module_overlay` 必须指向 formula 在
-   `pkgshare` 中生成的 `module-acl.json`：它带着 bundle/version 校验，并由
-   packer 合并进最终 `module.json`（弱沙箱与 JIT 权限就靠它）。
+   `resources/resfile/resources/app/`。`module_overlay` 可选：不写时直接用基础 HAP
+   的 `module.json`（Developer ID 侧载 `.app` 的常规形态）；写了则指向 formula 在
+   `pkgshare` 中生成的 `module-acl.json`，它带着 bundle/module/versionName 一致性
+   校验，并由 packer 合并进最终 `module.json`（弱沙箱与 JIT 权限靠它）。注意 ACL
+   权限（如 `READ_WRITE_USER_FILE`）只能由 `module_overlay` 提供，不能写进下面的
+   `sideload_permissions` 让 Developer ID 包去申请。
+   `sideload_permissions` 可选，为字符串数组。写为数组时 `pack-app.sh` 在签名前
+   把基础 `module.json` 的 `requestPermissions` 过滤到该集合，并要求过滤后的
+   集合与配置完全相等（`actual == allowed`，不相等直接报错退出）；不写该键时
+   不过滤权限，直接按基础 HAP 权限签名。因此 `app-package.json` 里的基础 HAP
+   权限集建议显式写出并在 `test` 中断言。
    上游 `package.json` 的 `main` 不是 `main.cjs` 时（例如已构建的第三方主进程
    包），在 spec 里写 `"main": "main.cjs"`：packer 会改写 HAP 内 app 的
    `package.json`，内嵌入口再 `require` 原来的主进程文件。
