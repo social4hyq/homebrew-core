@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.5_snow-shot.tar.gz"
   sha256 "d8eb1f135fd489d0daf2eda5bd5966e1e98e5b6f9f8e55c0c1d76d5770eb3273"
   license "GPL-3.0-or-later"
-  revision 3
+  revision 4
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -13,8 +13,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.5-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "21ec6001ad866c79875d04c50bf5d9f39b434742d392d1d8ed2fa53b4c12d2d7"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.5-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "65ba1fd60aa85e7ac258d4d9438271da3bdd6360e67a38ed8c6f5c3578a1b6a5"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -46,6 +46,7 @@ class SnowShotDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-native" => :build
+  depends_on "ohos-sdk-toolchains" => :build
   depends_on "openexr" => :build
   depends_on "openjph" => :build
   depends_on "openssl@4" => :build
@@ -60,7 +61,6 @@ class SnowShotDesktop < Formula
   depends_on "webp" => :build
   depends_on "zlib-ng-compat" => :build
   depends_on "zstd" => :build
-  depends_on "ohos-sdk-toolchains"
 
   # Publicly mirrored official CLT replaces the private qt-ohos-ci/electron-ohos-ci images.
   resource "command-line-tools" do
