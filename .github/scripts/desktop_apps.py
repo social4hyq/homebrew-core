@@ -68,26 +68,68 @@ def _analytics_footer_note():
 
 DOWNLOAD_TRACK_JS = """
   (function () {
-    var endpoint = __COUNTER_BASE__ + '/hit';
+    var base = __COUNTER_BASE__;
+    var lastRefresh = 0;
+    function fmt(n) {
+      return Math.max(0, Math.trunc(Number(n) || 0)).toLocaleString('en-US');
+    }
+    function bumpLocal(app) {
+      var sel = '[data-dl-count-for="' + app + '"] strong, [data-dl-detail-count="' + app + '"] strong';
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
+        el.textContent = fmt(parseInt((el.textContent || '0').replace(/,/g, ''), 10) + 1);
+      });
+    }
+    function refreshCounts(force) {
+      var now = Date.now();
+      if (!force && now - lastRefresh < 60000) return;
+      lastRefresh = now;
+      fetch(base + '/stats.json', {cache: 'no-store', credentials: 'omit', mode: 'cors'})
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.apps) return;
+          var apps = data.apps;
+          Array.prototype.forEach.call(document.querySelectorAll('[data-dl-count-for]'), function (el) {
+            var s = apps[el.getAttribute('data-dl-count-for')] || {total: 0, atomgit: 0, github: 0};
+            var strong = el.querySelector('strong');
+            if (strong) strong.textContent = fmt(s.total);
+          });
+          Array.prototype.forEach.call(document.querySelectorAll('[data-dl-detail-count]'), function (el) {
+            var s = apps[el.getAttribute('data-dl-detail-count')] || {total: 0, atomgit: 0, github: 0};
+            el.textContent = '';
+            var strong = document.createElement('strong');
+            strong.textContent = fmt(s.total);
+            el.appendChild(strong);
+            el.appendChild(document.createTextNode(' 次（AtomGit ' + fmt(s.atomgit) + ' · GitHub 镜像 ' + fmt(s.github) + '）'));
+          });
+        })
+        .catch(function () {});
+    }
     document.addEventListener('click', function (e) {
       var a = e.target && e.target.closest ? e.target.closest('a[data-dl-app]') : null;
       if (!a) return;
+      var app = a.getAttribute('data-dl-app') || '';
       var body = JSON.stringify({
-        app: a.getAttribute('data-dl-app') || '',
+        app: app,
         v: a.getAttribute('data-dl-v') || '',
         src: a.getAttribute('data-dl-src') || ''
       });
       try {
         if (navigator.sendBeacon) {
-          navigator.sendBeacon(endpoint, body);
+          navigator.sendBeacon(base + '/hit', body);
         } else if (window.fetch) {
-          fetch(endpoint, {
+          fetch(base + '/hit', {
             method: 'POST', body: body,
             headers: {'Content-Type': 'text/plain;charset=UTF-8'},
             keepalive: true, credentials: 'omit'
           }).catch(function () {});
         }
+        bumpLocal(app);
+        setTimeout(function () { refreshCounts(true); }, 5000);
       } catch (_) {}
+    });
+    refreshCounts(true);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') refreshCounts(false);
     });
   })();
 """
@@ -117,7 +159,8 @@ def _download_faq_html():
     return (
         "      <details>\n"
         "        <summary>页面上的「下载次数」是怎么统计的？</summary>\n"
-        "        <p>按本站页面上的下载按钮点击上报统计，汇总 AtomGit 与 GitHub 镜像入口，用于反映大致下载热度。"
+        "        <p>按本站页面上的下载按钮点击上报统计，汇总 AtomGit 与 GitHub 镜像入口，用于反映大致下载热度；"
+        "页面打开及切回标签页时会自动拉取最新计数，若浏览器拦截统计请求则显示最近一次构建时的数据。"
         "同一用户多次点击会重复计数，直接复制安装包直链下载以及被浏览器拦截插件拦截的上报不计入，"
         "因此不完全等同于安装包文件下载完成次数或安装成功次数。计数仅保存应用、版本、渠道与次数，不记录访问者 IP 或个人身份信息。</p>\n"
         "      </details>\n"
@@ -789,7 +832,8 @@ def render_index(catalog):
                 f'侧载需系统 ≥ {esc(MIN_OS_VERSION)} · 应用市场 ≥ {esc(MIN_APP_GALLERY_VERSION)}</a>'
             ) if is_available else ""
             dl_count_html = (
-                f'<div class="dl-count muted" title="按本站下载按钮点击统计，含 AtomGit 与 GitHub 镜像">'
+                f'<div class="dl-count muted" data-dl-count-for="{esc(app["formula"], quote=True)}" '
+                f'title="按本站下载按钮点击统计，含 AtomGit 与 GitHub 镜像">'
                 f'↓ 下载 <strong>{app["download_count"]:,}</strong> 次</div>'
             ) if is_available and app.get("download_count") is not None else ""
             cards.append(f"""
@@ -1028,7 +1072,8 @@ def render_detail(app, catalog):
         download_count_row = ""
         if app.get("download_count") is not None:
             download_count_row = (
-                f'<dt>累计下载</dt><dd><strong>{app["download_count"]:,}</strong> 次'
+                f'<dt>累计下载</dt><dd data-dl-detail-count="{esc(app["formula"], quote=True)}">'
+                f'<strong>{app["download_count"]:,}</strong> 次'
                 f'（AtomGit {app.get("download_atomgit", 0):,} · GitHub 镜像 {app.get("download_github", 0):,}）</dd>'
             )
         download_html = f"""
@@ -1139,9 +1184,18 @@ def catalog_changed(local_catalog, live_text):
         return True
     if not isinstance(live_catalog, dict):
         return True
-    local_body = {k: v for k, v in local_catalog.items() if k != "generated_at"}
-    live_body = {k: v for k, v in live_catalog.items() if k != "generated_at"}
-    return local_body != live_body
+    def _body(cat):
+        body = {k: v for k, v in cat.items() if k != "generated_at"}
+        apps = body.get("apps")
+        if isinstance(apps, list):
+            body["apps"] = [
+                {k: v for k, v in item.items() if k not in ("download_count", "download_atomgit", "download_github")}
+                if isinstance(item, dict) else item
+                for item in apps
+            ]
+        return body
+
+    return _body(local_catalog) != _body(live_catalog)
 
 
 def cmd_changed(args):
