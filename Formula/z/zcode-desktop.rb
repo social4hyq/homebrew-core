@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 9
+  revision 10
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -29,7 +29,6 @@ class ZcodeDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zcode" => :build
-  depends_on "ohos-sdk-toolchains"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
