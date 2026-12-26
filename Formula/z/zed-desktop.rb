@@ -5,7 +5,7 @@ class ZedDesktop < Formula
   version "1.33.0"
   sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
   license "GPL-3.0-or-later"
-  revision 5
+  revision 6
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -26,7 +26,6 @@ class ZedDesktop < Formula
   depends_on "sccache" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
 
   patch_root = Pathname(__dir__).parent.parent
 
