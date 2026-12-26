@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.5.tar.gz"
   sha256 "99d58c67dc9d67bff9852513ed579d6aebea936a55468e9208f78607974a4a2e"
   license "Apache-2.0"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -36,7 +36,6 @@ class RscodeDesktop < Formula
   depends_on "unzip" => [:build, :test]
   depends_on "zig" => :build
   depends_on "zlib-ng-compat" => :build
-  depends_on "ohos-sdk-toolchains"
 
   patch_root = Pathname(__dir__).parent.parent
 
