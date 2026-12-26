@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -14,17 +14,16 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b8e2fbc26bf0822492c39bda3e90d8c16c38995b35c55b51f6f812cc42670dff"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "40da1ea58fd864692d55cd5598237d21541f1aeacc2b9b9fc7c65827ffb42d5a"
   end
 
   depends_on "gnu-tar" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "social4hyq/core/magpie" => :build
-  depends_on "node"
+  depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
-  depends_on "zip"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
