@@ -5,7 +5,7 @@ class ClaudeCodeDesktop < Formula
   version "19.39161.7"
   sha256 "6bc863db5da0664feb3811e27d04a9afe6ae617d3ed7516b092d773bc7d44ac7"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 5
+  revision 6
 
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
@@ -78,7 +78,6 @@ class ClaudeCodeDesktop < Formula
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hybrora-import/import-preload.cjs
     Resources/_shared/hybrora-import/import.css
-    Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
     Resources/claude-code-desktop/README.md
@@ -291,7 +290,6 @@ class ClaudeCodeDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
-    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     cp tap_root/"Resources/_shared/hybrora-import/import.css", app
     cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app
@@ -456,7 +454,6 @@ class ClaudeCodeDesktop < Formula
     RESOURCE_FILES.grep(%r{/app/|/tests/}).each do |file|
       cp tap_root/file, test_sources/File.basename(file)
     end
-    cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", test_sources
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", test_sources
     cp tap_root/"Resources/_shared/hybrora-import/import.css", test_sources
     cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", test_sources
@@ -527,7 +524,6 @@ class ClaudeCodeDesktop < Formula
                  Digest::SHA256.file(icon).hexdigest
 
     listing = shell_output("unzip -l #{hap}")
-    assert_includes listing, "resources/resfile/resources/app/quit-confirmation.cjs"
     assert_includes listing, "resources/resfile/resources/app/claude-import.cjs"
     assert_includes listing, "resources/resfile/resources/app/claude-asar-patch.cjs"
     assert_includes listing, "resources/resfile/resources/app/node_modules/tar-stream/package.json"
