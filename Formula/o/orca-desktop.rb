@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -16,8 +16,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.321-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b7f4972eebaec9be9cdfbc1dbd8917057fa8f1dc658924c686963e337a57d147"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.321-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3178ed2cd8479e5020255f4fef41af86fe6a665ee909f6fd969125a923f34c4e"
   end
 
   depends_on "gnu-tar" => :build
@@ -27,7 +27,6 @@ class OrcaDesktop < Formula
   depends_on "orca" => :build
   depends_on "pcre2" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
