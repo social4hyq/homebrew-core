@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 18
+  revision 19
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r28"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6771afa2c095fc151ed1ebc59c1ab16fa41ded7df58bbf63c176b5dae2b30a14"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r29"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c4dc759f7aa88ef51fe03e0d397518d9ca720a442a097735e57adb4ad481084b"
   end
 
   depends_on "gnu-tar" => :build
@@ -23,7 +23,6 @@ class BrunoDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
-  depends_on "ohos-sdk-toolchains"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
