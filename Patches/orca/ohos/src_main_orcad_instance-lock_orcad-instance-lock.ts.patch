@@ -1,5 +1,4 @@
 diff --git a/src/main/orcad/instance-lock/orcad-instance-lock.ts b/src/main/orcad/instance-lock/orcad-instance-lock.ts
-index fb377439..3ce6dd69 100644
 --- a/src/main/orcad/instance-lock/orcad-instance-lock.ts
 +++ b/src/main/orcad/instance-lock/orcad-instance-lock.ts
 @@ -1,7 +1,7 @@
@@ -11,15 +10,15 @@ index fb377439..3ce6dd69 100644
  import { hostname, userInfo } from 'node:os'
  import { join } from 'node:path'
  import process from 'node:process'
-@@ -26,6 +26,7 @@ import { profileStateAccessMachineIdentity } from '../../persistence/profile-sta
+@@ -23,6 +23,7 @@
  import { orcadDataRootIsOnLocalDisk } from './orcad-data-root-locality'
  import type { OrcadReclaimHintRuntime } from '../../../shared/remote-runtime/orcad-lifecycle/orcad-stale-lock-reclaim'
  import { reclaimedUnexpectedExit } from '../host-lifecycle/orcad-unexpected-exit'
 +import { publishStagedFileExclusively } from '../../../shared/file-write/publish-staged-file'
  import type { OrcadUnexpectedExit } from '../../../shared/remote-runtime/orcad-lifecycle/orcad-unexpected-exit'
+ import { errorMessage } from '../../../shared/errors/error-message'
  import {
-   orcadLockHolderLocality,
-@@ -143,7 +144,7 @@ export function acquireOrcadInstanceLock(
+@@ -148,7 +149,7 @@
      const staged = `${lockPath}.staged-${process.pid}-${randomUUID()}`
      try {
        writeFileSync(staged, contents, { flag: 'wx', mode: 0o600 })
