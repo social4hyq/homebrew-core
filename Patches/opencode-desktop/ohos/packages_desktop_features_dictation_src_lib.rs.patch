@@ -1,6 +1,44 @@
 --- a/packages/desktop/features/dictation/src/lib.rs
 +++ b/packages/desktop/features/dictation/src/lib.rs
-@@ -324,6 +324,13 @@
+@@ -220,6 +220,8 @@
+     pub(crate) backend: OnceCell<Backend>,
+     /// Where Hex is, when known (`Backend::presence`).
+     pub(crate) presence: Option<Presence>,
++    #[cfg(target_env = "ohos")]
++    pub(crate) model_progress: Option<hex_client::ModelDownloadProgress>,
+     /// Keeps this window's waker registered until this `Dictation` is dropped or replaced.
+     pub(crate) watching: OnceCell<WatchGuard>,
+     pub(crate) phase: Phase,
+@@ -242,6 +244,8 @@
+         Dictation {
+             backend: OnceCell::new(),
+             presence: None,
++            #[cfg(target_env = "ohos")]
++            model_progress: None,
+             watching: OnceCell::new(),
+             phase: Phase::Idle,
+             heard: Arc::default(),
+@@ -261,6 +265,8 @@
+         Dictation {
+             backend: OnceCell::from(backend),
+             presence,
++            #[cfg(target_env = "ohos")]
++            model_progress: None,
+             watching: OnceCell::new(),
+             phase: Phase::Idle,
+             heard: Arc::default(),
+@@ -315,6 +321,10 @@
+     /// True when dictation has an active recording, a visible error banner, an armed timer wake to
+     /// clear, or a Hex presence update waiting to be applied.
+     pub fn needs_poll(&self) -> bool {
++        #[cfg(target_env = "ohos")]
++        if self.model_progress.is_some() || hex_client::model_download_active() {
++            return true;
++        }
+         if self.active() || self.error().is_some() || matches!(self.wake.get(), WakeState::Armed(_)) {
+             return true;
+         }
+@@ -324,6 +334,13 @@
  
      /// The mic shows while Hex is present, a recording is active, or a failure still stands.
      pub(crate) fn shows_mic(&self, backend: &Backend) -> bool {
@@ -14,7 +52,7 @@
          self.active()
              || matches!(self.phase, Phase::Failed { .. })
              || matches!(backend, Backend::Fake)
-@@ -458,6 +465,24 @@
+@@ -458,6 +475,28 @@
      };
      match fix {
          Fix::Install => {
@@ -26,12 +64,16 @@
 +                    sync_wake(host.dictation(), tx.clock(), tx);
 +                    return;
 +                }
-+                dismiss_notice(host);
 +                if models_ready {
++                    dismiss_notice(host);
 +                    host.dictation_mut().presence = Some(Presence::Stopped);
 +                    toggle(host, tx);
 +                } else {
++                    dismiss_error(host);
++                    let progress = hex_client::model_download_progress(&support);
++                    host.dictation_mut().model_progress = progress;
 +                    host.dictation_mut().presence = Some(Presence::Missing);
++                    sync_wake(host.dictation(), tx.clock(), tx);
 +                }
 +                return;
 +            }
@@ -39,3 +81,32 @@
              harness_log::open_url(tx, hex_client::DOWNLOAD);
          }
          Fix::OpenHex => {
+@@ -641,6 +680,10 @@
+ 
+ /// Next `tx.clock()` deadline required by `d.phase` after all due events for `now` have settled.
+ fn next_wake(d: &Dictation, now: f64) -> Option<f64> {
++    #[cfg(target_env = "ohos")]
++    if d.model_progress.as_ref().is_some_and(|p| p.error.is_none()) || hex_client::model_download_active() {
++        return Some(now + 0.35);
++    }
+     // On time for the slow-start line, the fake's next step, the hung-finish limit, or transient
+     // error expiry; a Hex thread without a window waker yet is checked again soon.
+     let next = match &d.phase {
+@@ -694,6 +737,17 @@
+             presence_changed = true;
+         }
+     }
++    #[cfg(target_env = "ohos")]
++    if let Backend::Hex { support, .. } = resolve_backend(&*host) {
++        let mp = hex_client::model_download_progress(&support);
++        if mp.is_some() && matches!(host.dictation().phase, Phase::Failed { .. }) {
++            dismiss_error(host);
++        }
++        if mp != host.dictation().model_progress {
++            host.dictation_mut().model_progress = mp;
++            presence_changed = true;
++        }
++    }
+     if let Phase::Failed { until: Some(t), .. } = host.dictation().phase {
+         let dismissed = now + 1e-9 >= t && dismiss_error(host);
+         if dismissed {

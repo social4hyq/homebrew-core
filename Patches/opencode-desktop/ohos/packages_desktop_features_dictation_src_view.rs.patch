@@ -1,0 +1,83 @@
+--- a/packages/desktop/features/dictation/src/view.rs
++++ b/packages/desktop/features/dictation/src/view.rs
+@@ -152,6 +152,10 @@
+ fn overlay_inner(host: &dyn DictationHost, p: &Pal, ops: &dyn overlay_ops::OverlayOps) -> Vec<El> {
+     let max_w = notice_max_w();
+     let anchor = host.dictation_notice_anchor();
++    #[cfg(target_env = "ohos")]
++    if let Some(mp) = &host.dictation().model_progress {
++        return model_download_overlay(p, mp, anchor, max_w, ops);
++    }
+     match &host.dictation().phase {
+         Phase::Starting { slow: true, .. } => {
+             let tip = notice_surface(p, "dictation-preparing", max_w)
+@@ -211,6 +215,69 @@
+     }
+ }
+ 
++
++#[cfg(target_env = "ohos")]
++fn model_download_overlay(
++    p: &Pal,
++    mp: &hex_client::ModelDownloadProgress,
++    anchor: &str,
++    max_w: f32,
++    ops: &dyn overlay_ops::OverlayOps,
++) -> Vec<El> {
++    let bar_w = (max_w - NOTICE_PAD_X * 2.0 - 16.0).clamp(80.0, 320.0);
++    if let Some(error) = &mp.error {
++        let message = format!("Model download failed: {error}");
++        let content_w = rune::text::measure(&message, &[], UI_SMALL, None).0.ceil().clamp(80.0, bar_w);
++        let message_el = text(message.clone())
++            .key("dictation-model-dl-error")
++            .font(UI_SMALL)
++            .color(p.danger)
++            .wrap_anywhere()
++            .w(content_w)
++            .align(Align::Center);
++        let card = ops
++            .wire_fix_card(
++                notice_stack(p, "dictation-model-download-error", max_w)
++                    .role("dialog")
++                    .label(message.clone())
++                    .focus_return(anchor),
++            )
++            .child(message_el)
++            .child(row().w(bar_w).justify_center().center_y().child(ops.wire_fix(fix_button_el(p, Fix::Install), Fix::Install)));
++        return vec![anchored_notice(card, anchor)];
++    }
++    let total_mb = (mp.total_bytes as f64 / 1_000_000.0).round().max(1.0);
++    let done_mb = (mp.done_bytes as f64 / 1_000_000.0).floor().min(total_mb);
++    let frac = if mp.total_bytes > 0 {
++        (mp.done_bytes as f32 / mp.total_bytes as f32).clamp(0.02, 1.0)
++    } else {
++        0.05
++    };
++    let title = match mp.stage {
++        hex_client::ModelDownloadStage::Downloading => "Downloading speech model…",
++        hex_client::ModelDownloadStage::Verifying => "Verifying speech model…",
++        hex_client::ModelDownloadStage::Starting => "Starting Hex…",
++    };
++    let head = row()
++        .w(bar_w)
++        .center_y()
++        .gap(NOTICE_GAP)
++        .child(activity_ring_sized(p, 12.0))
++        .child(text(title).font(UI_SMALL).color(p.muted).grow(1.0).shrink().min_w(0.0).truncate_fade())
++        .child(text(format!("{done_mb:.0} / {total_mb:.0} MB")).font(UI_SMALL).color(p.text));
++    let bar = el()
++        .key("dictation-model-dl-track")
++        .role("progressbar")
++        .w(bar_w)
++        .h(5.0)
++        .radius(2.5)
++        .clip_rounded(2.5)
++        .fill(p.layer3)
++        .child(el().key("dictation-model-dl-fill").w(bar_w * frac).h(5.0).radius(2.5).fill(p.icon).motion(Spring::new(0.25, 0.0)));
++    let card = notice_stack(p, "dictation-model-download", max_w).child(head).child(bar);
++    vec![anchored_notice(card, anchor)]
++}
++
+ /// Dictation preparation and failures float above the mic without changing the composer height.
+ #[inline]
+ pub fn overlay<H: DictationHost + 'static>(host: &H, p: &Pal) -> Vec<El> {
