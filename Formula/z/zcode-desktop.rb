@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 7
+  revision 8
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -57,6 +57,7 @@ class ZcodeDesktop < Formula
     Resources/zcode-desktop/tests/close-handler.test.cjs
     Resources/zcode-desktop/tests/embedded-startup.test.cjs
     Resources/zcode-desktop/tests/lifecycle.test.cjs
+    Resources/zcode-desktop/tests/quit-cleanup.test.cjs
     Resources/zcode-desktop/tests/server-auth.test.cjs
     Resources/zcode-desktop/tests/sideload.test.cjs
     Resources/zcode-desktop/tests/tray.test.cjs
@@ -398,6 +399,7 @@ class ZcodeDesktop < Formula
     assert_includes bytecode.force_encoding(Encoding::BINARY), "windowStageEvent"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/active-sessions.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/lifecycle.test.cjs"
+    system "node", "--test", tap_root/"Resources/zcode-desktop/tests/quit-cleanup.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/server-auth.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/tray.test.cjs"
     system "node", "--test", tap_root/"Resources/zcode-desktop/tests/close-handler.test.cjs"
