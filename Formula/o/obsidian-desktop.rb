@@ -6,7 +6,7 @@ class ObsidianDesktop < Formula
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 44
+  revision 45
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r48"
@@ -17,7 +17,6 @@ class ObsidianDesktop < Formula
   depends_on "ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "node"
-  depends_on "ohos-sdk-toolchains"
 
   VERSION_PINS = %w[
     Resources/obsidian-desktop/app/vendor.json
