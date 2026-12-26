@@ -4,7 +4,7 @@ class MulticaDesktop < Formula
   url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.2.tar.gz"
   sha256 "55a9bd465ceaee3563779002b82b61be46fb39aa6e59c6125bc656f9c3c2c114"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -23,7 +23,6 @@ class MulticaDesktop < Formula
   depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "zip"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
