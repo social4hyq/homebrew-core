@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 47
+  revision 48
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r55"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b519c37b6fa66a1fa2d112d1a3c75a8513876383e686c6c484578f2fa971a0da"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r56"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "71e9f2e39e98d17ad88769d76d760d5427ef514e4160ed4c63aa6141c069ba76"
   end
 
   depends_on "node" => [:build, :test]
@@ -25,7 +25,6 @@ class HerdrAppDesktop < Formula
   depends_on "social4hyq/core/herdr-core" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zig@0.16" => :build
-  depends_on "ohos-sdk-toolchains"
 
   patch_root = Pathname(__dir__).parent.parent
 
