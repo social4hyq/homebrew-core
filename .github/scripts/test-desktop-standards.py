@@ -91,6 +91,11 @@ def main():
          {"stage": "'quit-confirmation.cjs'\n", "test_js": "require('./quit-confirmation.cjs')\n"}, 1),
         ("quit-confirmation only in test file", '  # quit-confirmation.cjs\n', {"test_js": "quit-confirmation\n"}, 1),
         ("no quit-confirmation mention passes", "", {}, 0),
+        ("untagged ohos-sdk-toolchains flagged", '  depends_on "ohos-sdk-toolchains"\n', {}, 1),
+        ("untagged ohos-app flagged", '  depends_on "ohos-app"\n', {}, 1),
+        ("qualified untagged ohos-app flagged", '  depends_on "social4hyq/core/ohos-app"\n', {}, 1),
+        ("build-tagged ohos-sdk-toolchains passes", '  depends_on "ohos-sdk-toolchains" => :build\n', {}, 0),
+        ("brewui exempt from runtime tool dep rule", '  depends_on "ohos-app"\n', {"formula_name": "brewui-desktop"}, 0),
     ]
     for label, extra, opts, expect in rule_cases:
         opts = opts or {}
@@ -98,15 +103,20 @@ def main():
         try:
             os.makedirs(os.path.join(root, "Formula/o"))
             os.makedirs(os.path.join(root, "Formula/t"))
-            app_dir = os.path.join(root, "Resources/t-desktop/app")
+            fname = opts.get("formula_name", "t-desktop")
+            if fname != "t-desktop":
+                os.makedirs(os.path.join(root, "Formula", fname[0]))
+            app_dir = os.path.join(root, "Resources", fname, "app")
             os.makedirs(app_dir)
             os.makedirs(os.path.join(root, "Resources/t-desktop/tests"))
             clt_url, clt_sha = "https://example.com/clt.tar.gz", "1" * 64
             with open(os.path.join(root, "Formula/o/ohos-hap-clt.rb"), "w") as fh:
                 fh.write(f'class OhosHapClt < Formula\n  url "{clt_url}"\n  sha256 "{clt_sha}"\nend\n')
             body = opts.get("body", '  def install\n  end\n')
-            with open(os.path.join(root, "Formula/t/t-desktop.rb"), "w") as fh:
-                fh.write(f'class TDesktop < Formula\n  url "{RELEASE_ASSET}"\n  sha256 "{SHA}"\n{extra}{body}end\n')
+            fdir = fname[0] if fname != "t-desktop" else "t"
+            klass = "BrewuiDesktop" if fname == "brewui-desktop" else "TDesktop"
+            with open(os.path.join(root, "Formula", fdir, f"{fname}.rb"), "w") as fh:
+                fh.write(f'class {klass} < Formula\n  url "{RELEASE_ASSET}"\n  sha256 "{SHA}"\n{extra}{body}end\n')
             with open(os.path.join(app_dir, "main.cjs"), "w") as fh:
                 fh.write(opts.get("js", ""))
             if "stage" in opts:
@@ -115,7 +125,7 @@ def main():
             if "test_js" in opts:
                 with open(os.path.join(root, "Resources/t-desktop/tests/main.test.cjs"), "w") as fh:
                     fh.write(opts["test_js"])
-            out = subprocess.run([sys.executable, SCRIPT, "--strict", "--changed", '["t-desktop"]', "--root", root],
+            out = subprocess.run([sys.executable, SCRIPT, "--strict", "--changed", json.dumps([fname]), "--root", root],
                                  capture_output=True, text=True)
             got = [line for line in out.stdout.splitlines() if line.startswith("::error")]
             ok = out.returncode == (1 if expect else 0) and len(got) == expect

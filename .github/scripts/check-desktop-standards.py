@@ -102,6 +102,17 @@ def check_quit_confirmation_ref(name, rel, text, root):
     report(rel, f"{name}: packs quit-confirmation.cjs but no non-test JS/TS file references it")
 
 
+RUNTIME_TOOL_DEP = re.compile(r'^\s*depends_on "(?:social4hyq/core/)?(?:ohos-app|ohos-sdk-toolchains)"\s*$', re.M)
+
+
+def check_runtime_tool_deps(name, rel, text):
+    if name == "brewui-desktop":
+        return
+    for m in RUNTIME_TOOL_DEP.finditer(text):
+        dep = re.search(r'"([^"]+)"', m.group(0)).group(1)
+        report(rel, f'{name}: untagged runtime depends_on "{dep}" (scope to :build or remove)')
+
+
 def check_clt(root, formulae):
     pins = {}
     for name, rel in formulae.items():
@@ -163,6 +174,7 @@ def main():
         check_version_pins(name, formulae[name], text, root)
         check_zip_dependency(formulae[name], text)
         check_quit_confirmation_ref(name, formulae[name], text, root)
+        check_runtime_tool_deps(name, formulae[name], text)
     check_clt(root, formulae)
 
     print(f"check-desktop-standards: {len(wanted & set(formulae))} formula(e) checked, {len(findings)} finding(s)")
