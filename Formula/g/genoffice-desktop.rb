@@ -1,12 +1,11 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.259.tar.gz"
-  sha256 "d37bdc0fb274210ca7518b5e10c93e42c6857f4631331b30f535e97d717a8097"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.549.tar.gz"
+  sha256 "e15138631a3c405707a07ac2056b0e1988e9dbc45568b6e3f9dc0e29779661ba"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
 
   livecheck do
     url :stable
@@ -14,17 +13,17 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.259-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "49e643b677a9ea9e8ceed4ddf427f73aeba261b6f15fd6c6f8b1823fe090b794"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.549-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fee82db8725db038d375affd294323c09ea173dd0b9a2aa5718e6c2620776717"
   end
 
   depends_on "genoffice" => :build
   depends_on "gnu-tar" => :build
+  depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
-  depends_on "node"
+  depends_on "python@3.15" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
-  depends_on "zip"
 
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
@@ -46,6 +45,7 @@ class GenofficeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/genoffice-desktop/app-package.json
     Resources/genoffice-desktop/ohos/EntryAbility.ets
     Resources/genoffice-desktop/ohos/PermissionGuide.ets
@@ -183,14 +183,6 @@ class GenofficeDesktop < Formula
     cp_r buildpath/"node_modules/ws", gsk/"ws"
     gsk.find { |path| path.unlink if path.symlink? }
 
-    # xlsx sidecar: it needs the .bin suffix (bare names and .so go through the
-    # native-library pipeline and break .codesign). Copy it from the genoffice
-    # keg: the pipeline signs keg ELF files but not files inside the HAP, and an
-    # unsigned executable fails to spawn (EACCES); the copy keeps the signature.
-    (resources/"native").mkpath
-    cp formula_opt_prefix("genoffice")/"libexec/native/xlsx-sidecar", resources/"native/xlsx-sidecar.bin"
-    chmod 0755, resources/"native/xlsx-sidecar.bin"
-
     %w[LICENSE LICENSE-UNICODE.txt NOTICE].each do |name|
       cp buildpath/name, resources/name
     end
@@ -296,8 +288,21 @@ class GenofficeDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "genoffice-desktop-unsigned.hap"
+    # The xlsx sidecar ELF must live under libs/arm64-v8a with an executableBinaryPaths
+    # entry: ELFs under resfile fail spawn with EPERM even at mode 0755. Its .bin
+    # suffix and stored entry keep it out of the native-library strip pipeline.
+    built_hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
+    embed_spec = buildpath/"genoffice-sidecar-embed.json"
+    embed_spec.write JSON.generate("files" => [
+      { "source" => (formula_opt_prefix("genoffice")/"libexec/native/xlsx-sidecar").to_s,
+        "target" => "libs/arm64-v8a/xlsx-sidecar.bin", "mode" => 0755,
+        "stored" => true, "executable" => true },
+    ])
+    embedded_hap = buildpath/"genoffice-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           built_hap, embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap
 
     # The ACL variant also requests the ACL-gated permissions (user files,
     # pasteboard) and the two kernel ACLs (WebAssembly for pdfium/rhwp).
@@ -399,11 +404,16 @@ class GenofficeDesktop < Formula
     assert_equal version.to_s, package["version"]
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
-    # code signature.
-    sidecar = shell_output("unzip -p #{hap} resources/resfile/resources/native/xlsx-sidecar.bin")
+    # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
+    assert_includes listing, "libs/arm64-v8a/xlsx-sidecar.bin"
+    refute_includes listing, "resources/resfile/resources/native/xlsx-sidecar.bin"
+    sidecar = shell_output("unzip -p #{hap} libs/arm64-v8a/xlsx-sidecar.bin")
     assert_includes sidecar.b, ".codesign"
 
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
+    assert_equal true, module_json.dig("module", "extractNativeLibs")
+    assert_includes module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/xlsx-sidecar.bin"
     assert_equal version.to_s, module_json.dig("app", "versionName")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
