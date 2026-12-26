@@ -8,7 +8,7 @@ class OrcaDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -21,14 +21,13 @@ class OrcaDesktop < Formula
   end
 
   depends_on "gnu-tar" => :build
+  depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "openjdk" => :build
   depends_on "orca" => :build
   depends_on "pcre2" => :build
-  depends_on "node"
+  depends_on "unzip" => [:build, :test]
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
-  depends_on "zip"
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
