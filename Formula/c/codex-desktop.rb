@@ -5,7 +5,7 @@ class CodexDesktop < Formula
   version "26.1215.61830"
   sha256 "3c188d1671d4f4624c256d310526eca1a595fcf5362082f455a4079794e9d13e"
   license :cannot_represent # OpenAI service and software terms
-  revision 4
+  revision 5
 
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
@@ -13,8 +13,8 @@ class CodexDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.61830-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1192cb064ea642cb08501bccb5e4a06cba474a19f60f37b94b79954eb0730b18"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1215.61830-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "01de0277af245889f190b5aab6b1619496a70bcfc3b6123f0274b136d0db06ae"
   end
 
   depends_on "bzip2" => :build
@@ -27,9 +27,9 @@ class CodexDesktop < Formula
   depends_on "openssl@3" => :build
   depends_on "patchelf" => :build
   depends_on "python@3.15" => :build
+  depends_on "unzip" => [:build, :test]
   depends_on "xz" => :test
   depends_on "ohos-sdk-toolchains"
-  depends_on "unzip"
 
   VERSION_PINS = %w[
     Resources/codex-desktop/package.json
