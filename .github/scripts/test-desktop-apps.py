@@ -222,10 +222,13 @@ def test_download_counter_display():
         assert '↓ 下载 <strong>1,234</strong> 次' in alpha_chunk
         assert 'class="dl-count' not in beta_chunk and "data-dl-app" not in beta_chunk
         assert "https://counter.example.workers.dev" in page and "/hit" in page
+        assert 'data-dl-count-for="alpha-desktop"' in alpha_chunk
+        assert "/stats.json" in page and "visibilitychange" in page
         assert "页面上的「下载次数」是怎么统计的？" in page
 
         alpha_page = desktop_apps.render_detail(catalog["apps"][0], catalog)
         assert "<dt>累计下载</dt>" in alpha_page and "1,234" in alpha_page
+        assert 'data-dl-detail-count="alpha-desktop"' in alpha_page
         assert "AtomGit 1,200" in alpha_page and "GitHub 镜像 34" in alpha_page
         assert 'data-dl-src="github"' in alpha_page
         assert 'href="https://atomgit.example/alpha.app"' in alpha_page
@@ -318,6 +321,19 @@ def test_catalog_changed():
     assert desktop_apps.catalog_changed(local, "") is True
     assert desktop_apps.catalog_changed(local, "not json") is True
     assert desktop_apps.catalog_changed(local, "[]") is True
+
+    local_counts = json.loads(json.dumps(local))
+    local_counts["apps"][0].update({"download_count": 10, "download_atomgit": 8, "download_github": 2})
+    live_other_counts = json.dumps({
+        "schema_version": 1,
+        "generated_at": "2026-12-24T01:00:00Z",
+        "apps": [{
+            "formula": "alpha-desktop", "version": "1.0.1", "sha256": "bb",
+            "download_count": 3, "download_atomgit": 2, "download_github": 1,
+        }],
+    })
+    assert desktop_apps.catalog_changed(local_counts, live_other_counts) is False
+    assert local_counts["apps"][0]["download_count"] == 10
 
 
 def main():
