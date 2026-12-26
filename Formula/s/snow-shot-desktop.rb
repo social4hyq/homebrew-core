@@ -4,7 +4,7 @@ class SnowShotDesktop < Formula
   url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.5_snow-shot.tar.gz"
   sha256 "d8eb1f135fd489d0daf2eda5bd5966e1e98e5b6f9f8e55c0c1d76d5770eb3273"
   license "GPL-3.0-or-later"
-  revision 3
+  revision 4
 
   livecheck do
     url "https://github.com/mg-chao/snow-shot.git"
@@ -46,6 +46,7 @@ class SnowShotDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk-native" => :build
+  depends_on "ohos-sdk-toolchains" => :build
   depends_on "openexr" => :build
   depends_on "openjph" => :build
   depends_on "openssl@4" => :build
@@ -60,7 +61,6 @@ class SnowShotDesktop < Formula
   depends_on "webp" => :build
   depends_on "zlib-ng-compat" => :build
   depends_on "zstd" => :build
-  depends_on "ohos-sdk-toolchains"
 
   # Publicly mirrored official CLT replaces the private qt-ohos-ci/electron-ohos-ci images.
   resource "command-line-tools" do
