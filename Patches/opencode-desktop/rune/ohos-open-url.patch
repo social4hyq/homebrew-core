@@ -1,6 +1,8 @@
+diff --git a/crates/rune-shell/src/open_url.rs b/crates/rune-shell/src/open_url.rs
+index ab323f8f2..e1a8b23f2 100644
 --- a/crates/rune-shell/src/open_url.rs
 +++ b/crates/rune-shell/src/open_url.rs
-@@ -56,6 +56,12 @@
+@@ -56,6 +56,12 @@ pub use rune_el::open_url::{HistoryAction, HistoryRequest, OpenUrlError};
  /// Opens `link` on Unix desktop with an optional Wayland `XDG_ACTIVATION_TOKEN` and logs failures.
  #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
  #[doc(hidden)] pub fn open_system_with_token(link: &Link, token: Option<&str>) -> Result<(), OpenUrlError> {
@@ -13,7 +15,7 @@
      let opened = wayland::open_xdg(&link.url, token);
      if let Err(e) = &opened {
          eprintln!("{}", format_failure_log(&link.url, link.redact_logs, e));
-@@ -63,6 +69,26 @@
+@@ -63,6 +69,26 @@ pub use rune_el::open_url::{HistoryAction, HistoryRequest, OpenUrlError};
      opened
  }
  
@@ -40,7 +42,7 @@
  #[cfg(target_arch = "wasm32")]
  #[doc(hidden)] pub fn open(url: &str) -> Result<(), OpenUrlError> {
      rune_host::platform::target_hooks::web_open_url(url).map_err(OpenUrlError::Failed)
-@@ -137,7 +163,14 @@
+@@ -137,7 +163,14 @@ pub use rune_el::open_url::{HistoryAction, HistoryRequest, OpenUrlError};
  
  #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
  #[doc(hidden)] pub fn open(url: &str) -> Result<(), OpenUrlError> {

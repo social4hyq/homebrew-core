@@ -1,8 +1,8 @@
-OHOS: Let the bundled Hex microphone offer installation on first use.
-
+diff --git a/packages/desktop/features/dictation/src/machine.rs b/packages/desktop/features/dictation/src/machine.rs
+index 767b675..18734af 100644
 --- a/packages/desktop/features/dictation/src/machine.rs
 +++ b/packages/desktop/features/dictation/src/machine.rs
-@@ -176,6 +176,7 @@
+@@ -176,6 +176,7 @@ pub(crate) fn step(d: &mut Dictation, event: Event) -> (bool, Option<Effect>) {
              d.phase = Phase::Failed { problem, until, notice: Notice::Shown };
              (notice != Notice::Shown, None)
          }

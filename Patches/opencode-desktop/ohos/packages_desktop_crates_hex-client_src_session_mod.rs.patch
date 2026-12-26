@@ -1,8 +1,8 @@
-OHOS: Offer the bundled Hex installer when dictation has no Hex.
-
+diff --git a/packages/desktop/crates/hex-client/src/session/mod.rs b/packages/desktop/crates/hex-client/src/session/mod.rs
+index f4b2968..c557833 100644
 --- a/packages/desktop/crates/hex-client/src/session/mod.rs
 +++ b/packages/desktop/crates/hex-client/src/session/mod.rs
-@@ -88,7 +88,13 @@
+@@ -98,7 +98,13 @@ impl Problem {
  /// throws them away.
  pub fn dictate(file: &Path, support: &Path, source: &str, cmds: &Receiver<Cmd>, heard: &mut dyn FnMut(Heard)) {
      let warming = match crate::install::presence(file, support) {
@@ -17,7 +17,7 @@ OHOS: Offer the bundled Hex installer when dictation has no Hex.
          Presence::Stopped => match start_hex(file, support, cmds) {
              Some(Ok(())) => true,
              Some(Err(p)) => return heard(Heard::Failed(p)),
-@@ -124,7 +130,11 @@
+@@ -134,7 +140,11 @@ fn start_hex(file: &Path, support: &Path, cmds: &Receiver<Cmd>) -> Option<Result
          return Some(Err(Problem { says: why, fix: Some(Fix::OpenHex) }));
      }
      let since = Instant::now();
