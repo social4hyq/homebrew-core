@@ -572,12 +572,7 @@ BASE_CSS = """
     .req-how { margin-top: 6px; color: var(--muted); font-size: 13px; }
     .req-warning { margin-top: 12px !important; font-weight: 600; }
     .req-guide-link { display: inline-block; margin-top: 10px; font-size: 13px; font-weight: 600; }
-    .sideload-mini {
-      display: block; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45;
-      background: var(--req-bg); color: var(--req-accent); border: 1px solid var(--req-border);
-    }
-    .sideload-mini:hover { text-decoration: underline; }
-    .dl-count { font-size: 12px; margin-top: -4px; }
+    .dl-count { font-size: 12px; }
     .dl-count strong { color: var(--text); }
     .app-group { margin-top: 30px; }
     .group-head h2 { margin: 0 0 4px; font-size: 22px; }
@@ -827,10 +822,6 @@ def render_index(catalog):
                 app.get("compat") or "", app.get("description") or "",
                 key,
             ]).lower()
-            sideload_mini = (
-                f'<a class="sideload-mini" href="#sideload-requirements">'
-                f'侧载需系统 ≥ {esc(MIN_OS_VERSION)} · 应用市场 ≥ {esc(MIN_APP_GALLERY_VERSION)}</a>'
-            ) if is_available else ""
             dl_count_html = (
                 f'<div class="dl-count muted" data-dl-count-for="{esc(app["formula"], quote=True)}" '
                 f'title="按本站下载按钮点击统计，含 AtomGit 与 GitHub 镜像">'
@@ -846,7 +837,6 @@ def render_index(catalog):
             </div>
           </div>
           <p class="desc">{esc(app.get("description") or "")}</p>
-          {sideload_mini}
           {dl_count_html}
           <div class="actions">{''.join(card_actions)}</div>
         </article>""")
