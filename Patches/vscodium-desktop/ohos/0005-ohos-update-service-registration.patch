@@ -1,0 +1,22 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Register Linux update service on OpenHarmony
+
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+index ca0d6bca..10280679 100644
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -1221,12 +1221,13 @@ export class CodeApplication extends Disposable {
+ 		const services = new ServiceCollection();
+ 
+ 		// Update
+-		switch (process.platform) {
++		switch (process.platform as string) {
+ 			case 'win32':
+ 				services.set(IUpdateService, new SyncDescriptor(Win32UpdateService));
+ 				break;
+ 
+ 			case 'linux':
++			case 'openharmony':
+ 				if (isLinuxSnap) {
+ 					services.set(IUpdateService, new SyncDescriptor(SnapUpdateService, [process.env['SNAP'], process.env['SNAP_REVISION']]));
+ 				} else {

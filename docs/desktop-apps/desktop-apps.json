@@ -365,6 +365,23 @@
       "icon_source_url": "https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/zed/resources/app-icon.png",
       "icon_terms": "Zed 官方应用图标（未修改；商标归 Zed Industries，按官方品牌指南作社区移植标识）",
       "icon_terms_url": "https://zed.dev/brand"
+    },
+    {
+      "formula": "vscodium-desktop",
+      "title": "VSCodium",
+      "category": "oss",
+      "description": "基于 VSCodium 开源项目构建的 OpenHarmony PC 社区桌面移植版，非 VSCodium 官方发布；提供代码编辑、集成终端与 Open VSX 扩展支持。",
+      "homepage": "https://vscodium.com/",
+      "homepage_label": "官方网站",
+      "features": [
+        "基于上游 VSCodium 与 Code OSS 1.143.1 源码构建应用层",
+        "关闭遥测与应用内自更新，默认使用 Open VSX 扩展源",
+        "集成终端与 rg 搜索使用本机 Homebrew 工具链"
+      ],
+      "license": "MIT（应用层；运行时组件许可详见各上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/VSCodium/vscodium/blob/ca7f7b44b5e5c3faa663f6cdc043998f71936653/src/stable/resources/linux/code.png",
+      "icon_terms": "上游 VSCodium 应用图标（MIT 仓库原图，未修改；仅作社区移植来源标识，不暗示官方发布或背书）",
+      "icon_terms_url": "https://github.com/VSCodium/vscodium/blob/ca7f7b44b5e5c3faa663f6cdc043998f71936653/LICENSE"
     }
   ]
 }

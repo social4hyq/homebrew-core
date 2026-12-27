@@ -1,0 +1,57 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Use plain node_modules and universal gallery target on OpenHarmony
+
+diff --git a/src/bootstrap-esm.ts b/src/bootstrap-esm.ts
+index 555f0066..270f5e9d 100644
+--- a/src/bootstrap-esm.ts
++++ b/src/bootstrap-esm.ts
+@@ -201,7 +201,11 @@ function enableASARSupport(): void {
+ 	});
+ 
+ 	try {
+-		createRequire(import.meta.url).resolve('node:fs');
++		if (process.platform === 'openharmony') {
++			createRequire(import.meta.url)('node:fs');
++		} else {
++			createRequire(import.meta.url).resolve('node:fs');
++		}
+ 	} finally {
+ 		captureCommonJSConditions = false;
+ 	}
+diff --git a/src/vs/base/common/network.ts b/src/vs/base/common/network.ts
+index 5163aaae..f6af6f45 100644
+--- a/src/vs/base/common/network.ts
++++ b/src/vs/base/common/network.ts
+@@ -281,8 +281,8 @@ export type AppResourcePath = (
+ 
+ export const builtinExtensionsPath: AppResourcePath = 'vs/../../extensions';
+ export const nodeModulesPath: AppResourcePath = 'vs/../../node_modules';
+-export const nodeModulesAsarPath: AppResourcePath = 'vs/../../node_modules.asar';
+-export const nodeModulesAsarUnpackedPath: AppResourcePath = 'vs/../../node_modules.asar.unpacked';
++export const nodeModulesAsarPath: AppResourcePath = platform.isOhos ? nodeModulesPath : 'vs/../../node_modules.asar';
++export const nodeModulesAsarUnpackedPath: AppResourcePath = platform.isOhos ? nodeModulesPath : 'vs/../../node_modules.asar.unpacked';
+ 
+ export const AGENTS_AUTHORITY = 'agents';
+ export const VSCODE_AUTHORITY = 'vscode-app';
+diff --git a/src/vs/platform/extensionManagement/common/extensionGalleryService.ts b/src/vs/platform/extensionManagement/common/extensionGalleryService.ts
+index 0cfcefc5..711de5b5 100644
+--- a/src/vs/platform/extensionManagement/common/extensionGalleryService.ts
++++ b/src/vs/platform/extensionManagement/common/extensionGalleryService.ts
+@@ -9,7 +9,7 @@ import * as semver from '../../../base/common/semver/semver.js';
+ import { IStringDictionary } from '../../../base/common/collections.js';
+ import { CancellationError, getErrorMessage, isCancellationError } from '../../../base/common/errors.js';
+ import { IPager } from '../../../base/common/paging.js';
+-import { isWeb, platform } from '../../../base/common/platform.js';
++import { isOhos, isWeb, platform } from '../../../base/common/platform.js';
+ import { arch } from '../../../base/common/process.js';
+ import { isBoolean, isNumber, isString } from '../../../base/common/types.js';
+ import { URI } from '../../../base/common/uri.js';
+@@ -32,7 +32,7 @@ import { format2 } from '../../../base/common/strings.js';
+ import { ExtensionGalleryResourceType, Flag, getExtensionGalleryManifestResourceUri, IExtensionGalleryManifest, IExtensionGalleryManifestService, ExtensionGalleryManifestStatus } from './extensionGalleryManifest.js';
+ import { TelemetryTrustedValue } from '../../telemetry/common/telemetryUtils.js';
+ 
+-const CURRENT_TARGET_PLATFORM = isWeb ? TargetPlatform.WEB : getTargetPlatform(platform, arch);
++const CURRENT_TARGET_PLATFORM = isWeb ? TargetPlatform.WEB : isOhos ? TargetPlatform.UNIVERSAL : getTargetPlatform(platform, arch);
+ const SEARCH_ACTIVITY_HEADER_NAME = 'X-Market-Search-Activity-Id';
+ const ACTIVITY_HEADER_NAME = 'Activityid';
+ const SERVER_HEADER_NAME = 'Server';

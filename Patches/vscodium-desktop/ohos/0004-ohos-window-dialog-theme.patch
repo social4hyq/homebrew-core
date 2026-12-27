@@ -1,0 +1,81 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Use custom window controls, dialogs and theme source on OpenHarmony
+
+diff --git a/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts b/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
+index 0009eb3..ad158d3 100644
+--- a/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
++++ b/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
+@@ -6,7 +6,7 @@
+ import electron from 'electron';
+ import { Emitter, Event } from '../../../base/common/event.js';
+ import { Disposable } from '../../../base/common/lifecycle.js';
+-import { isLinux, isMacintosh, isWindows } from '../../../base/common/platform.js';
++import { isLinux, isMacintosh, isOhos, isWindows } from '../../../base/common/platform.js';
+ import { IConfigurationService } from '../../configuration/common/configuration.js';
+ import { IStateService } from '../../state/node/state.js';
+ import { IPartsSplash } from '../common/themeService.js';
+@@ -113,6 +113,11 @@ export class ThemeMainService extends Disposable implements IThemeMainService {
+ 	}
+ 
+ 	private updateSystemColorTheme(): void {
++		if (isOhos) {
++			const baseTheme = this.getStoredBaseTheme();
++			electron.nativeTheme.themeSource = baseTheme === ThemeTypeSelector.VS || baseTheme === ThemeTypeSelector.HC_LIGHT ? 'light' : 'dark';
++			return;
++		}
+ 		if (isLinux || this.isAutoDetectColorScheme()) {
+ 			electron.nativeTheme.themeSource = 'system'; // only with `system` we can detect the system color scheme
+ 		} else {
+diff --git a/src/vs/platform/window/common/window.ts b/src/vs/platform/window/common/window.ts
+index 5e35b84..23a2743 100644
+--- a/src/vs/platform/window/common/window.ts
++++ b/src/vs/platform/window/common/window.ts
+@@ -7,7 +7,7 @@ import { VSBuffer } from '../../../base/common/buffer.js';
+ import { IStringDictionary } from '../../../base/common/collections.js';
+ import { AGENTS_AUTHORITY } from '../../../base/common/network.js';
+ import { PerformanceMark } from '../../../base/common/performance.js';
+-import { isMacintosh, isNative, isTahoeOrNewer, isWeb } from '../../../base/common/platform.js';
++import { isMacintosh, isNative, isOhos, isTahoeOrNewer, isWeb } from '../../../base/common/platform.js';
+ import { URI, UriComponents, UriDto } from '../../../base/common/uri.js';
+ import { ISandboxConfiguration } from '../../../base/parts/sandbox/common/sandboxTypes.js';
+ import { IConfigurationService } from '../../configuration/common/configuration.js';
+@@ -336,6 +336,9 @@ export function hasCustomTitlebar(configurationService: IConfigurationService, t
+ }
+ 
+ export function hasNativeTitlebar(configurationService: IConfigurationService, titleBarStyle?: TitlebarStyle): boolean {
++	if (isOhos) {
++		return false; // HAP shell uses custom titlebar and workbench controls
++	}
+ 	if (!titleBarStyle) {
+ 		titleBarStyle = getTitleBarStyle(configurationService);
+ 	}
+@@ -393,7 +396,7 @@ export function getMacOSWindowControlsPosition(height: number, osVersion: string
+ }
+ 
+ export function useWindowControlsOverlay(configurationService: IConfigurationService): boolean {
+-	if (isWeb) {
++	if (isWeb || isOhos) {
+ 		return false; // only supported on desktop instances
+ 	}
+ 
+diff --git a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+index e21db81..0c4c09d 100644
+--- a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
++++ b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+@@ -19,6 +19,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
+ import { Lazy } from '../../../../base/common/lazy.js';
+ import { createNativeAboutDialogDetails } from '../../../../platform/dialogs/electron-browser/dialog.js';
+ import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
++import { isOhos } from '../../../../base/common/platform.js';
+ 
+ export class DialogHandlerContribution extends Disposable implements IWorkbenchContribution {
+ 
+@@ -105,7 +106,7 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
+ 	}
+ 
+ 	private get useCustomDialog(): boolean {
+-		return this.configurationService.getValue('window.dialogStyle') === 'custom' ||
++		return isOhos || this.configurationService.getValue('window.dialogStyle') === 'custom' ||
+ 			// Use the custom dialog while driven so that the driver can interact with it
+ 			!!this.environmentService.enableSmokeTestDriver;
+ 	}

@@ -1,0 +1,203 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Add OpenHarmony bootstrap environment, native addon resolution and utility env staging
+
+diff --git a/src/bootstrap-node.ts b/src/bootstrap-node.ts
+index d50e6df4..032cf63a 100644
+--- a/src/bootstrap-node.ts
++++ b/src/bootstrap-node.ts
+@@ -3,6 +3,7 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
++import './ohosRuntime.js';
+ import * as path from 'node:path';
+ import * as fs from 'node:fs';
+ import { Buffer } from 'node:buffer';
+diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+new file mode 100644
+index 00000000..17d23800
+--- /dev/null
++++ b/src/ohosRuntime.ts
+@@ -0,0 +1,136 @@
++import * as fs from 'node:fs';
++import * as path from 'node:path';
++import { randomUUID } from 'node:crypto';
++import { createRequire } from 'node:module';
++
++const nodeRequire = createRequire(import.meta.url);
++const os = nodeRequire('node:os') as typeof import('node:os');
++
++const APP_FILES_DIR = '/data/storage/el2/base/files';
++const APP_CACHE_DIR = '/data/storage/el2/base/cache';
++const HAP_NODE_MODULES = '/data/storage/el1/bundle/libs/arm64/node_modules';
++const UTILITY_ENV_PREFIX = '--ohos-utility-env=';
++
++const NATIVE_ADDONS: Record<string, string> = {
++	'pty.node': 'node-pty/build/Release/pty.node',
++	'watcher.node': '@parcel/watcher/build/Release/watcher.node',
++	'watchdog.node': '@vscode/native-watchdog/build/Release/watchdog.node',
++	'spdlog.node': '@vscode/spdlog/build/Release/spdlog.node',
++	'vscode-sqlite3.node': '@vscode/sqlite3/build/Release/vscode-sqlite3.node',
++	'keymapping.node': '@vscodium/native-keymap/build/Release/keymapping.node',
++	'vscodium-policy-watcher.node': '@vscodium/policy-watcher/build/Release/vscodium-policy-watcher.node',
++	'iselevated.node': 'native-is-elevated/build/Release/iselevated.node',
++};
++
++export interface IStagedUtilityEnv {
++	readonly argument: string;
++	readonly cleanup: () => void;
++}
++
++// Electron-OH utilityProcess.fork drops options.env. Stage it in an app-private
++// file and pass only an opaque identifier on the command line.
++export function stageUtilityEnv(env: NodeJS.ProcessEnv): IStagedUtilityEnv {
++	const id = randomUUID();
++	const file = path.join(APP_CACHE_DIR, `.ohos-utility-env-${id}.json`);
++	fs.writeFileSync(file, JSON.stringify(env), { mode: 0o600, flag: 'wx' });
++	const cleanup = () => {
++		clearTimeout(timer);
++		try {
++			fs.unlinkSync(file);
++		} catch {
++			// Already consumed by the child process.
++		}
++	};
++	const timer = setTimeout(cleanup, 60_000);
++	timer.unref();
++	return { argument: `${UTILITY_ENV_PREFIX}${id}`, cleanup };
++}
++
++function restoreUtilityEnv(): void {
++	const index = process.argv.findIndex(arg => arg.startsWith(UTILITY_ENV_PREFIX));
++	if (index < 0) {
++		return;
++	}
++	const id = process.argv.splice(index, 1)[0].slice(UTILITY_ENV_PREFIX.length);
++	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
++		throw new Error('Invalid OpenHarmony utility environment identifier');
++	}
++	const file = path.join(APP_CACHE_DIR, `.ohos-utility-env-${id}.json`);
++	try {
++		const env = JSON.parse(fs.readFileSync(file, 'utf8')) as NodeJS.ProcessEnv;
++		for (const [key, value] of Object.entries(env)) {
++			if (typeof value === 'string') {
++				process.env[key] = value;
++			}
++		}
++	} finally {
++		try {
++			fs.unlinkSync(file);
++		} catch {
++			// Parent cleanup already removed it.
++		}
++	}
++}
++
++function prependPathEntry(entry: string): void {
++	const entries = (process.env['PATH'] ?? '').split(path.delimiter).filter(Boolean);
++	if (!entries.includes(entry)) {
++		process.env['PATH'] = [entry, ...entries].join(path.delimiter);
++	}
++}
++
++function installNativeAddonFallback(): void {
++	const Module = nodeRequire('node:module') as {
++		_resolveFilename: (request: string, ...args: unknown[]) => string;
++	};
++	const originalResolveFilename = Module._resolveFilename;
++	Module._resolveFilename = function (request: string, ...args: unknown[]): string {
++		try {
++			return originalResolveFilename.call(Module, request, ...args);
++		} catch (error) {
++			const base = path.basename(String(request));
++			const relative = NATIVE_ADDONS[base] ?? NATIVE_ADDONS[`${base}.node`];
++			if (relative) {
++				const candidate = path.join(HAP_NODE_MODULES, relative);
++				if (fs.existsSync(candidate)) {
++					return candidate;
++				}
++			}
++			throw error;
++		}
++	};
++}
++
++function installUserInfoFallback(): void {
++	const originalUserInfo = os.userInfo.bind(os);
++	os.userInfo = ((options?: { encoding?: BufferEncoding }) => {
++		try {
++			return originalUserInfo(options as never);
++		} catch {
++			return {
++				username: process.env['USER'] || 'user',
++				uid: typeof process.getuid === 'function' ? process.getuid() : 1000,
++				gid: typeof process.getgid === 'function' ? process.getgid() : 1000,
++				shell: process.env['SHELL'] || '/bin/sh',
++				homedir: process.env['HOME'] || APP_FILES_DIR,
++			};
++		}
++	}) as typeof os.userInfo;
++}
++
++if (process.platform === 'openharmony') {
++	restoreUtilityEnv();
++	fs.mkdirSync(APP_CACHE_DIR, { recursive: true });
++	fs.mkdirSync(APP_FILES_DIR, { recursive: true });
++	process.env['TMPDIR'] = APP_CACHE_DIR;
++	process.env['XDG_CONFIG_HOME'] ||= APP_FILES_DIR;
++	process.env['XDG_STATE_HOME'] ||= path.join(APP_FILES_DIR, 'state');
++	process.env['XDG_CACHE_HOME'] ||= APP_CACHE_DIR;
++	process.env['SHELL'] ||= '/bin/sh';
++	prependPathEntry('/data/app/bin');
++	if (process.env['HOME']) {
++		prependPathEntry(path.join(process.env['HOME'], '.harmonybrew', 'bin'));
++	}
++	installNativeAddonFallback();
++	installUserInfoFallback();
++}
+diff --git a/src/vs/platform/utilityProcess/electron-main/utilityProcess.ts b/src/vs/platform/utilityProcess/electron-main/utilityProcess.ts
+index c1dd46b4..9923c305 100644
+--- a/src/vs/platform/utilityProcess/electron-main/utilityProcess.ts
++++ b/src/vs/platform/utilityProcess/electron-main/utilityProcess.ts
+@@ -16,7 +16,8 @@ import { ITelemetryService } from '../../telemetry/common/telemetry.js';
+ import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
+ import { removeDangerousEnvVariables } from '../../../base/common/processes.js';
+ import { deepClone } from '../../../base/common/objects.js';
+-import { isWindows } from '../../../base/common/platform.js';
++import { isOhos, isWindows } from '../../../base/common/platform.js';
++import { stageUtilityEnv } from '../../../../ohosRuntime.js';
+ import { isUNCAccessRestrictionsDisabled, getUNCHostAllowlist } from '../../../base/node/unc.js';
+ 
+ export interface IUtilityProcessConfiguration {
+@@ -258,14 +259,23 @@ export class UtilityProcess extends Disposable {
+ 		this.log('creating new...', Severity.Info);
+ 
+ 		// Fork utility process
+-		this.process = utilityProcess.fork(modulePath, args, {
+-			serviceName,
+-			env,
+-			execArgv, // !!! Add `--trace-warnings` for node.js tracing !!!
+-			allowLoadingUnsignedLibraries,
+-			respondToAuthRequestsFromMainProcess,
+-			stdio
+-		});
++		const stagedEnv = isOhos ? stageUtilityEnv(env) : undefined;
++		try {
++			this.process = utilityProcess.fork(modulePath, stagedEnv ? [...args, stagedEnv.argument] : args, {
++				serviceName,
++				env,
++				execArgv, // !!! Add `--trace-warnings` for node.js tracing !!!
++				allowLoadingUnsignedLibraries,
++				respondToAuthRequestsFromMainProcess,
++				stdio
++			});
++		} catch (error) {
++			stagedEnv?.cleanup();
++			throw error;
++		}
++		if (stagedEnv) {
++			this.process.once('exit', stagedEnv.cleanup);
++		}
+ 
+ 		// Register to events
+ 		this.registerListeners(this.process, this.configuration, serviceName);
