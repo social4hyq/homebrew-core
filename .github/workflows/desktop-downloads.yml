@@ -99,10 +99,16 @@ jobs:
         run: |
           python3 -I .github/scripts/desktop_apps.py index \
             --repo "${{ github.repository }}" --out-dir _site
+      - name: Stage desktop site under /hmapp
+        run: |
+          mkdir -p _cf_site/hmapp
+          cp -R _site/. _cf_site/hmapp/
+          printf '/  /hmapp/  302\n' > _cf_site/_redirects
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/hmapp/"><title>Redirecting</title><p><a href="/hmapp/">前往鸿蒙 PC 桌面应用目录</a></p>' > _cf_site/index.html
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes wrangler@4.177.0 pages deploy _site \
+          npx --yes wrangler@4.177.0 pages deploy _cf_site \
             --project-name hybrora --branch main --commit-dirty=true
