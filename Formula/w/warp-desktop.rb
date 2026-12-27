@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 45
+  revision 46
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r48"
@@ -153,6 +153,8 @@ class WarpDesktop < Formula
     end
     resource("winit-ohos").stage do
       system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0004-winit-ohos-window-drag.patch"
+      system "patch", "-p1", "-i",
+             tap_root/"Patches/warp-desktop/0007-winit-ohos-enter-text.patch"
       cp_r ".", buildpath/"vendor/winit-ohos"
     end
     resource("openharmony-ability").stage do
