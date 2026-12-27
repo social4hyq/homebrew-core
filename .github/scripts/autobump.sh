@@ -141,10 +141,31 @@ close_superseded_prs() {
   done < <(python3 "$(dirname "$0")/autobump_custom.py" superseded-prs "$formula" "$new_pr" --open-prs-json "$prs_json" || true)
 }
 
+open_or_update_tracking_issue() {
+  local pfx="$1" title="$2" body="$3"
+  local existing_num issue_out
+  existing_num=$(gh issue list --repo social4hyq/homebrew-core --state open --limit 100 \
+    --json number,title --jq --arg pfx "$pfx" \
+    '[.[] | select(.title | startswith($pfx))][0].number // empty' 2>/dev/null || true)
+  if [ -n "$existing_num" ]; then
+    gh issue edit "$existing_num" --repo social4hyq/homebrew-core --title "$title" --body "$body" >/dev/null 2>&1 || true
+    echo "https://github.com/social4hyq/homebrew-core/issues/$existing_num"
+    return 0
+  fi
+
+  issue_out=$(gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" --label upgrade-needed 2>&1 || \
+    gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" 2>&1 || true)
+  if [[ "$issue_out" != https://github.com/* ]]; then
+    echo "::warning::could not create tracking issue ($title): $issue_out" >&2
+    issue_out=""
+  fi
+  printf '%s\n' "$issue_out"
+}
+
 open_or_update_upgrade_issue() {
   local formula="$1" current="$2" latest="$3" patch_count="$4"
   local title="Upgrade $formula to $latest (major/minor bump requires patch rebase)"
-  local body existing_num existing_url
+  local body
   body=$(cat <<EOF
 Upstream released \`$formula\` **$latest** (currently packaged: \`$current\`).
 
@@ -161,24 +182,7 @@ python3 .github/scripts/check-patch-context.py Patches/$formula
 To bypass this guard and open an automated PR anyway, manually dispatch \`autobump.yml\` with \`formula=$formula\`.
 EOF
 )
-
-  existing_num=$(gh issue list --repo social4hyq/homebrew-core --state open --limit 100 \
-    --json number,title --jq --arg pfx "Upgrade $formula to " \
-    '[.[] | select(.title | startswith($pfx))][0].number // empty' 2>/dev/null || true)
-  if [ -n "$existing_num" ]; then
-    gh issue edit "$existing_num" --repo social4hyq/homebrew-core --title "$title" --body "$body" >/dev/null 2>&1 || true
-    echo "https://github.com/social4hyq/homebrew-core/issues/$existing_num"
-    return 0
-  fi
-
-  local issue_out
-  issue_out=$(gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" --label upgrade-needed 2>&1 || \
-    gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" 2>&1 || true)
-  if [[ "$issue_out" != https://github.com/* ]]; then
-    echo "::warning::could not create upgrade issue for $formula: $issue_out"
-    issue_out=""
-  fi
-  printf '%s\n' "$issue_out"
+  open_or_update_tracking_issue "Upgrade $formula to " "$title" "$body"
 }
 
 CANDIDATE_FORMULAE=$(printf '%s\n' "${CANDIDATES[@]}" | cut -f1 | paste -sd' ' -)
@@ -398,7 +402,15 @@ for line in "${CANDIDATES[@]}"; do
         --jq '.tree[] | select(.path == "vendor/ghostty" and .mode == "160000") | .sha' || true)
       if [[ ! "$GHOSTTY" =~ ^[a-f0-9]{40}$ ]] || ! docker exec "$CONTAINER" grep -Fq \
         "https://github.com/ghostty-org/ghostty/archive/$GHOSTTY.tar.gz" "$TAP_IN_CONTAINER/Formula/h/$FORMULA.rb"; then
-        echo "- ⏭️ $FORMULA $LATEST: update the Ghostty submodule pin and patch manually" >> "$GITHUB_STEP_SUMMARY"
+        GHOSTTY_BODY="Upstream \`$FORMULA\` **v$LATEST** points \`vendor/ghostty\` to \`${GHOSTTY:-unresolved}\`, which does not match the Ghostty archive pin in \`Formula/h/$FORMULA.rb\`.
+
+Autobump skipped this release so Ghostty-specific patches are not applied to an incompatible commit. Update the Ghostty resource URL/sha256 and rebase the matching patch before bumping \`$FORMULA\` to \`$LATEST\`."
+        ISSUE_URL=$(open_or_update_tracking_issue \
+          "Update $formula Ghostty pin for" \
+          "Update $formula Ghostty submodule pin for v$LATEST" \
+          "$GHOSTTY_BODY" || true)
+        echo "::notice::$FORMULA $LATEST: Ghostty submodule pin mismatch, tracked via ${ISSUE_URL:-tracking issue}"
+        echo "- ⏭️ $FORMULA $LATEST: update the Ghostty submodule pin and patch manually (${ISSUE_URL:-see warning})" >> "$GITHUB_STEP_SUMMARY"
         continue
       fi
       ;;

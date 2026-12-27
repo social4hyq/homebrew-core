@@ -14,9 +14,8 @@ name: ai-bump
 # no workflow (GitHub anti-recursion), and the AI-fixed head MUST go through
 # pr-validate again for a real gate verdict. bump-* branches authored by the
 # bot land in action_required on that re-run. automerge-autobump.yml's hourly
-# scanner approves only allowlisted bump branches; HAP/app branches (matched
-# by BUMP_MANUAL_RE or outside the allowlist) stay parked for a human, which
-# is the intended device-verification gate — approve those runs manually.
+# scanner approves CI runs on all bot bump-* branches; HAP/app branches still
+# require human device review and merge.
 #
 # The container uses the shared public CI image (OHOS_CI_IMAGE), the same one
 # pr-validate uses to produce bottles. All formulae build on it since the
